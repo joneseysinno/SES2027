@@ -1,0 +1,18 @@
+[package]
+name = "ses-graph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The only crate that calls InfiniteDb: nodes, hyperedges, and application transactions"
+
+[dependencies]
+ses-ports = { workspace = true }
+infinite-db = { workspace = true }
+parking_lot = "0.12"
+rand = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

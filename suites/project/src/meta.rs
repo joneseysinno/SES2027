@@ -1,0 +1,40 @@
+use ses_ports::{spaces, NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta};
+
+pub struct ProjectSuite;
+
+const SPACES: &[SpaceDecl] = &[
+    spaces::CLIENT,
+    spaces::PROJECT,
+    spaces::TASK,
+    spaces::TIME_ENTRY,
+    spaces::ACTIVITY,
+];
+
+impl SuiteMeta for ProjectSuite {
+    fn id(&self) -> &'static str {
+        "project"
+    }
+
+    fn label(&self) -> &'static str {
+        "Projects"
+    }
+
+    fn nav(&self, principal: &Principal) -> Vec<NavItem> {
+        let mut items = vec![
+            NavItem::new("Projects", "/projects"),
+            NavItem::new("My time", "/time"),
+        ];
+        if principal.can_create_projects() {
+            items.push(NavItem::new("Approvals", "/time/approvals"));
+        }
+        items
+    }
+
+    fn project_sections(&self, _principal: &Principal) -> Vec<ProjectSection> {
+        vec![ProjectSection::new("overview", "Overview", "overview", "")]
+    }
+
+    fn spaces(&self) -> &'static [SpaceDecl] {
+        SPACES
+    }
+}

@@ -1,0 +1,66 @@
+use std::sync::Arc;
+
+use ses_graph::GraphDb;
+use ses_server::config::Config;
+use tracing_subscriber::EnvFilter;
+
+#[tokio::main]
+async fn main() {
+    tracing_subscriber::fmt()
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")))
+        .init();
+
+    if let Err(message) = run().await {
+        eprintln!("ses-server: {message}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let config = Config::from_env()?;
+    std::fs::create_dir_all(&config.data_dir)
+        .map_err(|e| format!("cannot create data directory {}: {e}", config.data_dir.display()))?;
+
+    if config.auth_disabled {
+        eprintln!("WARNING: SES_AUTH_DISABLED is on. Every request is signed in as the first administrator. Development only.");
+    }
+
+    let data_dir = config.data_dir.clone();
+    let graph = tokio::task::spawn_blocking(move || GraphDb::open(&data_dir))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("cannot open the database at {}: {e}", config.data_dir.display()))?;
+
+    let app = ses_server::build(Arc::new(graph), config.company.clone(), config.auth_disabled).map_err(|e| e.to_string())?;
+
+    let admin_email = config.admin_email.clone();
+    let admin_password = config.admin_password.clone();
+    let auth = app.auth.clone();
+    let boot = tokio::task::spawn_blocking(move || auth.ensure_admin(&admin_email, admin_password))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| format!("cannot create the first administrator: {e}"))?;
+    if let Some(boot) = boot {
+        match boot.generated_password {
+            Some(password) => {
+                println!("\n  First run: created administrator account");
+                println!("    email:    {}", boot.email);
+                println!("    password: {password}");
+                println!("  Sign in and change it now; this is shown only once.\n");
+            }
+            None => println!("First run: created administrator {}", boot.email),
+        }
+    }
+
+    let listener = tokio::net::TcpListener::bind(config.addr)
+        .await
+        .map_err(|e| format!("cannot listen on {}: {e}", config.addr))?;
+    tracing::info!("SES server listening on http://{}", config.addr);
+    axum::serve(listener, app.router)
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+            tracing::info!("shutting down");
+        })
+        .await
+        .map_err(|e| e.to_string())
+}

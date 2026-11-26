@@ -1,0 +1,215 @@
+//! Wire types for the project suite. The server and the desktop UI share them.
+
+use serde::{Deserialize, Serialize};
+use ses_ports::NodeRef;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectStatus {
+    Active,
+    Closed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskStatus {
+    Open,
+    Done,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeStatus {
+    Draft,
+    Submitted,
+    Approved,
+    Rejected,
+}
+
+impl TimeStatus {
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeStatus::Draft => "Draft",
+            TimeStatus::Submitted => "Submitted",
+            TimeStatus::Approved => "Approved",
+            TimeStatus::Rejected => "Rejected",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClientDto {
+    pub id: NodeRef,
+    pub name: String,
+    pub email: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewClient {
+    pub name: String,
+    #[serde(default)]
+    pub email: String,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDto {
+    pub id: NodeRef,
+    pub code: String,
+    pub name: String,
+    pub description: String,
+    pub status: ProjectStatus,
+    pub client: NodeRef,
+    pub client_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewProject {
+    pub code: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    pub client: NodeRef,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetProjectStatus {
+    pub status: ProjectStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberDto {
+    pub person: NodeRef,
+    pub manager: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewMember {
+    pub person: NodeRef,
+    #[serde(default)]
+    pub manager: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskDto {
+    pub id: NodeRef,
+    pub project: NodeRef,
+    pub name: String,
+    pub description: String,
+    pub status: TaskStatus,
+    pub assignee: Option<NodeRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewTask {
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub assignee: Option<NodeRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AssignTask {
+    pub assignee: Option<NodeRef>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetTaskStatus {
+    pub status: TaskStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDetail {
+    pub project: ProjectDto,
+    pub members: Vec<MemberDto>,
+    pub tasks: Vec<TaskDto>,
+    /// The caller may change membership, close the project, and approve time.
+    pub can_manage: bool,
+    /// The caller may add tasks and log time.
+    pub can_work: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeEntryDto {
+    pub id: NodeRef,
+    pub project: NodeRef,
+    pub project_code: String,
+    pub project_name: String,
+    pub task: NodeRef,
+    pub task_name: String,
+    pub person: NodeRef,
+    /// Work date, `YYYY-MM-DD`.
+    pub date: String,
+    pub minutes: u32,
+    pub note: String,
+    pub billable: bool,
+    pub status: TimeStatus,
+    pub reject_reason: Option<String>,
+    /// True once an invoice line bills this entry; it can no longer change.
+    pub billed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewTimeEntry {
+    pub task: NodeRef,
+    pub date: String,
+    pub minutes: u32,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default = "yes")]
+    pub billable: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct UpdateTimeEntry {
+    pub date: String,
+    pub minutes: u32,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default = "yes")]
+    pub billable: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RejectTime {
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityDto {
+    pub id: NodeRef,
+    pub actor: NodeRef,
+    pub summary: String,
+    /// Milliseconds since the Unix epoch.
+    pub at: i64,
+}
+
+/// `90` -> `1h 30m`.
+pub fn format_minutes(minutes: u32) -> String {
+    let (h, m) = (minutes / 60, minutes % 60);
+    match (h, m) {
+        (0, m) => format!("{m}m"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m}m"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats_minutes() {
+        assert_eq!(format_minutes(0), "0m");
+        assert_eq!(format_minutes(45), "45m");
+        assert_eq!(format_minutes(120), "2h");
+        assert_eq!(format_minutes(90), "1h 30m");
+    }
+}

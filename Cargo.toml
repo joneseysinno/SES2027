@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/ses-ports",
+    "crates/ses-graph",
+    "crates/ses-calc",
+    "crates/ses-ui",
+    "crates/ses-server",
+    "crates/ses-desktop",
+    "suites/project",
+    "suites/analysis",
+    "suites/invoice",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "UNLICENSED"
+publish = false
+
+# Password hashing is deliberately slow; keep it fast enough in debug builds
+# that tests and `cargo run` stay pleasant.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[workspace.dependencies]
+# Internal crates
+ses-ports = { path = "crates/ses-ports" }
+ses-graph = { path = "crates/ses-graph" }
+ses-calc = { path = "crates/ses-calc" }
+ses-ui = { path = "crates/ses-ui" }
+suite-project = { path = "suites/project", default-features = false }
+suite-analysis = { path = "suites/analysis", default-features = false }
+suite-invoice = { path = "suites/invoice", default-features = false }
+
+# Storage: pinned to the published 0.4.0 crate, embedded feature only.
+infinite-db = { version = "=0.4.0", default-features = false, features = ["embedded"] }
+
+# Shared
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+rust_decimal = { version = "1", features = ["serde-str"] }
+rust_decimal_macros = "1"
+time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+
+# Server
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+axum = "0.8"
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+argon2 = "0.5"
+rand = "0.8"
+base64 = "0.22"
+sha2 = "0.10"
+subtle = "2"
+printpdf = { version = "0.7", default-features = false }
+

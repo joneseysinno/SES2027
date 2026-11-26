@@ -1,0 +1,23 @@
+[package]
+name = "ses-ports"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Shared identities, DTOs, and the port traits suites use to talk to each other"
+
+[features]
+default = []
+# axum IntoResponse for SesError (used by suite `server` features)
+server = ["dep:axum", "dep:tokio"]
+# Async HTTP client used by suite `ui` features and the desktop shell
+client = ["dep:reqwest", "dep:tokio"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+axum = { workspace = true, optional = true }
+tokio = { workspace = true, optional = true }
+reqwest = { version = "0.12", features = ["json"], optional = true }

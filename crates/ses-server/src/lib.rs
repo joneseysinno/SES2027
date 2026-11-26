@@ -1,0 +1,77 @@
+//! The SES server is the composition root. It is the only place that knows
+//! which suites exist: it declares their graph spaces, constructs their
+//! services, hands later suites the ports they need, and mounts their routers
+//! under `/api/<suite>`. Adding a suite means adding one block to [`build`].
+
+pub mod api;
+pub mod auth;
+pub mod config;
+
+use std::sync::Arc;
+
+use axum::middleware::from_fn_with_state;
+use axum::routing::get;
+use axum::{Json, Router};
+use ses_graph::GraphDb;
+use ses_ports::{spaces, Graph, SesResult, SuiteMeta};
+use tower_http::trace::TraceLayer;
+
+pub use auth::Auth;
+pub use suite_invoice::server::Company;
+
+pub struct App {
+    pub router: Router,
+    pub auth: Arc<Auth>,
+}
+
+/// Every suite the server hosts, for declaring spaces.
+fn suites() -> Vec<Box<dyn SuiteMeta>> {
+    vec![
+        Box::new(suite_project::ProjectSuite),
+        Box::new(suite_analysis::AnalysisSuite),
+        Box::new(suite_invoice::InvoiceSuite),
+    ]
+}
+
+/// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
+pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
+    graph.declare(&[spaces::PERSON, spaces::SESSION])?;
+    for suite in suites() {
+        graph.declare(suite.spaces())?;
+    }
+    let graph: Arc<dyn Graph> = graph;
+
+    let auth = Arc::new(Auth::new(graph.clone())?.with_dev_bypass(auth_disabled));
+
+    // --- suites, in dependency order --------------------------------------
+    // The project suite comes first: later suites receive it as a port
+    // (BillableTime, ProjectLookup, ActivityLog) and never see its types.
+    let project = Arc::new(suite_project::server::ProjectService::new(graph.clone()));
+
+    let analysis = Arc::new(suite_analysis::server::AnalysisService::new(graph.clone(), project.clone()));
+
+    let invoice = Arc::new(suite_invoice::server::InvoiceService::new(
+        graph.clone(),
+        project.clone(),
+        project.clone(),
+        auth.clone(),
+        project.clone(),
+        company,
+    ));
+
+    let protected = Router::new()
+        .merge(api::private_routes(auth.clone()))
+        .nest("/project", suite_project::server::router(project))
+        .nest("/analysis", suite_analysis::server::router(analysis))
+        .nest("/invoice", suite_invoice::server::router(invoice))
+        .layer(from_fn_with_state(auth.clone(), api::require_auth));
+
+    let api = Router::new().merge(api::public_routes(auth.clone())).merge(protected);
+
+    let router = Router::new()
+        .route("/health", get(|| async { Json(serde_json::json!({ "status": "ok" })) }))
+        .nest("/api", api)
+        .layer(TraceLayer::new_for_http());
+
+    Ok(App { router, auth })
+}

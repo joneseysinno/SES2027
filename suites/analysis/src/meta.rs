@@ -1,0 +1,33 @@
+use ses_ports::{spaces, NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta};
+
+pub struct AnalysisSuite;
+
+const SPACES: &[SpaceDecl] = &[spaces::ANALYSIS_RUN];
+
+impl SuiteMeta for AnalysisSuite {
+    fn id(&self) -> &'static str {
+        "analysis"
+    }
+
+    fn label(&self) -> &'static str {
+        "Analysis"
+    }
+
+    fn nav(&self, principal: &Principal) -> Vec<NavItem> {
+        // Everyone on a project can read its runs; only engineers run them.
+        let mut items = vec![NavItem::new("Calculators", "/analysis")];
+        if !principal.can_run_analysis() {
+            items[0] = NavItem::new("Saved runs", "/analysis");
+        }
+        items
+    }
+
+    fn project_sections(&self, _principal: &Principal) -> Vec<ProjectSection> {
+        // Everyone on a project can read its runs.
+        vec![ProjectSection::new("engineering", "Engineering", "engineering", "engineering")]
+    }
+
+    fn spaces(&self) -> &'static [SpaceDecl] {
+        SPACES
+    }
+}

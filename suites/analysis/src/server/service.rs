@@ -1,0 +1,170 @@
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ses_calc::CalcError;
+use ses_ports::shared::kinds as shared_kinds;
+use ses_ports::{
+    now_ms, spaces, ActivityLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+};
+
+use crate::dto::*;
+use crate::kinds;
+
+/// What is stored in a run node.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct RunRec {
+    calculator: String,
+    version: u32,
+    title: String,
+    input: Value,
+    result: Value,
+    author: NodeRef,
+    created_at: i64,
+}
+
+const MAX_INPUT_BYTES: usize = 16 * 1024;
+
+pub struct AnalysisService {
+    graph: Arc<dyn Graph>,
+    activity: Arc<dyn ActivityLog>,
+}
+
+impl AnalysisService {
+    pub fn new(graph: Arc<dyn Graph>, activity: Arc<dyn ActivityLog>) -> Self {
+        Self { graph, activity }
+    }
+
+    pub fn calculators(&self) -> Vec<CalculatorInfo> {
+        ses_calc::registry().iter().map(|c| c.info()).collect()
+    }
+
+    /// Run a calculator, store the server's result, and tell the project.
+    pub fn create_run(&self, p: &Principal, project: NodeRef, new: NewRun) -> SesResult<RunDto> {
+        if !p.can_run_analysis() {
+            return Err(SesError::Forbidden("Only engineers can run analyses.".into()));
+        }
+        self.check_project_access(p, project, true)?;
+
+        let calc = ses_calc::find(&new.calculator).map_err(calc_error)?;
+        let size = serde_json::to_vec(&new.input).map(|b| b.len()).unwrap_or(usize::MAX);
+        if !new.input.is_object() || size > MAX_INPUT_BYTES {
+            return Err(SesError::Invalid("The inputs must be a small set of named values.".into()));
+        }
+        // The server's own computation is the one that is stored.
+        let result = calc.evaluate(&new.input).map_err(calc_error)?;
+
+        let title = {
+            let t = new.title.trim();
+            if t.is_empty() {
+                calc.name().to_string()
+            } else if t.chars().count() > 120 {
+                return Err(SesError::Invalid("Keep the title under 120 characters.".into()));
+            } else {
+                t.to_string()
+            }
+        };
+
+        let rec = RunRec {
+            calculator: calc.id().to_string(),
+            version: calc.version(),
+            title,
+            input: new.input,
+            result,
+            author: p.person,
+            created_at: now_ms(),
+        };
+        let node = self.graph.alloc_node(spaces::ANALYSIS_RUN)?;
+        self.graph.apply(vec![
+            Op::put_json(node, &rec)?,
+            Op::Link(NewEdge::new(
+                kinds::ABOUT,
+                vec![Endpoint::new("run", node), Endpoint::new("project", project)],
+            )),
+        ])?;
+        if let Err(e) = self
+            .activity
+            .record(project, p.person, &format!("ran {}: {}", calc.name(), rec.title))
+        {
+            tracing::warn!("could not record analysis activity: {e}");
+        }
+        Ok(to_dto(node, project, &rec))
+    }
+
+    pub fn list_runs(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<RunDto>> {
+        self.check_project_access(p, project, false)?;
+        let mut out = Vec::new();
+        for edge in self.graph.edges_at(&project, Some(kinds::ABOUT))? {
+            let Some(run) = edge.role("run") else { continue };
+            if let Some(rec) = self.graph.get_json::<RunRec>(&run)? {
+                out.push(to_dto(run, project, &rec));
+            }
+        }
+        out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        Ok(out)
+    }
+
+    pub fn get_run(&self, p: &Principal, run: NodeRef) -> SesResult<RunDto> {
+        if run.space != spaces::ANALYSIS_RUN.id {
+            return Err(SesError::NotFound("That run does not exist.".into()));
+        }
+        let rec: RunRec = self
+            .graph
+            .get_json(&run)?
+            .ok_or_else(|| SesError::NotFound("That run does not exist.".into()))?;
+        let project = self
+            .graph
+            .edges_at(&run, Some(kinds::ABOUT))?
+            .iter()
+            .find_map(|e| e.role("project"))
+            .ok_or_else(|| SesError::Internal("run has no project".into()))?;
+        self.check_project_access(p, project, false)?;
+        Ok(to_dto(run, project, &rec))
+    }
+
+    /// Admins may do anything. Accountants and billing staff may read every
+    /// project. Everyone else needs to be on the project.
+    fn check_project_access(&self, p: &Principal, project: NodeRef, writing: bool) -> SesResult<()> {
+        if project.space != spaces::PROJECT.id || self.graph.get(&project)?.is_none() {
+            return Err(SesError::NotFound("That project does not exist.".into()));
+        }
+        if p.is_admin() || (!writing && p.sees_all_projects()) {
+            return Ok(());
+        }
+        let member = self
+            .graph
+            .edges_at(&project, Some(shared_kinds::MEMBER))?
+            .iter()
+            .any(|e| e.role("person") == Some(p.person));
+        if member {
+            Ok(())
+        } else {
+            Err(SesError::Forbidden("You are not on that project.".into()))
+        }
+    }
+}
+
+fn to_dto(id: NodeRef, project: NodeRef, rec: &RunRec) -> RunDto {
+    let name = ses_calc::find(&rec.calculator)
+        .map(|c| c.name().to_string())
+        .unwrap_or_else(|_| rec.calculator.clone());
+    RunDto {
+        id,
+        project,
+        calculator: rec.calculator.clone(),
+        calculator_name: name,
+        version: rec.version,
+        title: rec.title.clone(),
+        input: rec.input.clone(),
+        result: rec.result.clone(),
+        author: rec.author,
+        created_at: rec.created_at,
+    }
+}
+
+fn calc_error(e: CalcError) -> SesError {
+    match e {
+        CalcError::Unknown(id) => SesError::NotFound(format!("There is no calculator '{id}'.")),
+        CalcError::Invalid(m) => SesError::Invalid(m),
+    }
+}

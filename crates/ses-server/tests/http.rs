@@ -1,0 +1,298 @@
+//! End-to-end through the real router: auth layer, suite routes, real graph.
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use axum::Router;
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use ses_graph::GraphDb;
+use tower::ServiceExt;
+
+struct Harness {
+    router: Router,
+    _dir: tempfile::TempDir,
+}
+
+fn harness() -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    let app = ses_server::build(graph, ses_server::Company::default(), false).unwrap();
+    app.auth.ensure_admin("admin@ses.test", Some("admin password 1".into())).unwrap();
+    Harness { router: app.router, _dir: dir }
+}
+
+async fn call(h: &Harness, method: Method, path: &str, token: Option<&str>, body: Option<Value>) -> (StatusCode, Value) {
+    let mut req = Request::builder().method(method).uri(path);
+    if let Some(t) = token {
+        req = req.header("authorization", format!("Bearer {t}"));
+    }
+    let req = match body {
+        Some(b) => req.header("content-type", "application/json").body(Body::from(b.to_string())).unwrap(),
+        None => req.body(Body::empty()).unwrap(),
+    };
+    let response = h.router.clone().oneshot(req).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() { Value::Null } else { serde_json::from_slice(&bytes).unwrap_or(Value::Null) };
+    (status, value)
+}
+
+async fn login(h: &Harness, email: &str, password: &str) -> Value {
+    let (status, body) = call(h, Method::POST, "/api/auth/login", None, Some(json!({ "email": email, "password": password }))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+#[tokio::test]
+async fn health_is_public_and_the_api_is_not() {
+    let h = harness();
+    assert_eq!(call(&h, Method::GET, "/health", None, None).await.0, StatusCode::OK);
+    assert_eq!(call(&h, Method::GET, "/api/project/projects", None, None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&h, Method::GET, "/api/people", Some("bogus"), None).await.0, StatusCode::UNAUTHORIZED);
+    let (status, body) = call(&h, Method::POST, "/api/auth/login", None, Some(json!({ "email": "admin@ses.test", "password": "wrong password" }))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(body["error"].as_str().unwrap().contains("Incorrect"));
+}
+
+#[tokio::test]
+async fn admin_creates_people_and_a_project_runs_through_the_api() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let admin_token = admin["tokens"]["access"].as_str().unwrap().to_string();
+
+    let (status, eng) = call(
+        &h,
+        Method::POST,
+        "/api/people",
+        Some(&admin_token),
+        Some(json!({ "name": "Erin", "email": "erin@ses.test", "password": "erin password 1", "roles": ["engineer"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{eng}");
+    let erin = login(&h, "erin@ses.test", "erin password 1").await;
+    let token = erin["tokens"]["access"].as_str().unwrap().to_string();
+
+    // Non-admins cannot manage people but can read the directory.
+    let (status, _) = call(&h, Method::POST, "/api/people", Some(&token), Some(json!({ "name": "X", "email": "x@ses.test", "password": "x password 12", "roles": ["drafter"] }))).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, people) = call(&h, Method::GET, "/api/people", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(people.as_array().unwrap().len(), 2);
+    assert!(people.to_string().find("password").is_none(), "credentials must never be listed");
+
+    let (status, me) = call(&h, Method::GET, "/api/auth/me", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email"], "erin@ses.test");
+
+    let (status, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{client}");
+    let (status, project) = call(
+        &h,
+        Method::POST,
+        "/api/project/projects",
+        Some(&token),
+        Some(json!({ "code": "2027-010", "name": "Crane pad", "description": "", "client": client["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let pid = project["id"].as_str().unwrap();
+
+    let (status, task) = call(&h, Method::POST, &format!("/api/project/projects/{pid}/tasks"), Some(&token), Some(json!({ "name": "Bearing check", "description": "", "assignee": null }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{task}");
+
+    let (status, entry) = call(
+        &h,
+        Method::POST,
+        "/api/project/time",
+        Some(&token),
+        Some(json!({ "task": task["id"], "date": "2026-01-05", "minutes": 90, "note": "calc", "billable": true })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{entry}");
+    let eid = entry["id"].as_str().unwrap();
+    let (status, _) = call(&h, Method::POST, &format!("/api/project/time/{eid}/submit"), Some(&token), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, pending) = call(&h, Method::GET, "/api/project/time/pending", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(pending.as_array().unwrap().len(), 1);
+    let (status, approved) = call(&h, Method::POST, &format!("/api/project/time/{eid}/approve"), Some(&token), Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(approved["status"], "approved");
+
+    let (status, detail) = call(&h, Method::GET, &format!("/api/project/projects/{pid}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(detail["tasks"].as_array().unwrap().len(), 1);
+
+    let (status, _) = call(&h, Method::GET, "/api/project/projects/not-a-ref", Some(&token), None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // The analysis suite runs through the same layer and reports to the project feed.
+    let (status, run) = call(
+        &h,
+        Method::POST,
+        &format!("/api/analysis/projects/{pid}/runs"),
+        Some(&token),
+        Some(json!({
+            "calculator": "crane_pad_bearing",
+            "title": "Pad A",
+            "input": { "outrigger_reaction_kips": 60.0, "pad_length_ft": 6.0, "pad_width_ft": 6.0, "allowable_pressure_psf": 2500.0 }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{run}");
+    assert_eq!(run["result"]["passes"], true);
+    let rid = run["id"].as_str().unwrap();
+    let (status, fetched) = call(&h, Method::GET, &format!("/api/analysis/runs/{rid}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fetched["title"], "Pad A");
+    let (_, feed) = call(&h, Method::GET, &format!("/api/project/projects/{pid}/activity"), Some(&token), None).await;
+    assert!(feed.to_string().contains("ran Crane pad bearing check: Pad A"), "{feed}");
+    let (status, calcs) = call(&h, Method::GET, "/api/analysis/calculators", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(calcs[0]["id"], "crane_pad_bearing");
+    assert_eq!(call(&h, Method::GET, "/api/analysis/calculators", None, None).await.0, StatusCode::UNAUTHORIZED);
+
+    // A drafter outside the project sees nothing and is refused detail.
+    let (status, _) = call(&h, Method::POST, "/api/people", Some(&admin_token), Some(json!({ "name": "Dee", "email": "dee@ses.test", "password": "dee password 12", "roles": ["drafter"] }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let dee = login(&h, "dee@ses.test", "dee password 12").await;
+    let dee_token = dee["tokens"]["access"].as_str().unwrap();
+    let (_, list) = call(&h, Method::GET, "/api/project/projects", Some(dee_token), None).await;
+    assert!(list.as_array().unwrap().is_empty());
+    let (status, _) = call(&h, Method::GET, &format!("/api/project/projects/{pid}"), Some(dee_token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = call(&h, Method::GET, &format!("/api/analysis/runs/{rid}"), Some(dee_token), None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn refresh_and_logout_over_http() {
+    let h = harness();
+    let login = login(&h, "admin@ses.test", "admin password 1").await;
+    let refresh = login["tokens"]["refresh"].as_str().unwrap();
+    let access = login["tokens"]["access"].as_str().unwrap();
+
+    let (status, pair) = call(&h, Method::POST, "/api/auth/refresh", None, Some(json!({ "refresh": refresh }))).await;
+    assert_eq!(status, StatusCode::OK, "{pair}");
+    let new_access = pair["access"].as_str().unwrap();
+    assert_eq!(call(&h, Method::GET, "/api/auth/me", Some(new_access), None).await.0, StatusCode::OK);
+
+    assert_eq!(call(&h, Method::POST, "/api/auth/logout", Some(new_access), None).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(call(&h, Method::GET, "/api/auth/me", Some(new_access), None).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(call(&h, Method::GET, "/api/auth/me", Some(access), None).await.0, StatusCode::UNAUTHORIZED);
+    let (status, _) = call(&h, Method::POST, "/api/auth/refresh", None, Some(json!({ "refresh": pair["refresh"] }))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+async fn raw(h: &Harness, path: &str, token: &str) -> (StatusCode, String, Vec<u8>) {
+    let req = Request::builder().uri(path).header("authorization", format!("Bearer {token}")).body(Body::empty()).unwrap();
+    let response = h.router.clone().oneshot(req).await.unwrap();
+    let status = response.status();
+    let content_type = response.headers().get("content-type").and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes().to_vec();
+    (status, content_type, bytes)
+}
+
+/// Time approved in the project suite flows into an invoice through the ports,
+/// locks the time, and ends as a PDF with payments tracked.
+#[tokio::test]
+async fn approved_time_becomes_an_invoice_with_payments_and_a_pdf() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let t = Some(token.as_str());
+
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", t, Some(json!({ "name": "Acme Steel", "email": "ap@acme.test", "notes": "" }))).await;
+    let (_, project) = call(&h, Method::POST, "/api/project/projects", t, Some(json!({ "code": "2027-020", "name": "Mezzanine", "description": "", "client": client["id"] }))).await;
+    let pid = project["id"].as_str().unwrap();
+    let (_, task) = call(&h, Method::POST, &format!("/api/project/projects/{pid}/tasks"), t, Some(json!({ "name": "Framing", "description": "", "assignee": null }))).await;
+    let (_, entry) = call(&h, Method::POST, "/api/project/time", t, Some(json!({ "task": task["id"], "date": "2026-01-05", "minutes": 90, "note": "Beam sizing", "billable": true }))).await;
+    let eid = entry["id"].as_str().unwrap();
+    call(&h, Method::POST, &format!("/api/project/time/{eid}/submit"), t, Some(json!({}))).await;
+    call(&h, Method::POST, &format!("/api/project/time/{eid}/approve"), t, Some(json!({}))).await;
+
+    // No rate yet: the invoice cannot be drafted.
+    let (status, body) = call(&h, Method::POST, "/api/invoice/invoices", t, Some(json!({ "project": pid }))).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let (status, rate) = call(&h, Method::PUT, &format!("/api/invoice/projects/{pid}/rate"), t, Some(json!({ "hourly_rate": "150.00" }))).await;
+    assert_eq!(status, StatusCode::OK, "{rate}");
+    assert_eq!(rate["hourly_rate"], "150.00");
+
+    let (status, draft) = call(&h, Method::POST, "/api/invoice/invoices", t, Some(json!({ "project": pid, "notes": "Net 30" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{draft}");
+    assert_eq!(draft["summary"]["total"], "225.00");
+    assert_eq!(draft["summary"]["status"], "draft");
+    assert_eq!(draft["lines"][0]["person_name"], "Administrator", "names come from the people directory");
+    let iid = draft["summary"]["id"].as_str().unwrap();
+
+    // The project suite now treats the hours as billed.
+    let (_, mine) = call(&h, Method::GET, "/api/project/time/mine", t, None).await;
+    assert_eq!(mine[0]["billed"], true);
+    let (status, _) = call(&h, Method::DELETE, &format!("/api/project/time/{eid}"), t, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, issued) = call(&h, Method::POST, &format!("/api/invoice/invoices/{iid}/issue"), t, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert!(issued["summary"]["number"].as_str().unwrap().ends_with("-0001"));
+
+    let today = {
+        let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs() / 86_400;
+        // 1970-01-01 + d days, via the civil-date algorithm.
+        let z = d as i64 + 719_468;
+        let era = z.div_euclid(146_097);
+        let doe = z.rem_euclid(146_097);
+        let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        format!("{:04}-{:02}-{:02}", yoe + era * 400 + if month <= 2 { 1 } else { 0 }, month, day)
+    };
+    let (status, partial) = call(&h, Method::POST, &format!("/api/invoice/invoices/{iid}/payments"), t, Some(json!({ "amount": "100.00", "date": today, "method": "check", "reference": "1042" }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{partial}");
+    assert_eq!(partial["summary"]["status"], "partial");
+    assert_eq!(partial["summary"]["balance"], "125.00");
+    let (status, _) = call(&h, Method::POST, &format!("/api/invoice/invoices/{iid}/payments"), t, Some(json!({ "amount": "125.01", "date": today, "method": "check" }))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, content_type, bytes) = raw(&h, &format!("/api/invoice/invoices/{iid}/pdf"), &token).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(content_type, "application/pdf");
+    assert!(bytes.starts_with(b"%PDF-"));
+
+    let (status, list) = call(&h, Method::GET, &format!("/api/invoice/invoices?project={pid}"), t, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    // A drafter cannot see invoicing at all.
+    call(&h, Method::POST, "/api/people", t, Some(json!({ "name": "Dee", "email": "dee@ses.test", "password": "dee password 12", "roles": ["drafter"] }))).await;
+    let dee = login(&h, "dee@ses.test", "dee password 12").await;
+    let dee_token = dee["tokens"]["access"].as_str().unwrap();
+    assert_eq!(call(&h, Method::GET, "/api/invoice/invoices", Some(dee_token), None).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(raw(&h, &format!("/api/invoice/invoices/{iid}/pdf"), dee_token).await.0, StatusCode::FORBIDDEN);
+}
+
+/// With the development bypass on, requests need no token and run as the admin.
+#[tokio::test]
+async fn dev_bypass_admits_requests_as_the_first_administrator() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    let app = ses_server::build(graph, ses_server::Company::default(), true).unwrap();
+    app.auth.ensure_admin("admin@ses.test", Some("admin password 1".into())).unwrap();
+    let h = Harness { router: app.router, _dir: dir };
+
+    let (status, me) = call(&h, Method::GET, "/api/auth/me", None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["email"], "admin@ses.test");
+    assert_eq!(call(&h, Method::GET, "/api/project/projects", None, None).await.0, StatusCode::OK);
+    assert_eq!(call(&h, Method::GET, "/api/people", None, None).await.0, StatusCode::OK);
+
+    // Any credentials are accepted, and refresh keeps working for the desktop.
+    let (status, login) = call(&h, Method::POST, "/api/auth/login", None, Some(json!({ "email": "x", "password": "y" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&h, Method::POST, "/api/auth/refresh", None, Some(json!({ "refresh": login["tokens"]["refresh"] }))).await;
+    assert_eq!(status, StatusCode::OK);
+}

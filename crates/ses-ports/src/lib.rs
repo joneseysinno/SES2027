@@ -1,0 +1,40 @@
+//! Ports shared by every SES suite.
+//!
+//! A suite depends on this crate and on nothing from any sibling suite. The
+//! server binary is the composition root that hands each suite the trait
+//! objects it needs.
+
+pub mod auth;
+pub mod billing;
+pub mod directory;
+pub mod error;
+pub mod graph;
+pub mod node;
+pub mod roles;
+pub mod shared;
+pub mod suite;
+
+#[cfg(feature = "client")]
+pub mod client;
+#[cfg(feature = "server")]
+pub mod http;
+
+pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
+pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
+pub use error::{SesError, SesResult};
+pub use graph::{
+    Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, NewEdge, Op,
+};
+pub use node::{spaces, NodeRef, SpaceDecl};
+pub use roles::{Principal, Role};
+pub use shared::ProjectSummary;
+pub use suite::{NavItem, ProjectSection, SuiteMeta};
+
+/// Milliseconds since the Unix epoch, used for every stored timestamp.
+pub fn now_ms() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}

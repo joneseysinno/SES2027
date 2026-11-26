@@ -1,0 +1,54 @@
+# SES Suite
+
+A desktop app (Dioxus) and server (Axum) for engineers, drafters, accountants and billing. Data lives in an embedded [infinite-db](https://crates.io/crates/infinite-db) 0.4.0 graph; there is no separate database to install.
+
+## Run it
+
+```powershell
+# 1. Start the server (first run prints the administrator password once)
+cargo run -p ses-server
+
+# 2. Start the desktop app
+cargo run -p ses-desktop          # or: dx serve --platform desktop  (from crates/ses-desktop)
+```
+
+The desktop talks to `http://127.0.0.1:8080` by default. Change it under "Server settings" on the sign-in screen, or set `SES_URL`.
+
+Server settings (environment variables):
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SES_DATA_DIR` | `./data` | Where the graph database lives |
+| `SES_ADDR` | `127.0.0.1:8080` | Listen address |
+| `SES_ADMIN_EMAIL` | `admin@ses.local` | First administrator (created only when the directory is empty) |
+| `SES_ADMIN_PASSWORD` | random, printed once | First administrator's password |
+| `SES_COMPANY_NAME` | `SES Structural Engineering` | Printed on invoices |
+| `SES_COMPANY_ADDRESS` | empty | Invoice address lines, separated by `;` |
+
+Tests: `cargo test --workspace`.
+
+## How it fits together
+
+```
+crates/ses-ports    traits and wire types every suite shares (no suite depends on another)
+crates/ses-graph    the only crate that calls InfiniteDb
+crates/ses-calc     pure calculators (crane-pad bearing check)
+crates/ses-ui       shared Dioxus styling, API access, small components
+crates/ses-server   composition root: auth, people, mounts each suite under /api/<suite>
+crates/ses-desktop  composition root: sign-in, sidebar, one route per suite screen
+suites/project      clients, projects, tasks, time + approval, activity feed
+suites/analysis     calculators and saved runs per project
+suites/invoice      rates, invoices from approved time, payments, PDF
+```
+
+Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.
+
+## Add a suite
+
+1. Create `suites/<name>` with `server` and `ui` features, depending only on `ses-ports` (and `ses-ui` for screens).
+2. Pick unused space ids in `ses-ports/src/node.rs` (1 to 126) and implement `SuiteMeta`.
+3. In `ses-server/src/lib.rs`: add the suite to `suites()`, construct its service, and `.nest("/<name>", router)`.
+4. In `ses-desktop/src/routes.rs`: add its routes and its `SuiteMeta` to `suites()`.
+5. Optional: to give projects a department of its own, return a `ProjectSection` from `SuiteMeta::project_sections` (icon, label, route under `/projects/:id/...`) and add it to `ORDER` in `ses-desktop/src/departments.rs`. If you want an item list in the tree, add a section arm in `ses-desktop/src/project_tree.rs`.
+
+Nothing else is touched, so only the new suite and the two composition roots recompile.
