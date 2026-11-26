@@ -10,6 +10,7 @@ use printpdf::{
 };
 
 use crate::dto::*;
+use ses_ports::fmt::{fmt_money, hours_minutes};
 
 /// Who is billing. Printed at the top of every invoice.
 #[derive(Debug, Clone)]
@@ -218,7 +219,7 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
         for (i, text) in desc.iter().enumerate() {
             c.text(text, 8.5, 72.0, c.y - i as f32 * 4.1, false);
         }
-        c.text_right(&fmt_hours(line.minutes), 8.5, 150.0, c.y, false);
+        c.text_right(&hours_minutes(line.minutes), 8.5, 150.0, c.y, false);
         c.text_right(&fmt_money(line.rate), 8.5, 169.0, c.y, false);
         c.text_right(&fmt_money(line.amount), 8.5, RIGHT, c.y, false);
         c.y -= height;
@@ -229,7 +230,7 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
 
     // --- totals ---
     c.ensure(34.0);
-    c.text_right(&format!("{} hours", fmt_hours(total_minutes)), 9.0, 150.0, c.y, false);
+    c.text_right(&format!("{} hours", hours_minutes(total_minutes)), 9.0, 150.0, c.y, false);
     let mut totals: Vec<(&str, String, bool)> = vec![("Total", fmt_money(s.total), true)];
     if !detail.payments.is_empty() || s.paid > rust_decimal::Decimal::ZERO {
         totals.push(("Paid", fmt_money(s.paid), false));

@@ -1,54 +1,42 @@
 use dioxus::prelude::*;
-use ses_ports::{NodeRef, ProjectSummary};
-use ses_ui::{act, reload, show, show_error, use_api, use_principal, Badge, PageHeader};
+use ses_ports::NodeRef;
+use ses_ui::{
+    fmt_money, reload, show, status_badge, use_action, use_api, use_get, use_principal, use_project_scope, Badge,
+    Card, ClickableRow, EmptyState, PageHeader, ProjectLabel, ProjectSelect, TextArea, TextInput, Tone, TotalLine,
+};
 
-use super::{status_tone, BASE};
+use super::{invoice_path, BASE};
 use crate::dto::*;
 
 #[component]
 pub fn InvoicesPage() -> Element {
-    rsx! { InvoicesView { project: None } }
+    rsx! { InvoicesView {} }
 }
 
 /// The same list inside a project: only that project's invoices, and new
-/// drafts are created for it.
+/// drafts are created for it. Keyed by project so the filter and the form
+/// start fresh in each project.
 #[component]
 pub fn ProjectInvoicesPage(id: ReadSignal<String>) -> Element {
-    rsx! { InvoicesView { key: "{id}", project: Some(id()) } }
+    rsx! { InvoicesView { key: "{id}" } }
 }
 
 #[component]
-fn InvoicesView(project: Option<String>) -> Element {
-    let api = use_api();
+fn InvoicesView() -> Element {
     let me = use_principal();
     let nav = navigator();
+    let scope = use_project_scope();
     let mut adding = use_signal(|| false);
     let mut filter = use_signal(|| "open".to_string());
-    let fixed = project.clone();
-    // Where an invoice lives: under the project when there is one.
-    let invoice_path = {
-        let fixed = project.clone();
-        move |id: NodeRef| match &fixed {
-            Some(p) => format!("/projects/{p}/billing/invoices/{id}"),
-            None => format!("/invoices/{id}"),
-        }
-    };
 
-    let invoices = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            let url = match &project {
-                Some(p) => format!("{BASE}/invoices?project={p}"),
-                None => format!("{BASE}/invoices"),
-            };
-            async move { api.get::<Vec<InvoiceSummary>>(&url).await }
-        })
-    };
+    let invoices = use_get::<Vec<InvoiceSummary>>(move || match scope {
+        Some(p) => format!("{BASE}/invoices?project={}", p()),
+        None => format!("{BASE}/invoices"),
+    });
 
     rsx! {
         PageHeader { title: "Invoices", subtitle: "Bills drawn from approved time, and what has been paid",
-            select { style: "width:auto", value: "{filter}", onchange: move |e| filter.set(e.value()),
+            select { value: "{filter}", onchange: move |e| filter.set(e.value()),
                 option { value: "open", "Outstanding" }
                 option { value: "draft", "Drafts" }
                 option { value: "all", "All" }
@@ -60,13 +48,10 @@ fn InvoicesView(project: Option<String>) -> Element {
             }
         }
         if adding() {
-            NewInvoiceForm { project: fixed.clone(), on_created: {
-                let invoice_path = invoice_path.clone();
-                move |id: NodeRef| {
-                    adding.set(false);
-                    reload(invoices);
-                    nav.push(invoice_path(id));
-                }
+            NewInvoiceForm { on_created: move |id: NodeRef| {
+                adding.set(false);
+                reload(invoices);
+                nav.push(invoice_path(scope, &id.to_string()));
             } }
         }
         div { class: "card",
@@ -81,7 +66,7 @@ fn InvoicesView(project: Option<String>) -> Element {
                     })
                     .collect();
                 if shown.is_empty() {
-                    return rsx! { div { class: "empty", "Nothing to show here." } };
+                    return rsx! { EmptyState { message: "Nothing to show here." } };
                 }
                 let balance: rust_decimal::Decimal = shown.iter().map(|i| i.balance).sum();
                 rsx! {
@@ -92,28 +77,23 @@ fn InvoicesView(project: Option<String>) -> Element {
                         } }
                         tbody {
                             for i in shown.iter() {
-                                tr { key: "{i.id}", class: "clickable",
-                                    onclick: {
-                                        let id = i.id;
-                                        let invoice_path = invoice_path.clone();
-                                        move |_| { nav.push(invoice_path(id)); }
-                                    },
+                                ClickableRow { key: "{i.id}", to: invoice_path(scope, &i.id.to_string()),
                                     td { class: "mono", "{i.number.clone().unwrap_or_else(|| \"Draft\".to_string())}" }
                                     td { "{i.client_name}" }
-                                    td { span { class: "mono", "{i.project_code}" } " {i.project_name}" }
+                                    td { ProjectLabel { code: i.project_code.clone(), name: i.project_name.clone() } }
                                     td { "{i.issue_date.clone().unwrap_or_default()}" }
                                     td { "{i.due_date.clone().unwrap_or_default()}" }
                                     td { class: "num", "{fmt_money(i.total)}" }
                                     td { class: "num", "{fmt_money(i.balance)}" }
                                     td {
-                                        Badge { text: i.status.label(), tone: status_tone(i.status) }
-                                        if i.overdue { " " Badge { text: "Overdue", tone: "bad" } }
+                                        {status_badge(i.status)}
+                                        if i.overdue { " " Badge { text: "Overdue", tone: Tone::Bad } }
                                     }
                                 }
                             }
                         }
                     }
-                    div { class: "muted right", "Balance shown: {fmt_money(balance)}" }
+                    TotalLine { text: format!("Balance shown: {}", fmt_money(balance)) }
                 }
             })}
         }
@@ -121,35 +101,29 @@ fn InvoicesView(project: Option<String>) -> Element {
 }
 
 #[component]
-fn NewInvoiceForm(project: Option<String>, on_created: EventHandler<NodeRef>) -> Element {
+fn NewInvoiceForm(on_created: EventHandler<NodeRef>) -> Element {
     let api = use_api();
-    let error = use_signal(|| None::<String>);
-    let fixed = project.clone();
-    let mut project = use_signal(move || project.clone().unwrap_or_default());
-    let mut through = use_signal(String::new);
-    let mut notes = use_signal(String::new);
-
-    let projects = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ProjectSummary>>("/api/project/projects").await }
-        })
-    };
+    let action = use_action();
+    let scope = use_project_scope();
+    let picked = use_signal(String::new);
+    let through = use_signal(String::new);
+    let notes = use_signal(String::new);
 
     let create = move |_| {
         let api = api.clone();
-        let Ok(project_id) = project().parse::<NodeRef>() else {
-            let mut error = error;
-            error.set(Some("Choose a project.".into()));
-            return;
+        let project = match scope {
+            Some(id) => id(),
+            None => picked(),
+        };
+        let Ok(project_id) = project.parse::<NodeRef>() else {
+            return action.fail("Choose a project.");
         };
         let body = NewInvoice {
             project: project_id,
             through: Some(through()).filter(|t| !t.trim().is_empty()),
             notes: notes(),
         };
-        act(error, async move {
+        action.run(async move {
             let detail: InvoiceDetail = api.post(&format!("{BASE}/invoices"), &body).await?;
             on_created.call(detail.summary.id);
             Ok(())
@@ -157,30 +131,14 @@ fn NewInvoiceForm(project: Option<String>, on_created: EventHandler<NodeRef>) ->
     };
 
     rsx! {
-        div { class: "card",
-            h2 { "New invoice" }
-            div { class: "muted", style: "margin-bottom:10px",
-                "Draws every approved, billable hour not yet invoiced for the project, at its current rate."
-            }
-            {show_error(error)}
+        Card { title: "New invoice", note: "Draws every approved, billable hour not yet invoiced for the project, at its current rate.",
+            {action.error()}
             div { class: "form-row",
-                if fixed.is_none() {
-                    label { class: "field", span { "Project" }
-                        select { value: "{project}", onchange: move |e| project.set(e.value()),
-                            option { value: "", "Select a project…" }
-                            if let Some(Ok(list)) = &*projects.read() {
-                                for p in list.iter() {
-                                    option { key: "{p.id}", value: "{p.id}", "{p.code} · {p.name}" }
-                                }
-                            }
-                        } }
-                }
-                label { class: "field", span { "Work through (optional)" }
-                    input { r#type: "date", value: "{through}", oninput: move |e| through.set(e.value()) } }
+                ProjectSelect { value: picked }
+                TextInput { label: "Work through (optional)", value: through, kind: "date" }
             }
-            label { class: "field", span { "Notes (printed on the invoice)" }
-                textarea { value: "{notes}", oninput: move |e| notes.set(e.value()) } }
-            button { class: "btn primary", onclick: create, "Create draft" }
+            TextArea { label: "Notes (printed on the invoice)", value: notes }
+            button { class: "btn primary", disabled: action.busy(), onclick: create, "Create draft" }
         }
     }
 }

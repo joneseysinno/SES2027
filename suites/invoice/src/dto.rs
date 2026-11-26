@@ -146,42 +146,10 @@ pub struct InvoiceDetail {
     pub can_pay: bool,
 }
 
-/// `1234.5` -> `$1,234.50`; negatives read `-$12.00`.
-pub fn fmt_money(amount: Decimal) -> String {
-    let rounded = amount.round_dp(2);
-    let negative = rounded.is_sign_negative() && !rounded.is_zero();
-    let text = format!("{:.2}", rounded.abs());
-    let (whole, cents) = text.split_once('.').unwrap_or((&text, "00"));
-    let mut grouped = String::new();
-    for (i, ch) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i) % 3 == 0 {
-            grouped.push(',');
-        }
-        grouped.push(ch);
-    }
-    format!("{}${grouped}.{cents}", if negative { "-" } else { "" })
-}
-
-/// `90` -> `1:30`.
-pub fn fmt_hours(minutes: u32) -> String {
-    format!("{}:{:02}", minutes / 60, minutes % 60)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use rust_decimal_macros::dec;
-
-    #[test]
-    fn money_formats_with_grouping() {
-        assert_eq!(fmt_money(dec!(0)), "$0.00");
-        assert_eq!(fmt_money(dec!(5)), "$5.00");
-        assert_eq!(fmt_money(dec!(999.5)), "$999.50");
-        assert_eq!(fmt_money(dec!(1234.567)), "$1,234.57");
-        assert_eq!(fmt_money(dec!(1000000)), "$1,000,000.00");
-        assert_eq!(fmt_money(dec!(-12)), "-$12.00");
-        assert_eq!(fmt_money(dec!(-0.001)), "$0.00");
-    }
 
     #[test]
     fn decimals_travel_as_strings() {

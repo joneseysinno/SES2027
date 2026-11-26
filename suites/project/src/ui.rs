@@ -8,26 +8,43 @@ mod project;
 mod projects;
 mod tasks_card;
 mod time;
+mod tree;
 
 pub use approvals::ApprovalsPage;
 pub use project::{ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage, ProjectTimePage};
 pub use projects::ProjectsPage;
 pub use time::MyTimePage;
+pub use tree::OverviewTree;
+
+use ses_ui::{Status, Tone};
 
 use crate::dto::{ProjectStatus, TimeStatus};
 
-pub(crate) fn status_tone(status: TimeStatus) -> &'static str {
-    match status {
-        TimeStatus::Draft => "",
-        TimeStatus::Submitted => "info",
-        TimeStatus::Approved => "ok",
-        TimeStatus::Rejected => "bad",
+/// Where this suite's API lives.
+pub(crate) const BASE: &str = "/api/project";
+
+impl Status for TimeStatus {
+    fn label(self) -> &'static str {
+        TimeStatus::label(self)
+    }
+    fn tone(self) -> Tone {
+        match self {
+            TimeStatus::Draft => Tone::Neutral,
+            TimeStatus::Submitted => Tone::Info,
+            TimeStatus::Approved => Tone::Ok,
+            TimeStatus::Rejected => Tone::Bad,
+        }
     }
 }
 
-pub(crate) fn project_tone(status: ProjectStatus) -> &'static str {
-    match status {
-        ProjectStatus::Active => "ok",
-        ProjectStatus::Closed => "",
+impl Status for ProjectStatus {
+    fn label(self) -> &'static str {
+        ProjectStatus::label(self)
+    }
+    fn tone(self) -> Tone {
+        match self {
+            ProjectStatus::Active => Tone::Ok,
+            ProjectStatus::Closed => Tone::Neutral,
+        }
     }
 }

@@ -36,7 +36,7 @@ Tests: `cargo test --workspace`.
 crates/ses-ports    traits and wire types every suite shares (no suite depends on another)
 crates/ses-graph    the only crate that calls InfiniteDb
 crates/ses-calc     pure calculators (crane-pad bearing check)
-crates/ses-ui       shared Dioxus styling, API access, small components
+crates/ses-ui       shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
 crates/ses-server   composition root: auth, people, mounts each suite under /api/<suite>
 crates/ses-desktop  composition root: sign-in, sidebar, one route per suite screen
 suites/project      clients, projects, tasks, time + approval, activity feed
@@ -52,6 +52,8 @@ Suites reach each other only through ports in `ses-ports` (`BillableTime`, `Proj
 2. Pick unused space ids in `ses-ports/src/node.rs` (1 to 126) and implement `SuiteMeta`.
 3. In `ses-server/src/lib.rs`: add the suite to `suites()`, construct its service, and `.nest("/<name>", router)`.
 4. In `ses-desktop/src/routes.rs`: add its routes and its `SuiteMeta` to `suites()`.
-5. Optional: to give projects a department of its own, return a `ProjectSection` from `SuiteMeta::project_sections` (icon, label, route under `/projects/:id/...`) and add it to `ORDER` in `ses-desktop/src/departments.rs`. If you want an item list in the tree, add a section arm in `ses-desktop/src/project_tree.rs`.
+5. Optional: to give projects a department of its own, return a `ProjectSection` from `SuiteMeta::project_sections` (icon, label, route under `/projects/:id/...`) and add it to `ORDER` in `ses-desktop/src/departments.rs`. For items in the project tree, export a branch component from the suite (built from `ses_ui::TreeLeaf`, `TreeGroup`, `TreeEmpty`) and add one arm for it to `tree_branch` in `ses-desktop/src/routes.rs`.
+
+Write each screen once. Pages under `/projects/:id` sit inside a layout that provides the project scope, so a screen calls `ses_ui::use_project_scope()` to learn whether it is inside a project, and `ses_ui::scoped_path` to build links that stay there. Build screens from `ses-ui`: `use_get` to load data, `use_action` for buttons (busy flag and one error slot), the form fields, and `Tone`/`Status` for badges. Debug builds link a gallery of every shared component at `/dev/ui`.
 
 Nothing else is touched, so only the new suite and the two composition roots recompile.

@@ -1,25 +1,33 @@
 use dioxus::prelude::*;
 use ses_ports::auth::{NewPerson, PersonDto, SetPassword, UpdatePerson};
 use ses_ports::{NodeRef, Principal, Role};
-use ses_ui::{act, reload, show, show_error, use_api, Badge, PageHeader};
+use ses_ui::{
+    reload, show, use_action, use_api, use_directory, use_get, Action, Badge, InputButton, PageHeader, RequireRole,
+    TextInput, Tone,
+};
 
 #[component]
 pub fn PeoplePage() -> Element {
-    let api = use_api();
     let me = use_context::<Principal>();
-    let error = use_signal(|| None::<String>);
-    let mut adding = use_signal(|| false);
-
-    if !me.is_admin() {
-        return rsx! { div { class: "banner error", "Only administrators can manage people." } };
+    rsx! {
+        RequireRole { allowed: me.is_admin(), message: "Only administrators can manage people.",
+            PeopleList {}
+        }
     }
+}
 
-    let people = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<PersonDto>>("/api/people").await }
-        })
+#[component]
+fn PeopleList() -> Element {
+    let me = use_context::<Principal>();
+    let action = use_action();
+    let mut adding = use_signal(|| false);
+    let people = use_get::<Vec<PersonDto>>(|| "/api/people".to_string());
+    // The app-wide directory labels people on every other screen; refresh it
+    // too when someone is added or changed here.
+    let directory = use_directory();
+    let refresh = move || {
+        reload(people);
+        reload(directory);
     };
 
     rsx! {
@@ -28,9 +36,9 @@ pub fn PeoplePage() -> Element {
                 if adding() { "Cancel" } else { "Add person" }
             }
         }
-        {show_error(error)}
+        {action.error()}
         if adding() {
-            NewPersonForm { error, on_created: move |_| { adding.set(false); reload(people); } }
+            NewPersonForm { action, on_created: move |_| { adding.set(false); refresh(); } }
         }
         div { class: "card",
             {show(people, |list| rsx! {
@@ -38,7 +46,7 @@ pub fn PeoplePage() -> Element {
                     thead { tr { th { "Name" } th { "Email" } th { "Roles" } th { "Status" } th { "" } } }
                     tbody {
                         for p in list.iter() {
-                            PersonRow { key: "{p.id}", person: p.clone(), is_me: p.id == me.person, error, on_change: move |_| reload(people) }
+                            PersonRow { key: "{p.id}", person: p.clone(), is_me: p.id == me.person, action, on_change: move |_| refresh() }
                         }
                     }
                 }
@@ -48,11 +56,9 @@ pub fn PeoplePage() -> Element {
 }
 
 #[component]
-fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_change: EventHandler<()>) -> Element {
+fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHandler<()>) -> Element {
     let api = use_api();
     let id = person.id;
-    let mut resetting = use_signal(|| false);
-    let mut password = use_signal(String::new);
 
     let toggle_role = {
         let api = api.clone();
@@ -64,7 +70,7 @@ fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_c
             if on {
                 roles.push(role);
             }
-            act(error, async move {
+            action.run(async move {
                 let _: PersonDto = patch(&api, id, &UpdatePerson { roles: Some(roles), ..Default::default() }).await?;
                 on_change.call(());
                 Ok(())
@@ -77,7 +83,7 @@ fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_c
         let active = person.active;
         move |_| {
             let api = api.clone();
-            act(error, async move {
+            action.run(async move {
                 let _: PersonDto = patch(&api, id, &UpdatePerson { active: Some(!active), ..Default::default() }).await?;
                 on_change.call(());
                 Ok(())
@@ -87,13 +93,10 @@ fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_c
 
     let save_password = {
         let api = api.clone();
-        move |_| {
+        move |password: String| {
             let api = api.clone();
-            let pw = password();
-            act(error, async move {
-                api.post_unit(&format!("/api/people/{id}/password"), &SetPassword { password: pw }).await?;
-                resetting.set(false);
-                password.set(String::new());
+            action.run(async move {
+                api.post_unit(&format!("/api/people/{id}/password"), &SetPassword { password }).await?;
                 Ok(())
             });
         }
@@ -106,7 +109,7 @@ fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_c
             td {
                 div { class: "actions",
                     for role in Role::ALL {
-                        label { key: "{role.label()}", class: "inline-check", style: "margin:0",
+                        label { key: "{role.label()}", class: "inline-check",
                             input {
                                 r#type: "checkbox",
                                 checked: person.roles.contains(&role),
@@ -120,19 +123,27 @@ fn PersonRow(person: PersonDto, is_me: bool, error: Signal<Option<String>>, on_c
                     }
                 }
             }
-            td { Badge { text: if person.active { "Active" } else { "Inactive" }, tone: if person.active { "ok" } else { "bad" } } }
-            td { class: "right",
-                if resetting() {
-                    div { class: "actions",
-                        input { r#type: "password", value: "{password}", placeholder: "New password", oninput: move |e| password.set(e.value()) }
-                        button { class: "btn small primary", onclick: save_password, "Save" }
-                        button { class: "btn small", onclick: move |_| resetting.set(false), "Cancel" }
-                    }
+            td {
+                if person.active {
+                    Badge { text: "Active", tone: Tone::Ok }
                 } else {
-                    div { class: "actions",
-                        button { class: "btn small", onclick: move |_| resetting.set(true), "Set password" }
-                        if !is_me {
-                            button { class: "btn small", onclick: set_active, if person.active { "Deactivate" } else { "Reactivate" } }
+                    Badge { text: "Inactive", tone: Tone::Bad }
+                }
+            }
+            td { class: "right",
+                div { class: "actions",
+                    InputButton {
+                        label: "Set password",
+                        confirm_label: "Save",
+                        placeholder: "New password",
+                        input_type: "password",
+                        small: true,
+                        busy: action.busy(),
+                        on_submit: save_password,
+                    }
+                    if !is_me {
+                        button { class: "btn small", disabled: action.busy(), onclick: set_active,
+                            if person.active { "Deactivate" } else { "Reactivate" }
                         }
                     }
                 }
@@ -146,18 +157,18 @@ async fn patch(api: &ses_ports::client::ApiClient, id: NodeRef, body: &UpdatePer
 }
 
 #[component]
-fn NewPersonForm(error: Signal<Option<String>>, on_created: EventHandler<()>) -> Element {
+fn NewPersonForm(action: Action, on_created: EventHandler<()>) -> Element {
     let api = use_api();
-    let mut name = use_signal(String::new);
-    let mut email = use_signal(String::new);
-    let mut password = use_signal(String::new);
+    let name = use_signal(String::new);
+    let email = use_signal(String::new);
+    let password = use_signal(String::new);
     let mut roles = use_signal(|| vec![Role::Drafter]);
 
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let api = api.clone();
         let body = NewPerson { name: name(), email: email(), password: password(), roles: roles() };
-        act(error, async move {
+        action.run(async move {
             let _: PersonDto = api.post("/api/people", &body).await?;
             on_created.call(());
             Ok(())
@@ -168,13 +179,13 @@ fn NewPersonForm(error: Signal<Option<String>>, on_created: EventHandler<()>) ->
         form { class: "card", onsubmit: submit,
             h2 { "Add a person" }
             div { class: "form-row",
-                label { class: "field", span { "Name" } input { value: "{name}", oninput: move |e| name.set(e.value()) } }
-                label { class: "field", span { "Email" } input { r#type: "email", value: "{email}", oninput: move |e| email.set(e.value()) } }
-                label { class: "field", span { "First password" } input { r#type: "password", value: "{password}", oninput: move |e| password.set(e.value()) } }
+                TextInput { label: "Name", value: name }
+                TextInput { label: "Email", value: email, kind: "email" }
+                TextInput { label: "First password", value: password, kind: "password" }
             }
             div { class: "actions", style: "margin-bottom:12px",
                 for role in Role::ALL {
-                    label { key: "{role.label()}", class: "inline-check", style: "margin:0",
+                    label { key: "{role.label()}", class: "inline-check",
                         input {
                             r#type: "checkbox",
                             checked: roles().contains(&role),
@@ -189,7 +200,7 @@ fn NewPersonForm(error: Signal<Option<String>>, on_created: EventHandler<()>) ->
                     }
                 }
             }
-            button { class: "btn primary", r#type: "submit", "Create account" }
+            button { class: "btn primary", r#type: "submit", disabled: action.busy(), "Create account" }
         }
     }
 }

@@ -8,6 +8,7 @@ pub mod auth;
 pub mod billing;
 pub mod directory;
 pub mod error;
+pub mod fmt;
 pub mod graph;
 pub mod node;
 pub mod roles;

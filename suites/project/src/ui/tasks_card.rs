@@ -1,22 +1,14 @@
 use dioxus::prelude::*;
-use ses_ports::auth::PersonDto;
 use ses_ports::NodeRef;
-use ses_ui::{act, person_name, use_api};
+use ses_ui::{person_name, use_api, use_directory, Action, Card, EmptyState};
 
+use super::BASE;
 use crate::dto::*;
 
-const BASE: &str = "/api/project";
-
-type Directory = Resource<Result<Vec<PersonDto>, ses_ui::ApiError>>;
-
 #[component]
-pub(super) fn TasksCard(
-    detail: ProjectDetail,
-    directory: Directory,
-    error: Signal<Option<String>>,
-    on_change: EventHandler<()>,
-) -> Element {
+pub(super) fn TasksCard(detail: ProjectDetail, action: Action, on_change: EventHandler<()>) -> Element {
     let api = use_api();
+    let directory = use_directory();
     let mut name = use_signal(String::new);
     let closed = detail.project.status == ProjectStatus::Closed;
     let project = detail.project.id;
@@ -27,15 +19,14 @@ pub(super) fn TasksCard(
         move |_| {
             let api = api.clone();
             let task_name = name();
-            act(error, async move {
+            if task_name.trim().is_empty() {
+                return action.fail("Give the task a name.");
+            }
+            action.run(async move {
                 let _: TaskDto = api
                     .post(
                         &format!("{BASE}/projects/{project}/tasks"),
-                        &NewTask {
-                            name: task_name,
-                            description: String::new(),
-                            assignee: None,
-                        },
+                        &NewTask { name: task_name, description: String::new(), assignee: None },
                     )
                     .await?;
                 name.set(String::new());
@@ -46,10 +37,9 @@ pub(super) fn TasksCard(
     };
 
     rsx! {
-        div { class: "card",
-            h2 { "Tasks" }
+        Card { title: "Tasks",
             if detail.tasks.is_empty() {
-                div { class: "empty", "No tasks yet." }
+                EmptyState { message: "No tasks yet." }
             }
             table {
                 tbody {
@@ -67,7 +57,7 @@ pub(super) fn TasksCard(
                                                 move |e: FormEvent| {
                                                     let api = api.clone();
                                                     let status = if e.checked() { TaskStatus::Done } else { TaskStatus::Open };
-                                                    act(error, async move {
+                                                    action.run(async move {
                                                         let _: TaskDto = api
                                                             .post(&format!("{BASE}/tasks/{tid}/status"), &SetTaskStatus { status })
                                                             .await?;
@@ -87,7 +77,7 @@ pub(super) fn TasksCard(
                                                 move |e: FormEvent| {
                                                     let api = api.clone();
                                                     let assignee = e.value().parse::<NodeRef>().ok();
-                                                    act(error, async move {
+                                                    action.run(async move {
                                                         let _: TaskDto = api
                                                             .post(&format!("{BASE}/tasks/{tid}/assign"), &AssignTask { assignee })
                                                             .await?;
@@ -109,9 +99,9 @@ pub(super) fn TasksCard(
                 }
             }
             if detail.can_work && !closed {
-                div { class: "actions", style: "margin-top:10px",
+                div { class: "actions",
                     input { value: "{name}", placeholder: "New task name", oninput: move |e| name.set(e.value()) }
-                    button { class: "btn", onclick: add, "Add" }
+                    button { class: "btn", disabled: action.busy(), onclick: add, "Add" }
                 }
             }
         }

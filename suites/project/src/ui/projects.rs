@@ -1,26 +1,19 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{act, reload, show, show_error, use_api, use_principal, Badge, PageHeader};
+use ses_ui::{
+    project_path, reload, show_list, status_badge, use_action, use_api, use_get, use_principal, ApiError, Card,
+    ClickableRow, Field, PageHeader, TextArea, TextInput,
+};
 
-use super::project_tone;
+use super::BASE;
 use crate::dto::*;
-
-const PROJECT_BASE: &str = "/api/project";
 
 #[component]
 pub fn ProjectsPage() -> Element {
-    let api = use_api();
     let me = use_principal();
     let nav = navigator();
     let mut show_form = use_signal(|| false);
-
-    let projects = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ProjectDto>>(&format!("{PROJECT_BASE}/projects")).await }
-        })
-    };
+    let projects = use_get::<Vec<ProjectDto>>(|| format!("{BASE}/projects"));
 
     rsx! {
         PageHeader { title: "Projects", subtitle: "Everything you can see, newest work first",
@@ -34,34 +27,22 @@ pub fn ProjectsPage() -> Element {
             NewProjectForm { on_created: move |id: NodeRef| {
                 show_form.set(false);
                 reload(projects);
-                nav.push(format!("/projects/{id}"));
+                nav.push(project_path(&id.to_string(), ""));
             } }
         }
         div { class: "card",
-            {show(projects, |list| {
-                if list.is_empty() {
-                    return rsx! { div { class: "empty", "No projects yet." } };
-                }
-                rsx! {
-                    table {
-                        thead { tr {
-                            th { "Code" } th { "Name" } th { "Client" } th { "Status" }
-                        } }
-                        tbody {
-                            for p in list.iter() {
-                                tr { key: "{p.id}", class: "clickable",
-                                    onclick: {
-                                        let id = p.id;
-                                        move |_| { nav.push(format!("/projects/{id}")); }
-                                    },
-                                    td { class: "mono", "{p.code}" }
-                                    td { "{p.name}" }
-                                    td { "{p.client_name}" }
-                                    td { Badge {
-                                        text: if p.status == ProjectStatus::Active { "Active" } else { "Closed" },
-                                        tone: project_tone(p.status),
-                                    } }
-                                }
+            {show_list(projects, "No projects yet.", |list| rsx! {
+                table {
+                    thead { tr {
+                        th { "Code" } th { "Name" } th { "Client" } th { "Status" }
+                    } }
+                    tbody {
+                        for p in list.iter() {
+                            ClickableRow { key: "{p.id}", to: project_path(&p.id.to_string(), ""),
+                                td { class: "mono", "{p.code}" }
+                                td { "{p.name}" }
+                                td { "{p.client_name}" }
+                                td { {status_badge(p.status)} }
                             }
                         }
                     }
@@ -74,81 +55,51 @@ pub fn ProjectsPage() -> Element {
 #[component]
 fn NewProjectForm(on_created: EventHandler<NodeRef>) -> Element {
     let api = use_api();
-    let error = use_signal(|| None::<String>);
-    let mut code = use_signal(String::new);
-    let mut name = use_signal(String::new);
-    let mut description = use_signal(String::new);
+    let action = use_action();
+    let code = use_signal(String::new);
+    let name = use_signal(String::new);
+    let description = use_signal(String::new);
     let mut client = use_signal(String::new);
-    let mut new_client = use_signal(String::new);
-    let mut busy = use_signal(|| false);
-
-    let clients = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ClientDto>>(&format!("{PROJECT_BASE}/clients")).await }
-        })
-    };
+    let new_client = use_signal(String::new);
+    let clients = use_get::<Vec<ClientDto>>(|| format!("{BASE}/clients"));
 
     let submit = move |_| {
         let api = api.clone();
-        busy.set(true);
         let (code, name, description) = (code(), name(), description());
         let (picked, typed) = (client(), new_client());
-        let done = move |busy_flag: Signal<bool>| {
-            let mut busy_flag = busy_flag;
-            busy_flag.set(false);
-        };
-        act(error, async move {
-            let result: Result<NodeRef, ses_ui::ApiError> = async {
-                let client_id = if !typed.trim().is_empty() {
-                    let created: ClientDto = api
-                        .post(
-                            &format!("{PROJECT_BASE}/clients"),
-                            &NewClient { name: typed.trim().to_string(), email: String::new(), notes: String::new() },
-                        )
-                        .await?;
-                    created.id
-                } else {
-                    picked.parse::<NodeRef>().map_err(|_| ses_ui::ApiError {
-                        status: 0,
-                        message: "Pick a client or type a new client's name.".into(),
-                    })?
-                };
-                let project: ProjectDto = api
+        if typed.trim().is_empty() && picked.parse::<NodeRef>().is_err() {
+            return action.fail("Pick a client or type a new client's name.");
+        }
+        action.run(async move {
+            let client_id = if !typed.trim().is_empty() {
+                let created: ClientDto = api
                     .post(
-                        &format!("{PROJECT_BASE}/projects"),
-                        &NewProject { code, name, description, client: client_id },
+                        &format!("{BASE}/clients"),
+                        &NewClient { name: typed.trim().to_string(), email: String::new(), notes: String::new() },
                     )
                     .await?;
-                Ok(project.id)
-            }
-            .await;
-            done(busy);
-            match result {
-                Ok(id) => {
-                    on_created.call(id);
-                    Ok(())
-                }
-                Err(e) => Err(e),
-            }
+                created.id
+            } else {
+                picked.parse::<NodeRef>().map_err(|_| ApiError { status: 0, message: "Pick a client.".into() })?
+            };
+            let project: ProjectDto = api
+                .post(&format!("{BASE}/projects"), &NewProject { code, name, description, client: client_id })
+                .await?;
+            on_created.call(project.id);
+            Ok(())
         });
     };
 
     rsx! {
-        div { class: "card",
-            h2 { "New project" }
-            {show_error(error)}
+        Card { title: "New project",
+            {action.error()}
             div { class: "form-row",
-                label { class: "field", span { "Project code" }
-                    input { value: "{code}", placeholder: "2027-014", oninput: move |e| code.set(e.value()) } }
-                label { class: "field", span { "Name" }
-                    input { value: "{name}", placeholder: "Crane pad, Plant 3", oninput: move |e| name.set(e.value()) } }
+                TextInput { label: "Project code", value: code, placeholder: "2027-014" }
+                TextInput { label: "Name", value: name, placeholder: "Crane pad, Plant 3" }
             }
-            label { class: "field", span { "Description" }
-                textarea { value: "{description}", oninput: move |e| description.set(e.value()) } }
+            TextArea { label: "Description", value: description }
             div { class: "form-row",
-                label { class: "field", span { "Client" }
+                Field { label: "Client",
                     select { value: "{client}", onchange: move |e| client.set(e.value()),
                         option { value: "", "Select a client…" }
                         if let Some(Ok(list)) = &*clients.read() {
@@ -156,11 +107,11 @@ fn NewProjectForm(on_created: EventHandler<NodeRef>) -> Element {
                                 option { key: "{c.id}", value: "{c.id}", "{c.name}" }
                             }
                         }
-                    } }
-                label { class: "field", span { "…or a new client" }
-                    input { value: "{new_client}", placeholder: "Client name", oninput: move |e| new_client.set(e.value()) } }
+                    }
+                }
+                TextInput { label: "…or a new client", value: new_client, placeholder: "Client name" }
             }
-            button { class: "btn primary", disabled: busy(), onclick: submit, "Create project" }
+            button { class: "btn primary", disabled: action.busy(), onclick: submit, "Create project" }
         }
     }
 }

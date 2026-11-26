@@ -1,51 +1,41 @@
 use std::collections::HashMap;
-use std::str::FromStr;
 
 use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::{NodeRef, ProjectSummary};
-use ses_ui::{act, reload, show, show_error, use_api, use_principal, Banner, PageHeader};
+use ses_ui::{
+    fmt_money, parse_money, reload, show_list, use_action, use_api, use_get, use_principal, use_projects, Action, Badge,
+    PageHeader, ProjectLabel, RequireRole, Tone,
+};
 
 use super::BASE;
 use crate::dto::*;
 
 #[component]
 pub fn RatesPage() -> Element {
-    let api = use_api();
     let me = use_principal();
-    let error = use_signal(|| None::<String>);
-
-    let projects = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ProjectSummary>>("/api/project/projects").await }
-        })
-    };
-    let rates = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<RateDto>>(&format!("{BASE}/rates")).await }
-        })
-    };
-
-    if !me.can_manage_billing() {
-        return rsx! { Banner { kind: "error", message: "Only billing staff set rates." } };
+    rsx! {
+        RequireRole { allowed: me.can_manage_billing(), message: "Only billing staff set rates.",
+            RatesList {}
+        }
     }
+}
+
+#[component]
+fn RatesList() -> Element {
+    let action = use_action();
+    let projects = use_projects();
+    let rates = use_get::<Vec<RateDto>>(|| format!("{BASE}/rates"));
 
     rsx! {
         PageHeader { title: "Rates", subtitle: "Hourly rate per project. New invoices use the current rate." }
-        {show_error(error)}
+        {action.error()}
         div { class: "card",
-            {show(projects, |list| {
+            {show_list(projects, "There are no projects yet.", |list| {
                 let current: HashMap<NodeRef, Decimal> = match &*rates.read() {
                     Some(Ok(r)) => r.iter().map(|r| (r.project, r.hourly_rate)).collect(),
                     _ => HashMap::new(),
                 };
-                if list.is_empty() {
-                    return rsx! { div { class: "empty", "There are no projects yet." } };
-                }
                 rsx! {
                     table {
                         thead { tr { th { "Project" } th { "Status" } th { class: "num", "Current rate" } th { "Set new rate ($/h)" } } }
@@ -55,7 +45,7 @@ pub fn RatesPage() -> Element {
                                     key: "{p.id}",
                                     project: p.clone(),
                                     current: current.get(&p.id).copied(),
-                                    error,
+                                    action,
                                     on_saved: move |_| reload(rates),
                                 }
                             }
@@ -68,19 +58,17 @@ pub fn RatesPage() -> Element {
 }
 
 #[component]
-fn RateRow(project: ProjectSummary, current: Option<Decimal>, error: Signal<Option<String>>, on_saved: EventHandler<()>) -> Element {
+fn RateRow(project: ProjectSummary, current: Option<Decimal>, action: Action, on_saved: EventHandler<()>) -> Element {
     let api = use_api();
     let mut text = use_signal(String::new);
     let id = project.id;
 
     let save = move |_| {
         let api = api.clone();
-        let Ok(rate) = Decimal::from_str(text().trim()) else {
-            let mut error = error;
-            error.set(Some("Enter the rate as a number such as 125 or 125.50.".into()));
-            return;
+        let Some(rate) = parse_money(&text()) else {
+            return action.fail("Enter the rate as a number such as 125 or 125.50.");
         };
-        act(error, async move {
+        action.run(async move {
             let _: RateDto = api.put(&format!("{BASE}/projects/{id}/rate"), &SetRate { hourly_rate: rate }).await?;
             text.set(String::new());
             on_saved.call(());
@@ -90,8 +78,14 @@ fn RateRow(project: ProjectSummary, current: Option<Decimal>, error: Signal<Opti
 
     rsx! {
         tr {
-            td { span { class: "mono", "{project.code}" } " {project.name}" }
-            td { "{project.status}" }
+            td { ProjectLabel { code: project.code.clone(), name: project.name.clone() } }
+            td {
+                if project.is_active() {
+                    Badge { text: "Active", tone: Tone::Ok }
+                } else {
+                    Badge { text: "Closed" }
+                }
+            }
             td { class: "num",
                 match current {
                     Some(rate) => rsx! { "{fmt_money(rate)}" },
@@ -101,7 +95,7 @@ fn RateRow(project: ProjectSummary, current: Option<Decimal>, error: Signal<Opti
             td {
                 div { class: "actions",
                     input { style: "width:120px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
-                    button { class: "btn small", onclick: save, "Save" }
+                    button { class: "btn small", disabled: action.busy(), onclick: save, "Save" }
                 }
             }
         }

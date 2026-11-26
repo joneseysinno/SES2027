@@ -218,5 +218,5 @@ impl InvoiceService {
 }
 
 pub(super) fn fmt_balance(cents: i64) -> String {
-    crate::dto::fmt_money(rust_decimal::Decimal::new(cents, 2))
+    ses_ports::fmt::fmt_money(rust_decimal::Decimal::new(cents, 2))
 }

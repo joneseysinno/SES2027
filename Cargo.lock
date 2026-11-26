@@ -4528,6 +4528,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "reqwest",
+ "rust_decimal",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -4566,6 +4567,8 @@ name = "ses-ui"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "rust_decimal",
+ "serde",
  "ses-ports",
 ]
 

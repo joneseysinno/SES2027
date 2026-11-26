@@ -24,3 +24,9 @@ pub struct ProjectSummary {
     /// `"active"` or `"closed"`.
     pub status: String,
 }
+
+impl ProjectSummary {
+    pub fn is_active(&self) -> bool {
+        self.status == "active"
+    }
+}

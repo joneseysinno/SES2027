@@ -119,7 +119,7 @@ fn App() -> Element {
                             "Debug builds sign you in automatically. Start the API, then press r in dx serve or relaunch."
                         }
                         if let Some(message) = notice {
-                            div { class: "banner bad", "{message}" }
+                            ses_ui::Banner { tone: ses_ui::Tone::Bad, message }
                         }
                         p { class: "muted", "In another terminal: cargo run -p ses-server" }
                     }
@@ -135,6 +135,8 @@ fn App() -> Element {
 #[component]
 fn SignedIn(principal: Principal) -> Element {
     use_context_provider(|| principal.clone());
+    // One people directory for every screen (see `ses_ui::use_directory`).
+    ses_ui::provide_directory();
     rsx! { Router::<Route> {} }
 }
 

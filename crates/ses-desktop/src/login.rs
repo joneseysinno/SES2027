@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
-use ses_ui::Banner;
+use ses_ui::{Banner, Tone};
 
 use crate::{settings, AuthState};
 
@@ -46,7 +46,7 @@ pub fn LoginPage(notice: Option<String>) -> Element {
                 h1 { "SES Suite" }
                 div { class: "sub", "Sign in with your company email." }
                 if let Some(message) = error() {
-                    Banner { kind: "error", message }
+                    Banner { tone: Tone::Bad, message }
                 }
                 label { class: "field", span { "Email" }
                     input {

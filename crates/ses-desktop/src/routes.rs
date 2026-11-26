@@ -4,15 +4,17 @@
 
 use dioxus::prelude::*;
 use ses_ports::SuiteMeta;
+use ses_ui::UiGallery;
 use suite_analysis::ui::{
-    AnalysisPage, CalculatorPage, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage, RunPage,
+    AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,
+    RunPage,
 };
 use suite_invoice::ui::{
-    InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage, ProjectRatePage, RatesPage,
+    BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage, ProjectRatePage, RatesPage,
 };
 use suite_project::ui::{
-    ApprovalsPage, MyTimePage, ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage, ProjectTimePage,
-    ProjectsPage,
+    ApprovalsPage, MyTimePage, OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage,
+    ProjectTimePage, ProjectsPage,
 };
 
 use crate::account::AccountPage;
@@ -32,6 +34,7 @@ pub enum Route {
         // Everything about one project. The shell shows the project tree
         // beside these pages. Fixed segments come before `:calculator`.
         #[nest("/projects/:id")]
+            #[layout(ProjectLayout)]
             #[route("/")]
             ProjectPage { id: String },
             #[route("/tasks")]
@@ -58,6 +61,7 @@ pub enum Route {
             ProjectRatePage { id: String },
             #[route("/billing/invoices/:invoice")]
             ProjectInvoicePage { id: String, invoice: String },
+            #[end_layout]
         #[end_nest]
         #[route("/time")]
         MyTimePage {},
@@ -82,9 +86,32 @@ pub enum Route {
         PeoplePage {},
         #[route("/account")]
         AccountPage {},
+        // Every shared ses-ui component on one page (linked in debug builds).
+        #[route("/dev/ui")]
+        UiGallery {},
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
+}
+
+/// Wraps every `/projects/:id/...` page. Screens read the project from this
+/// scope (`ses_ui::use_project_scope`), so one screen serves both the global
+/// and the in-project route and follows the route when it changes.
+#[component]
+fn ProjectLayout(id: ReadSignal<String>) -> Element {
+    ses_ui::provide_project_scope(id);
+    rsx! { Outlet::<Route> {} }
+}
+
+/// The project tree's branch for a department, drawn by the suite that owns
+/// it. `None` for a department with no suite yet.
+pub fn tree_branch(section: &str, project: ReadSignal<String>, current: ReadSignal<String>) -> Option<Element> {
+    match section {
+        "overview" => Some(rsx! { OverviewTree { project, current } }),
+        "engineering" => Some(rsx! { EngineeringTree { project, current } }),
+        "billing" => Some(rsx! { BillingTree { project, current } }),
+        _ => None,
+    }
 }
 
 /// Every suite the desktop hosts, in sidebar order.
@@ -114,5 +141,6 @@ mod tests {
         assert!(matches!(Route::from_str("/projects/p1/billing/rate"), Ok(Route::ProjectRatePage { .. })));
         assert!(matches!(Route::from_str("/projects/p1/billing/invoices/i1"), Ok(Route::ProjectInvoicePage { .. })));
         assert!(matches!(Route::from_str("/time"), Ok(Route::MyTimePage {})));
+        assert!(matches!(Route::from_str("/dev/ui"), Ok(Route::UiGallery {})));
     }
 }

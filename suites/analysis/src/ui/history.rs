@@ -1,59 +1,61 @@
-use dioxus::prelude::*;
-use ses_ports::{NodeRef, ProjectSummary};
-use ses_ui::{show, stamp, use_api, use_directory, person_name, use_principal, Banner, PageHeader};
+//! Analysis home: the calculators this person may run and saved runs. The
+//! same screen serves the global Analysis page and a project's Engineering
+//! department; inside a project the project is fixed.
 
+use dioxus::prelude::*;
+use ses_ui::{
+    show, stamp, use_get, use_get_when, use_principal, use_project_scope, Banner, Card, ClickableRow,
+    PageHeader, PersonName, ProjectSelect, Tone,
+};
+
+use super::{calculator_path, run_path, BASE};
 use crate::dto::*;
 
 #[component]
 pub fn AnalysisPage() -> Element {
-    let api = use_api();
+    rsx! { AnalysisHome {} }
+}
+
+/// Engineering home inside a project.
+#[component]
+pub fn ProjectEngineeringPage(id: ReadSignal<String>) -> Element {
+    let _ = id;
+    rsx! { AnalysisHome {} }
+}
+
+#[component]
+fn AnalysisHome() -> Element {
     let me = use_principal();
     let nav = navigator();
-    let directory = use_directory();
-    let mut project = use_signal(String::new);
+    let scope = use_project_scope();
+    let picked = use_signal(String::new);
 
-    let calculators = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<CalculatorInfo>>("/api/analysis/calculators").await }
-        })
-    };
-    let projects = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ProjectSummary>>("/api/project/projects").await }
-        })
-    };
-    let runs = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            let picked = project();
-            async move {
-                if picked.is_empty() {
-                    return Ok(None);
-                }
-                api.get::<Vec<RunDto>>(&format!("/api/analysis/projects/{picked}/runs")).await.map(Some)
-            }
-        })
+    let calculators = use_get::<Vec<CalculatorInfo>>(|| format!("{BASE}/calculators"));
+    let runs = use_get_when::<Vec<RunDto>>(move || {
+        let project = match scope {
+            Some(id) => id(),
+            None => picked(),
+        };
+        (!project.is_empty()).then(|| format!("{BASE}/projects/{project}/runs"))
+    });
+
+    let (title, subtitle) = match scope {
+        Some(_) => ("Engineering", "Run a calculator and keep the result with this project"),
+        None => ("Analysis", "Run a calculator, keep the result with the project"),
     };
 
     rsx! {
-        PageHeader { title: "Analysis", subtitle: "Run a calculator, keep the result with the project" }
-        Banner { kind: "warn", message: REVIEW_NOTICE }
+        PageHeader { title, subtitle }
+        Banner { tone: Tone::Warn, message: REVIEW_NOTICE }
         if me.can_run_analysis() {
             div { class: "cols",
                 {show(calculators, |list| rsx! {
                     for c in list.iter() {
-                        div { key: "{c.id}", class: "card",
-                            h2 { "{c.name}" }
-                            div { class: "muted", style: "margin-bottom:10px", "{c.description}" }
+                        Card { key: "{c.id}", title: c.name.clone(), note: c.description.clone(),
                             button { class: "btn primary",
                                 onclick: {
-                                    let id = c.id.clone();
-                                    move |_| { nav.push(format!("/analysis/{id}")); }
+                                    let path = calculator_path(scope, &c.id);
+                                    move |_| { nav.push(path.clone()); }
                                 },
                                 "Open"
                             }
@@ -62,41 +64,34 @@ pub fn AnalysisPage() -> Element {
                 })}
             }
         }
-        div { class: "card",
-            h2 { "Saved runs" }
-            label { class: "field", style: "max-width:420px", span { "Project" }
-                select { value: "{project}", onchange: move |e| project.set(e.value()),
-                    option { value: "", "Select a project…" }
-                    if let Some(Ok(list)) = &*projects.read() {
-                        for p in list.iter() {
-                            option { key: "{p.id}", value: "{p.id}", "{p.code} · {p.name}" }
-                        }
-                    }
-                } }
+        Card { title: "Saved runs",
+            ProjectSelect { value: picked, style: "max-width:420px" }
             {show(runs, |maybe| match maybe {
                 None => rsx! { div { class: "empty", "Choose a project to see its runs." } },
-                Some(list) if list.is_empty() => rsx! { div { class: "empty", "No runs saved for this project." } },
-                Some(list) => rsx! {
-                    table {
-                        thead { tr { th { "When" } th { "Title" } th { "Calculator" } th { "Result" } th { "By" } } }
-                        tbody {
-                            for r in list.iter() {
-                                tr { key: "{r.id}", class: "clickable",
-                                    onclick: {
-                                        let id: NodeRef = r.id;
-                                        move |_| { nav.push(format!("/analysis/runs/{id}")); }
-                                    },
-                                    td { "{stamp(r.created_at)}" }
-                                    td { "{r.title}" }
-                                    td { "{r.calculator_name} v{r.version}" }
-                                    td { {summary(r)} }
-                                    td { "{person_name(&directory, &r.author)}" }
-                                }
-                            }
-                        }
-                    }
-                },
+                Some(list) => runs_table(list, scope),
             })}
+        }
+    }
+}
+
+fn runs_table(list: &[RunDto], scope: Option<ReadSignal<String>>) -> Element {
+    if list.is_empty() {
+        return rsx! { div { class: "empty", "No runs saved for this project." } };
+    }
+    rsx! {
+        table {
+            thead { tr { th { "When" } th { "Title" } th { "Calculator" } th { "Result" } th { "By" } } }
+            tbody {
+                for r in list.iter() {
+                    ClickableRow { key: "{r.id}", to: run_path(scope, &r.id.to_string()),
+                        td { "{stamp(r.created_at)}" }
+                        td { "{r.title}" }
+                        td { "{r.calculator_name} v{r.version}" }
+                        td { {summary(r)} }
+                        td { PersonName { id: r.author } }
+                    }
+                }
+            }
         }
     }
 }

@@ -1,24 +1,19 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{act, hours_minutes, parse_duration, reload, show, show_error, today, use_api, Badge, PageHeader};
+use ses_ui::{
+    hours_minutes, parse_duration, reload, show_list, status_badge, today, use_action, use_api, use_get,
+    use_get_when, Action, Badge, Card, Checkbox, Field, PageHeader, ProjectLabel, ProjectSelect, TextInput, Tone,
+    TotalLine,
+};
 
-use super::status_tone;
+use super::BASE;
 use crate::dto::*;
-
-const BASE: &str = "/api/project";
 
 #[component]
 pub fn MyTimePage() -> Element {
     let api = use_api();
-    let error = use_signal(|| None::<String>);
-
-    let entries = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<TimeEntryDto>>(&format!("{BASE}/time/mine")).await }
-        })
-    };
+    let action = use_action();
+    let entries = use_get::<Vec<TimeEntryDto>>(|| format!("{BASE}/time/mine"));
 
     let submit_drafts = {
         let api = api.clone();
@@ -27,12 +22,12 @@ pub fn MyTimePage() -> Element {
             let drafts: Vec<NodeRef> = match &*entries.read() {
                 Some(Ok(list)) => list
                     .iter()
-                    .filter(|e| matches!(e.status, TimeStatus::Draft | TimeStatus::Rejected))
+                    .filter(|e| matches!(e.status, TimeStatus::Draft | TimeStatus::Rejected) && !e.billed)
                     .map(|e| e.id)
                     .collect(),
                 _ => Vec::new(),
             };
-            act(error, async move {
+            action.run(async move {
                 for id in drafts {
                     let _: TimeEntryDto = api.post_empty(&format!("{BASE}/time/{id}/submit")).await?;
                 }
@@ -44,15 +39,12 @@ pub fn MyTimePage() -> Element {
 
     rsx! {
         PageHeader { title: "My time", subtitle: "Log work, then submit it for approval",
-            button { class: "btn", onclick: submit_drafts, "Submit all drafts" }
+            button { class: "btn", disabled: action.busy(), onclick: submit_drafts, "Submit all drafts" }
         }
-        {show_error(error)}
-        TimeForm { on_saved: move |_| reload(entries), error }
+        {action.error()}
+        TimeForm { on_saved: move |_| reload(entries), action }
         div { class: "card",
-            {show(entries, |list| {
-                if list.is_empty() {
-                    return rsx! { div { class: "empty", "You have not logged any time." } };
-                }
+            {show_list(entries, "You have not logged any time.", |list| {
                 let total: u32 = list.iter().map(|e| e.minutes).sum();
                 rsx! {
                     table {
@@ -70,7 +62,7 @@ pub fn MyTimePage() -> Element {
                                     rsx! {
                                         tr { key: "{e.id}",
                                             td { "{e.date}" }
-                                            td { span { class: "mono", "{e.project_code}" } " {e.project_name}" }
+                                            td { ProjectLabel { code: e.project_code.clone(), name: e.project_name.clone() } }
                                             td { "{e.task_name}" }
                                             td { class: "num", "{hours_minutes(e.minutes)}" }
                                             td { "{e.note}"
@@ -80,16 +72,16 @@ pub fn MyTimePage() -> Element {
                                             }
                                             td { if e.billable { "Yes" } else { "No" } }
                                             td {
-                                                Badge { text: e.status.label(), tone: status_tone(e.status) }
-                                                if e.billed { " " Badge { text: "Billed", tone: "ok" } }
+                                                {status_badge(e.status)}
+                                                if e.billed { " " Badge { text: "Billed", tone: Tone::Ok } }
                                             }
                                             td { class: "right",
                                                 div { class: "actions",
                                                     if editable {
-                                                        button { class: "btn small",
+                                                        button { class: "btn small", disabled: action.busy(),
                                                             onclick: move |_| {
                                                                 let api = api2.clone();
-                                                                act(error, async move {
+                                                                action.run(async move {
                                                                     let _: TimeEntryDto = api.post_empty(&format!("{BASE}/time/{id}/submit")).await?;
                                                                     reload(entries);
                                                                     Ok(())
@@ -97,10 +89,10 @@ pub fn MyTimePage() -> Element {
                                                             },
                                                             "Submit"
                                                         }
-                                                        button { class: "btn small danger",
+                                                        button { class: "btn small danger", disabled: action.busy(),
                                                             onclick: move |_| {
                                                                 let api = api3.clone();
-                                                                act(error, async move {
+                                                                action.run(async move {
                                                                     api.delete(&format!("{BASE}/time/{id}")).await?;
                                                                     reload(entries);
                                                                     Ok(())
@@ -117,7 +109,7 @@ pub fn MyTimePage() -> Element {
                             }
                         }
                     }
-                    div { class: "muted right", "Total {hours_minutes(total)} h" }
+                    TotalLine { text: format!("Total {} h", hours_minutes(total)) }
                 }
             })}
         }
@@ -125,50 +117,32 @@ pub fn MyTimePage() -> Element {
 }
 
 #[component]
-fn TimeForm(on_saved: EventHandler<()>, error: Signal<Option<String>>) -> Element {
+fn TimeForm(on_saved: EventHandler<()>, action: Action) -> Element {
     let api = use_api();
-    let mut project = use_signal(String::new);
+    let project = use_signal(String::new);
     let mut task = use_signal(String::new);
-    let mut date = use_signal(today);
+    let date = use_signal(today);
     let mut duration = use_signal(String::new);
     let mut note = use_signal(String::new);
-    let mut billable = use_signal(|| true);
+    let billable = use_signal(|| true);
 
-    let projects = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            async move { api.get::<Vec<ProjectDto>>(&format!("{BASE}/projects")).await }
-        })
-    };
-    let detail = {
-        let api = api.clone();
-        use_resource(move || {
-            let api = api.clone();
-            let picked = project();
-            async move {
-                if picked.is_empty() {
-                    return Ok(None);
-                }
-                api.get::<ProjectDetail>(&format!("{BASE}/projects/{picked}")).await.map(Some)
-            }
-        })
-    };
+    let detail = use_get_when::<ProjectDetail>(move || {
+        let picked = project();
+        (!picked.is_empty()).then(|| format!("{BASE}/projects/{picked}"))
+    });
 
     let save = {
         let api = api.clone();
         move |_| {
             let api = api.clone();
             let Ok(task_id) = task().parse::<NodeRef>() else {
-                error.set(Some("Choose a project and a task.".into()));
-                return;
+                return action.fail("Choose a project and a task.");
             };
             let Some(minutes) = parse_duration(&duration()) else {
-                error.set(Some("Enter hours like 1.5, 1:30 or 90m.".into()));
-                return;
+                return action.fail("Enter hours like 1.5, 1:30 or 90m.");
             };
             let entry = NewTimeEntry { task: task_id, date: date(), minutes, note: note(), billable: billable() };
-            act(error, async move {
+            action.run(async move {
                 let _: TimeEntryDto = api.post(&format!("{BASE}/time"), &entry).await?;
                 duration.set(String::new());
                 note.set(String::new());
@@ -179,20 +153,10 @@ fn TimeForm(on_saved: EventHandler<()>, error: Signal<Option<String>>) -> Elemen
     };
 
     rsx! {
-        div { class: "card",
-            h2 { "Log time" }
+        Card { title: "Log time",
             div { class: "form-row",
-                label { class: "field", span { "Project" }
-                    select { value: "{project}",
-                        onchange: move |e| { project.set(e.value()); task.set(String::new()); },
-                        option { value: "", "Select a project…" }
-                        if let Some(Ok(list)) = &*projects.read() {
-                            for p in list.iter().filter(|p| p.status == ProjectStatus::Active) {
-                                option { key: "{p.id}", value: "{p.id}", "{p.code} · {p.name}" }
-                            }
-                        }
-                    } }
-                label { class: "field", span { "Task" }
+                ProjectSelect { value: project, active_only: true, on_change: move |_| task.set(String::new()) }
+                Field { label: "Task",
                     select { value: "{task}", onchange: move |e| task.set(e.value()),
                         option { value: "", "Select a task…" }
                         if let Some(Ok(Some(d))) = &*detail.read() {
@@ -200,20 +164,15 @@ fn TimeForm(on_saved: EventHandler<()>, error: Signal<Option<String>>) -> Elemen
                                 option { key: "{t.id}", value: "{t.id}", "{t.name}" }
                             }
                         }
-                    } }
-                label { class: "field", span { "Date" }
-                    input { r#type: "date", value: "{date}", oninput: move |e| date.set(e.value()) } }
-                label { class: "field", span { "Hours" }
-                    input { value: "{duration}", placeholder: "1.5 or 1:30", oninput: move |e| duration.set(e.value()) } }
-            }
-            label { class: "field", span { "Note" }
-                input { value: "{note}", placeholder: "What did you work on?", oninput: move |e| note.set(e.value()) } }
-            div { class: "actions",
-                label { class: "inline-check", style: "margin:0",
-                    input { r#type: "checkbox", checked: billable(), onchange: move |e| billable.set(e.checked()) }
-                    "Billable"
+                    }
                 }
-                button { class: "btn primary", onclick: save, "Add entry" }
+                TextInput { label: "Date", value: date, kind: "date" }
+                TextInput { label: "Hours", value: duration, placeholder: "1.5 or 1:30" }
+            }
+            TextInput { label: "Note", value: note, placeholder: "What did you work on?" }
+            div { class: "actions",
+                Checkbox { label: "Billable", checked: billable }
+                button { class: "btn primary", disabled: action.busy(), onclick: save, "Add entry" }
             }
         }
     }

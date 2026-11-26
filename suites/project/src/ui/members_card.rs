@@ -1,24 +1,16 @@
 use dioxus::prelude::*;
-use ses_ports::auth::PersonDto;
 use ses_ports::NodeRef;
-use ses_ui::{act, person_name, use_api, Badge};
+use ses_ui::{use_api, use_directory, Action, Badge, Card, Checkbox, PersonName, Tone};
 
+use super::BASE;
 use crate::dto::*;
 
-const BASE: &str = "/api/project";
-
-type Directory = Resource<Result<Vec<PersonDto>, ses_ui::ApiError>>;
-
 #[component]
-pub(super) fn MembersCard(
-    detail: ProjectDetail,
-    directory: Directory,
-    error: Signal<Option<String>>,
-    on_change: EventHandler<()>,
-) -> Element {
+pub(super) fn MembersCard(detail: ProjectDetail, action: Action, on_change: EventHandler<()>) -> Element {
     let api = use_api();
+    let directory = use_directory();
     let mut pick = use_signal(String::new);
-    let mut as_manager = use_signal(|| false);
+    let as_manager = use_signal(|| false);
     let project = detail.project.id;
     let can_manage = detail.can_manage;
     let member_ids: Vec<NodeRef> = detail.members.iter().map(|m| m.person).collect();
@@ -28,15 +20,12 @@ pub(super) fn MembersCard(
         move |_| {
             let api = api.clone();
             let Ok(person) = pick().parse::<NodeRef>() else {
-                return;
+                return action.fail("Choose a person to add.");
             };
             let manager = as_manager();
-            act(error, async move {
+            action.run(async move {
                 let _: Vec<MemberDto> = api
-                    .post(
-                        &format!("{BASE}/projects/{project}/members"),
-                        &NewMember { person, manager },
-                    )
+                    .post(&format!("{BASE}/projects/{project}/members"), &NewMember { person, manager })
                     .await?;
                 pick.set(String::new());
                 on_change.call(());
@@ -46,30 +35,27 @@ pub(super) fn MembersCard(
     };
 
     rsx! {
-        div { class: "card",
-            h2 { "Team" }
+        Card { title: "Team",
             table {
                 tbody {
                     for m in detail.members.iter() {
                         {
                             let person = m.person;
+                            let api = api.clone();
                             rsx! {
                                 tr { key: "{m.person}",
-                                    td { "{person_name(&directory, &m.person)}" }
-                                    td { if m.manager { Badge { text: "Manager", tone: "info" } } }
+                                    td { PersonName { id: m.person } }
+                                    td { if m.manager { Badge { text: "Manager", tone: Tone::Info } } }
                                     td { class: "right",
                                         if can_manage {
-                                            button { class: "btn small danger",
-                                                onclick: {
+                                            button { class: "btn small danger", disabled: action.busy(),
+                                                onclick: move |_| {
                                                     let api = api.clone();
-                                                    move |_| {
-                                                        let api = api.clone();
-                                                        act(error, async move {
-                                                            api.delete(&format!("{BASE}/projects/{project}/members/{person}")).await?;
-                                                            on_change.call(());
-                                                            Ok(())
-                                                        });
-                                                    }
+                                                    action.run(async move {
+                                                        api.delete(&format!("{BASE}/projects/{project}/members/{person}")).await?;
+                                                        on_change.call(());
+                                                        Ok(())
+                                                    });
                                                 },
                                                 "Remove"
                                             }
@@ -82,7 +68,7 @@ pub(super) fn MembersCard(
                 }
             }
             if can_manage {
-                div { class: "actions", style: "margin-top:10px",
+                div { class: "actions",
                     select { value: "{pick}", onchange: move |e| pick.set(e.value()),
                         option { value: "", "Add a person…" }
                         if let Some(Ok(people)) = &*directory.read() {
@@ -91,11 +77,8 @@ pub(super) fn MembersCard(
                             }
                         }
                     }
-                    label { class: "inline-check", style: "margin:0",
-                        input { r#type: "checkbox", checked: as_manager(), onchange: move |e| as_manager.set(e.checked()) }
-                        "Manager"
-                    }
-                    button { class: "btn", onclick: add, "Add" }
+                    Checkbox { label: "Manager", checked: as_manager }
+                    button { class: "btn", disabled: action.busy(), onclick: add, "Add" }
                 }
             }
         }

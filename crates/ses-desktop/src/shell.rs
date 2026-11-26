@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
 use ses_ports::{NavItem, Principal};
-use ses_ui::{act, show_error};
+use ses_ui::use_action;
 
 use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
@@ -16,7 +16,7 @@ pub fn Shell() -> Element {
     let me = use_context::<Principal>();
     let api = use_context::<ApiClient>();
     let mut auth = use_context::<Signal<AuthState>>();
-    let error = use_signal(|| None::<String>);
+    let action = use_action();
     let current = use_route::<Route>().to_string();
 
     let mut groups: Vec<(String, Vec<NavItem>)> = suites()
@@ -27,6 +27,9 @@ pub fn Shell() -> Element {
     let mut admin = vec![NavItem::new("Account", "/account")];
     if me.is_admin() {
         admin.insert(0, NavItem::new("People", "/people"));
+    }
+    if cfg!(debug_assertions) {
+        admin.push(NavItem::new("UI gallery", "/dev/ui"));
     }
     groups.push(("Administration".to_string(), admin));
 
@@ -64,10 +67,10 @@ pub fn Shell() -> Element {
                 div { class: "userbox",
                     div { class: "name", "{me.name}" }
                     div { class: "roles", "{roles}" }
-                    button { class: "btn small ghost",
+                    button { class: "btn small ghost", disabled: action.busy(),
                         onclick: move |_| {
                             let api = api.clone();
-                            act(error, async move {
+                            action.run(async move {
                                 api.logout().await;
                                 vault::clear();
                                 auth.set(AuthState::SignedOut { notice: None });
@@ -79,7 +82,7 @@ pub fn Shell() -> Element {
                 }
             }
             div { class: "main",
-                {show_error(error)}
+                {action.error()}
                 Outlet::<Route> {}
             }
         }

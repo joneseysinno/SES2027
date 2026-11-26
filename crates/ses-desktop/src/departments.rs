@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use ses_ports::{Principal, ProjectSection, Role};
-use ses_ui::{Banner, PageHeader};
+use ses_ui::{Banner, PageHeader, Tone};
 
 use crate::routes::suites;
 
@@ -61,7 +61,7 @@ fn placeholder(id: ReadSignal<String>, title: &str, blurb: &str) -> Element {
     let _ = id;
     rsx! {
         PageHeader { title: title.to_string(), subtitle: "Coming soon".to_string() }
-        Banner { kind: "info", message: blurb.to_string() }
+        Banner { tone: Tone::Info, message: blurb.to_string() }
     }
 }
 
