@@ -2,11 +2,11 @@ use infinite_db::infinitedb_core::address::SpaceId;
 use infinite_db::infinitedb_core::space::{SpaceConfig, SpaceError};
 use infinite_db::{EngineError, InfiniteDb};
 use rand::Rng;
-use ses_ports::node::{spaces, ADDR_DIGITS, ADDR_MAX};
+use ses_ports::node::{ADDR_DIGITS, ADDR_MAX, spaces};
 use ses_ports::{GraphError, GraphResult, NodeRef, SpaceDecl};
 
 use crate::ids::point;
-use crate::{storage, GraphDb};
+use crate::{GraphDb, storage};
 
 impl GraphDb {
     pub(crate) fn check_declared(&self, space: u16) -> GraphResult<()> {
@@ -17,7 +17,10 @@ impl GraphDb {
         }
     }
 
-    pub(crate) fn retrying<T>(&self, mut f: impl FnMut() -> Result<T, EngineError>) -> GraphResult<T> {
+    pub(crate) fn retrying<T>(
+        &self,
+        mut f: impl FnMut() -> Result<T, EngineError>,
+    ) -> GraphResult<T> {
         let mut attempts = 0;
         loop {
             match f() {

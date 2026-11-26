@@ -14,9 +14,12 @@ path = "src/main.rs"
 [dependencies]
 ses-ports = { workspace = true, features = ["client"] }
 ses-ui = { workspace = true }
-suite-project = { workspace = true, features = ["ui"] }
-suite-analysis = { workspace = true, features = ["ui"] }
-suite-invoice = { workspace = true, features = ["ui"] }
+suite-project = { workspace = true, features = ["client"] }
+suite-project-ui = { workspace = true }
+suite-analysis = { workspace = true }
+suite-analysis-ui = { workspace = true }
+suite-invoice = { workspace = true }
+suite-invoice-ui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 dioxus = { version = "=0.7.10", features = ["desktop", "router"] }

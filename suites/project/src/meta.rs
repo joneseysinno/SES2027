@@ -1,4 +1,4 @@
-use ses_ports::{spaces, NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta};
+use ses_ports::{NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta, spaces};
 
 pub struct ProjectSuite;
 

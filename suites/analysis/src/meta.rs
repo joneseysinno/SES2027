@@ -1,4 +1,4 @@
-use ses_ports::{spaces, NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta};
+use ses_ports::{NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta, spaces};
 
 pub struct AnalysisSuite;
 
@@ -24,7 +24,12 @@ impl SuiteMeta for AnalysisSuite {
 
     fn project_sections(&self, _principal: &Principal) -> Vec<ProjectSection> {
         // Everyone on a project can read its runs.
-        vec![ProjectSection::new("engineering", "Engineering", "engineering", "engineering")]
+        vec![ProjectSection::new(
+            "engineering",
+            "Engineering",
+            "engineering",
+            "engineering",
+        )]
     }
 
     fn spaces(&self) -> &'static [SpaceDecl] {

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
-use ses_ports::auth::SetPassword;
 use ses_ports::Principal;
-use ses_ui::{use_action, use_api, Banner, Card, PageHeader, TextInput, Tone};
+use ses_ports::auth::SetPassword;
+use ses_ui::{Banner, Card, PageHeader, TextInput, Tone, use_action, use_api};
 
 #[component]
 pub fn AccountPage() -> Element {
@@ -22,7 +22,11 @@ pub fn AccountPage() -> Element {
         let api = api.clone();
         let password = first();
         action.run(async move {
-            api.post_unit(&format!("/api/people/{person}/password"), &SetPassword { password }).await?;
+            api.post_unit(
+                &format!("/api/people/{person}/password"),
+                &SetPassword { password },
+            )
+            .await?;
             first.set(String::new());
             second.set(String::new());
             done.set(true);

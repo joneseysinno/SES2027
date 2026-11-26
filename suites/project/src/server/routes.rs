@@ -31,7 +31,10 @@ pub fn router(service: Arc<ProjectService>) -> Router {
         .route("/time", post(create_time))
         .route("/time/mine", get(my_time))
         .route("/time/pending", get(pending_approvals))
-        .route("/time/{id}", axum::routing::put(update_time).delete(delete_time))
+        .route(
+            "/time/{id}",
+            axum::routing::put(update_time).delete(delete_time),
+        )
         .route("/time/{id}/submit", post(submit_time))
         .route("/time/{id}/approve", post(approve_time))
         .route("/time/{id}/reject", post(reject_time))

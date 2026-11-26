@@ -5,7 +5,8 @@ use serde_json::Value;
 use ses_calc::CalcError;
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    now_ms, spaces, ActivityLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    ActivityLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -42,14 +43,20 @@ impl AnalysisService {
     /// Run a calculator, store the server's result, and tell the project.
     pub fn create_run(&self, p: &Principal, project: NodeRef, new: NewRun) -> SesResult<RunDto> {
         if !p.can_run_analysis() {
-            return Err(SesError::Forbidden("Only engineers can run analyses.".into()));
+            return Err(SesError::Forbidden(
+                "Only engineers can run analyses.".into(),
+            ));
         }
         self.check_project_access(p, project, true)?;
 
         let calc = ses_calc::find(&new.calculator).map_err(calc_error)?;
-        let size = serde_json::to_vec(&new.input).map(|b| b.len()).unwrap_or(usize::MAX);
+        let size = serde_json::to_vec(&new.input)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
         if !new.input.is_object() || size > MAX_INPUT_BYTES {
-            return Err(SesError::Invalid("The inputs must be a small set of named values.".into()));
+            return Err(SesError::Invalid(
+                "The inputs must be a small set of named values.".into(),
+            ));
         }
         // The server's own computation is the one that is stored.
         let result = calc.evaluate(&new.input).map_err(calc_error)?;
@@ -59,7 +66,9 @@ impl AnalysisService {
             if t.is_empty() {
                 calc.name().to_string()
             } else if t.chars().count() > 120 {
-                return Err(SesError::Invalid("Keep the title under 120 characters.".into()));
+                return Err(SesError::Invalid(
+                    "Keep the title under 120 characters.".into(),
+                ));
             } else {
                 t.to_string()
             }
@@ -79,13 +88,17 @@ impl AnalysisService {
             Op::put_json(node, &rec)?,
             Op::Link(NewEdge::new(
                 kinds::ABOUT,
-                vec![Endpoint::new("run", node), Endpoint::new("project", project)],
+                vec![
+                    Endpoint::new("run", node),
+                    Endpoint::new("project", project),
+                ],
             )),
         ])?;
-        if let Err(e) = self
-            .activity
-            .record(project, p.person, &format!("ran {}: {}", calc.name(), rec.title))
-        {
+        if let Err(e) = self.activity.record(
+            project,
+            p.person,
+            &format!("ran {}: {}", calc.name(), rec.title),
+        ) {
             tracing::warn!("could not record analysis activity: {e}");
         }
         Ok(to_dto(node, project, &rec))
@@ -95,7 +108,9 @@ impl AnalysisService {
         self.check_project_access(p, project, false)?;
         let mut out = Vec::new();
         for edge in self.graph.edges_at(&project, Some(kinds::ABOUT))? {
-            let Some(run) = edge.role("run") else { continue };
+            let Some(run) = edge.role("run") else {
+                continue;
+            };
             if let Some(rec) = self.graph.get_json::<RunRec>(&run)? {
                 out.push(to_dto(run, project, &rec));
             }
@@ -124,7 +139,12 @@ impl AnalysisService {
 
     /// Admins may do anything. Accountants and billing staff may read every
     /// project. Everyone else needs to be on the project.
-    fn check_project_access(&self, p: &Principal, project: NodeRef, writing: bool) -> SesResult<()> {
+    fn check_project_access(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        writing: bool,
+    ) -> SesResult<()> {
         if project.space != spaces::PROJECT.id || self.graph.get(&project)?.is_none() {
             return Err(SesError::NotFound("That project does not exist.".into()));
         }

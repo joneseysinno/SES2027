@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
@@ -38,7 +38,11 @@ async fn list_rates(State(s): S, Extension(p): Who) -> Result<Json<Vec<RateDto>>
     blocking(s, move |svc| svc.list_rates(&p)).await
 }
 
-async fn get_rate(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<Option<RateDto>>, SesError> {
+async fn get_rate(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Option<RateDto>>, SesError> {
     blocking(s, move |svc| svc.get_rate(&p, id)).await
 }
 
@@ -68,11 +72,19 @@ async fn create_invoice(
     Ok((StatusCode::CREATED, Json(out)))
 }
 
-async fn get_invoice(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<InvoiceDetail>, SesError> {
+async fn get_invoice(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<InvoiceDetail>, SesError> {
     blocking(s, move |svc| svc.get_invoice(&p, id)).await
 }
 
-async fn discard_invoice(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<StatusCode, SesError> {
+async fn discard_invoice(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.discard_draft(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -113,12 +125,19 @@ async fn reverse_payment(
     blocking(s, move |svc| svc.reverse_payment(&p, id, payment)).await
 }
 
-async fn invoice_pdf(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Response, SesError> {
+async fn invoice_pdf(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Response, SesError> {
     let (name, bytes) = blocking_raw(s, move |svc| svc.pdf(&p, id)).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "application/pdf".to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
         ],
         bytes,
     )

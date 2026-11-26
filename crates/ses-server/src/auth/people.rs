@@ -1,5 +1,5 @@
 use ses_ports::auth::{NewPerson, PersonDto, UpdatePerson};
-use ses_ports::{now_ms, spaces, NodeRef, Op, Principal, Role, SesError, SesResult};
+use ses_ports::{NodeRef, Op, Principal, Role, SesError, SesResult, now_ms, spaces};
 
 use super::password::{check_password, clean_email, clean_name, clean_roles, hash_password};
 use super::{Auth, PersonRecord};
@@ -13,7 +13,12 @@ impl Auth {
             .filter(|(_, p)| p.active || actor.is_admin())
             .map(|(id, p)| dto_of(*id, p))
             .collect();
-        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then(a.id.cmp(&b.id)));
+        out.sort_by(|a, b| {
+            a.name
+                .to_lowercase()
+                .cmp(&b.name.to_lowercase())
+                .then(a.id.cmp(&b.id))
+        });
         out
     }
 
@@ -26,7 +31,9 @@ impl Auth {
 
         let _w = self.write.lock();
         if self.people.read().values().any(|p| p.email == email) {
-            return Err(SesError::Conflict("Someone already uses that email.".into()));
+            return Err(SesError::Conflict(
+                "Someone already uses that email.".into(),
+            ));
         }
         let node = self.graph.alloc_node(spaces::PERSON)?;
         let record = PersonRecord {

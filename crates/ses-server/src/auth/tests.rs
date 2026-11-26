@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ses_graph::GraphDb;
 use ses_ports::auth::{NewPerson, SetPassword, UpdatePerson};
-use ses_ports::{spaces, Graph, NodeRef, Principal, Role, SesError};
+use ses_ports::{Graph, NodeRef, Principal, Role, SesError, spaces};
 
 use super::*;
 
@@ -40,8 +40,12 @@ fn login_issues_tokens_and_authenticates() {
 #[test]
 fn wrong_password_and_unknown_email_look_the_same_then_lock_out() {
     let (auth, _d) = setup();
-    let a = auth.login("admin@example.com", "nope nope nope").unwrap_err();
-    let b = auth.login("ghost@example.com", "nope nope nope").unwrap_err();
+    let a = auth
+        .login("admin@example.com", "nope nope nope")
+        .unwrap_err();
+    let b = auth
+        .login("ghost@example.com", "nope nope nope")
+        .unwrap_err();
     assert_eq!(a, b);
     for _ in 0..MAX_FAILURES {
         let _ = auth.login("admin@example.com", "bad bad bad bad");
@@ -117,7 +121,10 @@ fn people_validation_and_uniqueness() {
     ));
     let mut short = new_person("x@y.com", vec![Role::Drafter]);
     short.password = "short".into();
-    assert!(matches!(auth.create_person(short), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        auth.create_person(short),
+        Err(SesError::Invalid(_))
+    ));
 }
 
 #[test]
@@ -139,9 +146,10 @@ fn deactivating_signs_the_person_out_and_the_last_admin_is_protected() {
     .unwrap();
     assert!(auth.authenticate(&login.tokens.access).is_none());
     assert!(auth.refresh(&login.tokens.refresh).is_err());
-    assert!(auth
-        .login("pat@example.com", "a long enough password")
-        .is_err());
+    assert!(
+        auth.login("pat@example.com", "a long enough password")
+            .is_err()
+    );
 
     let admin = auth
         .login("admin@example.com", "correct horse battery")
@@ -178,11 +186,13 @@ fn role_changes_apply_to_the_next_request() {
     let login = auth
         .login("pat@example.com", "a long enough password")
         .unwrap();
-    assert!(!auth
-        .authenticate(&login.tokens.access)
-        .unwrap()
-        .principal
-        .can_create_projects());
+    assert!(
+        !auth
+            .authenticate(&login.tokens.access)
+            .unwrap()
+            .principal
+            .can_create_projects()
+    );
     auth.update_person(
         pat.id,
         UpdatePerson {
@@ -219,9 +229,10 @@ fn password_changes_keep_only_the_current_session_for_self() {
     .unwrap();
     assert!(auth.authenticate(&one.tokens.access).is_some());
     assert!(auth.authenticate(&two.tokens.access).is_none());
-    assert!(auth
-        .login("pat@example.com", "a long enough password")
-        .is_err());
+    assert!(
+        auth.login("pat@example.com", "a long enough password")
+            .is_err()
+    );
     assert!(auth.login("pat@example.com", "brand new password").is_ok());
 
     // Not allowed to change someone else's password without admin.

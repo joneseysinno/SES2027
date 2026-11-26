@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use ses_ports::{
-    now_ms, spaces, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use super::money::{from_cents, to_cents};
@@ -84,7 +84,10 @@ impl InvoiceService {
             Op::put_json(node, &rec)?,
             Op::Link(NewEdge::new(
                 kinds::RATE,
-                vec![Endpoint::new("rate", node), Endpoint::new("project", project)],
+                vec![
+                    Endpoint::new("rate", node),
+                    Endpoint::new("project", project),
+                ],
             )),
         ])?;
         Ok(Self::rate_dto(&rec))

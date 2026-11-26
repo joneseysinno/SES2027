@@ -13,7 +13,7 @@ use axum::middleware::from_fn_with_state;
 use axum::routing::get;
 use axum::{Json, Router};
 use ses_graph::GraphDb;
-use ses_ports::{spaces, Graph, SesResult, SuiteMeta};
+use ses_ports::{Graph, SesResult, SuiteMeta, spaces};
 use tower_http::trace::TraceLayer;
 
 pub use auth::Auth;
@@ -48,7 +48,10 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     // (BillableTime, ProjectLookup, ActivityLog) and never see its types.
     let project = Arc::new(suite_project::server::ProjectService::new(graph.clone()));
 
-    let analysis = Arc::new(suite_analysis::server::AnalysisService::new(graph.clone(), project.clone()));
+    let analysis = Arc::new(suite_analysis::server::AnalysisService::new(
+        graph.clone(),
+        project.clone(),
+    ));
 
     let invoice = Arc::new(suite_invoice::server::InvoiceService::new(
         graph.clone(),
@@ -66,10 +69,15 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
-    let api = Router::new().merge(api::public_routes(auth.clone())).merge(protected);
+    let api = Router::new()
+        .merge(api::public_routes(auth.clone()))
+        .merge(protected);
 
     let router = Router::new()
-        .route("/health", get(|| async { Json(serde_json::json!({ "status": "ok" })) }))
+        .route(
+            "/health",
+            get(|| async { Json(serde_json::json!({ "status": "ok" })) }),
+        )
         .nest("/api", api)
         .layer(TraceLayer::new_for_http());
 

@@ -1,13 +1,11 @@
 use ses_ports::{
-    now_ms, spaces, Draw, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    Draw, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 use time::Duration;
 
 use super::money::{from_cents, line_cents};
 use super::pdf;
-use super::service::{
-    fmt_date, parse_date, today, InvoiceRec, InvoiceService, LineRec, Stored,
-};
+use super::service::{InvoiceRec, InvoiceService, LineRec, Stored, fmt_date, parse_date, today};
 use crate::dto::*;
 use crate::kinds;
 
@@ -34,7 +32,11 @@ impl InvoiceService {
         };
         let mut out = Vec::new();
         for (id, rec) in invoices {
-            let paid: i64 = self.payments_of(id)?.iter().map(|(_, pay)| pay.amount_cents).sum();
+            let paid: i64 = self
+                .payments_of(id)?
+                .iter()
+                .map(|(_, pay)| pay.amount_cents)
+                .sum();
             out.push(self.summarize(id, &rec, paid));
         }
         out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
@@ -103,7 +105,12 @@ impl InvoiceService {
         let (_, rate) = self.latest_rate(new.project)?.ok_or_else(|| {
             SesError::Conflict("Set an hourly rate for this project before invoicing it.".into())
         })?;
-        let through = match new.through.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+        let through = match new
+            .through
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        {
             Some(t) => Some(fmt_date(parse_date(t, "The cut-off date")?)),
             None => None,
         };
@@ -118,7 +125,12 @@ impl InvoiceService {
             .time
             .approved_unbilled(new.project)?
             .into_iter()
-            .filter(|l| through.as_deref().map(|t| l.date.as_str() <= t).unwrap_or(true))
+            .filter(|l| {
+                through
+                    .as_deref()
+                    .map(|t| l.date.as_str() <= t)
+                    .unwrap_or(true)
+            })
             .collect();
         if billable.is_empty() {
             return Err(SesError::Conflict(
@@ -184,7 +196,10 @@ impl InvoiceService {
             ops.push(Op::put_json(*line, line_rec)?);
             ops.push(Op::Link(NewEdge::new(
                 kinds::LINE,
-                vec![Endpoint::new("invoice", invoice), Endpoint::new("line", *line)],
+                vec![
+                    Endpoint::new("invoice", invoice),
+                    Endpoint::new("line", *line),
+                ],
             )));
             ops.push(Op::Link(NewEdge::new(
                 kinds::DRAWS,
@@ -248,14 +263,26 @@ impl InvoiceService {
         Ok(())
     }
 
-    pub fn issue(&self, p: &Principal, id: NodeRef, body: IssueInvoice) -> SesResult<InvoiceDetail> {
+    pub fn issue(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        body: IssueInvoice,
+    ) -> SesResult<InvoiceDetail> {
         Self::require_manage(p)?;
         let _lock = self.graph.command();
         let mut rec = self.load_invoice(id)?;
         if rec.status != Stored::Draft {
-            return Err(SesError::Conflict("That invoice has already been issued.".into()));
+            return Err(SesError::Conflict(
+                "That invoice has already been issued.".into(),
+            ));
         }
-        let issue = match body.issue_date.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+        let issue = match body
+            .issue_date
+            .as_deref()
+            .map(str::trim)
+            .filter(|d| !d.is_empty())
+        {
             Some(d) => parse_date(d, "The issue date")?,
             None => today(),
         };
@@ -275,7 +302,13 @@ impl InvoiceService {
             .graph
             .list_json::<InvoiceRec>(spaces::INVOICE)?
             .iter()
-            .filter_map(|(_, r)| r.number.as_deref()?.strip_prefix(&prefix)?.parse::<u32>().ok())
+            .filter_map(|(_, r)| {
+                r.number
+                    .as_deref()?
+                    .strip_prefix(&prefix)?
+                    .parse::<u32>()
+                    .ok()
+            })
             .max()
             .unwrap_or(0);
         let number = format!("{prefix}{:04}", last + 1);
@@ -286,9 +319,9 @@ impl InvoiceService {
         rec.due_date = Some(fmt_date(due));
         rec.terms_days = terms;
         self.graph.apply(vec![Op::put_json(id, &rec)?])?;
-        if let Err(e) = self
-            .activity
-            .record(rec.project, p.person, &format!("issued invoice {number}"))
+        if let Err(e) =
+            self.activity
+                .record(rec.project, p.person, &format!("issued invoice {number}"))
         {
             tracing::warn!("could not record invoice activity: {e}");
         }
@@ -328,9 +361,9 @@ impl InvoiceService {
         let entries: Vec<NodeRef> = self.lines_of(id)?.iter().map(|(_, l)| l.entry).collect();
         self.time.release(&entries)?;
         if let Some(number) = &rec.number {
-            if let Err(e) = self
-                .activity
-                .record(rec.project, p.person, &format!("voided invoice {number}"))
+            if let Err(e) =
+                self.activity
+                    .record(rec.project, p.person, &format!("voided invoice {number}"))
             {
                 tracing::warn!("could not record invoice activity: {e}");
             }

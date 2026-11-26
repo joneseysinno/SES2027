@@ -58,7 +58,8 @@ impl From<GraphError> for SesError {
 impl axum::response::IntoResponse for SesError {
     fn into_response(self) -> axum::response::Response {
         use axum::http::StatusCode;
-        let status = StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+        let status =
+            StatusCode::from_u16(self.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
         if matches!(self, SesError::Internal(_)) {
             // Details stay in the server log; callers get a generic message.
             eprintln!("internal error: {}", self.message());

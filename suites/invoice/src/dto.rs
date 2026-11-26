@@ -153,7 +153,10 @@ mod tests {
 
     #[test]
     fn decimals_travel_as_strings() {
-        let json = serde_json::to_string(&SetRate { hourly_rate: dec!(125.50) }).unwrap();
+        let json = serde_json::to_string(&SetRate {
+            hourly_rate: dec!(125.50),
+        })
+        .unwrap();
         assert_eq!(json, r#"{"hourly_rate":"125.50"}"#);
         let back: SetRate = serde_json::from_str(&json).unwrap();
         assert_eq!(back.hourly_rate, dec!(125.5));

@@ -12,9 +12,7 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use ses_ports::{
-    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl,
-};
+use ses_ports::{Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl};
 
 use crate::dto::*;
 

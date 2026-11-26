@@ -1,14 +1,14 @@
+use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng as PwOsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
-use argon2::Argon2;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use rand::RngCore;
 use ses_ports::auth::SetPassword;
 use ses_ports::{NodeRef, Op, Role, SesError, SesResult};
 use sha2::{Digest, Sha256};
 
-use super::{normalize_email, Auth, Authed};
+use super::{Auth, Authed, normalize_email};
 
 pub const MIN_PASSWORD_LEN: usize = 10;
 
@@ -43,7 +43,9 @@ impl Auth {
 pub(super) fn clean_name(name: &str) -> SesResult<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > 120 {
-        return Err(SesError::Invalid("Enter a name of up to 120 characters.".into()));
+        return Err(SesError::Invalid(
+            "Enter a name of up to 120 characters.".into(),
+        ));
     }
     Ok(name.to_string())
 }
@@ -71,7 +73,9 @@ pub(super) fn clean_roles(mut roles: Vec<Role>) -> SesResult<Vec<Role>> {
     roles.sort();
     roles.dedup();
     if roles.is_empty() {
-        return Err(SesError::Invalid("Give the person at least one role.".into()));
+        return Err(SesError::Invalid(
+            "Give the person at least one role.".into(),
+        ));
     }
     Ok(roles)
 }
@@ -98,7 +102,11 @@ pub(super) fn hash_password(password: &str) -> SesResult<String> {
 
 pub(super) fn verify_password(hash: &str, password: &str) -> bool {
     PasswordHash::new(hash)
-        .map(|parsed| Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+        .map(|parsed| {
+            Argon2::default()
+                .verify_password(password.as_bytes(), &parsed)
+                .is_ok()
+        })
         .unwrap_or(false)
 }
 

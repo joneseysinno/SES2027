@@ -1,8 +1,8 @@
 //! Money rules. Everything stored is whole cents; everything computed goes
 //! through `Decimal`, never a float.
 
-use rust_decimal::prelude::*;
 use rust_decimal::RoundingStrategy;
+use rust_decimal::prelude::*;
 use ses_ports::{SesError, SesResult};
 
 /// Largest single amount accepted (a typo guard, not a business limit).
@@ -15,7 +15,9 @@ pub fn to_cents(amount: Decimal, what: &str) -> SesResult<i64> {
         return Err(SesError::Invalid(format!("{what} is too large.")));
     }
     if amount.scale() > 2 && amount != amount.round_dp(2) {
-        return Err(SesError::Invalid(format!("{what} can have at most two decimal places.")));
+        return Err(SesError::Invalid(format!(
+            "{what} can have at most two decimal places."
+        )));
     }
     (amount * Decimal::ONE_HUNDRED)
         .round_dp(0)
@@ -31,7 +33,8 @@ pub fn from_cents(cents: i64) -> Decimal {
 /// the cent. Computed from exact minutes, never from rounded hours.
 pub fn line_cents(minutes: u32, rate_cents: i64) -> i64 {
     let amount = Decimal::from(minutes) * Decimal::new(rate_cents, 2) / Decimal::from(60);
-    (amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero) * Decimal::ONE_HUNDRED)
+    (amount.round_dp_with_strategy(2, RoundingStrategy::MidpointAwayFromZero)
+        * Decimal::ONE_HUNDRED)
         .to_i64()
         .unwrap_or(0)
 }
@@ -46,7 +49,11 @@ mod tests {
         assert_eq!(to_cents(dec!(125.50), "Rate").unwrap(), 12_550);
         assert_eq!(to_cents(dec!(125), "Rate").unwrap(), 12_500);
         assert_eq!(to_cents(dec!(0.10), "Rate").unwrap(), 10);
-        assert_eq!(to_cents(dec!(10.500), "Rate").unwrap(), 1_050, "trailing zeros are fine");
+        assert_eq!(
+            to_cents(dec!(10.500), "Rate").unwrap(),
+            1_050,
+            "trailing zeros are fine"
+        );
         assert!(to_cents(dec!(10.005), "Rate").is_err());
         assert!(to_cents(Decimal::MAX, "Rate").is_err());
         assert!(to_cents(Decimal::MIN, "Rate").is_err());
@@ -60,7 +67,11 @@ mod tests {
         assert_eq!(line_cents(60, 12_500), 12_500);
         assert_eq!(line_cents(90, 12_500), 18_750);
         assert_eq!(line_cents(20, 10_000), 3_333, "20 min at $100/h is $33.33");
-        assert_eq!(line_cents(1, 10_000), 167, "1 min at $100/h is $1.666.. -> $1.67");
+        assert_eq!(
+            line_cents(1, 10_000),
+            167,
+            "1 min at $100/h is $1.666.. -> $1.67"
+        );
         assert_eq!(line_cents(30, 5), 3, "$0.025 rounds half up to $0.03");
         assert_eq!(line_cents(0, 10_000), 0);
     }

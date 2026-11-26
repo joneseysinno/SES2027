@@ -28,7 +28,9 @@ where
 
 /// Like [`use_get`], but the closure may answer `None` ("nothing picked yet"),
 /// which skips the request and yields `Ok(None)`.
-pub fn use_get_when<T>(path: impl Fn() -> Option<String> + 'static) -> Resource<Result<Option<T>, ApiError>>
+pub fn use_get_when<T>(
+    path: impl Fn() -> Option<String> + 'static,
+) -> Resource<Result<Option<T>, ApiError>>
 where
     T: DeserializeOwned + 'static,
 {
@@ -47,6 +49,9 @@ where
 
 /// Every project the signed-in person can see, in the shape every suite may
 /// rely on.
+///
+/// Same path as `suite_project::client::projects`. This crate cannot depend
+/// on a suite (the suite UI crates depend on it), so the path is written out.
 pub fn use_projects() -> Resource<Result<Vec<ProjectSummary>, ApiError>> {
     use_get(|| "/api/project/projects".to_string())
 }

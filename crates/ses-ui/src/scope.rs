@@ -48,7 +48,10 @@ mod tests {
     #[test]
     fn project_paths() {
         assert_eq!(project_path("p1", ""), "/projects/p1");
-        assert_eq!(project_path("p1", "billing/rate"), "/projects/p1/billing/rate");
+        assert_eq!(
+            project_path("p1", "billing/rate"),
+            "/projects/p1/billing/rate"
+        );
         assert_eq!(project_path("p1", "/billing/"), "/projects/p1/billing");
     }
 }

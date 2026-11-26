@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    spaces, ActivityLog, BillableTime, Graph, GraphExt, NodeRef, PersonDirectory, Principal,
-    ProjectLookup, SesError, SesResult,
+    ActivityLog, BillableTime, Graph, GraphExt, NodeRef, PersonDirectory, Principal, ProjectLookup,
+    SesError, SesResult, spaces,
 };
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
@@ -117,7 +117,9 @@ impl InvoiceService {
         if p.can_manage_billing() {
             Ok(())
         } else {
-            Err(SesError::Forbidden("Only billing staff can do that.".into()))
+            Err(SesError::Forbidden(
+                "Only billing staff can do that.".into(),
+            ))
         }
     }
 
@@ -180,7 +182,12 @@ impl InvoiceService {
         }
     }
 
-    pub(super) fn summarize(&self, id: NodeRef, rec: &InvoiceRec, paid_cents: i64) -> InvoiceSummary {
+    pub(super) fn summarize(
+        &self,
+        id: NodeRef,
+        rec: &InvoiceRec,
+        paid_cents: i64,
+    ) -> InvoiceSummary {
         let status = Self::status_of(rec, paid_cents);
         let balance = if matches!(status, InvoiceStatus::Void | InvoiceStatus::Draft) {
             0

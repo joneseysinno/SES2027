@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use ses_ports::Principal;
 use ses_ports::auth::TokenPair;
 use ses_ports::client::ApiClient;
-use ses_ports::Principal;
 
 use routes::Route;
 
@@ -22,7 +22,9 @@ use routes::Route;
 pub enum AuthState {
     /// Trying the stored sign-in.
     Starting,
-    SignedOut { notice: Option<String> },
+    SignedOut {
+        notice: Option<String>,
+    },
     SignedIn(Principal),
 }
 

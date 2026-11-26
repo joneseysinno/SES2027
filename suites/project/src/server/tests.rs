@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use ses_graph::GraphDb;
-use ses_ports::{spaces, BillableTime, Draw, Graph, NodeRef, Op, Principal, Role, SesError, SuiteMeta};
+use ses_ports::{
+    BillableTime, Draw, Graph, NodeRef, Op, Principal, Role, SesError, SuiteMeta, spaces,
+};
 
 use super::ProjectService;
-use crate::dto::*;
 use crate::ProjectSuite;
+use crate::dto::*;
 
 struct World {
     svc: ProjectService,
@@ -19,13 +21,19 @@ fn world() -> World {
     graph.declare(&[spaces::PERSON]).unwrap();
     graph.declare(ProjectSuite.spaces()).unwrap();
     let svc = ProjectService::new(graph.clone());
-    World { svc, graph, _dir: dir }
+    World {
+        svc,
+        graph,
+        _dir: dir,
+    }
 }
 
 fn person(w: &World, name: &str, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
-        .apply(vec![Op::put_json(node, &serde_json::json!({ "name": name })).unwrap()])
+        .apply(vec![
+            Op::put_json(node, &serde_json::json!({ "name": name })).unwrap(),
+        ])
         .unwrap();
     Principal {
         person: node,
@@ -43,24 +51,50 @@ fn today() -> String {
 fn start_project(w: &World, owner: &Principal) -> (ProjectDto, TaskDto) {
     let client = w
         .svc
-        .create_client(owner, NewClient { name: "Acme".into(), email: String::new(), notes: String::new() })
+        .create_client(
+            owner,
+            NewClient {
+                name: "Acme".into(),
+                email: String::new(),
+                notes: String::new(),
+            },
+        )
         .unwrap();
     let project = w
         .svc
         .create_project(
             owner,
-            NewProject { code: "2027-001".into(), name: "Crane pad".into(), description: String::new(), client: client.id },
+            NewProject {
+                code: "2027-001".into(),
+                name: "Crane pad".into(),
+                description: String::new(),
+                client: client.id,
+            },
         )
         .unwrap();
     let task = w
         .svc
-        .create_task(owner, project.id, NewTask { name: "Calcs".into(), description: String::new(), assignee: None })
+        .create_task(
+            owner,
+            project.id,
+            NewTask {
+                name: "Calcs".into(),
+                description: String::new(),
+                assignee: None,
+            },
+        )
         .unwrap();
     (project, task)
 }
 
 fn entry(task: NodeRef, minutes: u32) -> NewTimeEntry {
-    NewTimeEntry { task, date: today(), minutes, note: "work".into(), billable: true }
+    NewTimeEntry {
+        task,
+        date: today(),
+        minutes,
+        note: "work".into(),
+        billable: true,
+    }
 }
 
 #[test]
@@ -78,13 +112,29 @@ fn creator_becomes_manager_and_drafters_cannot_start_projects() {
 
     let err = w
         .svc
-        .create_project(&drafter, NewProject { code: "X".into(), name: "X".into(), description: String::new(), client: project.client })
+        .create_project(
+            &drafter,
+            NewProject {
+                code: "X".into(),
+                name: "X".into(),
+                description: String::new(),
+                client: project.client,
+            },
+        )
         .unwrap_err();
     assert!(matches!(err, SesError::Forbidden(_)));
 
     let dup = w
         .svc
-        .create_project(&eng, NewProject { code: "2027-001".into(), name: "Again".into(), description: String::new(), client: project.client })
+        .create_project(
+            &eng,
+            NewProject {
+                code: "2027-001".into(),
+                name: "Again".into(),
+                description: String::new(),
+                client: project.client,
+            },
+        )
         .unwrap_err();
     assert!(matches!(dup, SesError::Conflict(_)));
 }
@@ -101,11 +151,23 @@ fn visibility_follows_membership_except_for_billing_roles() {
     assert!(w.svc.list_projects(&other).unwrap().is_empty());
     assert_eq!(w.svc.list_projects(&billing).unwrap().len(), 1);
 
-    assert!(matches!(w.svc.project_detail(&other, project.id), Err(SesError::Forbidden(_))));
+    assert!(matches!(
+        w.svc.project_detail(&other, project.id),
+        Err(SesError::Forbidden(_))
+    ));
     let detail = w.svc.project_detail(&billing, project.id).unwrap();
     assert!(!detail.can_manage && !detail.can_work);
 
-    w.svc.add_member(&eng, project.id, NewMember { person: other.person, manager: false }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: other.person,
+                manager: false,
+            },
+        )
+        .unwrap();
     assert_eq!(w.svc.list_projects(&other).unwrap().len(), 1);
     assert!(w.svc.project_detail(&other, project.id).unwrap().can_work);
     assert!(!w.svc.project_detail(&other, project.id).unwrap().can_manage);
@@ -117,14 +179,31 @@ fn members_cannot_manage_and_the_last_manager_cannot_leave() {
     let eng = person(&w, "eng", &[Role::Engineer]);
     let dft = person(&w, "dft", &[Role::Drafter]);
     let (project, _) = start_project(&w, &eng);
-    w.svc.add_member(&eng, project.id, NewMember { person: dft.person, manager: false }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: false,
+            },
+        )
+        .unwrap();
 
     assert!(matches!(
-        w.svc.add_member(&dft, project.id, NewMember { person: dft.person, manager: true }),
+        w.svc.add_member(
+            &dft,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: true
+            }
+        ),
         Err(SesError::Forbidden(_))
     ));
     assert!(matches!(
-        w.svc.set_project_status(&dft, project.id, ProjectStatus::Closed),
+        w.svc
+            .set_project_status(&dft, project.id, ProjectStatus::Closed),
         Err(SesError::Forbidden(_))
     ));
     assert!(matches!(
@@ -132,11 +211,27 @@ fn members_cannot_manage_and_the_last_manager_cannot_leave() {
         Err(SesError::Conflict(_))
     ));
     assert!(matches!(
-        w.svc.add_member(&eng, project.id, NewMember { person: eng.person, manager: false }),
+        w.svc.add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: eng.person,
+                manager: false
+            }
+        ),
         Err(SesError::Conflict(_))
     ));
 
-    w.svc.add_member(&eng, project.id, NewMember { person: dft.person, manager: true }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: true,
+            },
+        )
+        .unwrap();
     let members = w.svc.remove_member(&dft, project.id, eng.person).unwrap();
     assert_eq!(members.len(), 1);
 }
@@ -148,7 +243,16 @@ fn tasks_assign_to_members_only() {
     let dft = person(&w, "dft", &[Role::Drafter]);
     let stranger = person(&w, "str", &[Role::Drafter]);
     let (project, task) = start_project(&w, &eng);
-    w.svc.add_member(&eng, project.id, NewMember { person: dft.person, manager: false }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: false,
+            },
+        )
+        .unwrap();
 
     let t = w.svc.assign_task(&dft, task.id, Some(dft.person)).unwrap();
     assert_eq!(t.assignee, Some(dft.person));
@@ -159,7 +263,10 @@ fn tasks_assign_to_members_only() {
     let cleared = w.svc.assign_task(&eng, task.id, None).unwrap();
     assert_eq!(cleared.assignee, None);
 
-    let done = w.svc.set_task_status(&eng, task.id, TaskStatus::Done).unwrap();
+    let done = w
+        .svc
+        .set_task_status(&eng, task.id, TaskStatus::Done)
+        .unwrap();
     assert_eq!(done.status, TaskStatus::Done);
     let detail = w.svc.project_detail(&eng, project.id).unwrap();
     assert_eq!(detail.tasks[0].status, TaskStatus::Done);
@@ -171,7 +278,16 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
     let eng = person(&w, "eng", &[Role::Engineer]);
     let dft = person(&w, "dft", &[Role::Drafter]);
     let (project, task) = start_project(&w, &eng);
-    w.svc.add_member(&eng, project.id, NewMember { person: dft.person, manager: false }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: false,
+            },
+        )
+        .unwrap();
 
     let e = w.svc.create_time(&dft, entry(task.id, 90)).unwrap();
     assert_eq!(e.status, TimeStatus::Draft);
@@ -179,28 +295,61 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
 
     // Draft time is not billable and cannot be approved.
     assert!(w.svc.approved_unbilled(project.id).unwrap().is_empty());
-    assert!(matches!(w.svc.approve_time(&eng, e.id), Err(SesError::Conflict(_))));
+    assert!(matches!(
+        w.svc.approve_time(&eng, e.id),
+        Err(SesError::Conflict(_))
+    ));
 
     // Only the owner edits; edits keep it a draft.
     assert!(matches!(
-        w.svc.update_time(&eng, e.id, UpdateTimeEntry { date: today(), minutes: 30, note: String::new(), billable: true }),
+        w.svc.update_time(
+            &eng,
+            e.id,
+            UpdateTimeEntry {
+                date: today(),
+                minutes: 30,
+                note: String::new(),
+                billable: true
+            }
+        ),
         Err(SesError::Forbidden(_))
     ));
     let edited = w
         .svc
-        .update_time(&dft, e.id, UpdateTimeEntry { date: today(), minutes: 120, note: "more".into(), billable: true })
+        .update_time(
+            &dft,
+            e.id,
+            UpdateTimeEntry {
+                date: today(),
+                minutes: 120,
+                note: "more".into(),
+                billable: true,
+            },
+        )
         .unwrap();
     assert_eq!(edited.minutes, 120);
 
     let submitted = w.svc.submit_time(&dft, e.id).unwrap();
     assert_eq!(submitted.status, TimeStatus::Submitted);
     assert!(matches!(
-        w.svc.update_time(&dft, e.id, UpdateTimeEntry { date: today(), minutes: 5, note: String::new(), billable: true }),
+        w.svc.update_time(
+            &dft,
+            e.id,
+            UpdateTimeEntry {
+                date: today(),
+                minutes: 5,
+                note: String::new(),
+                billable: true
+            }
+        ),
         Err(SesError::Conflict(_))
     ));
 
     // Members cannot approve their own time; the manager can.
-    assert!(matches!(w.svc.approve_time(&dft, e.id), Err(SesError::Forbidden(_))));
+    assert!(matches!(
+        w.svc.approve_time(&dft, e.id),
+        Err(SesError::Forbidden(_))
+    ));
     assert_eq!(w.svc.pending_approvals(&eng).unwrap().len(), 1);
     assert!(w.svc.pending_approvals(&dft).unwrap().is_empty());
     let approved = w.svc.approve_time(&eng, e.id).unwrap();
@@ -217,7 +366,10 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
     w.svc.mark_drawn(&[Draw { entry: e.id, line }]).unwrap();
     assert!(w.svc.approved_unbilled(project.id).unwrap().is_empty());
     assert!(w.svc.my_time(&dft).unwrap()[0].billed);
-    assert!(matches!(w.svc.delete_time(&dft, e.id), Err(SesError::Conflict(_))));
+    assert!(matches!(
+        w.svc.delete_time(&dft, e.id),
+        Err(SesError::Conflict(_))
+    ));
     assert!(matches!(
         w.svc.mark_drawn(&[Draw { entry: e.id, line }]),
         Err(SesError::Conflict(_))
@@ -237,7 +389,10 @@ fn rejected_time_comes_back_for_edit_and_resubmit() {
     let e = w.svc.create_time(&eng, entry(task.id, 60)).unwrap();
     w.svc.submit_time(&eng, e.id).unwrap();
 
-    assert!(matches!(w.svc.reject_time(&eng, e.id, "  "), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        w.svc.reject_time(&eng, e.id, "  "),
+        Err(SesError::Invalid(_))
+    ));
     let rejected = w.svc.reject_time(&eng, e.id, "wrong task").unwrap();
     assert_eq!(rejected.status, TimeStatus::Rejected);
     assert_eq!(rejected.reject_reason.as_deref(), Some("wrong task"));
@@ -255,25 +410,57 @@ fn time_validation_and_all_or_nothing_billing() {
     let (project, task) = start_project(&w, &eng);
 
     for bad in [
-        NewTimeEntry { date: "2027-13-40".into(), ..entry(task.id, 60) },
-        NewTimeEntry { date: "2999-01-01".into(), ..entry(task.id, 60) },
+        NewTimeEntry {
+            date: "2027-13-40".into(),
+            ..entry(task.id, 60)
+        },
+        NewTimeEntry {
+            date: "2999-01-01".into(),
+            ..entry(task.id, 60)
+        },
         entry(task.id, 0),
         entry(task.id, 24 * 60 + 1),
     ] {
-        assert!(matches!(w.svc.create_time(&eng, bad), Err(SesError::Invalid(_))));
+        assert!(matches!(
+            w.svc.create_time(&eng, bad),
+            Err(SesError::Invalid(_))
+        ));
     }
     w.svc.create_time(&eng, entry(task.id, 20 * 60)).unwrap();
-    assert!(matches!(w.svc.create_time(&eng, entry(task.id, 5 * 60)), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        w.svc.create_time(&eng, entry(task.id, 5 * 60)),
+        Err(SesError::Invalid(_))
+    ));
 
     // mark_drawn changes nothing if any entry in the batch is unavailable.
-    let a = w.svc.create_time(&eng, NewTimeEntry { date: "2026-01-02".into(), ..entry(task.id, 60) }).unwrap();
-    let b = w.svc.create_time(&eng, NewTimeEntry { date: "2026-01-03".into(), ..entry(task.id, 60) }).unwrap();
+    let a = w
+        .svc
+        .create_time(
+            &eng,
+            NewTimeEntry {
+                date: "2026-01-02".into(),
+                ..entry(task.id, 60)
+            },
+        )
+        .unwrap();
+    let b = w
+        .svc
+        .create_time(
+            &eng,
+            NewTimeEntry {
+                date: "2026-01-03".into(),
+                ..entry(task.id, 60)
+            },
+        )
+        .unwrap();
     for id in [a.id, b.id] {
         w.svc.submit_time(&eng, id).unwrap();
     }
     w.svc.approve_time(&eng, a.id).unwrap(); // b stays submitted
     let line = NodeRef::new(spaces::INVOICE_LINE.id, 5);
-    let result = w.svc.mark_drawn(&[Draw { entry: a.id, line }, Draw { entry: b.id, line }]);
+    let result = w
+        .svc
+        .mark_drawn(&[Draw { entry: a.id, line }, Draw { entry: b.id, line }]);
     assert!(result.is_err());
     let unbilled = w.svc.approved_unbilled(project.id).unwrap();
     assert_eq!(unbilled.len(), 1);
@@ -285,7 +472,16 @@ fn non_billable_time_never_reaches_invoicing() {
     let w = world();
     let eng = person(&w, "eng", &[Role::Engineer]);
     let (project, task) = start_project(&w, &eng);
-    let e = w.svc.create_time(&eng, NewTimeEntry { billable: false, ..entry(task.id, 60) }).unwrap();
+    let e = w
+        .svc
+        .create_time(
+            &eng,
+            NewTimeEntry {
+                billable: false,
+                ..entry(task.id, 60)
+            },
+        )
+        .unwrap();
     w.svc.submit_time(&eng, e.id).unwrap();
     w.svc.approve_time(&eng, e.id).unwrap();
     assert!(w.svc.approved_unbilled(project.id).unwrap().is_empty());
@@ -297,7 +493,16 @@ fn project_time_shows_members_only_their_own() {
     let eng = person(&w, "eng", &[Role::Engineer]);
     let dft = person(&w, "dft", &[Role::Drafter]);
     let (project, task) = start_project(&w, &eng);
-    w.svc.add_member(&eng, project.id, NewMember { person: dft.person, manager: false }).unwrap();
+    w.svc
+        .add_member(
+            &eng,
+            project.id,
+            NewMember {
+                person: dft.person,
+                manager: false,
+            },
+        )
+        .unwrap();
     w.svc.create_time(&eng, entry(task.id, 60)).unwrap();
     w.svc.create_time(&dft, entry(task.id, 30)).unwrap();
 
@@ -312,13 +517,28 @@ fn closed_projects_take_no_new_tasks_or_time() {
     let w = world();
     let eng = person(&w, "eng", &[Role::Engineer]);
     let (project, task) = start_project(&w, &eng);
-    w.svc.set_project_status(&eng, project.id, ProjectStatus::Closed).unwrap();
-    assert!(matches!(w.svc.create_time(&eng, entry(task.id, 60)), Err(SesError::Conflict(_))));
+    w.svc
+        .set_project_status(&eng, project.id, ProjectStatus::Closed)
+        .unwrap();
     assert!(matches!(
-        w.svc.create_task(&eng, project.id, NewTask { name: "n".into(), description: String::new(), assignee: None }),
+        w.svc.create_time(&eng, entry(task.id, 60)),
         Err(SesError::Conflict(_))
     ));
-    w.svc.set_project_status(&eng, project.id, ProjectStatus::Active).unwrap();
+    assert!(matches!(
+        w.svc.create_task(
+            &eng,
+            project.id,
+            NewTask {
+                name: "n".into(),
+                description: String::new(),
+                assignee: None
+            }
+        ),
+        Err(SesError::Conflict(_))
+    ));
+    w.svc
+        .set_project_status(&eng, project.id, ProjectStatus::Active)
+        .unwrap();
     w.svc.create_time(&eng, entry(task.id, 60)).unwrap();
 }
 
@@ -340,7 +560,10 @@ fn activity_feed_records_what_colleagues_did() {
     assert!(feed.windows(2).all(|w| w[0].at >= w[1].at), "newest first");
 
     let outsider = person(&w, "out", &[Role::Drafter]);
-    assert!(matches!(w.svc.project_activity(&outsider, project.id), Err(SesError::Forbidden(_))));
+    assert!(matches!(
+        w.svc.project_activity(&outsider, project.id),
+        Err(SesError::Forbidden(_))
+    ));
 }
 
 #[test]
@@ -352,5 +575,10 @@ fn deleting_a_draft_removes_its_edges() {
     assert_eq!(w.svc.my_time(&eng).unwrap().len(), 1);
     w.svc.delete_time(&eng, e.id).unwrap();
     assert!(w.svc.my_time(&eng).unwrap().is_empty());
-    assert!(w.graph.edges_at(&task.id, Some(crate::kinds::TIME_LOGS)).unwrap().is_empty());
+    assert!(
+        w.graph
+            .edges_at(&task.id, Some(crate::kinds::TIME_LOGS))
+            .unwrap()
+            .is_empty()
+    );
 }

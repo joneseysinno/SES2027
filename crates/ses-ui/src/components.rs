@@ -27,8 +27,9 @@ impl Tone {
     }
 }
 
-/// A status that knows how to show itself as a badge. Suites implement it for
-/// their own enums in their `ui` module, so their DTOs stay free of Dioxus.
+/// A status that knows how to show itself as a badge. The implementing type
+/// has to live in the same crate as the impl, so a suite UI crate wraps its
+/// DTO enum rather than implementing this on the DTO itself.
 pub trait Status: Copy {
     fn label(self) -> &'static str;
     fn tone(self) -> Tone;
@@ -68,7 +69,12 @@ pub fn PageHeader(title: String, subtitle: Option<String>, children: Element) ->
 
 /// A white panel with an optional heading and a muted note under it.
 #[component]
-pub fn Card(title: Option<String>, note: Option<String>, style: Option<String>, children: Element) -> Element {
+pub fn Card(
+    title: Option<String>,
+    note: Option<String>,
+    style: Option<String>,
+    children: Element,
+) -> Element {
     rsx! {
         div { class: "card", style,
             if let Some(title) = title {
@@ -245,8 +251,14 @@ mod tests {
         let css = crate::CSS;
         for tone in [Tone::Ok, Tone::Info, Tone::Warn, Tone::Bad] {
             let class = tone.class();
-            assert!(css.contains(&format!(".badge.{class}")), "no .badge.{class}");
-            assert!(css.contains(&format!(".banner.{class}")), "no .banner.{class}");
+            assert!(
+                css.contains(&format!(".badge.{class}")),
+                "no .badge.{class}"
+            );
+            assert!(
+                css.contains(&format!(".banner.{class}")),
+                "no .banner.{class}"
+            );
         }
     }
 

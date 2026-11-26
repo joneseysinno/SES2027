@@ -7,19 +7,23 @@ use serde_json::json;
 use ses_graph::GraphDb;
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    spaces, ActivityLog, Endpoint, Graph, NewEdge, NodeRef, Op, Principal, Role, SesError, SesResult, SuiteMeta,
+    ActivityLog, Endpoint, Graph, NewEdge, NodeRef, Op, Principal, Role, SesError, SesResult,
+    SuiteMeta, spaces,
 };
 
 use super::AnalysisService;
-use crate::dto::*;
 use crate::AnalysisSuite;
+use crate::dto::*;
 
 #[derive(Default)]
 struct Feed(Mutex<Vec<(NodeRef, NodeRef, String)>>);
 
 impl ActivityLog for Feed {
     fn record(&self, project: NodeRef, actor: NodeRef, summary: &str) -> SesResult<()> {
-        self.0.lock().unwrap().push((project, actor, summary.to_string()));
+        self.0
+            .lock()
+            .unwrap()
+            .push((project, actor, summary.to_string()));
         Ok(())
     }
 }
@@ -38,13 +42,25 @@ fn world() -> World {
     graph.declare(AnalysisSuite.spaces()).unwrap();
     let feed = Arc::new(Feed::default());
     let svc = AnalysisService::new(graph.clone(), feed.clone());
-    World { svc, graph, feed, _dir: dir }
+    World {
+        svc,
+        graph,
+        feed,
+        _dir: dir,
+    }
 }
 
 fn person(w: &World, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
-    w.graph.apply(vec![Op::put_json(node, &json!({})).unwrap()]).unwrap();
-    Principal { person: node, name: "n".into(), email: "e@x.co".into(), roles: roles.to_vec() }
+    w.graph
+        .apply(vec![Op::put_json(node, &json!({})).unwrap()])
+        .unwrap();
+    Principal {
+        person: node,
+        name: "n".into(),
+        email: "e@x.co".into(),
+        roles: roles.to_vec(),
+    }
 }
 
 fn project_with(w: &World, members: &[&Principal]) -> NodeRef {
@@ -53,7 +69,10 @@ fn project_with(w: &World, members: &[&Principal]) -> NodeRef {
     for m in members {
         ops.push(Op::Link(NewEdge::new(
             shared_kinds::MEMBER,
-            vec![Endpoint::new("person", m.person), Endpoint::new("project", project)],
+            vec![
+                Endpoint::new("person", m.person),
+                Endpoint::new("project", project),
+            ],
         )));
     }
     w.graph.apply(ops).unwrap();
@@ -71,7 +90,11 @@ fn pad_input() -> serde_json::Value {
 }
 
 fn new_run(title: &str) -> NewRun {
-    NewRun { calculator: "crane_pad_bearing".into(), title: title.into(), input: pad_input() }
+    NewRun {
+        calculator: "crane_pad_bearing".into(),
+        title: title.into(),
+        input: pad_input(),
+    }
 }
 
 #[test]
@@ -113,8 +136,14 @@ fn only_engineers_on_the_project_may_run() {
     let admin = person(&w, &[Role::Admin]);
     let project = project_with(&w, &[&eng, &drafter]);
 
-    assert!(matches!(w.svc.create_run(&drafter, project, new_run("x")), Err(SesError::Forbidden(_))));
-    assert!(matches!(w.svc.create_run(&outsider, project, new_run("x")), Err(SesError::Forbidden(_))));
+    assert!(matches!(
+        w.svc.create_run(&drafter, project, new_run("x")),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc.create_run(&outsider, project, new_run("x")),
+        Err(SesError::Forbidden(_))
+    ));
     assert!(w.svc.create_run(&admin, project, new_run("x")).is_ok());
     assert!(w.svc.create_run(&eng, project, new_run("x")).is_ok());
 }
@@ -129,24 +158,51 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
     zero["pad_length_ft"] = json!(0.0);
     let err = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: "crane_pad_bearing".into(), title: String::new(), input: zero })
+        .create_run(
+            &eng,
+            project,
+            NewRun {
+                calculator: "crane_pad_bearing".into(),
+                title: String::new(),
+                input: zero,
+            },
+        )
         .unwrap_err();
     assert!(matches!(err, SesError::Invalid(_)));
 
     let err = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: "nope".into(), title: String::new(), input: pad_input() })
+        .create_run(
+            &eng,
+            project,
+            NewRun {
+                calculator: "nope".into(),
+                title: String::new(),
+                input: pad_input(),
+            },
+        )
         .unwrap_err();
     assert!(matches!(err, SesError::NotFound(_)));
 
     let err = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: "crane_pad_bearing".into(), title: String::new(), input: json!([1, 2]) })
+        .create_run(
+            &eng,
+            project,
+            NewRun {
+                calculator: "crane_pad_bearing".into(),
+                title: String::new(),
+                input: json!([1, 2]),
+            },
+        )
         .unwrap_err();
     assert!(matches!(err, SesError::Invalid(_)));
 
     let long = "x".repeat(121);
-    assert!(matches!(w.svc.create_run(&eng, project, new_run(&long)), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        w.svc.create_run(&eng, project, new_run(&long)),
+        Err(SesError::Invalid(_))
+    ));
 
     assert!(w.svc.list_runs(&eng, project).unwrap().is_empty());
     assert!(w.feed.0.lock().unwrap().is_empty());
@@ -163,7 +219,15 @@ fn a_client_cannot_smuggle_in_its_own_result() {
     input["outrigger_reaction_kips"] = json!(500.0);
     let run = w
         .svc
-        .create_run(&eng, project, NewRun { calculator: "crane_pad_bearing".into(), title: String::new(), input })
+        .create_run(
+            &eng,
+            project,
+            NewRun {
+                calculator: "crane_pad_bearing".into(),
+                title: String::new(),
+                input,
+            },
+        )
         .unwrap();
     assert_eq!(run.result["passes"], json!(false));
     assert!(run.result["demand_capacity_ratio"].as_f64().unwrap() > 1.0);
@@ -185,15 +249,34 @@ fn history_is_newest_first_and_follows_project_visibility() {
     w.svc.create_run(&eng, other, new_run("elsewhere")).unwrap();
 
     let runs = w.svc.list_runs(&drafter, project).unwrap();
-    assert_eq!(runs.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(), ["second", "first"]);
+    assert_eq!(
+        runs.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+        ["second", "first"]
+    );
     assert_eq!(w.svc.get_run(&drafter, first.id).unwrap().project, project);
     assert_eq!(w.svc.list_runs(&accountant, project).unwrap().len(), 2);
 
-    assert!(matches!(w.svc.list_runs(&stranger, project), Err(SesError::Forbidden(_))));
-    assert!(matches!(w.svc.get_run(&stranger, second.id), Err(SesError::Forbidden(_))));
-    assert!(matches!(w.svc.get_run(&eng, NodeRef::new(spaces::ANALYSIS_RUN.id, 999)), Err(SesError::NotFound(_))));
-    assert!(matches!(w.svc.get_run(&eng, project), Err(SesError::NotFound(_))));
-    assert!(matches!(w.svc.list_runs(&eng, NodeRef::new(spaces::PROJECT.id, 999)), Err(SesError::NotFound(_))));
+    assert!(matches!(
+        w.svc.list_runs(&stranger, project),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc.get_run(&stranger, second.id),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc
+            .get_run(&eng, NodeRef::new(spaces::ANALYSIS_RUN.id, 999)),
+        Err(SesError::NotFound(_))
+    ));
+    assert!(matches!(
+        w.svc.get_run(&eng, project),
+        Err(SesError::NotFound(_))
+    ));
+    assert!(matches!(
+        w.svc.list_runs(&eng, NodeRef::new(spaces::PROJECT.id, 999)),
+        Err(SesError::NotFound(_))
+    ));
 }
 
 #[test]
@@ -204,5 +287,8 @@ fn runs_keep_their_calculator_version() {
     let run = w.svc.create_run(&eng, project, new_run("v")).unwrap();
     let again = w.svc.get_run(&eng, run.id).unwrap();
     assert_eq!(again, run);
-    assert_eq!(again.version, ses_calc::find("crane_pad_bearing").unwrap().version());
+    assert_eq!(
+        again.version,
+        ses_calc::find("crane_pad_bearing").unwrap().version()
+    );
 }

@@ -4,14 +4,17 @@
 use std::sync::Arc;
 
 use axum::extract::{Path, Request, State};
-use axum::http::{header, StatusCode};
+use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
-use ses_ports::auth::{LoginRequest, LoginResponse, NewPerson, PersonDto, RefreshRequest, SetPassword, TokenPair, UpdatePerson};
+use ses_ports::auth::{
+    LoginRequest, LoginResponse, NewPerson, PersonDto, RefreshRequest, SetPassword, TokenPair,
+    UpdatePerson,
+};
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{spaces, NodeRef, Principal, SesError};
+use ses_ports::{NodeRef, Principal, SesError, spaces};
 
 use crate::auth::{Auth, Authed};
 
@@ -39,7 +42,11 @@ pub fn private_routes(auth: Arc<Auth>) -> Router {
 ///
 /// With `SES_AUTH_DISABLED` set, every request is treated as the first
 /// administrator. Development only.
-pub async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, next: Next) -> Response {
+pub async fn require_auth(
+    State(auth): State<Arc<Auth>>,
+    mut request: Request,
+    next: Next,
+) -> Response {
     let authed = if auth.dev_bypass() {
         auth.dev_login().map(|l| Authed {
             principal: l.principal,
@@ -62,7 +69,10 @@ pub async fn require_auth(State(auth): State<Arc<Auth>>, mut request: Request, n
     next.run(request).await
 }
 
-async fn login(State(auth): State<Arc<Auth>>, Json(body): Json<LoginRequest>) -> Result<Json<LoginResponse>, SesError> {
+async fn login(
+    State(auth): State<Arc<Auth>>,
+    Json(body): Json<LoginRequest>,
+) -> Result<Json<LoginResponse>, SesError> {
     if auth.dev_bypass() {
         // Any credentials are accepted; the caller is the first administrator.
         return auth
@@ -73,7 +83,10 @@ async fn login(State(auth): State<Arc<Auth>>, Json(body): Json<LoginRequest>) ->
     blocking(auth, move |a| a.login(&body.email, &body.password)).await
 }
 
-async fn refresh(State(auth): State<Arc<Auth>>, Json(body): Json<RefreshRequest>) -> Result<Json<TokenPair>, SesError> {
+async fn refresh(
+    State(auth): State<Arc<Auth>>,
+    Json(body): Json<RefreshRequest>,
+) -> Result<Json<TokenPair>, SesError> {
     if auth.dev_bypass() {
         return auth
             .dev_login()
@@ -83,7 +96,10 @@ async fn refresh(State(auth): State<Arc<Auth>>, Json(body): Json<RefreshRequest>
     blocking(auth, move |a| a.refresh(&body.refresh)).await
 }
 
-async fn logout(State(auth): State<Arc<Auth>>, Extension(who): Extension<Authed>) -> Result<StatusCode, SesError> {
+async fn logout(
+    State(auth): State<Arc<Auth>>,
+    Extension(who): Extension<Authed>,
+) -> Result<StatusCode, SesError> {
     blocking_raw(auth, move |a| a.logout(who.session)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -92,7 +108,10 @@ async fn me(Extension(p): Extension<Principal>) -> Json<Principal> {
     Json(p)
 }
 
-async fn list_people(State(auth): State<Arc<Auth>>, Extension(p): Extension<Principal>) -> Json<Vec<PersonDto>> {
+async fn list_people(
+    State(auth): State<Arc<Auth>>,
+    Extension(p): Extension<Principal>,
+) -> Json<Vec<PersonDto>> {
     Json(auth.list_people(&p))
 }
 
@@ -100,7 +119,9 @@ fn require_admin(p: &Principal) -> Result<(), SesError> {
     if p.is_admin() {
         Ok(())
     } else {
-        Err(SesError::Forbidden("Only an administrator can manage people.".into()))
+        Err(SesError::Forbidden(
+            "Only an administrator can manage people.".into(),
+        ))
     }
 }
 

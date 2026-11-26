@@ -10,17 +10,15 @@ description = "Engineering analysis: calculators, saved runs per project"
 [features]
 default = []
 server = ["ses-ports/server", "dep:axum", "dep:tracing"]
-ui = ["ses-ports/client", "dep:dioxus", "dep:ses-ui"]
+client = ["ses-ports/client"]
 
 [dependencies]
 ses-ports = { workspace = true }
 ses-calc = { workspace = true }
-ses-ui = { workspace = true, optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
-dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"], optional = true }
 
 [dev-dependencies]
 ses-graph = { workspace = true }

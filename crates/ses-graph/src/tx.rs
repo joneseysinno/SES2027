@@ -4,10 +4,13 @@ use std::sync::atomic::Ordering;
 use ses_ports::{Edge, EdgeId, GraphError, GraphResult, NodeRef, Op};
 
 use crate::ids::make_edge_id;
-use crate::{storage, GraphDb, SLOT_COUNT};
+use crate::{GraphDb, SLOT_COUNT, storage};
 
 pub(crate) enum Undo {
-    RestoreNode { node: NodeRef, prev: Option<Vec<u8>> },
+    RestoreNode {
+        node: NodeRef,
+        prev: Option<Vec<u8>>,
+    },
     DeleteEdge(EdgeId),
     RestoreEdge(Edge),
 }

@@ -8,7 +8,7 @@ use infinite_db::infinitedb_core::hyperedge::{
 use ses_ports::{Edge, EdgeId, Endpoint, GraphError, GraphResult, NodeRef};
 
 use crate::ids::{point, split_edge_id};
-use crate::{storage, GraphDb, EDGE_SPACE};
+use crate::{EDGE_SPACE, GraphDb, storage};
 
 impl GraphDb {
     pub(crate) fn to_hyperedge(&self, edge: &Edge) -> Hyperedge {

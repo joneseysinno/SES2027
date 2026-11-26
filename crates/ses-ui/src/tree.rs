@@ -6,7 +6,13 @@ use dioxus::prelude::*;
 /// One row of the tree. `depth` indents it; the row is highlighted when
 /// `current` (the open path) equals `to`.
 #[component]
-pub fn TreeLeaf(to: String, label: String, #[props(default)] depth: u8, current: String, #[props(default)] done: bool) -> Element {
+pub fn TreeLeaf(
+    to: String,
+    label: String,
+    #[props(default)] depth: u8,
+    current: String,
+    #[props(default)] done: bool,
+) -> Element {
     let mut class = format!("tree-row d{depth}");
     if to == current {
         class.push_str(" active");

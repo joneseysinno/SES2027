@@ -60,7 +60,9 @@ impl Config {
         }
 
         Ok(Self {
-            data_dir: get("SES_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("data")),
+            data_dir: get("SES_DATA_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| PathBuf::from("data")),
             addr,
             admin_email: get("SES_ADMIN_EMAIL").unwrap_or_else(|| "admin@ses.local".into()),
             admin_password: get("SES_ADMIN_PASSWORD").filter(|p| !p.is_empty()),
@@ -83,15 +85,14 @@ mod tests {
         // Debug builds skip auth on loopback; release keeps it on.
         assert_eq!(d.auth_disabled, cfg!(debug_assertions));
 
-        let c = Config::from_lookup(|k| (k == "SES_ADDR").then(|| "0.0.0.0:9000".to_string())).unwrap();
+        let c =
+            Config::from_lookup(|k| (k == "SES_ADDR").then(|| "0.0.0.0:9000".to_string())).unwrap();
         assert_eq!(c.addr.port(), 9000);
         assert!(!c.auth_disabled);
         assert!(Config::from_lookup(|k| (k == "SES_ADDR").then(|| "nope".to_string())).is_err());
 
-        let forced_off = Config::from_lookup(|k| {
-            (k == "SES_AUTH_DISABLED").then(|| "0".to_string())
-        })
-        .unwrap();
+        let forced_off =
+            Config::from_lookup(|k| (k == "SES_AUTH_DISABLED").then(|| "0".to_string())).unwrap();
         assert!(!forced_off.auth_disabled);
 
         let co = Config::from_lookup(|k| match k {
@@ -114,7 +115,11 @@ mod tests {
                 _ => None,
             }
         };
-        assert!(Config::from_lookup(env("127.0.0.1:8080")).unwrap().auth_disabled);
+        assert!(
+            Config::from_lookup(env("127.0.0.1:8080"))
+                .unwrap()
+                .auth_disabled
+        );
         let err = Config::from_lookup(env("0.0.0.0:8080")).unwrap_err();
         assert!(err.contains("loopback"));
     }

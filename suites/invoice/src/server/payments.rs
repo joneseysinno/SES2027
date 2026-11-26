@@ -1,11 +1,9 @@
-use ses_ports::{
-    now_ms, spaces, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
-};
+use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 use time::Duration;
 
 use super::money::to_cents;
 use super::service::{
-    fmt_balance, fmt_date, parse_date, today, InvoiceService, PaymentRec, Stored,
+    InvoiceService, PaymentRec, Stored, fmt_balance, fmt_date, parse_date, today,
 };
 use crate::dto::*;
 use crate::kinds;
@@ -46,12 +44,16 @@ impl InvoiceService {
             Stored::Draft => {
                 return Err(SesError::Conflict(
                     "Issue the invoice before recording payments.".into(),
-                ))
+                ));
             }
             Stored::Void => return Err(SesError::Conflict("That invoice is void.".into())),
             Stored::Issued => {}
         }
-        let paid: i64 = self.payments_of(id)?.iter().map(|(_, pay)| pay.amount_cents).sum();
+        let paid: i64 = self
+            .payments_of(id)?
+            .iter()
+            .map(|(_, pay)| pay.amount_cents)
+            .sum();
         let balance = rec.total_cents - paid;
         if cents > balance {
             return Err(SesError::Conflict(format!(

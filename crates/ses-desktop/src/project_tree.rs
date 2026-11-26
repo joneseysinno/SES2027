@@ -5,10 +5,11 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 use ses_ports::{ProjectSection, ProjectSummary};
-use ses_ui::{use_get, use_principal, Icon, TreeEmpty, TreeLeaf};
+use ses_ui::{Icon, TreeEmpty, TreeLeaf, use_get, use_principal};
+use suite_project::client;
 
 use crate::departments::departments;
-use crate::routes::{tree_branch, Route};
+use crate::routes::{Route, tree_branch};
 
 /// The part of `GET /api/project/projects/:id` the tree's title needs.
 #[derive(Deserialize)]
@@ -20,10 +21,14 @@ struct ProjectHead {
 /// path, used to highlight the open item and to refresh the lists when the
 /// person moves around (for example after saving a run).
 #[component]
-pub fn ProjectTree(project: ReadSignal<String>, section: ReadSignal<String>, path: ReadSignal<String>) -> Element {
+pub fn ProjectTree(
+    project: ReadSignal<String>,
+    section: ReadSignal<String>,
+    path: ReadSignal<String>,
+) -> Element {
     let me = use_principal();
     let sections = departments(&me);
-    let head = use_get::<ProjectHead>(move || format!("/api/project/projects/{}", project()));
+    let head = use_get::<ProjectHead>(move || client::project(project()));
 
     let id = project();
     let active = section();

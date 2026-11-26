@@ -85,8 +85,17 @@ fn edges_link_filter_and_unlink() {
     let c = put(&g, OTHER, "c");
     let ids = g
         .apply(vec![
-            Op::Link(NewEdge::new("t.owns", vec![Endpoint::new("owner", a), Endpoint::new("item", b)]).attr("n", "1")),
-            Op::Link(NewEdge::new("t.sees", vec![Endpoint::new("viewer", a), Endpoint::new("item", c)])),
+            Op::Link(
+                NewEdge::new(
+                    "t.owns",
+                    vec![Endpoint::new("owner", a), Endpoint::new("item", b)],
+                )
+                .attr("n", "1"),
+            ),
+            Op::Link(NewEdge::new(
+                "t.sees",
+                vec![Endpoint::new("viewer", a), Endpoint::new("item", c)],
+            )),
         ])
         .unwrap();
     assert_eq!(ids.len(), 2);
@@ -113,7 +122,11 @@ fn edge_update_changes_attributes_only() {
     let b = put(&g, OTHER, "b");
     let id = g
         .apply(vec![Op::Link(
-            NewEdge::new("t.member", vec![Endpoint::new("a", a), Endpoint::new("b", b)]).attr("manager", "false"),
+            NewEdge::new(
+                "t.member",
+                vec![Endpoint::new("a", a), Endpoint::new("b", b)],
+            )
+            .attr("manager", "false"),
         )])
         .unwrap()[0];
     let mut edge = g.edge(id).unwrap().unwrap();
@@ -143,7 +156,12 @@ fn a_hub_node_keeps_every_edge_beyond_the_index_precision() {
     g.apply(ops).unwrap();
     let links: Vec<Op> = spokes
         .iter()
-        .map(|s| Op::Link(NewEdge::new("t.spoke", vec![Endpoint::new("s", *s), Endpoint::new("hub", hub)])))
+        .map(|s| {
+            Op::Link(NewEdge::new(
+                "t.spoke",
+                vec![Endpoint::new("s", *s), Endpoint::new("hub", hub)],
+            ))
+        })
         .collect();
     g.apply(links).unwrap();
 
@@ -164,7 +182,10 @@ fn a_hub_node_keeps_every_edge_beyond_the_index_precision() {
     let g = open(&dir);
     assert_eq!(g.edges_at(&hub, Some("t.spoke")).unwrap().len(), 401);
     let before = g.next_counter.load(Ordering::SeqCst);
-    assert!(before >= 401, "counter resumes past existing edges, got {before}");
+    assert!(
+        before >= 401,
+        "counter resumes past existing edges, got {before}"
+    );
 }
 
 #[test]
@@ -185,7 +206,10 @@ fn a_failed_command_leaves_nothing_behind() {
         Op::UpdateEdge(bogus_edge),
     ]);
     assert!(result.is_err());
-    assert_eq!(g.get_json::<String>(&existing).unwrap().as_deref(), Some("before"));
+    assert_eq!(
+        g.get_json::<String>(&existing).unwrap().as_deref(),
+        Some("before")
+    );
     assert!(g.get(&fresh).unwrap().is_none());
 }
 
@@ -213,7 +237,7 @@ fn command_lock_is_reentrant() {
 
 #[test]
 fn stress_membership_lookup_is_reliable() {
-    use ses_ports::{spaces, Endpoint, Graph as _, NewEdge, Op};
+    use ses_ports::{Endpoint, Graph as _, NewEdge, Op, spaces};
     let dir = tempfile::tempdir().unwrap();
     let db = GraphDb::open(dir.path()).unwrap();
     db.declare(&[spaces::PERSON, spaces::PROJECT]).unwrap();
@@ -227,7 +251,10 @@ fn stress_membership_lookup_is_reliable() {
             Op::Link(
                 NewEdge::new(
                     "project.member",
-                    vec![Endpoint::new("person", person), Endpoint::new("project", project)],
+                    vec![
+                        Endpoint::new("person", person),
+                        Endpoint::new("project", project),
+                    ],
                 )
                 .attr("manager", "true"),
             ),
@@ -238,5 +265,10 @@ fn stress_membership_lookup_is_reliable() {
             misses.push((i, found.len()));
         }
     }
-    assert!(misses.is_empty(), "lookup missed {} of 400: {:?}", misses.len(), &misses[..misses.len().min(10)]);
+    assert!(
+        misses.is_empty(),
+        "lookup missed {} of 400: {:?}",
+        misses.len(),
+        &misses[..misses.len().min(10)]
+    );
 }

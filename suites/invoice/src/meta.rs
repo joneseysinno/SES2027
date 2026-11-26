@@ -1,8 +1,13 @@
-use ses_ports::{spaces, NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta};
+use ses_ports::{NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta, spaces};
 
 pub struct InvoiceSuite;
 
-const SPACES: &[SpaceDecl] = &[spaces::RATE, spaces::INVOICE, spaces::INVOICE_LINE, spaces::PAYMENT];
+const SPACES: &[SpaceDecl] = &[
+    spaces::RATE,
+    spaces::INVOICE,
+    spaces::INVOICE_LINE,
+    spaces::PAYMENT,
+];
 
 impl SuiteMeta for InvoiceSuite {
     fn id(&self) -> &'static str {
@@ -26,7 +31,9 @@ impl SuiteMeta for InvoiceSuite {
 
     fn project_sections(&self, principal: &Principal) -> Vec<ProjectSection> {
         if principal.can_view_billing() {
-            vec![ProjectSection::new("billing", "Billing", "billing", "billing")]
+            vec![ProjectSection::new(
+                "billing", "Billing", "billing", "billing",
+            )]
         } else {
             Vec::new()
         }

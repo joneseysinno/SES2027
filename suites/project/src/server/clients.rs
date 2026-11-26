@@ -1,8 +1,8 @@
-use ses_ports::{now_ms, spaces, GraphExt, Op, Principal, SesError, SesResult};
+use ses_ports::{GraphExt, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use crate::dto::*;
 
-use super::service::{clean, ClientRec, ProjectService};
+use super::service::{ClientRec, ProjectService, clean};
 
 impl ProjectService {
     pub fn list_clients(&self, _p: &Principal) -> SesResult<Vec<ClientDto>> {
@@ -33,7 +33,9 @@ impl ProjectService {
             .iter()
             .any(|(_, c)| c.name.eq_ignore_ascii_case(&name));
         if exists {
-            return Err(SesError::Conflict("A client with that name already exists".into()));
+            return Err(SesError::Conflict(
+                "A client with that name already exists".into(),
+            ));
         }
         let rec = ClientRec {
             name: name.clone(),

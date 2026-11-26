@@ -49,7 +49,13 @@ mod tests {
 
     #[test]
     fn every_department_has_its_own_icon() {
-        let names = ["overview", "engineering", "drafting", "accounting", "billing"];
+        let names = [
+            "overview",
+            "engineering",
+            "drafting",
+            "accounting",
+            "billing",
+        ];
         let fallback = icon_paths("nope");
         for n in names {
             assert_ne!(icon_paths(n), fallback, "{n} falls back to the dot");

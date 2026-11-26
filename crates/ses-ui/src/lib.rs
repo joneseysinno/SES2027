@@ -18,22 +18,23 @@ mod icons;
 mod scope;
 mod tree;
 
-use dioxus::prelude::*;
-pub use action::{use_action, Action};
+pub use action::{Action, use_action};
 pub use components::{
-    status_badge, Badge, Banner, Card, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue, PageHeader,
-    ProjectLabel, RequireRole, Stat, Stats, Status, Tone, TotalLine,
+    Badge, Banner, Card, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue,
+    PageHeader, ProjectLabel, RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,
 };
 pub use data::{
-    person_name, provide_directory, use_directory, use_get, use_get_when, use_projects, Directory, PersonName,
+    Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,
+    use_projects,
 };
+use dioxus::prelude::*;
 pub use fields::{Checkbox, Field, NumberField, ProjectSelect, TextArea, TextInput};
 pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use scope::{project_path, provide_project_scope, scoped_path, use_project_scope};
+use ses_ports::Principal;
 pub use ses_ports::client::{ApiClient, ApiError};
 pub use ses_ports::fmt::{fmt_money, hours_minutes, parse_duration, parse_money, stamp, today};
-use ses_ports::Principal;
 pub use tree::{TreeEmpty, TreeGroup, TreeLeaf};
 
 /// The application stylesheet. The shell injects it once.
@@ -63,7 +64,10 @@ pub fn show_error(error: Signal<Option<String>>) -> Element {
 }
 
 /// Show a loading note, an error, or the loaded value.
-pub fn show<T: 'static>(res: Resource<Result<T, ApiError>>, render: impl FnOnce(&T) -> Element) -> Element {
+pub fn show<T: 'static>(
+    res: Resource<Result<T, ApiError>>,
+    render: impl FnOnce(&T) -> Element,
+) -> Element {
     match &*res.read() {
         None => rsx! { div { class: "loading", "Loading…" } },
         Some(Err(e)) => rsx! { Banner { tone: Tone::Bad, message: e.to_string() } },

@@ -34,7 +34,9 @@ impl ProjectService {
         Ok(Access {
             admin: p.is_admin(),
             member: membership.is_some(),
-            manager: membership.as_ref().is_some_and(|e| e.attr("manager") == Some("true")),
+            manager: membership
+                .as_ref()
+                .is_some_and(|e| e.attr("manager") == Some("true")),
             all_seer: p.sees_all_projects(),
         })
     }

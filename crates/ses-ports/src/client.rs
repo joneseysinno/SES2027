@@ -5,7 +5,7 @@
 use std::sync::{Arc, Mutex};
 
 use reqwest::Method;
-use serde::{de::DeserializeOwned, Serialize};
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::auth::{LoginRequest, LoginResponse, RefreshRequest, TokenPair};
 use crate::roles::Principal;
@@ -123,7 +123,12 @@ impl ApiClient {
             refresh: current.refresh,
         };
         match self
-            .send_once(Method::POST, "/api/auth/refresh", Some(encode(&body)?), None)
+            .send_once(
+                Method::POST,
+                "/api/auth/refresh",
+                Some(encode(&body)?),
+                None,
+            )
             .await
         {
             Ok(response) => {
@@ -164,7 +169,9 @@ impl ApiClient {
 
     /// POST for endpoints that answer `204 No Content`.
     pub async fn post_unit<B: Serialize>(&self, path: &str, body: &B) -> Result<(), ApiError> {
-        self.send(Method::POST, path, Some(encode(body)?)).await.map(|_| ())
+        self.send(Method::POST, path, Some(encode(body)?))
+            .await
+            .map(|_| ())
     }
 
     pub async fn post_empty<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
@@ -279,7 +286,11 @@ async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, A
     let bytes = response.bytes().await.map_err(ApiError::network)?;
     serde_json::from_slice(&bytes).map_err(|e| {
         let preview = String::from_utf8_lossy(&bytes);
-        let preview = preview.chars().take(120).collect::<String>().replace('\n', "\\n");
+        let preview = preview
+            .chars()
+            .take(120)
+            .collect::<String>()
+            .replace('\n', "\\n");
         ApiError {
             status: 0,
             message: format!("The server's answer could not be read: {e} (body: {preview})"),

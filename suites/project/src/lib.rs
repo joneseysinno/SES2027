@@ -7,10 +7,10 @@
 pub mod dto;
 mod meta;
 
+#[cfg(feature = "client")]
+pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
-#[cfg(feature = "ui")]
-pub mod ui;
 
 pub use meta::ProjectSuite;
 

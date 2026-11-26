@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 use ses_ports::auth::{NewPerson, PersonDto, SetPassword, UpdatePerson};
 use ses_ports::{NodeRef, Principal, Role};
 use ses_ui::{
-    reload, show, use_action, use_api, use_directory, use_get, Action, Badge, InputButton, PageHeader, RequireRole,
-    TextInput, Tone,
+    Action, Badge, InputButton, PageHeader, RequireRole, TextInput, Tone, reload, show, use_action,
+    use_api, use_directory, use_get,
 };
 
 #[component]
@@ -56,7 +56,12 @@ fn PeopleList() -> Element {
 }
 
 #[component]
-fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHandler<()>) -> Element {
+fn PersonRow(
+    person: PersonDto,
+    is_me: bool,
+    action: Action,
+    on_change: EventHandler<()>,
+) -> Element {
     let api = use_api();
     let id = person.id;
 
@@ -71,7 +76,15 @@ fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHan
                 roles.push(role);
             }
             action.run(async move {
-                let _: PersonDto = patch(&api, id, &UpdatePerson { roles: Some(roles), ..Default::default() }).await?;
+                let _: PersonDto = patch(
+                    &api,
+                    id,
+                    &UpdatePerson {
+                        roles: Some(roles),
+                        ..Default::default()
+                    },
+                )
+                .await?;
                 on_change.call(());
                 Ok(())
             });
@@ -84,7 +97,15 @@ fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHan
         move |_| {
             let api = api.clone();
             action.run(async move {
-                let _: PersonDto = patch(&api, id, &UpdatePerson { active: Some(!active), ..Default::default() }).await?;
+                let _: PersonDto = patch(
+                    &api,
+                    id,
+                    &UpdatePerson {
+                        active: Some(!active),
+                        ..Default::default()
+                    },
+                )
+                .await?;
                 on_change.call(());
                 Ok(())
             });
@@ -96,7 +117,11 @@ fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHan
         move |password: String| {
             let api = api.clone();
             action.run(async move {
-                api.post_unit(&format!("/api/people/{id}/password"), &SetPassword { password }).await?;
+                api.post_unit(
+                    &format!("/api/people/{id}/password"),
+                    &SetPassword { password },
+                )
+                .await?;
                 Ok(())
             });
         }
@@ -152,7 +177,11 @@ fn PersonRow(person: PersonDto, is_me: bool, action: Action, on_change: EventHan
     }
 }
 
-async fn patch(api: &ses_ports::client::ApiClient, id: NodeRef, body: &UpdatePerson) -> Result<PersonDto, ses_ports::client::ApiError> {
+async fn patch(
+    api: &ses_ports::client::ApiClient,
+    id: NodeRef,
+    body: &UpdatePerson,
+) -> Result<PersonDto, ses_ports::client::ApiError> {
     api.patch(&format!("/api/people/{id}"), body).await
 }
 
@@ -167,7 +196,12 @@ fn NewPersonForm(action: Action, on_created: EventHandler<()>) -> Element {
     let submit = move |event: FormEvent| {
         event.prevent_default();
         let api = api.clone();
-        let body = NewPerson { name: name(), email: email(), password: password(), roles: roles() };
+        let body = NewPerson {
+            name: name(),
+            email: email(),
+            password: password(),
+            roles: roles(),
+        };
         action.run(async move {
             let _: PersonDto = api.post("/api/people", &body).await?;
             on_created.call(());

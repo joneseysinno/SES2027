@@ -26,7 +26,7 @@ pub use error::{SesError, SesResult};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, NewEdge, Op,
 };
-pub use node::{spaces, NodeRef, SpaceDecl};
+pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
 pub use shared::ProjectSummary;
 pub use suite::{NavItem, ProjectSection, SuiteMeta};

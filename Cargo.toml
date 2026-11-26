@@ -8,8 +8,11 @@ members = [
     "crates/ses-server",
     "crates/ses-desktop",
     "suites/project",
+    "suites/project-ui",
     "suites/analysis",
+    "suites/analysis-ui",
     "suites/invoice",
+    "suites/invoice-ui",
 ]
 
 [workspace.package]
@@ -33,8 +36,11 @@ ses-graph = { path = "crates/ses-graph" }
 ses-calc = { path = "crates/ses-calc" }
 ses-ui = { path = "crates/ses-ui" }
 suite-project = { path = "suites/project", default-features = false }
+suite-project-ui = { path = "suites/project-ui" }
 suite-analysis = { path = "suites/analysis", default-features = false }
+suite-analysis-ui = { path = "suites/analysis-ui" }
 suite-invoice = { path = "suites/invoice", default-features = false }
+suite-invoice-ui = { path = "suites/invoice-ui" }
 
 # Storage: pinned to the published 0.4.0 crate, embedded feature only.
 infinite-db = { version = "=0.4.0", default-features = false, features = ["embedded"] }

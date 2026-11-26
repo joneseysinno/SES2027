@@ -39,20 +39,24 @@ crates/ses-calc     pure calculators (crane-pad bearing check)
 crates/ses-ui       shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
 crates/ses-server   composition root: auth, people, mounts each suite under /api/<suite>
 crates/ses-desktop  composition root: sign-in, sidebar, one route per suite screen
-suites/project      clients, projects, tasks, time + approval, activity feed
-suites/analysis     calculators and saved runs per project
-suites/invoice      rates, invoices from approved time, payments, PDF
+suites/project      clients, projects, tasks, time + approval, activity feed (pure Rust)
+suites/project-ui   Dioxus screens for the project suite
+suites/analysis     calculators and saved runs per project (pure Rust)
+suites/analysis-ui  Dioxus screens for the analysis suite
+suites/invoice      rates, invoices from approved time, payments, PDF (pure Rust)
+suites/invoice-ui   Dioxus screens for the invoice suite
 ```
 
 Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.
 
 ## Add a suite
 
-1. Create `suites/<name>` with `server` and `ui` features, depending only on `ses-ports` (and `ses-ui` for screens).
-2. Pick unused space ids in `ses-ports/src/node.rs` (1 to 126) and implement `SuiteMeta`.
-3. In `ses-server/src/lib.rs`: add the suite to `suites()`, construct its service, and `.nest("/<name>", router)`.
-4. In `ses-desktop/src/routes.rs`: add its routes and its `SuiteMeta` to `suites()`.
-5. Optional: to give projects a department of its own, return a `ProjectSection` from `SuiteMeta::project_sections` (icon, label, route under `/projects/:id/...`) and add it to `ORDER` in `ses-desktop/src/departments.rs`. For items in the project tree, export a branch component from the suite (built from `ses_ui::TreeLeaf`, `TreeGroup`, `TreeEmpty`) and add one arm for it to `tree_branch` in `ses-desktop/src/routes.rs`.
+1. Create `suites/<name>` depending only on `ses-ports`. `server` mounts the Axum routes; `client` is the typed HTTP API any UI can call. No Dioxus in this crate.
+2. Create `suites/<name>-ui` for the Dioxus screens. It depends on the suite (`client` feature), `ses-ui`, and Dioxus.
+3. Pick unused space ids in `ses-ports/src/node.rs` (1 to 126) and implement `SuiteMeta` on the pure crate.
+4. In `ses-server/src/lib.rs`: add the suite to `suites()`, construct its service, and `.nest("/<name>", router)`.
+5. In `ses-desktop/src/routes.rs`: add its routes (from the UI crate) and its `SuiteMeta` to `suites()`.
+6. Optional: to give projects a department of its own, return a `ProjectSection` from `SuiteMeta::project_sections` (icon, label, route under `/projects/:id/...`) and add it to `ORDER` in `ses-desktop/src/departments.rs`. For items in the project tree, export a branch component from the UI crate (built from `ses_ui::TreeLeaf`, `TreeGroup`, `TreeEmpty`) and add one arm for it to `tree_branch` in `ses-desktop/src/routes.rs`.
 
 Write each screen once. Pages under `/projects/:id` sit inside a layout that provides the project scope, so a screen calls `ses_ui::use_project_scope()` to learn whether it is inside a project, and `ses_ui::scoped_path` to build links that stay there. Build screens from `ses-ui`: `use_get` to load data, `use_action` for buttons (busy flag and one error slot), the form fields, and `Tone`/`Status` for badges. Debug builds link a gallery of every shared component at `/dev/ui`.
 

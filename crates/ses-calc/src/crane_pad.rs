@@ -82,7 +82,9 @@ fn check_positive(label: &str, value: f64) -> Result<(), CalcError> {
     if value.is_finite() && value > 0.0 {
         Ok(())
     } else {
-        Err(CalcError::Invalid(format!("{label} must be greater than zero")))
+        Err(CalcError::Invalid(format!(
+            "{label} must be greater than zero"
+        )))
     }
 }
 
@@ -200,7 +202,10 @@ mod tests {
             .unwrap();
         let result: CranePadResult = serde_json::from_value(out).unwrap();
         assert!(result.passes);
-        assert!(calc.evaluate(&serde_json::json!({"pad_length_ft": 4})).is_err());
+        assert!(
+            calc.evaluate(&serde_json::json!({"pad_length_ft": 4}))
+                .is_err()
+        );
         assert!(crate::find("nope").is_err());
     }
 }

@@ -11,7 +11,7 @@ description = "Shared identities, DTOs, and the port traits suites use to talk t
 default = []
 # axum IntoResponse for SesError (used by suite `server` features)
 server = ["dep:axum", "dep:tokio"]
-# Async HTTP client used by suite `ui` features and the desktop shell
+# Async HTTP client used by suite `client` features and the desktop shell
 client = ["dep:reqwest", "dep:tokio"]
 
 [dependencies]

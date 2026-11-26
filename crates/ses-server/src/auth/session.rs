@@ -1,12 +1,12 @@
 use std::time::Instant;
 
 use ses_ports::auth::{LoginResponse, TokenPair};
-use ses_ports::{now_ms, spaces, GraphExt, NodeRef, Op, SesError, SesResult};
+use ses_ports::{GraphExt, NodeRef, Op, SesError, SesResult, now_ms, spaces};
 use subtle::ConstantTimeEq;
 
 use super::password::{hash_secret, random_token, verify_password};
 use super::people::{normalize_email, principal_of};
-use super::{AccessEntry, Auth, Authed, SessionRecord, ACCESS_TTL, SESSION_TTL_MS};
+use super::{ACCESS_TTL, AccessEntry, Auth, Authed, SESSION_TTL_MS, SessionRecord};
 
 impl Auth {
     pub fn login(&self, email: &str, password: &str) -> SesResult<LoginResponse> {
@@ -29,7 +29,9 @@ impl Auth {
             Some((id, record)) if ok && record.active => (id, record),
             _ => {
                 self.record_failure(&email);
-                return Err(SesError::Unauthorized("Incorrect email or password.".into()));
+                return Err(SesError::Unauthorized(
+                    "Incorrect email or password.".into(),
+                ));
             }
         };
         self.attempts.lock().remove(&email);
@@ -150,7 +152,11 @@ impl Auth {
     }
 
     /// Caller holds the write lock.
-    pub(super) fn revoke_sessions(&self, person: NodeRef, except: Option<NodeRef>) -> SesResult<()> {
+    pub(super) fn revoke_sessions(
+        &self,
+        person: NodeRef,
+        except: Option<NodeRef>,
+    ) -> SesResult<()> {
         let mut ops = Vec::new();
         let mut revoked = Vec::new();
         for (node, mut record) in self.graph.list_json::<SessionRecord>(spaces::SESSION)? {

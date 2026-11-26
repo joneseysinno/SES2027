@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    now_ms, spaces, Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use crate::dto::*;
 use crate::kinds;
 
-use super::service::{clean, link, ClientRec, ProjectRec, ProjectService, TaskRec};
+use super::service::{ClientRec, ProjectRec, ProjectService, TaskRec, clean, link};
 
 impl ProjectService {
     pub(super) fn project_dto(&self, id: NodeRef, rec: &ProjectRec) -> SesResult<ProjectDto> {
@@ -44,7 +44,9 @@ impl ProjectService {
             }
         }
         recs.sort_by(|a, b| a.1.code.cmp(&b.1.code));
-        recs.iter().map(|(id, r)| self.project_dto(*id, r)).collect()
+        recs.iter()
+            .map(|(id, r)| self.project_dto(*id, r))
+            .collect()
     }
 
     pub fn create_project(&self, p: &Principal, new: NewProject) -> SesResult<ProjectDto> {
@@ -61,7 +63,9 @@ impl ProjectService {
             .iter()
             .any(|(_, r)| r.code.eq_ignore_ascii_case(&code));
         if taken {
-            return Err(SesError::Conflict(format!("Project code {code} is already used")));
+            return Err(SesError::Conflict(format!(
+                "Project code {code} is already used"
+            )));
         }
         let rec = ProjectRec {
             code,
@@ -78,13 +82,20 @@ impl ProjectService {
             Op::Link(
                 NewEdge::new(
                     kinds::MEMBER,
-                    vec![Endpoint::new("person", p.person), Endpoint::new("project", id)],
+                    vec![
+                        Endpoint::new("person", p.person),
+                        Endpoint::new("project", id),
+                    ],
                 )
                 .attr("manager", "true"),
             ),
             link(kinds::CLIENT, "project", id, "client", new.client),
         ])?;
-        self.note(id, p.person, &format!("started project {} {}", rec.code, rec.name));
+        self.note(
+            id,
+            p.person,
+            &format!("started project {} {}", rec.code, rec.name),
+        );
         self.project_dto(id, &rec)
     }
 
@@ -98,7 +109,9 @@ impl ProjectService {
                 tasks.push(self.task_dto(node, &t)?);
             }
         }
-        tasks.sort_by(|a, b| (a.status == TaskStatus::Done, &a.name).cmp(&(b.status == TaskStatus::Done, &b.name)));
+        tasks.sort_by(|a, b| {
+            (a.status == TaskStatus::Done, &a.name).cmp(&(b.status == TaskStatus::Done, &b.name))
+        });
         Ok(ProjectDetail {
             project: self.project_dto(project, &rec)?,
             members,
@@ -187,7 +200,12 @@ impl ProjectService {
     }
 
     /// A project must keep at least one manager.
-    fn guard_last_manager(&self, project: NodeRef, edge: &Edge, still_manager: bool) -> SesResult<()> {
+    fn guard_last_manager(
+        &self,
+        project: NodeRef,
+        edge: &Edge,
+        still_manager: bool,
+    ) -> SesResult<()> {
         if still_manager {
             return Ok(());
         }

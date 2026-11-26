@@ -1,12 +1,12 @@
 use ses_ports::{
-    now_ms, spaces, ActivityLog, BillableLine, BillableTime, Draw, GraphError, GraphExt, NodeRef,
-    Op, SesError, SesResult,
+    ActivityLog, BillableLine, BillableTime, Draw, GraphError, GraphExt, NodeRef, Op, SesError,
+    SesResult, now_ms, spaces,
 };
 
 use crate::dto::*;
 use crate::kinds;
 
-use super::service::{link, ActivityRec, ClientRec, ProjectRec, ProjectService};
+use super::service::{ActivityRec, ClientRec, ProjectRec, ProjectService, link};
 
 impl ActivityLog for ProjectService {
     fn record(&self, project: NodeRef, actor: NodeRef, summary: &str) -> SesResult<()> {
@@ -42,7 +42,10 @@ impl ses_ports::ProjectLookup for ProjectService {
             project,
             code: rec.code,
             name: rec.name,
-            client_name: client.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| "(unknown client)".into()),
+            client_name: client
+                .as_ref()
+                .map(|c| c.name.clone())
+                .unwrap_or_else(|| "(unknown client)".into()),
             client_email: client.map(|c| c.email).unwrap_or_default(),
             closed: rec.status == ProjectStatus::Closed,
         })

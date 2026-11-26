@@ -7,7 +7,10 @@ use tracing_subscriber::EnvFilter;
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")))
+        .with_env_filter(
+            EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| EnvFilter::new("info,tower_http=info")),
+        )
         .init();
 
     if let Err(message) = run().await {
@@ -18,8 +21,12 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let config = Config::from_env()?;
-    std::fs::create_dir_all(&config.data_dir)
-        .map_err(|e| format!("cannot create data directory {}: {e}", config.data_dir.display()))?;
+    std::fs::create_dir_all(&config.data_dir).map_err(|e| {
+        format!(
+            "cannot create data directory {}: {e}",
+            config.data_dir.display()
+        )
+    })?;
 
     if config.auth_disabled {
         eprintln!(
@@ -32,9 +39,19 @@ async fn run() -> Result<(), String> {
     let graph = tokio::task::spawn_blocking(move || GraphDb::open(&data_dir))
         .await
         .map_err(|e| e.to_string())?
-        .map_err(|e| format!("cannot open the database at {}: {e}", config.data_dir.display()))?;
+        .map_err(|e| {
+            format!(
+                "cannot open the database at {}: {e}",
+                config.data_dir.display()
+            )
+        })?;
 
-    let app = ses_server::build(Arc::new(graph), config.company.clone(), config.auth_disabled).map_err(|e| e.to_string())?;
+    let app = ses_server::build(
+        Arc::new(graph),
+        config.company.clone(),
+        config.auth_disabled,
+    )
+    .map_err(|e| e.to_string())?;
 
     let admin_email = config.admin_email.clone();
     let admin_password = config.admin_password.clone();

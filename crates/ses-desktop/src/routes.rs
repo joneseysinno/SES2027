@@ -5,16 +5,17 @@
 use dioxus::prelude::*;
 use ses_ports::SuiteMeta;
 use ses_ui::UiGallery;
-use suite_analysis::ui::{
-    AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,
-    RunPage,
+use suite_analysis_ui::{
+    AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
+    ProjectRunPage, RunPage,
 };
-use suite_invoice::ui::{
-    BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage, ProjectRatePage, RatesPage,
+use suite_invoice_ui::{
+    BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
+    ProjectRatePage, RatesPage,
 };
-use suite_project::ui::{
-    ApprovalsPage, MyTimePage, OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage,
-    ProjectTimePage, ProjectsPage,
+use suite_project_ui::{
+    ApprovalsPage, MyTimePage, OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage,
+    ProjectTeamPage, ProjectTimePage, ProjectsPage,
 };
 
 use crate::account::AccountPage;
@@ -105,7 +106,11 @@ fn ProjectLayout(id: ReadSignal<String>) -> Element {
 
 /// The project tree's branch for a department, drawn by the suite that owns
 /// it. `None` for a department with no suite yet.
-pub fn tree_branch(section: &str, project: ReadSignal<String>, current: ReadSignal<String>) -> Option<Element> {
+pub fn tree_branch(
+    section: &str,
+    project: ReadSignal<String>,
+    current: ReadSignal<String>,
+) -> Option<Element> {
     match section {
         "overview" => Some(rsx! { OverviewTree { project, current } }),
         "engineering" => Some(rsx! { EngineeringTree { project, current } }),
@@ -131,16 +136,46 @@ mod tests {
 
     #[test]
     fn project_paths_parse_to_their_pages() {
-        assert!(matches!(Route::from_str("/projects"), Ok(Route::ProjectsPage {})));
-        assert!(matches!(Route::from_str("/projects/p1"), Ok(Route::ProjectPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/tasks"), Ok(Route::ProjectTasksPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/engineering"), Ok(Route::ProjectEngineeringPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/engineering/runs/r1"), Ok(Route::ProjectRunPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/engineering/crane-pad"), Ok(Route::ProjectCalculatorPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/billing"), Ok(Route::ProjectInvoicesPage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/billing/rate"), Ok(Route::ProjectRatePage { .. })));
-        assert!(matches!(Route::from_str("/projects/p1/billing/invoices/i1"), Ok(Route::ProjectInvoicePage { .. })));
+        assert!(matches!(
+            Route::from_str("/projects"),
+            Ok(Route::ProjectsPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1"),
+            Ok(Route::ProjectPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/tasks"),
+            Ok(Route::ProjectTasksPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/engineering"),
+            Ok(Route::ProjectEngineeringPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/engineering/runs/r1"),
+            Ok(Route::ProjectRunPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/engineering/crane-pad"),
+            Ok(Route::ProjectCalculatorPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/billing"),
+            Ok(Route::ProjectInvoicesPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/billing/rate"),
+            Ok(Route::ProjectRatePage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/billing/invoices/i1"),
+            Ok(Route::ProjectInvoicePage { .. })
+        ));
         assert!(matches!(Route::from_str("/time"), Ok(Route::MyTimePage {})));
-        assert!(matches!(Route::from_str("/dev/ui"), Ok(Route::UiGallery {})));
+        assert!(matches!(
+            Route::from_str("/dev/ui"),
+            Ok(Route::UiGallery {})
+        ));
     }
 }

@@ -6,7 +6,8 @@
 use std::io::BufWriter;
 
 use printpdf::{
-    BuiltinFont, Color, IndirectFontRef, Line, Mm, PdfDocument, PdfDocumentReference, PdfLayerReference, Point, Rgb,
+    BuiltinFont, Color, IndirectFontRef, Line, Mm, PdfDocument, PdfDocumentReference,
+    PdfLayerReference, Point, Rgb,
 };
 
 use crate::dto::*;
@@ -21,7 +22,10 @@ pub struct Company {
 
 impl Default for Company {
     fn default() -> Self {
-        Self { name: "SES Structural Engineering".into(), address: Vec::new() }
+        Self {
+            name: "SES Structural Engineering".into(),
+            address: Vec::new(),
+        }
     }
 }
 
@@ -44,16 +48,29 @@ struct Canvas {
 impl Canvas {
     fn new(title: &str) -> Result<Self, String> {
         let (doc, page, layer) = PdfDocument::new(title, Mm(PAGE_W), Mm(PAGE_H), "page 1");
-        let regular = doc.add_builtin_font(BuiltinFont::Helvetica).map_err(|e| e.to_string())?;
-        let bold = doc.add_builtin_font(BuiltinFont::HelveticaBold).map_err(|e| e.to_string())?;
+        let regular = doc
+            .add_builtin_font(BuiltinFont::Helvetica)
+            .map_err(|e| e.to_string())?;
+        let bold = doc
+            .add_builtin_font(BuiltinFont::HelveticaBold)
+            .map_err(|e| e.to_string())?;
         let layer = doc.get_page(page).get_layer(layer);
-        Ok(Self { doc, layer, regular, bold, y: TOP, page: 1 })
+        Ok(Self {
+            doc,
+            layer,
+            regular,
+            bold,
+            y: TOP,
+            page: 1,
+        })
     }
 
     fn new_page(&mut self) {
         self.text_right(&format!("Page {}", self.page), 8.0, RIGHT, 12.0, false);
         self.page += 1;
-        let (page, layer) = self.doc.add_page(Mm(PAGE_W), Mm(PAGE_H), format!("page {}", self.page));
+        let (page, layer) =
+            self.doc
+                .add_page(Mm(PAGE_W), Mm(PAGE_H), format!("page {}", self.page));
         self.layer = self.doc.get_page(page).get_layer(layer);
         self.y = TOP;
     }
@@ -69,10 +86,14 @@ impl Canvas {
     }
 
     fn rule(&self, y: f32, from: f32, to: f32, grey: f32) {
-        self.layer.set_outline_color(Color::Rgb(Rgb::new(grey, grey, grey, None)));
+        self.layer
+            .set_outline_color(Color::Rgb(Rgb::new(grey, grey, grey, None)));
         self.layer.set_outline_thickness(0.4);
         self.layer.add_line(Line {
-            points: vec![(Point::new(Mm(from), Mm(y)), false), (Point::new(Mm(to), Mm(y)), false)],
+            points: vec![
+                (Point::new(Mm(from), Mm(y)), false),
+                (Point::new(Mm(to), Mm(y)), false),
+            ],
             is_closed: false,
         });
     }
@@ -155,7 +176,13 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
         y -= 4.2;
     }
     c.text_right("INVOICE", 22.0, RIGHT, TOP, true);
-    c.text_right(s.number.as_deref().unwrap_or("DRAFT"), 12.0, RIGHT, TOP - 8.0, false);
+    c.text_right(
+        s.number.as_deref().unwrap_or("DRAFT"),
+        12.0,
+        RIGHT,
+        TOP - 8.0,
+        false,
+    );
     let stamp = match s.status {
         InvoiceStatus::Draft => Some("DRAFT - not yet issued"),
         InvoiceStatus::Void => Some("VOID"),
@@ -176,7 +203,13 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
         c.text(&detail.client_email, 9.0, LEFT, by, false);
         by -= 4.5;
     }
-    c.text(&format!("Project: {} - {}", s.project_code, s.project_name), 9.0, LEFT, by, false);
+    c.text(
+        &format!("Project: {} - {}", s.project_code, s.project_name),
+        9.0,
+        LEFT,
+        by,
+        false,
+    );
     by -= 4.5;
 
     let label_x = 128.0;
@@ -215,7 +248,13 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
             c.y -= 6.5;
         }
         c.text(&line.date, 8.5, LEFT, c.y, false);
-        c.text(&line.person_name.chars().take(16).collect::<String>(), 8.5, 40.0, c.y, false);
+        c.text(
+            &line.person_name.chars().take(16).collect::<String>(),
+            8.5,
+            40.0,
+            c.y,
+            false,
+        );
         for (i, text) in desc.iter().enumerate() {
             c.text(text, 8.5, 72.0, c.y - i as f32 * 4.1, false);
         }
@@ -230,12 +269,21 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
 
     // --- totals ---
     c.ensure(34.0);
-    c.text_right(&format!("{} hours", hours_minutes(total_minutes)), 9.0, 150.0, c.y, false);
+    c.text_right(
+        &format!("{} hours", hours_minutes(total_minutes)),
+        9.0,
+        150.0,
+        c.y,
+        false,
+    );
     let mut totals: Vec<(&str, String, bool)> = vec![("Total", fmt_money(s.total), true)];
     if !detail.payments.is_empty() || s.paid > rust_decimal::Decimal::ZERO {
         totals.push(("Paid", fmt_money(s.paid), false));
     }
-    if matches!(s.status, InvoiceStatus::Issued | InvoiceStatus::Partial | InvoiceStatus::Paid) {
+    if matches!(
+        s.status,
+        InvoiceStatus::Issued | InvoiceStatus::Partial | InvoiceStatus::Paid
+    ) {
         totals.push(("Balance due", fmt_money(s.balance), true));
     }
     for (label, value, bold) in totals {
@@ -255,9 +303,23 @@ pub fn render(detail: &InvoiceDetail, company: &Company) -> Result<Vec<u8>, Stri
                 c.text("Payments received (continued)", 9.0, LEFT, c.y, true);
                 c.y -= 5.0;
             }
-            let method = PAYMENT_METHODS.iter().find(|(id, _)| *id == pay.method).map(|(_, l)| *l).unwrap_or("Other");
-            let reference = if pay.reference.is_empty() { String::new() } else { format!(" ({})", pay.reference) };
-            c.text(&format!("{}  {method}{reference}", pay.date), 8.5, LEFT, c.y, false);
+            let method = PAYMENT_METHODS
+                .iter()
+                .find(|(id, _)| *id == pay.method)
+                .map(|(_, l)| *l)
+                .unwrap_or("Other");
+            let reference = if pay.reference.is_empty() {
+                String::new()
+            } else {
+                format!(" ({})", pay.reference)
+            };
+            c.text(
+                &format!("{}  {method}{reference}", pay.date),
+                8.5,
+                LEFT,
+                c.y,
+                false,
+            );
             c.text_right(&fmt_money(pay.amount), 8.5, RIGHT, c.y, false);
             c.y -= 4.6;
         }

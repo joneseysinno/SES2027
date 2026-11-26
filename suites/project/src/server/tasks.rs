@@ -1,9 +1,9 @@
-use ses_ports::{now_ms, spaces, NodeRef, Op, Principal, SesError, SesResult};
+use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use crate::dto::*;
 use crate::kinds;
 
-use super::service::{clean, link, ProjectRec, ProjectService, TaskRec};
+use super::service::{ProjectRec, ProjectService, TaskRec, clean, link};
 
 impl ProjectService {
     pub(super) fn task_dto(&self, id: NodeRef, rec: &TaskRec) -> SesResult<TaskDto> {
@@ -99,7 +99,11 @@ impl ProjectService {
             ops.push(link(kinds::ASSIGNED, "task", task, "assignee", a));
         }
         self.graph.apply(ops)?;
-        self.note(rec.project, p.person, &format!("assigned task \"{}\"", rec.name));
+        self.note(
+            rec.project,
+            p.person,
+            &format!("assigned task \"{}\"", rec.name),
+        );
         self.task_dto(task, &rec)
     }
 
@@ -119,7 +123,11 @@ impl ProjectService {
                 TaskStatus::Done => "completed",
                 TaskStatus::Open => "reopened",
             };
-            self.note(rec.project, p.person, &format!("{what} task \"{}\"", rec.name));
+            self.note(
+                rec.project,
+                p.person,
+                &format!("{what} task \"{}\"", rec.name),
+            );
         }
         self.task_dto(task, &rec)
     }

@@ -32,9 +32,7 @@ use infinite_db::infinitedb_core::space::SpaceConfig;
 use infinite_db::{EngineError, InfiniteDb};
 use parking_lot::{ReentrantMutex, RwLock};
 use ses_ports::node::spaces;
-use ses_ports::{
-    Edge, EdgeId, Graph, GraphError, GraphResult, Guard, NodeRef, Op, SpaceDecl,
-};
+use ses_ports::{Edge, EdgeId, Graph, GraphError, GraphResult, Guard, NodeRef, Op, SpaceDecl};
 
 use ids::split_edge_id;
 use node_store::register_ignoring_duplicates;

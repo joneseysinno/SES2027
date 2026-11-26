@@ -22,7 +22,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use ses_ports::auth::{LoginResponse, NewPerson};
-use ses_ports::{spaces, Graph, GraphExt, NodeRef, Principal, Role, SesResult};
+use ses_ports::{Graph, GraphExt, NodeRef, Principal, Role, SesResult, spaces};
 
 use password::{hash_password, random_token};
 use people::principal_of;
@@ -111,7 +111,11 @@ impl Auth {
     }
 
     /// Create the first administrator when the directory is empty.
-    pub fn ensure_admin(&self, email: &str, password: Option<String>) -> SesResult<Option<Bootstrap>> {
+    pub fn ensure_admin(
+        &self,
+        email: &str,
+        password: Option<String>,
+    ) -> SesResult<Option<Bootstrap>> {
         if !self.people.read().is_empty() {
             return Ok(None);
         }

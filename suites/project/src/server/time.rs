@@ -1,14 +1,14 @@
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    now_ms, spaces, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
+    Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use crate::dto::*;
 use crate::kinds;
 
 use super::service::{
-    clean, validate_date, validate_minutes, ProjectRec, ProjectService, TaskRec, TimeRec,
+    ProjectRec, ProjectService, TaskRec, TimeRec, clean, validate_date, validate_minutes,
 };
 
 impl ProjectService {
@@ -53,7 +53,10 @@ impl ProjectService {
         Ok(out)
     }
 
-    pub(super) fn entries_of_project(&self, project: NodeRef) -> SesResult<Vec<(NodeRef, TimeRec)>> {
+    pub(super) fn entries_of_project(
+        &self,
+        project: NodeRef,
+    ) -> SesResult<Vec<(NodeRef, TimeRec)>> {
         let mut out = Vec::new();
         for task in self.task_nodes(project)? {
             out.extend(self.entries_of_task(task)?);
@@ -144,7 +147,9 @@ impl ProjectService {
             return Err(SesError::Forbidden("That is not your time entry".into()));
         }
         if rec.drawn.is_some() {
-            return Err(SesError::Conflict("This time has been billed and is locked".into()));
+            return Err(SesError::Conflict(
+                "This time has been billed and is locked".into(),
+            ));
         }
         if !matches!(rec.status, TimeStatus::Draft | TimeStatus::Rejected) {
             return Err(SesError::Conflict(format!(
@@ -204,7 +209,11 @@ impl ProjectService {
         self.note(
             rec.project,
             p.person,
-            &format!("submitted {} for approval ({})", format_minutes(rec.minutes), rec.date),
+            &format!(
+                "submitted {} for approval ({})",
+                format_minutes(rec.minutes),
+                rec.date
+            ),
         );
         self.time_dto(entry, &rec)
     }
@@ -214,7 +223,9 @@ impl ProjectService {
         let mut rec = self.load_entry(entry)?;
         self.manage_access(p, rec.project)?;
         if rec.status != TimeStatus::Submitted {
-            return Err(SesError::Conflict("Only submitted time can be approved".into()));
+            return Err(SesError::Conflict(
+                "Only submitted time can be approved".into(),
+            ));
         }
         rec.status = TimeStatus::Approved;
         rec.approved_by = Some(p.person);
@@ -223,7 +234,11 @@ impl ProjectService {
         self.note(
             rec.project,
             p.person,
-            &format!("approved {} of time ({})", format_minutes(rec.minutes), rec.date),
+            &format!(
+                "approved {} of time ({})",
+                format_minutes(rec.minutes),
+                rec.date
+            ),
         );
         self.time_dto(entry, &rec)
     }
@@ -239,7 +254,9 @@ impl ProjectService {
         let mut rec = self.load_entry(entry)?;
         self.manage_access(p, rec.project)?;
         if rec.status != TimeStatus::Submitted {
-            return Err(SesError::Conflict("Only submitted time can be rejected".into()));
+            return Err(SesError::Conflict(
+                "Only submitted time can be rejected".into(),
+            ));
         }
         rec.status = TimeStatus::Rejected;
         rec.reject_reason = Some(reason);
@@ -248,7 +265,11 @@ impl ProjectService {
         self.note(
             rec.project,
             p.person,
-            &format!("sent back {} of time ({})", format_minutes(rec.minutes), rec.date),
+            &format!(
+                "sent back {} of time ({})",
+                format_minutes(rec.minutes),
+                rec.date
+            ),
         );
         self.time_dto(entry, &rec)
     }
@@ -299,8 +320,18 @@ impl ProjectService {
         self.dtos_newest_first(pending)
     }
 
-    fn dtos_newest_first(&self, mut entries: Vec<(NodeRef, TimeRec)>) -> SesResult<Vec<TimeEntryDto>> {
-        entries.sort_by(|a, b| b.1.date.cmp(&a.1.date).then(b.1.updated_at.cmp(&a.1.updated_at)));
-        entries.iter().map(|(id, r)| self.time_dto(*id, r)).collect()
+    fn dtos_newest_first(
+        &self,
+        mut entries: Vec<(NodeRef, TimeRec)>,
+    ) -> SesResult<Vec<TimeEntryDto>> {
+        entries.sort_by(|a, b| {
+            b.1.date
+                .cmp(&a.1.date)
+                .then(b.1.updated_at.cmp(&a.1.updated_at))
+        });
+        entries
+            .iter()
+            .map(|(id, r)| self.time_dto(*id, r))
+            .collect()
     }
 }

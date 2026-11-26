@@ -25,7 +25,12 @@ pub fn fmt_money(amount: Decimal) -> String {
 /// Read an amount typed by a person: `1500`, `1500.00`, `$1,500.00` and
 /// ` 125.5 ` all parse. One rule for every money field in the app.
 pub fn parse_money(text: &str) -> Option<Decimal> {
-    let cleaned: String = text.trim().trim_start_matches('$').chars().filter(|c| *c != ',').collect();
+    let cleaned: String = text
+        .trim()
+        .trim_start_matches('$')
+        .chars()
+        .filter(|c| *c != ',')
+        .collect();
     if cleaned.is_empty() {
         return None;
     }
@@ -67,7 +72,11 @@ pub fn stamp(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     let rem = secs.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rem / 3600, (rem % 3600) / 60)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rem / 3600,
+        (rem % 3600) / 60
+    )
 }
 
 /// Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).

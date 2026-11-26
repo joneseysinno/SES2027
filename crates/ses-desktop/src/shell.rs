@@ -5,8 +5,8 @@ use ses_ui::use_action;
 
 use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
-use crate::routes::{suites, Route};
-use crate::{vault, AuthState};
+use crate::routes::{Route, suites};
+use crate::{AuthState, vault};
 
 /// Sidebar plus the page area. Sidebar entries come from each suite's
 /// `SuiteMeta::nav`, so a suite the person has no access to disappears. On a
@@ -33,13 +33,25 @@ pub fn Shell() -> Element {
     }
     groups.push(("Administration".to_string(), admin));
 
-    let all_paths: Vec<String> = groups.iter().flat_map(|(_, items)| items.iter().map(|i| i.path.clone())).collect();
-    let roles = me.roles.iter().map(|r| r.label()).collect::<Vec<_>>().join(", ");
+    let all_paths: Vec<String> = groups
+        .iter()
+        .flat_map(|(_, items)| items.iter().map(|i| i.path.clone()))
+        .collect();
+    let roles = me
+        .roles
+        .iter()
+        .map(|r| r.label())
+        .collect::<Vec<_>>()
+        .join(", ");
 
     // Inside a project the sidebar is that project's tree; everywhere else it
     // is the usual navigation list.
     let in_project = project_context(&current);
-    let sidebar_class = if in_project.is_some() { "sidebar wide" } else { "sidebar" };
+    let sidebar_class = if in_project.is_some() {
+        "sidebar wide"
+    } else {
+        "sidebar"
+    };
 
     rsx! {
         div { class: "app",
@@ -93,7 +105,10 @@ pub fn Shell() -> Element {
 /// longer nav item claims the current page.
 fn is_active(current: &str, path: &str, all: &[String]) -> bool {
     let under = |base: &str| current == base || current.starts_with(&format!("{base}/"));
-    under(path) && !all.iter().any(|other| other.len() > path.len() && under(other))
+    under(path)
+        && !all
+            .iter()
+            .any(|other| other.len() > path.len() && under(other))
 }
 
 #[component]
@@ -144,7 +159,11 @@ mod tests {
 
     #[test]
     fn nested_nav_items_pick_the_longest_match() {
-        let all = vec!["/projects".to_string(), "/time".to_string(), "/time/approvals".to_string()];
+        let all = vec![
+            "/projects".to_string(),
+            "/time".to_string(),
+            "/time/approvals".to_string(),
+        ];
         assert!(is_active("/projects/abc", "/projects", &all));
         assert!(is_active("/time", "/time", &all));
         assert!(!is_active("/time/approvals", "/time", &all));
