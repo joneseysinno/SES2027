@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Card, EmptyState, person_name, use_api, use_directory};
+use ses_ui::{Action, Button, Commands, EmptyState, Pod, person_name, use_api, use_directory};
 
 use suite_project::client;
 use suite_project::dto::*;
@@ -45,7 +45,7 @@ pub(super) fn TasksCard(
     };
 
     rsx! {
-        Card { title: "Tasks",
+        Pod { title: "Tasks",
             if detail.tasks.is_empty() {
                 EmptyState { message: "No tasks yet." }
             }
@@ -103,9 +103,9 @@ pub(super) fn TasksCard(
                 }
             }
             if detail.can_work && !closed {
-                div { class: "actions",
+                Commands {
                     input { value: "{name}", placeholder: "New task name", oninput: move |e| name.set(e.value()) }
-                    button { class: "btn", disabled: action.busy(), onclick: add, "Add" }
+                    Button { busy: action.busy(), onclick: add, "Add" }
                 }
             }
         }

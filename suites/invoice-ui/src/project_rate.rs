@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
-    EmptyState, PageHeader, Stat, fmt_money, parse_money, reload, show, use_action, use_api,
-    use_get, use_principal,
+    Button, Commands, EmptyState, Page, Pod, Stat, fmt_money, parse_money, reload, show,
+    use_action, use_api, use_get, use_principal,
 };
 
 use suite_invoice::client;
@@ -35,17 +35,20 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
     };
 
     rsx! {
-        PageHeader { title: "Hourly rate", subtitle: "New invoices for this project use the current rate" }
-        {action.error()}
-        div { class: "card",
-            {show(rate, |current| match current {
-                Some(r) => rsx! { Stat { label: "Current rate", value: format!("{} / h", fmt_money(r.hourly_rate)) } },
-                None => rsx! { EmptyState { message: "No rate set yet." } },
-            })}
-            if me.can_manage_billing() {
-                div { class: "actions",
-                    input { style: "width:140px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
-                    button { class: "btn primary", disabled: action.busy(), onclick: save, "Set rate" }
+        Page {
+            title: "Hourly rate",
+            subtitle: "New invoices for this project use the current rate".to_string(),
+            notices: rsx! { {action.error()} },
+            Pod {
+                {show(rate, |current| match current {
+                    Some(r) => rsx! { Stat { label: "Current rate", value: format!("{} / h", fmt_money(r.hourly_rate)) } },
+                    None => rsx! { EmptyState { message: "No rate set yet." } },
+                })}
+                if me.can_manage_billing() {
+                    Commands {
+                        input { style: "width:140px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
+                        Button { primary: true, busy: action.busy(), onclick: save, "Set rate" }
+                    }
                 }
             }
         }

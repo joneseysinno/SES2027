@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use ses_ports::{Principal, ProjectSection, Role};
-use ses_ui::{Banner, PageHeader, Tone};
+use ses_ui::{Banner, Page, Pod, Tone};
 
 use crate::routes::suites;
 
@@ -84,8 +84,11 @@ pub fn AccountingPage(id: ReadSignal<String>) -> Element {
 fn placeholder(id: ReadSignal<String>, title: &str, blurb: &str) -> Element {
     let _ = id;
     rsx! {
-        PageHeader { title: title.to_string(), subtitle: "Coming soon".to_string() }
-        Banner { tone: Tone::Info, message: blurb.to_string() }
+        Page { title: title.to_string(), subtitle: "Coming soon".to_string(),
+            Pod {
+                Banner { tone: Tone::Info, message: blurb.to_string() }
+            }
+        }
     }
 }
 

@@ -2,6 +2,7 @@
 //! written once and ask `ses_ui::use_project_scope` whether they are shown
 //! inside a project.
 
+mod frame;
 mod invoice;
 mod invoices;
 mod issue_form;
@@ -10,6 +11,7 @@ mod project_rate;
 mod rates;
 mod tree;
 
+pub use frame::BillingFrame;
 pub use invoice::{InvoicePage, ProjectInvoicePage};
 pub use invoices::{InvoicesPage, ProjectInvoicesPage};
 pub use project_rate::ProjectRatePage;

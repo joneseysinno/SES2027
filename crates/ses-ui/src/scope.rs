@@ -41,9 +41,45 @@ pub fn project_path(project: &str, suffix: &str) -> String {
     }
 }
 
+/// The path the router is showing now, without any query or fragment. Reading
+/// it subscribes the calling component, so ribbons follow navigation. It needs
+/// no `Route` type, so suite crates can use it.
+pub fn use_route_path() -> String {
+    let full = router().full_route_string();
+    full.split(['?', '#']).next().unwrap_or(&full).to_string()
+}
+
+/// Whether `item` is the ribbon or nav entry for `current`: its own path or
+/// anything beneath it, unless a longer entry in `all` claims `current`.
+pub fn is_active_path(current: &str, item: &str, all: &[String]) -> bool {
+    let current = current.trim_end_matches('/');
+    let under = |base: &str| {
+        let base = base.trim_end_matches('/');
+        current == base || current.starts_with(&format!("{base}/"))
+    };
+    under(item)
+        && !all
+            .iter()
+            .any(|other| other.len() > item.len() && under(other))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::project_path;
+    use super::{is_active_path, project_path};
+
+    #[test]
+    fn longest_ribbon_entry_wins() {
+        let all = vec![
+            "/projects/p1".to_string(),
+            "/projects/p1/tasks".to_string(),
+            "/projects/p1/team".to_string(),
+        ];
+        assert!(is_active_path("/projects/p1", "/projects/p1", &all));
+        assert!(is_active_path("/projects/p1/", "/projects/p1", &all));
+        assert!(!is_active_path("/projects/p1/tasks", "/projects/p1", &all));
+        assert!(is_active_path("/projects/p1/tasks", "/projects/p1/tasks", &all));
+        assert!(!is_active_path("/projects/p10", "/projects/p1", &all));
+    }
 
     #[test]
     fn project_paths() {

@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::{NodeRef, ProjectSummary};
 use ses_ui::{
-    Action, Badge, PageHeader, ProjectLabel, RequireRole, Tone, fmt_money, parse_money, reload,
-    show_list, use_action, use_api, use_get, use_principal, use_projects,
+    Action, Badge, Button, Commands, Page, Pod, ProjectLabel, RequireRole, Table, Tone, fmt_money,
+    parse_money, reload, show, use_action, use_api, use_get, use_principal, use_projects,
 };
 
 use suite_invoice::client;
@@ -28,31 +28,38 @@ fn RatesList() -> Element {
     let rates = use_get::<Vec<RateDto>>(client::rates);
 
     rsx! {
-        PageHeader { title: "Rates", subtitle: "Hourly rate per project. New invoices use the current rate." }
-        {action.error()}
-        div { class: "card",
-            {show_list(projects, "There are no projects yet.", |list| {
-                let current: HashMap<NodeRef, Decimal> = match &*rates.read() {
-                    Some(Ok(r)) => r.iter().map(|r| (r.project, r.hourly_rate)).collect(),
-                    _ => HashMap::new(),
-                };
-                rsx! {
-                    table {
-                        thead { tr { th { "Project" } th { "Status" } th { class: "num", "Current rate" } th { "Set new rate ($/h)" } } }
-                        tbody {
-                            for p in list.iter() {
-                                RateRow {
-                                    key: "{p.id}",
-                                    project: p.clone(),
-                                    current: current.get(&p.id).copied(),
-                                    action,
-                                    on_saved: move |_| reload(rates),
+        Page {
+            title: "Rates",
+            subtitle: "Hourly rate per project. New invoices use the current rate.".to_string(),
+            notices: rsx! { {action.error()} },
+            Pod {
+                {show(projects, |list| {
+                    let current: HashMap<NodeRef, Decimal> = match &*rates.read() {
+                        Some(Ok(r)) => r.iter().map(|r| (r.project, r.hourly_rate)).collect(),
+                        _ => HashMap::new(),
+                    };
+                    rsx! {
+                        Table {
+                            empty: list.is_empty(),
+                            empty_message: "There are no projects yet.".to_string(),
+                            head: rsx! {
+                                tr { th { "Project" } th { "Status" } th { class: "num", "Current rate" } th { "Set new rate ($/h)" } }
+                            },
+                            body: rsx! {
+                                for p in list.iter() {
+                                    RateRow {
+                                        key: "{p.id}",
+                                        project: p.clone(),
+                                        current: current.get(&p.id).copied(),
+                                        action,
+                                        on_saved: move |_| reload(rates),
+                                    }
                                 }
-                            }
+                            },
                         }
                     }
-                }
-            })}
+                })}
+            }
         }
     }
 }
@@ -98,9 +105,9 @@ fn RateRow(
                 }
             }
             td {
-                div { class: "actions",
+                Commands {
                     input { style: "width:120px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
-                    button { class: "btn small", disabled: action.busy(), onclick: save, "Save" }
+                    Button { small: true, busy: action.busy(), onclick: save, "Save" }
                 }
             }
         }

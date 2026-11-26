@@ -1,15 +1,14 @@
 //! Desktop screens for the analysis suite. Each screen is written once and
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
-mod calculator;
 mod crane_pad;
-mod history;
-mod run;
+mod suite;
 mod tree;
 
-pub use calculator::{CalculatorPage, ProjectCalculatorPage};
-pub use history::{AnalysisPage, ProjectEngineeringPage};
-pub use run::{ProjectRunPage, RunPage};
+pub use suite::{
+    AnalysisPage, CalculatorPage, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,
+    RunPage,
+};
 pub use tree::EngineeringTree;
 
 use dioxus::prelude::ReadSignal;

@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ports::Principal;
 use ses_ports::auth::SetPassword;
-use ses_ui::{Banner, Card, PageHeader, TextInput, Tone, use_action, use_api};
+use ses_ui::{Banner, Button, Commands, Page, Pod, TextInput, Tone, use_action, use_api};
 
 #[component]
 pub fn AccountPage() -> Element {
@@ -35,16 +35,21 @@ pub fn AccountPage() -> Element {
     };
 
     rsx! {
-        PageHeader { title: "Account", subtitle: "{me.name} · {me.email}" }
-        {action.error()}
-        Card { title: "Change password", style: "max-width:460px",
-            if done() {
-                Banner { tone: Tone::Ok, message: "Password changed. Your other sign-ins were ended." }
-            }
-            form { onsubmit: change,
-                TextInput { label: "New password (at least 10 characters)", value: first, kind: "password", autocomplete: "new-password" }
-                TextInput { label: "Repeat it", value: second, kind: "password", autocomplete: "new-password" }
-                button { class: "btn primary", r#type: "submit", disabled: action.busy(), "Change password" }
+        Page {
+            title: "Account",
+            subtitle: format!("{} · {}", me.name, me.email),
+            notices: rsx! { {action.error()} },
+            Pod { title: "Change password", style: "max-width:460px".to_string(),
+                if done() {
+                    Banner { tone: Tone::Ok, message: "Password changed. Your other sign-ins were ended." }
+                }
+                form { onsubmit: change,
+                    TextInput { label: "New password (at least 10 characters)", value: first, kind: "password", autocomplete: "new-password" }
+                    TextInput { label: "Repeat it", value: second, kind: "password", autocomplete: "new-password" }
+                    Commands {
+                        Button { primary: true, r#type: "submit".to_string(), busy: action.busy(), "Change password" }
+                    }
+                }
             }
         }
     }

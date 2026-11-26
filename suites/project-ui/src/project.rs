@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
-    Banner, Card, PageHeader, PersonName, Tone, TotalLine, hours_minutes, reload, show, show_list,
-    stamp, use_action, use_api, use_get,
+    Banner, Button, Commands, Page, PersonName, Pod, Row, Table, Tone, hours_minutes, reload,
+    show, show_list, stamp, use_action, use_api, use_get,
 };
 
 use super::members_card::MembersCard;
@@ -11,7 +11,7 @@ use suite_project::client;
 use suite_project::dto::*;
 
 /// Which part of a project a page shows. `Summary` shows all of them; the
-/// others show the header and one card, for the project tree's Overview items.
+/// others show the header and one pod, for the project tree's Overview items.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Part {
     Summary,
@@ -22,8 +22,8 @@ pub enum Part {
 }
 
 impl Part {
-    fn shows(self, card: Part) -> bool {
-        self == Part::Summary || self == card
+    fn shows(self, pod: Part) -> bool {
+        self == Part::Summary || self == pod
     }
 }
 
@@ -68,87 +68,101 @@ fn ProjectView(id: ReadSignal<String>, part: Part) -> Element {
     };
 
     rsx! {
-        {action.error()}
         {show(detail, |d| {
             let project = d.project.clone();
             let closed = project.status == ProjectStatus::Closed;
             let can_manage = d.can_manage;
             rsx! {
-                PageHeader {
+                Page {
                     title: format!("{} · {}", project.code, project.name),
                     subtitle: format!("Client: {}", project.client_name),
-                    {status_badge(project.status)}
-                    if can_manage {
-                        button { class: "btn", disabled: action.busy(),
-                            onclick: {
-                                let api = api.clone();
-                                let pid = project.id;
-                                move |_| {
-                                    let api = api.clone();
-                                    let status = if closed { ProjectStatus::Active } else { ProjectStatus::Closed };
-                                    action.run(async move {
-                                        client::set_project_status(&api, pid, status).await?;
-                                        refresh_all();
-                                        Ok(())
-                                    });
+                    status: rsx! { {status_badge(project.status)} },
+                    commands: rsx! {
+                        if can_manage {
+                            Commands {
+                                Button { busy: action.busy(),
+                                    onclick: {
+                                        let api = api.clone();
+                                        let pid = project.id;
+                                        move |_| {
+                                            let api = api.clone();
+                                            let status = if closed { ProjectStatus::Active } else { ProjectStatus::Closed };
+                                            action.run(async move {
+                                                client::set_project_status(&api, pid, status).await?;
+                                                refresh_all();
+                                                Ok(())
+                                            });
+                                        }
+                                    },
+                                    if closed { "Reopen project" } else { "Close project" }
                                 }
-                            },
-                            if closed { "Reopen project" } else { "Close project" }
+                            }
+                        }
+                    },
+                    notices: rsx! {
+                        {action.error()}
+                        if closed {
+                            Banner { tone: Tone::Info, message: "This project is closed. Reopen it to add tasks or log time." }
+                        }
+                    },
+                    if !project.description.is_empty() {
+                        Pod {
+                            div { class: "muted", "{project.description}" }
                         }
                     }
-                }
-                if !project.description.is_empty() {
-                    div { class: "card muted", "{project.description}" }
-                }
-                if closed {
-                    Banner { tone: Tone::Info, message: "This project is closed. Reopen it to add tasks or log time." }
-                }
-                div { class: "cols",
-                    if part.shows(Part::Tasks) {
-                        TasksCard { detail: d.clone(), action, on_change: move |_| refresh_all() }
+                    if part.shows(Part::Tasks) || part.shows(Part::Team) {
+                        Row {
+                            if part.shows(Part::Tasks) {
+                                TasksCard { detail: d.clone(), action, on_change: move |_| refresh_all() }
+                            }
+                            if part.shows(Part::Team) {
+                                MembersCard { detail: d.clone(), action, on_change: move |_| refresh_all() }
+                            }
+                        }
                     }
-                    if part.shows(Part::Team) {
-                        MembersCard { detail: d.clone(), action, on_change: move |_| refresh_all() }
-                    }
-                }
-                div { class: "cols",
-                    if part.shows(Part::Time) {
-                        Card { title: "Time on this project",
-                            {show_list(time, "No time logged yet.", |entries| {
-                                let total: u32 = entries.iter().map(|e| e.minutes).sum();
-                                rsx! {
-                                    table {
-                                        thead { tr { th { "Date" } th { "Who" } th { "Task" } th { class: "num", "Hours" } th { "Status" } } }
-                                        tbody {
-                                            for e in entries.iter() {
-                                                tr { key: "{e.id}",
-                                                    td { "{e.date}" }
-                                                    td { PersonName { id: e.person } }
-                                                    td { "{e.task_name}" }
-                                                    td { class: "num", "{hours_minutes(e.minutes)}" }
-                                                    td { {status_badge(e.status)} }
+                    if part.shows(Part::Time) || part.shows(Part::Activity) {
+                        Row {
+                            if part.shows(Part::Time) {
+                                Pod { title: "Time on this project",
+                                    {show_list(time, "No time logged yet.", |entries| {
+                                        let total: u32 = entries.iter().map(|e| e.minutes).sum();
+                                        rsx! {
+                                            Table {
+                                                total: Some(format!("Total {} h", hours_minutes(total))),
+                                                head: rsx! {
+                                                    tr { th { "Date" } th { "Who" } th { "Task" } th { class: "num", "Hours" } th { "Status" } }
+                                                },
+                                                body: rsx! {
+                                                    for e in entries.iter() {
+                                                        tr { key: "{e.id}",
+                                                            td { "{e.date}" }
+                                                            td { PersonName { id: e.person } }
+                                                            td { "{e.task_name}" }
+                                                            td { class: "num", "{hours_minutes(e.minutes)}" }
+                                                            td { {status_badge(e.status)} }
+                                                        }
+                                                    }
+                                                },
+                                            }
+                                        }
+                                    })}
+                                }
+                            }
+                            if part.shows(Part::Activity) {
+                                Pod { title: "Activity",
+                                    {show_list(activity, "Nothing yet.", |items| rsx! {
+                                        ul { class: "feed",
+                                            for a in items.iter() {
+                                                li { key: "{a.id}",
+                                                    b { PersonName { id: a.actor } }
+                                                    " {a.summary}"
+                                                    span { class: "when", "{stamp(a.at)}" }
                                                 }
                                             }
                                         }
-                                    }
-                                    TotalLine { text: format!("Total {} h", hours_minutes(total)) }
+                                    })}
                                 }
-                            })}
-                        }
-                    }
-                    if part.shows(Part::Activity) {
-                        Card { title: "Activity",
-                            {show_list(activity, "Nothing yet.", |items| rsx! {
-                                ul { class: "feed",
-                                    for a in items.iter() {
-                                        li { key: "{a.id}",
-                                            b { PersonName { id: a.actor } }
-                                            " {a.summary}"
-                                            span { class: "when", "{stamp(a.at)}" }
-                                        }
-                                    }
-                                }
-                            })}
+                            }
                         }
                     }
                 }

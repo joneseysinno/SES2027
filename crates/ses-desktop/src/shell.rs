@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
 use ses_ports::{NavItem, Principal};
-use ses_ui::use_action;
+use ses_ui::{Button, Page, Pod, Row, use_action};
 
 use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
@@ -79,7 +79,7 @@ pub fn Shell() -> Element {
                 div { class: "userbox",
                     div { class: "name", "{me.name}" }
                     div { class: "roles", "{roles}" }
-                    button { class: "btn small ghost", disabled: action.busy(),
+                    Button { ghost: true, small: true, busy: action.busy(),
                         onclick: move |_| {
                             let api = api.clone();
                             action.run(async move {
@@ -120,19 +120,16 @@ pub fn Home() -> Element {
         .filter(|(_, items)| !items.is_empty())
         .collect();
     rsx! {
-        div { class: "page-header",
-            div {
-                h1 { "Welcome, {me.name}" }
-                div { class: "sub", "Pick up where you left off." }
-            }
-        }
-        div { class: "cols",
-            for (label, items) in cards {
-                div { key: "{label}", class: "card",
-                    h2 { "{label}" }
-                    for item in items {
-                        div { key: "{item.path}", style: "margin-bottom:6px",
-                            Link { to: item.path.clone(), "{item.label}" }
+        Page {
+            title: format!("Welcome, {}", me.name),
+            subtitle: "Pick up where you left off.".to_string(),
+            Row {
+                for (label, items) in cards {
+                    Pod { key: "{label}", title: label.clone(),
+                        for item in items {
+                            div { key: "{item.path}", style: "margin-bottom:6px",
+                                Link { to: item.path.clone(), "{item.label}" }
+                            }
                         }
                     }
                 }
@@ -145,8 +142,7 @@ pub fn Home() -> Element {
 pub fn NotFound(segments: Vec<String>) -> Element {
     let path = segments.join("/");
     rsx! {
-        div { class: "card",
-            h2 { "That page does not exist" }
+        Pod { title: "That page does not exist",
             div { class: "muted", "/{path}" }
             div { style: "margin-top:10px", Link { to: Route::Home {}, "Back to Home" } }
         }

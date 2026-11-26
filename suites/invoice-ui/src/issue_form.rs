@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Card, NumberField, TextInput, today, use_api};
+use ses_ui::{Action, Button, Commands, Fields, NumberField, Pod, TextInput, today, use_api};
 
 use suite_invoice::client;
 use suite_invoice::dto::*;
@@ -33,12 +33,14 @@ pub(super) fn IssueForm(
     };
 
     rsx! {
-        Card { title: "Issue this invoice", note: "Issuing assigns the invoice number. After that the lines can no longer change.",
-            div { class: "form-row",
+        Pod { title: "Issue this invoice", note: "Issuing assigns the invoice number. After that the lines can no longer change.".to_string(),
+            Fields {
                 TextInput { label: "Issue date", value: date, kind: "date" }
                 NumberField { label: "Terms (days)", value: days }
             }
-            button { class: "btn primary", disabled: action.busy(), onclick: issue, "Issue invoice" }
+            Commands {
+                Button { primary: true, busy: action.busy(), onclick: issue, "Issue invoice" }
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Badge, Card, Checkbox, PersonName, Tone, use_api, use_directory};
+use ses_ui::{Action, Badge, Button, Checkbox, Commands, PersonName, Pod, Tone, use_api, use_directory};
 
 use suite_project::client;
 use suite_project::dto::*;
@@ -37,7 +37,7 @@ pub(super) fn MembersCard(
     };
 
     rsx! {
-        Card { title: "Team",
+        Pod { title: "Team",
             table {
                 tbody {
                     for m in detail.members.iter() {
@@ -50,7 +50,7 @@ pub(super) fn MembersCard(
                                     td { if m.manager { Badge { text: "Manager", tone: Tone::Info } } }
                                     td { class: "right",
                                         if can_manage {
-                                            button { class: "btn small danger", disabled: action.busy(),
+                                            Button { danger: true, small: true, busy: action.busy(),
                                                 onclick: move |_| {
                                                     let api = api.clone();
                                                     action.run(async move {
@@ -70,7 +70,7 @@ pub(super) fn MembersCard(
                 }
             }
             if can_manage {
-                div { class: "actions",
+                Commands {
                     select { value: "{pick}", onchange: move |e| pick.set(e.value()),
                         option { value: "", "Add a person…" }
                         if let Some(Ok(people)) = &*directory.read() {
@@ -80,7 +80,7 @@ pub(super) fn MembersCard(
                         }
                     }
                     Checkbox { label: "Manager", checked: as_manager }
-                    button { class: "btn", disabled: action.busy(), onclick: add, "Add" }
+                    Button { busy: action.busy(), onclick: add, "Add" }
                 }
             }
         }

@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Action, Badge, Card, Checkbox, Field, PageHeader, ProjectLabel, ProjectSelect, TextInput, Tone,
-    TotalLine, hours_minutes, parse_duration, reload, show_list, today, use_action, use_api,
-    use_get, use_get_when,
+    Action, Badge, Button, Checkbox, Commands, Field, Fields, Page, Pod, ProjectLabel,
+    ProjectSelect, Table, TextInput, Tone, hours_minutes, parse_duration, reload, show, today,
+    use_action, use_api, use_get, use_get_when,
 };
 
 use crate::status_badge;
@@ -41,67 +41,78 @@ pub fn MyTimePage() -> Element {
     };
 
     rsx! {
-        PageHeader { title: "My time", subtitle: "Log work, then submit it for approval",
-            button { class: "btn", disabled: action.busy(), onclick: submit_drafts, "Submit all drafts" }
-        }
-        {action.error()}
-        TimeForm { on_saved: move |_| reload(entries), action }
-        div { class: "card",
-            {show_list(entries, "You have not logged any time.", |list| {
-                let total: u32 = list.iter().map(|e| e.minutes).sum();
-                rsx! {
-                    table {
-                        thead { tr {
-                            th { "Date" } th { "Project" } th { "Task" } th { class: "num", "Hours" }
-                            th { "Note" } th { "Bill" } th { "Status" } th { "" }
-                        } }
-                        tbody {
-                            for e in list.iter() {
-                                {
-                                    let id = e.id;
-                                    let editable = matches!(e.status, TimeStatus::Draft | TimeStatus::Rejected) && !e.billed;
-                                    let api2 = api.clone();
-                                    let api3 = api.clone();
-                                    rsx! {
-                                        tr { key: "{e.id}",
-                                            td { "{e.date}" }
-                                            td { ProjectLabel { code: e.project_code.clone(), name: e.project_name.clone() } }
-                                            td { "{e.task_name}" }
-                                            td { class: "num", "{hours_minutes(e.minutes)}" }
-                                            td { "{e.note}"
-                                                if let Some(reason) = &e.reject_reason {
-                                                    div { class: "muted", "Rejected: {reason}" }
+        Page {
+            title: "My time",
+            subtitle: "Log work, then submit it for approval".to_string(),
+            commands: rsx! {
+                Commands {
+                    Button { busy: action.busy(), onclick: submit_drafts, "Submit all drafts" }
+                }
+            },
+            notices: rsx! { {action.error()} },
+            TimeForm { on_saved: move |_| reload(entries), action }
+            Pod {
+                {show(entries, |list| {
+                    let total: u32 = list.iter().map(|e| e.minutes).sum();
+                    rsx! {
+                        Table {
+                            empty: list.is_empty(),
+                            empty_message: "You have not logged any time.".to_string(),
+                            total: Some(format!("Total {} h", hours_minutes(total))),
+                            head: rsx! {
+                                tr {
+                                    th { "Date" } th { "Project" } th { "Task" } th { class: "num", "Hours" }
+                                    th { "Note" } th { "Bill" } th { "Status" } th { "" }
+                                }
+                            },
+                            body: rsx! {
+                                for e in list.iter() {
+                                    {
+                                        let id = e.id;
+                                        let editable = matches!(e.status, TimeStatus::Draft | TimeStatus::Rejected) && !e.billed;
+                                        let api2 = api.clone();
+                                        let api3 = api.clone();
+                                        rsx! {
+                                            tr { key: "{e.id}",
+                                                td { "{e.date}" }
+                                                td { ProjectLabel { code: e.project_code.clone(), name: e.project_name.clone() } }
+                                                td { "{e.task_name}" }
+                                                td { class: "num", "{hours_minutes(e.minutes)}" }
+                                                td { "{e.note}"
+                                                    if let Some(reason) = &e.reject_reason {
+                                                        div { class: "muted", "Rejected: {reason}" }
+                                                    }
                                                 }
-                                            }
-                                            td { if e.billable { "Yes" } else { "No" } }
-                                            td {
-                                                {status_badge(e.status)}
-                                                if e.billed { " " Badge { text: "Billed", tone: Tone::Ok } }
-                                            }
-                                            td { class: "right",
-                                                div { class: "actions",
-                                                    if editable {
-                                                        button { class: "btn small", disabled: action.busy(),
-                                                            onclick: move |_| {
-                                                                let api = api2.clone();
-                                                                action.run(async move {
-                                                                    client::submit_time(&api, id).await?;
-                                                                    reload(entries);
-                                                                    Ok(())
-                                                                });
-                                                            },
-                                                            "Submit"
-                                                        }
-                                                        button { class: "btn small danger", disabled: action.busy(),
-                                                            onclick: move |_| {
-                                                                let api = api3.clone();
-                                                                action.run(async move {
-                                                                    client::delete_time(&api, id).await?;
-                                                                    reload(entries);
-                                                                    Ok(())
-                                                                });
-                                                            },
-                                                            "Delete"
+                                                td { if e.billable { "Yes" } else { "No" } }
+                                                td {
+                                                    {status_badge(e.status)}
+                                                    if e.billed { " " Badge { text: "Billed", tone: Tone::Ok } }
+                                                }
+                                                td { class: "right",
+                                                    Commands {
+                                                        if editable {
+                                                            Button { small: true, busy: action.busy(),
+                                                                onclick: move |_| {
+                                                                    let api = api2.clone();
+                                                                    action.run(async move {
+                                                                        client::submit_time(&api, id).await?;
+                                                                        reload(entries);
+                                                                        Ok(())
+                                                                    });
+                                                                },
+                                                                "Submit"
+                                                            }
+                                                            Button { danger: true, small: true, busy: action.busy(),
+                                                                onclick: move |_| {
+                                                                    let api = api3.clone();
+                                                                    action.run(async move {
+                                                                        client::delete_time(&api, id).await?;
+                                                                        reload(entries);
+                                                                        Ok(())
+                                                                    });
+                                                                },
+                                                                "Delete"
+                                                            }
                                                         }
                                                     }
                                                 }
@@ -109,12 +120,11 @@ pub fn MyTimePage() -> Element {
                                         }
                                     }
                                 }
-                            }
+                            },
                         }
                     }
-                    TotalLine { text: format!("Total {} h", hours_minutes(total)) }
-                }
-            })}
+                })}
+            }
         }
     }
 }
@@ -162,8 +172,8 @@ fn TimeForm(on_saved: EventHandler<()>, action: Action) -> Element {
     };
 
     rsx! {
-        Card { title: "Log time",
-            div { class: "form-row",
+        Pod { title: "Log time",
+            Fields {
                 ProjectSelect { value: project, active_only: true, on_change: move |_| task.set(String::new()) }
                 Field { label: "Task",
                     select { value: "{task}", onchange: move |e| task.set(e.value()),
@@ -179,9 +189,9 @@ fn TimeForm(on_saved: EventHandler<()>, action: Action) -> Element {
                 TextInput { label: "Hours", value: duration, placeholder: "1.5 or 1:30" }
             }
             TextInput { label: "Note", value: note, placeholder: "What did you work on?" }
-            div { class: "actions",
+            Commands {
                 Checkbox { label: "Billable", checked: billable }
-                button { class: "btn primary", disabled: action.busy(), onclick: save, "Add entry" }
+                Button { primary: true, busy: action.busy(), onclick: save, "Add entry" }
             }
         }
     }

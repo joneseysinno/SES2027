@@ -4,18 +4,21 @@
 
 use dioxus::prelude::*;
 use ses_ports::SuiteMeta;
-use ses_ui::UiGallery;
+use ses_ui::{
+    Ribbon, RibbonGroup, RibbonLink, Stage, Suite, UiGallery, is_active_path, use_principal,
+    use_route_path,
+};
 use suite_analysis_ui::{
     AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
     ProjectRunPage, RunPage,
 };
 use suite_invoice_ui::{
-    BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
+    BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
 };
 use suite_project_ui::{
-    ApprovalsPage, MyTimePage, OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage,
-    ProjectTeamPage, ProjectTimePage, ProjectsPage,
+    ApprovalsPage, MyTimePage, OverviewFrame, OverviewTree, ProjectActivityPage, ProjectPage,
+    ProjectTasksPage, ProjectTeamPage, ProjectTimePage, ProjectsFrame, ProjectsPage,
 };
 
 use crate::account::AccountPage;
@@ -30,44 +33,50 @@ pub enum Route {
         #[route("/")]
         Home {},
         // --- project suite ---
-        #[route("/projects")]
-        ProjectsPage {},
+        #[layout(ProjectsLayout)]
+            #[route("/projects")]
+            ProjectsPage {},
+            #[route("/time")]
+            MyTimePage {},
+            #[route("/time/approvals")]
+            ApprovalsPage {},
+        #[end_layout]
         // Everything about one project. The shell shows the project tree
         // beside these pages. Fixed segments come before `:calculator`.
         #[nest("/projects/:id")]
             #[layout(ProjectLayout)]
-            #[route("/")]
-            ProjectPage { id: String },
-            #[route("/tasks")]
-            ProjectTasksPage { id: String },
-            #[route("/team")]
-            ProjectTeamPage { id: String },
-            #[route("/time")]
-            ProjectTimePage { id: String },
-            #[route("/activity")]
-            ProjectActivityPage { id: String },
-            #[route("/engineering")]
-            ProjectEngineeringPage { id: String },
-            #[route("/engineering/runs/:run")]
-            ProjectRunPage { id: String, run: String },
-            #[route("/engineering/:calculator")]
-            ProjectCalculatorPage { id: String, calculator: String },
-            #[route("/drafting")]
-            DraftingPage { id: String },
-            #[route("/accounting")]
-            AccountingPage { id: String },
-            #[route("/billing")]
-            ProjectInvoicesPage { id: String },
-            #[route("/billing/rate")]
-            ProjectRatePage { id: String },
-            #[route("/billing/invoices/:invoice")]
-            ProjectInvoicePage { id: String, invoice: String },
+                #[layout(OverviewLayout)]
+                    #[route("/")]
+                    ProjectPage { id: String },
+                    #[route("/tasks")]
+                    ProjectTasksPage { id: String },
+                    #[route("/team")]
+                    ProjectTeamPage { id: String },
+                    #[route("/time")]
+                    ProjectTimePage { id: String },
+                    #[route("/activity")]
+                    ProjectActivityPage { id: String },
+                #[end_layout]
+                #[route("/engineering")]
+                ProjectEngineeringPage { id: String },
+                #[route("/engineering/runs/:run")]
+                ProjectRunPage { id: String, run: String },
+                #[route("/engineering/:calculator")]
+                ProjectCalculatorPage { id: String, calculator: String },
+                #[route("/drafting")]
+                DraftingPage { id: String },
+                #[route("/accounting")]
+                AccountingPage { id: String },
+                #[layout(ProjectBillingLayout)]
+                    #[route("/billing")]
+                    ProjectInvoicesPage { id: String },
+                    #[route("/billing/rate")]
+                    ProjectRatePage { id: String },
+                    #[route("/billing/invoices/:invoice")]
+                    ProjectInvoicePage { id: String, invoice: String },
+                #[end_layout]
             #[end_layout]
         #[end_nest]
-        #[route("/time")]
-        MyTimePage {},
-        #[route("/time/approvals")]
-        ApprovalsPage {},
         // --- analysis suite ---
         #[route("/analysis")]
         AnalysisPage {},
@@ -76,20 +85,24 @@ pub enum Route {
         #[route("/analysis/:calculator")]
         CalculatorPage { calculator: String },
         // --- invoice suite (rates before :id so "rates" is not read as an id) ---
-        #[route("/invoices")]
-        InvoicesPage {},
-        #[route("/invoices/rates")]
-        RatesPage {},
-        #[route("/invoices/:id")]
-        InvoicePage { id: String },
+        #[layout(BillingLayout)]
+            #[route("/invoices")]
+            InvoicesPage {},
+            #[route("/invoices/rates")]
+            RatesPage {},
+            #[route("/invoices/:id")]
+            InvoicePage { id: String },
+        #[end_layout]
         // --- shell pages ---
-        #[route("/people")]
-        PeoplePage {},
-        #[route("/account")]
-        AccountPage {},
-        // Every shared ses-ui component on one page (linked in debug builds).
-        #[route("/dev/ui")]
-        UiGallery {},
+        #[layout(AdminLayout)]
+            #[route("/people")]
+            PeoplePage {},
+            #[route("/account")]
+            AccountPage {},
+            // Every shared ses-ui component on one page (linked in debug builds).
+            #[route("/dev/ui")]
+            UiGallery {},
+        #[end_layout]
     #[end_layout]
     #[route("/:..segments")]
     NotFound { segments: Vec<String> },
@@ -102,6 +115,68 @@ pub enum Route {
 fn ProjectLayout(id: ReadSignal<String>) -> Element {
     ses_ui::provide_project_scope(id);
     rsx! { Outlet::<Route> {} }
+}
+
+/// Ribbon for the project list and the person's own time.
+#[component]
+fn ProjectsLayout() -> Element {
+    rsx! { ProjectsFrame { Outlet::<Route> {} } }
+}
+
+/// Ribbon for a project's overview pages.
+#[component]
+fn OverviewLayout(id: ReadSignal<String>) -> Element {
+    rsx! { OverviewFrame { project: id, Outlet::<Route> {} } }
+}
+
+/// Ribbon for a project's billing pages (the scope comes from [`ProjectLayout`]).
+#[component]
+fn ProjectBillingLayout(id: ReadSignal<String>) -> Element {
+    let _ = id;
+    rsx! { BillingFrame { Outlet::<Route> {} } }
+}
+
+/// Ribbon for the global invoice pages.
+#[component]
+fn BillingLayout() -> Element {
+    rsx! { BillingFrame { Outlet::<Route> {} } }
+}
+
+/// Ribbon for People, Account and the UI gallery.
+#[component]
+fn AdminLayout() -> Element {
+    let me = use_principal();
+    let path = use_route_path();
+
+    let mut entries: Vec<(&'static str, &'static str)> = Vec::new();
+    if me.is_admin() {
+        entries.push(("/people", "People"));
+    }
+    entries.push(("/account", "Account"));
+    if cfg!(debug_assertions) {
+        entries.push(("/dev/ui", "UI gallery"));
+    }
+    let all: Vec<String> = entries.iter().map(|(to, _)| to.to_string()).collect();
+
+    rsx! {
+        Suite {
+            ribbon: rsx! {
+                Ribbon {
+                    RibbonGroup { label: "Administration",
+                        for (to, label) in entries.iter() {
+                            RibbonLink {
+                                key: "{to}",
+                                to: to.to_string(),
+                                label: label.to_string(),
+                                active: is_active_path(&path, to, &all),
+                            }
+                        }
+                    }
+                }
+            },
+            Stage { Outlet::<Route> {} }
+        }
+    }
 }
 
 /// The project tree's branch for a department, drawn by the suite that owns

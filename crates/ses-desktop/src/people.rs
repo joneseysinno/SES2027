@@ -2,8 +2,8 @@ use dioxus::prelude::*;
 use ses_ports::auth::{NewPerson, PersonDto, SetPassword, UpdatePerson};
 use ses_ports::{NodeRef, Principal, Role};
 use ses_ui::{
-    Action, Badge, InputButton, PageHeader, RequireRole, TextInput, Tone, reload, show, use_action,
-    use_api, use_directory, use_get,
+    Action, Badge, Button, Commands, Fields, InputButton, Page, Pod, RequireRole, Table,
+    TextInput, Tone, reload, show, use_action, use_api, use_directory, use_get,
 };
 
 #[component]
@@ -31,26 +31,36 @@ fn PeopleList() -> Element {
     };
 
     rsx! {
-        PageHeader { title: "People", subtitle: "Who can sign in, and what they can do",
-            button { class: "btn primary", onclick: move |_| adding.toggle(),
-                if adding() { "Cancel" } else { "Add person" }
-            }
-        }
-        {action.error()}
-        if adding() {
-            NewPersonForm { action, on_created: move |_| { adding.set(false); refresh(); } }
-        }
-        div { class: "card",
-            {show(people, |list| rsx! {
-                table {
-                    thead { tr { th { "Name" } th { "Email" } th { "Roles" } th { "Status" } th { "" } } }
-                    tbody {
-                        for p in list.iter() {
-                            PersonRow { key: "{p.id}", person: p.clone(), is_me: p.id == me.person, action, on_change: move |_| refresh() }
-                        }
+        Page {
+            title: "People",
+            subtitle: "Who can sign in, and what they can do".to_string(),
+            commands: rsx! {
+                Commands {
+                    Button { primary: true, onclick: move |_| adding.toggle(),
+                        if adding() { "Cancel" } else { "Add person" }
                     }
                 }
-            })}
+            },
+            notices: rsx! { {action.error()} },
+            if adding() {
+                NewPersonForm { action, on_created: move |_| { adding.set(false); refresh(); } }
+            }
+            Pod {
+                {show(people, |list| rsx! {
+                    Table {
+                        empty: list.is_empty(),
+                        empty_message: "No people yet.".to_string(),
+                        head: rsx! {
+                            tr { th { "Name" } th { "Email" } th { "Roles" } th { "Status" } th { "" } }
+                        },
+                        body: rsx! {
+                            for p in list.iter() {
+                                PersonRow { key: "{p.id}", person: p.clone(), is_me: p.id == me.person, action, on_change: move |_| refresh() }
+                            }
+                        },
+                    }
+                })}
+            }
         }
     }
 }
@@ -132,7 +142,7 @@ fn PersonRow(
             td { "{person.name}" if is_me { " " Badge { text: "you" } } }
             td { "{person.email}" }
             td {
-                div { class: "actions",
+                Commands {
                     for role in Role::ALL {
                         label { key: "{role.label()}", class: "inline-check",
                             input {
@@ -156,7 +166,7 @@ fn PersonRow(
                 }
             }
             td { class: "right",
-                div { class: "actions",
+                Commands {
                     InputButton {
                         label: "Set password",
                         confirm_label: "Save",
@@ -167,7 +177,7 @@ fn PersonRow(
                         on_submit: save_password,
                     }
                     if !is_me {
-                        button { class: "btn small", disabled: action.busy(), onclick: set_active,
+                        Button { small: true, busy: action.busy(), onclick: set_active,
                             if person.active { "Deactivate" } else { "Reactivate" }
                         }
                     }
@@ -210,31 +220,34 @@ fn NewPersonForm(action: Action, on_created: EventHandler<()>) -> Element {
     };
 
     rsx! {
-        form { class: "card", onsubmit: submit,
-            h2 { "Add a person" }
-            div { class: "form-row",
-                TextInput { label: "Name", value: name }
-                TextInput { label: "Email", value: email, kind: "email" }
-                TextInput { label: "First password", value: password, kind: "password" }
-            }
-            div { class: "actions", style: "margin-bottom:12px",
-                for role in Role::ALL {
-                    label { key: "{role.label()}", class: "inline-check",
-                        input {
-                            r#type: "checkbox",
-                            checked: roles().contains(&role),
-                            onchange: move |e| {
-                                let mut next = roles();
-                                next.retain(|r| *r != role);
-                                if e.checked() { next.push(role); }
-                                roles.set(next);
-                            },
+        form { onsubmit: submit,
+            Pod { title: "Add a person",
+                Fields {
+                    TextInput { label: "Name", value: name }
+                    TextInput { label: "Email", value: email, kind: "email" }
+                    TextInput { label: "First password", value: password, kind: "password" }
+                }
+                Commands {
+                    for role in Role::ALL {
+                        label { key: "{role.label()}", class: "inline-check",
+                            input {
+                                r#type: "checkbox",
+                                checked: roles().contains(&role),
+                                onchange: move |e| {
+                                    let mut next = roles();
+                                    next.retain(|r| *r != role);
+                                    if e.checked() { next.push(role); }
+                                    roles.set(next);
+                                },
+                            }
+                            "{role.label()}"
                         }
-                        "{role.label()}"
                     }
                 }
+                Commands {
+                    Button { primary: true, r#type: "submit".to_string(), busy: action.busy(), "Create account" }
+                }
             }
-            button { class: "btn primary", r#type: "submit", disabled: action.busy(), "Create account" }
         }
     }
 }

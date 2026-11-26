@@ -3,6 +3,7 @@
 //! context.
 
 mod approvals;
+mod frame;
 mod members_card;
 mod project;
 mod projects;
@@ -11,6 +12,7 @@ mod time;
 mod tree;
 
 pub use approvals::ApprovalsPage;
+pub use frame::{OverviewFrame, ProjectsFrame};
 pub use project::{
     ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage, ProjectTimePage,
 };

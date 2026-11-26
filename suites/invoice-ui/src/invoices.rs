@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Card, ClickableRow, EmptyState, PageHeader, ProjectLabel, ProjectSelect, TextArea,
-    TextInput, Tone, TotalLine, fmt_money, reload, show, use_action, use_api, use_get,
+    Badge, Button, ClickableRow, Commands, Fields, Page, Pod, ProjectLabel, ProjectSelect, Table,
+    TextArea, TextInput, Tone, fmt_money, reload, show, use_action, use_api, use_get,
     use_principal, use_project_scope,
 };
 
@@ -39,67 +39,74 @@ fn InvoicesView() -> Element {
     });
 
     rsx! {
-        PageHeader { title: "Invoices", subtitle: "Bills drawn from approved time, and what has been paid",
-            select { value: "{filter}", onchange: move |e| filter.set(e.value()),
-                option { value: "open", "Outstanding" }
-                option { value: "draft", "Drafts" }
-                option { value: "all", "All" }
-            }
-            if me.can_manage_billing() {
-                button { class: "btn primary", onclick: move |_| adding.toggle(),
-                    if adding() { "Cancel" } else { "New invoice" }
-                }
-            }
-        }
-        if adding() {
-            NewInvoiceForm { on_created: move |id: NodeRef| {
-                adding.set(false);
-                reload(invoices);
-                nav.push(invoice_path(scope, &id.to_string()));
-            } }
-        }
-        div { class: "card",
-            {show(invoices, |list| {
-                let wanted = filter();
-                let shown: Vec<&InvoiceSummary> = list
-                    .iter()
-                    .filter(|i| match wanted.as_str() {
-                        "open" => matches!(i.status, InvoiceStatus::Issued | InvoiceStatus::Partial),
-                        "draft" => i.status == InvoiceStatus::Draft,
-                        _ => true,
-                    })
-                    .collect();
-                if shown.is_empty() {
-                    return rsx! { EmptyState { message: "Nothing to show here." } };
-                }
-                let balance: rust_decimal::Decimal = shown.iter().map(|i| i.balance).sum();
-                rsx! {
-                    table {
-                        thead { tr {
-                            th { "Invoice" } th { "Client" } th { "Project" } th { "Issued" } th { "Due" }
-                            th { class: "num", "Total" } th { class: "num", "Balance" } th { "Status" }
-                        } }
-                        tbody {
-                            for i in shown.iter() {
-                                ClickableRow { key: "{i.id}", to: invoice_path(scope, &i.id.to_string()),
-                                    td { class: "mono", "{i.number.clone().unwrap_or_else(|| \"Draft\".to_string())}" }
-                                    td { "{i.client_name}" }
-                                    td { ProjectLabel { code: i.project_code.clone(), name: i.project_name.clone() } }
-                                    td { "{i.issue_date.clone().unwrap_or_default()}" }
-                                    td { "{i.due_date.clone().unwrap_or_default()}" }
-                                    td { class: "num", "{fmt_money(i.total)}" }
-                                    td { class: "num", "{fmt_money(i.balance)}" }
-                                    td {
-                                        {status_badge(i.status)}
-                                        if i.overdue { " " Badge { text: "Overdue", tone: Tone::Bad } }
-                                    }
-                                }
-                            }
+        Page {
+            title: "Invoices",
+            subtitle: "Bills drawn from approved time, and what has been paid".to_string(),
+            commands: rsx! {
+                Commands {
+                    select { value: "{filter}", onchange: move |e| filter.set(e.value()),
+                        option { value: "open", "Outstanding" }
+                        option { value: "draft", "Drafts" }
+                        option { value: "all", "All" }
+                    }
+                    if me.can_manage_billing() {
+                        Button { primary: true, onclick: move |_| adding.toggle(),
+                            if adding() { "Cancel" } else { "New invoice" }
                         }
                     }
-                    TotalLine { text: format!("Balance shown: {}", fmt_money(balance)) }
                 }
-            })}
+            },
+            if adding() {
+                NewInvoiceForm { on_created: move |id: NodeRef| {
+                    adding.set(false);
+                    reload(invoices);
+                    nav.push(invoice_path(scope, &id.to_string()));
+                } }
+            }
+            Pod {
+                {show(invoices, |list| {
+                    let wanted = filter();
+                    let shown: Vec<&InvoiceSummary> = list
+                        .iter()
+                        .filter(|i| match wanted.as_str() {
+                            "open" => matches!(i.status, InvoiceStatus::Issued | InvoiceStatus::Partial),
+                            "draft" => i.status == InvoiceStatus::Draft,
+                            _ => true,
+                        })
+                        .collect();
+                    let balance: rust_decimal::Decimal = shown.iter().map(|i| i.balance).sum();
+                    rsx! {
+                        Table {
+                            empty: shown.is_empty(),
+                            empty_message: "Nothing to show here.".to_string(),
+                            total: Some(format!("Balance shown: {}", fmt_money(balance))),
+                            head: rsx! {
+                                tr {
+                                    th { "Invoice" } th { "Client" } th { "Project" } th { "Issued" } th { "Due" }
+                                    th { class: "num", "Total" } th { class: "num", "Balance" } th { "Status" }
+                                }
+                            },
+                            body: rsx! {
+                                for i in shown.iter() {
+                                    ClickableRow { key: "{i.id}", to: invoice_path(scope, &i.id.to_string()),
+                                        td { class: "mono", "{i.number.clone().unwrap_or_else(|| \"Draft\".to_string())}" }
+                                        td { "{i.client_name}" }
+                                        td { ProjectLabel { code: i.project_code.clone(), name: i.project_name.clone() } }
+                                        td { "{i.issue_date.clone().unwrap_or_default()}" }
+                                        td { "{i.due_date.clone().unwrap_or_default()}" }
+                                        td { class: "num", "{fmt_money(i.total)}" }
+                                        td { class: "num", "{fmt_money(i.balance)}" }
+                                        td {
+                                            {status_badge(i.status)}
+                                            if i.overdue { " " Badge { text: "Overdue", tone: Tone::Bad } }
+                                        }
+                                    }
+                                }
+                            },
+                        }
+                    }
+                })}
+            }
         }
     }
 }
@@ -135,14 +142,16 @@ fn NewInvoiceForm(on_created: EventHandler<NodeRef>) -> Element {
     };
 
     rsx! {
-        Card { title: "New invoice", note: "Draws every approved, billable hour not yet invoiced for the project, at its current rate.",
+        Pod { title: "New invoice", note: "Draws every approved, billable hour not yet invoiced for the project, at its current rate.".to_string(),
             {action.error()}
-            div { class: "form-row",
+            Fields {
                 ProjectSelect { value: picked }
                 TextInput { label: "Work through (optional)", value: through, kind: "date" }
             }
             TextArea { label: "Notes (printed on the invoice)", value: notes }
-            button { class: "btn primary", disabled: action.busy(), onclick: create, "Create draft" }
+            Commands {
+                Button { primary: true, busy: action.busy(), onclick: create, "Create draft" }
+            }
         }
     }
 }

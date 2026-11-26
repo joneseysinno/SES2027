@@ -1,10 +1,12 @@
 //! Pieces shared by the desktop shell and every suite's UI, so a new suite
 //! looks and behaves like the others without copying code.
 //!
+//! - Layout: [`Suite`], [`Ribbon`], [`Stage`], [`Page`], [`Pod`], [`Row`],
+//!   [`Fields`], [`Commands`], [`Button`], [`Table`].
 //! - Data: [`use_get`], [`use_get_when`], [`use_projects`], [`use_directory`].
 //! - Actions: [`use_action`] for button work with a busy flag and one error slot.
-//! - Components: [`Banner`], [`Badge`], [`Card`], [`Stat`], form fields,
-//!   [`ProjectSelect`], two-step buttons, and the project tree pieces.
+//! - Components: [`Banner`], [`Badge`], [`Stat`], form fields, [`ProjectSelect`],
+//!   two-step buttons, and the project tree pieces.
 //! - Scope: [`use_project_scope`] tells a screen whether it is inside a project.
 //! - Formatting: re-exported from `ses_ports::fmt` so the server can share it.
 
@@ -15,13 +17,18 @@ mod fields;
 pub mod files;
 mod gallery;
 mod icons;
+mod layout;
 mod scope;
 mod tree;
 
 pub use action::{Action, use_action};
 pub use components::{
-    Badge, Banner, Card, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue,
-    PageHeader, ProjectLabel, RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,
+    Badge, Banner, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue, ProjectLabel,
+    RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,
+};
+pub use layout::{
+    Button, Commands, Fields, Page, Pod, Ribbon, RibbonGroup, RibbonLink, Row, Stage, Suite, Table,
+    button_class,
 };
 pub use data::{
     Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,
@@ -31,7 +38,10 @@ use dioxus::prelude::*;
 pub use fields::{Checkbox, Field, NumberField, ProjectSelect, TextArea, TextInput};
 pub use gallery::UiGallery;
 pub use icons::Icon;
-pub use scope::{project_path, provide_project_scope, scoped_path, use_project_scope};
+pub use scope::{
+    is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,
+    use_route_path,
+};
 use ses_ports::Principal;
 pub use ses_ports::client::{ApiClient, ApiError};
 pub use ses_ports::fmt::{fmt_money, hours_minutes, parse_duration, parse_money, stamp, today};

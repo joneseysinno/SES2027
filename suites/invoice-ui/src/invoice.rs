@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 use ses_ui::files::save_and_open;
 use ses_ui::{
-    Badge, Banner, Card, ConfirmButton, EmptyState, InputButton, PageHeader, PersonName, Stat,
-    Stats, Tone, fmt_money, hours_minutes, reload, show, use_action, use_api, use_get,
+    Badge, Banner, Button, Commands, ConfirmButton, InputButton, Page, PersonName, Pod, Stat,
+    Stats, Table, Tone, fmt_money, hours_minutes, reload, show, use_action, use_api, use_get,
     use_project_scope,
 };
 
@@ -36,10 +36,6 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
     let detail = use_get::<InvoiceDetail>(move || client::invoice(id()));
 
     rsx! {
-        {action.error()}
-        if let Some(message) = notice() {
-            Banner { tone: Tone::Ok, message }
-        }
         {show(detail, |d| {
             let s = d.summary.clone();
             let invoice_id = s.id;
@@ -92,94 +88,104 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
             };
 
             rsx! {
-                PageHeader {
+                Page {
                     title: title.clone(),
                     subtitle: format!("{} · {} {}", s.client_name, s.project_code, s.project_name),
-                    {status_badge(s.status)}
-                    if s.overdue { Badge { text: "Overdue", tone: Tone::Bad } }
-                    button { class: "btn", disabled: action.busy(), onclick: download, "PDF" }
-                }
-                if let Some(reason) = &d.void_reason {
-                    Banner { tone: Tone::Warn, message: format!("Voided: {reason}") }
-                }
-                Stats {
-                    Stat { label: "Total", value: fmt_money(s.total) }
-                    Stat { label: "Paid", value: fmt_money(s.paid) }
-                    Stat { label: "Balance due", value: fmt_money(s.balance) }
-                    Stat {
-                        label: "Issued / due",
-                        value: format!(
-                            "{} / {}",
-                            s.issue_date.clone().unwrap_or_else(|| "-".into()),
-                            s.due_date.clone().unwrap_or_else(|| "-".into())
-                        ),
-                        small: true,
-                    }
-                }
-
-                if is_draft && d.can_manage {
-                    IssueForm { invoice: invoice_id, terms: d.terms_days, action, on_done: move |_| reload(detail) }
-                }
-                if can_discard || can_void {
-                    div { class: "actions", style: "margin-bottom:16px",
-                        if can_discard {
-                            ConfirmButton {
-                                label: "Discard draft",
-                                prompt: "Discard this draft and free its hours?",
-                                confirm_label: "Yes, discard",
-                                cancel_label: "Keep",
-                                danger: true,
-                                busy: action.busy(),
-                                on_confirm: discard,
+                    status: rsx! {
+                        {status_badge(s.status)}
+                        if s.overdue { Badge { text: "Overdue", tone: Tone::Bad } }
+                    },
+                    commands: rsx! {
+                        Commands {
+                            Button { busy: action.busy(), onclick: download, "PDF" }
+                            if can_discard {
+                                ConfirmButton {
+                                    label: "Discard draft",
+                                    prompt: "Discard this draft and free its hours?",
+                                    confirm_label: "Yes, discard",
+                                    cancel_label: "Keep",
+                                    danger: true,
+                                    busy: action.busy(),
+                                    on_confirm: discard,
+                                }
                             }
-                        }
-                        if can_void {
-                            InputButton {
-                                label: "Void invoice…",
-                                confirm_label: "Void invoice",
-                                placeholder: "Why is it being voided?",
-                                danger: true,
-                                busy: action.busy(),
-                                on_submit: void,
-                            }
-                        }
-                    }
-                }
-
-                Card { title: "Work billed",
-                    table {
-                        thead { tr {
-                            th { "Date" } th { "Who" } th { "Description" } th { class: "num", "Hours" }
-                            th { class: "num", "Rate" } th { class: "num", "Amount" }
-                        } }
-                        tbody {
-                            for l in d.lines.iter() {
-                                tr { key: "{l.id}",
-                                    td { "{l.date}" }
-                                    td { "{l.person_name}" }
-                                    td { "{l.description}" }
-                                    td { class: "num", "{hours_minutes(l.minutes)}" }
-                                    td { class: "num", "{fmt_money(l.rate)}" }
-                                    td { class: "num", "{fmt_money(l.amount)}" }
+                            if can_void {
+                                InputButton {
+                                    label: "Void invoice…",
+                                    confirm_label: "Void invoice",
+                                    placeholder: "Why is it being voided?",
+                                    danger: true,
+                                    busy: action.busy(),
+                                    on_submit: void,
                                 }
                             }
                         }
+                    },
+                    notices: rsx! {
+                        {action.error()}
+                        if let Some(message) = notice() {
+                            Banner { tone: Tone::Ok, message }
+                        }
+                        if let Some(reason) = &d.void_reason {
+                            Banner { tone: Tone::Warn, message: format!("Voided: {reason}") }
+                        }
+                    },
+                    Stats {
+                        Stat { label: "Total", value: fmt_money(s.total) }
+                        Stat { label: "Paid", value: fmt_money(s.paid) }
+                        Stat { label: "Balance due", value: fmt_money(s.balance) }
+                        Stat {
+                            label: "Issued / due",
+                            value: format!(
+                                "{} / {}",
+                                s.issue_date.clone().unwrap_or_else(|| "-".into()),
+                                s.due_date.clone().unwrap_or_else(|| "-".into())
+                            ),
+                            small: true,
+                        }
                     }
-                    if !d.notes.is_empty() {
-                        div { class: "muted", style: "margin-top:10px", "Notes: {d.notes}" }
-                    }
-                }
 
-                Card { title: "Payments",
-                    if d.payments.is_empty() {
-                        EmptyState { message: "No payments recorded." }
-                    } else {
-                        table {
-                            thead { tr {
-                                th { "Date" } th { "Method" } th { "Reference" } th { "Recorded by" }
-                                th { class: "num", "Amount" } th { "" }
-                            } }
-                            tbody {
+                    if is_draft && d.can_manage {
+                        IssueForm { invoice: invoice_id, terms: d.terms_days, action, on_done: move |_| reload(detail) }
+                    }
+
+                    Pod { title: "Work billed",
+                        Table {
+                            head: rsx! {
+                                tr {
+                                    th { "Date" } th { "Who" } th { "Description" } th { class: "num", "Hours" }
+                                    th { class: "num", "Rate" } th { class: "num", "Amount" }
+                                }
+                            },
+                            body: rsx! {
+                                for l in d.lines.iter() {
+                                    tr { key: "{l.id}",
+                                        td { "{l.date}" }
+                                        td { "{l.person_name}" }
+                                        td { "{l.description}" }
+                                        td { class: "num", "{hours_minutes(l.minutes)}" }
+                                        td { class: "num", "{fmt_money(l.rate)}" }
+                                        td { class: "num", "{fmt_money(l.amount)}" }
+                                    }
+                                }
+                            },
+                        }
+                        if !d.notes.is_empty() {
+                            div { class: "muted", style: "margin-top:10px", "Notes: {d.notes}" }
+                        }
+                    }
+
+                    Pod { title: "Payments",
+                        Table {
+                            empty: d.payments.is_empty(),
+                            empty_message: "No payments recorded.".to_string(),
+                            head: rsx! {
+                                tr {
+                                    th { "Date" } th { "Method" } th { "Reference" } th { "Recorded by" }
+                                    th { class: "num", "Amount" } th { "" }
+                                }
+                            },
+                            body: rsx! {
                                 for p in d.payments.iter() {
                                     {
                                         let pid = p.id;
@@ -194,7 +200,7 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
                                                 td { class: "num", "{fmt_money(p.amount)}" }
                                                 td { class: "right",
                                                     if d.can_manage && s.status != InvoiceStatus::Void {
-                                                        button { class: "btn small danger", disabled: action.busy(),
+                                                        Button { danger: true, small: true, busy: action.busy(),
                                                             onclick: move |_| {
                                                                 let api = api.clone();
                                                                 action.run(async move {
@@ -211,11 +217,11 @@ fn InvoiceView(id: ReadSignal<String>) -> Element {
                                         }
                                     }
                                 }
-                            }
+                            },
                         }
-                    }
-                    if can_pay {
-                        PaymentForm { invoice: invoice_id, balance: s.balance, action, on_done: move |_| reload(detail) }
+                        if can_pay {
+                            PaymentForm { invoice: invoice_id, balance: s.balance, action, on_done: move |_| reload(detail) }
+                        }
                     }
                 }
             }

@@ -1,8 +1,8 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    ApiError, Card, ClickableRow, Field, PageHeader, TextArea, TextInput, project_path, reload,
-    show_list, use_action, use_api, use_get, use_principal,
+    ApiError, Button, ClickableRow, Commands, Field, Fields, Page, Pod, Table, TextArea,
+    TextInput, project_path, reload, show, use_action, use_api, use_get, use_principal,
 };
 
 use crate::status_badge;
@@ -17,38 +17,46 @@ pub fn ProjectsPage() -> Element {
     let projects = use_get::<Vec<ProjectDto>>(client::projects);
 
     rsx! {
-        PageHeader { title: "Projects", subtitle: "Everything you can see, newest work first",
-            if me.can_create_projects() {
-                button { class: "btn primary", onclick: move |_| show_form.toggle(),
-                    if show_form() { "Cancel" } else { "New project" }
-                }
-            }
-        }
-        if show_form() {
-            NewProjectForm { on_created: move |id: NodeRef| {
-                show_form.set(false);
-                reload(projects);
-                nav.push(project_path(&id.to_string(), ""));
-            } }
-        }
-        div { class: "card",
-            {show_list(projects, "No projects yet.", |list| rsx! {
-                table {
-                    thead { tr {
-                        th { "Code" } th { "Name" } th { "Client" } th { "Status" }
-                    } }
-                    tbody {
-                        for p in list.iter() {
-                            ClickableRow { key: "{p.id}", to: project_path(&p.id.to_string(), ""),
-                                td { class: "mono", "{p.code}" }
-                                td { "{p.name}" }
-                                td { "{p.client_name}" }
-                                td { {status_badge(p.status)} }
-                            }
+        Page {
+            title: "Projects",
+            subtitle: "Everything you can see, newest work first".to_string(),
+            commands: rsx! {
+                if me.can_create_projects() {
+                    Commands {
+                        Button { primary: true, onclick: move |_| show_form.toggle(),
+                            if show_form() { "Cancel" } else { "New project" }
                         }
                     }
                 }
-            })}
+            },
+            if show_form() {
+                NewProjectForm { on_created: move |id: NodeRef| {
+                    show_form.set(false);
+                    reload(projects);
+                    nav.push(project_path(&id.to_string(), ""));
+                } }
+            }
+            Pod {
+                {show(projects, |list| rsx! {
+                    Table {
+                        empty: list.is_empty(),
+                        empty_message: "No projects yet.".to_string(),
+                        head: rsx! {
+                            tr { th { "Code" } th { "Name" } th { "Client" } th { "Status" } }
+                        },
+                        body: rsx! {
+                            for p in list.iter() {
+                                ClickableRow { key: "{p.id}", to: project_path(&p.id.to_string(), ""),
+                                    td { class: "mono", "{p.code}" }
+                                    td { "{p.name}" }
+                                    td { "{p.client_name}" }
+                                    td { {status_badge(p.status)} }
+                                }
+                            }
+                        },
+                    }
+                })}
+            }
         }
     }
 }
@@ -105,14 +113,14 @@ fn NewProjectForm(on_created: EventHandler<NodeRef>) -> Element {
     };
 
     rsx! {
-        Card { title: "New project",
+        Pod { title: "New project",
             {action.error()}
-            div { class: "form-row",
+            Fields {
                 TextInput { label: "Project code", value: code, placeholder: "2027-014" }
                 TextInput { label: "Name", value: name, placeholder: "Crane pad, Plant 3" }
             }
             TextArea { label: "Description", value: description }
-            div { class: "form-row",
+            Fields {
                 Field { label: "Client",
                     select { value: "{client}", onchange: move |e| client.set(e.value()),
                         option { value: "", "Select a client…" }
@@ -125,7 +133,9 @@ fn NewProjectForm(on_created: EventHandler<NodeRef>) -> Element {
                 }
                 TextInput { label: "…or a new client", value: new_client, placeholder: "Client name" }
             }
-            button { class: "btn primary", disabled: action.busy(), onclick: submit, "Create project" }
+            Commands {
+                Button { primary: true, busy: action.busy(), onclick: submit, "Create project" }
+            }
         }
     }
 }

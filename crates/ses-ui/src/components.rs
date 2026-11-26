@@ -52,42 +52,6 @@ pub fn Badge(text: String, #[props(default)] tone: Tone) -> Element {
     rsx! { span { class: "badge {tone.class()}", "{text}" } }
 }
 
-#[component]
-pub fn PageHeader(title: String, subtitle: Option<String>, children: Element) -> Element {
-    rsx! {
-        div { class: "page-header",
-            div {
-                h1 { "{title}" }
-                if let Some(sub) = subtitle {
-                    div { class: "sub", "{sub}" }
-                }
-            }
-            div { class: "actions", {children} }
-        }
-    }
-}
-
-/// A white panel with an optional heading and a muted note under it.
-#[component]
-pub fn Card(
-    title: Option<String>,
-    note: Option<String>,
-    style: Option<String>,
-    children: Element,
-) -> Element {
-    rsx! {
-        div { class: "card", style,
-            if let Some(title) = title {
-                h2 { "{title}" }
-            }
-            if let Some(note) = note {
-                div { class: "card-note", "{note}" }
-            }
-            {children}
-        }
-    }
-}
-
 /// A row of [`Stat`] tiles.
 #[component]
 pub fn Stats(children: Element) -> Element {
@@ -157,19 +121,6 @@ pub fn RequireRole(allowed: bool, message: String, children: Element) -> Element
     }
 }
 
-fn button_class(base: &str, small: bool, danger: bool, primary: bool) -> String {
-    let mut class = base.to_string();
-    if small {
-        class.push_str(" small");
-    }
-    if danger {
-        class.push_str(" danger");
-    } else if primary {
-        class.push_str(" primary");
-    }
-    class
-}
-
 /// A button that asks "are you sure?" in place before it acts.
 #[component]
 pub fn ConfirmButton(
@@ -182,23 +133,25 @@ pub fn ConfirmButton(
     #[props(default)] busy: bool,
     on_confirm: EventHandler<()>,
 ) -> Element {
+    use crate::{Button, Commands};
+
     let mut open = use_signal(|| false);
     if open() {
         rsx! {
-            span { class: "actions",
+            Commands {
                 if let Some(prompt) = prompt {
                     span { class: "muted", "{prompt}" }
                 }
-                button { class: button_class("btn", true, danger, true), disabled: busy,
+                Button { primary: true, danger, small: true, busy,
                     onclick: move |_| { open.set(false); on_confirm.call(()); },
                     "{confirm_label}"
                 }
-                button { class: "btn small", onclick: move |_| open.set(false), "{cancel_label}" }
+                Button { small: true, onclick: move |_| open.set(false), "{cancel_label}" }
             }
         }
     } else {
         rsx! {
-            button { class: button_class("btn", small, danger, false), onclick: move |_| open.set(true), "{label}" }
+            Button { danger, small, onclick: move |_| open.set(true), "{label}" }
         }
     }
 }
@@ -216,14 +169,16 @@ pub fn InputButton(
     #[props(default)] busy: bool,
     on_submit: EventHandler<String>,
 ) -> Element {
+    use crate::{Button, Commands};
+
     let mut open = use_signal(|| false);
     let mut text = use_signal(String::new);
     if open() {
         rsx! {
-            span { class: "actions",
+            Commands {
                 input { class: "inline-input", r#type: "{input_type}", value: "{text}", placeholder,
                     oninput: move |e| text.set(e.value()) }
-                button { class: button_class("btn", small, danger, true), disabled: busy,
+                Button { primary: true, danger, small, busy,
                     onclick: move |_| {
                         let value = text();
                         open.set(false);
@@ -232,12 +187,12 @@ pub fn InputButton(
                     },
                     "{confirm_label}"
                 }
-                button { class: button_class("btn", small, false, false), onclick: move |_| open.set(false), "Cancel" }
+                Button { small, onclick: move |_| open.set(false), "Cancel" }
             }
         }
     } else {
         rsx! {
-            button { class: button_class("btn", small, danger, false), onclick: move |_| open.set(true), "{label}" }
+            Button { danger, small, onclick: move |_| open.set(true), "{label}" }
         }
     }
 }
@@ -260,12 +215,5 @@ mod tests {
                 "no .banner.{class}"
             );
         }
-    }
-
-    #[test]
-    fn button_classes() {
-        assert_eq!(button_class("btn", true, true, true), "btn small danger");
-        assert_eq!(button_class("btn", false, false, true), "btn primary");
-        assert_eq!(button_class("btn", false, false, false), "btn");
     }
 }

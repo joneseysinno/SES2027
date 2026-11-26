@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Field, NumberField, TextInput, parse_money, today, use_api};
+use ses_ui::{Action, Button, Commands, Field, Fields, NumberField, TextInput, parse_money, today, use_api};
 
 use suite_invoice::client;
 use suite_invoice::dto::*;
@@ -40,7 +40,7 @@ pub(super) fn PaymentForm(
 
     rsx! {
         h3 { style: "margin-top:16px", "Record a payment" }
-        div { class: "form-row",
+        Fields {
             NumberField { label: "Amount", value: amount }
             TextInput { label: "Date received", value: date, kind: "date" }
             Field { label: "Method",
@@ -52,6 +52,8 @@ pub(super) fn PaymentForm(
             }
             TextInput { label: "Reference", value: reference, placeholder: "Check number, transfer id…" }
         }
-        button { class: "btn primary", disabled: action.busy(), onclick: record, "Record payment" }
+        Commands {
+            Button { primary: true, busy: action.busy(), onclick: record, "Record payment" }
+        }
     }
 }
