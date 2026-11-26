@@ -149,6 +149,11 @@ impl ApiClient {
         decode(self.send(Method::GET, path, None).await?).await
     }
 
+    /// GET with no bearer token and no refresh retry. Used for public/dev probes.
+    pub async fn get_public<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
+        decode(self.send_once(Method::GET, path, None, None).await?).await
+    }
+
     pub async fn post<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -272,8 +277,12 @@ fn encode<B: Serialize>(body: &B) -> Result<Vec<u8>, ApiError> {
 
 async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, ApiError> {
     let bytes = response.bytes().await.map_err(ApiError::network)?;
-    serde_json::from_slice(&bytes).map_err(|e| ApiError {
-        status: 0,
-        message: format!("The server's answer could not be read: {e}"),
+    serde_json::from_slice(&bytes).map_err(|e| {
+        let preview = String::from_utf8_lossy(&bytes);
+        let preview = preview.chars().take(120).collect::<String>().replace('\n', "\\n");
+        ApiError {
+            status: 0,
+            message: format!("The server's answer could not be read: {e} (body: {preview})"),
+        }
     })
 }

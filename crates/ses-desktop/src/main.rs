@@ -153,23 +153,23 @@ fn skip_login() -> bool {
 
 /// Talk to the server's auth bypass: ask `/api/auth/me` and keep tokens in memory only.
 async fn dev_sign_in(api: &ApiClient) -> Result<Principal, String> {
-    // Placeholder access so suite calls look authed; empty refresh so the vault
-    // is not polluted with a fake token.
-    api.set_tokens(Some(TokenPair {
-        access: "dev-bypass".into(),
-        refresh: String::new(),
-        access_expires_in_secs: 60 * 60,
-    }));
-
     let mut last = String::new();
-    for attempt in 0..15u32 {
-        match api.get::<Principal>("/api/auth/me").await {
-            Ok(principal) => return Ok(principal),
+    for attempt in 0..20u32 {
+        // No bearer / no refresh retry — avoids confusing errors when bypass is on.
+        match api.get_public::<Principal>("/api/auth/me").await {
+            Ok(principal) => {
+                // In-memory only; empty refresh so the OS vault is not polluted.
+                api.set_tokens(Some(TokenPair {
+                    access: "dev-bypass".into(),
+                    refresh: String::new(),
+                    access_expires_in_secs: 60 * 60,
+                }));
+                return Ok(principal);
+            }
             Err(e) => {
                 last = e.message;
-                // Server may still be starting; wait and retry.
-                if attempt + 1 < 15 {
-                    tokio::time::sleep(Duration::from_millis(400)).await;
+                if attempt + 1 < 20 {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
                 }
             }
         }
@@ -177,6 +177,7 @@ async fn dev_sign_in(api: &ApiClient) -> Result<Principal, String> {
 
     api.set_tokens(None);
     Err(format!(
-        "{last} Start `cargo run -p ses-server` in another terminal (debug builds skip auth on 127.0.0.1)."
+        "{last}\n\nIs ses-server running at {}?\n  cargo run -p ses-server",
+        api.base_url()
     ))
 }
