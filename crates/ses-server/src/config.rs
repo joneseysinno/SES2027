@@ -11,6 +11,8 @@ use std::path::PathBuf;
 /// - `SES_COMPANY_ADDRESS`: address lines for invoices, separated by `;`
 /// - `SES_AUTH_DISABLED`: development only. Skips sign-in: every request is
 ///   treated as the first administrator. Only allowed with a loopback `SES_ADDR`.
+///   Debug builds default this on for loopback; set `0`/`false`/`no` to require
+///   real sign-in. Release builds default it off.
 #[derive(Debug, Clone)]
 pub struct Config {
     pub data_dir: PathBuf,
@@ -32,10 +34,12 @@ impl Config {
             .parse()
             .map_err(|e| format!("SES_ADDR '{addr_text}' is not a socket address: {e}"))?;
 
-        let auth_disabled = matches!(
-            get("SES_AUTH_DISABLED").as_deref().map(str::trim),
-            Some("1") | Some("true") | Some("yes")
-        );
+        let auth_disabled = match get("SES_AUTH_DISABLED").as_deref().map(str::trim) {
+            Some("0") | Some("false") | Some("no") => false,
+            Some("1") | Some("true") | Some("yes") => true,
+            // Debug + loopback: no sign-in friction while developing.
+            _ => cfg!(debug_assertions) && addr.ip().is_loopback(),
+        };
         if auth_disabled && !addr.ip().is_loopback() {
             return Err(format!(
                 "SES_AUTH_DISABLED needs a loopback SES_ADDR such as 127.0.0.1, not {addr}. \
@@ -76,11 +80,19 @@ mod tests {
         assert_eq!(d.addr.to_string(), "127.0.0.1:8080");
         assert_eq!(d.data_dir, PathBuf::from("data"));
         assert!(d.admin_password.is_none());
-        assert!(!d.auth_disabled);
+        // Debug builds skip auth on loopback; release keeps it on.
+        assert_eq!(d.auth_disabled, cfg!(debug_assertions));
 
         let c = Config::from_lookup(|k| (k == "SES_ADDR").then(|| "0.0.0.0:9000".to_string())).unwrap();
         assert_eq!(c.addr.port(), 9000);
+        assert!(!c.auth_disabled);
         assert!(Config::from_lookup(|k| (k == "SES_ADDR").then(|| "nope".to_string())).is_err());
+
+        let forced_off = Config::from_lookup(|k| {
+            (k == "SES_AUTH_DISABLED").then(|| "0".to_string())
+        })
+        .unwrap();
+        assert!(!forced_off.auth_disabled);
 
         let co = Config::from_lookup(|k| match k {
             "SES_COMPANY_NAME" => Some(" Acme Engineering ".to_string()),

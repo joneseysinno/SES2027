@@ -3,8 +3,10 @@
 //! context.
 
 mod approvals;
+mod members_card;
 mod project;
 mod projects;
+mod tasks_card;
 mod time;
 
 pub use approvals::ApprovalsPage;

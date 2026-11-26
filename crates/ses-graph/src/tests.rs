@@ -1,5 +1,9 @@
+use std::collections::HashSet;
+use std::sync::atomic::Ordering;
+
 use super::*;
-use ses_ports::{GraphExt, NewEdge};
+use crate::ids::{make_edge_id, split_edge_id};
+use ses_ports::{Endpoint, GraphExt, NewEdge};
 
 const THING: SpaceDecl = SpaceDecl::new(20, "thing");
 const OTHER: SpaceDecl = SpaceDecl::new(21, "other");

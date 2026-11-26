@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
+use ses_ports::auth::TokenPair;
 use ses_ports::client::ApiClient;
 use ses_ports::Principal;
 
@@ -47,24 +48,43 @@ fn App() -> Element {
     });
     let mut auth = use_context_provider(|| Signal::new(AuthState::Starting));
 
-    // On launch, try to pick up the stored sign-in.
+    // On launch: debug builds auto-sign in (no login UI). Release uses vault / login.
     use_future({
         let api = api.clone();
         move || {
             let api = api.clone();
             async move {
-                let Some(refresh) = vault::load() else {
-                    auth.set(AuthState::SignedOut { notice: None });
+                // Local development: skip the sign-in screen entirely.
+                // Uses the server's debug bypass (GET /api/auth/me) — no password.
+                if skip_login() {
+                    match dev_sign_in(&api).await {
+                        Ok(principal) => auth.set(AuthState::SignedIn(principal)),
+                        Err(message) => auth.set(AuthState::SignedOut {
+                            notice: Some(message),
+                        }),
+                    }
                     return;
-                };
-                match api.resume(refresh).await {
-                    Ok(principal) => auth.set(AuthState::SignedIn(principal)),
-                    Err(e) => {
-                        // A network failure keeps the stored sign-in for next time.
-                        let notice = (e.status == 0).then_some(e.message);
-                        auth.set(AuthState::SignedOut { notice });
+                }
+
+                if let Some(refresh) = vault::load() {
+                    match api.resume(refresh).await {
+                        Ok(principal) => {
+                            auth.set(AuthState::SignedIn(principal));
+                            return;
+                        }
+                        Err(e) => {
+                            // A network failure keeps the stored sign-in for next time.
+                            if e.status == 0 {
+                                auth.set(AuthState::SignedOut {
+                                    notice: Some(e.message),
+                                });
+                                return;
+                            }
+                        }
                     }
                 }
+
+                auth.set(AuthState::SignedOut { notice: None });
             }
         }
     });
@@ -91,6 +111,20 @@ fn App() -> Element {
         style { "{ses_ui::CSS}" }
         match auth() {
             AuthState::Starting => rsx! { div { class: "login-wrap", div { class: "login-card", "Starting…" } } },
+            AuthState::SignedOut { notice } if skip_login() => rsx! {
+                div { class: "login-wrap",
+                    div { class: "login-card",
+                        h1 { "Waiting for the server" }
+                        p { class: "sub muted",
+                            "Debug builds sign you in automatically. Start the API, then press r in dx serve or relaunch."
+                        }
+                        if let Some(message) = notice {
+                            div { class: "banner bad", "{message}" }
+                        }
+                        p { class: "muted", "In another terminal: cargo run -p ses-server" }
+                    }
+                }
+            },
             AuthState::SignedOut { notice } => rsx! { login::LoginPage { notice } },
             AuthState::SignedIn(principal) => rsx! { SignedIn { key: "{principal.person}", principal } },
         }
@@ -102,4 +136,47 @@ fn App() -> Element {
 fn SignedIn(principal: Principal) -> Element {
     use_context_provider(|| principal.clone());
     rsx! { Router::<Route> {} }
+}
+
+/// Debug builds skip the login UI. Override with `SES_AUTH_DISABLED=0` / `1`.
+fn skip_login() -> bool {
+    match std::env::var("SES_AUTH_DISABLED")
+        .ok()
+        .as_deref()
+        .map(str::trim)
+    {
+        Some("0") | Some("false") | Some("no") => false,
+        Some("1") | Some("true") | Some("yes") => true,
+        _ => cfg!(debug_assertions),
+    }
+}
+
+/// Talk to the server's auth bypass: ask `/api/auth/me` and keep tokens in memory only.
+async fn dev_sign_in(api: &ApiClient) -> Result<Principal, String> {
+    // Placeholder access so suite calls look authed; empty refresh so the vault
+    // is not polluted with a fake token.
+    api.set_tokens(Some(TokenPair {
+        access: "dev-bypass".into(),
+        refresh: String::new(),
+        access_expires_in_secs: 60 * 60,
+    }));
+
+    let mut last = String::new();
+    for attempt in 0..15u32 {
+        match api.get::<Principal>("/api/auth/me").await {
+            Ok(principal) => return Ok(principal),
+            Err(e) => {
+                last = e.message;
+                // Server may still be starting; wait and retry.
+                if attempt + 1 < 15 {
+                    tokio::time::sleep(Duration::from_millis(400)).await;
+                }
+            }
+        }
+    }
+
+    api.set_tokens(None);
+    Err(format!(
+        "{last} Start `cargo run -p ses-server` in another terminal (debug builds skip auth on 127.0.0.1)."
+    ))
 }

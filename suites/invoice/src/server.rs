@@ -1,5 +1,8 @@
+mod invoices;
 mod money;
+mod payments;
 mod pdf;
+mod rates;
 mod routes;
 mod service;
 

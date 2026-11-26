@@ -1,7 +1,14 @@
 //! Server side of the project suite.
 
+mod access;
+mod activity;
+mod clients;
+mod ports;
+mod projects;
 mod routes;
 mod service;
+mod tasks;
+mod time;
 
 pub use routes::router;
 pub use service::ProjectService;

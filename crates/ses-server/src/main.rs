@@ -22,7 +22,10 @@ async fn run() -> Result<(), String> {
         .map_err(|e| format!("cannot create data directory {}: {e}", config.data_dir.display()))?;
 
     if config.auth_disabled {
-        eprintln!("WARNING: SES_AUTH_DISABLED is on. Every request is signed in as the first administrator. Development only.");
+        eprintln!(
+            "Auth bypass on (debug/loopback or SES_AUTH_DISABLED). \
+             Every request is the first administrator. Set SES_AUTH_DISABLED=0 to require sign-in."
+        );
     }
 
     let data_dir = config.data_dir.clone();

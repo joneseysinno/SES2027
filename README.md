@@ -5,12 +5,14 @@ A desktop app (Dioxus) and server (Axum) for engineers, drafters, accountants an
 ## Run it
 
 ```powershell
-# 1. Start the server (first run prints the administrator password once)
+# 1. Start the server
 cargo run -p ses-server
 
 # 2. Start the desktop app
 cargo run -p ses-desktop          # or: dx serve --platform desktop  (from crates/ses-desktop)
 ```
+
+Debug builds on loopback skip sign-in automatically (server admits every request as the first admin; desktop opens already signed in). Set `SES_AUTH_DISABLED=0` when you want to exercise the real login flow. Release builds keep auth on.
 
 The desktop talks to `http://127.0.0.1:8080` by default. Change it under "Server settings" on the sign-in screen, or set `SES_URL`.
 
@@ -24,6 +26,7 @@ Server settings (environment variables):
 | `SES_ADMIN_PASSWORD` | random, printed once | First administrator's password |
 | `SES_COMPANY_NAME` | `SES Structural Engineering` | Printed on invoices |
 | `SES_COMPANY_ADDRESS` | empty | Invoice address lines, separated by `;` |
+| `SES_AUTH_DISABLED` | on in debug (loopback); off in release | Development only. Server treats every request as the first admin; desktop skips the login UI. Loopback `SES_ADDR` required when on. Set `0` to force real sign-in. |
 
 Tests: `cargo test --workspace`.
 

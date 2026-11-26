@@ -1,10 +1,14 @@
 //! Desktop screens for the invoice suite.
 
+mod discard_button;
 mod invoice;
 mod invoices;
+mod issue_form;
 mod open;
+mod payment_form;
 mod project_rate;
 mod rates;
+mod void_form;
 
 pub use invoice::{InvoicePage, ProjectInvoicePage};
 pub use invoices::{InvoicesPage, ProjectInvoicesPage};

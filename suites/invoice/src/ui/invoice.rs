@@ -1,11 +1,11 @@
-use std::str::FromStr;
-
 use dioxus::prelude::*;
-use rust_decimal::Decimal;
-use ses_ports::NodeRef;
-use ses_ui::{act, person_name, reload, show, show_error, today, use_api, use_directory, Banner, Badge, PageHeader};
+use ses_ui::{act, person_name, reload, show, show_error, use_api, use_directory, Banner, Badge, PageHeader};
 
+use super::discard_button::DiscardButton;
+use super::issue_form::IssueForm;
 use super::open::save_and_open;
+use super::payment_form::PaymentForm;
+use super::void_form::VoidForm;
 use super::{status_tone, BASE};
 use crate::dto::*;
 
@@ -190,141 +190,5 @@ fn InvoiceView(id: ReadSignal<String>, project: Option<String>) -> Element {
                 }
             }
         })}
-    }
-}
-
-#[component]
-fn IssueForm(invoice: NodeRef, terms: u32, error: Signal<Option<String>>, on_done: EventHandler<()>) -> Element {
-    let api = use_api();
-    let mut date = use_signal(today);
-    let mut days = use_signal(|| terms.to_string());
-
-    let issue = move |_| {
-        let api = api.clone();
-        let Ok(terms_days) = days().trim().parse::<u32>() else {
-            let mut error = error;
-            error.set(Some("Terms must be a whole number of days.".into()));
-            return;
-        };
-        let body = IssueInvoice { issue_date: Some(date()), terms_days: Some(terms_days) };
-        act(error, async move {
-            let _: InvoiceDetail = api.post(&format!("{BASE}/invoices/{invoice}/issue"), &body).await?;
-            on_done.call(());
-            Ok(())
-        });
-    };
-
-    rsx! {
-        div { class: "card",
-            h2 { "Issue this invoice" }
-            div { class: "muted", style: "margin-bottom:10px",
-                "Issuing assigns the invoice number. After that the lines can no longer change."
-            }
-            div { class: "form-row",
-                label { class: "field", span { "Issue date" }
-                    input { r#type: "date", value: "{date}", oninput: move |e| date.set(e.value()) } }
-                label { class: "field", span { "Terms (days)" }
-                    input { value: "{days}", inputmode: "numeric", oninput: move |e| days.set(e.value()) } }
-            }
-            button { class: "btn primary", onclick: issue, "Issue invoice" }
-        }
-    }
-}
-
-#[component]
-fn DiscardButton(invoice: NodeRef, error: Signal<Option<String>>, on_done: EventHandler<()>) -> Element {
-    let api = use_api();
-    let mut confirming = use_signal(|| false);
-    rsx! {
-        if confirming() {
-            span { class: "muted", "Discard this draft and free its hours?" }
-            button { class: "btn small danger",
-                onclick: move |_| {
-                    let api = api.clone();
-                    act(error, async move {
-                        api.delete(&format!("{BASE}/invoices/{invoice}")).await?;
-                        on_done.call(());
-                        Ok(())
-                    });
-                },
-                "Yes, discard"
-            }
-            button { class: "btn small", onclick: move |_| confirming.set(false), "Keep" }
-        } else {
-            button { class: "btn danger", onclick: move |_| confirming.set(true), "Discard draft" }
-        }
-    }
-}
-
-#[component]
-fn VoidForm(invoice: NodeRef, error: Signal<Option<String>>, on_done: EventHandler<()>) -> Element {
-    let api = use_api();
-    let mut open = use_signal(|| false);
-    let mut reason = use_signal(String::new);
-
-    let confirm = move |_| {
-        let api = api.clone();
-        let body = VoidInvoice { reason: reason() };
-        act(error, async move {
-            let _: InvoiceDetail = api.post(&format!("{BASE}/invoices/{invoice}/void"), &body).await?;
-            on_done.call(());
-            Ok(())
-        });
-    };
-
-    rsx! {
-        div { class: "actions", style: "margin-bottom:16px",
-            if open() {
-                input { style: "max-width:320px", value: "{reason}", placeholder: "Why is it being voided?", oninput: move |e| reason.set(e.value()) }
-                button { class: "btn danger", onclick: confirm, "Void invoice" }
-                button { class: "btn", onclick: move |_| open.set(false), "Cancel" }
-            } else {
-                button { class: "btn danger", onclick: move |_| open.set(true), "Void invoice…" }
-            }
-        }
-    }
-}
-
-#[component]
-fn PaymentForm(invoice: NodeRef, balance: Decimal, error: Signal<Option<String>>, on_done: EventHandler<()>) -> Element {
-    let api = use_api();
-    let mut amount = use_signal(|| format!("{balance:.2}"));
-    let mut date = use_signal(today);
-    let mut method = use_signal(|| "check".to_string());
-    let mut reference = use_signal(String::new);
-
-    let record = move |_| {
-        let api = api.clone();
-        let Ok(value) = Decimal::from_str(amount().trim().trim_start_matches('$').replace(',', "").as_str()) else {
-            let mut error = error;
-            error.set(Some("Enter the amount as a number such as 1500 or 1500.00.".into()));
-            return;
-        };
-        let body = NewPayment { amount: value, date: date(), method: method(), reference: reference() };
-        act(error, async move {
-            let _: InvoiceDetail = api.post(&format!("{BASE}/invoices/{invoice}/payments"), &body).await?;
-            reference.set(String::new());
-            on_done.call(());
-            Ok(())
-        });
-    };
-
-    rsx! {
-        h3 { style: "margin-top:16px", "Record a payment" }
-        div { class: "form-row",
-            label { class: "field", span { "Amount" }
-                input { inputmode: "decimal", value: "{amount}", oninput: move |e| amount.set(e.value()) } }
-            label { class: "field", span { "Date received" }
-                input { r#type: "date", value: "{date}", oninput: move |e| date.set(e.value()) } }
-            label { class: "field", span { "Method" }
-                select { value: "{method}", onchange: move |e| method.set(e.value()),
-                    for (id, label) in PAYMENT_METHODS.iter() {
-                        option { key: "{id}", value: "{id}", "{label}" }
-                    }
-                } }
-            label { class: "field", span { "Reference" }
-                input { value: "{reference}", placeholder: "Check number, transfer id…", oninput: move |e| reference.set(e.value()) } }
-        }
-        button { class: "btn primary", onclick: record, "Record payment" }
     }
 }
