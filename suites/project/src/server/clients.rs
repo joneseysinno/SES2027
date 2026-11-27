@@ -1,55 +1,334 @@
-use ses_ports::{GraphExt, Op, Principal, SesError, SesResult, now_ms, spaces};
+//! Contacts (stored in the shared `client` space): list, add, edit, remove,
+//! bulk import, and the next project code for a client code.
 
+use std::collections::HashMap;
+
+use ses_ports::{GraphExt, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+
+use crate::contacts::{self, ContactFields};
 use crate::dto::*;
 
-use super::service::{ClientRec, ProjectService, clean};
+use super::service::{ClientRec, ProjectRec, ProjectService};
+
+/// Puts per graph write during an import, so one huge sheet does not become
+/// one huge transaction.
+const IMPORT_CHUNK: usize = 100;
+/// Rows accepted in one import request.
+const IMPORT_MAX_ROWS: usize = 5000;
+
+fn can_edit(p: &Principal) -> bool {
+    p.can_create_projects() || p.can_view_billing()
+}
+
+fn forbid_edit(p: &Principal) -> SesResult<()> {
+    if can_edit(p) {
+        Ok(())
+    } else {
+        Err(SesError::Forbidden("You cannot change contacts".into()))
+    }
+}
+
+/// Tidy and check a contact typed into a form.
+fn prepare(new: &ContactFields) -> SesResult<ContactFields> {
+    let tidied = contacts::tidy(new).fields;
+    contacts::validate(&tidied).map_err(SesError::Invalid)?;
+    Ok(tidied)
+}
 
 impl ProjectService {
+    fn project_counts(&self) -> SesResult<HashMap<NodeRef, usize>> {
+        let mut counts = HashMap::new();
+        for (_, p) in self.graph.list_json::<ProjectRec>(spaces::PROJECT)? {
+            *counts.entry(p.client).or_insert(0) += 1;
+        }
+        Ok(counts)
+    }
+
+    fn client_dto(id: NodeRef, rec: ClientRec, projects: usize) -> ClientDto {
+        ClientDto {
+            id,
+            info: rec.info,
+            projects,
+        }
+    }
+
+    /// Everyone signed in may read contacts: a project page shows its client.
     pub fn list_clients(&self, _p: &Principal) -> SesResult<Vec<ClientDto>> {
+        let counts = self.project_counts()?;
         let mut out: Vec<ClientDto> = self
             .graph
             .list_json::<ClientRec>(spaces::CLIENT)?
             .into_iter()
-            .map(|(id, c)| ClientDto {
-                id,
-                name: c.name,
-                email: c.email,
-                notes: c.notes,
+            .map(|(id, c)| {
+                let n = counts.get(&id).copied().unwrap_or(0);
+                Self::client_dto(id, c, n)
             })
             .collect();
-        out.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        out.sort_by(|a, b| {
+            (
+                a.info.name.to_lowercase(),
+                a.info.contact_person.to_lowercase(),
+            )
+                .cmp(&(
+                    b.info.name.to_lowercase(),
+                    b.info.contact_person.to_lowercase(),
+                ))
+        });
         Ok(out)
     }
 
+    pub fn get_client(&self, _p: &Principal, id: NodeRef) -> SesResult<ClientDto> {
+        let rec: ClientRec = self.load(id, spaces::CLIENT, "contact")?;
+        let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
+        Ok(Self::client_dto(id, rec, n))
+    }
+
     pub fn create_client(&self, p: &Principal, new: NewClient) -> SesResult<ClientDto> {
-        if !(p.can_create_projects() || p.can_view_billing()) {
-            return Err(SesError::Forbidden("You cannot add clients".into()));
-        }
-        let name = clean("Client name", &new.name, 200)?;
+        forbid_edit(p)?;
+        let info = prepare(&new)?;
         let _lock = self.graph.command();
-        let exists = self
-            .graph
-            .list_json::<ClientRec>(spaces::CLIENT)?
+        let existing = self.graph.list_json::<ClientRec>(spaces::CLIENT)?;
+        if let Some((_, c)) = existing
             .iter()
-            .any(|(_, c)| c.name.eq_ignore_ascii_case(&name));
-        if exists {
-            return Err(SesError::Conflict(
-                "A client with that name already exists".into(),
-            ));
+            .find(|(_, c)| contacts::same_contact(&c.info, &info).is_some())
+        {
+            return Err(SesError::Conflict(format!(
+                "{} is already a contact",
+                c.info.name
+            )));
         }
+        let now = now_ms();
         let rec = ClientRec {
-            name: name.clone(),
-            email: new.email.trim().to_string(),
-            notes: new.notes.trim().to_string(),
-            created_at: now_ms(),
+            info,
+            created_at: now,
+            updated_at: now,
         };
         let id = self.graph.alloc_node(spaces::CLIENT)?;
         self.graph.apply(vec![Op::put_json(id, &rec)?])?;
-        Ok(ClientDto {
-            id,
-            name,
-            email: rec.email,
-            notes: rec.notes,
+        Ok(Self::client_dto(id, rec, 0))
+    }
+
+    pub fn update_client(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        new: NewClient,
+    ) -> SesResult<ClientDto> {
+        forbid_edit(p)?;
+        let info = prepare(&new)?;
+        let _lock = self.graph.command();
+        let mut rec: ClientRec = self.load(id, spaces::CLIENT, "contact")?;
+        let clash = self
+            .graph
+            .list_json::<ClientRec>(spaces::CLIENT)?
+            .into_iter()
+            .find(|(other, c)| {
+                *other != id
+                    && contacts::same_contact(&c.info, &info) == Some(MatchReason::SameName)
+                    && contacts::name_key(&c.info.contact_person)
+                        == contacts::name_key(&info.contact_person)
+            });
+        if let Some((_, c)) = clash {
+            return Err(SesError::Conflict(format!(
+                "Another contact is already called {}",
+                c.info.name
+            )));
+        }
+        rec.info = info;
+        rec.updated_at = now_ms();
+        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
+        Ok(Self::client_dto(id, rec, n))
+    }
+
+    /// Remove a contact no project uses. A client of a project stays, because
+    /// the project and its invoices still name it.
+    pub fn delete_client(&self, p: &Principal, id: NodeRef) -> SesResult<()> {
+        forbid_edit(p)?;
+        let _lock = self.graph.command();
+        self.load::<ClientRec>(id, spaces::CLIENT, "contact")?;
+        let used = self.project_counts()?.get(&id).copied().unwrap_or(0);
+        if used > 0 {
+            return Err(SesError::Conflict(format!(
+                "This contact is the client of {used} project(s), so it cannot be removed"
+            )));
+        }
+        self.graph.apply(vec![Op::Delete { node: id }])?;
+        Ok(())
+    }
+
+    /// Add many contacts at once. Each row is tidied, checked, and compared
+    /// with the contacts we have and with the rows above it, so a file that
+    /// lists one builder twice adds it once. With `dry_run` nothing is saved
+    /// and the report says what would happen.
+    pub fn import_clients(&self, p: &Principal, req: ImportContacts) -> SesResult<ImportReport> {
+        forbid_edit(p)?;
+        if req.rows.len() > IMPORT_MAX_ROWS {
+            return Err(SesError::Invalid(format!(
+                "Import at most {IMPORT_MAX_ROWS} rows at a time"
+            )));
+        }
+        let _lock = self.graph.command();
+
+        /// A contact the import knows about: saved already, or added by an
+        /// earlier row of this file.
+        struct Known {
+            id: Option<NodeRef>,
+            info: ContactFields,
+            /// Row index that created it, for rows matching an earlier row.
+            row: Option<usize>,
+            dirty: bool,
+            created_at: i64,
+        }
+
+        let mut known: Vec<Known> = self
+            .graph
+            .list_json::<ClientRec>(spaces::CLIENT)?
+            .into_iter()
+            .map(|(id, c)| Known {
+                id: Some(id),
+                info: c.info,
+                row: None,
+                dirty: false,
+                created_at: c.created_at,
+            })
+            .collect();
+
+        let mut report = ImportReport {
+            dry_run: req.dry_run,
+            ..Default::default()
+        };
+        for (index, raw) in req.rows.iter().enumerate() {
+            let tidied = contacts::tidy(raw);
+            let mut row = ImportRow {
+                index,
+                outcome: RowOutcome::Created,
+                contact: tidied.fields.clone(),
+                matched: None,
+                matched_name: None,
+                matched_row: None,
+                reason: None,
+                notes: tidied.notes,
+            };
+            if let Err(message) = contacts::validate(&tidied.fields) {
+                row.outcome = RowOutcome::Invalid;
+                row.notes.insert(0, message);
+                report.invalid += 1;
+                report.rows.push(row);
+                continue;
+            }
+
+            let separate = req.keep_separate.contains(&index);
+            let hit = if req.on_duplicate == DuplicatePolicy::Create || separate {
+                None
+            } else {
+                known.iter().enumerate().find_map(|(i, k)| {
+                    contacts::same_contact(&k.info, &tidied.fields).map(|r| (i, r))
+                })
+            };
+
+            match hit {
+                None => {
+                    known.push(Known {
+                        id: None,
+                        info: tidied.fields,
+                        row: Some(index),
+                        dirty: true,
+                        created_at: 0,
+                    });
+                    report.created += 1;
+                }
+                Some((i, reason)) => {
+                    let k = &mut known[i];
+                    row.matched = k.id;
+                    row.matched_name = Some(k.info.name.clone());
+                    row.reason = Some(reason);
+                    row.matched_row = k.row;
+                    let changed = match req.on_duplicate {
+                        DuplicatePolicy::Skip | DuplicatePolicy::Create => None,
+                        DuplicatePolicy::Merge => {
+                            Some(contacts::merge_blanks(&mut k.info, &tidied.fields))
+                        }
+                        DuplicatePolicy::Overwrite => {
+                            Some(contacts::overwrite(&mut k.info, &tidied.fields))
+                        }
+                    };
+                    match changed {
+                        None => {
+                            row.outcome = RowOutcome::Skipped;
+                            report.skipped += 1;
+                        }
+                        Some(fields) if fields.is_empty() => {
+                            row.outcome = RowOutcome::Unchanged;
+                            report.unchanged += 1;
+                        }
+                        Some(fields) => {
+                            k.dirty = true;
+                            row.notes.push(format!("Changes {}", fields.join(", ")));
+                            row.contact = k.info.clone();
+                            // A row folded into a contact this file adds is
+                            // still one new contact, not an update.
+                            if k.id.is_some() {
+                                row.outcome = RowOutcome::Updated;
+                                report.updated += 1;
+                            } else {
+                                row.outcome = RowOutcome::Unchanged;
+                                report.unchanged += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            report.rows.push(row);
+        }
+
+        if req.dry_run {
+            return Ok(report);
+        }
+
+        let now = now_ms();
+        let mut ops = Vec::new();
+        for k in known.iter().filter(|k| k.dirty) {
+            let (id, created_at) = match k.id {
+                Some(id) => (id, k.created_at),
+                None => (self.graph.alloc_node(spaces::CLIENT)?, now),
+            };
+            let rec = ClientRec {
+                info: k.info.clone(),
+                created_at,
+                updated_at: now,
+            };
+            ops.push(Op::put_json(id, &rec)?);
+            if ops.len() >= IMPORT_CHUNK {
+                self.graph.apply(std::mem::take(&mut ops))?;
+            }
+        }
+        if !ops.is_empty() {
+            self.graph.apply(ops)?;
+        }
+        Ok(report)
+    }
+
+    /// The next project code for `prefix`, counting every project (not only
+    /// the ones the caller can see) so two people never get the same code.
+    pub fn next_project_code(&self, p: &Principal, prefix: &str) -> SesResult<NextCode> {
+        if !p.can_create_projects() {
+            return Err(SesError::Forbidden("You cannot start projects".into()));
+        }
+        let prefix = contacts::tidy_code(prefix);
+        if prefix.is_empty() {
+            return Err(SesError::Invalid(
+                "A client code needs at least one letter".into(),
+            ));
+        }
+        let codes: Vec<String> = self
+            .graph
+            .list_json::<ProjectRec>(spaces::PROJECT)?
+            .into_iter()
+            .map(|(_, r)| r.code)
+            .collect();
+        Ok(NextCode {
+            code: contacts::next_project_code(&prefix, codes.iter().map(String::as_str)),
         })
     }
 }

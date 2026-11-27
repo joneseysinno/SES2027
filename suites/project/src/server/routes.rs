@@ -18,6 +18,12 @@ type Who = Extension<Principal>;
 pub fn router(service: Arc<ProjectService>) -> Router {
     Router::new()
         .route("/clients", get(list_clients).post(create_client))
+        .route("/clients/import", post(import_clients))
+        .route(
+            "/clients/{id}",
+            get(get_client).put(update_client).delete(delete_client),
+        )
+        .route("/next-code/{prefix}", get(next_code))
         .route("/projects", get(list_projects).post(create_project))
         .route("/projects/{id}", get(project_detail))
         .route("/projects/{id}/status", post(set_project_status))
@@ -52,6 +58,48 @@ async fn create_client(
 ) -> Result<(StatusCode, Json<ClientDto>), SesError> {
     let out = blocking_raw(s, move |svc| svc.create_client(&p, body)).await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn get_client(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ClientDto>, SesError> {
+    blocking(s, move |svc| svc.get_client(&p, id)).await
+}
+
+async fn update_client(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<NewClient>,
+) -> Result<Json<ClientDto>, SesError> {
+    blocking(s, move |svc| svc.update_client(&p, id, body)).await
+}
+
+async fn delete_client(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_client(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn import_clients(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<ImportContacts>,
+) -> Result<Json<ImportReport>, SesError> {
+    blocking(s, move |svc| svc.import_clients(&p, body)).await
+}
+
+async fn next_code(
+    State(s): S,
+    Extension(p): Who,
+    Path(prefix): Path<String>,
+) -> Result<Json<NextCode>, SesError> {
+    blocking(s, move |svc| svc.next_project_code(&p, &prefix)).await
 }
 
 async fn list_projects(State(s): S, Extension(p): Who) -> Result<Json<Vec<ProjectDto>>, SesError> {

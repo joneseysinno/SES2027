@@ -25,7 +25,7 @@ fn links(path: &str, entries: &[Entry], all: &[String]) -> Element {
     }
 }
 
-/// Projects, My time, and Approvals for people who manage projects.
+/// Projects, Contacts, My time, and Approvals for people who manage projects.
 #[component]
 pub fn ProjectsFrame(children: Element) -> Element {
     let me = use_principal();
@@ -38,7 +38,13 @@ pub fn ProjectsFrame(children: Element) -> Element {
     if me.can_create_projects() {
         entries.push(("/time/approvals".to_string(), "Approvals"));
     }
-    let all: Vec<String> = entries.iter().map(|(to, _)| to.clone()).collect();
+    let mut contacts: Vec<Entry> = vec![("/contacts".to_string(), "Contacts")];
+    if crate::contacts::can_edit_contacts(&me) {
+        contacts.push(("/contacts/import".to_string(), "Import"));
+    }
+    let mut all_entries = entries.clone();
+    all_entries.extend(contacts.iter().cloned());
+    let all: Vec<String> = all_entries.iter().map(|(to, _)| to.clone()).collect();
 
     rsx! {
         Suite {
@@ -46,6 +52,9 @@ pub fn ProjectsFrame(children: Element) -> Element {
                 Ribbon {
                     RibbonGroup { label: "Projects",
                         {links(&path, &entries[..1], &all)}
+                    }
+                    RibbonGroup { label: "Contacts",
+                        {links(&path, &contacts, &all)}
                     }
                     RibbonGroup { label: "Time",
                         {links(&path, &entries[1..], &all)}

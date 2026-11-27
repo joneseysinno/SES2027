@@ -27,9 +27,7 @@ pub fn LoginPage(notice: Option<String>) -> Element {
             api.set_base_url(server_value.clone());
             match api.login(&email_value, &password_value).await {
                 Ok(principal) => {
-                    settings::save(&settings::Settings {
-                        server_url: api.base_url(),
-                    });
+                    settings::save_server_url(api.base_url());
                     password.set(String::new());
                     auth.set(AuthState::SignedIn(principal));
                 }

@@ -55,8 +55,7 @@ fn start_project(w: &World, owner: &Principal) -> (ProjectDto, TaskDto) {
             owner,
             NewClient {
                 name: "Acme".into(),
-                email: String::new(),
-                notes: String::new(),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -69,6 +68,7 @@ fn start_project(w: &World, owner: &Principal) -> (ProjectDto, TaskDto) {
                 name: "Crane pad".into(),
                 description: String::new(),
                 client: client.id,
+                site: ProjectSite::default(),
             },
         )
         .unwrap();
@@ -119,6 +119,7 @@ fn creator_becomes_manager_and_drafters_cannot_start_projects() {
                 name: "X".into(),
                 description: String::new(),
                 client: project.client,
+                site: ProjectSite::default(),
             },
         )
         .unwrap_err();
@@ -133,6 +134,7 @@ fn creator_becomes_manager_and_drafters_cannot_start_projects() {
                 name: "Again".into(),
                 description: String::new(),
                 client: project.client,
+                site: ProjectSite::default(),
             },
         )
         .unwrap_err();
@@ -581,4 +583,235 @@ fn deleting_a_draft_removes_its_edges() {
             .unwrap()
             .is_empty()
     );
+}
+
+fn contact(name: &str, person: &str, email: &str) -> ContactFields {
+    ContactFields {
+        name: name.into(),
+        contact_person: person.into(),
+        email: email.into(),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn old_client_records_still_read_as_contacts() {
+    let w = world();
+    let admin = person(&w, "adm", &[Role::Admin]);
+    let node = w.graph.alloc_node(spaces::CLIENT).unwrap();
+    w.graph
+        .apply(vec![
+            Op::put_json(
+                node,
+                &serde_json::json!({
+                    "name": "Old Client", "email": "old@x.com", "notes": "", "created_at": 1
+                }),
+            )
+            .unwrap(),
+        ])
+        .unwrap();
+    let list = w.svc.list_clients(&admin).unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].info.name, "Old Client");
+    assert_eq!(list[0].info.email, "old@x.com");
+    assert_eq!(list[0].info.role, ContactRole::Client);
+}
+
+#[test]
+fn contacts_are_edited_and_only_unused_ones_removed() {
+    let w = world();
+    let eng = person(&w, "eng", &[Role::Engineer]);
+    let drafter = person(&w, "dft", &[Role::Drafter]);
+    let (project, _) = start_project(&w, &eng);
+
+    let err = w
+        .svc
+        .create_client(&drafter, contact("Nope", "", ""))
+        .unwrap_err();
+    assert!(matches!(err, SesError::Forbidden(_)));
+
+    // Two people at one builder are two contacts; the same person twice is not.
+    let jim = w
+        .svc
+        .create_client(&eng, contact("Heritage Homes", "Jim", ""))
+        .unwrap();
+    w.svc
+        .create_client(&eng, contact("Heritage Homes", "Sara", ""))
+        .unwrap();
+    let dup = w
+        .svc
+        .create_client(&eng, contact("heritage homes, llc", "jim", ""))
+        .unwrap_err();
+    assert!(matches!(dup, SesError::Conflict(_)));
+
+    let mut changed = jim.info.clone();
+    changed.phone = "8015551234".into();
+    changed.code = "hhf".into();
+    let jim = w.svc.update_client(&eng, jim.id, changed).unwrap();
+    assert_eq!(jim.info.phone, "801-555-1234");
+    assert_eq!(jim.info.code, "HHF");
+
+    w.svc.delete_client(&eng, jim.id).unwrap();
+    let used = w.svc.delete_client(&eng, project.client).unwrap_err();
+    assert!(matches!(used, SesError::Conflict(_)));
+    let acme = w.svc.get_client(&eng, project.client).unwrap();
+    assert_eq!(acme.projects, 1);
+}
+
+#[test]
+fn import_previews_then_saves_and_handles_duplicates() {
+    let w = world();
+    let acct = person(&w, "acct", &[Role::Accountant]);
+    w.svc
+        .create_client(
+            &acct,
+            contact("Wagstaff Crane Service", "", "ops@wagstaff.test"),
+        )
+        .unwrap();
+
+    let rows = vec![
+        // Matches the existing contact by email; has a phone to add.
+        ContactFields {
+            phone: "801-555-0000".into(),
+            ..contact("Wagstaff Crane", "", "OPS@wagstaff.test")
+        },
+        // New, with its email and address in each other's columns.
+        ContactFields {
+            address: "jamesc@jzw-a.com".into(),
+            ..contact("JZW Architects", "James", "135 E Center Street")
+        },
+        // The same builder listed twice in the file.
+        contact("DWF Construction", "Dan", ""),
+        ContactFields {
+            city: "Garden City".into(),
+            ..contact("DWF Construction", "Dan", "")
+        },
+        // No name at all.
+        contact("", "", "x@y.test"),
+    ];
+
+    let preview = w
+        .svc
+        .import_clients(
+            &acct,
+            ImportContacts {
+                rows: rows.clone(),
+                on_duplicate: DuplicatePolicy::Merge,
+                keep_separate: Vec::new(),
+                dry_run: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(preview.created, 2);
+    assert_eq!(preview.updated, 1);
+    assert_eq!(preview.invalid, 1);
+    assert_eq!(preview.rows[0].reason, Some(MatchReason::SameEmail));
+    assert_eq!(preview.rows[1].contact.email, "jamesc@jzw-a.com");
+    assert_eq!(preview.rows[1].contact.address, "135 E Center Street");
+    assert_eq!(preview.rows[4].outcome, RowOutcome::Invalid);
+    // Nothing saved by a dry run.
+    assert_eq!(w.svc.list_clients(&acct).unwrap().len(), 1);
+
+    let done = w
+        .svc
+        .import_clients(
+            &acct,
+            ImportContacts {
+                rows: rows.clone(),
+                on_duplicate: DuplicatePolicy::Merge,
+                keep_separate: Vec::new(),
+                dry_run: false,
+            },
+        )
+        .unwrap();
+    assert_eq!((done.created, done.updated), (2, 1));
+    let list = w.svc.list_clients(&acct).unwrap();
+    assert_eq!(list.len(), 3);
+    let wag = list
+        .iter()
+        .find(|c| c.info.name == "Wagstaff Crane Service")
+        .unwrap();
+    assert_eq!(wag.info.phone, "801-555-0000");
+    let dwf = list
+        .iter()
+        .find(|c| c.info.name == "DWF Construction")
+        .unwrap();
+    assert_eq!(dwf.info.city, "Garden City");
+    assert_eq!(done.rows[3].matched_row, Some(2));
+
+    // Importing the same file again with "skip" adds nothing.
+    let again = w
+        .svc
+        .import_clients(
+            &acct,
+            ImportContacts {
+                rows: rows.clone(),
+                on_duplicate: DuplicatePolicy::Skip,
+                keep_separate: Vec::new(),
+                dry_run: false,
+            },
+        )
+        .unwrap();
+    assert_eq!(again.created, 0);
+    assert_eq!(again.skipped, 4);
+    assert_eq!(w.svc.list_clients(&acct).unwrap().len(), 3);
+
+    // The person can say one matching row is really a different contact.
+    let split = w
+        .svc
+        .import_clients(
+            &acct,
+            ImportContacts {
+                rows,
+                on_duplicate: DuplicatePolicy::Skip,
+                keep_separate: vec![0],
+                dry_run: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(split.created, 1);
+    assert_eq!(split.rows[0].outcome, RowOutcome::Created);
+}
+
+#[test]
+fn next_project_code_counts_every_project() {
+    let w = world();
+    let eng = person(&w, "eng", &[Role::Engineer]);
+    let client = w
+        .svc
+        .create_client(&eng, contact("Wagstaff Crane Service", "", ""))
+        .unwrap();
+    assert_eq!(w.svc.next_project_code(&eng, "wcs").unwrap().code, "WCS101");
+    for code in ["WCS249", "WCS250"] {
+        w.svc
+            .create_project(
+                &eng,
+                NewProject {
+                    code: code.into(),
+                    name: "Lift plan".into(),
+                    description: String::new(),
+                    client: client.id,
+                    site: ProjectSite {
+                        category: "lift plan".into(),
+                        city: "Mortensen".into(),
+                        state: "UT".into(),
+                        ..Default::default()
+                    },
+                },
+            )
+            .unwrap();
+    }
+    assert_eq!(w.svc.next_project_code(&eng, "WCS").unwrap().code, "WCS251");
+    // The contact had no client code; numbering its project gave it one.
+    assert_eq!(w.svc.get_client(&eng, client.id).unwrap().info.code, "WCS");
+    let other = person(&w, "eng2", &[Role::Engineer]);
+    // Someone who is on none of those projects still gets the next free code.
+    assert_eq!(
+        w.svc.next_project_code(&other, "WCS").unwrap().code,
+        "WCS251"
+    );
+    // An admin lists every project without relying on membership edges.
+    let admin = person(&w, "adm", &[Role::Admin]);
+    let projects = w.svc.list_projects(&admin).unwrap();
+    assert_eq!(projects[0].site.one_line(), "Mortensen, UT");
 }

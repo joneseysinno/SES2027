@@ -18,10 +18,13 @@ use crate::dto::*;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct ClientRec {
-    pub(super) name: String,
-    pub(super) email: String,
-    pub(super) notes: String,
+    /// Stored flat, so records written before contacts had more than a name,
+    /// an email and notes still read (the other fields default to blank).
+    #[serde(flatten)]
+    pub(super) info: ContactFields,
     pub(super) created_at: i64,
+    #[serde(default)]
+    pub(super) updated_at: i64,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -33,6 +36,8 @@ pub(super) struct ProjectRec {
     pub(super) client: NodeRef,
     pub(super) created_at: i64,
     pub(super) created_by: NodeRef,
+    #[serde(default)]
+    pub(super) site: ProjectSite,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

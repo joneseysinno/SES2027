@@ -44,9 +44,9 @@ impl ses_ports::ProjectLookup for ProjectService {
             name: rec.name,
             client_name: client
                 .as_ref()
-                .map(|c| c.name.clone())
+                .map(|c| c.info.name.clone())
                 .unwrap_or_else(|| "(unknown client)".into()),
-            client_email: client.map(|c| c.email).unwrap_or_default(),
+            client_email: client.map(|c| c.info.email).unwrap_or_default(),
             closed: rec.status == ProjectStatus::Closed,
         })
     }

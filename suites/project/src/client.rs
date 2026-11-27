@@ -17,6 +17,19 @@ pub fn clients() -> String {
     format!("{BASE}/clients")
 }
 
+pub fn contact(id: impl Display) -> String {
+    format!("{BASE}/clients/{id}")
+}
+
+/// Path for the next free project code after `prefix` (`WCS` -> `WCS251`).
+pub fn next_code(prefix: &str) -> String {
+    let safe: String = prefix
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect();
+    format!("{BASE}/next-code/{safe}")
+}
+
 pub fn projects() -> String {
     format!("{BASE}/projects")
 }
@@ -43,6 +56,30 @@ pub fn pending_time() -> String {
 
 pub async fn create_client(api: &ApiClient, body: &NewClient) -> Result<ClientDto, ApiError> {
     api.post(&clients(), body).await
+}
+
+pub async fn update_client(
+    api: &ApiClient,
+    id: NodeRef,
+    body: &NewClient,
+) -> Result<ClientDto, ApiError> {
+    api.put(&contact(id), body).await
+}
+
+pub async fn delete_client(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&contact(id)).await
+}
+
+/// Check (`dry_run`) or run a bulk import.
+pub async fn import_clients(
+    api: &ApiClient,
+    body: &ImportContacts,
+) -> Result<ImportReport, ApiError> {
+    api.post(&format!("{BASE}/clients/import"), body).await
+}
+
+pub async fn next_code_for(api: &ApiClient, prefix: &str) -> Result<NextCode, ApiError> {
+    api.get(&next_code(prefix)).await
 }
 
 pub async fn create_project(api: &ApiClient, body: &NewProject) -> Result<ProjectDto, ApiError> {

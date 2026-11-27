@@ -46,21 +46,43 @@ impl TimeStatus {
     }
 }
 
+pub use crate::contacts::{
+    ContactField, ContactFields, ContactRole, DuplicatePolicy, ImportContacts, ImportReport,
+    ImportRow, MatchReason, RowOutcome,
+};
+
+/// A contact (client, vendor, consultant). Projects name one as their client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ClientDto {
     pub id: NodeRef,
-    pub name: String,
-    pub email: String,
-    pub notes: String,
+    #[serde(flatten)]
+    pub info: ContactFields,
+    /// Projects that name this contact as their client.
+    #[serde(default)]
+    pub projects: usize,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NewClient {
-    pub name: String,
-    #[serde(default)]
-    pub email: String,
-    #[serde(default)]
-    pub notes: String,
+impl ClientDto {
+    /// `Heritage Homes (Jim Smith)` when there is a contact person who is not
+    /// the business itself.
+    pub fn display_name(&self) -> String {
+        let person = self.info.contact_person.trim();
+        if person.is_empty() || person.eq_ignore_ascii_case(self.info.name.trim()) {
+            self.info.name.clone()
+        } else {
+            format!("{} ({person})", self.info.name)
+        }
+    }
+}
+
+/// Create or replace a contact. Old clients sent only `name`, `email` and
+/// `notes`; that body still works.
+pub type NewClient = ContactFields;
+
+/// The next free project code for a client code (`WCS` -> `WCS251`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NextCode {
+    pub code: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,7 +94,49 @@ pub struct ProjectDto {
     pub status: ProjectStatus,
     pub client: NodeRef,
     pub client_name: String,
+    #[serde(default)]
+    pub site: ProjectSite,
 }
+
+/// Where and what the job is: the Project Master columns after the client.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProjectSite {
+    /// Project type: house, basement, ICF, lift plan, letter ...
+    pub category: String,
+    pub address: String,
+    pub city: String,
+    pub state: String,
+}
+
+impl ProjectSite {
+    /// `4717 W 4600 S, Wellsville, UT`, skipping blanks.
+    pub fn one_line(&self) -> String {
+        [&self.address, &self.city, &self.state]
+            .into_iter()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Project types already used in Project Master, offered as suggestions.
+pub const PROJECT_CATEGORIES: &[&str] = &[
+    "house",
+    "addition",
+    "basement",
+    "garage",
+    "shop/garage",
+    "deck",
+    "ICF",
+    "retaining wall",
+    "truss",
+    "lift plan",
+    "letter",
+    "commercial",
+    "misc",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewProject {
@@ -81,6 +145,8 @@ pub struct NewProject {
     #[serde(default)]
     pub description: String,
     pub client: NodeRef,
+    #[serde(default)]
+    pub site: ProjectSite,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

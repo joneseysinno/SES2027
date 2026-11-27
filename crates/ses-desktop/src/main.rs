@@ -1,5 +1,6 @@
 mod account;
 mod departments;
+mod home;
 mod login;
 mod people;
 mod project_tree;

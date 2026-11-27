@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
-    Banner, Button, Commands, Page, PersonName, Pod, Row, Table, Tone, hours_minutes, reload,
-    show, show_list, stamp, use_action, use_api, use_get,
+    Banner, Button, Commands, Page, PersonName, Pod, Row, Table, Tone, hours_minutes, reload, show,
+    show_list, stamp, use_action, use_api, use_get,
 };
 
 use super::members_card::MembersCard;
@@ -75,7 +75,15 @@ fn ProjectView(id: ReadSignal<String>, part: Part) -> Element {
             rsx! {
                 Page {
                     title: format!("{} · {}", project.code, project.name),
-                    subtitle: format!("Client: {}", project.client_name),
+                    subtitle: [
+                        format!("Client: {}", project.client_name),
+                        project.site.category.clone(),
+                        project.site.one_line(),
+                    ]
+                    .into_iter()
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" · "),
                     status: rsx! { {status_badge(project.status)} },
                     commands: rsx! {
                         if can_manage {

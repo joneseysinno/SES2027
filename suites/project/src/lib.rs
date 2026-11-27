@@ -1,9 +1,10 @@
-//! The project suite: clients, projects, tasks, assignments, manual time with
+//! The project suite: contacts (clients), projects, tasks, assignments, manual time with
 //! an approval step, and the activity feed colleagues read.
 //!
 //! It implements the `BillableTime` and `ActivityLog` ports so later suites
 //! (invoicing, analysis) never need to name anything in this crate.
 
+pub mod contacts;
 pub mod dto;
 mod meta;
 

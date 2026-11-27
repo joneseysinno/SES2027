@@ -22,6 +22,7 @@ impl SuiteMeta for ProjectSuite {
     fn nav(&self, principal: &Principal) -> Vec<NavItem> {
         let mut items = vec![
             NavItem::new("Projects", "/projects"),
+            NavItem::new("Contacts", "/contacts"),
             NavItem::new("My time", "/time"),
         ];
         if principal.can_create_projects() {

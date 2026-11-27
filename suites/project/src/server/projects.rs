@@ -14,7 +14,7 @@ impl ProjectService {
         let client_name = self
             .graph
             .get_json::<ClientRec>(&rec.client)?
-            .map(|c| c.name)
+            .map(|c| c.info.name)
             .unwrap_or_else(|| "(unknown client)".into());
         Ok(ProjectDto {
             id,
@@ -24,6 +24,7 @@ impl ProjectService {
             status: rec.status,
             client: rec.client,
             client_name,
+            site: rec.site.clone(),
         })
     }
 
@@ -56,7 +57,7 @@ impl ProjectService {
         let code = clean("Project code", &new.code, 40)?;
         let name = clean("Project name", &new.name, 200)?;
         let _lock = self.graph.command();
-        self.load::<ClientRec>(new.client, spaces::CLIENT, "client")?;
+        let mut client: ClientRec = self.load(new.client, spaces::CLIENT, "client")?;
         let taken = self
             .graph
             .list_json::<ProjectRec>(spaces::PROJECT)?
@@ -67,6 +68,12 @@ impl ProjectService {
                 "Project code {code} is already used"
             )));
         }
+        let site = ProjectSite {
+            category: new.site.category.trim().to_string(),
+            address: new.site.address.trim().to_string(),
+            city: new.site.city.trim().to_string(),
+            state: new.site.state.trim().to_string(),
+        };
         let rec = ProjectRec {
             code,
             name,
@@ -75,9 +82,27 @@ impl ProjectService {
             client: new.client,
             created_at: now_ms(),
             created_by: p.person,
+            site,
         };
+        // A contact without a client code takes the one this project was
+        // numbered from (`HARC101` -> `HARC`), so its next project is offered
+        // `HARC102`.
+        let mut remember = Vec::new();
+        if client.info.code.is_empty() {
+            let prefix: String = rec
+                .code
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic())
+                .collect();
+            let rest = &rec.code[prefix.len()..];
+            if !prefix.is_empty() && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
+                client.info.code = crate::contacts::tidy_code(&prefix);
+                client.updated_at = now_ms();
+                remember.push(Op::put_json(new.client, &client)?);
+            }
+        }
         let id = self.graph.alloc_node(spaces::PROJECT)?;
-        self.graph.apply(vec![
+        let mut ops = vec![
             Op::put_json(id, &rec)?,
             Op::Link(
                 NewEdge::new(
@@ -90,7 +115,9 @@ impl ProjectService {
                 .attr("manager", "true"),
             ),
             link(kinds::CLIENT, "project", id, "client", new.client),
-        ])?;
+        ];
+        ops.extend(remember);
+        self.graph.apply(ops)?;
         self.note(
             id,
             p.person,

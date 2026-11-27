@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
 use ses_ports::{NavItem, Principal};
-use ses_ui::{Button, Page, Pod, Row, use_action};
+use ses_ui::{Button, Pod, use_action};
 
 use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
@@ -56,7 +56,9 @@ pub fn Shell() -> Element {
     rsx! {
         div { class: "app",
             div { class: "{sidebar_class}",
-                div { class: "brand", "SES Suite" small { "Structural Engineering Services" } }
+                Link { to: Route::Home {}, class: "brand",
+                    "SES Suite" small { "Structural Engineering Services" }
+                }
                 if let Some((project, section)) = in_project {
                     ProjectTree { key: "{project}", project, section, path: current.clone() }
                 } else {
@@ -109,33 +111,6 @@ fn is_active(current: &str, path: &str, all: &[String]) -> bool {
         && !all
             .iter()
             .any(|other| other.len() > path.len() && under(other))
-}
-
-#[component]
-pub fn Home() -> Element {
-    let me = use_context::<Principal>();
-    let cards: Vec<(String, Vec<NavItem>)> = suites()
-        .iter()
-        .map(|s| (s.label().to_string(), s.nav(&me)))
-        .filter(|(_, items)| !items.is_empty())
-        .collect();
-    rsx! {
-        Page {
-            title: format!("Welcome, {}", me.name),
-            subtitle: "Pick up where you left off.".to_string(),
-            Row {
-                for (label, items) in cards {
-                    Pod { key: "{label}", title: label.clone(),
-                        for item in items {
-                            div { key: "{item.path}", style: "margin-bottom:6px",
-                                Link { to: item.path.clone(), "{item.label}" }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
 }
 
 #[component]

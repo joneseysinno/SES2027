@@ -16,12 +16,13 @@ ses-ports = { workspace = true, features = ["client"] }
 ses-ui = { workspace = true }
 suite-project = { workspace = true, features = ["client"] }
 suite-project-ui = { workspace = true }
-suite-analysis = { workspace = true }
+suite-analysis = { workspace = true, features = ["client"] }
 suite-analysis-ui = { workspace = true }
-suite-invoice = { workspace = true }
+suite-invoice = { workspace = true, features = ["client"] }
 suite-invoice-ui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+rust_decimal = { workspace = true }
 dioxus = { version = "=0.7.10", features = ["desktop", "router"] }
 tokio = { workspace = true, features = ["time"] }
 keyring = { version = "3", features = ["windows-native"] }

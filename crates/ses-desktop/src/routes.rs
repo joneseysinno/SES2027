@@ -17,14 +17,16 @@ use suite_invoice_ui::{
     ProjectRatePage, RatesPage,
 };
 use suite_project_ui::{
-    ApprovalsPage, MyTimePage, OverviewFrame, OverviewTree, ProjectActivityPage, ProjectPage,
-    ProjectTasksPage, ProjectTeamPage, ProjectTimePage, ProjectsFrame, ProjectsPage,
+    ApprovalsPage, ContactPage, ContactsPage, ImportContactsPage, MyTimePage, OverviewFrame,
+    OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage,
+    ProjectTimePage, ProjectsFrame, ProjectsPage,
 };
 
 use crate::account::AccountPage;
 use crate::departments::{AccountingPage, DraftingPage};
+use crate::home::Home;
 use crate::people::PeoplePage;
-use crate::shell::{Home, NotFound, Shell};
+use crate::shell::{NotFound, Shell};
 
 #[derive(Routable, Clone, PartialEq)]
 #[rustfmt::skip]
@@ -40,6 +42,13 @@ pub enum Route {
             MyTimePage {},
             #[route("/time/approvals")]
             ApprovalsPage {},
+            // `import` before `:id` so it is not read as a contact id.
+            #[route("/contacts")]
+            ContactsPage {},
+            #[route("/contacts/import")]
+            ImportContactsPage {},
+            #[route("/contacts/:id")]
+            ContactPage { id: String },
         #[end_layout]
         // Everything about one project. The shell shows the project tree
         // beside these pages. Fixed segments come before `:calculator`.
@@ -248,6 +257,18 @@ mod tests {
             Ok(Route::ProjectInvoicePage { .. })
         ));
         assert!(matches!(Route::from_str("/time"), Ok(Route::MyTimePage {})));
+        assert!(matches!(
+            Route::from_str("/contacts"),
+            Ok(Route::ContactsPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/contacts/import"),
+            Ok(Route::ImportContactsPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/contacts/3.00000000000001"),
+            Ok(Route::ContactPage { .. })
+        ));
         assert!(matches!(
             Route::from_str("/dev/ui"),
             Ok(Route::UiGallery {})
