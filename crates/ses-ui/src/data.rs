@@ -1,10 +1,14 @@
 //! Loading data from the server.
 
+mod name;
+
+pub use name::{PersonName, person_name};
+
 use dioxus::prelude::*;
 use serde::de::DeserializeOwned;
 use ses_ports::auth::PersonDto;
 use ses_ports::client::ApiError;
-use ses_ports::{NodeRef, ProjectSummary};
+use ses_ports::ProjectSummary;
 
 use crate::use_api;
 
@@ -70,23 +74,4 @@ pub fn provide_directory() -> Directory {
 /// `NodeRef`. Call [`crate::reload`] on it after changing people.
 pub fn use_directory() -> Directory {
     use_context::<Directory>()
-}
-
-/// A readable name for a person reference, or a placeholder if unknown.
-pub fn person_name(directory: &Directory, id: &NodeRef) -> String {
-    match &*directory.read() {
-        Some(Ok(people)) => people
-            .iter()
-            .find(|p| p.id == *id)
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "(unknown)".to_string()),
-        _ => "…".to_string(),
-    }
-}
-
-/// A person's name from the shared directory.
-#[component]
-pub fn PersonName(id: NodeRef) -> Element {
-    let directory = use_directory();
-    rsx! { "{person_name(&directory, &id)}" }
 }
