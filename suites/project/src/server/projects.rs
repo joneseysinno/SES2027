@@ -60,9 +60,10 @@ impl ProjectService {
         let mut client: ClientRec = self.load(new.client, spaces::CLIENT, "client")?;
         let taken = self
             .graph
-            .list_json::<ProjectRec>(spaces::PROJECT)?
-            .iter()
-            .any(|(_, r)| r.code.eq_ignore_ascii_case(&code));
+            .find(spaces::PROJECT, "code", &code)?
+            .into_iter()
+            .filter_map(|id| self.graph.get_json::<ProjectRec>(&id).ok().flatten())
+            .any(|r| r.code.eq_ignore_ascii_case(&code));
         if taken {
             return Err(SesError::Conflict(format!(
                 "Project code {code} is already used"

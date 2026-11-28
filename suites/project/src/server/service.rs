@@ -22,6 +22,9 @@ pub(super) struct ClientRec {
     /// an email and notes still read (the other fields default to blank).
     #[serde(flatten)]
     pub(super) info: ContactFields,
+    /// Indexed for duplicate lookup (`Graph::find`). Derived from `info.name`.
+    #[serde(default)]
+    pub(super) name_key: String,
     pub(super) created_at: i64,
     #[serde(default)]
     pub(super) updated_at: i64,

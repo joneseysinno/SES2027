@@ -6,11 +6,19 @@
 //! before it is stored.
 
 pub mod crane_pad;
+pub mod design_criteria;
+pub mod retaining_wall;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub use crane_pad::{CranePad, CranePadInput, CranePadResult};
+pub use design_criteria::{
+    BuildingSurface, DesignCriteria, DesignCriteriaCalc, DesignCriteriaResult, LiveLoadOccupancy,
+    RiskCategory, SeismicSnapshot, SiteClass, SiteCriteria, SurfaceKind, WindExposure,
+    evaluate_design_criteria,
+};
+pub use retaining_wall::{RetainingWall, RetainingWallResult};
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum CalcError {
@@ -32,14 +40,15 @@ pub struct CalculatorInfo {
 /// A calculator the analysis suite can run, with JSON in and out so the suite
 /// can store a run without knowing the calculator's types.
 ///
-/// Bump `version` whenever a change could alter a result: stored runs keep
-/// the version they were computed with.
+/// `criteria` is the project's current design criteria (or defaults). Bump
+/// `version` whenever a change could alter a result: stored runs keep the
+/// version they were computed with.
 pub trait Calculator: Send + Sync {
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn version(&self) -> u32;
-    fn evaluate(&self, input: &Value) -> Result<Value, CalcError>;
+    fn evaluate(&self, input: &Value, criteria: &DesignCriteria) -> Result<Value, CalcError>;
 
     fn info(&self) -> CalculatorInfo {
         CalculatorInfo {
@@ -53,7 +62,11 @@ pub trait Calculator: Send + Sync {
 
 /// Every calculator SES ships. A new calculator is one more entry here.
 pub fn registry() -> Vec<Box<dyn Calculator>> {
-    vec![Box::new(CranePad)]
+    vec![
+        Box::new(DesignCriteriaCalc),
+        Box::new(CranePad),
+        Box::new(RetainingWall),
+    ]
 }
 
 pub fn find(id: &str) -> Result<Box<dyn Calculator>, CalcError> {

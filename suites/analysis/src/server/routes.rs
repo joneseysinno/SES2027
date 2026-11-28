@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use ses_ports::http::{blocking, blocking_raw};
 use ses_ports::{NodeRef, Principal, SesError};
@@ -15,7 +15,12 @@ type S = State<Arc<AnalysisService>>;
 pub fn router(service: Arc<AnalysisService>) -> Router {
     Router::new()
         .route("/calculators", get(calculators))
+        .route("/seismic-lookup", post(seismic_lookup))
         .route("/projects/{id}/runs", get(list_runs).post(create_run))
+        .route(
+            "/projects/{id}/criteria",
+            get(get_criteria).put(save_criteria),
+        )
         .route("/runs/{id}", get(get_run))
         .with_state(service)
 }
@@ -48,4 +53,29 @@ async fn get_run(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<RunDto>, SesError> {
     blocking(s, move |svc| svc.get_run(&p, id)).await
+}
+
+async fn get_criteria(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<CriteriaDto>, SesError> {
+    blocking(s, move |svc| svc.get_criteria(&p, id)).await
+}
+
+async fn save_criteria(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<SaveCriteria>,
+) -> Result<Json<CriteriaDto>, SesError> {
+    blocking(s, move |svc| svc.save_criteria(&p, id, body)).await
+}
+
+async fn seismic_lookup(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Json(body): Json<SeismicLookupRequest>,
+) -> Result<Json<SeismicLookupResponse>, SesError> {
+    blocking(s, move |svc| svc.seismic_lookup(&p, body)).await
 }

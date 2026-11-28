@@ -1,13 +1,11 @@
 use std::collections::BTreeMap;
 
-use infinite_db::infinitedb_core::address::DimensionVector;
 use ses_ports::NodeRef;
 
 /// Pack a monotonically increasing counter and a 14-bit slot into an edge id.
 ///
-/// The index sees only the low 7 bits of each 32-bit half, which is where the
-/// slot lives; the counter fills the remaining bits so ids stay globally
-/// unique.
+/// Kept so edge ids stay stable across engines and tests. The slot bit is no
+/// longer required by the storage index.
 pub(crate) fn make_edge_id(counter: u64, slot: u64) -> u64 {
     let lo = ((counter & 0x1FF_FFFF) << 7) | (slot & 0x7F);
     let hi = (((counter >> 25) & 0x1FF_FFFF) << 7) | (slot >> 7);
@@ -22,8 +20,21 @@ pub(crate) fn split_edge_id(id: u64) -> (u64, u64) {
     (counter, slot)
 }
 
-pub(crate) fn point(node: &NodeRef) -> DimensionVector {
-    DimensionVector::new(node.digits().to_vec())
+pub(crate) fn node_id(node: &NodeRef) -> String {
+    node.to_string()
+}
+
+pub(crate) fn parse_node_id(id: &str) -> Option<NodeRef> {
+    id.parse().ok()
+}
+
+pub(crate) fn edge_key(id: u64) -> String {
+    format!("e:{id:016x}")
+}
+
+pub(crate) fn parse_edge_key(id: &str) -> Option<u64> {
+    id.strip_prefix("e:")
+        .and_then(|hex| u64::from_str_radix(hex, 16).ok())
 }
 
 /// Attributes helper for tests and callers building edges by hand.

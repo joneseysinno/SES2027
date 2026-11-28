@@ -21,4 +21,12 @@ pub use meta::AnalysisSuite;
 pub mod kinds {
     /// run (role `run`) - project (role `project`). Written by this suite.
     pub const ABOUT: &str = "analysis.about";
+    /// project (role `project`) - criteria (role `criteria`). Current design criteria.
+    pub const CRITERIA: &str = "analysis.criteria";
+    /// criteria (role `newer`) - criteria (role `older`). Prior revision.
+    pub const SUPERSEDES: &str = "criteria.supersedes";
+    /// criteria (role `criteria`) - surface (role `surface`).
+    pub const SURFACE: &str = "criteria.surface";
+    /// run (role `run`) - criteria (role `criteria`). Snapshot used by the run.
+    pub const USED: &str = "analysis.used";
 }

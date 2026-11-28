@@ -107,7 +107,11 @@ impl Calculator for CranePad {
         VERSION
     }
 
-    fn evaluate(&self, input: &Value) -> Result<Value, CalcError> {
+    fn evaluate(
+        &self,
+        input: &Value,
+        _criteria: &crate::DesignCriteria,
+    ) -> Result<Value, CalcError> {
         let parsed: CranePadInput = serde_json::from_value(input.clone())
             .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
         let result = evaluate_crane_pad(&parsed)?;
@@ -193,18 +197,24 @@ mod tests {
     fn json_round_trip_through_the_trait() {
         let calc = crate::find(ID).unwrap();
         let out = calc
-            .evaluate(&serde_json::json!({
-                "outrigger_reaction_kips": 60.0,
-                "pad_length_ft": 4.0,
-                "pad_width_ft": 4.0,
-                "allowable_pressure_psf": 4000.0
-            }))
+            .evaluate(
+                &serde_json::json!({
+                    "outrigger_reaction_kips": 60.0,
+                    "pad_length_ft": 4.0,
+                    "pad_width_ft": 4.0,
+                    "allowable_pressure_psf": 4000.0
+                }),
+                &crate::DesignCriteria::default(),
+            )
             .unwrap();
         let result: CranePadResult = serde_json::from_value(out).unwrap();
         assert!(result.passes);
         assert!(
-            calc.evaluate(&serde_json::json!({"pad_length_ft": 4}))
-                .is_err()
+            calc.evaluate(
+                &serde_json::json!({"pad_length_ft": 4}),
+                &crate::DesignCriteria::default()
+            )
+            .is_err()
         );
         assert!(crate::find("nope").is_err());
     }

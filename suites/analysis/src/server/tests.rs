@@ -292,3 +292,34 @@ fn runs_keep_their_calculator_version() {
         ses_calc::find("crane_pad_bearing").unwrap().version()
     );
 }
+
+#[test]
+fn the_server_designs_both_kinds_of_retaining_wall() {
+    use ses_calc::retaining_wall::{self as rw, WallType};
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+
+    for (name, wall) in [
+        ("Cantilever", rw::Inputs::cantilever_example()),
+        ("Basement", rw::Inputs::default()),
+    ] {
+        let input = serde_json::to_value(&wall).unwrap();
+        let run = w
+            .svc
+            .create_run(
+                &eng,
+                project,
+                NewRun {
+                    calculator: rw::ID.into(),
+                    title: name.into(),
+                    input,
+                },
+            )
+            .unwrap();
+        assert_eq!(run.calculator_name, "Retaining wall");
+        let out: rw::RetainingWallResult = serde_json::from_value(run.result).unwrap();
+        assert!(out.designed, "{name}: {}", out.message);
+        assert_eq!(out.wall.kind == WallType::Cantilever, name == "Cantilever");
+    }
+}

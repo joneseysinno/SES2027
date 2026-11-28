@@ -12,6 +12,8 @@ use ses_ports::{
 use crate::dto::*;
 use crate::kinds;
 
+use super::seismic::{self, HttpGet, ReqwestGet};
+
 /// What is stored in a run node.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct RunRec {
@@ -22,18 +24,25 @@ struct RunRec {
     result: Value,
     author: NodeRef,
     created_at: i64,
+    #[serde(default)]
+    criteria_revision: u32,
 }
 
 const MAX_INPUT_BYTES: usize = 16 * 1024;
 
 pub struct AnalysisService {
-    graph: Arc<dyn Graph>,
-    activity: Arc<dyn ActivityLog>,
+    pub(crate) graph: Arc<dyn Graph>,
+    pub(crate) activity: Arc<dyn ActivityLog>,
+    http: Arc<dyn HttpGet>,
 }
 
 impl AnalysisService {
     pub fn new(graph: Arc<dyn Graph>, activity: Arc<dyn ActivityLog>) -> Self {
-        Self { graph, activity }
+        Self {
+            graph,
+            activity,
+            http: Arc::new(ReqwestGet),
+        }
     }
 
     pub fn calculators(&self) -> Vec<CalculatorInfo> {
@@ -58,8 +67,11 @@ impl AnalysisService {
                 "The inputs must be a small set of named values.".into(),
             ));
         }
-        // The server's own computation is the one that is stored.
-        let result = calc.evaluate(&new.input).map_err(calc_error)?;
+
+        let criteria = self.load_criteria(project)?;
+        let result = calc
+            .evaluate(&new.input, &criteria)
+            .map_err(calc_error)?;
 
         let title = {
             let t = new.title.trim();
@@ -82,9 +94,10 @@ impl AnalysisService {
             result,
             author: p.person,
             created_at: now_ms(),
+            criteria_revision: criteria.revision,
         };
         let node = self.graph.alloc_node(spaces::ANALYSIS_RUN)?;
-        self.graph.apply(vec![
+        let mut ops = vec![
             Op::put_json(node, &rec)?,
             Op::Link(NewEdge::new(
                 kinds::ABOUT,
@@ -93,7 +106,17 @@ impl AnalysisService {
                     Endpoint::new("project", project),
                 ],
             )),
-        ])?;
+        ];
+        if let Some(criteria_node) = self.criteria_node(project)? {
+            ops.push(Op::Link(NewEdge::new(
+                kinds::USED,
+                vec![
+                    Endpoint::new("run", node),
+                    Endpoint::new("criteria", criteria_node),
+                ],
+            )));
+        }
+        self.graph.apply(ops)?;
         if let Err(e) = self.activity.record(
             project,
             p.person,
@@ -137,9 +160,22 @@ impl AnalysisService {
         Ok(to_dto(run, project, &rec))
     }
 
+    pub fn seismic_lookup(
+        &self,
+        p: &Principal,
+        req: SeismicLookupRequest,
+    ) -> SesResult<SeismicLookupResponse> {
+        if !p.can_run_analysis() {
+            return Err(SesError::Forbidden(
+                "Only engineers can look up seismic values.".into(),
+            ));
+        }
+        seismic::lookup(self.http.as_ref(), &req)
+    }
+
     /// Admins may do anything. Accountants and billing staff may read every
     /// project. Everyone else needs to be on the project.
-    fn check_project_access(
+    pub(crate) fn check_project_access(
         &self,
         p: &Principal,
         project: NodeRef,
@@ -179,6 +215,7 @@ fn to_dto(id: NodeRef, project: NodeRef, rec: &RunRec) -> RunDto {
         result: rec.result.clone(),
         author: rec.author,
         created_at: rec.created_at,
+        criteria_revision: rec.criteria_revision,
     }
 }
 

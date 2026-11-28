@@ -36,6 +36,37 @@ fn prepare(new: &ContactFields) -> SesResult<ContactFields> {
 }
 
 impl ProjectService {
+    /// Candidates that share a name key or email with `info`, for duplicate checks.
+    fn matching_contact(
+        &self,
+        info: &ContactFields,
+        except: Option<NodeRef>,
+    ) -> SesResult<Option<ClientRec>> {
+        let mut ids = Vec::new();
+        let key = contacts::name_key(&info.name);
+        if !key.is_empty() {
+            ids.extend(self.graph.find(spaces::CLIENT, "name_key", &key)?);
+        }
+        if !info.email.trim().is_empty() {
+            for id in self.graph.find(spaces::CLIENT, "email", info.email.trim())? {
+                if !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+        }
+        for id in ids {
+            if except == Some(id) {
+                continue;
+            }
+            if let Some(c) = self.graph.get_json::<ClientRec>(&id)?
+                && contacts::same_contact(&c.info, info).is_some()
+            {
+                return Ok(Some(c));
+            }
+        }
+        Ok(None)
+    }
+
     fn project_counts(&self) -> SesResult<HashMap<NodeRef, usize>> {
         let mut counts = HashMap::new();
         for (_, p) in self.graph.list_json::<ProjectRec>(spaces::PROJECT)? {
@@ -87,19 +118,17 @@ impl ProjectService {
         forbid_edit(p)?;
         let info = prepare(&new)?;
         let _lock = self.graph.command();
-        let existing = self.graph.list_json::<ClientRec>(spaces::CLIENT)?;
-        if let Some((_, c)) = existing
-            .iter()
-            .find(|(_, c)| contacts::same_contact(&c.info, &info).is_some())
-        {
+        if let Some(c) = self.matching_contact(&info, None)? {
             return Err(SesError::Conflict(format!(
                 "{} is already a contact",
                 c.info.name
             )));
         }
         let now = now_ms();
+        let name_key = contacts::name_key(&info.name);
         let rec = ClientRec {
             info,
+            name_key,
             created_at: now,
             updated_at: now,
         };
@@ -118,22 +147,17 @@ impl ProjectService {
         let info = prepare(&new)?;
         let _lock = self.graph.command();
         let mut rec: ClientRec = self.load(id, spaces::CLIENT, "contact")?;
-        let clash = self
-            .graph
-            .list_json::<ClientRec>(spaces::CLIENT)?
-            .into_iter()
-            .find(|(other, c)| {
-                *other != id
-                    && contacts::same_contact(&c.info, &info) == Some(MatchReason::SameName)
-                    && contacts::name_key(&c.info.contact_person)
-                        == contacts::name_key(&info.contact_person)
-            });
-        if let Some((_, c)) = clash {
+        if let Some(c) = self.matching_contact(&info, Some(id))?.filter(|c| {
+            contacts::same_contact(&c.info, &info) == Some(MatchReason::SameName)
+                && contacts::name_key(&c.info.contact_person)
+                    == contacts::name_key(&info.contact_person)
+        }) {
             return Err(SesError::Conflict(format!(
                 "Another contact is already called {}",
                 c.info.name
             )));
         }
+        rec.name_key = contacts::name_key(&info.name);
         rec.info = info;
         rec.updated_at = now_ms();
         self.graph.apply(vec![Op::put_json(id, &rec)?])?;
@@ -294,6 +318,7 @@ impl ProjectService {
                 None => (self.graph.alloc_node(spaces::CLIENT)?, now),
             };
             let rec = ClientRec {
+                name_key: contacts::name_key(&k.info.name),
                 info: k.info.clone(),
                 created_at,
                 updated_at: now,

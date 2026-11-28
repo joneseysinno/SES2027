@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 
 use super::*;
 use crate::ids::{make_edge_id, split_edge_id};
-use ses_ports::{Endpoint, GraphExt, NewEdge};
+use ses_ports::{Endpoint, Graph as _, GraphExt, NewEdge};
 
 const THING: SpaceDecl = SpaceDecl::new(20, "thing");
 const OTHER: SpaceDecl = SpaceDecl::new(21, "other");
@@ -271,4 +271,20 @@ fn stress_membership_lookup_is_reliable() {
         misses.len(),
         &misses[..misses.len().min(10)]
     );
+}
+
+#[test]
+fn find_indexes_top_level_and_nested_scalars() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = g.alloc_node(THING).unwrap();
+    g.apply(vec![Op::put_json(
+        a,
+        &serde_json::json!({ "code": "WCS101", "site": { "city": "Logan" } }),
+    )
+    .unwrap()])
+    .unwrap();
+    assert_eq!(g.find(THING, "code", "WCS101").unwrap(), vec![a]);
+    assert_eq!(g.find(THING, "site.city", "Logan").unwrap(), vec![a]);
+    assert!(g.find(THING, "code", "OTHER").unwrap().is_empty());
 }

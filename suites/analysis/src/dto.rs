@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ses_calc::{DesignCriteria, DesignCriteriaResult, SeismicSnapshot};
 use ses_ports::NodeRef;
 
 pub use ses_calc::CalculatorInfo;
@@ -30,6 +31,47 @@ pub struct RunDto {
     pub author: NodeRef,
     /// Milliseconds since the Unix epoch.
     pub created_at: i64,
+    /// Criteria revision stamped when the run was saved, if any.
+    #[serde(default)]
+    pub criteria_revision: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SaveCriteria {
+    /// Revision the editor loaded; must match the stored revision.
+    pub expected_revision: u32,
+    pub criteria: DesignCriteria,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CriteriaDto {
+    pub project: NodeRef,
+    pub criteria: DesignCriteria,
+    pub sheet: DesignCriteriaResult,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeismicLookupRequest {
+    pub address: String,
+    pub risk_category: String,
+    pub site_class: String,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
+    #[serde(default)]
+    pub matched_address: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SeismicLookupResponse {
+    pub address: String,
+    pub matched_address: String,
+    pub latitude: f64,
+    pub longitude: f64,
+    pub risk_category: String,
+    pub site_class: String,
+    pub seismic: SeismicSnapshot,
 }
 
 /// Shown wherever a result appears.

@@ -20,10 +20,40 @@ pub fn run(id: impl Display) -> String {
     format!("{BASE}/runs/{id}")
 }
 
+pub fn project_criteria(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/criteria")
+}
+
+pub fn seismic_lookup() -> String {
+    format!("{BASE}/seismic-lookup")
+}
+
 pub async fn create_run(
     api: &ApiClient,
     project: impl Display + Send,
     body: &NewRun,
 ) -> Result<RunDto, ApiError> {
     api.post(&project_runs(project), body).await
+}
+
+pub async fn get_criteria(
+    api: &ApiClient,
+    project: impl Display + Send,
+) -> Result<CriteriaDto, ApiError> {
+    api.get(&project_criteria(project)).await
+}
+
+pub async fn save_criteria(
+    api: &ApiClient,
+    project: impl Display + Send,
+    body: &SaveCriteria,
+) -> Result<CriteriaDto, ApiError> {
+    api.put(&project_criteria(project), body).await
+}
+
+pub async fn lookup_seismic(
+    api: &ApiClient,
+    body: &SeismicLookupRequest,
+) -> Result<SeismicLookupResponse, ApiError> {
+    api.post(&seismic_lookup(), body).await
 }

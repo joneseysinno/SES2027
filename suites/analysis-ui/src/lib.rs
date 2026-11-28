@@ -2,6 +2,8 @@
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
 mod crane_pad;
+mod design_criteria;
+mod retaining_wall;
 mod suite;
 mod tree;
 

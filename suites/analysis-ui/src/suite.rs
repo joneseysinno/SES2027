@@ -11,6 +11,8 @@ use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::crane_pad::CranePadWorkbench;
+use super::design_criteria::DesignCriteriaWorkbench;
+use super::retaining_wall::RetainingWallWorkbench;
 use super::{calculator_path, run_path};
 
 /// What the route asked for.
@@ -169,9 +171,16 @@ fn AnalysisSuite(selection: Selection) -> Element {
 
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
+        ses_calc::design_criteria::ID => {
+            rsx! { DesignCriteriaWorkbench {} }
+        }
         ses_calc::crane_pad::ID => {
             let seed = seeded.cloned();
             rsx! { CranePadWorkbench { seed } }
+        }
+        ses_calc::retaining_wall::ID => {
+            let seed = seeded.cloned();
+            rsx! { RetainingWallWorkbench { seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

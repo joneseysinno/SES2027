@@ -132,6 +132,12 @@ pub trait Graph: Send + Sync {
     /// narrows the set.
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>>;
 
+    /// Nodes in `space` whose indexed JSON field equals `value`.
+    ///
+    /// Indexed fields are top-level JSON scalars and one nested object level
+    /// (dotted names such as `site.city`). Arrays are not indexed.
+    fn find(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>>;
+
     /// Relationships touching `node`, optionally of one kind, sorted by id.
     fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>>;
 
@@ -165,6 +171,14 @@ pub trait GraphExt: Graph {
             out.push((node, value));
         }
         Ok(out)
+    }
+
+    /// The node playing `role` on the first edge of `kind` that touches `node`.
+    fn follow(&self, node: &NodeRef, kind: &str, role: &str) -> GraphResult<Option<NodeRef>> {
+        Ok(self
+            .edges_at(node, Some(kind))?
+            .into_iter()
+            .find_map(|e| e.role(role)))
     }
 }
 

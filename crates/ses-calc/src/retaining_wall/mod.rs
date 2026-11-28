@@ -1,0 +1,220 @@
+//! Retaining wall design: a basement wall propped at the top by a floor
+//! diaphragm, or a free-standing cantilever wall. Either can carry the load of
+//! a wall or building above as top-of-wall load lines.
+//!
+//! Every calculation step carries its formula, the numbers substituted, the
+//! result and the provisions it relies on, from ACI 318-19 and Bowles,
+//! Foundation Analysis and Design, 5th ed. The entered values are design
+//! criteria: [`solve`] chooses the thickness, reinforcement and footing, and
+//! [`analyze`] writes the calculation sheet for the chosen wall.
+//!
+//! Units are US customary throughout: lb, ft, in, psf, pcf, psi. Per 1 ft strip.
+
+pub mod calc;
+pub mod cantilever;
+pub mod design;
+pub mod detail;
+pub mod inputs;
+pub mod math;
+pub mod rebar;
+pub mod refs;
+pub mod report;
+pub mod soil;
+
+pub use calc::{Check, Group, Results, Step, analyze, combination_names};
+pub use cantilever::CantSummary;
+pub use design::{Solved, design_summary, design_wall, solve};
+pub use detail::{detail_svg, loads_svg};
+pub use inputs::*;
+pub use math::{MATH_CSS, equations_html, step_html, text_html};
+pub use refs::{CodeRef, Source};
+pub use report::report_html;
+pub use soil::{SoilPreset, presets};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{CalcError, Calculator};
+
+pub const ID: &str = "retaining_wall";
+/// 2: basement slab at the base and wind/seismic at the top of a cantilever stem.
+pub const VERSION: u32 = 2;
+
+/// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RetainingWallResult {
+    /// True when a wall passing every check was found.
+    pub designed: bool,
+    /// One-line design summary, or why no design passes.
+    pub message: String,
+    /// The designed wall (the sizes last tried when nothing passes).
+    pub wall: Inputs,
+    /// The calculation sheet for `wall`.
+    pub sheet: Results,
+}
+
+/// Redesign from the criteria and analyse the result.
+pub fn evaluate_retaining_wall(input: &Inputs) -> RetainingWallResult {
+    let solved = solve(input);
+    let mut sheet = analyze(&solved.inputs);
+    finite(&mut sheet);
+    RetainingWallResult {
+        designed: solved.ok && sheet.all_ok,
+        message: solved.message,
+        wall: solved.inputs,
+        sheet,
+    }
+}
+
+/// JSON has no infinity: an unbounded ratio or safety factor is stored as a
+/// very large number so that the stored run reads back.
+fn finite(r: &mut Results) {
+    let fix = |v: &mut f64| {
+        if !v.is_finite() {
+            *v = if v.is_nan() {
+                0.0
+            } else {
+                1e99_f64.copysign(*v)
+            };
+        }
+    };
+    for s in &mut r.steps {
+        if let Some(c) = s.check.as_mut()
+            && let Some(x) = c.ratio.as_mut()
+        {
+            fix(x);
+        }
+    }
+    for v in [
+        &mut r.k,
+        &mut r.p_soil,
+        &mut r.p_sur,
+        &mut r.r_top,
+        &mut r.r_bot,
+        &mut r.m_base,
+        &mut r.y_max,
+        &mut r.m_max,
+        &mut r.q_heel,
+        &mut r.q_toe,
+        &mut r.d_wall,
+    ] {
+        fix(v);
+    }
+    for d in &mut r.diagram {
+        fix(&mut d.0);
+        fix(&mut d.1);
+        fix(&mut d.2);
+    }
+    if let Some(c) = r.cant.as_mut() {
+        for v in [
+            &mut c.h_virtual,
+            &mut c.h_heel,
+            &mut c.pah,
+            &mut c.pav,
+            &mut c.pqh,
+            &mut c.pp,
+            &mut c.fs_overturning,
+            &mut c.fs_sliding,
+            &mut c.m_stem,
+            &mut c.v_stem,
+            &mut c.p_virtual,
+            &mut c.p_virtual_q,
+            &mut c.defl_top,
+            &mut c.ldh,
+            &mut c.ldh_avail,
+        ] {
+            fix(v);
+        }
+    }
+}
+
+pub struct RetainingWall;
+
+impl Calculator for RetainingWall {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Retaining wall"
+    }
+
+    fn description(&self) -> &'static str {
+        "Cantilever or top-supported (basement) wall, with loads from a wall above: earth pressure, stability, stem and footing design per ACI 318-19 and Bowles."
+    }
+
+    fn version(&self) -> u32 {
+        VERSION
+    }
+
+    fn evaluate(
+        &self,
+        input: &Value,
+        _criteria: &crate::DesignCriteria,
+    ) -> Result<Value, CalcError> {
+        let parsed: Inputs = serde_json::from_value(input.clone())
+            .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
+        let result = evaluate_retaining_wall(&parsed);
+        if result.sheet.steps.is_empty() && !result.designed {
+            // Criteria the designer rejects outright (a zero height, a slope steeper than φ).
+            let why = if result.sheet.warnings.is_empty() {
+                result.message.clone()
+            } else {
+                result.sheet.warnings.join(" ")
+            };
+            return Err(CalcError::Invalid(why));
+        }
+        serde_json::to_value(result).map_err(|e| CalcError::Invalid(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod calculator_tests {
+    use super::*;
+
+    #[test]
+    fn json_round_trip_for_both_wall_types() {
+        let calc = crate::find(ID).unwrap();
+        for input in [Inputs::default(), Inputs::cantilever_example()] {
+            let out = calc
+                .evaluate(
+                    &serde_json::to_value(&input).unwrap(),
+                    &crate::DesignCriteria::default(),
+                )
+                .unwrap();
+            let r: RetainingWallResult = serde_json::from_value(out).unwrap();
+            assert!(r.designed, "{}", r.message);
+            assert_eq!(r.wall.kind, input.kind);
+            assert!(r.sheet.all_ok && !r.sheet.steps.is_empty());
+        }
+        assert!(
+            calc.evaluate(
+                &serde_json::json!({"wall": 1}),
+                &crate::DesignCriteria::default()
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn rejected_criteria_are_an_error() {
+        let mut i = Inputs::cantilever_example();
+        i.cant.slope = 40.0;
+        assert!(
+            RetainingWall
+                .evaluate(
+                    &serde_json::to_value(&i).unwrap(),
+                    &crate::DesignCriteria::default()
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn stored_input_stays_small() {
+        let n = serde_json::to_vec(&Inputs::cantilever_example())
+            .unwrap()
+            .len();
+        assert!(n < 16 * 1024, "{n} bytes");
+    }
+}

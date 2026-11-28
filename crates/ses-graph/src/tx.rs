@@ -4,7 +4,7 @@ use std::sync::atomic::Ordering;
 use ses_ports::{Edge, EdgeId, GraphError, GraphResult, NodeRef, Op};
 
 use crate::ids::make_edge_id;
-use crate::{GraphDb, SLOT_COUNT, storage};
+use crate::{GraphDb, SLOT_COUNT};
 
 pub(crate) enum Undo {
     RestoreNode {
@@ -31,15 +31,11 @@ impl GraphDb {
                 tracing::error!("rollback step failed: {e}");
             }
         }
-        if let Err(e) = self.db.sync() {
-            tracing::error!("rollback sync failed: {e}");
-        }
     }
 
     pub(crate) fn apply_ops(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
         let _guard = self.lock.lock();
 
-        // Validate everything before touching storage.
         for op in &ops {
             match op {
                 Op::Put { node, payload } => {
@@ -84,7 +80,12 @@ impl GraphDb {
                     Op::Link(new) => {
                         for ep in &new.endpoints {
                             if !slots.contains_key(&ep.node) {
-                                slots.insert(ep.node, self.slots_used_at(&ep.node)?);
+                                let used: HashSet<u64> = self
+                                    .edges_at_node(&ep.node, None)?
+                                    .into_iter()
+                                    .map(|e| crate::ids::split_edge_id(e.id.0).1)
+                                    .collect();
+                                slots.insert(ep.node, used);
                             }
                         }
                         let counter = self.next_counter.fetch_add(1, Ordering::SeqCst);
@@ -131,7 +132,7 @@ impl GraphDb {
                     }
                 }
             }
-            self.db.sync().map_err(storage)
+            Ok(())
         })();
 
         match result {

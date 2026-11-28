@@ -143,6 +143,8 @@ pub mod spaces {
 
     // Owned by the analysis suite.
     pub const ANALYSIS_RUN: SpaceDecl = SpaceDecl::new(9, "analysis_run");
+    pub const ANALYSIS_CRITERIA: SpaceDecl = SpaceDecl::new(13, "analysis_criteria");
+    pub const ANALYSIS_SURFACE: SpaceDecl = SpaceDecl::new(14, "analysis_surface");
 }
 
 #[cfg(test)]

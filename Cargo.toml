@@ -28,6 +28,9 @@ publish = false
 opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
+# The retaining wall designer searches thousands of layouts per edit.
+[profile.dev.package.ses-calc]
+opt-level = 3
 
 [workspace.dependencies]
 # Internal crates
@@ -42,7 +45,9 @@ suite-analysis-ui = { path = "suites/analysis-ui" }
 suite-invoice = { path = "suites/invoice", default-features = false }
 suite-invoice-ui = { path = "suites/invoice-ui" }
 
-# Storage: pinned to the published 0.4.0 crate, embedded feature only.
+# Storage: ruvector-graph (embedded redb). infinite-db stays available for the
+# shelved ses-graph feature, but is not linked by default.
+ruvector-graph = { version = "2.3", default-features = false, features = ["storage"] }
 infinite-db = { version = "=0.4.0", default-features = false, features = ["embedded"] }
 
 # Shared

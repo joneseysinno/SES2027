@@ -5,14 +5,24 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "The only crate that calls InfiniteDb: nodes, hyperedges, and application transactions"
+description = "The only crate that calls ruvector-graph: nodes, hyperedges, and application transactions"
+
+[features]
+default = []
+# Shelved InfiniteDb backend. Source lives under src/shelved/; it is not built.
+infinite = ["dep:infinite-db"]
 
 [dependencies]
 ses-ports = { workspace = true }
-infinite-db = { workspace = true }
+ruvector-graph = { workspace = true }
 parking_lot = "0.12"
 rand = { workspace = true }
 tracing = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+
+# Optional: kept for the shelved InfiniteDb path; unused in the default build.
+infinite-db = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile = "3"
