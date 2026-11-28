@@ -1,7 +1,7 @@
 //! Dumps a cantilever design with a slab and wind at the top: the sheet as
 //! text, plus the drawings and the printable report, into the folder given.
-//! `cargo run --release -p ses-calc --example rw_dump -- <out dir> [W plf]`
-use ses_calc::retaining_wall::*;
+//! `cargo run --release -p suite-analysis --example rw_dump -- <out dir> [W plf]`
+use suite_analysis::retaining_wall::*;
 
 fn main() {
     let out = std::env::args().nth(1).unwrap_or_else(|| ".".into());

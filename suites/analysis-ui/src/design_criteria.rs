@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use serde::Deserialize;
-use ses_calc::design_criteria::{
+use ses_criteria::{
     BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,
     SiteClass, SurfaceKind, WindExposure, evaluate_design_criteria,
 };

@@ -1,7 +1,7 @@
 //! Geocode an address and pull ASCE 7-22 design values from USGS.
 
 use serde::Deserialize;
-use ses_calc::{RiskCategory, SeismicSnapshot, SiteClass};
+use ses_criteria::{RiskCategory, SeismicSnapshot, SiteClass};
 use ses_ports::{SesError, SesResult};
 
 use crate::dto::SeismicLookupRequest;

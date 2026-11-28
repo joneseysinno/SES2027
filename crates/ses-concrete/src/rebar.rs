@@ -99,7 +99,7 @@ impl Layer {
     }
 }
 
-pub(crate) fn trim(v: f64) -> String {
+pub fn trim(v: f64) -> String {
     let s = format!("{:.2}", v);
     s.trim_end_matches('0').trim_end_matches('.').to_string()
 }

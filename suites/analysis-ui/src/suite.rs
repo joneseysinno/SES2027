@@ -171,14 +171,14 @@ fn AnalysisSuite(selection: Selection) -> Element {
 
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
-        ses_calc::design_criteria::ID => {
+        ses_criteria::ID => {
             rsx! { DesignCriteriaWorkbench {} }
         }
-        ses_calc::crane_pad::ID => {
+        suite_analysis::crane_pad::ID => {
             let seed = seeded.cloned();
             rsx! { CranePadWorkbench { seed } }
         }
-        ses_calc::retaining_wall::ID => {
+        suite_analysis::retaining_wall::ID => {
             let seed = seeded.cloned();
             rsx! { RetainingWallWorkbench { seed } }
         }

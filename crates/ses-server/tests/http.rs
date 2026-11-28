@@ -273,7 +273,15 @@ async fn admin_creates_people_and_a_project_runs_through_the_api() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(calcs[0]["id"], "crane_pad_bearing");
+    let ids: Vec<&str> = calcs
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"crane_pad_bearing"));
+    assert!(ids.contains(&"design_criteria"));
+    assert!(ids.contains(&"beam"));
     assert_eq!(
         call(&h, Method::GET, "/api/analysis/calculators", None, None)
             .await

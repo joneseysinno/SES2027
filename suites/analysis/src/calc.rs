@@ -1,32 +1,14 @@
-//! Pure engineering calculators.
-//!
-//! Each calculator is a function from validated inputs to a result with the
-//! assumptions written out. Nothing here touches a database or a UI, so the
-//! desktop can preview a result and the server can recompute the same number
-//! before it is stored.
-
-pub mod crane_pad;
-pub mod design_criteria;
-pub mod retaining_wall;
+//! Calculator registry for the analysis suite.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ses_check::CalcError;
+use ses_criteria::DesignCriteria;
 
-pub use crane_pad::{CranePad, CranePadInput, CranePadResult};
-pub use design_criteria::{
-    BuildingSurface, DesignCriteria, DesignCriteriaCalc, DesignCriteriaResult, LiveLoadOccupancy,
-    RiskCategory, SeismicSnapshot, SiteClass, SiteCriteria, SurfaceKind, WindExposure,
-    evaluate_design_criteria,
-};
-pub use retaining_wall::{RetainingWall, RetainingWallResult};
-
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
-pub enum CalcError {
-    #[error("unknown calculator '{0}'")]
-    Unknown(String),
-    #[error("{0}")]
-    Invalid(String),
-}
+use crate::crane_pad::CranePad;
+use crate::design_criteria_calc::DesignCriteriaCalc;
+use crate::members::{BeamCalc, ColumnCalc, FoundationCalc};
+use crate::retaining_wall::RetainingWall;
 
 /// What a client needs to render a calculator picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,10 +21,6 @@ pub struct CalculatorInfo {
 
 /// A calculator the analysis suite can run, with JSON in and out so the suite
 /// can store a run without knowing the calculator's types.
-///
-/// `criteria` is the project's current design criteria (or defaults). Bump
-/// `version` whenever a change could alter a result: stored runs keep the
-/// version they were computed with.
 pub trait Calculator: Send + Sync {
     fn id(&self) -> &'static str;
     fn name(&self) -> &'static str;
@@ -60,12 +38,15 @@ pub trait Calculator: Send + Sync {
     }
 }
 
-/// Every calculator SES ships. A new calculator is one more entry here.
+/// Every calculator SES ships.
 pub fn registry() -> Vec<Box<dyn Calculator>> {
     vec![
         Box::new(DesignCriteriaCalc),
         Box::new(CranePad),
         Box::new(RetainingWall),
+        Box::new(BeamCalc),
+        Box::new(ColumnCalc),
+        Box::new(FoundationCalc),
     ]
 }
 

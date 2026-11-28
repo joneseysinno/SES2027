@@ -8,7 +8,7 @@ publish.workspace = true
 description = "Dioxus screens for the analysis suite"
 
 [dependencies]
-ses-calc = { workspace = true }
+ses-criteria = { workspace = true }
 ses-ports = { workspace = true }
 ses-ui = { workspace = true }
 suite-analysis = { workspace = true, features = ["client"] }

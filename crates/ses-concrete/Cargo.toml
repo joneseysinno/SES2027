@@ -1,0 +1,12 @@
+[package]
+name = "ses-concrete"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "ACI 318-19 concrete section capacity"
+
+[dependencies]
+ses-check = { workspace = true }
+serde = { workspace = true }

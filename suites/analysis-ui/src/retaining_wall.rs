@@ -2,12 +2,12 @@
 //! cited calculation sheet and drawings on the right.
 //!
 //! The entered values are design criteria. Every change redesigns the wall
-//! (thickness unless fixed, bars, footing) with `ses_calc::retaining_wall::solve`,
+//! (thickness unless fixed, bars, footing) with `suite_analysis::retaining_wall::solve`,
 //! the same function the server runs when the run is saved.
 
 use dioxus::prelude::*;
-use ses_calc::retaining_wall::rebar::Bar;
-use ses_calc::retaining_wall::{
+use suite_analysis::retaining_wall::rebar::Bar;
+use suite_analysis::retaining_wall::{
     BaseFixity, ID, Inputs, LateralMode, LoadKind, LoadLine, LoadPlace, MATH_CSS,
     RetainingWallResult, Source, Step, ValueSource, WallType, detail_svg, evaluate_retaining_wall,
     load_presets, loads_svg, presets, report_html, step_html, text_html,
@@ -335,7 +335,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                                     w.soil.sources = None;
                                 } else {
                                     let src = if id == "custom-est" { ValueSource::Estimated } else { ValueSource::Report };
-                                    w.soil.sources = Some(ses_calc::retaining_wall::SoilSources::all(src));
+                                    w.soil.sources = Some(suite_analysis::retaining_wall::SoilSources::all(src));
                                     w.soil.preset = "custom".into();
                                 }
                             },
@@ -351,12 +351,12 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     }
                     div { class: "row2",
-                        Num { label: "Unit weight γ", unit: "pcf", value: i.soil.gamma, on_value: move |v| inp.write().soil.edit(ses_calc::retaining_wall::SoilValue::Gamma, v) }
-                        Num { label: "Friction angle φ", unit: "deg", value: i.soil.phi, on_value: move |v: f64| inp.write().soil.edit(ses_calc::retaining_wall::SoilValue::Phi, v.clamp(0.0, 50.0)) }
+                        Num { label: "Unit weight γ", unit: "pcf", value: i.soil.gamma, on_value: move |v| inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Gamma, v) }
+                        Num { label: "Friction angle φ", unit: "deg", value: i.soil.phi, on_value: move |v: f64| inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Phi, v.clamp(0.0, 50.0)) }
                     }
                     div { class: "row2",
-                        Num { label: "Cohesion c", unit: "psf", value: i.soil.cohesion, on_value: move |v| inp.write().soil.edit(ses_calc::retaining_wall::SoilValue::Cohesion, v) }
-                        Num { label: "Allowable bearing qₐ", unit: "psf", value: i.soil.q_allow, on_value: move |v| inp.write().soil.edit(ses_calc::retaining_wall::SoilValue::QAllow, v) }
+                        Num { label: "Cohesion c", unit: "psf", value: i.soil.cohesion, on_value: move |v| inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Cohesion, v) }
+                        Num { label: "Allowable bearing qₐ", unit: "psf", value: i.soil.q_allow, on_value: move |v| inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::QAllow, v) }
                     }
                     label { class: "field",
                         span { "Lateral pressure" }

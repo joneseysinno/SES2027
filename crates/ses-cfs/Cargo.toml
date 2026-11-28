@@ -1,13 +1,12 @@
 [package]
-name = "ses-calc"
+name = "ses-cfs"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Pure engineering calculators. No database, no UI."
+description = "AISI S100 cold-formed steel member checks"
 
 [dependencies]
+ses-check = { workspace = true }
 serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }

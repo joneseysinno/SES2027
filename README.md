@@ -33,18 +33,24 @@ Tests: `cargo test --workspace`.
 ## How it fits together
 
 ```
-crates/ses-ports    traits and wire types every suite shares (no suite depends on another)
-crates/ses-graph    the only crate that calls InfiniteDb
-crates/ses-calc     pure calculators (crane-pad bearing check)
-crates/ses-ui       shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
-crates/ses-server   composition root: auth, people, mounts each suite under /api/<suite>
-crates/ses-desktop  composition root: sign-in, sidebar, one route per suite screen
-suites/project      clients, projects, tasks, time + approval, activity feed (pure Rust)
-suites/project-ui   Dioxus screens for the project suite
-suites/analysis     calculators and saved runs per project (pure Rust)
-suites/analysis-ui  Dioxus screens for the analysis suite
-suites/invoice      rates, invoices from approved time, payments, PDF (pure Rust)
-suites/invoice-ui   Dioxus screens for the invoice suite
+crates/ses-ports      traits and wire types every suite shares (no suite depends on another)
+crates/ses-graph      the only crate that calls InfiniteDb
+crates/ses-check      shared calculation language (sheets, load cases, material traits)
+crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations
+crates/ses-concrete   ACI 318-19 section capacity
+crates/ses-wood       AWC NDS wood member checks
+crates/ses-steel      AISC 360 structural steel checks
+crates/ses-cfs        AISI S100 cold-formed steel (trait surface)
+crates/ses-soil       earth pressure, bearing, stability
+crates/ses-ui         shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
+crates/ses-server     composition root: auth, people, mounts each suite under /api/<suite>
+crates/ses-desktop    composition root: sign-in, sidebar, one route per suite screen
+suites/project        clients, projects, tasks, time + approval, activity feed (pure Rust)
+suites/project-ui     Dioxus screens for the project suite
+suites/analysis       member calculators and saved runs per project (pure Rust)
+suites/analysis-ui    Dioxus screens for the analysis suite
+suites/invoice        rates, invoices from approved time, payments, PDF (pure Rust)
+suites/invoice-ui     Dioxus screens for the invoice suite
 ```
 
 Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.

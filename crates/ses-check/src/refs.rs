@@ -11,8 +11,14 @@ pub enum Source {
     Bowles,
     /// ASCE/SEI 7, Minimum Design Loads (load combinations, Chapter 2).
     Asce,
-    /// International Building Code (retaining wall safety factors, Chapter 18).
+    /// International Building Code.
     Ibc,
+    /// AWC NDS / SDPWS.
+    Awc,
+    /// AISC 360 / 358 / 341.
+    Aisc,
+    /// AISI S100 / S240.
+    Aisi,
 }
 
 impl Source {
@@ -22,8 +28,12 @@ impl Source {
             Source::Bowles => "Bowles 5e",
             Source::Asce => "ASCE 7",
             Source::Ibc => "IBC",
+            Source::Awc => "AWC NDS",
+            Source::Aisc => "AISC 360",
+            Source::Aisi => "AISI S100",
         }
     }
+
     pub fn long(self) -> &'static str {
         match self {
             Source::Aci => "ACI 318-19, Building Code Requirements for Structural Concrete",
@@ -34,6 +44,9 @@ impl Source {
                 "ASCE/SEI 7, Minimum Design Loads and Associated Criteria for Buildings and Other Structures"
             }
             Source::Ibc => "International Building Code",
+            Source::Awc => "AWC National Design Specification for Wood Construction",
+            Source::Aisc => "AISC Specification for Structural Steel Buildings",
+            Source::Aisi => "AISI North American Specification for the Design of Cold-Formed Steel Structural Members",
         }
     }
 }
@@ -59,7 +72,6 @@ pub fn aci(loc: &str, title: &str) -> CodeRef {
     }
 }
 
-/// Bowles reference whose section number is confirmed against the 5th ed. contents.
 pub fn bowles(loc: &str, title: &str) -> CodeRef {
     CodeRef {
         source: Source::Bowles,
@@ -69,8 +81,6 @@ pub fn bowles(loc: &str, title: &str) -> CodeRef {
     }
 }
 
-/// Bowles reference that names an equation or table number recalled from the
-/// text and not yet confirmed against the printed page.
 pub fn bowles_confirm(loc: &str, title: &str) -> CodeRef {
     CodeRef {
         source: Source::Bowles,
@@ -92,6 +102,33 @@ pub fn asce(loc: &str, title: &str) -> CodeRef {
 pub fn ibc(loc: &str, title: &str) -> CodeRef {
     CodeRef {
         source: Source::Ibc,
+        loc: loc.into(),
+        title: title.into(),
+        confirm: false,
+    }
+}
+
+pub fn awc(loc: &str, title: &str) -> CodeRef {
+    CodeRef {
+        source: Source::Awc,
+        loc: loc.into(),
+        title: title.into(),
+        confirm: false,
+    }
+}
+
+pub fn aisc(loc: &str, title: &str) -> CodeRef {
+    CodeRef {
+        source: Source::Aisc,
+        loc: loc.into(),
+        title: title.into(),
+        confirm: false,
+    }
+}
+
+pub fn aisi(loc: &str, title: &str) -> CodeRef {
+    CodeRef {
+        source: Source::Aisi,
         loc: loc.into(),
         title: title.into(),
         confirm: false,

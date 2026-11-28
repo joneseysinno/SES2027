@@ -1,0 +1,68 @@
+//! Reference design values for a short grade list (NDS Supplement).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Species {
+    DougFirLarch,
+    Spf,
+}
+
+impl Species {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::DougFirLarch => "Douglas Fir-Larch",
+            Self::Spf => "Spruce-Pine-Fir",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Grade {
+    No2,
+}
+
+impl Grade {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::No2 => "No.2",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Values {
+    pub fb: f64,
+    pub fv: f64,
+    pub fc: f64,
+    pub e: f64,
+    pub e_min: f64,
+    pub cm: f64,
+    pub ct: f64,
+}
+
+/// Representative No.2 values, psi (dry service). Not a substitute for the
+/// NDS Supplement table for the exact species/grade/size.
+pub fn values(species: Species, grade: Grade) -> Values {
+    let _ = grade;
+    match species {
+        Species::DougFirLarch => Values {
+            fb: 900.0,
+            fv: 180.0,
+            fc: 1350.0,
+            e: 1_600_000.0,
+            e_min: 580_000.0,
+            cm: 1.0,
+            ct: 1.0,
+        },
+        Species::Spf => Values {
+            fb: 875.0,
+            fv: 135.0,
+            fc: 1150.0,
+            e: 1_400_000.0,
+            e_min: 510_000.0,
+            cm: 1.0,
+            ct: 1.0,
+        },
+    }
+}

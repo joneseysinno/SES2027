@@ -1,7 +1,7 @@
 //! Crane pad calculator workbench: inputs on the left page, result on the right.
 
 use dioxus::prelude::*;
-use ses_calc::crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
+use suite_analysis::crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use ses_ports::NodeRef;
 use ses_ui::{
     Banner, Button, Commands, EmptyState, Fields, KeyValue, NumberField, Page, Pod, ProjectSelect,

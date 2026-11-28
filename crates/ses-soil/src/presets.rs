@@ -3,9 +3,17 @@
 //! These are representative single values picked inside the ranges Bowles
 //! tabulates, for preliminary work only. A geotechnical report always governs.
 
-use crate::retaining_wall::inputs::SoilSources;
-use crate::retaining_wall::refs::{CodeRef, bowles_confirm};
 use serde::{Deserialize, Serialize};
+use ses_check::{CodeRef, bowles_confirm};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ValueSource {
+    #[default]
+    General,
+    Report,
+    Estimated,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SoilPreset {
@@ -21,10 +29,6 @@ pub struct SoilPreset {
     /// Presumptive allowable bearing pressure, psf.
     pub q_allow: f64,
     pub note: String,
-    /// Source of each value for soils saved to the user's library. None for the
-    /// built-in table values and for library soils saved before this existed.
-    #[serde(default)]
-    pub sources: Option<SoilSources>,
 }
 
 fn p(
@@ -46,7 +50,6 @@ fn p(
         cohesion: c,
         q_allow: qa,
         note: note.into(),
-        sources: None,
     }
 }
 
@@ -135,7 +138,6 @@ pub fn presets() -> Vec<SoilPreset> {
     ]
 }
 
-/// Where the general values come from.
 pub fn preset_refs() -> Vec<CodeRef> {
     vec![
         bowles_confirm(

@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
-use ses_calc::{
-    BuildingSurface, DesignCriteria, LiveLoadOccupancy, SiteCriteria, SurfaceKind,
+use ses_criteria::{
+    BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, SiteCriteria, SurfaceKind,
     evaluate_design_criteria,
 };
 use ses_ports::{
@@ -15,6 +15,8 @@ use super::AnalysisService;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CriteriaRec {
     revision: u32,
+    #[serde(default)]
+    code: BuildingCode,
     site: SiteCriteria,
     author: NodeRef,
     updated_at: i64,
@@ -75,6 +77,7 @@ impl AnalysisService {
         let node = self.graph.alloc_node(spaces::ANALYSIS_CRITERIA)?;
         let rec = CriteriaRec {
             revision,
+            code: body.criteria.code,
             site: body.criteria.site.clone(),
             author: p.person,
             updated_at: now_ms(),
@@ -162,6 +165,7 @@ impl AnalysisService {
         surfaces.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(DesignCriteria {
             revision: rec.revision,
+            code: rec.code,
             site: rec.site,
             surfaces,
         })

@@ -1,0 +1,12 @@
+[package]
+name = "ses-steel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "AISC 360-22 structural steel member checks"
+
+[dependencies]
+ses-check = { workspace = true }
+serde = { workspace = true }

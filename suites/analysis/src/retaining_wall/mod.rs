@@ -33,8 +33,10 @@ pub use soil::{SoilPreset, presets};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ses_check::CalcError;
+use ses_criteria::DesignCriteria;
 
-use crate::{CalcError, Calculator};
+use crate::calc::Calculator;
 
 pub const ID: &str = "retaining_wall";
 /// 2: basement slab at the base and wind/seismic at the top of a cantilever stem.
@@ -150,7 +152,7 @@ impl Calculator for RetainingWall {
     fn evaluate(
         &self,
         input: &Value,
-        _criteria: &crate::DesignCriteria,
+        _criteria: &DesignCriteria,
     ) -> Result<Value, CalcError> {
         let parsed: Inputs = serde_json::from_value(input.clone())
             .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
@@ -174,12 +176,12 @@ mod calculator_tests {
 
     #[test]
     fn json_round_trip_for_both_wall_types() {
-        let calc = crate::find(ID).unwrap();
+        let calc = crate::calc::find(ID).unwrap();
         for input in [Inputs::default(), Inputs::cantilever_example()] {
             let out = calc
                 .evaluate(
                     &serde_json::to_value(&input).unwrap(),
-                    &crate::DesignCriteria::default(),
+                    &DesignCriteria::default(),
                 )
                 .unwrap();
             let r: RetainingWallResult = serde_json::from_value(out).unwrap();
@@ -190,7 +192,7 @@ mod calculator_tests {
         assert!(
             calc.evaluate(
                 &serde_json::json!({"wall": 1}),
-                &crate::DesignCriteria::default()
+                &DesignCriteria::default()
             )
             .is_err()
         );
@@ -204,7 +206,7 @@ mod calculator_tests {
             RetainingWall
                 .evaluate(
                     &serde_json::to_value(&i).unwrap(),
-                    &crate::DesignCriteria::default()
+                    &DesignCriteria::default()
                 )
                 .is_err()
         );

@@ -2,10 +2,10 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ses_calc::{DesignCriteria, DesignCriteriaResult, SeismicSnapshot};
+use ses_criteria::{DesignCriteria, DesignCriteriaResult, SeismicSnapshot};
 use ses_ports::NodeRef;
 
-pub use ses_calc::CalculatorInfo;
+pub use crate::calc::CalculatorInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewRun {

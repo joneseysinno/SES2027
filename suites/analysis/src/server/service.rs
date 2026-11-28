@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ses_calc::CalcError;
+use ses_check::CalcError;
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
     ActivityLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult,
@@ -46,7 +46,7 @@ impl AnalysisService {
     }
 
     pub fn calculators(&self) -> Vec<CalculatorInfo> {
-        ses_calc::registry().iter().map(|c| c.info()).collect()
+        crate::registry().iter().map(|c| c.info()).collect()
     }
 
     /// Run a calculator, store the server's result, and tell the project.
@@ -58,7 +58,7 @@ impl AnalysisService {
         }
         self.check_project_access(p, project, true)?;
 
-        let calc = ses_calc::find(&new.calculator).map_err(calc_error)?;
+        let calc = crate::find(&new.calculator).map_err(calc_error)?;
         let size = serde_json::to_vec(&new.input)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
@@ -201,7 +201,7 @@ impl AnalysisService {
 }
 
 fn to_dto(id: NodeRef, project: NodeRef, rec: &RunRec) -> RunDto {
-    let name = ses_calc::find(&rec.calculator)
+    let name = crate::find(&rec.calculator)
         .map(|c| c.name().to_string())
         .unwrap_or_else(|_| rec.calculator.clone());
     RunDto {

@@ -4,12 +4,42 @@
 //! and passes a [`DesignCriteria`] value into every calculator.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-
-use crate::{CalcError, Calculator};
+use ses_check::CalcError;
 
 pub const ID: &str = "design_criteria";
 pub const VERSION: u32 = 1;
+
+/// Which general building code's live-load table this project uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BuildingCode {
+    #[default]
+    Ibc,
+    Irc,
+}
+
+impl BuildingCode {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Ibc => "ibc",
+            Self::Irc => "irc",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        match s.trim().to_lowercase().as_str() {
+            "irc" => Self::Irc,
+            _ => Self::Ibc,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ibc => "IBC (ASCE 7 live loads)",
+            Self::Irc => "IRC Table R301.5",
+        }
+    }
+}
 
 /// Risk Category from ASCE 7-22 Table 1.5-1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -376,6 +406,8 @@ impl BuildingSurface {
 pub struct DesignCriteria {
     /// Revision number on the criteria node; 0 means none saved yet.
     pub revision: u32,
+    #[serde(default)]
+    pub code: BuildingCode,
     pub site: SiteCriteria,
     pub surfaces: Vec<BuildingSurface>,
 }
@@ -384,6 +416,7 @@ impl Default for DesignCriteria {
     fn default() -> Self {
         Self {
             revision: 0,
+            code: BuildingCode::Ibc,
             site: SiteCriteria::default(),
             surfaces: Vec::new(),
         }
@@ -562,33 +595,6 @@ pub fn evaluate_design_criteria(input: &DesignCriteria) -> Result<DesignCriteria
             "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).".into(),
         ],
     })
-}
-
-pub struct DesignCriteriaCalc;
-
-impl Calculator for DesignCriteriaCalc {
-    fn id(&self) -> &'static str {
-        ID
-    }
-
-    fn name(&self) -> &'static str {
-        "Design criteria"
-    }
-
-    fn description(&self) -> &'static str {
-        "Site seismic, wind, and snow, plus building live loads from ASCE 7-22 Chapter 4."
-    }
-
-    fn version(&self) -> u32 {
-        VERSION
-    }
-
-    fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {
-        let parsed: DesignCriteria = serde_json::from_value(input.clone())
-            .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
-        let result = evaluate_design_criteria(&parsed)?;
-        serde_json::to_value(result).map_err(|e| CalcError::Invalid(e.to_string()))
-    }
 }
 
 #[cfg(test)]

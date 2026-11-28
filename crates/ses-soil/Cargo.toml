@@ -1,0 +1,12 @@
+[package]
+name = "ses-soil"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Earth pressure, bearing, sliding, and overturning"
+
+[dependencies]
+ses-check = { workspace = true }
+serde = { workspace = true }

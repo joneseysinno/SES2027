@@ -289,13 +289,13 @@ fn runs_keep_their_calculator_version() {
     assert_eq!(again, run);
     assert_eq!(
         again.version,
-        ses_calc::find("crane_pad_bearing").unwrap().version()
+        crate::find("crane_pad_bearing").unwrap().version()
     );
 }
 
 #[test]
 fn the_server_designs_both_kinds_of_retaining_wall() {
-    use ses_calc::retaining_wall::{self as rw, WallType};
+    use crate::retaining_wall::{self as rw, WallType};
     let w = world();
     let eng = person(&w, &[Role::Engineer]);
     let project = project_with(&w, &[&eng]);

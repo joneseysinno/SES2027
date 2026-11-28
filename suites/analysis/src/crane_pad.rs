@@ -1,15 +1,15 @@
 //! Outrigger crane-pad bearing check.
 //!
-//! The check is the plain bearing comparison: total vertical load on the pad
-//! divided by the pad's contact area, against the allowable ground pressure.
-//! It is a design aid. A licensed engineer reviews it before anyone relies
-//! on it. If the office worksheet does more than `P/A`, change `evaluate`
-//! here and bump `VERSION`.
+//! Thin wrapper around [`ses_soil::bearing`] that keeps the stored calculator
+//! id and wire types stable.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use ses_check::CalcError;
+use ses_criteria::DesignCriteria;
+use ses_soil::{BearingInput, evaluate_bearing};
 
-use crate::{CalcError, Calculator};
+use crate::calc::Calculator;
 
 pub const ID: &str = "crane_pad_bearing";
 pub const VERSION: u32 = 1;
@@ -46,29 +46,20 @@ pub struct CranePadResult {
 }
 
 pub fn evaluate_crane_pad(input: &CranePadInput) -> Result<CranePadResult, CalcError> {
-    check_positive("Outrigger reaction", input.outrigger_reaction_kips)?;
-    check_positive("Pad length", input.pad_length_ft)?;
-    check_positive("Pad width", input.pad_width_ft)?;
-    check_positive("Allowable pressure", input.allowable_pressure_psf)?;
-    if !input.pad_self_weight_kips.is_finite() || input.pad_self_weight_kips < 0.0 {
-        return Err(CalcError::Invalid(
-            "Pad self weight must be zero or more".into(),
-        ));
-    }
-
-    let area_sf = input.pad_length_ft * input.pad_width_ft;
-    let total_load_kips = input.outrigger_reaction_kips + input.pad_self_weight_kips;
-    let applied_pressure_psf = total_load_kips * 1000.0 / area_sf;
-    let demand_capacity_ratio = applied_pressure_psf / input.allowable_pressure_psf;
-    let min_square_pad_side_ft = (total_load_kips * 1000.0 / input.allowable_pressure_psf).sqrt();
-
+    let r = evaluate_bearing(&BearingInput {
+        load_kips: input.outrigger_reaction_kips,
+        length_ft: input.pad_length_ft,
+        width_ft: input.pad_width_ft,
+        allowable_pressure_psf: input.allowable_pressure_psf,
+        self_weight_kips: input.pad_self_weight_kips,
+    })?;
     Ok(CranePadResult {
-        area_sf,
-        total_load_kips,
-        applied_pressure_psf,
-        demand_capacity_ratio,
-        passes: demand_capacity_ratio <= 1.0,
-        min_square_pad_side_ft,
+        area_sf: r.area_sf,
+        total_load_kips: r.total_load_kips,
+        applied_pressure_psf: r.applied_pressure_psf,
+        demand_capacity_ratio: r.demand_capacity_ratio,
+        passes: r.passes,
+        min_square_pad_side_ft: r.min_square_side_ft,
         assumptions: vec![
             "Pressure is uniform over the full pad area (rigid pad, load at the centroid).".into(),
             "The reaction is the factored-as-entered vertical load; no dynamic or impact amplification is added.".into(),
@@ -76,16 +67,6 @@ pub fn evaluate_crane_pad(input: &CranePadInput) -> Result<CranePadResult, CalcE
             "Pad bending, punching, and settlement are not checked.".into(),
         ],
     })
-}
-
-fn check_positive(label: &str, value: f64) -> Result<(), CalcError> {
-    if value.is_finite() && value > 0.0 {
-        Ok(())
-    } else {
-        Err(CalcError::Invalid(format!(
-            "{label} must be greater than zero"
-        )))
-    }
 }
 
 pub struct CranePad;
@@ -107,11 +88,7 @@ impl Calculator for CranePad {
         VERSION
     }
 
-    fn evaluate(
-        &self,
-        input: &Value,
-        _criteria: &crate::DesignCriteria,
-    ) -> Result<Value, CalcError> {
+    fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {
         let parsed: CranePadInput = serde_json::from_value(input.clone())
             .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
         let result = evaluate_crane_pad(&parsed)?;
@@ -195,7 +172,7 @@ mod tests {
 
     #[test]
     fn json_round_trip_through_the_trait() {
-        let calc = crate::find(ID).unwrap();
+        let calc = crate::calc::find(ID).unwrap();
         let out = calc
             .evaluate(
                 &serde_json::json!({
@@ -204,7 +181,7 @@ mod tests {
                     "pad_width_ft": 4.0,
                     "allowable_pressure_psf": 4000.0
                 }),
-                &crate::DesignCriteria::default(),
+                &DesignCriteria::default(),
             )
             .unwrap();
         let result: CranePadResult = serde_json::from_value(out).unwrap();
@@ -212,10 +189,10 @@ mod tests {
         assert!(
             calc.evaluate(
                 &serde_json::json!({"pad_length_ft": 4}),
-                &crate::DesignCriteria::default()
+                &DesignCriteria::default()
             )
             .is_err()
         );
-        assert!(crate::find("nope").is_err());
+        assert!(crate::calc::find("nope").is_err());
     }
 }

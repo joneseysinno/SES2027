@@ -1,22 +1,35 @@
 //! The analysis suite: run a calculator against a project and keep the run.
 //!
-//! A run stores the calculator id and version, the inputs, and the result the
-//! server computed. The suite never names anything from another suite. It
-//! relates a run to a project through the `analysis.about` relationship, checks
-//! membership through the shared `project.member` relationship, and reports
-//! activity through the `ActivityLog` port.
+//! Member modules (beam, wall, column, diaphragm, foundation) and pure
+//! calculators live here. Material capacity comes from ses-concrete, ses-wood,
+//! ses-steel, ses-cfs; loads and combinations from ses-criteria; soil from
+//! ses-soil. Links between members carry unfactored [`ses_check::CaseLoads`].
 
+pub mod calc;
+pub mod crane_pad;
+mod design_criteria_calc;
 pub mod dto;
 mod form;
+pub mod members;
 mod meta;
+pub mod retaining_wall;
 
 #[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
 
+pub use calc::{Calculator, CalculatorInfo, find, registry};
+pub use crane_pad::{CranePad, CranePadInput, CranePadResult, evaluate_crane_pad};
 pub use form::parse_crane_pad;
+pub use members::{BeamCalc, ColumnCalc, FoundationCalc};
 pub use meta::AnalysisSuite;
+pub use retaining_wall::{RetainingWall, RetainingWallResult};
+pub use ses_check::CalcError;
+pub use ses_criteria::{
+    BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,
+    SeismicSnapshot, SiteClass, SiteCriteria, SurfaceKind, WindExposure, evaluate_design_criteria,
+};
 
 pub mod kinds {
     /// run (role `run`) - project (role `project`). Written by this suite.
@@ -25,7 +38,7 @@ pub mod kinds {
     pub const CRITERIA: &str = "analysis.criteria";
     /// criteria (role `newer`) - criteria (role `older`). Prior revision.
     pub const SUPERSEDES: &str = "criteria.supersedes";
-    /// criteria (role `criteria`) - surface (role `surface`).
+    /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
     /// run (role `run`) - criteria (role `criteria`). Snapshot used by the run.
     pub const USED: &str = "analysis.used";

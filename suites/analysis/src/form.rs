@@ -1,9 +1,9 @@
 //! Turn crane-pad form text into a [`CranePadInput`].
 //!
 //! Field labels in the errors are part of the contract any screen can show.
-//! The calculator itself stays in `ses-calc` and does not know about forms.
+//! The calculator itself does not know about forms.
 
-use ses_calc::crane_pad::CranePadInput;
+use crate::crane_pad::CranePadInput;
 
 pub fn parse_crane_pad(
     reaction: &str,

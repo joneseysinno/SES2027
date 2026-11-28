@@ -14,7 +14,13 @@ client = ["ses-ports/client"]
 
 [dependencies]
 ses-ports = { workspace = true }
-ses-calc = { workspace = true }
+ses-check = { workspace = true }
+ses-criteria = { workspace = true }
+ses-concrete = { workspace = true }
+ses-soil = { workspace = true }
+ses-wood = { workspace = true }
+ses-steel = { workspace = true }
+ses-cfs = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { workspace = true, optional = true }

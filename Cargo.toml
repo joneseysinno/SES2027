@@ -3,7 +3,13 @@ resolver = "3"
 members = [
     "crates/ses-ports",
     "crates/ses-graph",
-    "crates/ses-calc",
+    "crates/ses-check",
+    "crates/ses-criteria",
+    "crates/ses-concrete",
+    "crates/ses-soil",
+    "crates/ses-wood",
+    "crates/ses-steel",
+    "crates/ses-cfs",
     "crates/ses-ui",
     "crates/ses-server",
     "crates/ses-desktop",
@@ -29,14 +35,20 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 # The retaining wall designer searches thousands of layouts per edit.
-[profile.dev.package.ses-calc]
+[profile.dev.package.suite-analysis]
 opt-level = 3
 
 [workspace.dependencies]
 # Internal crates
 ses-ports = { path = "crates/ses-ports" }
 ses-graph = { path = "crates/ses-graph" }
-ses-calc = { path = "crates/ses-calc" }
+ses-check = { path = "crates/ses-check" }
+ses-criteria = { path = "crates/ses-criteria" }
+ses-concrete = { path = "crates/ses-concrete" }
+ses-soil = { path = "crates/ses-soil" }
+ses-wood = { path = "crates/ses-wood" }
+ses-steel = { path = "crates/ses-steel" }
+ses-cfs = { path = "crates/ses-cfs" }
 ses-ui = { path = "crates/ses-ui" }
 suite-project = { path = "suites/project", default-features = false }
 suite-project-ui = { path = "suites/project-ui" }
