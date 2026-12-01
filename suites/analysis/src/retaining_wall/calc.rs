@@ -6,10 +6,10 @@
 //! Soil side loads from Bowles; concrete strength checks from ACI 318-19.
 
 use crate::retaining_wall::inputs::{
-    BaseFixity, Factors, Inputs, LateralMode, LoadKind, LoadPlace, Loads, Soil, SoilValue,
-    ValueSource, WallType,
+    BaseFixity, Factors, Inputs, LateralMode, LoadKind, LoadPlace, Loads, SeismicMethod, Soil,
+    SoilValue, ValueSource, WallType,
 };
-use crate::retaining_wall::refs::{CodeRef, aci, bowles, bowles_confirm};
+use crate::retaining_wall::refs::{CodeRef, Source, aci, asce, bowles, bowles_confirm, cite, ibc};
 use crate::retaining_wall::soil;
 use serde::{Deserialize, Serialize};
 
@@ -147,6 +147,12 @@ pub struct Results {
     pub kind: WallType,
     /// Cantilever-only results for the drawings.
     pub cant: Option<crate::retaining_wall::cantilever::CantSummary>,
+    /// Seismic earth-pressure increment ΔP_AE (horizontal), lb/ft, and the
+    /// height above the pressure base at which it acts, ft. Zero when none.
+    #[serde(default)]
+    pub delta_pah: f64,
+    #[serde(default)]
+    pub delta_arm: f64,
 }
 
 impl Results {
@@ -311,6 +317,34 @@ impl Beam {
             r_top,
             r_bot: p1 + p2 - r_top,
             m_base,
+        }
+    }
+
+    /// Reactions and base fixing moment for a point load P at height y above the base.
+    #[cfg(test)]
+    fn point_load(l: f64, y: f64, p: f64, fixed: bool) -> (f64, f64, f64) {
+        if l <= 0.0 || p == 0.0 {
+            return (0.0, 0.0, 0.0);
+        }
+        let y = y.clamp(0.0, l);
+        let m_base = if fixed {
+            p * y * (l - y) * (2.0 * l - y) / (2.0 * l * l)
+        } else {
+            0.0
+        };
+        let r_top = (p * y - m_base) / l;
+        let r_bot = p - r_top;
+        (r_bot, r_top, m_base)
+    }
+
+    /// Service shear and moment at height z from a point load P at height y.
+    #[cfg(test)]
+    fn point_vm(&self, y: f64, p: f64, z: f64, fixed: bool) -> (f64, f64) {
+        let (r_bot, r_top, m_base) = Beam::point_load(self.l, y, p, fixed);
+        if z <= y {
+            (r_bot, -m_base + r_bot * z)
+        } else {
+            (-r_top, r_top * (self.l - z))
         }
     }
     /// I1 = ∫ g dy and I2 = ∫ y g dy over [0, hs], with g = 2l²y − 3ly² + y³.
@@ -645,6 +679,11 @@ pub(crate) struct Combo {
     /// The lateral load acts toward the backfill, against the soil: the earth
     /// pressure is taken at 0.9H and the (transient) surcharge is left out, 5.3.8(b), (c).
     pub rev: bool,
+    /// Seismic earth pressure in E: the share of the total seismic thrust
+    /// P_AE = P_A + ΔP_AE taken (not less than P_A), and the share of the wall
+    /// inertia P_IR (AASHTO LRFD 11.6.5.1). 1 and 0 when inertia is off.
+    pub ae: f64,
+    pub ir: f64,
 }
 
 /// Strength combinations for the load classes present. Roof live and snow are
@@ -674,6 +713,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
         fw: 0.0,
         fe: 0.0,
         rev: false,
+ae: 1.0,
+ir: 0.0,
     }];
     let roofs: Vec<LoadKind> = [LoadKind::RoofLive, LoadKind::Snow]
         .into_iter()
@@ -695,6 +736,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
             fw: 0.0,
             fe: 0.0,
             rev: false,
+ae: 1.0,
+ir: 0.0,
         });
     } else {
         for &k in &roofs {
@@ -706,6 +749,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
                 fw: 0.0,
                 fe: 0.0,
                 rev: false,
+ae: 1.0,
+ir: 0.0,
             });
         }
         for &k in &roofs {
@@ -717,6 +762,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
                 fw: 0.0,
                 fe: 0.0,
                 rev: false,
+ae: 1.0,
+ir: 0.0,
             });
         }
     }
@@ -729,6 +776,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
             fw: 0.0,
             fe: 0.0,
             rev: false,
+ae: 1.0,
+ir: 0.0,
         });
     }
     v
@@ -740,6 +789,87 @@ pub fn combination_names(ld: &Loads) -> Vec<String> {
         .into_iter()
         .map(|c| c.name)
         .collect()
+}
+
+/// Gravity combinations plus seismic (e, g) when a seismic earth-pressure increment is present.
+fn propped_combos(ld: &Loads, has_delta: bool) -> Vec<Combo> {
+    let mut v = strength_combos(ld, true);
+    if !has_delta {
+        return v;
+    }
+    let f = |d: f64, l: f64, lr: f64, s: f64| Factors { d, l, lr, s };
+    let s_fac = if ld.has(LoadKind::Snow) { 0.2 } else { 0.0 };
+    v.push(Combo {
+        name: format!(
+            "1.2D + 1.0E + 1.0L{} + 1.6H",
+            if s_fac > 0.0 { " + 0.2S" } else { "" }
+        ),
+        loc: "Eq. (5.3.1e), 5.3.8",
+        f: f(1.2, 1.0, 0.0, s_fac),
+        fh: 1.6,
+        fw: 0.0,
+        fe: 1.0,
+        rev: false,
+ae: 1.0,
+ir: 0.0,
+    });
+    v.push(Combo {
+        name: "0.9D + 1.0E + 1.6H".into(),
+        loc: "Eq. (5.3.1g), 5.3.8",
+        f: f(0.9, 0.0, 0.0, 0.0),
+        fh: 1.6,
+        fw: 0.0,
+        fe: 1.0,
+        rev: false,
+ae: 1.0,
+ir: 0.0,
+    });
+    v
+}
+
+/// Failing check when SDC D/E/F and no seismic earth-pressure method is selected.
+pub(crate) fn append_sdc_seismic_check(
+    b: &mut Builder,
+    method: SeismicMethod,
+    sdc: Option<&str>,
+) {
+    let Some(sdc) = sdc.filter(|s| crate::retaining_wall::sdc_requires_seismic_earth(s)) else {
+        return;
+    };
+    if method != SeismicMethod::None {
+        b.add(
+            Group::Soil,
+            "Seismic Design Category requires earthquake earth pressure",
+            vec![ibc(
+                "1803.5.12",
+                "Additional geotechnical investigation requirements for seismic design categories D through F",
+            )],
+            "Select Mononobe–Okabe, Seed–Whitman, or report-included seismic earth pressure",
+            format!("SDC = {} ;  method = {}", sdc, method.name()),
+            format!("SDC {} method recorded", sdc),
+            check_bool(true, format!("seismic earth pressure addressed for SDC {sdc}")),
+            "IBC 1803.5.12 requires lateral earth pressures due to earthquake motions for Seismic Design Category D, E or F.",
+        );
+        return;
+    }
+    b.add(
+        Group::Soil,
+        "Seismic Design Category requires earthquake earth pressure",
+        vec![ibc(
+            "1803.5.12",
+            "Additional geotechnical investigation requirements for seismic design categories D through F",
+        )],
+        "Select Mononobe–Okabe, Seed–Whitman, or report-included seismic earth pressure",
+        format!("SDC = {} ;  method = None (static only)", sdc),
+        "No seismic earth-pressure method selected".into(),
+        check_bool(
+            false,
+            format!(
+                "SDC {sdc} requires a seismic earth-pressure method (Mononobe–Okabe, Seed–Whitman, or included in the reported lateral pressure)"
+            ),
+        ),
+        "IBC 1803.5.12 requires lateral earth pressures due to earthquake motions for Seismic Design Category D, E or F. Choose a method on the soil criteria, or mark the reported pressure as already including seismic.",
+    );
 }
 
 /// "1.2 × 516 + 1.6 × 480" for the classes present at one place; empty when there are none.
@@ -1047,9 +1177,16 @@ pub(crate) fn soil_properties_step(b: &mut Builder, s: &Soil, warnings: &mut Vec
     );
 }
 
+/// Analyse the wall. Does not apply the SDC D/E/F method requirement; use
+/// [`analyze_for`] when a project seismic snapshot is available.
 pub fn analyze(inp: &Inputs) -> Results {
+    analyze_for(inp, None)
+}
+
+/// Analyse the wall, and when `sdc` is D, E or F require a seismic earth-pressure method.
+pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     if inp.kind == WallType::Cantilever {
-        return crate::retaining_wall::cantilever::analyze_cantilever(inp);
+        return crate::retaining_wall::cantilever::analyze_cantilever_for(inp, sdc);
     }
     let mut b = Builder::new(WallType::Propped);
     let mut warnings: Vec<String> = vec![];
@@ -1140,6 +1277,56 @@ pub fn analyze(inp: &Inputs) -> Results {
             k
         }
     };
+
+    let ka_ref = (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2);
+    let (delta_pah, _delta_pav, delta_arm, seismic_frac, seismic_unstable) =
+        crate::retaining_wall::cantilever::propped_seismic_increment(
+            s.seismic,
+            s.kh.max(0.0),
+            s.gamma,
+            phi,
+            ka_ref,
+            s.seismic_coef,
+            hs,
+        );
+    if seismic_unstable {
+        return Results {
+            warnings: vec![format!(
+                "Mononobe–Okabe has no real wedge for φ = {}°, k_h = {}: φ − ψ ≤ 0 with ψ = arctan k_h. Reduce k_h.",
+                f1(s.phi),
+                f3(s.kh)
+            )],
+            ..Default::default()
+        };
+    }
+    let kae = if s.seismic == SeismicMethod::MononobeOkabe && s.kh > 0.0 {
+        crate::retaining_wall::cantilever::mononobe_okabe_kae(phi, 0.0, 0.0, s.kh.max(0.0))
+            .unwrap_or(0.0)
+    } else {
+        0.0
+    };
+    crate::retaining_wall::cantilever::add_seismic_earth_steps(
+        &mut b,
+        s.seismic,
+        s.kh.max(0.0),
+        s.gamma,
+        s.phi,
+        0.0,
+        ka_ref,
+        kae,
+        hs,
+        delta_pah,
+        0.0,
+        delta_arm,
+        s.seismic_coef,
+        &mut warnings,
+    );
+    if s.seismic.yielding() {
+        warnings.push(
+            "Mononobe–Okabe and Seed–Whitman assume the wall can yield to the active state. A basement wall propped at the top cannot: Wood (1973), about k_h γ H², is the usual choice for a nonyielding wall and gives roughly twice the force.".into(),
+        );
+    }
+    append_sdc_seismic_check(&mut b, s.seismic, sdc);
 
     // ------------------------------------------------------------------ 2. Loads
     let q_sur = ld.service(LoadPlace::Backfill);
@@ -1339,7 +1526,78 @@ pub fn analyze(inp: &Inputs) -> Results {
         "Normalweight concrete, λ = 1.0. E_s = 29,000 ksi (ACI 20.2.2.2).",
     );
 
-    let combos = strength_combos(ld, true);
+    // Seismic (E) load on the wall, service level: the earth-pressure increment
+    // as a linear trapezoid over the backfill height with its resultant at the
+    // method's height, plus the wall's own inertia k_h·γc·t over the full height.
+    let (se_top, se_bot) = crate::retaining_wall::cantilever::trapezoid(delta_pah, hs, seismic_frac);
+    let e_earth = Beam::new(lc, hs, (se_bot - se_top) / hs.max(1e-9), se_top, fixed);
+    let w_ir = if s.inertia && s.seismic.computes() && s.kh > 0.0 {
+        s.kh * w.gamma_c * h / 12.0
+    } else {
+        0.0
+    };
+    let e_wall = Beam::new(lc, lc, 0.0, w_ir, fixed);
+    let has_e = delta_pah > 0.0 || w_ir > 0.0;
+    let e_shear = |y: f64| e_earth.shear(y) + e_wall.shear(y);
+    let e_moment = |y: f64| e_earth.moment(y) + e_wall.moment(y);
+    let combos = propped_combos(ld, has_e);
+    // Service moment from E at the span (largest anywhere: conservative, since
+    // the E peak is higher up than the static one) and at the base.
+    let (m_seis_span, y_seis) = if has_e {
+        (0..=400)
+            .map(|i| {
+                let y = lc * i as f64 / 400.0;
+                (e_moment(y).max(0.0), y)
+            })
+            .fold((0.0f64, 0.0f64), |a, b| if b.0 > a.0 { b } else { a })
+    } else {
+        (0.0, 0.0)
+    };
+    let m_seis_base = if has_e && fixed {
+        (e_earth.m_base + e_wall.m_base).abs()
+    } else {
+        0.0
+    };
+    if has_e {
+        let r_top_e = e_earth.r_top + e_wall.r_top;
+        let r_bot_e = e_earth.r_bot + e_wall.r_bot;
+        b.add(
+            Group::Analysis,
+            "Seismic load on the wall and diaphragm reaction (E, service)",
+            vec![
+                cite(Source::Aashto, "11.6.5.3", "Distribution of the seismic increment"),
+                cite(Source::Wood, "Ch. 3", "Dynamic pressure on a rigid (nonyielding) wall"),
+                asce("12.11.1", "Structural walls: out-of-plane force"),
+                asce("12.11.2", "Anchorage of structural walls to diaphragms"),
+            ],
+            "p_E(y) = p_top + (p_bot − p_top)(Hₛ − y)/Hₛ ;  p_bot = 2ΔP_AE / [Hₛ(1 + r)] ;  r = (3f − 1)/(2 − 3f) ;  w_wall = k_h γc t",
+            format!(
+                "ΔP_AE = {} lb/ft at f = {} ;  w_wall = {} × {} × {}/12",
+                f0(delta_pah),
+                f2(seismic_frac),
+                f3(s.kh),
+                f0(w.gamma_c),
+                f2(h)
+            ),
+            format!(
+                "p_top = {} psf ;  p_bot = {} psf ;  w_wall = {} psf ;  R_top,E = {} lb/ft ;  R_base,E = {} lb/ft ;  M_E,span = {} lb-ft/ft at y = {} ft{}",
+                f0(se_top),
+                f0(se_bot),
+                f1(w_ir),
+                f0(r_top_e),
+                f0(r_bot_e),
+                f0(m_seis_span),
+                f2(y_seis),
+                if fixed { format!(" ;  M_E,base = {} lb-ft/ft", f0(m_seis_base)) } else { String::new() }
+            ),
+            None,
+            &format!(
+                "The increment is spread as a straight-line (trapezoid) pressure whose resultant sits at {} of the backfill height, instead of one point load: this gives the right shape of moment and the right split between the floor and the footing. With the resultant above H/2 the pressure is largest at the top. The wall's own inertia is {}. R_top,E is the extra (service-level E) force the floor diaphragm and its wall anchorage must take; the anchorage itself is designed by others to ASCE 7 §12.11.2, which may require more than this. The E span moment is the largest anywhere in the height and is added to the static moment at y₀, which is slightly conservative.",
+                f2(seismic_frac),
+                if w_ir > 0.0 { "included as a uniform load over the full wall height" } else { "not included (tick wall inertia to add it)" }
+            ),
+        );
+    }
     struct Flex {
         pu: f64,
         mua: f64,
@@ -1356,10 +1614,10 @@ pub fn analyze(inp: &Inputs) -> Results {
     }
     let ety = fy / ES;
     // as_t, d: tension steel and its effective depth; m_serv: service moment, lb-ft/ft;
-    // w_above: wall self-weight above the section, lb/ft.
-    let run = |cb: &Combo, as_t: f64, d: f64, m_serv: f64, w_above: f64| -> Flex {
+    // m_seis: service moment from ΔP_AE at this section; w_above: wall self-weight above, lb/ft.
+    let run = |cb: &Combo, as_t: f64, d: f64, m_serv: f64, m_seis: f64, w_above: f64| -> Flex {
         let pu = cb.f.d * w_above + ld.factored(LoadPlace::WallTop, &cb.f);
-        let mua = cb.fh * m_serv * 12.0;
+        let mua = (cb.fh * m_serv + cb.fe.abs() * m_seis) * 12.0;
         let ase = as_t + pu / fy * (h / 2.0) / d;
         let a = ase * fy / (0.85 * fc * 12.0);
         let c = a / b1;
@@ -1426,7 +1684,7 @@ pub fn analyze(inp: &Inputs) -> Results {
     };
     let flex: Vec<Flex> = combos
         .iter()
-        .map(|c| run(c, as_in, d, m_max, w_wall_above))
+        .map(|c| run(c, as_in, d, m_max, m_seis_span, w_wall_above))
         .collect();
     let gi = governing(&flex);
     let g = &flex[gi];
@@ -1540,7 +1798,7 @@ pub fn analyze(inp: &Inputs) -> Results {
         let w_wall_full = w.gamma_c * h / 12.0 * lc;
         let bflex: Vec<Flex> = combos
             .iter()
-            .map(|c| run(c, as_out, d_out, m_base, w_wall_full))
+            .map(|c| run(c, as_out, d_out, m_base, m_seis_base, w_wall_full))
             .collect();
         let bi = governing(&bflex);
         let bg = &bflex[bi];
@@ -1678,8 +1936,17 @@ pub fn analyze(inp: &Inputs) -> Results {
     let vc_b =
         (8.0 * lam_b * rho_b.powf(1.0 / 3.0) * sqrt_fc).min(5.0 * sqrt_fc) * 12.0 * d_vb.max(0.0);
     let yb = (d_vb.max(0.0) / 12.0).min(lc);
-    let vu_base = 1.6 * beam.shear(yb).abs();
-    let vu_top = 1.6 * beam.shear((lc - d / 12.0).max(0.0)).abs();
+    let y_top_v = (lc - d / 12.0).max(0.0);
+    let v_seis_base = if has_e { e_shear(yb).abs() } else { 0.0 };
+    let v_seis_top = if has_e { e_shear(y_top_v).abs() } else { 0.0 };
+    let vu_base = combos
+        .iter()
+        .map(|c| c.fh * beam.shear(yb).abs() + c.fe.abs() * v_seis_base)
+        .fold(0.0f64, f64::max);
+    let vu_top = combos
+        .iter()
+        .map(|c| c.fh * beam.shear(y_top_v).abs() + c.fe.abs() * v_seis_top)
+        .fold(0.0f64, f64::max);
     b.add(
         Group::WallShear,
         "One-way shear strength of the wall",
@@ -2135,6 +2402,8 @@ pub fn analyze(inp: &Inputs) -> Results {
         all_ok,
         kind: WallType::Propped,
         cant: None,
+        delta_pah,
+        delta_arm,
     }
 }
 
@@ -2535,4 +2804,44 @@ mod tests {
         assert_eq!(st.n, "2.2");
         assert!(st.refs.iter().any(|c| c.loc == "Eq. (11-9)" && !c.confirm));
     }
+
+    /// The distributed (trapezoid) form of a load equals the sum of many point
+    /// loads: checks the superposition used for the seismic increment.
+    #[test]
+    fn trapezoid_beam_matches_point_loads() {
+        for fixed in [false, true] {
+            let (l, hs, pt, pb) = (12.0, 10.0, 160.0, 40.0);
+            let beam = Beam::new(l, hs, (pb - pt) / hs, pt, fixed);
+            let n = 4000;
+            let dy = hs / n as f64;
+            let (mut r_top, mut m_b, mut m6) = (0.0, 0.0, 0.0);
+            for k in 0..n {
+                let y = (k as f64 + 0.5) * dy;
+                let p = (pb + (pt - pb) * y / hs) * dy;
+                let (_, rt, mb) = Beam::point_load(l, y, p, fixed);
+                r_top += rt;
+                m_b += mb;
+                m6 += beam.point_vm(y, p, 6.0, fixed).1;
+            }
+            assert!((beam.r_top - r_top).abs() < 1e-3 * r_top, "{fixed}: {} vs {r_top}", beam.r_top);
+            assert!((beam.m_base - m_b).abs() < 1e-3 * m_b.max(1.0), "{fixed}: {} vs {m_b}", beam.m_base);
+            assert!((beam.moment(6.0) - m6).abs() < 1e-3 * m6.abs(), "{fixed}: {} vs {m6}", beam.moment(6.0));
+        }
+    }
+
+    #[test]
+    fn propped_wood_with_wall_inertia() {
+        let mut i = Inputs::default();
+        i.soil.seismic = SeismicMethod::Wood;
+        i.soil.kh = 0.4;
+        let r0 = analyze(&i);
+        let s0 = step(&r0, "Seismic load on the wall and diaphragm reaction (E, service)");
+        assert!(s0.result.contains("w_wall = 0.0 psf"), "{}", s0.result);
+        i.soil.inertia = true;
+        let r1 = analyze(&i);
+        let s1 = step(&r1, "Seismic load on the wall and diaphragm reaction (E, service)");
+        assert!(!s1.result.contains("w_wall = 0.0 psf"), "{}", s1.result);
+        assert!(s1.refs.iter().any(|c| c.source == crate::retaining_wall::refs::Source::Wood));
+    }
 }
+

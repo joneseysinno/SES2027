@@ -19,6 +19,8 @@ members = [
     "suites/analysis-ui",
     "suites/invoice",
     "suites/invoice-ui",
+    "suites/plan",
+    "suites/plan-ui",
 ]
 
 [workspace.package]
@@ -56,6 +58,8 @@ suite-analysis = { path = "suites/analysis", default-features = false }
 suite-analysis-ui = { path = "suites/analysis-ui" }
 suite-invoice = { path = "suites/invoice", default-features = false }
 suite-invoice-ui = { path = "suites/invoice-ui" }
+suite-plan = { path = "suites/plan", default-features = false }
+suite-plan-ui = { path = "suites/plan-ui" }
 
 # Storage: ruvector-graph (embedded redb). infinite-db stays available for the
 # shelved ses-graph feature, but is not linked by default.

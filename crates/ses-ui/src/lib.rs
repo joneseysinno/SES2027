@@ -13,6 +13,7 @@
 mod action;
 mod components;
 mod data;
+mod expr;
 mod fields;
 pub mod files;
 mod gallery;
@@ -35,7 +36,11 @@ pub use data::{
     use_projects,
 };
 use dioxus::prelude::*;
-pub use fields::{Checkbox, Field, NumberField, ProjectSelect, TextArea, TextInput};
+pub use expr::{evaluate as evaluate_expression, format_number};
+pub use fields::{
+    Checkbox, Citation, EngineerInput, EngineerOutput, Field, NumberField, ProjectSelect, TextArea,
+    TextInput,
+};
 pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use scope::{

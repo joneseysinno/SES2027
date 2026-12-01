@@ -13,6 +13,7 @@ use suite_analysis::dto::*;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::DesignCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
+use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::{calculator_path, run_path};
 
 /// What the route asked for.
@@ -181,6 +182,10 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         suite_analysis::retaining_wall::ID => {
             let seed = seeded.cloned();
             rsx! { RetainingWallWorkbench { seed } }
+        }
+        suite_analysis::wood_diaphragm::ID => {
+            let seed = seeded.cloned();
+            rsx! { WoodDiaphragmWorkbench { seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

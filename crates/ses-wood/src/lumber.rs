@@ -17,8 +17,9 @@ impl Species {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Grade {
+    #[default]
     No2,
 }
 
@@ -33,10 +34,13 @@ impl Grade {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Values {
     pub fb: f64,
+    pub ft: f64,
     pub fv: f64,
     pub fc: f64,
     pub e: f64,
     pub e_min: f64,
+    /// Specific gravity for SDPWS diaphragm framing adjustment (NDS Supplement).
+    pub g: f64,
     pub cm: f64,
     pub ct: f64,
 }
@@ -48,21 +52,37 @@ pub fn values(species: Species, grade: Grade) -> Values {
     match species {
         Species::DougFirLarch => Values {
             fb: 900.0,
+            ft: 575.0,
             fv: 180.0,
             fc: 1350.0,
             e: 1_600_000.0,
             e_min: 580_000.0,
+            g: 0.50,
             cm: 1.0,
             ct: 1.0,
         },
         Species::Spf => Values {
             fb: 875.0,
+            ft: 450.0,
             fv: 135.0,
             fc: 1150.0,
             e: 1_400_000.0,
             e_min: 510_000.0,
+            g: 0.42,
             cm: 1.0,
             ct: 1.0,
         },
+    }
+}
+
+/// NDS Table 4A tension size factor CF for visually graded dimension lumber.
+pub fn tension_size_factor(nom: crate::section::Nominal) -> f64 {
+    use crate::section::Nominal;
+    match nom {
+        Nominal::N2x4 | Nominal::N2x6 => 1.5,
+        Nominal::N2x8 => 1.5,
+        Nominal::N2x10 => 1.4,
+        Nominal::N2x12 => 1.4,
+        Nominal::N4x4 => 1.5,
     }
 }

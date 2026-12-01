@@ -646,3 +646,92 @@ async fn dev_bypass_admits_requests_as_the_first_administrator() {
     .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// A project laid out from a starter template, worked through the planning
+/// API, and seen by the drafter it was handed to.
+#[tokio::test]
+async fn a_starter_template_becomes_a_planned_project() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (status, _) = call(&h, Method::POST, "/api/people", Some(&token), Some(json!({ "name": "Dee", "email": "dee@ses.test", "password": "dee password 12", "roles": ["drafter"] }))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let dee = login(&h, "dee@ses.test", "dee password 12").await;
+    let dee_id = dee["principal"]["person"].as_str().unwrap().to_string();
+    let dee_token = dee["tokens"]["access"].as_str().unwrap().to_string();
+
+    let (status, templates) =
+        call(&h, Method::GET, "/api/plan/templates", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let names: Vec<&str> = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names, ["Residential Wood", "Residential ICF", "BTH", "Lift Plans"]);
+    let icf = templates[1]["id"].as_str().unwrap();
+
+    let (status, copy) = call(
+        &h,
+        Method::POST,
+        &format!("/api/plan/templates/{icf}/duplicate"),
+        Some(&token),
+        Some(json!({ "name": "ICF basement only" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{copy}");
+    assert_eq!(copy["name"], "ICF basement only");
+
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Heritage Homes", "code": "HH" }))).await;
+    let (status, plan) = call(
+        &h,
+        Method::POST,
+        "/api/plan/projects",
+        Some(&token),
+        Some(json!({
+            "project": { "code": "HH101", "name": "Bailey ICF", "client": client["id"], "category": "ICF" },
+            "template": icf,
+            "start": "2027-01-04",
+            "leads": [{ "department": "Drafting", "person": dee_id }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    let drafting: Vec<&Value> = plan["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["department"] == "Drafting")
+        .collect();
+    assert!(!drafting.is_empty());
+    assert!(drafting.iter().all(|t| t["assignee"] == dee_id.as_str()));
+
+    // The drafter sees the job, finds the work, and moves it along.
+    let (status, mine) = call(&h, Method::GET, "/api/plan/my-work", Some(&dee_token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(mine.as_array().unwrap().len(), drafting.len());
+    let tid = drafting[0]["id"].as_str().unwrap();
+    let (status, after) = call(
+        &h,
+        Method::PATCH,
+        &format!("/api/plan/tasks/{tid}"),
+        Some(&dee_token),
+        Some(json!({ "stage": "done" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{after}");
+    // The project suite agrees the task is done, so time and invoices line up.
+    let (_, detail) = call(&h, Method::GET, &format!("/api/project/projects/{pid}"), Some(&token), None).await;
+    let task = detail["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == tid)
+        .unwrap();
+    assert_eq!(task["status"], "done");
+    // And the feed says what happened.
+    let (_, feed) = call(&h, Method::GET, &format!("/api/project/projects/{pid}/activity"), Some(&token), None).await;
+    assert!(feed.to_string().contains("from template"), "{feed}");
+}

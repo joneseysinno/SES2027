@@ -6,6 +6,7 @@ mod design_criteria;
 mod retaining_wall;
 mod suite;
 mod tree;
+mod wood_diaphragm;
 
 pub use suite::{
     AnalysisPage, CalculatorPage, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,

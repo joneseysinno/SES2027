@@ -785,7 +785,15 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     let mut notes = vec![
         format!("1. Concrete f′c = {} psi normalweight; reinforcement f_y = {} ksi.", commas(w.fc, 0), trim(w.fy / 1000.0)),
         format!("2. Soil: {} — γ = {} pcf, φ = {}°, {}; allowable bearing {} psf{}.", so.description, trim(so.gamma), trim(so.phi), lateral, commas(so.q_allow, 0), qa_basis),
-        "3. Drained backfill assumed: provide wall drainage. No hydrostatic or seismic pressure included.".to_string(),
+        if so.seismic.computes() && so.kh > 0.0 {
+            format!(
+                "3. Drained backfill assumed: provide wall drainage. Seismic earth pressure ({}) with k_h = {} included in seismic combinations.",
+                so.seismic.name(),
+                trim(so.kh)
+            )
+        } else {
+            "3. Drained backfill assumed: provide wall drainage. No hydrostatic pressure included.".to_string()
+        },
         "4. Do not backfill until the floor diaphragm and slab-on-grade are in place, or brace the wall.".to_string(),
         "5. Design per ACI 318-19; earth pressure and bearing per Bowles, Foundation Analysis and Design, 5th ed.".to_string(),
     ];
@@ -1390,9 +1398,17 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         bx,
         by + 56.0,
         &format!(
-            "Pₐₕ = {}, P_q = {} lb/ft",
+            "Pₐₕ = {}, P_q = {} lb/ft{}",
             commas(c.pah, 0),
             commas(c.pqh, 0),
+            if c.delta_pah > 0.0 {
+                format!(
+                    "; ΔP_AE = {} at 0.6H′",
+                    commas(c.delta_pah, 0)
+                )
+            } else {
+                String::new()
+            }
         ),
         "ts",
         "start",
@@ -1423,7 +1439,14 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     let notes = [
         format!("1. Concrete f′c = {} psi normalweight; reinforcement f_y = {} ksi.", commas(w.fc, 0), trim(w.fy / 1000.0)),
         format!("2. Soil: {} — {}; allowable bearing {} psf.", so.description, lateral, commas(so.q_allow, 0)),
-        "3. Drained backfill assumed: provide weep holes or a drain. No hydrostatic or seismic pressure included.".to_string(),
+        if c.delta_pah > 0.0 {
+            format!(
+                "3. Drained backfill assumed: provide weep holes or a drain. Seismic earth-pressure increment ΔP_AE = {} lb/ft at 0.6H′ included in seismic combinations.",
+                commas(c.delta_pah, 0)
+            )
+        } else {
+            "3. Drained backfill assumed: provide weep holes or a drain. No hydrostatic pressure included.".to_string()
+        },
         "4. Provide vertical contraction joints in the stem. Footing top bars extend past the stem into the toe.".to_string(),
         "5. Design per ACI 318-19; earth pressure, stability and bearing per Bowles, 5th ed.".to_string(),
     ];
@@ -1502,6 +1525,7 @@ const LOADS_STYLE: &str = r#"
 .k-L{stroke:#1f4e79;fill:#1f4e79}
 .k-Lr{stroke:#2f7a3a;fill:#2f7a3a}
 .k-S{stroke:#6a3d9a;fill:#6a3d9a}
+.k-E{stroke:#a13d2d;fill:#a13d2d}
 .karrow{stroke-width:1.8;fill:none}
 .tk{font:bold 12px Arial,Helvetica,sans-serif;fill:#fff}
 .press2{fill:#e7d9bd;fill-opacity:.8;stroke:#8a5a12;stroke-width:1.2}
@@ -1523,13 +1547,33 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
         "th",
         "start",
     );
-    s.text(32.0, 62.0, "Service values on a 1 ft strip. Section drawn to scale with the sizes chosen by the designer.", "ts", "start");
+    let seismic_line = if r.delta_pah > 0.0 {
+        format!(
+            " Service values on a 1 ft strip. Seismic earth-pressure increment ΔP_AE = {} lb/ft (E) at {} above the pressure base is drawn for the seismic combinations.",
+            commas(r.delta_pah, 0),
+            ft_in(r.delta_arm)
+        )
+    } else if so.seismic == crate::retaining_wall::SeismicMethod::IncludedInReport {
+        " Service values on a 1 ft strip. Seismic earth pressure is included in the reported lateral pressure (no separate ΔP_AE).".to_string()
+    } else {
+        " Service values on a 1 ft strip. Section drawn to scale with the sizes chosen by the designer.".to_string()
+    };
+    s.text(32.0, 62.0, &seismic_line, "ts", "start");
     // legend
     let mut lx = 32.0;
     for k in LoadKind::ALL {
         tag(&mut s, lx, 86.0, k);
         s.text(lx + 34.0, 90.0, k.name(), "ts", "start");
         lx += 120.0;
+    }
+    // Earthquake class for the seismic earth-pressure increment (not a LoadKind line).
+    if r.delta_pah > 0.0 {
+        let _ = write!(
+            s.0,
+            r#"<rect x="{lx:.1}" y="78.0" width="28" height="16" rx="3" class="k-E"/>"#
+        );
+        s.text(lx + 14.0, 90.5, "E", "tk", "middle");
+        s.text(lx + 34.0, 90.0, "Seismic earth (ΔP_AE)", "ts", "start");
     }
 
     if r.steps.is_empty() {
@@ -1789,6 +1833,33 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
         }
     }
 
+    // Seismic earth-pressure increment ΔP_AE as a point load at its resultant height.
+    // For a cantilever the arm is from the bottom of the footing (virtual back);
+    // for a basement wall it is from the top of footing (stem base).
+    if r.delta_pah > 0.0 {
+        let y_base = if cant { bot_y } else { y_ftg_top };
+        let ya = (y_base - r.delta_arm * sc).clamp(y_top + 8.0, y_ftg_top - 4.0);
+        s.arrow(xs - 90.0, ya, xs - 2.0, ya, "karrow k-E");
+        let _ = write!(
+            s.0,
+            r#"<rect x="{:.1}" y="{:.1}" width="28" height="16" rx="3" class="k-E"/>"#,
+            soil_left + 10.0,
+            ya - 8.0
+        );
+        s.text(soil_left + 24.0, ya + 4.5, "E", "tk", "middle");
+        s.text(
+            soil_left + 44.0,
+            ya + 4.0,
+            &format!(
+                "ΔP_AE = {} lb/ft at {} (seismic earth pressure)",
+                commas(r.delta_pah, 0),
+                ft_in(r.delta_arm)
+            ),
+            "ts",
+            "start",
+        );
+    }
+
     // solved sizes
     s.vdim(
         xi + 18.0,
@@ -1987,6 +2058,24 @@ mod tests {
         ] {
             assert!(svg.contains(t), "missing {t}");
         }
+        assert!(!svg.contains("NaN") && !svg.contains("\"inf"));
+    }
+
+    #[test]
+    fn loads_sheet_shows_seismic_earth_pressure() {
+        use crate::retaining_wall::inputs::SeismicMethod;
+        let mut i = Inputs::cantilever_example();
+        i.soil.seismic = SeismicMethod::SeedWhitman;
+        i.soil.kh = 0.2;
+        let r = analyze(&i);
+        assert!(r.delta_pah > 0.0);
+        let svg = loads_svg(&i, &r);
+        assert!(svg.contains("ΔP_AE"), "missing ΔP_AE label");
+        assert!(svg.contains("k-E"), "missing seismic class");
+        assert!(
+            svg.contains("seismic earth pressure"),
+            "missing seismic note in header or callout"
+        );
         assert!(!svg.contains("NaN") && !svg.contains("\"inf"));
     }
 

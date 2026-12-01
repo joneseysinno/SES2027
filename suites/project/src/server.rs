@@ -9,6 +9,7 @@ mod routes;
 mod service;
 mod tasks;
 mod time;
+mod work;
 
 pub use routes::router;
 pub use service::ProjectService;

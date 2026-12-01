@@ -16,6 +16,10 @@ use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
 };
+use suite_plan_ui::{
+    MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanTree, PlanningFrame,
+    ProjectPlanPage, TemplatePage, TemplatesPage,
+};
 use suite_project_ui::{
     ApprovalsPage, ContactPage, ContactsPage, ImportContactsPage, MyTimePage, OverviewFrame,
     OverviewTree, ProjectActivityPage, ProjectPage, ProjectTasksPage, ProjectTeamPage,
@@ -66,6 +70,8 @@ pub enum Route {
                     #[route("/activity")]
                     ProjectActivityPage { id: String },
                 #[end_layout]
+                #[route("/plan")]
+                ProjectPlanPage { id: String },
                 #[route("/engineering")]
                 ProjectEngineeringPage { id: String },
                 #[route("/engineering/runs/:run")]
@@ -86,6 +92,19 @@ pub enum Route {
                 #[end_layout]
             #[end_layout]
         #[end_nest]
+        // --- planning suite (fixed segments before :id / :template) ---
+        #[layout(PlanningLayout)]
+            #[route("/planning")]
+            TemplatesPage {},
+            #[route("/planning/my-work")]
+            MyWorkPage {},
+            #[route("/planning/new")]
+            NewPlannedProjectPage {},
+            #[route("/planning/new/:template")]
+            NewFromTemplatePage { template: String },
+            #[route("/planning/templates/:id")]
+            TemplatePage { id: String },
+        #[end_layout]
         // --- analysis suite ---
         #[route("/analysis")]
         AnalysisPage {},
@@ -136,6 +155,12 @@ fn ProjectsLayout() -> Element {
 #[component]
 fn OverviewLayout(id: ReadSignal<String>) -> Element {
     rsx! { OverviewFrame { project: id, Outlet::<Route> {} } }
+}
+
+/// Ribbon for the planning pages outside a project.
+#[component]
+fn PlanningLayout() -> Element {
+    rsx! { PlanningFrame { Outlet::<Route> {} } }
 }
 
 /// Ribbon for a project's billing pages (the scope comes from [`ProjectLayout`]).
@@ -197,6 +222,7 @@ pub fn tree_branch(
 ) -> Option<Element> {
     match section {
         "overview" => Some(rsx! { OverviewTree { project, current } }),
+        "plan" => Some(rsx! { PlanTree { project, current } }),
         "engineering" => Some(rsx! { EngineeringTree { project, current } }),
         "billing" => Some(rsx! { BillingTree { project, current } }),
         _ => None,
@@ -209,6 +235,7 @@ pub fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_project::ProjectSuite),
         Box::new(suite_analysis::AnalysisSuite),
         Box::new(suite_invoice::InvoiceSuite),
+        Box::new(suite_plan::PlanSuite),
     ]
 }
 
@@ -257,6 +284,30 @@ mod tests {
             Ok(Route::ProjectInvoicePage { .. })
         ));
         assert!(matches!(Route::from_str("/time"), Ok(Route::MyTimePage {})));
+        assert!(matches!(
+            Route::from_str("/projects/p1/plan"),
+            Ok(Route::ProjectPlanPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/planning"),
+            Ok(Route::TemplatesPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/my-work"),
+            Ok(Route::MyWorkPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/new"),
+            Ok(Route::NewPlannedProjectPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/new/15.00000000000001"),
+            Ok(Route::NewFromTemplatePage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/planning/templates/15.00000000000001"),
+            Ok(Route::TemplatePage { .. })
+        ));
         assert!(matches!(
             Route::from_str("/contacts"),
             Ok(Route::ContactsPage {})

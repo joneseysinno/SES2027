@@ -1,0 +1,470 @@
+use std::sync::Arc;
+
+use ses_graph::GraphDb;
+use ses_ports::{Graph, NodeRef, Op, Principal, ProjectBasics, Role, SesError, SuiteMeta, spaces};
+use suite_project::ProjectSuite;
+use suite_project::server::ProjectService;
+
+use super::PlanService;
+use crate::PlanSuite;
+use crate::dto::*;
+use crate::schedule::{is_workday, parse_date};
+
+struct World {
+    plan: PlanService,
+    project: Arc<ProjectService>,
+    graph: Arc<GraphDb>,
+    _dir: tempfile::TempDir,
+}
+
+fn world() -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    graph.declare(&[spaces::PERSON]).unwrap();
+    graph.declare(ProjectSuite.spaces()).unwrap();
+    graph.declare(PlanSuite.spaces()).unwrap();
+    let project = Arc::new(ProjectService::new(graph.clone()));
+    let plan = PlanService::new(graph.clone(), project.clone(), project.clone());
+    plan.seed_starters().unwrap();
+    World {
+        plan,
+        project,
+        graph,
+        _dir: dir,
+    }
+}
+
+fn person(w: &World, name: &str, roles: &[Role]) -> Principal {
+    let node = w.graph.alloc_node(spaces::PERSON).unwrap();
+    w.graph
+        .apply(vec![
+            Op::put_json(node, &serde_json::json!({ "name": name })).unwrap(),
+        ])
+        .unwrap();
+    Principal {
+        person: node,
+        name: name.into(),
+        email: format!("{name}@example.com"),
+        roles: roles.to_vec(),
+    }
+}
+
+fn starter(w: &World, p: &Principal, key: &str) -> TemplateDto {
+    w.plan
+        .list_templates(p, false)
+        .unwrap()
+        .into_iter()
+        .find(|t| t.starter.as_deref() == Some(key))
+        .unwrap()
+}
+
+fn client(w: &World, p: &Principal) -> NodeRef {
+    w.project
+        .create_client(
+            p,
+            suite_project::dto::NewClient {
+                name: "Heritage Homes".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id
+}
+
+fn basics(client: NodeRef, code: &str) -> ProjectBasics {
+    ProjectBasics {
+        code: code.into(),
+        name: "Bailey Residence".into(),
+        client: Some(client),
+        category: "house".into(),
+        ..Default::default()
+    }
+}
+
+/// An engineer opens a Residential Wood job with a drafter and a field lead.
+fn wood_job(w: &World) -> (Principal, Principal, Principal, PlanDto) {
+    let eng = person(w, "Erin", &[Role::Engineer]);
+    let drafter = person(w, "Dana", &[Role::Drafter]);
+    let field = person(w, "Cal", &[]);
+    let c = client(w, &eng);
+    let t = starter(w, &eng, "residential-wood");
+    let plan = w
+        .plan
+        .create_project(
+            &eng,
+            NewPlannedProject {
+                project: basics(c, "HH101"),
+                template: Some(t.id),
+                // A Friday, so the weekend has to be skipped.
+                start: Some("2027-01-01".into()),
+                leads: vec![
+                    Lead {
+                        department: "Drafting".into(),
+                        person: drafter.person,
+                    },
+                    Lead {
+                        department: "construction management".into(),
+                        person: field.person,
+                    },
+                    Lead {
+                        department: "Engineering".into(),
+                        person: eng.person,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+    (eng, drafter, field, plan)
+}
+
+fn find<'a>(plan: &'a PlanDto, name: &str) -> &'a PlanTaskDto {
+    plan.tasks
+        .iter()
+        .find(|t| t.name == name)
+        .unwrap_or_else(|| panic!("no task {name}"))
+}
+
+#[test]
+fn starters_are_seeded_once() {
+    let w = world();
+    let admin = person(&w, "Ada", &[Role::Admin]);
+    assert_eq!(w.plan.seed_starters().unwrap(), 0);
+    let names: Vec<String> = w
+        .plan
+        .list_templates(&admin, false)
+        .unwrap()
+        .into_iter()
+        .map(|t| t.body.name)
+        .collect();
+    assert_eq!(names, ["Residential Wood", "Residential ICF", "BTH", "Lift Plans"]);
+}
+
+#[test]
+fn duplicates_are_independent() {
+    let w = world();
+    let eng = person(&w, "Erin", &[Role::Engineer]);
+    let wood = starter(&w, &eng, "residential-wood");
+    let copy = w.plan.duplicate_template(&eng, wood.id, None).unwrap();
+    assert_eq!(copy.body.name, "Copy of Residential Wood");
+    assert_eq!(copy.starter, None);
+    assert_eq!(copy.body.tasks.len(), wood.body.tasks.len());
+    let again = w.plan.duplicate_template(&eng, wood.id, None).unwrap();
+    assert_eq!(again.body.name, "Copy of Residential Wood (2)");
+
+    let mut body = copy.body.clone();
+    body.name = "Wood - big custom home".into();
+    body.tasks.retain(|t| t.department != "Construction Management");
+    // Drop dependencies on the removed tasks, as the editor does.
+    let keys: Vec<String> = body.tasks.iter().map(|t| t.key.clone()).collect();
+    for t in body.tasks.iter_mut() {
+        t.depends_on.retain(|d| keys.contains(d));
+    }
+    w.plan.update_template(&eng, copy.id, body).unwrap();
+    let original = w.plan.get_template(&eng, wood.id).unwrap();
+    assert_eq!(original.body, wood.body);
+
+    // Starters can be archived, not deleted; copies can be deleted.
+    assert!(matches!(
+        w.plan.delete_template(&eng, wood.id),
+        Err(SesError::Conflict(_))
+    ));
+    w.plan.archive_template(&eng, wood.id, true).unwrap();
+    assert_eq!(w.plan.list_templates(&eng, false).unwrap().len(), 5);
+    assert_eq!(w.plan.list_templates(&eng, true).unwrap().len(), 6);
+    w.plan.delete_template(&eng, again.id).unwrap();
+}
+
+#[test]
+fn only_project_starters_edit_templates() {
+    let w = world();
+    let drafter = person(&w, "Dana", &[Role::Drafter]);
+    let wood = starter(&w, &drafter, "residential-wood");
+    assert!(!wood.can_edit);
+    assert!(matches!(
+        w.plan.duplicate_template(&drafter, wood.id, None),
+        Err(SesError::Forbidden(_))
+    ));
+}
+
+#[test]
+fn bad_templates_are_explained() {
+    let w = world();
+    let eng = person(&w, "Erin", &[Role::Engineer]);
+    let mut body = starter(&w, &eng, "bth").body;
+    body.tasks[1].depends_on = vec![body.tasks[2].key.clone()];
+    body.tasks[2].depends_on = vec![body.tasks[1].key.clone()];
+    let err = w.plan.create_template(&eng, body).unwrap_err();
+    assert!(err.message().contains("circle"), "{err}");
+}
+
+#[test]
+fn a_template_becomes_a_scheduled_staffed_project() {
+    let w = world();
+    let (eng, drafter, field, plan) = wood_job(&w);
+    let template = starter(&w, &eng, "residential-wood");
+    assert_eq!(plan.tasks.len(), template.body.tasks.len());
+    assert_eq!(plan.phases.len(), template.body.phases.len());
+    assert_eq!(plan.templates, ["Residential Wood"]);
+    assert_eq!(plan.project.code, "HH101");
+
+    // Departments went to their leads; Office had no lead.
+    for t in &plan.tasks {
+        let want = match t.department.as_str() {
+            "Drafting" => Some(drafter.person),
+            "Construction Management" => Some(field.person),
+            "Engineering" => Some(eng.person),
+            _ => None,
+        };
+        assert_eq!(t.assignee, want, "{}", t.name);
+        let (s, d) = (t.start.clone().unwrap(), t.due.clone().unwrap());
+        assert!(is_workday(parse_date(&s).unwrap()), "{} starts on a weekend", t.name);
+        assert!(d >= s);
+    }
+    // The job starts on the Friday; the next task waits for Monday.
+    assert_eq!(find(&plan, "Open job, confirm scope and fee").start.as_deref(), Some("2027-01-01"));
+    let collect = find(&plan, "Collect plans and site information");
+    assert_eq!(collect.start.as_deref(), Some("2027-01-04"));
+    assert_eq!(collect.waiting_on.len(), 1);
+
+    // Leads joined the team, so they can see the job and log time.
+    let detail = w.project.project_detail(&eng, plan.project.id).unwrap();
+    assert_eq!(detail.members.len(), 3);
+    assert!(w.plan.plan(&drafter, plan.project.id).is_ok());
+}
+
+#[test]
+fn done_follows_the_project_suite() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let open = find(&plan, "Open job, confirm scope and fee").id;
+    let after = w
+        .plan
+        .edit_task(&eng, open, EditPlanTask { stage: Some(Stage::Done), ..Default::default() })
+        .unwrap();
+    assert!(find(&after, "Open job, confirm scope and fee").done());
+    assert!(find(&after, "Collect plans and site information").waiting_on.is_empty());
+
+    // Reopened on the project's own Tasks list: the plan follows.
+    w.project
+        .set_task_status(&eng, open, suite_project::dto::TaskStatus::Open)
+        .unwrap();
+    let plan = w.plan.plan(&eng, plan.project.id).unwrap();
+    assert_eq!(find(&plan, "Open job, confirm scope and fee").stage, Stage::Todo);
+
+    // In-progress and review are the plan's own.
+    let plan = w
+        .plan
+        .edit_task(&eng, open, EditPlanTask { stage: Some(Stage::Review), ..Default::default() })
+        .unwrap();
+    assert_eq!(find(&plan, "Open job, confirm scope and fee").stage, Stage::Review);
+}
+
+#[test]
+fn my_work_lists_my_open_tasks_soonest_first() {
+    let w = world();
+    let (_, drafter, _, _) = wood_job(&w);
+    let mine = w.plan.my_work(&drafter).unwrap();
+    assert!(!mine.is_empty());
+    assert!(mine.iter().all(|m| m.task.department == "Drafting"));
+    let dues: Vec<String> = mine.iter().map(|m| m.task.due.clone().unwrap()).collect();
+    let mut sorted = dues.clone();
+    sorted.sort();
+    assert_eq!(dues, sorted);
+    assert_eq!(mine[0].phase, "Drafting");
+}
+
+#[test]
+fn edits_are_checked() {
+    let w = world();
+    let (eng, drafter, _, plan) = wood_job(&w);
+    let a = find(&plan, "Gravity design: joists, beams, headers, posts").id;
+    let b = find(&plan, "Framing plans").id;
+    // b already waits on a; a waiting on b would be a circle.
+    let err = w
+        .plan
+        .edit_task(&eng, a, EditPlanTask { depends_on: Some(vec![b]), ..Default::default() })
+        .unwrap_err();
+    assert!(err.message().contains("circle"), "{err}");
+    let err = w
+        .plan
+        .edit_task(
+            &eng,
+            a,
+            EditPlanTask {
+                start: Some(Some("2027-02-10".into())),
+                due: Some(Some("2027-02-01".into())),
+                ..Default::default()
+            },
+        )
+        .unwrap_err();
+    assert!(err.message().contains("before"), "{err}");
+
+    // Members tick checklists and change dates; clearing works with null.
+    let plan = w
+        .plan
+        .edit_task(
+            &drafter,
+            b,
+            EditPlanTask {
+                due: Some(None),
+                checklist: Some(vec![CheckItem { text: "Level 1".into(), done: true }]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let t = find(&plan, "Framing plans");
+    assert_eq!(t.due, None);
+    assert_eq!(t.checklist.len(), 1);
+
+    // Someone off the project cannot touch it.
+    let stranger = person(&w, "Sam", &[Role::Drafter]);
+    assert!(matches!(
+        w.plan.edit_task(&stranger, b, EditPlanTask::default()),
+        Err(SesError::Forbidden(_))
+    ));
+    // A drafter (not a manager) cannot pull a new person onto the team.
+    assert!(matches!(
+        w.plan.edit_task(
+            &drafter,
+            b,
+            EditPlanTask { assignee: Some(Some(stranger.person)), ..Default::default() }
+        ),
+        Err(SesError::Forbidden(_))
+    ));
+    // The project manager can, and the new person joins the team.
+    w.plan
+        .edit_task(
+            &eng,
+            b,
+            EditPlanTask { assignee: Some(Some(stranger.person)), ..Default::default() },
+        )
+        .unwrap();
+    assert!(w.plan.plan(&stranger, plan.project.id).is_ok());
+}
+
+#[test]
+fn rescheduling_keeps_order_and_length() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let before = find(&plan, "Framing plans").clone();
+    let moved = w.plan.reschedule(&eng, plan.project.id, "2027-03-01").unwrap();
+    let after = find(&moved, "Framing plans");
+    assert_eq!(moved.start.as_deref(), Some("2027-03-01"));
+    assert!(after.start > before.start);
+    let len = |t: &PlanTaskDto| {
+        crate::schedule::workdays_between(
+            parse_date(t.start.as_deref().unwrap()).unwrap(),
+            parse_date(t.due.as_deref().unwrap()).unwrap(),
+        )
+    };
+    assert_eq!(len(after), len(&before));
+    for t in &moved.tasks {
+        for d in &t.depends_on {
+            let dep = moved.task(*d).unwrap();
+            assert!(t.start > dep.due, "{} starts before {} ends", t.name, dep.name);
+        }
+    }
+}
+
+#[test]
+fn a_second_template_adds_to_the_plan() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let lift = starter(&w, &eng, "lift-plan");
+    let both = w
+        .plan
+        .apply_template(
+            &eng,
+            plan.project.id,
+            ApplyTemplate { template: lift.id, start: None, leads: vec![] },
+        )
+        .unwrap();
+    assert_eq!(both.tasks.len(), plan.tasks.len() + lift.body.tasks.len());
+    // "Intake & setup", "Drafting" and "Review & stamp" are shared.
+    assert!(both.phases.len() < plan.phases.len() + lift.body.phases.len());
+    assert_eq!(both.templates, ["Residential Wood", "Lift Plans"]);
+    assert_eq!(w.plan.get_template(&eng, lift.id).unwrap().used, 1);
+}
+
+#[test]
+fn a_plan_saves_back_as_a_template() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let saved = w
+        .plan
+        .save_as_template(
+            &eng,
+            plan.project.id,
+            SaveAsTemplate { name: "Bailey as built".into(), ..Default::default() },
+        )
+        .unwrap();
+    assert_eq!(saved.body.tasks.len(), plan.tasks.len());
+    let original = starter(&w, &eng, "residential-wood");
+    assert_eq!(
+        crate::schedule::template_span(&saved.body),
+        crate::schedule::template_span(&original.body)
+    );
+}
+
+#[test]
+fn tasks_with_time_cannot_be_removed() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let open = find(&plan, "Open job, confirm scope and fee").id;
+    let notes = find(&plan, "General notes and schedules").id;
+    let d = time::OffsetDateTime::now_utc().date();
+    w.project
+        .create_time(
+            &eng,
+            suite_project::dto::NewTimeEntry {
+                task: open,
+                date: format!("{:04}-{:02}-{:02}", d.year(), d.month() as u8, d.day()),
+                minutes: 30,
+                note: String::new(),
+                billable: true,
+            },
+        )
+        .unwrap();
+    assert!(matches!(w.plan.remove_task(&eng, open), Err(SesError::Conflict(_))));
+    let after = w.plan.remove_task(&eng, notes).unwrap();
+    assert_eq!(after.tasks.len(), plan.tasks.len() - 1);
+    assert!(after.tasks.iter().all(|t| !t.depends_on.contains(&notes)));
+}
+
+#[test]
+fn tasks_added_outside_the_plan_still_show() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    w.project
+        .create_task(
+            &eng,
+            plan.project.id,
+            suite_project::dto::NewTask {
+                name: "Call the county".into(),
+                description: String::new(),
+                assignee: None,
+            },
+        )
+        .unwrap();
+    let plan = w.plan.plan(&eng, plan.project.id).unwrap();
+    let extra = find(&plan, "Call the county");
+    assert_eq!(extra.phase, "");
+    assert_eq!(plan.tasks.last().unwrap().name, "Call the county");
+}
+
+#[test]
+fn phases_can_be_renamed_but_not_dropped_while_full() {
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let mut phases = plan.phases.clone();
+    phases[0].name = "Kickoff".into();
+    phases.push(Phase::new("", "Warranty"));
+    let renamed = w.plan.set_phases(&eng, plan.project.id, phases.clone()).unwrap();
+    assert_eq!(renamed.phases[0].name, "Kickoff");
+    assert_eq!(renamed.phases.last().unwrap().key, "warranty");
+    phases.remove(0);
+    assert!(matches!(
+        w.plan.set_phases(&eng, plan.project.id, phases),
+        Err(SesError::Conflict(_))
+    ));
+}

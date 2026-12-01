@@ -24,9 +24,11 @@ use crate::retaining_wall::calc::{
     Results, beta1, check_bool, check_le, f0, f1, f2, f3, f4, factored_terms, icr_elastic,
     ie_table, long_steel, min_footing_width, proportions_ok, soil_properties_step, strength_combos,
 };
-use crate::retaining_wall::inputs::{Factors, Inputs, LateralMode, LoadKind, LoadPlace, WallType};
+use crate::retaining_wall::inputs::{
+    Factors, Inputs, LateralMode, LoadKind, LoadPlace, SeismicMethod, WallType,
+};
 use crate::retaining_wall::rebar::Bar;
-use crate::retaining_wall::refs::{aci, asce, bowles, bowles_confirm, ibc};
+use crate::retaining_wall::refs::{Source, aci, asce, bowles, bowles_confirm, cite, ibc};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 
@@ -85,6 +87,11 @@ pub struct CantSummary {
     pub fs_sl_min: f64,
     #[serde(default)]
     pub fs_sl_req: f64,
+    /// Seismic earth-pressure increment ΔP_AE (horizontal), lb/ft, and its arm, ft.
+    #[serde(default)]
+    pub delta_pah: f64,
+    #[serde(default)]
+    pub delta_arm: f64,
 }
 
 /// A vertical load on the footing.
@@ -154,29 +161,74 @@ pub(crate) struct Model {
     pub e_top: f64,
     /// A floor slab holds the top of the footing horizontally.
     pub slab: bool,
+    /// Seismic earth-pressure method and k_h used for the increment.
+    pub seismic: SeismicMethod,
+    pub kh: f64,
+    /// Rankine K_a (level or sloping) used as the M–O static reference.
+    pub ka_rankine: f64,
+    /// Mononobe–Okabe K_AE when that method is selected; otherwise 0.
+    pub kae: f64,
+    /// Horizontal and vertical seismic earth-pressure increments ΔP_AE, lb/ft
+    /// (service / strength-level force before load factors).
+    pub delta_pah: f64,
+    pub delta_pav: f64,
+    /// Height above the base of the virtual back at which ΔP_AE acts (0.6 H), ft.
+    pub delta_arm: f64,
+    /// The increment on the stem over Hₛ as a trapezoid: psf at the top of the
+    /// backfill and at the top of footing (unfactored).
+    pub se_top: f64,
+    pub se_bot: f64,
+    /// Seismic inertia k_h W of the stem, footing and soil over the heel, lb/ft,
+    /// and its moment about the bottom of the footing, lb-ft/ft (0 when off).
+    pub pir: f64,
+    pub mir: f64,
+    /// Stem inertia k_h γ_c t, psf over the stem height.
+    pub se_w: f64,
+    /// True when Mononobe–Okabe has no real wedge (φ − β − ψ ≤ 0).
+    pub seismic_unstable: bool,
 }
 
 /// Factors on the horizontal loads for one combination: earth pressure `fh`,
-/// surcharge thrust `fq`, and the signed horizontal load at the top of the
-/// stem `p`, lb/ft (+ toward the toe, already factored).
+/// surcharge thrust `fq`, the signed horizontal load at the top of the
+/// stem `p`, and the seismic earth-pressure increments `pe` / `pev`, lb/ft
+/// (+ toward the toe, already factored).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Lat {
     pub fh: f64,
     pub fq: f64,
     pub p: f64,
+    /// Factored horizontal ΔP_AE.
+    pub pe: f64,
+    /// Factored vertical ΔP_AE (Mononobe–Okabe with sloping backfill).
+    pub pev: f64,
+    /// Factored seismic inertia of the wall and the soil over the heel.
+    pub pi: f64,
 }
 
 impl Lat {
     /// Earth pressure and surcharge with the same factor, nothing at the top.
     pub(crate) fn soil(fh: f64) -> Lat {
-        Lat { fh, fq: fh, p: 0.0 }
+        Lat {
+            fh,
+            fq: fh,
+            p: 0.0,
+            pe: 0.0,
+            pev: 0.0,
+            pi: 0.0,
+        }
     }
     /// The horizontal loads of a strength combination.
     pub(crate) fn of(c: &Combo, m: &Model) -> Lat {
+        // Soil seismic always acts toward the toe; reverse E is the top load only.
+        let f_ae = if c.fe != 0.0 { c.fe.abs() } else { 0.0 };
+        let share = m.ae_share(c.ae);
         Lat {
             fh: c.fh,
             fq: if c.rev { 0.0 } else { c.fh },
             p: c.fw * m.w_top + c.fe * m.e_top,
+            pe: f_ae * share * m.delta_pah,
+            pev: f_ae * share * m.delta_pav,
+            pi: f_ae * c.ir * m.pir,
         }
     }
 }
@@ -200,9 +252,10 @@ impl Model {
         let hh = hv + tf;
 
         // Earth pressure coefficient and the direction of the thrust.
+        let ka_rankine = rankine_ka(phi, beta);
         let (k, kh_g, kv_g, kh_q) = match s.lateral {
             LateralMode::Active => {
-                let k = rankine_ka(phi, beta);
+                let k = ka_rankine;
                 (
                     k,
                     k * s.gamma * beta.cos(),
@@ -228,6 +281,22 @@ impl Model {
         let pah = 0.5 * kh_g * hh * hh;
         let pav = 0.5 * kv_g * hh * hh;
         let pqh = kh_q * q * hh;
+
+        let kh = s.kh.max(0.0);
+        let (kae, delta_pah, delta_pav, delta_arm, frac, seismic_unstable) = seismic_increment(
+            s.seismic,
+            kh,
+            s.gamma,
+            phi,
+            beta,
+            ka_rankine,
+            s.seismic_coef,
+            hh,
+        );
+        // On the stem: the same method over Hₛ, as a trapezoid.
+        let (dkh, _, _, _, _) =
+            seismic_coefs(s.seismic, kh, s.gamma, phi, beta, ka_rankine, s.seismic_coef);
+        let (se_top, se_bot) = trapezoid(0.5 * s.gamma * hs * hs * dkh, hs, frac);
 
         let (mu, mu_default) = match c.friction {
             Some(m) if m > 0.0 => (m, false),
@@ -295,7 +364,28 @@ impl Model {
                 }),
             }
         }
+        // Inertia of the wall and the soil moving with it (AASHTO 11.6.5.1).
+        let (mut pir, mut mir, mut se_w) = (0.0, 0.0, 0.0);
+        if s.inertia && s.seismic.computes() && kh > 0.0 {
+            for it in &items {
+                let y = match it.what {
+                    What::Stem => tf + l / 2.0,
+                    What::Footing => tf / 2.0,
+                    What::SoilHeel => tf + hs / 2.0,
+                    What::SoilSlope => tf + hs + heel * beta.tan() / 3.0,
+                    _ => continue,
+                };
+                pir += kh * it.force;
+                mir += kh * it.force * y;
+            }
+            se_w = kh * w.gamma_c * t;
+        }
         Model {
+            se_top,
+            se_bot,
+            pir,
+            mir,
+            se_w,
             w_top: c.wind_top.max(0.0),
             e_top: c.seismic_top.max(0.0),
             slab: c.slab,
@@ -325,22 +415,52 @@ impl Model {
             pp,
             items,
             ecc,
+            seismic: s.seismic,
+            kh,
+            ka_rankine,
+            kae,
+            delta_pah,
+            delta_pav,
+            delta_arm,
+            seismic_unstable,
         }
     }
 
     /// Net horizontal force on the wall, lb/ft (+ toward the toe). With a slab
     /// this is the slab reaction; without one, what base friction must resist.
     pub(crate) fn h_force(&self, l: Lat) -> f64 {
-        l.fh * self.pah + l.fq * self.pqh + l.p
+        l.fh * self.pah + l.fq * self.pqh + l.p + l.pe + l.pi
+    }
+
+    /// Multiplier on ΔP_AE when a combination takes `ae` of the total seismic
+    /// thrust P_AE = P_A + ΔP_AE, not less than P_A (AASHTO LRFD 11.6.5.1).
+    pub(crate) fn ae_share(&self, ae: f64) -> f64 {
+        if self.delta_pah <= 0.0 {
+            return ae.clamp(0.0, 1.0);
+        }
+        ((ae * (self.pah + self.delta_pah) - self.pah).max(0.0) / self.delta_pah).min(1.0)
+    }
+
+    /// Height of the inertia force above the bottom of the footing, ft.
+    pub(crate) fn y_ir(&self) -> f64 {
+        if self.pir > 0.0 { self.mir / self.pir } else { 0.0 }
+    }
+
+    /// Stem shear and moment at height y from the full (unfactored) increment
+    /// on the stem, lb/ft and lb-ft/ft.
+    pub(crate) fn stem_e(&self, y: f64) -> (f64, f64) {
+        trapezoid_vm(self.se_top, self.se_bot, self.hs, (self.hs - y).max(0.0))
     }
 
     /// Overturning moment of the horizontal loads about the base, lb-ft/ft.
     /// A slab reaction at the top of footing takes the net horizontal force
-    /// back at height h_f, which removes R × h_f.
+    /// back at height h_f, which removes R × h_f. ΔP_AE acts at 0.6 H.
     pub(crate) fn m_lat(&self, l: Lat) -> f64 {
         let m = l.fh * self.pah * self.hh / 3.0
             + l.fq * self.pqh * self.hh / 2.0
-            + l.p * (self.l + self.tf);
+            + l.p * (self.l + self.tf)
+            + l.pe * self.delta_arm
+            + l.pi * self.y_ir();
         if self.slab {
             m - self.h_force(l) * self.tf
         } else {
@@ -351,7 +471,7 @@ impl Model {
     /// ΣV and the resultant position x_r (from the heel edge) for the factors
     /// and the horizontal loads.
     pub(crate) fn resultant(&self, f: &Factors, lat: Lat) -> (f64, f64) {
-        let mut v = lat.fh * self.pav;
+        let mut v = lat.fh * self.pav + lat.pev;
         let mut m = 0.0;
         for it in &self.items {
             let fac = f.of(it.kind);
@@ -392,13 +512,18 @@ impl Model {
     }
 
     /// Factored stem shear and moment at height y from the horizontal loads
-    /// (earth, surcharge and the load at the top), lb/ft and lb-ft/ft.
+    /// (earth, surcharge, the load at the top, and ΔP_AE at 0.6H), lb/ft and lb-ft/ft.
     pub(crate) fn stem_lat(&self, y: f64, l: Lat) -> (f64, f64) {
         let (vg, vq, mg, mq) = self.stem_parts(y);
         let arm = (self.l - y).max(0.0);
+        // ΔP_AE on the stem: the trapezoid over Hₛ, with the combination's factor.
+        let fe = if self.delta_pah > 0.0 { l.pe / self.delta_pah } else { 0.0 };
+        let (ve, me) = self.stem_e(y);
+        // Stem inertia, with the combination's factor on P_IR.
+        let fi = if self.pir > 0.0 { l.pi / self.pir } else { 0.0 };
         (
-            l.fh * vg + l.fq * vq + l.p,
-            l.fh * mg + l.fq * mq + l.p * arm,
+            l.fh * vg + l.fq * vq + l.p + fe * ve + fi * self.se_w * arm,
+            l.fh * mg + l.fq * mq + l.p * arm + fe * me + fi * self.se_w * arm * arm / 2.0,
         )
     }
 
@@ -416,14 +541,19 @@ impl Model {
 
 /// Strength combinations for a cantilever wall: the gravity combinations of
 /// ACI 318-19 Table 5.3.1 with 1.6H, plus, when there is a horizontal load at
-/// the top of the stem, the wind (c, d, f) and seismic (e, g) combinations in
-/// both directions. Acting toward the backfill the load works against the soil,
-/// so the earth pressure is taken at 0.9H and the surcharge is left out
-/// (5.3.8(b) and (c)).
+/// the top of the stem or a seismic earth-pressure increment, the wind (c, d, f)
+/// and seismic (e, g) combinations in both directions. Acting toward the backfill
+/// the top load works against the soil, so the earth pressure is taken at 0.9H
+/// and the surcharge is left out (5.3.8(b) and (c)). ΔP_AE is included whenever
+/// the combination's seismic factor is non-zero.
 pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
     let ld = &inp.loads;
     let mut v = strength_combos(ld, true);
-    let (w, e) = (inp.cant.wind_top > 0.0, inp.cant.seismic_top > 0.0);
+    let has_delta = inp.soil.seismic.computes() && inp.soil.kh > 0.0;
+    let (w, e) = (
+        inp.cant.wind_top > 0.0,
+        inp.cant.seismic_top > 0.0 || has_delta,
+    );
     let roofs: Vec<LoadKind> = [LoadKind::RoofLive, LoadKind::Snow]
         .into_iter()
         .filter(|k| ld.has(*k))
@@ -436,7 +566,26 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
             Factors { s: fr, ..base }
         }
     };
-    let mut add = |name: String, loc: &'static str, f: Factors, fw: f64, fe: f64, rev: bool| {
+    // With the wall inertia on, AASHTO 11.6.5.1 runs two seismic cases: the
+    // full seismic thrust with half the inertia, and half the total thrust (not
+    // less than P_A) with the full inertia.
+    let inertia = has_delta && inp.soil.inertia;
+    let e_cases: &[(f64, f64, &str)] = if inertia {
+        &[
+            (1.0, 0.5, " (P_AE + 0.5P_IR)"),
+            (0.5, 1.0, " (0.5P_AE + P_IR)"),
+        ]
+    } else {
+        &[(1.0, 0.0, "")]
+    };
+    let mut add_e = |name: String,
+                     loc: &'static str,
+                     f: Factors,
+                     fw: f64,
+                     fe: f64,
+                     rev: bool,
+                     ae: f64,
+                     ir: f64| {
         v.push(Combo {
             name,
             loc,
@@ -445,7 +594,12 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
             fw,
             fe,
             rev,
+            ae,
+            ir,
         })
+    };
+    let mut add = |name: String, loc: &'static str, f: Factors, fw: f64, fe: f64, rev: bool| {
+        add_e(name, loc, f, fw, fe, rev, 1.0, 0.0)
     };
     if w {
         for &k in &roofs {
@@ -497,33 +651,43 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
     }
     if e {
         let s = if ld.has(LoadKind::Snow) { 0.2 } else { 0.0 };
-        add(
-            format!(
-                "1.2D + 1.0E + 1.0L{} + 1.6H",
-                if s > 0.0 { " + 0.2S" } else { "" }
-            ),
-            "Eq. (5.3.1e), 5.3.8",
-            f(1.2, 1.0, 0.0, s),
-            0.0,
-            1.0,
-            false,
-        );
-        add(
-            "0.9D + 1.0E + 1.6H".into(),
-            "Eq. (5.3.1g), 5.3.8",
-            f(0.9, 0.0, 0.0, 0.0),
-            0.0,
-            1.0,
-            false,
-        );
-        add(
-            "0.9D + 1.0E toward the backfill + 0.9H".into(),
-            "Eq. (5.3.1g), 5.3.8(b)",
-            f(0.9, 0.0, 0.0, 0.0),
-            0.0,
-            -1.0,
-            true,
-        );
+        for &(ae, ir, tag) in e_cases {
+            add_e(
+                format!(
+                    "1.2D + 1.0E + 1.0L{} + 1.6H{tag}",
+                    if s > 0.0 { " + 0.2S" } else { "" }
+                ),
+                "Eq. (5.3.1e), 5.3.8",
+                f(1.2, 1.0, 0.0, s),
+                0.0,
+                1.0,
+                false,
+                ae,
+                ir,
+            );
+            add_e(
+                format!("0.9D + 1.0E + 1.6H{tag}"),
+                "Eq. (5.3.1g), 5.3.8",
+                f(0.9, 0.0, 0.0, 0.0),
+                0.0,
+                1.0,
+                false,
+                ae,
+                ir,
+            );
+        }
+        if inp.cant.seismic_top > 0.0 {
+            add_e(
+                "0.9D + 1.0E toward the backfill + 0.9H".into(),
+                "Eq. (5.3.1g), 5.3.8(b)",
+                f(0.9, 0.0, 0.0, 0.0),
+                0.0,
+                -1.0,
+                true,
+                e_cases[0].0,
+                e_cases[0].1,
+            );
+        }
     }
     v
 }
@@ -534,6 +698,137 @@ pub(crate) fn rankine_ka(phi: f64, beta: f64) -> f64 {
     let (cb, cp) = (beta.cos(), phi.cos());
     let r = (cb * cb - cp * cp).max(0.0).sqrt();
     cb * (cb - r) / (cb + r)
+}
+
+/// Mononobe–Okabe active coefficient for a vertical back (α = 0), wall friction δ,
+/// backfill slope β, and horizontal seismic coefficient k_h (k_v = 0).
+/// Returns `None` when φ − β − ψ ≤ 0 (no real wedge).
+pub(crate) fn mononobe_okabe_kae(phi: f64, beta: f64, delta: f64, kh: f64) -> Option<f64> {
+    let psi = kh.atan();
+    if phi - beta - psi <= 1e-12 {
+        return None;
+    }
+    // K_AE = cos²(φ − ψ − θ) / [cos ψ cos²θ cos(δ + θ + ψ)
+    //        (1 + √(sin(φ + δ) sin(φ − β − ψ) / (cos(δ + θ + ψ) cos(β − θ))))²]
+    // with θ = 0 (Kramer 1996, Eq. 11.33; AASHTO LRFD Eq. A11.3.1-1).
+    let num = (phi - psi).cos().powi(2);
+    let den_cos = psi.cos() * (delta + psi).cos();
+    if den_cos <= 0.0 {
+        return None;
+    }
+    let ratio = (phi + delta).sin() * (phi - beta - psi).sin()
+        / ((delta + psi).cos() * beta.cos());
+    if ratio < 0.0 {
+        return None;
+    }
+    let den = den_cos * (1.0 + ratio.sqrt()).powi(2);
+    if den <= 0.0 {
+        return None;
+    }
+    Some(num / den)
+}
+
+#[cfg(test)]
+/// Seed–Whitman dynamic increment ΔP_AE = (3/8) k_h γ H², lb/ft.
+pub(crate) fn seed_whitman_delta(kh: f64, gamma: f64, h: f64) -> f64 {
+    (3.0 / 8.0) * kh * gamma * h * h
+}
+
+/// Coefficients of the seismic increment for a method: (horizontal dk_h,
+/// vertical dk_v, K_AE, resultant height as a fraction of H, unstable), so that
+/// ΔP_h = ½ γ H² dk_h over any height H.
+pub(crate) fn seismic_coefs(
+    method: SeismicMethod,
+    kh: f64,
+    gamma: f64,
+    phi: f64,
+    beta: f64,
+    ka_rankine: f64,
+    coef: f64,
+) -> (f64, f64, f64, f64, bool) {
+    match method {
+        SeismicMethod::None | SeismicMethod::IncludedInReport => (0.0, 0.0, 0.0, 0.6, false),
+        SeismicMethod::SeedWhitman => (0.75 * kh.max(0.0), 0.0, 0.0, 0.6, false),
+        SeismicMethod::Wood => (2.0 * kh.max(0.0), 0.0, 0.0, 0.58, false),
+        SeismicMethod::ReportPressure => {
+            let dk = if gamma > 0.0 { 2.0 * coef.max(0.0) / gamma } else { 0.0 };
+            (dk, 0.0, 0.0, 0.5, false)
+        }
+        SeismicMethod::MononobeOkabe => {
+            if kh <= 0.0 {
+                return (0.0, 0.0, 0.0, 0.6, false);
+            }
+            // δ = β so the thrust is parallel to the slope, matching Rankine.
+            match mononobe_okabe_kae(phi, beta, beta, kh) {
+                None => (0.0, 0.0, 0.0, 0.6, true),
+                Some(kae) => {
+                    let dk = (kae - ka_rankine).max(0.0);
+                    (dk * beta.cos(), dk * beta.sin(), kae, 0.6, false)
+                }
+            }
+        }
+    }
+}
+
+/// Seismic earth-pressure increment on the virtual back of height `hh`.
+/// Returns (K_AE, ΔP_ah, ΔP_av, arm from footing bottom, resultant fraction, unstable).
+#[allow(clippy::too_many_arguments)]
+fn seismic_increment(
+    method: SeismicMethod,
+    kh: f64,
+    gamma: f64,
+    phi: f64,
+    beta: f64,
+    ka_rankine: f64,
+    coef: f64,
+    hh: f64,
+) -> (f64, f64, f64, f64, f64, bool) {
+    let (dkh, dkv, kae, frac, unstable) =
+        seismic_coefs(method, kh, gamma, phi, beta, ka_rankine, coef);
+    let h2 = 0.5 * gamma * hh.max(0.0).powi(2);
+    (kae, h2 * dkh, h2 * dkv, frac * hh, frac, unstable)
+}
+
+/// Trapezoid of total `dp` over height h with its resultant `frac`·h above the
+/// base: (pressure at the top, at the bottom), psf. 0.6 gives p_top = 4 p_bot;
+/// 0.5 a uniform block.
+pub(crate) fn trapezoid(dp: f64, h: f64, frac: f64) -> (f64, f64) {
+    if h <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let f = frac.clamp(1.0 / 3.0 + 1e-6, 2.0 / 3.0 - 1e-6);
+    let r = (3.0 * f - 1.0) / (2.0 - 3.0 * f); // p_top / p_bot
+    let p_bot = 2.0 * dp / (h * (1.0 + r));
+    (r * p_bot, p_bot)
+}
+
+/// Shear and moment at depth z below the top of a trapezoid (p_top → p_bot over h).
+pub(crate) fn trapezoid_vm(p_top: f64, p_bot: f64, h: f64, z: f64) -> (f64, f64) {
+    if h <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let z = z.clamp(0.0, h);
+    let g = (p_bot - p_top) / h;
+    (
+        p_top * z + g * z * z / 2.0,
+        p_top * z * z / 2.0 + g * z.powi(3) / 6.0,
+    )
+}
+
+/// Shared seismic increment for a propped basement wall of soil height `hs`
+/// (level backfill, β = 0): (ΔP_ah, ΔP_av, arm, resultant fraction, unstable).
+pub(crate) fn propped_seismic_increment(
+    method: SeismicMethod,
+    kh: f64,
+    gamma: f64,
+    phi: f64,
+    ka: f64,
+    coef: f64,
+    hs: f64,
+) -> (f64, f64, f64, f64, bool) {
+    let (_, d_pah, d_pav, arm, frac, unstable) =
+        seismic_increment(method, kh, gamma, phi, 0.0, ka, coef, hs);
+    (d_pah, d_pav, arm, frac, unstable)
 }
 
 /// One service bearing case.
@@ -568,8 +863,9 @@ impl BrgCase {
 #[derive(Debug, Clone)]
 pub(crate) struct LatCase {
     pub name: &'static str,
-    /// Service horizontal load at the top, lb/ft.
-    pub p: f64,
+    /// The case's service horizontal loads: top load, seismic earth increment
+    /// and inertia, lb/ft.
+    pub l: Lat,
     pub m_o: f64,
     pub fs_ot: f64,
     pub f_d: f64,
@@ -653,6 +949,42 @@ impl Stability {
     }
 }
 
+/// The service cases with a transient horizontal load toward the toe:
+/// D + H + 0.6W, and D + H + 0.7E with the seismic earth pressure (both
+/// AASHTO 11.6.5.1 inertia cases when the wall inertia is on).
+pub(crate) fn service_lat_cases(m: &Model) -> Vec<(&'static str, Lat, bool)> {
+    let soil = Lat::soil(1.0);
+    let mut v = vec![];
+    if m.w_top > 0.0 {
+        v.push((
+            "D + H + 0.6W",
+            Lat {
+                p: 0.6 * m.w_top,
+                ..soil
+            },
+            false,
+        ));
+    }
+    let p = 0.7 * m.e_top;
+    let e = |ae: f64, ir: f64| {
+        let sh = m.ae_share(ae);
+        Lat {
+            p,
+            pe: 0.7 * sh * m.delta_pah,
+            pev: 0.7 * sh * m.delta_pav,
+            pi: 0.7 * ir * m.pir,
+            ..soil
+        }
+    };
+    if m.pir > 0.0 {
+        v.push(("D + H + 0.7E (P_AE + 0.5P_IR)", e(1.0, 0.5), true));
+        v.push(("D + H + 0.7E (0.5P_AE + P_IR)", e(0.5, 1.0), true));
+    } else if p > 0.0 || m.delta_pah > 0.0 {
+        v.push(("D + H + 0.7E", e(1.0, 0.0), true));
+    }
+    v
+}
+
 fn ratio(num: f64, den: f64) -> f64 {
     if den > 0.0 { num / den } else { f64::INFINITY }
 }
@@ -684,27 +1016,20 @@ pub(crate) fn stability(inp: &Inputs, m: &Model) -> Stability {
         inp.cant.fs_sliding
     };
     let mut lat = vec![];
-    for (name, p, seismic) in [
-        ("D + H + 0.6W", 0.6 * m.w_top, false),
-        ("D + H + 0.7E", 0.7 * m.e_top, true),
-    ] {
-        if p > 0.0 {
-            let l = Lat {
-                p,
-                ..Lat::soil(1.0)
-            };
-            let m_o = m.m_lat(l);
-            let f_d = m.h_force(l);
-            lat.push(LatCase {
-                name,
-                p,
-                m_o,
-                fs_ot: ratio(m_r, m_o),
-                f_d,
-                fs_sl: ratio(f_r, f_d),
-                seismic,
-            });
-        }
+    for (name, l, seismic) in service_lat_cases(m) {
+        let m_r_case = m_r + l.pev * m.b;
+        let f_r_case = m.mu * (n + l.pev) + m.pp;
+        let m_o = m.m_lat(l);
+        let f_d = m.h_force(l);
+        lat.push(LatCase {
+            name,
+            l,
+            m_o,
+            fs_ot: ratio(m_r_case, m_o),
+            f_d,
+            fs_sl: ratio(f_r_case, f_d),
+            seismic,
+        });
     }
     // Before the slab: soil only, no slab reaction.
     let free_m_o = m.pah * m.hh / 3.0;
@@ -751,20 +1076,25 @@ pub(crate) fn stability(inp: &Inputs, m: &Model) -> Stability {
         }
     }
     // The load at the top, both ways. Toward the backfill the surcharge is left out.
-    for (to_toe, back, p) in [
-        (
-            "D + H + 0.6W",
-            "D + H + 0.6W toward the backfill",
-            0.6 * m.w_top,
-        ),
-        (
-            "D + H + 0.7E",
-            "D + H + 0.7E toward the backfill",
-            0.7 * m.e_top,
-        ),
+    // Soil seismic ΔP_AE always acts toward the toe.
+    for (name, l, _) in service_lat_cases(m) {
+        options.push((name, dead, l));
+    }
+    // Toward the backfill: only the load at the top reverses.
+    for (back, p, seismic) in [
+        ("D + H + 0.6W toward the backfill", 0.6 * m.w_top, false),
+        ("D + H + 0.7E toward the backfill", 0.7 * m.e_top, true),
     ] {
         if p > 0.0 {
-            options.push((to_toe, dead, Lat { p, ..soil }));
+            let e = if seismic {
+                service_lat_cases(m)
+                    .into_iter()
+                    .find(|c| c.2)
+                    .map(|c| c.1)
+                    .unwrap_or(soil)
+            } else {
+                soil
+            };
             options.push((
                 back,
                 dead,
@@ -772,6 +1102,7 @@ pub(crate) fn stability(inp: &Inputs, m: &Model) -> Stability {
                     fh: 1.0,
                     fq: 0.0,
                     p: -p,
+                    ..e
                 },
             ));
         }
@@ -1387,7 +1718,151 @@ fn what_label(inp: &Inputs, w: What) -> String {
 
 // ------------------------------------------------------------------------ the calculation sheet
 
+/// Sheet steps for the seismic earth-pressure increment (both wall types use this shape).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn add_seismic_earth_steps(
+    b: &mut Builder,
+    method: SeismicMethod,
+    kh: f64,
+    gamma: f64,
+    phi_deg: f64,
+    beta_deg: f64,
+    ka_rankine: f64,
+    kae: f64,
+    h: f64,
+    delta_pah: f64,
+    delta_pav: f64,
+    delta_arm: f64,
+    coef: f64,
+    warnings: &mut Vec<String>,
+) {
+    let code = || {
+        vec![
+            ibc("1803.5.12", "Lateral earth pressures due to earthquake motions (SDC D, E, F)"),
+            asce("11.8.3", "Geotechnical investigation, SDC D to F: dynamic earth pressure; PGA_M = F_PGA PGA"),
+        ]
+    };
+    let kh_note = "k_h is prefilled from the project PGA_M as the design-earthquake PGA (⅔ PGA_M, ASCE 7 §11.4.5), halved for a wall that can move 1 to 2 in. (AASHTO LRFD 11.6.5.2.2); the stored value is what the sheet uses.";
+    match method {
+        SeismicMethod::None => {}
+        SeismicMethod::IncludedInReport => {
+            b.add(
+                Group::Soil,
+                "Seismic earth pressure included in the reported lateral pressure",
+                vec![ibc("1803.5.12", "Additional geotechnical investigation requirements for seismic design categories D through F")],
+                "ΔP_AE = 0 (no added force)",
+                "The geotechnical EFP or K already includes earthquake earth pressure".into(),
+                "ΔP_AE = 0".into(),
+                None,
+                "No seismic increment is added, so the static pressure is not double-counted. Confirm the report covers Seismic Design Category D, E or F when that applies.",
+            );
+        }
+        SeismicMethod::SeedWhitman => {
+            let mut refs = code();
+            refs.push(cite(Source::SeedWhitman, "", "ΔK_AE ≈ ¾ k_h, resultant about 0.6H above the base"));
+            refs.push(cite(Source::Aashto, "11.6.5", "Seismic earth pressure on walls"));
+            b.add(
+                Group::Soil,
+                "Seed–Whitman seismic earth-pressure increment",
+                refs,
+                "ΔK_AE = ¾ k_h ;  ΔP_AE = ½ γ H² ΔK_AE = ⅜ k_h γ H²  acting at 0.6 H above the base",
+                format!(
+                    "ΔK_AE = ¾ × {} ;  ΔP_AE = ⅜ × {} × {} × {}²",
+                    f3(kh),
+                    f3(kh),
+                    f0(gamma),
+                    f2(h)
+                ),
+                format!(
+                    "ΔK_AE = {} ;  ΔP_AE = {} lb/ft at {} ft above the base",
+                    f4(0.75 * kh),
+                    f0(delta_pah),
+                    f2(delta_arm)
+                ),
+                None,
+                &format!("Seed & Whitman's simplification of Mononobe–Okabe for a level backfill and φ near 35°. Classed as earthquake load E (factor 1.0 in strength seismic combinations; 0.7E for service stability), not as H. k_v = 0. {kh_note}"),
+            );
+            if beta_deg > 0.0 {
+                warnings.push(
+                    "Seed–Whitman with a sloping backfill: the static slope term is kept, but Mononobe–Okabe is the method that includes β in the seismic coefficient.".into(),
+                );
+            }
+        }
+        SeismicMethod::MononobeOkabe => {
+            let mut refs = code();
+            refs.push(cite(Source::MononobeOkabe, "", "Coulomb wedge with the pseudo-static force k_h W"));
+            refs.push(cite(Source::Aashto, "A11.3.1", "Mononobe–Okabe K_AE"));
+            refs.push(cite(Source::Nchrp611, "Ch. 7", "Seismic earth pressure on retaining walls; M–O and its limits"));
+            b.add(
+                Group::Soil,
+                "Mononobe–Okabe seismic earth-pressure coefficient",
+                refs,
+                "ψ = atan k_h ;  K_AE = cos²(φ − ψ) / [cos ψ cos(δ + ψ) (1 + √(sin(φ + δ) sin(φ − β − ψ) / (cos(δ + ψ) cos β)))²] ;  ΔP_AE = ½ (K_AE − Kₐ) γ H² at 0.6 H",
+                format!(
+                    "ψ = atan {} ;  ΔP_AE = ½ × ({} − {}) × {} × {}²",
+                    f3(kh),
+                    f4(kae),
+                    f4(ka_rankine),
+                    f0(gamma),
+                    f2(h)
+                ),
+                format!(
+                    "ψ = {}° ;  K_AE = {}  (φ {}°, δ and β {}°) ;  ΔP_AE = {} lb/ft horizontal at {} ft above the base ;  ΔP_Av = {} lb/ft",
+                    f2(kh.atan().to_degrees()),
+                    f4(kae),
+                    f1(phi_deg),
+                    f1(beta_deg),
+                    f0(delta_pah),
+                    f2(delta_arm),
+                    f0(delta_pav)
+                ),
+                None,
+                &format!("Vertical back (θ = 0), wall friction δ = β on the soil-to-soil virtual back, k_v = 0. The increment is (K_AE − Kₐ) so an at-rest or EFP static pressure is not reduced. The resultant is placed at 0.6H (Seed & Whitman), not H/3. Classed as E, not H. Al Atik & Sitar (2010) found M–O conservative for cantilever walls. {kh_note}"),
+            );
+        }
+        SeismicMethod::Wood => {
+            let mut refs = code();
+            refs.push(cite(Source::Wood, "", "Nonyielding wall on a rigid base: ΔP ≈ k_h γ H², resultant about 0.58H"));
+            b.add(
+                Group::Soil,
+                "Wood seismic earth-pressure increment (wall that cannot yield)",
+                refs,
+                "ΔP_E = k_h γ H²  acting at 0.58 H above the base",
+                format!("ΔP_E = {} × {} × {}²", f3(kh), f0(gamma), f2(h)),
+                format!(
+                    "ΔP_E = {} lb/ft at {} ft above the base",
+                    f0(delta_pah),
+                    f2(delta_arm)
+                ),
+                None,
+                &format!("A wall braced at the top cannot move enough to develop the active wedge that Mononobe–Okabe and Seed–Whitman assume; Wood's elastic solution gives roughly twice their force. Classed as E. {kh_note}"),
+            );
+        }
+        SeismicMethod::ReportPressure => {
+            b.add(
+                Group::Soil,
+                "Seismic earth pressure from the geotechnical report",
+                code(),
+                "p_E = c H (uniform) ;  ΔP_E = c H²  acting at 0.5 H",
+                format!("p_E = {} × {} ;  ΔP_E = {} × {}²", f1(coef), f2(h), f1(coef), f2(h)),
+                format!(
+                    "p_E = {} psf ;  ΔP_E = {} lb/ft at {} ft above the base",
+                    f0(coef * h),
+                    f0(delta_pah),
+                    f2(delta_arm)
+                ),
+                None,
+                "The geotechnical engineer's seismic increment, added to the static pressure as a uniform block. Classed as E.",
+            );
+        }
+    }
+}
+
 pub fn analyze_cantilever(inp: &Inputs) -> Results {
+    analyze_cantilever_for(inp, None)
+}
+
+pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     let mut b = Builder::new(WallType::Cantilever);
     let mut warnings: Vec<String> = vec![];
     let (w, s, ld, ft, cp) = (&inp.wall, &inp.soil, &inp.loads, &inp.footing, &inp.cant);
@@ -1428,6 +1903,18 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
     }
 
     let ev = Eval::new(inp);
+    if ev.model.seismic_unstable {
+        return Results {
+            warnings: vec![format!(
+                "Mononobe–Okabe has no real wedge for φ = {}°, β = {}°, k_h = {}: φ − β − ψ ≤ 0 with ψ = arctan k_h. Reduce k_h or the backfill slope.",
+                f1(s.phi),
+                f1(cp.slope),
+                f3(s.kh)
+            )],
+            kind: WallType::Cantilever,
+            ..Default::default()
+        };
+    }
     let (m, stab, st, fo) = (&ev.model, &ev.stab, &ev.stem, &ev.foot);
     if !m.geometry_ok {
         warnings.push(
@@ -1512,6 +1999,38 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
             "Passive resistance in front of the toe is neglected (the soil may be excavated or eroded); this is the conservative choice. Base adhesion c_a is neglected. δ = ⅔φ is a common choice for concrete cast on soil; use the geotechnical report value where given."
         },
     );
+    add_seismic_earth_steps(
+        &mut b,
+        m.seismic,
+        m.kh,
+        s.gamma,
+        s.phi,
+        beta_deg,
+        m.ka_rankine,
+        m.kae,
+        m.hh,
+        m.delta_pah,
+        m.delta_pav,
+        m.delta_arm,
+        s.seismic_coef,
+        &mut warnings,
+    );
+    if m.pir > 0.0 && m.kh > 0.0 {
+        let w_sum = m.pir / m.kh;
+        b.add(
+            Group::Soil,
+            "Inertia of the wall and the soil over the heel (E)",
+            vec![
+                cite(Source::Aashto, "11.6.5.1", "Wall inertia P_IR = kₕ(W_w + W_s); combine P_AE + 0.5P_IR and 0.5P_AE (≥ Pₐ) + P_IR"),
+                cite(Source::Nchrp611, "Ch. 7", "Inertia of the wall and the soil block above the heel"),
+            ],
+            "P_IR = kₕ Σ W (stem, footing, soil over the heel) at ȳ = Σ W y / Σ W ;  stem: w_IR = kₕ γ_c t per ft of height",
+            format!("P_IR = {} × {} ;  stem: w_IR = {} × {} × {}", f3(m.kh), f0(w_sum), f3(m.kh), f0(inp.wall.gamma_c), f3(m.t)),
+            format!("P_IR = {} lb/ft at ȳ = {} ft above the bottom of the footing ;  w_IR = {} psf", f0(m.pir), f2(m.y_ir()), f1(m.se_w)),
+            None,
+            "The soil over the heel moves with the wall, so its inertia is added to that of the concrete. The peak soil thrust and the peak inertia do not happen at the same instant, so two cases are run (AASHTO 11.6.5.1): the full seismic thrust with half the inertia, and half the total seismic thrust (not less than the static Pₐ) with the full inertia. The stem's own inertia is included in the stem design.",
+        );
+    }
 
     // ------------------------------------------------------------------ 2. Loads
     let listing = if ld.lines.is_empty() {
@@ -1558,9 +2077,6 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
             None,
             "The out-of-plane reaction of the wall above, entered at strength level as ASCE 7 gives it, acts as a point load at the top of the stem. It reverses, so it is checked both ways. Toward the exposed face it adds to the soil; toward the backfill it works against the soil, which is then taken at 0.9H with no surcharge (5.3.8(b), (c)), and it can put the exposed face of the stem in tension.",
         );
-        if m.e_top > 0.0 {
-            warnings.push("Seismic earth pressure on the retained soil (Mononobe–Okabe or Seed–Whitman) is not included; IBC 1803.5.12 requires it for walls over 6 ft retained height in Seismic Design Category D to F.".into());
-        }
     }
     b.add(
         Group::Loads,
@@ -1580,7 +2096,13 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
         format!("Pₐₕ = ½ × {} × {}² ;  Pₐᵥ = ½ × {} × {}² ;  P_q = {} × {} × {}", f2(m.kh_g), f3(m.hh), f2(m.kv_g), f3(m.hh), f4(m.kh_q), f0(m.q), f3(m.hh)),
         format!("Pₐₕ = {} lb/ft ;  Pₐᵥ = {} lb/ft ;  P_q = {} lb/ft ;  base pressure {} + {} psf", f0(m.pah), f0(m.pav), f0(m.pqh), f0(m.kh_g * m.hh), f0(m.kh_q * m.q)),
         None,
-        "Drained backfill assumed: no hydrostatic pressure. Provide weep holes or a drain (Bowles §12-8). The vertical part of the surcharge thrust is neglected (conservative). Seismic pressure is not included.",
+        if m.delta_pah > 0.0 {
+            "Drained backfill assumed: no hydrostatic pressure. Provide weep holes or a drain (Bowles §12-8). The vertical part of the surcharge thrust is neglected (conservative). Seismic earth-pressure increment ΔP_AE is included in the seismic combinations (see Soil steps)."
+        } else if m.seismic == SeismicMethod::IncludedInReport {
+            "Drained backfill assumed: no hydrostatic pressure. Provide weep holes or a drain (Bowles §12-8). The vertical part of the surcharge thrust is neglected (conservative). Seismic earth pressure is taken as included in the reported lateral pressure."
+        } else {
+            "Drained backfill assumed: no hydrostatic pressure. Provide weep holes or a drain (Bowles §12-8). The vertical part of the surcharge thrust is neglected (conservative)."
+        },
     );
 
     // ------------------------------------------------------------------ 3. Stability
@@ -1623,44 +2145,63 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
     if !stab.lat.is_empty() {
         let arm = m.l + m.tf;
         // One tagged chain per case: ΣM_O,W = … = 16,025 ;  FS_OT,W = ΣM_R / ΣM_O,W = 2.58 ≥ 1.50
-        let tag = |c: &LatCase| if c.seismic { "E" } else { "W" };
+        let n_e = stab.lat.iter().filter(|c| c.seismic).count();
+        let mut k_e = 0;
+        let mut tags = vec![];
+        for c in &stab.lat {
+            tags.push(if !c.seismic {
+                "W".to_string()
+            } else if n_e > 1 {
+                k_e += 1;
+                format!("E{k_e}")
+            } else {
+                "E".to_string()
+            });
+        }
         let m_o_soil = stab.m_o + if m.slab { (m.pah + m.pqh) * m.tf } else { 0.0 };
         let mut rows = vec![];
         let mut res = vec![];
-        for c in &stab.lat {
-            let t = tag(c);
+        for (c, t) in stab.lat.iter().zip(&tags) {
+            let l = c.l;
+            let mut terms = format!("{} + {} × {}", f0(m_o_soil), f0(l.p), f3(arm));
+            if l.pe > 0.0 {
+                terms += &format!(" + {} × {}", f0(l.pe), f3(m.delta_arm));
+            }
+            if l.pi > 0.0 {
+                terms += &format!(" + {} × {}", f0(l.pi), f3(m.y_ir()));
+            }
             let slab = if m.slab {
                 format!(" − {} × {}", f0(c.f_d), f3(m.tf))
             } else {
                 String::new()
             };
-            rows.push(format!(
-                "ΣM_O,{t} = {} + {} × {}{}",
-                f0(m_o_soil),
-                f0(c.p),
-                f3(arm),
-                slab
-            ));
-            rows.push(format!("FS_OT,{t} = {} / {}", f0(stab.m_r), f0(c.m_o)));
-            res.push(format!(
-                "ΣM_O,{t} = {} lb-ft/ft  ({}, P_t = {} plf)",
-                f0(c.m_o),
-                c.name,
-                f0(c.p)
-            ));
+            rows.push(format!("ΣM_O,{t} = {terms}{slab}"));
+            rows.push(format!("FS_OT,{t} = {} / {}", f0(stab.m_r + l.pev * m.b), f0(c.m_o)));
+            let parts = if c.seismic {
+                format!(
+                    "P_t = {} ;  ΔP_E = {} ;  P_IR = {} plf",
+                    f0(l.p),
+                    f0(l.pe),
+                    f0(l.pi)
+                )
+            } else {
+                format!("P_t = {} plf", f0(l.p))
+            };
+            res.push(format!("ΣM_O,{t} = {} lb-ft/ft  ({}, {})", f0(c.m_o), c.name, parts));
             res.push(format!(
                 "FS_OT,{t} = {} ≥ {}",
                 f2(c.fs_ot),
                 f2(c.fs_ot_req(cp.fs_overturning))
             ));
             if !m.slab {
-                rows.push(format!(
-                    "FS_SL,{t} = {} / ({} + {} + {})",
-                    f0(stab.f_r),
-                    f0(m.pah),
-                    f0(m.pqh),
-                    f0(c.p)
-                ));
+                let mut d = format!("{} + {} + {}", f0(m.pah), f0(m.pqh), f0(l.p));
+                if l.pe > 0.0 {
+                    d += &format!(" + {}", f0(l.pe));
+                }
+                if l.pi > 0.0 {
+                    d += &format!(" + {}", f0(l.pi));
+                }
+                rows.push(format!("FS_SL,{t} = {} / ({d})", f0(m.mu * (stab.n + l.pev) + m.pp)));
                 res.push(format!(
                     "FS_SL,{t} = {} ≥ {}",
                     f2(c.fs_sl),
@@ -1677,16 +2218,16 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
         b.add(
             Group::Stability,
             "Overturning and sliding with the horizontal load at the top",
-            vec![asce("2.4.1", "Allowable stress combinations: D + H + 0.6W and D + H + 0.7E"), ibc("1807.2.3", "Safety factor 1.5; 1.1 where earthquake loads are included")],
+            vec![asce("2.4.1", "Allowable stress combinations: D + H + 0.6W and D + H + 0.7E"), ibc("1807.2.3", "Safety factor 1.5; 1.1 where earthquake loads are included"), cite(Source::Aashto, "11.6.5.1", "Two seismic cases: P_AE + 0.5P_IR and 0.5P_AE (≥ Pₐ) + P_IR")],
             &if m.slab {
-                format!("ΣM_O = Pₐₕ H′/3 + P_q H′/2 + P_t (ℓ + h_f){slab_term} ;  FS_OT = ΣM_R / ΣM_O")
+                format!("ΣM_O = Pₐₕ H′/3 + P_q H′/2 + P_t (ℓ + h_f) + ΔP_E y_E + P_IR ȳ{slab_term} ;  FS_OT = ΣM_R / ΣM_O")
             } else {
-                "ΣM_O = Pₐₕ H′/3 + P_q H′/2 + P_t (ℓ + h_f) ;  FS_OT = ΣM_R / ΣM_O ;  FS_SL = (μ ΣV + Pₚ) / (Pₐₕ + P_q + P_t)".to_string()
+                "ΣM_O = Pₐₕ H′/3 + P_q H′/2 + P_t (ℓ + h_f) + ΔP_E y_E + P_IR ȳ ;  FS_OT = ΣM_R / ΣM_O ;  FS_SL = (μ ΣV + Pₚ) / (Pₐₕ + P_q + P_t + ΔP_E + P_IR)".to_string()
             },
             rows,
             res,
             check_bool(ok, if ok { "every case meets its safety factor".into() } else { "a case with the load at the top does not meet its safety factor".into() }),
-            "The service load at the top, P_t = 0.6W or 0.7E, pushes toward the toe here: that is the direction that adds to the soil. It acts ℓ + h_f above the base. With earthquake load the code lets the safety factor drop to 1.1. The other direction, toward the backfill, is checked for bearing below and for the stem.",
+            "The service load at the top, P_t = 0.6W or 0.7E, pushes toward the toe here: that is the direction that adds to the soil. It acts ℓ + h_f above the base. In the E cases the seismic earth increment ΔP_E (0.7 × its share of ΔP_AE, at y_E above the base) and the inertia P_IR (0.7 × its share of kₕW, at ȳ) are added. With the wall inertia on there are two E cases (AASHTO 11.6.5.1): the full seismic thrust with half the inertia, and half the total seismic thrust (not less than Pₐ) with the full inertia. With earthquake load the code lets the safety factor drop to 1.1. The other direction, toward the backfill, is checked for bearing below and for the stem.",
         );
     }
     if m.slab {
@@ -1809,6 +2350,14 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
     );
     if !stab.overturning_ok(cp.fs_overturning) || !stab.bearing_ok(s.q_allow) {
         warnings.push("Stability or bearing is not satisfied: lengthen the heel (more soil weight) or widen the footing.".into());
+    }
+    if !m.slab && m.pir > 0.0 {
+        let (fs, req) = stab.worst_sl();
+        if stab.lat.iter().any(|c| c.seismic && c.fs_sl == fs)
+            && fs / req < stab.fs_sl / stab.fs_sl_req
+        {
+            warnings.push("Seismic sliding governs the footing. The inertia of the soil over the heel grows with the heel, so a longer heel helps only slowly: a shear key, a floor slab against the stem, or a displacement-based kₕ from the geotechnical engineer is usually cheaper.".into());
+        }
     }
     if !stab.sliding_ok() {
         warnings.push("Sliding is not satisfied: widen the heel, count passive resistance if the toe soil is permanent, or add a shear key.".into());
@@ -2302,6 +2851,8 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
             (y, v + p_t, -(mm + p_top_s * m.ecc + p_t * (m.l - y)))
         })
         .collect();
+    crate::retaining_wall::calc::append_sdc_seismic_check(&mut b, s.seismic, sdc);
+
     let gcase = &stab.cases[stab.gov];
     let all_ok = m.geometry_ok
         && b.steps
@@ -2332,6 +2883,8 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
         defl_top: defl,
         ldh: hk.ldh,
         ldh_avail: hk.avail,
+        delta_pah: m.delta_pah,
+        delta_arm: m.delta_arm,
     };
     Results {
         steps: b.steps,
@@ -2352,6 +2905,8 @@ pub fn analyze_cantilever(inp: &Inputs) -> Results {
         all_ok,
         kind: WallType::Cantilever,
         cant: Some(summary),
+        delta_pah: m.delta_pah,
+        delta_arm: m.delta_arm,
     }
 }
 
@@ -2724,4 +3279,233 @@ mod tests {
         assert_eq!(back.kind, WallType::Propped);
         assert_eq!(back, Inputs::default());
     }
+
+    /// Designs saved before seismic earth pressure existed stay static.
+    #[test]
+    fn old_soils_default_to_no_seismic() {
+        let mut v = serde_json::to_value(Inputs::cantilever_example()).unwrap();
+        v["soil"].as_object_mut().unwrap().remove("seismic");
+        v["soil"].as_object_mut().unwrap().remove("kh");
+        let back: Inputs = serde_json::from_value(v).unwrap();
+        assert_eq!(back.soil.seismic, SeismicMethod::None);
+        assert_eq!(back.soil.kh, 0.0);
+    }
+
+    /// k_h = 0 recovers Rankine K_a (level and sloping backfill).
+    #[test]
+    fn mononobe_okabe_kh_zero_is_rankine() {
+        let phi = 30f64.to_radians();
+        for &beta in &[0.0, 15f64.to_radians()] {
+            let ka = rankine_ka(phi, beta);
+            let kae = mononobe_okabe_kae(phi, beta, beta, 0.0).unwrap();
+            assert!(
+                close(kae, ka, 1e-9),
+                "β = {}°: K_AE = {} vs K_a = {}",
+                beta.to_degrees(),
+                kae,
+                ka
+            );
+        }
+    }
+
+    /// Textbook Mononobe–Okabe point: φ = 30°, β = δ = 0, k_h = 0.2 → K_AE ≈ 0.48
+    /// (Das / Kramer charts; with k_h = 0 this is Rankine 1/3).
+    #[test]
+    fn mononobe_okabe_published_point() {
+        let kae = mononobe_okabe_kae(30f64.to_radians(), 0.0, 0.0, 0.2).unwrap();
+        assert!(close(kae, 0.480, 2e-2), "K_AE = {kae}");
+    }
+
+    #[test]
+    fn seed_whitman_delta_formula() {
+        let d = seed_whitman_delta(0.2, 120.0, 10.0);
+        assert!(close(d, (3.0 / 8.0) * 0.2 * 120.0 * 100.0, 1e-12));
+    }
+
+    /// Gravity-only overturning is unchanged when seismic method is added; the
+    /// seismic service case appears and seismic strength combinations are listed.
+    #[test]
+    fn seismic_increment_adds_cases_without_changing_gravity_ot() {
+        let base = Inputs::cantilever_example();
+        let m0 = Model::new(&base);
+        let st0 = stability(&base, &m0);
+        let fs0 = st0.fs_ot;
+
+        let mut i = base.clone();
+        i.soil.seismic = SeismicMethod::SeedWhitman;
+        i.soil.kh = 0.2;
+        let m = Model::new(&i);
+        let st = stability(&i, &m);
+        assert!(m.delta_pah > 0.0);
+        assert!(close(m.delta_pah, seed_whitman_delta(0.2, 120.0, m.hh), 1e-9));
+        assert!(close(st.fs_ot, fs0, 1e-9), "gravity FS_OT changed");
+        assert!(
+            st.lat.iter().any(|c| c.seismic && c.l.pe > 0.0),
+            "missing D+H+0.7E with ΔP_AE"
+        );
+        let combos = cant_combos(&i);
+        assert!(
+            combos.iter().any(|c| c.fe > 0.0),
+            "missing strength seismic combination"
+        );
+        let r = analyze(&i);
+        assert!(r.steps.iter().any(|s| s.title.contains("Seed–Whitman")));
+        assert!(r.cant.as_ref().unwrap().delta_pah > 0.0);
+    }
+
+    #[test]
+    fn mononobe_okabe_increment_on_active_wall() {
+        let mut i = Inputs::cantilever_example();
+        i.soil.seismic = SeismicMethod::MononobeOkabe;
+        i.soil.kh = 0.2;
+        let m = Model::new(&i);
+        let ka = rankine_ka(i.soil.phi.to_radians(), 0.0);
+        let kae = mononobe_okabe_kae(i.soil.phi.to_radians(), 0.0, 0.0, 0.2).unwrap();
+        let expected = 0.5 * (kae - ka) * i.soil.gamma * m.hh * m.hh;
+        assert!(close(m.delta_pah, expected, 1e-6), "{} vs {}", m.delta_pah, expected);
+        assert!(!m.seismic_unstable);
+    }
+
+    #[test]
+    fn sdc_d_requires_seismic_method() {
+        use ses_criteria::{DesignCriteria, SeismicSnapshot};
+
+        let i = Inputs::cantilever_example();
+        let mut crit = DesignCriteria::default();
+        crit.site.seismic = Some(SeismicSnapshot {
+            ss: 1.0,
+            s1: 0.4,
+            sds: 0.7,
+            sd1: 0.3,
+            sms: 1.0,
+            sm1: 0.4,
+            sdc: "D".into(),
+            pgam: 0.35,
+            tl: 8.0,
+            ts: 0.4,
+            t0: 0.08,
+            request_url: String::new(),
+            response_date: String::new(),
+        });
+        let fail = crate::retaining_wall::evaluate_retaining_wall(&i, &crit);
+        assert!(
+            !fail.sheet.all_ok,
+            "SDC D with method None should fail"
+        );
+        assert!(fail.sheet.steps.iter().any(|s| {
+            s.check
+                .as_ref()
+                .is_some_and(|c| !c.ok && c.text.contains("SDC D"))
+        }));
+
+        let mut ok_inp = i.clone();
+        ok_inp.soil.seismic = SeismicMethod::SeedWhitman;
+        ok_inp.soil.kh = 0.35;
+        let pass = crate::retaining_wall::evaluate_retaining_wall(&ok_inp, &crit);
+        assert!(
+            pass.sheet.steps.iter().any(|s| {
+                s.check
+                    .as_ref()
+                    .is_some_and(|c| c.ok && c.text.contains("SDC D"))
+            }),
+            "SDC D with Seed–Whitman should record a passing check"
+        );
+    }
+
+    /// Textbook check: φ = 30°, δ = β = 0, vertical back, kₕ = 0.2 (ψ = 11.31°):
+    /// K_AE = 0.4733 (Kramer 1996 Eq. 11.33).
+    #[test]
+    fn mononobe_okabe_textbook_value() {
+        let phi = 30f64.to_radians();
+        let psi = 0.2f64.atan();
+        let kae = mononobe_okabe_kae(phi, 0.0, 0.0, 0.2).unwrap();
+        let expect = (phi - psi).cos().powi(2)
+            / (psi.cos() * psi.cos() * (1.0 + (phi.sin() * (phi - psi).sin() / psi.cos()).sqrt()).powi(2));
+        assert!(close(kae, expect, 1e-12), "{kae} vs {expect}");
+        assert!((kae - 0.4733).abs() < 5e-4, "{kae}");
+        // kₕ = 0 gives back Rankine (= Coulomb with δ = 0) Kₐ = 1/3.
+        let ka0 = mononobe_okabe_kae(phi, 0.0, 0.0, 0.0).unwrap();
+        assert!(close(ka0, 1.0 / 3.0, 1e-9), "{ka0}");
+        // No wedge once ψ ≥ φ − β.
+        assert!(mononobe_okabe_kae(phi, 25f64.to_radians(), 0.0, 0.2).is_none());
+    }
+
+    #[test]
+    fn wood_and_report_pressure_increments() {
+        let (g, h) = (120.0, 10.0);
+        let (dk, _, _, frac, _) =
+            seismic_coefs(SeismicMethod::Wood, 0.2, g, 0.5, 0.0, 0.33, 0.0);
+        assert!(close(0.5 * g * h * h * dk, 0.2 * g * h * h, 1e-12));
+        assert!(close(frac, 0.58, 1e-12));
+        // Report pressure 16H psf: uniform 160 psf over 10 ft = 1600 lb/ft at H/2.
+        let (_, pah, _, arm, _, _) =
+            seismic_increment(SeismicMethod::ReportPressure, 0.0, g, 0.5, 0.0, 0.33, 16.0, h);
+        assert!(close(pah, 1600.0, 1e-12));
+        assert!(close(arm, 5.0, 1e-12));
+        // Trapezoid keeps the total and puts the resultant at the right height.
+        let (pt, pb) = trapezoid(1000.0, 10.0, 0.6);
+        assert!(close(pt, 4.0 * pb, 1e-9));
+        let (v, m) = trapezoid_vm(pt, pb, 10.0, 10.0);
+        assert!(close(v, 1000.0, 1e-9));
+        assert!(close(m / v, 6.0, 1e-9), "resultant 0.6H above the base");
+    }
+
+    #[test]
+    fn kh_prefill_from_pgam() {
+        assert!(close(SeismicMethod::Wood.kh_from_pgam(0.6), 0.4, 1e-12));
+        assert!(close(SeismicMethod::MononobeOkabe.kh_from_pgam(0.6), 0.2, 1e-12));
+        assert!(close(SeismicMethod::SeedWhitman.kh_from_pgam(0.6), 0.2, 1e-12));
+    }
+
+    #[test]
+    fn inertia_runs_two_aashto_cases() {
+        let mut i = Inputs::cantilever_example();
+        i.soil.seismic = SeismicMethod::MononobeOkabe;
+        i.soil.kh = 0.2;
+        let m0 = Model::new(&i);
+        assert_eq!(m0.pir, 0.0);
+        i.soil.inertia = true;
+        let m = Model::new(&i);
+        assert!(m.pir > 0.0 && m.se_w > 0.0);
+        let st = stability(&i, &m);
+        let e: Vec<_> = st.lat.iter().filter(|c| c.seismic).collect();
+        assert_eq!(e.len(), 2, "P_AE + 0.5P_IR and 0.5P_AE + P_IR");
+        assert!(close(e[0].l.pi, 0.7 * 0.5 * m.pir, 1e-9));
+        assert!(close(e[1].l.pi, 0.7 * m.pir, 1e-9));
+        // Half of P_AE, not less than Pₐ.
+        let half = 0.5 * (m.pah + m.delta_pah);
+        let expect = 0.7 * (half - m.pah).max(0.0);
+        assert!(close(e[1].l.pe, expect, 1e-9), "{} vs {}", e[1].l.pe, expect);
+        // Inertia only adds load: the worst seismic sliding case cannot improve.
+        let st0 = stability(&i, &m0);
+        let worst = |s: &Stability| {
+            s.lat
+                .iter()
+                .filter(|c| c.seismic)
+                .map(|c| c.fs_sl)
+                .fold(f64::INFINITY, f64::min)
+        };
+        assert!(worst(&st) < worst(&st0));
+        // The report shows the inertia step.
+        let r = analyze_cantilever(&i);
+        assert!(
+            r.steps
+                .iter()
+                .any(|s| s.title == "Inertia of the wall and the soil over the heel (E)")
+        );
+        let strength = cant_combos(&i);
+        assert!(strength.iter().filter(|c| c.fe > 0.0 && c.ir > 0.0).count() >= 2);
+    }
+
+    #[test]
+    fn old_saved_soil_loads_without_new_fields() {
+        let mut v = serde_json::to_value(Inputs::cantilever_example()).unwrap();
+        let soil = v.get_mut("soil").unwrap().as_object_mut().unwrap();
+        soil.remove("seismic_coef");
+        soil.remove("inertia");
+        let back: Inputs = serde_json::from_value(v).unwrap();
+        assert_eq!(back.soil.seismic_coef, 0.0);
+        assert!(!back.soil.inertia);
+    }
 }
+

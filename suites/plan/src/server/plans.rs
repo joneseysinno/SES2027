@@ -1,0 +1,803 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use ses_ports::{
+    Endpoint, GraphExt, NewEdge, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, SesError,
+    SesResult, WorkTask, now_ms, spaces,
+};
+
+use crate::dto::*;
+use crate::kinds;
+use crate::schedule::{self, Item, fmt_date, make_key, parse_date, workdays_between};
+
+use super::service::{
+    ItemRec, PlanRec, PlanService, TemplateRec, can_edit_templates, clean_date, clean_text, today,
+};
+use super::templates::normalize;
+
+impl PlanService {
+    fn find_plan(&self, project: NodeRef) -> SesResult<Option<(NodeRef, PlanRec)>> {
+        for node in self
+            .graph
+            .find(spaces::PLAN, "project", &project.to_string())?
+        {
+            if let Some(rec) = self.graph.get_json::<PlanRec>(&node)?
+                && rec.project == Some(project)
+            {
+                return Ok(Some((node, rec)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The stored plan, or a new empty one (not stored until [`Self::save`]).
+    fn plan_or_new(&self, project: NodeRef) -> SesResult<(Option<NodeRef>, PlanRec)> {
+        Ok(match self.find_plan(project)? {
+            Some((node, rec)) => (Some(node), rec),
+            None => (
+                None,
+                PlanRec {
+                    project: Some(project),
+                    ..Default::default()
+                },
+            ),
+        })
+    }
+
+    fn save(
+        &self,
+        node: Option<NodeRef>,
+        mut rec: PlanRec,
+        extra: Vec<Op>,
+    ) -> SesResult<NodeRef> {
+        rec.updated_at = now_ms();
+        let project = rec.project.expect("plans name their project");
+        let (node, mut ops) = match node {
+            Some(n) => (n, vec![Op::put_json(n, &rec)?]),
+            None => {
+                let n = self.graph.alloc_node(spaces::PLAN)?;
+                (
+                    n,
+                    vec![
+                        Op::put_json(n, &rec)?,
+                        Op::Link(NewEdge::new(
+                            kinds::PLAN_OF,
+                            vec![Endpoint::new("plan", n), Endpoint::new("project", project)],
+                        )),
+                    ],
+                )
+            }
+        };
+        ops.extend(extra);
+        self.graph.apply(ops)?;
+        Ok(node)
+    }
+
+    fn read_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+        let a = self.work.access(p, project)?;
+        if a.read {
+            Ok(a)
+        } else {
+            Err(SesError::Forbidden("You are not on this project".into()))
+        }
+    }
+
+    fn work_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+        let a = self.work.access(p, project)?;
+        if a.work {
+            Ok(a)
+        } else {
+            Err(SesError::Forbidden(
+                "Only members of this project can change its plan".into(),
+            ))
+        }
+    }
+
+    fn manage_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+        let a = self.work.access(p, project)?;
+        if a.manage {
+            Ok(a)
+        } else {
+            Err(SesError::Forbidden(
+                "Only a project manager can do that".into(),
+            ))
+        }
+    }
+
+    // --- reading ---------------------------------------------------------
+
+    /// The plan's items joined with the project's tasks. Tasks someone added
+    /// on the project's Tasks list (not through the plan) show up under
+    /// "Other" so nothing goes missing.
+    fn joined(&self, rec: &PlanRec, tasks: &[WorkTask]) -> Vec<(ItemRec, WorkTask)> {
+        let by_id: BTreeMap<NodeRef, &WorkTask> = tasks.iter().map(|t| (t.id, t)).collect();
+        let mut out: Vec<(ItemRec, WorkTask)> = rec
+            .items
+            .iter()
+            .filter_map(|i| by_id.get(&i.id()).map(|t| (i.clone(), (*t).clone())))
+            .collect();
+        let planned: BTreeSet<NodeRef> = rec.items.iter().map(|i| i.id()).collect();
+        for t in tasks {
+            if !planned.contains(&t.id) {
+                out.push((
+                    ItemRec {
+                        task: Some(t.id),
+                        ..Default::default()
+                    },
+                    t.clone(),
+                ));
+            }
+        }
+        out
+    }
+
+    fn task_dto(
+        item: &ItemRec,
+        task: &WorkTask,
+        done: &BTreeSet<NodeRef>,
+        today: &str,
+    ) -> PlanTaskDto {
+        // The project suite's done flag wins: someone may have ticked the task
+        // off (or reopened it) on the Tasks list.
+        let stage = match (task.done, item.stage) {
+            (true, _) => Stage::Done,
+            (false, Stage::Done) => Stage::Todo,
+            (false, s) => s,
+        };
+        let late = stage != Stage::Done
+            && item.due.as_deref().is_some_and(|d| d < today);
+        PlanTaskDto {
+            id: task.id,
+            name: task.name.clone(),
+            description: task.description.clone(),
+            phase: item.phase.clone(),
+            department: item.department.clone(),
+            assignee: task.assignee,
+            stage,
+            start: item.start.clone(),
+            due: item.due.clone(),
+            hours: item.hours,
+            depends_on: item.depends_on.clone(),
+            waiting_on: item
+                .depends_on
+                .iter()
+                .filter(|d| !done.contains(d))
+                .copied()
+                .collect(),
+            checklist: item.checklist.clone(),
+            late,
+        }
+    }
+
+    fn dto(&self, project: NodeRef, rec: &PlanRec, access: ProjectAccess) -> SesResult<PlanDto> {
+        let tasks = self.work.tasks(project)?;
+        let today = today();
+        let joined = self.joined(rec, &tasks);
+        let done: BTreeSet<NodeRef> = joined
+            .iter()
+            .filter(|(_, t)| t.done)
+            .map(|(_, t)| t.id)
+            .collect();
+        let phase_rank = |key: &str| {
+            rec.phases
+                .iter()
+                .position(|p| p.key == key)
+                .unwrap_or(rec.phases.len())
+        };
+        let mut out: Vec<(usize, usize, PlanTaskDto)> = joined
+            .iter()
+            .enumerate()
+            .map(|(i, (item, task))| {
+                (
+                    phase_rank(&item.phase),
+                    i,
+                    Self::task_dto(item, task, &done, &today),
+                )
+            })
+            .collect();
+        // Phase order, then by date (undated last), then as stored.
+        out.sort_by(|a, b| {
+            let date = |t: &PlanTaskDto| t.start.clone().unwrap_or_else(|| "9999".into());
+            (a.0, date(&a.2), a.1).cmp(&(b.0, date(&b.2), b.1))
+        });
+        Ok(PlanDto {
+            project: self.work.summary(project)?,
+            templates: rec.templates.clone(),
+            start: rec.start.clone(),
+            phases: rec.phases.clone(),
+            tasks: out.into_iter().map(|(_, _, t)| t).collect(),
+            access,
+            today,
+        })
+    }
+
+    /// A project's plan. A project with no plan yet answers with no phases
+    /// and its existing tasks under "Other".
+    pub fn plan(&self, p: &Principal, project: NodeRef) -> SesResult<PlanDto> {
+        let access = self.read_access(p, project)?;
+        let (_, rec) = self.plan_or_new(project)?;
+        self.dto(project, &rec, access)
+    }
+
+    /// Open tasks assigned to the caller on every project, soonest due first.
+    pub fn my_work(&self, p: &Principal) -> SesResult<Vec<MyWorkItem>> {
+        let mine = self.work.tasks_assigned_to(p.person)?;
+        let mut by_project: BTreeMap<NodeRef, Vec<WorkTask>> = BTreeMap::new();
+        for t in mine.into_iter().filter(|t| !t.done) {
+            by_project.entry(t.project).or_default().push(t);
+        }
+        let today = today();
+        let mut out = Vec::new();
+        for (project, mine) in by_project {
+            let summary = self.work.summary(project)?;
+            if !summary.is_active() {
+                continue;
+            }
+            let (_, rec) = self.plan_or_new(project)?;
+            let all = self.work.tasks(project)?;
+            let done: BTreeSet<NodeRef> = all.iter().filter(|t| t.done).map(|t| t.id).collect();
+            let items: BTreeMap<NodeRef, &ItemRec> =
+                rec.items.iter().map(|i| (i.id(), i)).collect();
+            for t in mine {
+                let blank = ItemRec {
+                    task: Some(t.id),
+                    ..Default::default()
+                };
+                let item = items.get(&t.id).copied().unwrap_or(&blank);
+                let phase = rec
+                    .phases
+                    .iter()
+                    .find(|ph| ph.key == item.phase)
+                    .map(|ph| ph.name.clone())
+                    .unwrap_or_else(|| "Other".into());
+                out.push(MyWorkItem {
+                    project: summary.clone(),
+                    phase,
+                    task: Self::task_dto(item, &t, &done, &today),
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            let key = |m: &MyWorkItem| {
+                (
+                    m.task.due.clone().unwrap_or_else(|| "9999".into()),
+                    m.project.code.clone(),
+                    m.task.name.clone(),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
+        Ok(out)
+    }
+
+    // --- templates into plans --------------------------------------------
+
+    /// Lay a template out on a project: its phases join the plan (a phase
+    /// with the same name is shared), its tasks become project tasks with
+    /// dates from `start`, and each department's tasks go to its lead.
+    /// Applying a second template adds to the plan rather than replacing it.
+    pub fn apply_template(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        req: ApplyTemplate,
+    ) -> SesResult<PlanDto> {
+        let _lock = self.graph.command();
+        let access = self.manage_access(p, project)?;
+        let mut trec: TemplateRec = self.load(req.template, spaces::PLAN_TEMPLATE, "template")?;
+        let body = normalize(trec.body.clone());
+        let (node, mut rec) = self.plan_or_new(project)?;
+
+        let start = match req.start.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            Some(s) => clean_date("The start date", s)?,
+            None => rec.start.clone().unwrap_or_else(today),
+        };
+        let start_day = parse_date(&start).expect("checked above");
+        let dates = schedule::schedule_template(&body, start_day).map_err(SesError::Invalid)?;
+
+        // Leads join the team first so tasks can be assigned to them.
+        let mut leads: BTreeMap<String, NodeRef> = BTreeMap::new();
+        for lead in &req.leads {
+            self.work.ensure_member(p, project, lead.person)?;
+            leads.insert(lead.department.trim().to_ascii_lowercase(), lead.person);
+        }
+
+        // Phases: reuse one with the same name, else add it.
+        let mut phase_map: BTreeMap<String, String> = BTreeMap::new();
+        for ph in &body.phases {
+            let existing = rec
+                .phases
+                .iter()
+                .find(|x| x.name.eq_ignore_ascii_case(&ph.name))
+                .map(|x| x.key.clone());
+            let key = match existing {
+                Some(k) => k,
+                None => {
+                    let taken: BTreeSet<String> = rec.phases.iter().map(|x| x.key.clone()).collect();
+                    let k = if taken.contains(&ph.key) {
+                        make_key(&ph.name, &taken)
+                    } else {
+                        ph.key.clone()
+                    };
+                    rec.phases.push(Phase::new(k.clone(), ph.name.clone()));
+                    k
+                }
+            };
+            phase_map.insert(ph.key.clone(), key);
+        }
+
+        let new_tasks: Vec<NewWorkTask> = body
+            .tasks
+            .iter()
+            .map(|t| NewWorkTask {
+                name: t.name.clone(),
+                description: t.description.clone(),
+                assignee: leads.get(&t.department.to_ascii_lowercase()).copied(),
+            })
+            .collect();
+        let made = self.work.create_tasks(p, project, new_tasks)?;
+        let ids: BTreeMap<&str, NodeRef> = body
+            .tasks
+            .iter()
+            .zip(made.iter())
+            .map(|(t, w)| (t.key.as_str(), w.id))
+            .collect();
+        for (t, w) in body.tasks.iter().zip(made.iter()) {
+            let (s, d) = dates[&t.key];
+            rec.items.push(ItemRec {
+                task: Some(w.id),
+                phase: phase_map[&t.phase].clone(),
+                department: t.department.clone(),
+                stage: Stage::Todo,
+                start: Some(fmt_date(s)),
+                due: Some(fmt_date(d)),
+                hours: t.hours,
+                depends_on: t.depends_on.iter().filter_map(|k| ids.get(k.as_str()).copied()).collect(),
+                checklist: t
+                    .checklist
+                    .iter()
+                    .map(|c| CheckItem {
+                        text: c.clone(),
+                        done: false,
+                    })
+                    .collect(),
+            });
+        }
+        if rec.start.is_none() {
+            rec.start = Some(start.clone());
+        }
+        rec.templates.push(body.name.clone());
+
+        trec.used += 1;
+        let mut extra = vec![Op::put_json(req.template, &trec)?];
+        let linked = match node {
+            Some(n) => self
+                .graph
+                .edges_at(&n, Some(kinds::FROM_TEMPLATE))?
+                .iter()
+                .any(|e| e.role("template") == Some(req.template)),
+            None => false,
+        };
+        let node = self.save(node, rec.clone(), std::mem::take(&mut extra))?;
+        if !linked {
+            self.graph.apply(vec![Op::Link(NewEdge::new(
+                kinds::FROM_TEMPLATE,
+                vec![
+                    Endpoint::new("plan", node),
+                    Endpoint::new("template", req.template),
+                ],
+            ))])?;
+        }
+        self.note(
+            project,
+            p,
+            &format!(
+                "laid out the plan from template \"{}\" ({} tasks, starting {start})",
+                body.name,
+                made.len()
+            ),
+        );
+        self.dto(project, &rec, access)
+    }
+
+    /// Open a project and, if a template is picked, lay out its plan.
+    pub fn create_project(&self, p: &Principal, req: NewPlannedProject) -> SesResult<PlanDto> {
+        // Check the template and date before the project exists, so a typo
+        // does not leave a half-made job behind.
+        if let Some(t) = req.template {
+            self.load::<TemplateRec>(t, spaces::PLAN_TEMPLATE, "template")?;
+        }
+        if let Some(s) = req.start.as_deref().filter(|s| !s.trim().is_empty()) {
+            clean_date("The start date", s)?;
+        }
+        let project = self.work.create_project(p, req.project)?;
+        match req.template {
+            Some(template) => self.apply_template(
+                p,
+                project.id,
+                ApplyTemplate {
+                    template,
+                    start: req.start,
+                    leads: req.leads,
+                },
+            ),
+            None => self.plan(p, project.id),
+        }
+    }
+
+    // --- changing a plan ---------------------------------------------------
+
+    pub fn add_task(&self, p: &Principal, project: NodeRef, new: NewPlanTask) -> SesResult<PlanDto> {
+        let name = clean_text("Task name", &new.name, 200)?;
+        let _lock = self.graph.command();
+        let access = self.work_access(p, project)?;
+        let (node, mut rec) = self.plan_or_new(project)?;
+        if !new.phase.is_empty() && !rec.phases.iter().any(|ph| ph.key == new.phase) {
+            return Err(SesError::Invalid("That phase is not in the plan".into()));
+        }
+        let start = new
+            .start
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| clean_date("The start date", s))
+            .transpose()?;
+        let due = new
+            .due
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .map(|s| clean_date("The due date", s))
+            .transpose()?;
+        check_order(&start, &due)?;
+        if let Some(a) = new.assignee {
+            self.work.ensure_member(p, project, a)?;
+        }
+        let made = self.work.create_tasks(
+            p,
+            project,
+            vec![NewWorkTask {
+                name,
+                description: new.description,
+                assignee: new.assignee,
+            }],
+        )?;
+        rec.items.push(ItemRec {
+            task: Some(made[0].id),
+            phase: new.phase,
+            department: new.department.trim().to_string(),
+            stage: Stage::Todo,
+            start,
+            due,
+            hours: new.hours,
+            depends_on: Vec::new(),
+            checklist: Vec::new(),
+        });
+        self.save(node, rec.clone(), Vec::new())?;
+        self.dto(project, &rec, access)
+    }
+
+    pub fn edit_task(&self, p: &Principal, task: NodeRef, edit: EditPlanTask) -> SesResult<PlanDto> {
+        let _lock = self.graph.command();
+        let current = self.work.task(task)?;
+        let project = current.project;
+        let access = self.work_access(p, project)?;
+        let (node, mut rec) = self.plan_or_new(project)?;
+        let at = match rec.items.iter().position(|i| i.id() == task) {
+            Some(i) => i,
+            None => {
+                rec.items.push(ItemRec {
+                    task: Some(task),
+                    ..Default::default()
+                });
+                rec.items.len() - 1
+            }
+        };
+        let mut item = rec.items[at].clone();
+
+        if let Some(phase) = &edit.phase
+            && !phase.is_empty()
+            && !rec.phases.iter().any(|ph| &ph.key == phase)
+        {
+            return Err(SesError::Invalid("That phase is not in the plan".into()));
+        }
+        let start = match &edit.start {
+            Some(Some(s)) if !s.trim().is_empty() => Some(clean_date("The start date", s)?),
+            Some(_) => None,
+            None => item.start.clone(),
+        };
+        let due = match &edit.due {
+            Some(Some(s)) if !s.trim().is_empty() => Some(clean_date("The due date", s)?),
+            Some(_) => None,
+            None => item.due.clone(),
+        };
+        check_order(&start, &due)?;
+        if let Some(deps) = &edit.depends_on {
+            let in_plan: BTreeSet<NodeRef> = self.work.tasks(project)?.iter().map(|t| t.id).collect();
+            for d in deps {
+                if *d == task {
+                    return Err(SesError::Invalid("A task cannot wait on itself".into()));
+                }
+                if !in_plan.contains(d) {
+                    return Err(SesError::Invalid(
+                        "A task can only wait on tasks of the same project".into(),
+                    ));
+                }
+            }
+            // No circles: check the whole plan with the new list in place.
+            let mut items: Vec<Item<NodeRef>> = rec
+                .items
+                .iter()
+                .map(|i| Item {
+                    key: i.id(),
+                    offset: 0,
+                    days: 1,
+                    depends_on: if i.id() == task { deps.clone() } else { i.depends_on.clone() },
+                })
+                .collect();
+            items.dedup_by_key(|i| i.key);
+            if schedule::dependency_order(&items).is_err() {
+                return Err(SesError::Invalid(
+                    "That would make tasks wait on each other in a circle".into(),
+                ));
+            }
+        }
+
+        // Changes the project suite owns go through it, with its rules.
+        if edit.name.is_some() || edit.description.is_some() {
+            let name = edit.name.clone().unwrap_or(current.name.clone());
+            let description = edit.description.clone().unwrap_or(current.description.clone());
+            self.work.rename_task(p, task, &name, &description)?;
+        }
+        if let Some(assignee) = edit.assignee
+            && assignee != current.assignee
+        {
+            if let Some(person) = assignee {
+                self.work.ensure_member(p, project, person)?;
+            }
+            self.work.assign_task(p, task, assignee)?;
+        }
+        if let Some(stage) = edit.stage {
+            let done = stage == Stage::Done;
+            if done != current.done {
+                self.work.set_task_done(p, task, done)?;
+            }
+            item.stage = stage;
+        }
+
+        if let Some(phase) = edit.phase {
+            item.phase = phase;
+        }
+        if let Some(d) = edit.department {
+            item.department = d.trim().to_string();
+        }
+        if let Some(h) = edit.hours {
+            item.hours = h.min(10_000);
+        }
+        if let Some(deps) = edit.depends_on {
+            let mut seen = BTreeSet::new();
+            item.depends_on = deps.into_iter().filter(|d| seen.insert(*d)).collect();
+        }
+        if let Some(list) = edit.checklist {
+            item.checklist = list
+                .into_iter()
+                .map(|c| CheckItem {
+                    text: c.text.trim().to_string(),
+                    done: c.done,
+                })
+                .filter(|c| !c.text.is_empty())
+                .collect();
+        }
+        item.start = start;
+        item.due = due;
+        rec.items[at] = item;
+        self.save(node, rec.clone(), Vec::new())?;
+        self.dto(project, &rec, access)
+    }
+
+    /// Remove a task from the plan and the project. Refused once time is
+    /// logged against it.
+    pub fn remove_task(&self, p: &Principal, task: NodeRef) -> SesResult<PlanDto> {
+        let _lock = self.graph.command();
+        let current = self.work.task(task)?;
+        let project = current.project;
+        let access = self.work_access(p, project)?;
+        self.work.delete_task(p, task)?;
+        let (node, mut rec) = self.plan_or_new(project)?;
+        if node.is_some() {
+            rec.items.retain(|i| i.id() != task);
+            for i in rec.items.iter_mut() {
+                i.depends_on.retain(|d| *d != task);
+            }
+            self.save(node, rec.clone(), Vec::new())?;
+        }
+        self.dto(project, &rec, access)
+    }
+
+    /// Replace the phase list: rename, reorder, add, or drop empty phases.
+    pub fn set_phases(&self, p: &Principal, project: NodeRef, phases: Vec<Phase>) -> SesResult<PlanDto> {
+        let _lock = self.graph.command();
+        let access = self.manage_access(p, project)?;
+        let (node, mut rec) = self.plan_or_new(project)?;
+        let mut keys = BTreeSet::new();
+        let mut clean = Vec::new();
+        for ph in phases {
+            let name = clean_text("Phase name", &ph.name, 80)?;
+            let key = if ph.key.trim().is_empty() {
+                make_key(&name, &keys)
+            } else {
+                ph.key.trim().to_string()
+            };
+            if !keys.insert(key.clone()) {
+                return Err(SesError::Invalid(format!("Two phases share the key \"{key}\"")));
+            }
+            clean.push(Phase::new(key, name));
+        }
+        if let Some(lost) = rec.phases.iter().find(|old| {
+            !keys.contains(&old.key) && rec.items.iter().any(|i| i.phase == old.key)
+        }) {
+            return Err(SesError::Conflict(format!(
+                "Move the tasks out of \"{}\" before removing it",
+                lost.name
+            )));
+        }
+        rec.phases = clean;
+        self.save(node, rec.clone(), Vec::new())?;
+        self.dto(project, &rec, access)
+    }
+
+    /// Move the job to a new start date. Open tasks keep their length and
+    /// their distance from the start, and still follow what they wait on;
+    /// finished tasks keep their dates.
+    pub fn reschedule(&self, p: &Principal, project: NodeRef, start: &str) -> SesResult<PlanDto> {
+        let start = clean_date("The start date", start)?;
+        let _lock = self.graph.command();
+        let access = self.manage_access(p, project)?;
+        let (node, mut rec) = self.plan_or_new(project)?;
+        let new_start = parse_date(&start).expect("checked");
+        let old_start = rec.start.as_deref().and_then(parse_date).unwrap_or(new_start);
+        let done: BTreeSet<NodeRef> = self
+            .work
+            .tasks(project)?
+            .iter()
+            .filter(|t| t.done)
+            .map(|t| t.id)
+            .collect();
+        let items: Vec<Item<NodeRef>> = rec
+            .items
+            .iter()
+            .filter(|i| !done.contains(&i.id()))
+            .map(|i| {
+                let s = i.start.as_deref().and_then(parse_date);
+                let d = i.due.as_deref().and_then(parse_date);
+                Item {
+                    key: i.id(),
+                    offset: s
+                        .map(|s| workdays_between(old_start, s).max(0) as u32)
+                        .unwrap_or(0),
+                    days: match (s, d) {
+                        (Some(s), Some(d)) => (workdays_between(s, d).max(0) + 1) as u32,
+                        _ => 1,
+                    },
+                    depends_on: i.depends_on.clone(),
+                }
+            })
+            .collect();
+        let dates = schedule::schedule(new_start, &items)
+            .map_err(|_| SesError::Invalid("Tasks wait on each other in a circle".into()))?;
+        for i in rec.items.iter_mut() {
+            if let Some((s, d)) = dates.get(&i.id()) {
+                i.start = Some(fmt_date(*s));
+                i.due = Some(fmt_date(*d));
+            }
+        }
+        rec.start = Some(start.clone());
+        self.save(node, rec.clone(), Vec::new())?;
+        self.note(project, p, &format!("moved the plan to start {start}"));
+        self.dto(project, &rec, access)
+    }
+
+    /// Turn this project's plan into a new template, so a job that went well
+    /// becomes the starting point for the next one.
+    pub fn save_as_template(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        req: SaveAsTemplate,
+    ) -> SesResult<TemplateDto> {
+        if !can_edit_templates(p) {
+            return Err(SesError::Forbidden(
+                "Only admins and engineers change templates".into(),
+            ));
+        }
+        let name = clean_text("Template name", &req.name, 120)?;
+        let _lock = self.graph.command();
+        self.read_access(p, project)?;
+        let (_, rec) = self.plan_or_new(project)?;
+        let tasks = self.work.tasks(project)?;
+        let joined = self.joined(&rec, &tasks);
+        if joined.is_empty() {
+            return Err(SesError::Invalid("The plan has no tasks to save".into()));
+        }
+
+        let mut phases = rec.phases.clone();
+        if joined.iter().any(|(i, _)| !phases.iter().any(|ph| ph.key == i.phase)) {
+            let taken: BTreeSet<String> = phases.iter().map(|ph| ph.key.clone()).collect();
+            phases.push(Phase::new(make_key("other", &taken), "Other"));
+        }
+        let fallback = phases.last().expect("at least one phase").key.clone();
+        let base = rec
+            .start
+            .as_deref()
+            .and_then(parse_date)
+            .or_else(|| {
+                joined
+                    .iter()
+                    .filter_map(|(i, _)| i.start.as_deref().and_then(parse_date))
+                    .min()
+            });
+
+        let mut keys = BTreeSet::new();
+        let mut key_of: BTreeMap<NodeRef, String> = BTreeMap::new();
+        for (_, t) in &joined {
+            let k = make_key(&t.name, &keys);
+            keys.insert(k.clone());
+            key_of.insert(t.id, k);
+        }
+        let body = TemplateBody {
+            name,
+            description: req.description,
+            category: req.category,
+            phases: phases.clone(),
+            tasks: joined
+                .iter()
+                .map(|(i, t)| {
+                    let s = i.start.as_deref().and_then(parse_date);
+                    let d = i.due.as_deref().and_then(parse_date);
+                    TemplateTask {
+                        key: key_of[&t.id].clone(),
+                        name: t.name.clone(),
+                        description: t.description.clone(),
+                        phase: if phases.iter().any(|ph| ph.key == i.phase) {
+                            i.phase.clone()
+                        } else {
+                            fallback.clone()
+                        },
+                        department: if i.department.is_empty() {
+                            "Office".into()
+                        } else {
+                            i.department.clone()
+                        },
+                        offset: match (base, s) {
+                            (Some(b), Some(s)) => workdays_between(b, s).max(0) as u32,
+                            _ => 0,
+                        },
+                        days: match (s, d) {
+                            (Some(s), Some(d)) => (workdays_between(s, d).max(0) + 1) as u32,
+                            _ => 1,
+                        },
+                        hours: i.hours,
+                        depends_on: i
+                            .depends_on
+                            .iter()
+                            .filter_map(|d| key_of.get(d).cloned())
+                            .collect(),
+                        checklist: i.checklist.iter().map(|c| c.text.clone()).collect(),
+                    }
+                })
+                .collect(),
+        };
+        let body = normalize(body);
+        let wrong = schedule::problems(&body);
+        if !wrong.is_empty() {
+            return Err(SesError::Invalid(wrong.join(" ")));
+        }
+        self.store_new_template(p, body)
+    }
+}
+
+fn check_order(start: &Option<String>, due: &Option<String>) -> SesResult<()> {
+    if let (Some(s), Some(d)) = (start, due)
+        && d < s
+    {
+        return Err(SesError::Invalid("The due date is before the start".into()));
+    }
+    Ok(())
+}

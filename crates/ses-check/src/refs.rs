@@ -19,6 +19,16 @@ pub enum Source {
     Aisc,
     /// AISI S100 / S240.
     Aisi,
+    /// AASHTO LRFD Bridge Design Specifications (seismic earth pressure, §11.6.5).
+    Aashto,
+    /// NCHRP Report 611, seismic analysis and design of retaining walls.
+    Nchrp611,
+    /// Okabe (1926) and Mononobe & Matsuo (1929).
+    MononobeOkabe,
+    /// Seed & Whitman (1970).
+    SeedWhitman,
+    /// Wood (1973), nonyielding walls.
+    Wood,
 }
 
 impl Source {
@@ -31,6 +41,11 @@ impl Source {
             Source::Awc => "AWC NDS",
             Source::Aisc => "AISC 360",
             Source::Aisi => "AISI S100",
+            Source::Aashto => "AASHTO LRFD",
+            Source::Nchrp611 => "NCHRP 611",
+            Source::MononobeOkabe => "Mononobe–Okabe",
+            Source::SeedWhitman => "Seed & Whitman",
+            Source::Wood => "Wood",
         }
     }
 
@@ -47,6 +62,21 @@ impl Source {
             Source::Awc => "AWC National Design Specification for Wood Construction",
             Source::Aisc => "AISC Specification for Structural Steel Buildings",
             Source::Aisi => "AISI North American Specification for the Design of Cold-Formed Steel Structural Members",
+            Source::Aashto => {
+                "AASHTO LRFD Bridge Design Specifications, 9th ed., 2020: §11.6.5 and Appendix A11 (seismic design of abutments and walls)"
+            }
+            Source::Nchrp611 => {
+                "D. G. Anderson, G. R. Martin, I. P. Lam and J. N. Wang, Seismic Analysis and Design of Retaining Walls, Buried Structures, Slopes, and Embankments, NCHRP Report 611, Transportation Research Board, 2008"
+            }
+            Source::MononobeOkabe => {
+                "S. Okabe, General theory of earth pressure, J. Japanese Society of Civil Engineers 12(1), 1926; N. Mononobe and H. Matsuo, On the determination of earth pressures during earthquakes, Proc. World Engineering Congress, Tokyo, 1929"
+            }
+            Source::SeedWhitman => {
+                "H. B. Seed and R. V. Whitman, Design of earth retaining structures for dynamic loads, ASCE Specialty Conference on Lateral Stresses in the Ground and Design of Earth Retaining Structures, Cornell University, 1970, pp. 103–147"
+            }
+            Source::Wood => {
+                "J. H. Wood, Earthquake-induced soil pressures on structures, Report EERL 73-05, Earthquake Engineering Research Laboratory, California Institute of Technology, 1973"
+            }
         }
     }
 }
@@ -117,6 +147,15 @@ pub fn awc(loc: &str, title: &str) -> CodeRef {
     }
 }
 
+pub fn awc_confirm(loc: &str, title: &str) -> CodeRef {
+    CodeRef {
+        source: Source::Awc,
+        loc: loc.into(),
+        title: title.into(),
+        confirm: true,
+    }
+}
+
 pub fn aisc(loc: &str, title: &str) -> CodeRef {
     CodeRef {
         source: Source::Aisc,
@@ -129,6 +168,16 @@ pub fn aisc(loc: &str, title: &str) -> CodeRef {
 pub fn aisi(loc: &str, title: &str) -> CodeRef {
     CodeRef {
         source: Source::Aisi,
+        loc: loc.into(),
+        title: title.into(),
+        confirm: false,
+    }
+}
+
+/// Reference to any source by its enum (standards and papers).
+pub fn cite(source: Source, loc: &str, title: &str) -> CodeRef {
+    CodeRef {
+        source,
         loc: loc.into(),
         title: title.into(),
         confirm: false,

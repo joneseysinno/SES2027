@@ -11,6 +11,8 @@ pub fn icon_paths(name: &str) -> &'static str {
         "accounting" => "M6 3h12v18H6z M9 7h6 M9 12h2 M13 12h2 M9 16h2 M13 16h2",
         // A banknote.
         "billing" => "M3 7h18v10H3z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z M6 10v4 M18 10v4",
+        // A checklist: the project's plan.
+        "plan" => "M9 6h11 M9 12h11 M9 18h11 M4 5l1 1 2-2 M4 11l1 1 2-2 M4 17l1 1 2-2",
         "home" => "M4 11l8-7 8 7 M6 10v10h12V10",
         "folder" => "M3 6h7l2 2h9v11H3z",
         "file" => "M6 3h8l4 4v14H6z M14 3v4h4",
@@ -26,6 +28,7 @@ mod tests {
     fn every_department_has_its_own_icon() {
         let names = [
             "overview",
+            "plan",
             "engineering",
             "drafting",
             "accounting",

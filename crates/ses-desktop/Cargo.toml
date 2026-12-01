@@ -20,6 +20,8 @@ suite-analysis = { workspace = true, features = ["client"] }
 suite-analysis-ui = { workspace = true }
 suite-invoice = { workspace = true, features = ["client"] }
 suite-invoice-ui = { workspace = true }
+suite-plan = { workspace = true, features = ["client"] }
+suite-plan-ui = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 rust_decimal = { workspace = true }

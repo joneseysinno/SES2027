@@ -1,0 +1,21 @@
+//! Desktop screens for the planning suite: the template library and editor,
+//! starting a project from a template, a project's plan (board, list, people
+//! and timeline views), and each person's own work across projects.
+
+mod frame;
+mod my_work;
+mod new_project;
+mod plan;
+mod task_editor;
+mod template;
+mod templates;
+mod tree;
+mod widgets;
+
+pub use frame::PlanningFrame;
+pub use my_work::MyWorkPage;
+pub use new_project::{NewFromTemplatePage, NewPlannedProjectPage};
+pub use plan::ProjectPlanPage;
+pub use template::TemplatePage;
+pub use templates::TemplatesPage;
+pub use tree::PlanTree;

@@ -184,7 +184,7 @@ pub fn design_summary(d: &Inputs) -> String {
         format!("{} plf", top.join(", "))
     };
     format!(
-        "Designed a {} in. wall, {} base: interior face {}, soil face {}, horizontal {} each face. Footing {} ft wide × {} in. thick, {} in. past the soil face, bottom bars {} {} longitudinal {}. Criteria: qₐ = {} psf, f′c = {} psi, f_y = {} psi; surcharge {} psf; on top of wall {}; {} bars or lighter; {} bearing.",
+        "Designed a {} in. wall, {} base: interior face {}, soil face {}, horizontal {} each face. Footing {} ft wide × {} in. thick, {} in. past the soil face, bottom bars {} {} longitudinal {}. Criteria: qₐ = {} psf, f′c = {} psi, f_y = {} psi; surcharge {} psf; on top of wall {}; {} bars or lighter; {} bearing{}.",
         trim(w.thickness),
         if w.base == BaseFixity::Fixed {
             "fixed"
@@ -207,7 +207,54 @@ pub fn design_summary(d: &Inputs) -> String {
         top,
         d.design.max_bar.label(),
         if f.gross_bearing { "gross" } else { "net" },
+        seismic_summary_clause(d),
     )
+}
+
+/// Short clause for the design banner when seismic earth pressure is active.
+fn seismic_summary_clause(d: &Inputs) -> String {
+    use crate::retaining_wall::inputs::SeismicMethod;
+    match d.soil.seismic {
+        SeismicMethod::None => String::new(),
+        SeismicMethod::IncludedInReport => {
+            "; seismic earth pressure included in the reported lateral pressure".into()
+        }
+        method if method.computes() && d.soil.kh > 0.0 => {
+            let delta = match d.kind {
+                WallType::Cantilever => Eval::new(d).model.delta_pah,
+                WallType::Propped => {
+                    let phi = d.soil.phi.to_radians();
+                    let ka = (std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2);
+                    let hs = d.wall.backfill.clamp(0.0, d.wall.height);
+                    cantilever::propped_seismic_increment(
+                        method,
+                        d.soil.kh,
+                        d.soil.gamma,
+                        phi,
+                        ka,
+                        d.soil.seismic_coef,
+                        hs,
+                    )
+                    .0
+                }
+            };
+            if delta > 0.0 {
+                format!(
+                    "; seismic earth pressure {} with k_h = {}, ΔP_AE = {} lb/ft in seismic combinations",
+                    method.name(),
+                    trim(d.soil.kh),
+                    commas(delta, 0)
+                )
+            } else {
+                format!(
+                    "; seismic earth pressure {} with k_h = {}",
+                    method.name(),
+                    trim(d.soil.kh)
+                )
+            }
+        }
+        method => format!("; seismic earth pressure {}", method.name()),
+    }
 }
 
 /// Rejects criteria the search cannot design from, naming the field.
@@ -228,6 +275,11 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
     }
     if s.lateral == LateralMode::EquivalentFluid && !(s.efp.is_finite() && s.efp > 0.0) {
         return Err("Enter an equivalent fluid pressure greater than zero.".into());
+    }
+    if s.seismic.computes() && !(s.kh.is_finite() && s.kh > 0.0) {
+        return Err(
+            "Enter a horizontal seismic coefficient k_h greater than zero for the selected seismic earth-pressure method.".into(),
+        );
     }
     for (v, name) in [
         (w.cover_inside, "interior-face"),
@@ -1214,6 +1266,7 @@ fn cantilever_summary(d: &Inputs) -> String {
             if !t.is_empty() {
                 t.push_str(" horizontal at the top, both ways");
             }
+            t.push_str(&seismic_summary_clause(d));
             t
         },
         d.design.max_bar.label(),

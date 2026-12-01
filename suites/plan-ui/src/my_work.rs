@@ -1,0 +1,111 @@
+//! Everything assigned to me, on every project, soonest due first.
+
+use dioxus::prelude::*;
+use ses_ui::{
+    Button, EmptyState, Page, Pod, Stat, Stats, project_path, reload, show, today, use_action,
+    use_api, use_get,
+};
+use suite_plan::client;
+use suite_plan::dto::{EditPlanTask, MyWorkItem, Stage};
+use suite_plan::schedule::{add_workdays, fmt_date, parse_date};
+
+use crate::widgets::{DeptPill, short_date};
+
+#[component]
+pub fn MyWorkPage() -> Element {
+    let items = use_get::<Vec<MyWorkItem>>(client::my_work);
+    rsx! {
+        {show(items, |list| rsx! { MyWork { items: list.clone(), on_change: move |_| reload(items) } })}
+    }
+}
+
+#[component]
+fn MyWork(items: Vec<MyWorkItem>, on_change: EventHandler<()>) -> Element {
+    let today = today();
+    // "This week" is the next five working days.
+    let week_end = parse_date(&today).map(|d| fmt_date(add_workdays(d, 4))).unwrap_or_default();
+    let late: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.late).collect();
+    let soon: Vec<&MyWorkItem> = items
+        .iter()
+        .filter(|m| !m.task.late && m.task.due.as_deref().is_some_and(|d| d <= week_end.as_str()))
+        .collect();
+    let later: Vec<&MyWorkItem> = items
+        .iter()
+        .filter(|m| !m.task.late && m.task.due.as_deref().is_some_and(|d| d > week_end.as_str()))
+        .collect();
+    let undated: Vec<&MyWorkItem> = items.iter().filter(|m| m.task.due.is_none()).collect();
+    let hours: u32 = items.iter().map(|m| m.task.hours).sum();
+    let groups = [
+        ("Past due", late),
+        ("Due in the next five working days", soon),
+        ("Later", later),
+        ("No due date", undated),
+    ];
+    rsx! {
+        Page { title: "My work", subtitle: "Open tasks assigned to you on every active project".to_string(),
+            Stats {
+                Stat { label: "Open tasks", value: items.len().to_string() }
+                Stat { label: "Past due", value: groups[0].1.len().to_string() }
+                Stat { label: "Estimated hours", value: format!("{hours} h") }
+            }
+            if items.is_empty() {
+                Pod { EmptyState { message: "Nothing assigned to you. Enjoy it." } }
+            }
+            for (label, list) in groups.iter() {
+                if !list.is_empty() {
+                    Pod { key: "{label}", title: label.to_string(),
+                        table { class: "work-table",
+                            colgroup { col { style: "width: 90px" } col {} col { style: "width: 190px" } col { style: "width: 110px" } col { style: "width: 100px" } col { style: "width: 190px" } }
+                            tbody {
+                            for m in list.iter() {
+                                WorkRow { key: "{m.task.id}", item: (*m).clone(), on_change }
+                            }
+                        } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn WorkRow(item: MyWorkItem, on_change: EventHandler<()>) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let nav = navigator();
+    let id = item.task.id;
+    let to = project_path(&item.project.id.to_string(), "plan");
+    let next = match item.task.stage {
+        Stage::Todo => Some((Stage::Doing, "Start")),
+        Stage::Doing => Some((Stage::Review, "Ready for review")),
+        Stage::Review => Some((Stage::Done, "Done")),
+        Stage::Done => None,
+    };
+    let advance = move |stage: Stage| {
+        let api = api.clone();
+        action.run(async move {
+            client::edit_task(&api, id, &EditPlanTask { stage: Some(stage), ..Default::default() }).await?;
+            on_change.call(());
+            Ok(())
+        });
+    };
+    rsx! {
+        tr { class: if item.task.late { "late" } else { "" },
+            td { class: "mono nowrap", "{item.project.code}" }
+            td { class: "clickable-cell", onclick: move |_| { nav.push(to.clone()); },
+                div { "{item.task.name}" }
+                div { class: "muted", "{item.project.name} · {item.phase}" }
+            }
+            td { DeptPill { name: item.task.department.clone() } }
+            td { {crate::widgets::stage_badge(item.task.stage)} }
+            td { class: "nowrap", if let Some(d) = &item.task.due { span { class: if item.task.late { "late-text" } else { "" }, "{short_date(d)}" } } }
+            td { class: "right nowrap",
+                {action.error()}
+                if !item.task.waiting_on.is_empty() { span { class: "muted", title: "Waiting on unfinished tasks", "⏳ " } }
+                if let Some((stage, label)) = next {
+                    Button { small: true, busy: action.busy(), onclick: move |_| advance(stage), "{label}" }
+                }
+            }
+        }
+    }
+}

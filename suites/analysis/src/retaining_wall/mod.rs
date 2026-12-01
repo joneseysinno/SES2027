@@ -21,7 +21,7 @@ pub mod refs;
 pub mod report;
 pub mod soil;
 
-pub use calc::{Check, Group, Results, Step, analyze, combination_names};
+pub use calc::{Check, Group, Results, Step, analyze, analyze_for, combination_names};
 pub use cantilever::CantSummary;
 pub use design::{Solved, design_summary, design_wall, solve};
 pub use detail::{detail_svg, loads_svg};
@@ -39,8 +39,8 @@ use ses_criteria::DesignCriteria;
 use crate::calc::Calculator;
 
 pub const ID: &str = "retaining_wall";
-/// 2: basement slab at the base and wind/seismic at the top of a cantilever stem.
-pub const VERSION: u32 = 2;
+/// 3: seismic earth pressure (Mononobe–Okabe or Seed–Whitman) for SDC D/E/F.
+pub const VERSION: u32 = 3;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,9 +56,17 @@ pub struct RetainingWallResult {
 }
 
 /// Redesign from the criteria and analyse the result.
-pub fn evaluate_retaining_wall(input: &Inputs) -> RetainingWallResult {
+///
+/// `criteria` supplies the project Seismic Design Category (when a USGS
+/// snapshot is present) so category D/E/F can require a seismic earth-pressure method.
+pub fn evaluate_retaining_wall(input: &Inputs, criteria: &DesignCriteria) -> RetainingWallResult {
     let solved = solve(input);
-    let mut sheet = analyze(&solved.inputs);
+    let sdc = criteria
+        .site
+        .seismic
+        .as_ref()
+        .map(|s| s.sdc.as_str());
+    let mut sheet = analyze_for(&solved.inputs, sdc);
     finite(&mut sheet);
     RetainingWallResult {
         designed: solved.ok && sheet.all_ok,
@@ -66,6 +74,11 @@ pub fn evaluate_retaining_wall(input: &Inputs) -> RetainingWallResult {
         wall: solved.inputs,
         sheet,
     }
+}
+
+/// True when IBC 1803.5.12 requires earthquake earth pressures (SDC D, E or F).
+pub fn sdc_requires_seismic_earth(sdc: &str) -> bool {
+    matches!(sdc.trim().to_uppercase().as_str(), "D" | "E" | "F")
 }
 
 /// JSON has no infinity: an unbounded ratio or safety factor is stored as a
@@ -124,10 +137,14 @@ fn finite(r: &mut Results) {
             &mut c.defl_top,
             &mut c.ldh,
             &mut c.ldh_avail,
+            &mut c.delta_pah,
+            &mut c.delta_arm,
         ] {
             fix(v);
         }
     }
+    fix(&mut r.delta_pah);
+    fix(&mut r.delta_arm);
 }
 
 pub struct RetainingWall;
@@ -152,11 +169,11 @@ impl Calculator for RetainingWall {
     fn evaluate(
         &self,
         input: &Value,
-        _criteria: &DesignCriteria,
+        criteria: &DesignCriteria,
     ) -> Result<Value, CalcError> {
         let parsed: Inputs = serde_json::from_value(input.clone())
             .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))?;
-        let result = evaluate_retaining_wall(&parsed);
+        let result = evaluate_retaining_wall(&parsed, criteria);
         if result.sheet.steps.is_empty() && !result.designed {
             // Criteria the designer rejects outright (a zero height, a slope steeper than φ).
             let why = if result.sheet.warnings.is_empty() {

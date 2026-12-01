@@ -14,6 +14,7 @@ pub mod node;
 pub mod roles;
 pub mod shared;
 pub mod suite;
+pub mod work;
 
 #[cfg(feature = "client")]
 pub mod client;
@@ -30,6 +31,7 @@ pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
 pub use shared::ProjectSummary;
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
+pub use work::{NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, WorkTask};
 
 /// Milliseconds since the Unix epoch, used for every stored timestamp.
 pub fn now_ms() -> i64 {

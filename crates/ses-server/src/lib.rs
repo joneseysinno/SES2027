@@ -30,6 +30,7 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_project::ProjectSuite),
         Box::new(suite_analysis::AnalysisSuite),
         Box::new(suite_invoice::InvoiceSuite),
+        Box::new(suite_plan::PlanSuite),
     ]
 }
 
@@ -62,11 +63,24 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         company,
     ));
 
+    // Planning drives projects and tasks through the project suite's rules
+    // (ProjectWork) and reports to the project feed (ActivityLog).
+    let plan = Arc::new(suite_plan::server::PlanService::new(
+        graph.clone(),
+        project.clone(),
+        project.clone(),
+    ));
+    let seeded = plan.seed_starters()?;
+    if seeded > 0 {
+        tracing::info!("added {seeded} starter project templates");
+    }
+
     let protected = Router::new()
         .merge(api::private_routes(auth.clone()))
         .nest("/project", suite_project::server::router(project))
         .nest("/analysis", suite_analysis::server::router(analysis))
         .nest("/invoice", suite_invoice::server::router(invoice))
+        .nest("/plan", suite_plan::server::router(plan))
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()

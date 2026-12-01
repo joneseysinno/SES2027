@@ -13,6 +13,79 @@ pub enum LateralMode {
     EquivalentFluid,
 }
 
+/// Seismic earth-pressure method (IBC 1803.5.12 for Seismic Design Category D, E, F).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SeismicMethod {
+    /// Static pressure only. Allowed for SDC A–C, or when no seismic snapshot is loaded.
+    #[default]
+    None,
+    /// Pseudo-static Mononobe–Okabe active coefficient on the virtual back.
+    MononobeOkabe,
+    /// Seed–Whitman dynamic increment ΔP_AE = (3/8) k_h γ H².
+    SeedWhitman,
+    /// The reported EFP or K already includes seismic; no added force.
+    IncludedInReport,
+    /// Wood (1973): a wall that cannot yield (braced basement wall),
+    /// ΔP_E = k_h γ H² at 0.58 H.
+    Wood,
+    /// Seismic pressure given by the geotechnical report as a uniform
+    /// p = c·H psf, added to the static pressure.
+    ReportPressure,
+}
+
+impl SeismicMethod {
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::MononobeOkabe => "mononobe_okabe",
+            Self::SeedWhitman => "seed_whitman",
+            Self::IncludedInReport => "included",
+            Self::Wood => "wood",
+            Self::ReportPressure => "report_pressure",
+        }
+    }
+    pub fn from_id(id: &str) -> Self {
+        match id {
+            "mononobe_okabe" => Self::MononobeOkabe,
+            "seed_whitman" => Self::SeedWhitman,
+            "included" => Self::IncludedInReport,
+            "wood" => Self::Wood,
+            "report_pressure" => Self::ReportPressure,
+            _ => Self::None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "None (static only)",
+            Self::MononobeOkabe => "Mononobe–Okabe",
+            Self::SeedWhitman => "Seed–Whitman",
+            Self::IncludedInReport => "Included in the reported lateral pressure",
+            Self::Wood => "Wood (wall that cannot yield)",
+            Self::ReportPressure => "Seismic pressure c·H from the report",
+        }
+    }
+    /// True when the method computes an added seismic force from k_h.
+    pub fn computes(self) -> bool {
+        matches!(
+            self,
+            Self::MononobeOkabe | Self::SeedWhitman | Self::Wood | Self::ReportPressure
+        )
+    }
+    /// Does the method assume the wall moves enough (1 to 2 in.) to mobilise
+    /// the active wedge?
+    pub fn yielding(self) -> bool {
+        matches!(self, Self::MononobeOkabe | Self::SeedWhitman)
+    }
+    /// k_h from the project PGA_M: the design-earthquake PGA is ⅔ PGA_M (IBC
+    /// 1803.5.12 asks for design earthquake motions; ASCE 7 §11.4.5 takes them
+    /// as ⅔ of MCE), halved for a wall that can move 1 to 2 in. (AASHTO LRFD
+    /// 11.6.5.2.2).
+    pub fn kh_from_pgam(self, pgam: f64) -> f64 {
+        let pga = 2.0 / 3.0 * pgam.max(0.0);
+        if self.yielding() { 0.5 * pga } else { pga }
+    }
+}
+
 /// Structural system of the wall.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum WallType {
@@ -218,6 +291,20 @@ pub struct Soil {
     /// source is taken from `preset` (see `Soil::sources`).
     #[serde(default)]
     pub sources: Option<SoilSources>,
+    /// Seismic earth-pressure method. Defaults to None so older saved runs stay static.
+    #[serde(default)]
+    pub seismic: SeismicMethod,
+    /// Horizontal seismic coefficient k_h (fraction of g). Used when `seismic` computes
+    /// an increment. Prefill from PGA_M when a project seismic snapshot is available.
+    #[serde(default)]
+    pub kh: f64,
+    /// ReportPressure: seismic pressure p = c·H, psf per ft of retained height (pcf).
+    #[serde(default)]
+    pub seismic_coef: f64,
+    /// Add the seismic inertia of the wall (and, for a cantilever, the soil
+    /// over the heel), AASHTO LRFD 11.6.5.1. Off for runs saved before it existed.
+    #[serde(default)]
+    pub inertia: bool,
 }
 
 impl Soil {
@@ -670,6 +757,10 @@ impl Default for Inputs {
                 efp: 60.0,
                 report: String::new(),
                 sources: None,
+                seismic: SeismicMethod::None,
+                kh: 0.0,
+                seismic_coef: 0.0,
+                inertia: false,
             },
             loads: Loads::legacy(516.0, 480.0, 40.0),
             footing: Footing {

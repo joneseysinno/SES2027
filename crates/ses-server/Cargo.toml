@@ -21,6 +21,7 @@ ses-graph = { workspace = true }
 suite-project = { workspace = true, features = ["server"] }
 suite-analysis = { workspace = true, features = ["server"] }
 suite-invoice = { workspace = true, features = ["server"] }
+suite-plan = { workspace = true, features = ["server"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { workspace = true }

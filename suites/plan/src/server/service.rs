@@ -1,0 +1,152 @@
+//! Planning suite records and shared helpers.
+//!
+//! Who may do what:
+//! * Templates: everyone reads them; admins and engineers (the people who
+//!   start projects) create, edit, duplicate, archive and delete them.
+//! * A project's plan follows the project's own access: anyone who can see
+//!   the project sees its plan; members move tasks along, tick checklists and
+//!   change dates; project managers apply templates, change phases, reschedule
+//!   the job and bring new people onto the team by assigning them.
+
+use std::sync::Arc;
+
+use serde::{Deserialize, Serialize};
+use ses_ports::{
+    ActivityLog, Graph, GraphExt, NodeRef, Principal, ProjectWork, SesError, SesResult, SpaceDecl,
+};
+
+use crate::dto::*;
+use crate::schedule;
+
+#[derive(Serialize, Deserialize, Clone)]
+pub(super) struct TemplateRec {
+    #[serde(flatten)]
+    pub(super) body: TemplateBody,
+    /// Indexed: the seeding step finds starters by this key.
+    #[serde(default)]
+    pub(super) starter: Option<String>,
+    #[serde(default)]
+    pub(super) archived: bool,
+    #[serde(default)]
+    pub(super) used: u32,
+    #[serde(default)]
+    pub(super) created_by: Option<NodeRef>,
+    #[serde(default)]
+    pub(super) created_at: i64,
+    #[serde(default)]
+    pub(super) updated_at: i64,
+}
+
+/// A project's plan: one document, so a whole plan reads and changes as one
+/// step. The project suite keeps each task's name, done flag and assignee.
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub(super) struct PlanRec {
+    /// Indexed: plans are found by project.
+    pub(super) project: Option<NodeRef>,
+    #[serde(default)]
+    pub(super) templates: Vec<String>,
+    #[serde(default)]
+    pub(super) start: Option<String>,
+    #[serde(default)]
+    pub(super) phases: Vec<Phase>,
+    #[serde(default)]
+    pub(super) items: Vec<ItemRec>,
+    #[serde(default)]
+    pub(super) updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+pub(super) struct ItemRec {
+    pub(super) task: Option<NodeRef>,
+    #[serde(default)]
+    pub(super) phase: String,
+    #[serde(default)]
+    pub(super) department: String,
+    #[serde(default)]
+    pub(super) stage: Stage,
+    #[serde(default)]
+    pub(super) start: Option<String>,
+    #[serde(default)]
+    pub(super) due: Option<String>,
+    #[serde(default)]
+    pub(super) hours: u32,
+    #[serde(default)]
+    pub(super) depends_on: Vec<NodeRef>,
+    #[serde(default)]
+    pub(super) checklist: Vec<CheckItem>,
+}
+
+impl ItemRec {
+    pub(super) fn id(&self) -> NodeRef {
+        self.task.expect("plan items always name their task")
+    }
+}
+
+pub struct PlanService {
+    pub(super) graph: Arc<dyn Graph>,
+    pub(super) work: Arc<dyn ProjectWork>,
+    pub(super) activity: Arc<dyn ActivityLog>,
+}
+
+impl PlanService {
+    pub fn new(
+        graph: Arc<dyn Graph>,
+        work: Arc<dyn ProjectWork>,
+        activity: Arc<dyn ActivityLog>,
+    ) -> Self {
+        Self {
+            graph,
+            work,
+            activity,
+        }
+    }
+
+    pub(super) fn load<T: serde::de::DeserializeOwned>(
+        &self,
+        node: NodeRef,
+        space: SpaceDecl,
+        what: &str,
+    ) -> SesResult<T> {
+        if node.space != space.id {
+            return Err(SesError::Invalid(format!("That is not a {what}")));
+        }
+        self.graph
+            .get_json(&node)?
+            .ok_or_else(|| SesError::NotFound(format!("{what} not found")))
+    }
+
+    pub(super) fn note(&self, project: NodeRef, actor: &Principal, summary: &str) {
+        if let Err(e) = self.activity.record(project, actor.person, summary) {
+            tracing::warn!("activity entry not recorded: {e}");
+        }
+    }
+}
+
+pub(super) fn can_edit_templates(p: &Principal) -> bool {
+    p.can_create_projects()
+}
+
+pub(super) fn today() -> String {
+    schedule::fmt_date(time::OffsetDateTime::now_utc().date())
+}
+
+/// A date as typed, checked and written the one way (`YYYY-MM-DD`).
+pub(super) fn clean_date(label: &str, s: &str) -> SesResult<String> {
+    let d = schedule::parse_date(s)
+        .ok_or_else(|| SesError::Invalid(format!("{label} must look like 2027-03-14")))?;
+    if d.year() < 2000 || d.year() > 2100 {
+        return Err(SesError::Invalid(format!("{label} is out of range")));
+    }
+    Ok(schedule::fmt_date(d))
+}
+
+pub(super) fn clean_text(label: &str, value: &str, max: usize) -> SesResult<String> {
+    let v = value.trim();
+    if v.is_empty() {
+        return Err(SesError::Invalid(format!("{label} is required")));
+    }
+    if v.chars().count() > max {
+        return Err(SesError::Invalid(format!("{label} is too long")));
+    }
+    Ok(v.to_string())
+}

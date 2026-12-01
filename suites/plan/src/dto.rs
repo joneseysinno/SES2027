@@ -1,0 +1,386 @@
+//! Wire types for the planning suite. The server and the desktop UI share them.
+
+use serde::{Deserialize, Deserializer, Serialize};
+use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary};
+
+/// Departments offered for a task. A template may use others (typed in);
+/// these are the ones the pickers suggest, in this order.
+pub const DEPARTMENTS: &[&str] = &[
+    "Office",
+    "Engineering",
+    "Drafting",
+    "Construction Management",
+];
+
+/// One stage of a job (Intake, Design, Drafting, Field ...). `key` is stable
+/// inside one template or plan; `name` is what people read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Phase {
+    pub key: String,
+    pub name: String,
+}
+
+impl Phase {
+    pub fn new(key: impl Into<String>, name: impl Into<String>) -> Self {
+        Self {
+            key: key.into(),
+            name: name.into(),
+        }
+    }
+}
+
+/// A task inside a template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateTask {
+    /// Stable within the template; dependencies name it.
+    pub key: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    /// The `key` of its phase.
+    pub phase: String,
+    pub department: String,
+    /// Earliest start, in working days after the job starts.
+    #[serde(default)]
+    pub offset: u32,
+    /// Working days it takes (0 for a one-day milestone).
+    #[serde(default = "one")]
+    pub days: u32,
+    /// Estimated hours of effort, for loading people (0 = no estimate).
+    #[serde(default)]
+    pub hours: u32,
+    /// Keys of tasks that must finish first.
+    #[serde(default)]
+    pub depends_on: Vec<String>,
+    /// Steps to tick off inside the task.
+    #[serde(default)]
+    pub checklist: Vec<String>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+/// Everything a person edits on a template.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TemplateBody {
+    pub name: String,
+    pub description: String,
+    /// Project type it suits: suggested on the new project (house, ICF ...).
+    pub category: String,
+    pub phases: Vec<Phase>,
+    pub tasks: Vec<TemplateTask>,
+}
+
+impl TemplateBody {
+    /// Total estimated hours, and per department in [`DEPARTMENTS`] order
+    /// (others after).
+    pub fn hours_by_department(&self) -> Vec<(String, u32)> {
+        let mut out: Vec<(String, u32)> = Vec::new();
+        for t in &self.tasks {
+            match out.iter_mut().find(|(d, _)| *d == t.department) {
+                Some((_, h)) => *h += t.hours,
+                None => out.push((t.department.clone(), t.hours)),
+            }
+        }
+        out.sort_by_key(|(d, _)| department_rank(d));
+        out
+    }
+
+    /// Departments the template uses, in [`DEPARTMENTS`] order.
+    pub fn departments(&self) -> Vec<String> {
+        self.hours_by_department()
+            .into_iter()
+            .map(|(d, _)| d)
+            .collect()
+    }
+}
+
+/// Sort key that puts the standard departments first, in their order.
+pub fn department_rank(d: &str) -> (usize, String) {
+    let i = DEPARTMENTS
+        .iter()
+        .position(|x| x.eq_ignore_ascii_case(d))
+        .unwrap_or(DEPARTMENTS.len());
+    (i, d.to_ascii_lowercase())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateDto {
+    pub id: NodeRef,
+    #[serde(flatten)]
+    pub body: TemplateBody,
+    /// Set on the templates that ship with the app (`residential-wood` ...).
+    #[serde(default)]
+    pub starter: Option<String>,
+    #[serde(default)]
+    pub archived: bool,
+    /// How many plans were started from it.
+    #[serde(default)]
+    pub used: u32,
+    /// Milliseconds since the Unix epoch.
+    #[serde(default)]
+    pub updated_at: i64,
+    /// The caller may edit, archive and delete it.
+    #[serde(default)]
+    pub can_edit: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct DuplicateTemplate {
+    /// Defaults to "Copy of <name>".
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ArchiveTemplate {
+    pub archived: bool,
+}
+
+/// Where a task stands. `Done` mirrors the project suite's done flag.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Stage {
+    #[default]
+    Todo,
+    Doing,
+    Review,
+    Done,
+}
+
+impl Stage {
+    pub const ALL: [Stage; 4] = [Stage::Todo, Stage::Doing, Stage::Review, Stage::Done];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Stage::Todo => "To do",
+            Stage::Doing => "In progress",
+            Stage::Review => "In review",
+            Stage::Done => "Done",
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Stage::Todo => "todo",
+            Stage::Doing => "doing",
+            Stage::Review => "review",
+            Stage::Done => "done",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Option<Stage> {
+        Stage::ALL.into_iter().find(|x| x.id() == s)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckItem {
+    pub text: String,
+    #[serde(default)]
+    pub done: bool,
+}
+
+/// A task in a project's plan: the project suite's task plus its schedule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanTaskDto {
+    /// The project suite's task id (time is logged against it).
+    pub id: NodeRef,
+    pub name: String,
+    pub description: String,
+    /// Phase key; empty for tasks added outside the plan (shown as "Other").
+    pub phase: String,
+    pub department: String,
+    pub assignee: Option<NodeRef>,
+    pub stage: Stage,
+    /// `YYYY-MM-DD`.
+    pub start: Option<String>,
+    pub due: Option<String>,
+    pub hours: u32,
+    pub depends_on: Vec<NodeRef>,
+    /// Dependencies not finished yet.
+    pub waiting_on: Vec<NodeRef>,
+    pub checklist: Vec<CheckItem>,
+    /// Past its due date and not done.
+    pub late: bool,
+}
+
+impl PlanTaskDto {
+    pub fn done(&self) -> bool {
+        self.stage == Stage::Done
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlanDto {
+    pub project: ProjectSummary,
+    /// Names of the templates applied, in order.
+    pub templates: Vec<String>,
+    /// Job start, `YYYY-MM-DD`.
+    pub start: Option<String>,
+    pub phases: Vec<Phase>,
+    /// In plan order (phase, then schedule).
+    pub tasks: Vec<PlanTaskDto>,
+    pub access: ProjectAccess,
+    /// The server's date, `YYYY-MM-DD`, so "late" agrees everywhere.
+    pub today: String,
+}
+
+impl PlanDto {
+    /// `(done, total)`.
+    pub fn progress(&self) -> (usize, usize) {
+        (
+            self.tasks.iter().filter(|t| t.done()).count(),
+            self.tasks.len(),
+        )
+    }
+
+    pub fn phase_name(&self, key: &str) -> String {
+        self.phases
+            .iter()
+            .find(|p| p.key == key)
+            .map(|p| p.name.clone())
+            .unwrap_or_else(|| "Other".to_string())
+    }
+
+    pub fn task(&self, id: NodeRef) -> Option<&PlanTaskDto> {
+        self.tasks.iter().find(|t| t.id == id)
+    }
+}
+
+/// Who leads a department on this job. Every task of that department starts
+/// out assigned to them (and they join the project team).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lead {
+    pub department: String,
+    pub person: NodeRef,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ApplyTemplate {
+    pub template: NodeRef,
+    /// Job start, `YYYY-MM-DD`. Defaults to the plan's start, else today.
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub leads: Vec<Lead>,
+}
+
+/// Open a project and lay out its plan in one step.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewPlannedProject {
+    pub project: ProjectBasics,
+    pub template: Option<NodeRef>,
+    #[serde(default)]
+    pub start: Option<String>,
+    #[serde(default)]
+    pub leads: Vec<Lead>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NewPlanTask {
+    pub name: String,
+    pub description: String,
+    pub phase: String,
+    pub department: String,
+    pub assignee: Option<NodeRef>,
+    pub start: Option<String>,
+    pub due: Option<String>,
+    pub hours: u32,
+}
+
+/// Change some fields of a plan task; absent fields stay as they are.
+/// `assignee`, `start` and `due` take `null` to clear.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct EditPlanTask {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub department: Option<String>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub assignee: Option<Option<NodeRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<Stage>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub start: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    pub due: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hours: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub depends_on: Option<Vec<NodeRef>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checklist: Option<Vec<CheckItem>>,
+}
+
+/// A field that is present (even as `null`) becomes `Some(..)`, so "clear
+/// it" and "leave it" are different requests.
+fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    T::deserialize(d).map(Some)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SetPhases {
+    pub phases: Vec<Phase>,
+}
+
+/// Move the whole plan to a new start date, keeping each task's length and
+/// its place after the tasks it waits on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Reschedule {
+    pub start: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SaveAsTemplate {
+    pub name: String,
+    pub description: String,
+    pub category: String,
+}
+
+/// One of my tasks, with the project it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MyWorkItem {
+    pub project: ProjectSummary,
+    pub phase: String,
+    pub task: PlanTaskDto,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_tells_clear_from_leave() {
+        let e: EditPlanTask = serde_json::from_str(r#"{"assignee": null}"#).unwrap();
+        assert_eq!(e.assignee, Some(None));
+        assert_eq!(e.due, None);
+        let e: EditPlanTask = serde_json::from_str(r#"{"due": "2027-01-04"}"#).unwrap();
+        assert_eq!(e.due, Some(Some("2027-01-04".into())));
+        assert_eq!(e.assignee, None);
+        // And it survives a round trip through the client.
+        let back: EditPlanTask =
+            serde_json::from_str(&serde_json::to_string(&e).unwrap()).unwrap();
+        assert_eq!(back.due, e.due);
+        assert_eq!(back.assignee, None);
+    }
+
+    #[test]
+    fn departments_sort_standard_first() {
+        let mut d = vec!["Zoning", "Drafting", "Office", "Engineering"];
+        d.sort_by_key(|x| department_rank(x));
+        assert_eq!(d, ["Office", "Engineering", "Drafting", "Zoning"]);
+    }
+}

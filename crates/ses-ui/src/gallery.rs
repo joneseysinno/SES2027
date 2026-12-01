@@ -12,6 +12,8 @@ pub fn UiGallery() -> Element {
     let number = use_signal(|| "125.50".to_string());
     let date = use_signal(today);
     let checked = use_signal(|| true);
+    let mut eng = use_signal(|| Some(12.5_f64));
+    let mut load = use_signal(|| Some(180.0_f64));
     let tones = [Tone::Neutral, Tone::Ok, Tone::Info, Tone::Warn, Tone::Bad];
 
     rsx! {
@@ -64,6 +66,29 @@ pub fn UiGallery() -> Element {
                                 TextInput { label: "Date", value: date, kind: "date" }
                             }
                             Checkbox { label: "Checkbox", checked }
+                            EngineerInput {
+                                label: "Stem height",
+                                unit: "ft",
+                                value: eng(),
+                                summary: "Height of the stem from the top of footing to the top of wall. Try 10'+6\".",
+                                restrictions: "Must be a finite number greater than zero.",
+                                refs: vec![Citation::new("ACI 318-19", "13.3", "Wall design")],
+                                on_value: move |v| eng.set(v),
+                            }
+                            EngineerInput {
+                                label: "Line load",
+                                unit: "plf",
+                                value: load(),
+                                summary: "Try 12ft*15psf — length times pressure evaluates to plf.",
+                                restrictions: "Finite number in plf.",
+                                on_value: move |v| load.set(v),
+                            }
+                            EngineerOutput {
+                                label: "Maximum moment",
+                                unit: "lb-ft/ft",
+                                value: 1840.0,
+                                summary: "Service maximum span moment from the designed wall.",
+                            }
                         }
                     }
                     Stats {

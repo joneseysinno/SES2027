@@ -1,15 +1,16 @@
-//! AWC NDS 2018 wood member checks.
+//! AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms.
 
+pub mod diaphragm;
 pub mod lumber;
 pub mod section;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,
-    ColumnOption, DesignMethod, LoadCase, MaterialId, MemberOption, Step, WallMaterial,
-    DiaphragmMaterial, awc,
+    ColumnOption, DesignMethod, DiaphragmMaterial, LoadCase, MaterialId, MemberOption, Step,
+    WallMaterial, awc,
 };
 
-pub use lumber::{Grade, Species, values};
+pub use lumber::{Grade, Species, tension_size_factor, values};
 pub use section::{Nominal, SawnSection};
 
 pub struct Wood;

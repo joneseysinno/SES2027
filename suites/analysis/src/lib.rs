@@ -13,6 +13,7 @@ mod form;
 pub mod members;
 mod meta;
 pub mod retaining_wall;
+pub mod wood_diaphragm;
 
 #[cfg(feature = "client")]
 pub mod client;
@@ -25,6 +26,9 @@ pub use form::parse_crane_pad;
 pub use members::{BeamCalc, ColumnCalc, FoundationCalc};
 pub use meta::AnalysisSuite;
 pub use retaining_wall::{RetainingWall, RetainingWallResult};
+pub use wood_diaphragm::{
+    WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
+};
 pub use ses_check::CalcError;
 pub use ses_criteria::{
     BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,

@@ -145,6 +145,10 @@ pub mod spaces {
     pub const ANALYSIS_RUN: SpaceDecl = SpaceDecl::new(9, "analysis_run");
     pub const ANALYSIS_CRITERIA: SpaceDecl = SpaceDecl::new(13, "analysis_criteria");
     pub const ANALYSIS_SURFACE: SpaceDecl = SpaceDecl::new(14, "analysis_surface");
+
+    // Owned by the planning suite.
+    pub const PLAN_TEMPLATE: SpaceDecl = SpaceDecl::new(15, "plan_template");
+    pub const PLAN: SpaceDecl = SpaceDecl::new(16, "plan");
 }
 
 #[cfg(test)]

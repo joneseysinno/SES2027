@@ -9,6 +9,7 @@ use crate::crane_pad::CranePad;
 use crate::design_criteria_calc::DesignCriteriaCalc;
 use crate::members::{BeamCalc, ColumnCalc, FoundationCalc};
 use crate::retaining_wall::RetainingWall;
+use crate::wood_diaphragm::WoodDiaphragm;
 
 /// What a client needs to render a calculator picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -47,6 +48,7 @@ pub fn registry() -> Vec<Box<dyn Calculator>> {
         Box::new(BeamCalc),
         Box::new(ColumnCalc),
         Box::new(FoundationCalc),
+        Box::new(WoodDiaphragm),
     ]
 }
 

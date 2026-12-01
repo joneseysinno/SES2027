@@ -11,8 +11,9 @@ use ses_ui::{Banner, Page, Pod, Tone};
 use crate::routes::suites;
 
 /// Icon bar order. A section id not listed here goes last.
-const ORDER: [&str; 5] = [
+const ORDER: [&str; 6] = [
     "overview",
+    "plan",
     "engineering",
     "drafting",
     "accounting",
@@ -131,6 +132,7 @@ mod tests {
             ctx("/projects/p1/engineering/runs/r9"),
             Some(("p1".into(), "engineering".into()))
         );
+        assert_eq!(ctx("/projects/p1/plan"), Some(("p1".into(), "plan".into())));
         assert_eq!(
             ctx("/projects/p1/billing/invoices/i2"),
             Some(("p1".into(), "billing".into()))
@@ -143,6 +145,7 @@ mod tests {
             ids(&person(&[Role::Admin])),
             [
                 "overview",
+                "plan",
                 "engineering",
                 "drafting",
                 "accounting",
@@ -151,19 +154,19 @@ mod tests {
         );
         assert_eq!(
             ids(&person(&[Role::Engineer])),
-            ["overview", "engineering", "drafting"]
+            ["overview", "plan", "engineering", "drafting"]
         );
         assert_eq!(
             ids(&person(&[Role::Drafter])),
-            ["overview", "engineering", "drafting"]
+            ["overview", "plan", "engineering", "drafting"]
         );
         assert_eq!(
             ids(&person(&[Role::Accountant])),
-            ["overview", "engineering", "accounting", "billing"]
+            ["overview", "plan", "engineering", "accounting", "billing"]
         );
         assert_eq!(
             ids(&person(&[Role::Billing])),
-            ["overview", "engineering", "billing"]
+            ["overview", "plan", "engineering", "billing"]
         );
     }
 

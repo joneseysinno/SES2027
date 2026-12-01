@@ -1,0 +1,271 @@
+//! The `ProjectWork` port: how the planning suite opens projects and drives
+//! tasks. Every method goes through the same rules as this suite's own
+//! routes; the planning suite never touches these records directly.
+
+use std::collections::BTreeSet;
+
+use ses_ports::{
+    GraphExt, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics, ProjectSummary,
+    ProjectWork, SesError, SesResult, WorkTask, now_ms, spaces,
+};
+
+use crate::dto::*;
+use crate::kinds;
+
+use super::service::{ProjectRec, ProjectService, TaskRec, clean, link};
+
+impl ProjectService {
+    fn work_task(&self, id: NodeRef, rec: &TaskRec) -> SesResult<WorkTask> {
+        let dto = self.task_dto(id, rec)?;
+        Ok(WorkTask {
+            id,
+            project: dto.project,
+            name: dto.name,
+            description: dto.description,
+            done: dto.status == TaskStatus::Done,
+            assignee: dto.assignee,
+        })
+    }
+
+    fn summary_of(&self, id: NodeRef, rec: &ProjectRec) -> ProjectSummary {
+        ProjectSummary {
+            id,
+            code: rec.code.clone(),
+            name: rec.name.clone(),
+            status: match rec.status {
+                ProjectStatus::Active => "active".into(),
+                ProjectStatus::Closed => "closed".into(),
+            },
+        }
+    }
+
+    /// Rename a task or change its description. Members only.
+    pub fn rename_task(
+        &self,
+        p: &Principal,
+        task: NodeRef,
+        name: &str,
+        description: &str,
+    ) -> SesResult<TaskDto> {
+        let name = clean("Task name", name, 200)?;
+        let _lock = self.graph.command();
+        let mut rec: TaskRec = self.load(task, spaces::TASK, "task")?;
+        self.work_access(p, rec.project)?;
+        let description = description.trim().to_string();
+        if rec.name != name || rec.description != description {
+            rec.name = name;
+            rec.description = description;
+            self.graph.apply(vec![Op::put_json(task, &rec)?])?;
+        }
+        self.task_dto(task, &rec)
+    }
+
+    /// Delete a task. Refused once anyone has logged time against it, so
+    /// billed hours never lose their task; mark it done instead.
+    pub fn delete_task(&self, p: &Principal, task: NodeRef) -> SesResult<()> {
+        let _lock = self.graph.command();
+        let rec: TaskRec = self.load(task, spaces::TASK, "task")?;
+        self.work_access(p, rec.project)?;
+        if !self.graph.edges_at(&task, Some(kinds::TIME_LOGS))?.is_empty() {
+            return Err(SesError::Conflict(format!(
+                "Time is logged against \"{}\"; mark it done instead of deleting it",
+                rec.name
+            )));
+        }
+        let mut ops: Vec<Op> = self
+            .graph
+            .edges_at(&task, None)?
+            .into_iter()
+            .map(|e| Op::Unlink(e.id))
+            .collect();
+        ops.push(Op::Delete { node: task });
+        self.graph.apply(ops)?;
+        self.note(rec.project, p.person, &format!("removed task \"{}\"", rec.name));
+        Ok(())
+    }
+}
+
+impl ProjectWork for ProjectService {
+    fn create_project(&self, p: &Principal, new: ProjectBasics) -> SesResult<ProjectSummary> {
+        let client = new
+            .client
+            .ok_or_else(|| SesError::Invalid("Pick a client for the project".into()))?;
+        let dto = ProjectService::create_project(
+            self,
+            p,
+            NewProject {
+                code: new.code,
+                name: new.name,
+                description: new.description,
+                client,
+                site: ProjectSite {
+                    category: new.category,
+                    address: new.address,
+                    city: new.city,
+                    state: new.state,
+                },
+            },
+        )?;
+        self.summary(dto.id)
+    }
+
+    fn access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+        self.load::<ProjectRec>(project, spaces::PROJECT, "project")?;
+        let a = ProjectService::access(self, p, project)?;
+        Ok(ProjectAccess {
+            read: a.can_read(),
+            work: a.can_work(),
+            manage: a.can_manage(),
+        })
+    }
+
+    fn summary(&self, project: NodeRef) -> SesResult<ProjectSummary> {
+        let rec: ProjectRec = self.load(project, spaces::PROJECT, "project")?;
+        Ok(self.summary_of(project, &rec))
+    }
+
+    fn ensure_member(&self, p: &Principal, project: NodeRef, person: NodeRef) -> SesResult<()> {
+        let already = self
+            .graph
+            .edges_at(&project, Some(kinds::MEMBER))?
+            .iter()
+            .any(|e| e.role("person") == Some(person));
+        if already {
+            return Ok(());
+        }
+        self.add_member(
+            p,
+            project,
+            NewMember {
+                person,
+                manager: false,
+            },
+        )?;
+        Ok(())
+    }
+
+    fn create_tasks(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        tasks: Vec<NewWorkTask>,
+    ) -> SesResult<Vec<WorkTask>> {
+        if tasks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _lock = self.graph.command();
+        self.work_access(p, project)?;
+        let prec: ProjectRec = self.load(project, spaces::PROJECT, "project")?;
+        if prec.status == ProjectStatus::Closed {
+            return Err(SesError::Conflict("The project is closed".into()));
+        }
+        let members: BTreeSet<NodeRef> = self
+            .graph
+            .edges_at(&project, Some(kinds::MEMBER))?
+            .iter()
+            .filter_map(|e| e.role("person"))
+            .collect();
+        let mut ops = Vec::new();
+        let mut made = Vec::new();
+        let now = now_ms();
+        for new in tasks {
+            let name = clean("Task name", &new.name, 200)?;
+            if let Some(a) = new.assignee
+                && !members.contains(&a)
+            {
+                return Err(SesError::Invalid(format!(
+                    "The person assigned to \"{name}\" is not on the project"
+                )));
+            }
+            let rec = TaskRec {
+                name,
+                description: new.description.trim().to_string(),
+                status: TaskStatus::Open,
+                project,
+                created_at: now,
+            };
+            let id = self.graph.alloc_node(spaces::TASK)?;
+            ops.push(Op::put_json(id, &rec)?);
+            ops.push(link(kinds::TASK, "task", id, "project", project));
+            if let Some(a) = new.assignee {
+                ops.push(link(kinds::ASSIGNED, "task", id, "assignee", a));
+            }
+            made.push(WorkTask {
+                id,
+                project,
+                name: rec.name,
+                description: rec.description,
+                done: false,
+                assignee: new.assignee,
+            });
+        }
+        self.graph.apply(ops)?;
+        let n = made.len();
+        self.note(
+            project,
+            p.person,
+            &format!("added {n} task{}", if n == 1 { "" } else { "s" }),
+        );
+        Ok(made)
+    }
+
+    fn tasks(&self, project: NodeRef) -> SesResult<Vec<WorkTask>> {
+        let mut out = Vec::new();
+        for node in self.task_nodes(project)? {
+            if let Some(rec) = self.graph.get_json::<TaskRec>(&node)? {
+                out.push(self.work_task(node, &rec)?);
+            }
+        }
+        Ok(out)
+    }
+
+    fn task(&self, task: NodeRef) -> SesResult<WorkTask> {
+        let rec: TaskRec = self.load(task, spaces::TASK, "task")?;
+        self.work_task(task, &rec)
+    }
+
+    fn assign_task(
+        &self,
+        p: &Principal,
+        task: NodeRef,
+        assignee: Option<NodeRef>,
+    ) -> SesResult<WorkTask> {
+        ProjectService::assign_task(self, p, task, assignee)?;
+        ProjectWork::task(self, task)
+    }
+
+    fn set_task_done(&self, p: &Principal, task: NodeRef, done: bool) -> SesResult<WorkTask> {
+        let status = if done { TaskStatus::Done } else { TaskStatus::Open };
+        self.set_task_status(p, task, status)?;
+        ProjectWork::task(self, task)
+    }
+
+    fn rename_task(
+        &self,
+        p: &Principal,
+        task: NodeRef,
+        name: &str,
+        description: &str,
+    ) -> SesResult<WorkTask> {
+        ProjectService::rename_task(self, p, task, name, description)?;
+        ProjectWork::task(self, task)
+    }
+
+    fn delete_task(&self, p: &Principal, task: NodeRef) -> SesResult<()> {
+        ProjectService::delete_task(self, p, task)
+    }
+
+    fn tasks_assigned_to(&self, person: NodeRef) -> SesResult<Vec<WorkTask>> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for edge in self.graph.edges_at(&person, Some(kinds::ASSIGNED))? {
+            if let Some(task) = edge.role("task")
+                && seen.insert(task)
+                && let Some(rec) = self.graph.get_json::<TaskRec>(&task)?
+            {
+                out.push(self.work_task(task, &rec)?);
+            }
+        }
+        Ok(out)
+    }
+}

@@ -13,5 +13,7 @@ pub use material::{
     DesignMethod, DiaphragmDemand, DiaphragmMaterial, DiaphragmOption, MaterialId, MemberOption,
     WallDemand, WallMaterial, WallOption,
 };
-pub use refs::{CodeRef, Source, aci, asce, awc, bowles, bowles_confirm, ibc, aisc, aisi};
+pub use refs::{
+    CodeRef, Source, aci, aisc, aisi, asce, awc, awc_confirm, bowles, bowles_confirm, cite, ibc,
+};
 pub use sheet::{Check, Step};

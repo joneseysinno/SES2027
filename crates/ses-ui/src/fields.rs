@@ -2,6 +2,9 @@
 //! list of fields plus one submit handler.
 
 mod checkbox;
+mod cite;
+mod engineer_input;
+mod engineer_output;
 mod field;
 mod number_field;
 mod project_select;
@@ -9,6 +12,9 @@ mod text_area;
 mod text_input;
 
 pub use checkbox::Checkbox;
+pub use cite::Citation;
+pub use engineer_input::EngineerInput;
+pub use engineer_output::EngineerOutput;
 pub use field::Field;
 pub use number_field::NumberField;
 pub use project_select::ProjectSelect;
