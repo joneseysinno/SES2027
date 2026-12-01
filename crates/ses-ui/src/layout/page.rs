@@ -51,7 +51,8 @@ pub fn Page(
                     "#
                 );
                 let mut eval = document::eval(&script);
-                let inside = eval.recv::<bool>().await.unwrap_or(true);
+                // If eval fails on desktop, treat as left-page so commits still run.
+                let inside = eval.recv::<bool>().await.unwrap_or(false);
                 if inside {
                     return;
                 }

@@ -64,7 +64,9 @@ pub fn HistoryTree() -> Element {
     };
 
     let run_id = run_id_from_path(&path);
-    let is_criteria = path.contains("/engineering/design_criteria")
+    let is_criteria = ses_criteria::CRITERIA_SHEET_IDS.iter().any(|id| {
+        path.contains(&format!("/engineering/{id}")) || path.ends_with(&format!("/analysis/{id}"))
+    }) || path.contains("/engineering/design_criteria")
         || path.ends_with("/analysis/design_criteria");
     let project_for_criteria = project_id_from_path(&path);
     let has_sheet = run_id.is_some() || is_criteria;

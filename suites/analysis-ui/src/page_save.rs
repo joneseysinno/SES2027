@@ -118,8 +118,13 @@ impl PageSave {
     }
 
     pub fn new_page(&self) {
-        if self.calculator == ses_criteria::ID {
-            navigator().push(calculator_path(self.scope, self.calculator));
+        if ses_criteria::is_criteria_sheet(self.calculator) {
+            let id = if self.calculator == ses_criteria::ID {
+                ses_criteria::SITE_ID
+            } else {
+                self.calculator
+            };
+            navigator().push(calculator_path(self.scope, id));
             return;
         }
         let Some(project) = self.project_id() else {

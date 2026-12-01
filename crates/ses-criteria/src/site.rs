@@ -1,4 +1,4 @@
-//! Project design criteria: site (seismic, wind, snow) and building live loads.
+//! Project design criteria: site, seismic, wind, snow, and building live loads.
 //!
 //! Pure types and sheet math. The analysis suite stores these as graph nodes
 //! and passes a [`DesignCriteria`] value into every calculator.
@@ -6,8 +6,31 @@
 use serde::{Deserialize, Serialize};
 use ses_check::CalcError;
 
+/// Legacy single-sheet id; routes redirect to [`SITE_ID`].
 pub const ID: &str = "design_criteria";
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+
+pub const SITE_ID: &str = "site_criteria";
+pub const SEISMIC_ID: &str = "seismic_criteria";
+pub const SNOW_ID: &str = "snow_criteria";
+pub const WIND_SITE_ID: &str = "wind_site_criteria";
+pub const WIND_BUILDING_ID: &str = "wind_building_criteria";
+pub const BUILDING_LOADS_ID: &str = "building_loads";
+
+/// Every design-criteria calculator id (ribbon / tree leaves).
+pub const CRITERIA_SHEET_IDS: &[&str] = &[
+    SITE_ID,
+    SEISMIC_ID,
+    SNOW_ID,
+    WIND_SITE_ID,
+    WIND_BUILDING_ID,
+    BUILDING_LOADS_ID,
+];
+
+/// True when `id` is a project criteria sheet (not an analysis run).
+pub fn is_criteria_sheet(id: &str) -> bool {
+    id == ID || CRITERIA_SHEET_IDS.contains(&id)
+}
 
 /// Which general building code's live-load table this project uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -182,6 +205,7 @@ pub struct SeismicSnapshot {
     pub response_date: String,
 }
 
+/// Location and classification for the project site (no hazard numbers).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SiteCriteria {
     pub address: String,
@@ -190,15 +214,6 @@ pub struct SiteCriteria {
     pub longitude: Option<f64>,
     pub risk_category: RiskCategory,
     pub site_class: SiteClass,
-    pub seismic: Option<SeismicSnapshot>,
-    pub wind_speed_mph: f64,
-    pub wind_exposure: WindExposure,
-    pub ground_snow_psf: f64,
-    pub snow_ce: f64,
-    pub snow_ct: f64,
-    pub snow_is: f64,
-    /// Override for flat-roof snow; when set, marked entered on the sheet.
-    pub flat_roof_snow_psf: Option<f64>,
 }
 
 impl Default for SiteCriteria {
@@ -210,9 +225,44 @@ impl Default for SiteCriteria {
             longitude: None,
             risk_category: RiskCategory::II,
             site_class: SiteClass::Default,
-            seismic: None,
+        }
+    }
+}
+
+/// Site wind speed and exposure (ASCE 7-22 Ch. 26 inputs).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindSiteCriteria {
+    pub wind_speed_mph: f64,
+    pub wind_exposure: WindExposure,
+}
+
+impl Default for WindSiteCriteria {
+    fn default() -> Self {
+        Self {
             wind_speed_mph: 115.0,
             wind_exposure: WindExposure::B,
+        }
+    }
+}
+
+/// Building wind directional-procedure inputs (ASCE 7-22 Ch. 27). Stub for now.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WindBuildingCriteria {}
+
+/// Ground snow and flat-roof factors (ASCE 7-22 Ch. 7).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnowCriteria {
+    pub ground_snow_psf: f64,
+    pub snow_ce: f64,
+    pub snow_ct: f64,
+    pub snow_is: f64,
+    /// Override for flat-roof snow; when set, marked entered on the sheet.
+    pub flat_roof_snow_psf: Option<f64>,
+}
+
+impl Default for SnowCriteria {
+    fn default() -> Self {
+        Self {
             ground_snow_psf: 0.0,
             snow_ce: 1.0,
             snow_ct: 1.0,
@@ -222,7 +272,7 @@ impl Default for SiteCriteria {
     }
 }
 
-impl SiteCriteria {
+impl SnowCriteria {
     /// Flat-roof snow before the engineer override: 0.7 Ce Ct Is pg, then §7.3 minimum.
     pub fn computed_flat_roof_psf(&self) -> f64 {
         let formula = 0.7 * self.snow_ce * self.snow_ct * self.snow_is * self.ground_snow_psf;
@@ -409,6 +459,15 @@ pub struct DesignCriteria {
     #[serde(default)]
     pub code: BuildingCode,
     pub site: SiteCriteria,
+    #[serde(default)]
+    pub seismic: Option<SeismicSnapshot>,
+    #[serde(default)]
+    pub wind_site: WindSiteCriteria,
+    #[serde(default)]
+    pub wind_building: WindBuildingCriteria,
+    #[serde(default)]
+    pub snow: SnowCriteria,
+    #[serde(default)]
     pub surfaces: Vec<BuildingSurface>,
 }
 
@@ -418,6 +477,10 @@ impl Default for DesignCriteria {
             revision: 0,
             code: BuildingCode::Ibc,
             site: SiteCriteria::default(),
+            seismic: None,
+            wind_site: WindSiteCriteria::default(),
+            wind_building: WindBuildingCriteria::default(),
+            snow: SnowCriteria::default(),
             surfaces: Vec::new(),
         }
     }
@@ -482,6 +545,51 @@ pub struct SurfaceLine {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteSheet {
+    pub risk_category: String,
+    pub site_class: String,
+    pub address: String,
+    pub matched_address: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeismicSheet {
+    pub seismic: Option<SeismicSnapshot>,
+    pub site_class: String,
+    pub risk_category: String,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnowSheet {
+    pub ground_snow_psf: f64,
+    pub snow_ce: f64,
+    pub snow_ct: f64,
+    pub snow_is: f64,
+    pub flat_roof_psf: f64,
+    pub flat_roof_source: String,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WindSiteSheet {
+    pub wind_speed_mph: f64,
+    pub wind_exposure: String,
+    pub assumptions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BuildingLoadsSheet {
+    pub surfaces: Vec<SurfaceLine>,
+    pub flat_roof_psf: f64,
+    pub assumptions: Vec<String>,
+}
+
+/// Combined sheet kept for history / older callers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DesignCriteriaResult {
     pub risk_category: String,
     pub site_class: String,
@@ -502,17 +610,34 @@ pub struct DesignCriteriaResult {
     pub assumptions: Vec<String>,
 }
 
-pub fn evaluate_design_criteria(input: &DesignCriteria) -> Result<DesignCriteriaResult, CalcError> {
-    let site = &input.site;
-    if !site.wind_speed_mph.is_finite() || site.wind_speed_mph <= 0.0 {
+pub fn validate_site(site: &SiteCriteria) -> Result<(), CalcError> {
+    let _ = site;
+    Ok(())
+}
+
+pub fn validate_seismic(site: &SiteCriteria, seismic: &Option<SeismicSnapshot>) -> Result<(), CalcError> {
+    if site.site_class == SiteClass::F && seismic.is_some() {
+        return Err(CalcError::Invalid(
+            "Site Class F cannot use USGS design values; enter a geotech report".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_wind_site(wind: &WindSiteCriteria) -> Result<(), CalcError> {
+    if !wind.wind_speed_mph.is_finite() || wind.wind_speed_mph <= 0.0 {
         return Err(CalcError::Invalid(
             "Base wind speed must be greater than zero".into(),
         ));
     }
+    Ok(())
+}
+
+pub fn validate_snow(snow: &SnowCriteria) -> Result<(), CalcError> {
     for label_val in [
-        ("Snow exposure factor Ce", site.snow_ce),
-        ("Snow thermal factor Ct", site.snow_ct),
-        ("Snow importance Is", site.snow_is),
+        ("Snow exposure factor Ce", snow.snow_ce),
+        ("Snow thermal factor Ct", snow.snow_ct),
+        ("Snow importance Is", snow.snow_is),
     ] {
         if !label_val.1.is_finite() || label_val.1 <= 0.0 {
             return Err(CalcError::Invalid(format!(
@@ -521,24 +646,85 @@ pub fn evaluate_design_criteria(input: &DesignCriteria) -> Result<DesignCriteria
             )));
         }
     }
-    if !site.ground_snow_psf.is_finite() || site.ground_snow_psf < 0.0 {
+    if !snow.ground_snow_psf.is_finite() || snow.ground_snow_psf < 0.0 {
         return Err(CalcError::Invalid(
             "Ground snow must be zero or more".into(),
         ));
     }
-    if site.site_class == SiteClass::F && site.seismic.is_some() {
-        return Err(CalcError::Invalid(
-            "Site Class F cannot use USGS design values; enter a geotech report".into(),
-        ));
-    }
+    Ok(())
+}
 
-    let flat = site.flat_roof_psf();
-    let flat_source = if site.flat_roof_snow_psf.is_some() {
+pub fn evaluate_site(input: &DesignCriteria) -> Result<SiteSheet, CalcError> {
+    validate_site(&input.site)?;
+    let site = &input.site;
+    Ok(SiteSheet {
+        risk_category: site.risk_category.id().to_string(),
+        site_class: site.site_class.id().to_string(),
+        address: site.address.clone(),
+        matched_address: site.matched_address.clone(),
+        latitude: site.latitude,
+        longitude: site.longitude,
+        assumptions: vec![
+            "Design aid only. A licensed engineer must review before relying on these values.".into(),
+            "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.".into(),
+            "Risk Category drives snow importance and seismic/wind map selection.".into(),
+        ],
+    })
+}
+
+pub fn evaluate_seismic(input: &DesignCriteria) -> Result<SeismicSheet, CalcError> {
+    validate_seismic(&input.site, &input.seismic)?;
+    Ok(SeismicSheet {
+        seismic: input.seismic.clone(),
+        site_class: input.site.site_class.id().to_string(),
+        risk_category: input.site.risk_category.id().to_string(),
+        assumptions: vec![
+            "Design aid only. A licensed engineer must review before relying on these values.".into(),
+            "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.".into(),
+            "Site Class F is excluded from the USGS lookup.".into(),
+        ],
+    })
+}
+
+pub fn evaluate_snow(input: &DesignCriteria) -> Result<SnowSheet, CalcError> {
+    validate_snow(&input.snow)?;
+    let snow = &input.snow;
+    let flat = snow.flat_roof_psf();
+    let flat_source = if snow.flat_roof_snow_psf.is_some() {
         "entered"
     } else {
         "ASCE 7-22 §7.3"
     };
+    Ok(SnowSheet {
+        ground_snow_psf: snow.ground_snow_psf,
+        snow_ce: snow.snow_ce,
+        snow_ct: snow.snow_ct,
+        snow_is: snow.snow_is,
+        flat_roof_psf: flat,
+        flat_roof_source: flat_source.to_string(),
+        assumptions: vec![
+            "Design aid only. A licensed engineer must review before relying on these values.".into(),
+            "Snow drift, unbalanced snow, and sliding snow are not included.".into(),
+            "Is defaults from Risk Category (Table 1.5-2) when not overridden.".into(),
+        ],
+    })
+}
 
+pub fn evaluate_wind_site(input: &DesignCriteria) -> Result<WindSiteSheet, CalcError> {
+    validate_wind_site(&input.wind_site)?;
+    Ok(WindSiteSheet {
+        wind_speed_mph: input.wind_site.wind_speed_mph,
+        wind_exposure: input.wind_site.wind_exposure.id().to_string(),
+        assumptions: vec![
+            "Design aid only. A licensed engineer must review before relying on these values.".into(),
+            "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.".into(),
+        ],
+    })
+}
+
+pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSheet, CalcError> {
+    let _ = validate_snow(&input.snow);
+    let flat = input.snow.flat_roof_psf();
     let mut surfaces = Vec::new();
     for s in &input.surfaces {
         let live = s.resolved_live_psf(&input.surfaces);
@@ -566,34 +752,49 @@ pub fn evaluate_design_criteria(input: &DesignCriteria) -> Result<DesignCriteria
             governing_roof_psf: governing,
         });
     }
-
-    Ok(DesignCriteriaResult {
-        risk_category: site.risk_category.id().to_string(),
-        site_class: site.site_class.id().to_string(),
-        address: site.address.clone(),
-        matched_address: site.matched_address.clone(),
-        latitude: site.latitude,
-        longitude: site.longitude,
-        seismic: site.seismic.clone(),
-        wind_speed_mph: site.wind_speed_mph,
-        wind_exposure: site.wind_exposure.id().to_string(),
-        ground_snow_psf: site.ground_snow_psf,
-        snow_ce: site.snow_ce,
-        snow_ct: site.snow_ct,
-        snow_is: site.snow_is,
-        flat_roof_psf: flat,
-        flat_roof_source: flat_source.to_string(),
+    Ok(BuildingLoadsSheet {
         surfaces,
+        flat_roof_psf: flat,
         assumptions: vec![
             "Design aid only. A licensed engineer must review before relying on these values.".into(),
-            "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.".into(),
-            "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.".into(),
-            "Site Class F is excluded from the USGS lookup.".into(),
-            "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.".into(),
-            "Snow drift, unbalanced snow, and sliding snow are not included.".into(),
             "Live-load reduction (§4.7 / §4.8.2) is not applied.".into(),
             "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).".into(),
         ],
+    })
+}
+
+/// Full combined evaluation. Used for history display; save uses per-slice validation.
+pub fn evaluate_design_criteria(input: &DesignCriteria) -> Result<DesignCriteriaResult, CalcError> {
+    let site = evaluate_site(input)?;
+    let seismic = evaluate_seismic(input)?;
+    let wind = evaluate_wind_site(input)?;
+    let snow = evaluate_snow(input)?;
+    let loads = evaluate_building_loads(input)?;
+    let mut assumptions = site.assumptions.clone();
+    assumptions.extend(seismic.assumptions.iter().cloned());
+    assumptions.extend(wind.assumptions.iter().cloned());
+    assumptions.extend(snow.assumptions.iter().cloned());
+    assumptions.extend(loads.assumptions.iter().cloned());
+    assumptions.sort();
+    assumptions.dedup();
+    Ok(DesignCriteriaResult {
+        risk_category: site.risk_category,
+        site_class: site.site_class,
+        address: site.address,
+        matched_address: site.matched_address,
+        latitude: site.latitude,
+        longitude: site.longitude,
+        seismic: seismic.seismic,
+        wind_speed_mph: wind.wind_speed_mph,
+        wind_exposure: wind.wind_exposure,
+        ground_snow_psf: snow.ground_snow_psf,
+        snow_ce: snow.snow_ce,
+        snow_ct: snow.snow_ct,
+        snow_is: snow.snow_is,
+        flat_roof_psf: snow.flat_roof_psf,
+        flat_roof_source: snow.flat_roof_source,
+        surfaces: loads.surfaces,
+        assumptions,
     })
 }
 
@@ -604,13 +805,11 @@ mod tests {
     #[test]
     fn flat_roof_applies_section_7_3_minimum() {
         let mut c = DesignCriteria::default();
-        c.site.ground_snow_psf = 30.0;
-        c.site.snow_is = 1.0;
-        // formula 0.7*30 = 21, minimum Is*20 = 20 → 21
-        assert!((c.site.flat_roof_psf() - 21.0).abs() < 1e-9);
-        c.site.ground_snow_psf = 10.0;
-        // formula 7, minimum 10 → 10
-        assert!((c.site.flat_roof_psf() - 10.0).abs() < 1e-9);
+        c.snow.ground_snow_psf = 30.0;
+        c.snow.snow_is = 1.0;
+        assert!((c.snow.flat_roof_psf() - 21.0).abs() < 1e-9);
+        c.snow.ground_snow_psf = 10.0;
+        assert!((c.snow.flat_roof_psf() - 10.0).abs() < 1e-9);
     }
 
     #[test]
@@ -623,11 +822,19 @@ mod tests {
     #[test]
     fn evaluate_writes_a_sheet() {
         let mut c = DesignCriteria::residential_preset();
-        c.site.ground_snow_psf = 40.0;
+        c.snow.ground_snow_psf = 40.0;
         let r = evaluate_design_criteria(&c).unwrap();
         assert_eq!(r.surfaces.len(), 4);
         assert!(r.flat_roof_psf > 0.0);
         let roof = r.surfaces.iter().find(|s| s.id == "roof").unwrap();
         assert_eq!(roof.governing_roof_psf, Some(r.flat_roof_psf.max(20.0)));
+    }
+
+    #[test]
+    fn site_save_does_not_require_wind() {
+        let mut c = DesignCriteria::default();
+        c.wind_site.wind_speed_mph = 0.0;
+        assert!(evaluate_site(&c).is_ok());
+        assert!(validate_wind_site(&c.wind_site).is_err());
     }
 }

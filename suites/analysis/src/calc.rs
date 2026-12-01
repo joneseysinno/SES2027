@@ -6,7 +6,10 @@ use ses_check::CalcError;
 use ses_criteria::DesignCriteria;
 
 use crate::crane_pad::CranePad;
-use crate::design_criteria_calc::DesignCriteriaCalc;
+use crate::design_criteria_calc::{
+    BuildingLoadsCalc, DesignCriteriaCalc, SeismicCriteriaCalc, SiteCriteriaCalc, SnowCriteriaCalc,
+    WindBuildingCriteriaCalc, WindSiteCriteriaCalc,
+};
 use crate::members::{BeamCalc, ColumnCalc, FoundationCalc};
 use crate::retaining_wall::RetainingWall;
 use crate::wood_diaphragm::WoodDiaphragm;
@@ -91,6 +94,12 @@ pub trait Calculator: Send + Sync {
 /// Every calculator SES ships.
 pub fn registry() -> Vec<Box<dyn Calculator>> {
     vec![
+        Box::new(SiteCriteriaCalc),
+        Box::new(SeismicCriteriaCalc),
+        Box::new(SnowCriteriaCalc),
+        Box::new(WindSiteCriteriaCalc),
+        Box::new(WindBuildingCriteriaCalc),
+        Box::new(BuildingLoadsCalc),
         Box::new(DesignCriteriaCalc),
         Box::new(CranePad),
         Box::new(RetainingWall),

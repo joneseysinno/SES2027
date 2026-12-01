@@ -171,18 +171,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let result = preview();
     let i = inp();
     let ratio_chips = retaining_wall_ratios(&result.sheet);
-    let sdc = criteria
-        .read()
-        .site
-        .seismic
-        .as_ref()
-        .map(|s| s.sdc.clone());
-    let pgam = criteria
-        .read()
-        .site
-        .seismic
-        .as_ref()
-        .map(|s| s.pgam);
+    let sdc = criteria.read().seismic.as_ref().map(|s| s.sdc.clone());
+    let pgam = criteria.read().seismic.as_ref().map(|s| s.pgam);
     let kh_summary = {
         let hint = match pgam.filter(|p| *p > 0.0) {
             Some(p) => format!(

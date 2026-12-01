@@ -3372,7 +3372,7 @@ mod tests {
 
         let i = Inputs::cantilever_example();
         let mut crit = DesignCriteria::default();
-        crit.site.seismic = Some(SeismicSnapshot {
+        crit.seismic = Some(SeismicSnapshot {
             ss: 1.0,
             s1: 0.4,
             sds: 0.7,

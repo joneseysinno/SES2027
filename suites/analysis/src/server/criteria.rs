@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 use ses_criteria::{
-    BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, SiteCriteria, SurfaceKind,
-    evaluate_design_criteria,
+    BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, SeismicSnapshot,
+    SiteCriteria, SnowCriteria, SurfaceKind, WindBuildingCriteria, WindExposure, WindSiteCriteria,
+    evaluate_design_criteria, validate_seismic, validate_site, validate_snow, validate_wind_site,
 };
 use ses_ports::{
     Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
@@ -12,14 +13,111 @@ use crate::kinds;
 
 use super::AnalysisService;
 
+/// On-disk criteria node. `site` may still be the legacy flat blob; hazard
+/// slices prefer top-level fields when present.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct CriteriaRec {
     revision: u32,
     #[serde(default)]
     code: BuildingCode,
-    site: SiteCriteria,
+    site: StoredSite,
+    #[serde(default)]
+    seismic: Option<SeismicSnapshot>,
+    #[serde(default)]
+    wind_site: Option<WindSiteCriteria>,
+    #[serde(default)]
+    wind_building: WindBuildingCriteria,
+    #[serde(default)]
+    snow: Option<SnowCriteria>,
     author: NodeRef,
     updated_at: i64,
+}
+
+/// Accepts both slim site JSON and the pre-split kitchen-sink site object.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct StoredSite {
+    #[serde(default)]
+    address: String,
+    #[serde(default)]
+    matched_address: String,
+    #[serde(default)]
+    latitude: Option<f64>,
+    #[serde(default)]
+    longitude: Option<f64>,
+    #[serde(default)]
+    risk_category: ses_criteria::RiskCategory,
+    #[serde(default)]
+    site_class: ses_criteria::SiteClass,
+    /// Legacy: seismic lived on the site blob.
+    #[serde(default)]
+    seismic: Option<SeismicSnapshot>,
+    #[serde(default)]
+    wind_speed_mph: Option<f64>,
+    #[serde(default)]
+    wind_exposure: Option<WindExposure>,
+    #[serde(default)]
+    ground_snow_psf: Option<f64>,
+    #[serde(default)]
+    snow_ce: Option<f64>,
+    #[serde(default)]
+    snow_ct: Option<f64>,
+    #[serde(default)]
+    snow_is: Option<f64>,
+    #[serde(default)]
+    flat_roof_snow_psf: Option<f64>,
+}
+
+impl StoredSite {
+    fn site(&self) -> SiteCriteria {
+        SiteCriteria {
+            address: self.address.clone(),
+            matched_address: self.matched_address.clone(),
+            latitude: self.latitude,
+            longitude: self.longitude,
+            risk_category: self.risk_category,
+            site_class: self.site_class,
+        }
+    }
+
+    fn legacy_wind(&self) -> WindSiteCriteria {
+        WindSiteCriteria {
+            wind_speed_mph: self.wind_speed_mph.unwrap_or(115.0),
+            wind_exposure: self.wind_exposure.unwrap_or_default(),
+        }
+    }
+
+    fn legacy_snow(&self) -> SnowCriteria {
+        SnowCriteria {
+            ground_snow_psf: self.ground_snow_psf.unwrap_or(0.0),
+            snow_ce: self.snow_ce.unwrap_or(1.0),
+            snow_ct: self.snow_ct.unwrap_or(1.0),
+            snow_is: self
+                .snow_is
+                .unwrap_or_else(|| self.risk_category.snow_importance()),
+            flat_roof_snow_psf: self.flat_roof_snow_psf,
+        }
+    }
+}
+
+impl From<&DesignCriteria> for StoredSite {
+    fn from(c: &DesignCriteria) -> Self {
+        Self {
+            address: c.site.address.clone(),
+            matched_address: c.site.matched_address.clone(),
+            latitude: c.site.latitude,
+            longitude: c.site.longitude,
+            risk_category: c.site.risk_category,
+            site_class: c.site.site_class,
+            seismic: None,
+            wind_speed_mph: None,
+            wind_exposure: None,
+            ground_snow_psf: None,
+            snow_ce: None,
+            snow_ct: None,
+            snow_is: None,
+            flat_roof_snow_psf: None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -33,11 +131,87 @@ struct SurfaceRec {
     serves: Option<String>,
 }
 
+fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> DesignCriteria {
+    let site = rec.site.site();
+    let seismic = rec.seismic.or(rec.site.seismic.clone());
+    let wind_site = rec.wind_site.unwrap_or_else(|| rec.site.legacy_wind());
+    let snow = rec.snow.unwrap_or_else(|| rec.site.legacy_snow());
+    DesignCriteria {
+        revision: rec.revision,
+        code: rec.code,
+        site,
+        seismic,
+        wind_site,
+        wind_building: rec.wind_building,
+        snow,
+        surfaces,
+    }
+}
+
+fn soft_sheet(criteria: &DesignCriteria) -> ses_criteria::DesignCriteriaResult {
+    let mut soft = criteria.clone();
+    if soft.wind_site.wind_speed_mph <= 0.0 {
+        soft.wind_site.wind_speed_mph = 115.0;
+    }
+    if soft.snow.snow_ce <= 0.0 {
+        soft.snow.snow_ce = 1.0;
+    }
+    if soft.snow.snow_ct <= 0.0 {
+        soft.snow.snow_ct = 1.0;
+    }
+    if soft.snow.snow_is <= 0.0 {
+        soft.snow.snow_is = soft.site.risk_category.snow_importance();
+    }
+    evaluate_design_criteria(&soft).unwrap_or_else(|_| ses_criteria::DesignCriteriaResult {
+        risk_category: soft.site.risk_category.id().to_string(),
+        site_class: soft.site.site_class.id().to_string(),
+        address: soft.site.address.clone(),
+        matched_address: soft.site.matched_address.clone(),
+        latitude: soft.site.latitude,
+        longitude: soft.site.longitude,
+        seismic: soft.seismic.clone(),
+        wind_speed_mph: soft.wind_site.wind_speed_mph,
+        wind_exposure: soft.wind_site.wind_exposure.id().to_string(),
+        ground_snow_psf: soft.snow.ground_snow_psf,
+        snow_ce: soft.snow.snow_ce,
+        snow_ct: soft.snow.snow_ct,
+        snow_is: soft.snow.snow_is,
+        flat_roof_psf: soft.snow.flat_roof_psf(),
+        flat_roof_source: "ASCE 7-22 §7.3".into(),
+        surfaces: Vec::new(),
+        assumptions: Vec::new(),
+    })
+}
+
 impl AnalysisService {
+    fn load_surfaces(&self, node: &NodeRef) -> SesResult<Vec<BuildingSurface>> {
+        let mut surfaces = Vec::new();
+        for edge in self.graph.edges_at(node, Some(kinds::SURFACE))? {
+            let Some(sid) = edge.role("surface") else {
+                continue;
+            };
+            if let Some(s) = self.graph.get_json::<SurfaceRec>(&sid)? {
+                surfaces.push(BuildingSurface {
+                    id: s.id,
+                    name: s.name,
+                    kind: s.kind,
+                    dead_psf: s.dead_psf,
+                    occupancy: s.occupancy,
+                    live_override_psf: s.live_override_psf,
+                    serves: s.serves,
+                });
+            }
+        }
+        surfaces.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(surfaces)
+    }
+
     pub fn get_criteria(&self, p: &Principal, project: NodeRef) -> SesResult<CriteriaDto> {
         self.check_project_access(p, project, false)?;
         let criteria = self.load_criteria(project)?;
-        let sheet = evaluate_design_criteria(&criteria).map_err(|e| SesError::Invalid(e.to_string()))?;
+        // Combined sheet for DTO; per-slice pages evaluate locally. Prefer Ok
+        // even when wind/snow are incomplete so Site/Seismic still load.
+        let sheet = evaluate_design_criteria(&criteria).unwrap_or_else(|_| soft_sheet(&criteria));
         let history = self.criteria_history(project)?;
         Ok(CriteriaDto {
             project,
@@ -52,7 +226,6 @@ impl AnalysisService {
         let Some(mut node) = self.graph.follow(&project, kinds::CRITERIA, "criteria")? else {
             return Ok(out);
         };
-        // Skip the current node; walk older supersedes.
         loop {
             let Some(older) = self.graph.follow(&node, kinds::SUPERSEDES, "older")? else {
                 break;
@@ -60,35 +233,15 @@ impl AnalysisService {
             let Some(rec) = self.graph.get_json::<CriteriaRec>(&older)? else {
                 break;
             };
-            let mut surfaces = Vec::new();
-            for edge in self.graph.edges_at(&older, Some(kinds::SURFACE))? {
-                let Some(sid) = edge.role("surface") else {
-                    continue;
-                };
-                if let Some(s) = self.graph.get_json::<SurfaceRec>(&sid)? {
-                    surfaces.push(BuildingSurface {
-                        id: s.id,
-                        name: s.name,
-                        kind: s.kind,
-                        dead_psf: s.dead_psf,
-                        occupancy: s.occupancy,
-                        live_override_psf: s.live_override_psf,
-                        serves: s.serves,
-                    });
-                }
-            }
-            surfaces.sort_by(|a, b| a.id.cmp(&b.id));
-            let criteria = DesignCriteria {
-                revision: rec.revision,
-                code: rec.code,
-                site: rec.site,
-                surfaces,
-            };
+            let surfaces = self.load_surfaces(&older)?;
+            let updated_at = rec.updated_at;
+            let revision = rec.revision;
+            let criteria = criteria_from_rec(rec, surfaces);
             let input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
             out.push(crate::dto::HistoryEntryDto {
                 id: older,
-                title: format!("Revision {}", rec.revision),
-                saved_at: rec.updated_at,
+                title: format!("Revision {revision}"),
+                saved_at: updated_at,
                 input,
             });
             node = older;
@@ -117,8 +270,29 @@ impl AnalysisService {
             ));
         }
 
-        evaluate_design_criteria(&body.criteria)
+        // Validate each slice independently so a bad wind value cannot block site/seismic.
+        validate_site(&body.criteria.site).map_err(|e| SesError::Invalid(e.to_string()))?;
+        validate_seismic(&body.criteria.site, &body.criteria.seismic)
             .map_err(|e| SesError::Invalid(e.to_string()))?;
+        // Wind/snow: only fail when the engineer has entered invalid non-default values.
+        // Incomplete (zero wind) is allowed on the store; those sheets surface their own errors.
+        if body.criteria.wind_site.wind_speed_mph > 0.0 {
+            validate_wind_site(&body.criteria.wind_site)
+                .map_err(|e| SesError::Invalid(e.to_string()))?;
+        }
+        if body.criteria.snow.snow_ce > 0.0
+            && body.criteria.snow.snow_ct > 0.0
+            && body.criteria.snow.snow_is > 0.0
+            && body.criteria.snow.ground_snow_psf >= 0.0
+        {
+            validate_snow(&body.criteria.snow).map_err(|e| SesError::Invalid(e.to_string()))?;
+        } else if body.criteria.snow.ground_snow_psf < 0.0
+            || !body.criteria.snow.ground_snow_psf.is_finite()
+        {
+            return Err(SesError::Invalid(
+                "Ground snow must be zero or more".into(),
+            ));
+        }
 
         let previous = self
             .graph
@@ -129,7 +303,11 @@ impl AnalysisService {
         let rec = CriteriaRec {
             revision,
             code: body.criteria.code,
-            site: body.criteria.site.clone(),
+            site: StoredSite::from(&body.criteria),
+            seismic: body.criteria.seismic.clone(),
+            wind_site: Some(body.criteria.wind_site.clone()),
+            wind_building: body.criteria.wind_building.clone(),
+            snow: Some(body.criteria.snow.clone()),
             author: p.person,
             updated_at: now_ms(),
         };
@@ -196,30 +374,8 @@ impl AnalysisService {
             .graph
             .get_json(&node)?
             .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
-        let mut surfaces = Vec::new();
-        for edge in self.graph.edges_at(&node, Some(kinds::SURFACE))? {
-            let Some(sid) = edge.role("surface") else {
-                continue;
-            };
-            if let Some(s) = self.graph.get_json::<SurfaceRec>(&sid)? {
-                surfaces.push(BuildingSurface {
-                    id: s.id,
-                    name: s.name,
-                    kind: s.kind,
-                    dead_psf: s.dead_psf,
-                    occupancy: s.occupancy,
-                    live_override_psf: s.live_override_psf,
-                    serves: s.serves,
-                });
-            }
-        }
-        surfaces.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(DesignCriteria {
-            revision: rec.revision,
-            code: rec.code,
-            site: rec.site,
-            surfaces,
-        })
+        let surfaces = self.load_surfaces(&node)?;
+        Ok(criteria_from_rec(rec, surfaces))
     }
 
     pub(crate) fn criteria_node(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {

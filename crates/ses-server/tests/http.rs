@@ -280,6 +280,8 @@ async fn admin_creates_people_and_a_project_runs_through_the_api() {
         .filter_map(|c| c["id"].as_str())
         .collect();
     assert!(ids.contains(&"crane_pad_bearing"));
+    assert!(ids.contains(&"site_criteria"));
+    assert!(ids.contains(&"seismic_criteria"));
     assert!(ids.contains(&"design_criteria"));
     assert!(ids.contains(&"beam"));
     assert_eq!(

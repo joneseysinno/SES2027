@@ -2,6 +2,7 @@
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
 mod crane_pad;
+mod criteria_save;
 mod design_criteria;
 mod history;
 mod page_save;

@@ -61,11 +61,7 @@ pub struct RetainingWallResult {
 /// snapshot is present) so category D/E/F can require a seismic earth-pressure method.
 pub fn evaluate_retaining_wall(input: &Inputs, criteria: &DesignCriteria) -> RetainingWallResult {
     let solved = solve(input);
-    let sdc = criteria
-        .site
-        .seismic
-        .as_ref()
-        .map(|s| s.sdc.as_str());
+    let sdc = criteria.seismic.as_ref().map(|s| s.sdc.as_str());
     let mut sheet = analyze_for(&solved.inputs, sdc);
     finite(&mut sheet);
     RetainingWallResult {

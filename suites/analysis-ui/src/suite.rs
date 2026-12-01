@@ -14,7 +14,10 @@ use suite_analysis::dto::*;
 use suite_analysis::SheetGroup;
 
 use super::crane_pad::CranePadWorkbench;
-use super::design_criteria::DesignCriteriaWorkbench;
+use super::design_criteria::{
+    BuildingLoadsWorkbench, SeismicCriteriaWorkbench, SiteCriteriaWorkbench,
+    SnowCriteriaWorkbench, WindBuildingCriteriaWorkbench, WindSiteCriteriaWorkbench,
+};
 use super::retaining_wall::RetainingWallWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::{calculator_path, run_path};
@@ -118,8 +121,13 @@ fn AnalysisSuite(selection: Selection) -> Element {
                 action.fail("Choose the project this sheet belongs to.");
                 return;
             };
-            if calculator == ses_criteria::ID {
-                navigator().push(calculator_path(scope, ses_criteria::ID));
+            if ses_criteria::is_criteria_sheet(&calculator) {
+                let id = if calculator == ses_criteria::ID {
+                    ses_criteria::SITE_ID
+                } else {
+                    calculator.as_str()
+                };
+                navigator().push(calculator_path(scope, id));
                 return;
             }
             let api = api.clone();
@@ -161,14 +169,20 @@ fn AnalysisSuite(selection: Selection) -> Element {
                                                         {
                                                             let id = c.id.clone();
                                                             let open = open_sheet.clone();
-                                                            let is_criteria = c.id == ses_criteria::ID;
+                                                            let is_criteria =
+                                                                ses_criteria::is_criteria_sheet(&c.id);
                                                             if is_criteria {
+                                                                let active = match active_calculator.as_deref() {
+                                                                    Some(ses_criteria::ID) => c.id == ses_criteria::SITE_ID,
+                                                                    Some(other) => other == c.id,
+                                                                    None => false,
+                                                                };
                                                                 rsx! {
                                                                     RibbonLink {
                                                                         key: "{c.id}",
                                                                         to: calculator_path(scope, &c.id),
                                                                         label: c.name.clone(),
-                                                                        active: active_calculator.as_deref() == Some(c.id.as_str()),
+                                                                        active,
                                                                     }
                                                                 }
                                                             } else {
@@ -211,7 +225,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                             EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
                         }
                     },
-                    Selection::Calculator(id) if id == ses_criteria::ID => rsx! {
+                    Selection::Calculator(id) if ses_criteria::is_criteria_sheet(id) => rsx! {
                         RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
                             {workbench_for(id, None)}
                         }
@@ -246,8 +260,23 @@ fn PodProjectPicker(picked: Signal<String>) -> Element {
 
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
-        ses_criteria::ID => {
-            rsx! { DesignCriteriaWorkbench {} }
+        ses_criteria::ID | ses_criteria::SITE_ID => {
+            rsx! { SiteCriteriaWorkbench {} }
+        }
+        ses_criteria::SEISMIC_ID => {
+            rsx! { SeismicCriteriaWorkbench {} }
+        }
+        ses_criteria::SNOW_ID => {
+            rsx! { SnowCriteriaWorkbench {} }
+        }
+        ses_criteria::WIND_SITE_ID => {
+            rsx! { WindSiteCriteriaWorkbench {} }
+        }
+        ses_criteria::WIND_BUILDING_ID => {
+            rsx! { WindBuildingCriteriaWorkbench {} }
+        }
+        ses_criteria::BUILDING_LOADS_ID => {
+            rsx! { BuildingLoadsWorkbench {} }
         }
         suite_analysis::crane_pad::ID => {
             let seed = seeded.cloned();

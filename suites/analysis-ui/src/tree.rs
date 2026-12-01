@@ -57,16 +57,26 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
 
     let base = project_path(&project(), "engineering");
     let here = current();
-    let criteria_path = format!("{base}/{}", ses_criteria::ID);
+    let criteria_leaves = [
+        (ses_criteria::SITE_ID, "Site"),
+        (ses_criteria::SEISMIC_ID, "Seismic"),
+        (ses_criteria::SNOW_ID, "Snow"),
+        (ses_criteria::WIND_SITE_ID, "Wind (site)"),
+        (ses_criteria::WIND_BUILDING_ID, "Wind (building)"),
+        (ses_criteria::BUILDING_LOADS_ID, "Building loads"),
+    ];
 
     rsx! {
         TreeLeaf { to: base.clone(), label: "Engineering home", current: here.clone() }
         TreeGroup { label: SheetGroup::DesignCriteria.label().to_string() }
-        TreeLeaf {
-            to: criteria_path,
-            label: "Design criteria".to_string(),
-            depth: 1,
-            current: here.clone(),
+        for (id, label) in criteria_leaves {
+            TreeLeaf {
+                key: "{id}",
+                to: format!("{base}/{id}"),
+                label: label.to_string(),
+                depth: 1,
+                current: here.clone(),
+            }
         }
         match &*runs.read() {
             Some(Ok(list)) => {
