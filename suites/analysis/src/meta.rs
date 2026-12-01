@@ -6,6 +6,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::ANALYSIS_RUN,
     spaces::ANALYSIS_CRITERIA,
     spaces::ANALYSIS_SURFACE,
+    spaces::ANALYSIS_REVISION,
 ];
 
 impl SuiteMeta for AnalysisSuite {
@@ -18,10 +19,10 @@ impl SuiteMeta for AnalysisSuite {
     }
 
     fn nav(&self, principal: &Principal) -> Vec<NavItem> {
-        // Everyone on a project can read its runs; only engineers run them.
-        let mut items = vec![NavItem::new("Calculators", "/analysis")];
+        // Everyone on a project can read its sheets; only engineers open new ones.
+        let mut items = vec![NavItem::new("Analysis", "/analysis")];
         if !principal.can_run_analysis() {
-            items[0] = NavItem::new("Saved runs", "/analysis");
+            items[0] = NavItem::new("Engineering", "/analysis");
         }
         items
     }

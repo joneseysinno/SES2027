@@ -1,14 +1,17 @@
-//! The analysis suite frame: a ribbon of calculators and saved runs, and a
-//! stage that shows the selected calculator beside its result.
+//! The analysis suite frame: a ribbon of sheet commands, and a stage that
+//! shows the selected sheet beside its result.
 
 use dioxus::prelude::*;
+use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, EmptyState, Page, ProjectSelect, RequireRole, Ribbon, RibbonGroup, RibbonLink, Stage,
-    Suite, Tone, show, use_get, use_get_when, use_principal, use_project_scope,
+    Banner, EmptyState, Page, ProjectSelect, RequireRole, Ribbon, RibbonButton, RibbonGroup,
+    RibbonLink, Stage, Suite, Tone, show, use_action, use_api, use_get, use_get_when, use_principal,
+    use_project_scope,
 };
 
 use suite_analysis::client;
 use suite_analysis::dto::*;
+use suite_analysis::SheetGroup;
 
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::DesignCriteriaWorkbench;
@@ -21,7 +24,7 @@ use super::{calculator_path, run_path};
 pub(crate) enum Selection {
     /// Engineering / Analysis home: nothing open yet.
     None,
-    /// A calculator by id.
+    /// A calculator by id (design criteria, or a legacy blank route).
     Calculator(String),
     /// A saved run by id.
     Run(String),
@@ -74,16 +77,11 @@ pub fn ProjectRunPage(id: ReadSignal<String>, run: ReadSignal<String>) -> Elemen
 fn AnalysisSuite(selection: Selection) -> Element {
     let me = use_principal();
     let scope = use_project_scope();
+    let api = use_api();
+    let action = use_action();
     let picked = use_signal(String::new);
 
     let calculators = use_get::<Vec<CalculatorInfo>>(client::calculators);
-    let runs = use_get_when::<Vec<RunDto>>(move || {
-        let project = match scope {
-            Some(id) => id(),
-            None => picked(),
-        };
-        (!project.is_empty()).then(|| client::project_runs(project))
-    });
 
     let selection_for_fetch = selection.clone();
     let run = use_get_when::<RunDto>(move || match &selection_for_fetch {
@@ -99,9 +97,44 @@ fn AnalysisSuite(selection: Selection) -> Element {
         },
         Selection::None => None,
     };
-    let active_run = match &selection {
-        Selection::Run(id) => Some(id.clone()),
-        _ => None,
+
+    let project_id = {
+        let picked = picked;
+        move || match scope {
+            Some(id) => id(),
+            None => picked(),
+        }
+    };
+
+    let open_sheet = {
+        let api = api.clone();
+        move |calculator: String| {
+            let project = project_id();
+            if project.is_empty() {
+                action.fail("Choose the project this sheet belongs to.");
+                return;
+            }
+            let Ok(project_ref) = project.parse::<NodeRef>() else {
+                action.fail("Choose the project this sheet belongs to.");
+                return;
+            };
+            if calculator == ses_criteria::ID {
+                navigator().push(calculator_path(scope, ses_criteria::ID));
+                return;
+            }
+            let api = api.clone();
+            let nav = navigator();
+            action.run(async move {
+                let body = NewRun {
+                    calculator,
+                    title: String::new(),
+                    input: None,
+                };
+                let run = client::create_run(&api, project_ref, &body).await?;
+                nav.push(run_path(scope, &run.id.to_string()));
+                Ok(())
+            });
+        }
     };
 
     rsx! {
@@ -109,53 +142,85 @@ fn AnalysisSuite(selection: Selection) -> Element {
             ribbon: rsx! {
                 Ribbon {
                     if me.can_run_analysis() {
-                        RibbonGroup { label: "Calculators",
-                            {show(calculators, |list| rsx! {
-                                for c in list.iter() {
-                                    RibbonLink {
-                                        key: "{c.id}",
-                                        to: calculator_path(scope, &c.id),
-                                        label: c.name.clone(),
-                                        active: active_calculator.as_deref() == Some(c.id.as_str()),
+                        {show(calculators, move |list| {
+                            let sheets: Vec<_> = list.iter().filter(|c| c.has_sheet).cloned().collect();
+                            rsx! {
+                                for group in SheetGroup::ALL {
+                                    {
+                                        let in_group: Vec<_> = sheets
+                                            .iter()
+                                            .filter(|c| c.group == group)
+                                            .cloned()
+                                            .collect();
+                                        if in_group.is_empty() {
+                                            rsx! {}
+                                        } else {
+                                            rsx! {
+                                                RibbonGroup { label: group.label().to_string(),
+                                                    for c in in_group.iter() {
+                                                        {
+                                                            let id = c.id.clone();
+                                                            let open = open_sheet.clone();
+                                                            let is_criteria = c.id == ses_criteria::ID;
+                                                            if is_criteria {
+                                                                rsx! {
+                                                                    RibbonLink {
+                                                                        key: "{c.id}",
+                                                                        to: calculator_path(scope, &c.id),
+                                                                        label: c.name.clone(),
+                                                                        active: active_calculator.as_deref() == Some(c.id.as_str()),
+                                                                    }
+                                                                }
+                                                            } else {
+                                                                rsx! {
+                                                                    RibbonButton {
+                                                                        key: "{c.id}",
+                                                                        label: c.name.clone(),
+                                                                        active: active_calculator.as_deref() == Some(c.id.as_str()),
+                                                                        disabled: action.busy(),
+                                                                        onclick: move |_| open(id.clone()),
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
-                            })}
-                        }
-                    }
-                    RibbonGroup { label: "Saved runs",
-                        ProjectSelect { value: picked, style: "max-width:220px".to_string() }
-                        match &*runs.read() {
-                            Some(Ok(None)) => rsx! { span { class: "muted", "Choose a project" } },
-                            Some(Ok(Some(list))) if list.is_empty() => rsx! { span { class: "muted", "None yet" } },
-                            Some(Ok(Some(list))) => rsx! {
-                                for r in list.iter() {
-                                    RibbonLink {
-                                        key: "{r.id}",
-                                        to: run_path(scope, &r.id.to_string()),
-                                        label: if r.title.is_empty() { r.calculator_name.clone() } else { r.title.clone() },
-                                        active: active_run.as_deref() == Some(&r.id.to_string()),
-                                    }
-                                }
-                            },
-                            Some(Err(_)) => rsx! { span { class: "muted", "Could not load runs" } },
-                            None => rsx! { span { class: "muted", "Loading…" } },
-                        }
+                            }
+                        })}
                     }
                 }
             },
             Stage {
+                if scope.is_none() && matches!(selection, Selection::None | Selection::Calculator(_)) {
+                    Page {
+                        title: "Project",
+                        PodProjectPicker { picked }
+                    }
+                }
+                {action.error()}
                 match &selection {
                     Selection::None => rsx! {
                         Page {
                             title: if scope.is_some() { "Engineering" } else { "Analysis" },
-                            subtitle: "Choose a calculator from the ribbon".to_string(),
+                            subtitle: "Choose a sheet from the ribbon".to_string(),
                             notices: rsx! { Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() } },
-                            EmptyState { message: "Open a calculator to run a check, or pick a saved run." }
+                            EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
                         }
                     },
-                    Selection::Calculator(id) => rsx! {
+                    Selection::Calculator(id) if id == ses_criteria::ID => rsx! {
                         RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
                             {workbench_for(id, None)}
+                        }
+                    },
+                    Selection::Calculator(_) => rsx! {
+                        Page {
+                            title: "New sheet",
+                            notices: rsx! { Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() } },
+                            EmptyState { message: "Use the ribbon to open a new sheet. Existing sheets are in the project tree." }
                         }
                     },
                     Selection::Run(_) => rsx! {
@@ -166,6 +231,15 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     },
                 }
             }
+        }
+    }
+}
+
+#[component]
+fn PodProjectPicker(picked: Signal<String>) -> Element {
+    rsx! {
+        ses_ui::Pod { title: "Project",
+            ProjectSelect { value: picked, active_only: true }
         }
     }
 }

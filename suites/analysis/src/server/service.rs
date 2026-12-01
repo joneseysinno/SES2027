@@ -61,19 +61,21 @@ impl AnalysisService {
         self.check_project_access(p, project, true)?;
 
         let calc = crate::find(&new.calculator).map_err(calc_error)?;
-        let size = serde_json::to_vec(&new.input)
+        let input = match new.input {
+            Some(v) => v,
+            None => calc.blank_input(),
+        };
+        let size = serde_json::to_vec(&input)
             .map(|b| b.len())
             .unwrap_or(usize::MAX);
-        if !new.input.is_object() || size > MAX_INPUT_BYTES {
+        if !input.is_object() || size > MAX_INPUT_BYTES {
             return Err(SesError::Invalid(
                 "The inputs must be a small set of named values.".into(),
             ));
         }
 
         let criteria = self.load_criteria(project)?;
-        let result = calc
-            .evaluate(&new.input, &criteria)
-            .map_err(calc_error)?;
+        let result = calc.evaluate(&input, &criteria).map_err(calc_error)?;
 
         let title = {
             let t = new.title.trim();
@@ -92,7 +94,7 @@ impl AnalysisService {
             calculator: calc.id().to_string(),
             version: calc.version(),
             title,
-            input: new.input,
+            input,
             result,
             author: p.person,
             created_at: now_ms(),
@@ -168,6 +170,20 @@ impl AnalysisService {
             }
         };
 
+        let changed = rec.title != title || rec.input != save.input;
+        let mut ops = Vec::new();
+        if changed {
+            let snap = self.graph.alloc_node(spaces::ANALYSIS_REVISION)?;
+            ops.push(Op::put_json(snap, &rec)?);
+            ops.push(Op::Link(NewEdge::new(
+                kinds::HISTORY,
+                vec![
+                    Endpoint::new("run", run),
+                    Endpoint::new("revision", snap),
+                ],
+            )));
+        }
+
         rec.version = calc.version();
         rec.title = title;
         rec.input = save.input;
@@ -175,7 +191,7 @@ impl AnalysisService {
         rec.updated_at = Some(now_ms());
         rec.criteria_revision = criteria.revision;
 
-        let mut ops = vec![Op::put_json(run, &rec)?];
+        ops.push(Op::put_json(run, &rec)?);
         // Point the run at the project's current criteria snapshot.
         for edge in self.graph.edges_at(&run, Some(kinds::USED))? {
             ops.push(Op::Unlink(edge.id));
@@ -193,7 +209,7 @@ impl AnalysisService {
         Ok(to_dto(run, project, &rec))
     }
 
-    /// Remove a run from the project and erase its node.
+    /// Remove a run from the project and erase its node and history.
     pub fn delete_run(&self, p: &Principal, run: NodeRef) -> SesResult<()> {
         if !p.can_run_analysis() {
             return Err(SesError::Forbidden(
@@ -203,12 +219,18 @@ impl AnalysisService {
         let (project, rec) = self.load_run(run)?;
         self.check_project_access(p, project, true)?;
 
-        let mut ops: Vec<Op> = self
-            .graph
-            .edges_at(&run, None)?
-            .into_iter()
-            .map(|e| Op::Unlink(e.id))
-            .collect();
+        let mut ops: Vec<Op> = Vec::new();
+        for edge in self.graph.edges_at(&run, Some(kinds::HISTORY))? {
+            if let Some(rev) = edge.role("revision") {
+                for e in self.graph.edges_at(&rev, None)? {
+                    ops.push(Op::Unlink(e.id));
+                }
+                ops.push(Op::Delete { node: rev });
+            }
+        }
+        for edge in self.graph.edges_at(&run, None)? {
+            ops.push(Op::Unlink(edge.id));
+        }
         ops.push(Op::Delete { node: run });
         self.graph.apply(ops)?;
         if let Err(e) = self.activity.record(
@@ -219,6 +241,33 @@ impl AnalysisService {
             tracing::warn!("could not record analysis activity: {e}");
         }
         Ok(())
+    }
+
+    /// Prior saves of a run, newest first.
+    pub fn list_run_history(
+        &self,
+        p: &Principal,
+        run: NodeRef,
+    ) -> SesResult<Vec<HistoryEntryDto>> {
+        let (project, _) = self.load_run(run)?;
+        self.check_project_access(p, project, false)?;
+        let mut out = Vec::new();
+        for edge in self.graph.edges_at(&run, Some(kinds::HISTORY))? {
+            let Some(rev) = edge.role("revision") else {
+                continue;
+            };
+            let Some(rec) = self.graph.get_json::<RunRec>(&rev)? else {
+                continue;
+            };
+            out.push(HistoryEntryDto {
+                id: rev,
+                title: rec.title.clone(),
+                saved_at: rec.updated_at.unwrap_or(rec.created_at),
+                input: rec.input,
+            });
+        }
+        out.sort_by(|a, b| b.saved_at.cmp(&a.saved_at).then(b.id.cmp(&a.id)));
+        Ok(out)
     }
 
     pub fn list_runs(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<RunDto>> {

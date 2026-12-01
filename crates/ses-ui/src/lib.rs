@@ -28,8 +28,8 @@ pub use components::{
     RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,
 };
 pub use layout::{
-    Button, Commands, Fields, Page, Pod, Ribbon, RibbonGroup, RibbonLink, Row, Stage, Suite, Table,
-    button_class,
+    Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
+    Suite, Table, button_class,
 };
 pub use data::{
     Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,

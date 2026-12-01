@@ -25,6 +25,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             "/runs/{id}",
             get(get_run).put(update_run).delete(delete_run),
         )
+        .route("/runs/{id}/history", get(list_run_history))
         .with_state(service)
 }
 
@@ -74,6 +75,14 @@ async fn delete_run(
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.delete_run(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn list_run_history(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<HistoryEntryDto>>, SesError> {
+    blocking(s, move |svc| svc.list_run_history(&p, id)).await
 }
 
 async fn get_criteria(

@@ -7,6 +7,7 @@ use crate::departments::project_context;
 use crate::project_tree::ProjectTree;
 use crate::routes::{Route, suites};
 use crate::{AuthState, vault};
+use suite_analysis_ui::{HistoryToggle, HistoryTree};
 
 /// Sidebar plus the page area. Sidebar entries come from each suite's
 /// `SuiteMeta::nav`, so a suite the person has no access to disappears. On a
@@ -59,8 +60,11 @@ pub fn Shell() -> Element {
                 Link { to: Route::Home {}, class: "brand",
                     "SES Suite" small { "Structural Engineering Services" }
                 }
-                if let Some((project, section)) = in_project {
-                    ProjectTree { key: "{project}", project, section, path: current.clone() }
+                if let Some((project, section)) = in_project.clone() {
+                    div { class: "sidebar-tree-wrap",
+                        ProjectTree { key: "{project}", project, section, path: current.clone() }
+                        HistoryToggle {}
+                    }
                 } else {
                     div { class: "nav",
                         Link { to: Route::Home {}, class: if current == "/" { "active" } else { "" }, "Home" }
@@ -97,6 +101,9 @@ pub fn Shell() -> Element {
                         "Sign out"
                     }
                 }
+            }
+            if in_project.is_some() {
+                HistoryTree {}
             }
             div { class: "main",
                 {action.error()}

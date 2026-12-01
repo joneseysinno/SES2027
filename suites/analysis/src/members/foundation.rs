@@ -7,7 +7,7 @@ use ses_concrete::{phi_mn_rect, phi_vc_one_way, Bar, RectSection};
 use ses_criteria::DesignCriteria;
 use ses_soil::{BearingInput, evaluate_bearing};
 
-use crate::calc::Calculator;
+use crate::calc::{Calculator, SheetGroup};
 
 pub const ID: &str = "foundation";
 pub const VERSION: u32 = 1;
@@ -174,6 +174,15 @@ impl Calculator for FoundationCalc {
 
     fn version(&self) -> u32 {
         VERSION
+    }
+
+    fn group(&self) -> SheetGroup {
+        SheetGroup::Foundation
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(FoundationInput::default())
+            .unwrap_or(Value::Object(Default::default()))
     }
 
     fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {

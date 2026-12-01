@@ -1,0 +1,182 @@
+//! Save-history tree shown beside the project tree.
+
+use dioxus::prelude::*;
+use ses_ui::{Icon, TreeEmpty, TreeGroup, use_get_when, use_route_path};
+use suite_analysis::client;
+use suite_analysis::dto::HistoryEntryDto;
+
+/// Pending restore into the open sheet (does not write until the next edit).
+#[derive(Clone, Copy)]
+pub struct HistoryRestore(pub Signal<Option<HistoryEntryDto>>);
+
+pub fn provide_history_restore() -> HistoryRestore {
+    let signal = use_signal(|| None::<HistoryEntryDto>);
+    use_context_provider(|| HistoryRestore(signal));
+    HistoryRestore(signal)
+}
+
+/// Open / closed state for the history sidebar.
+#[derive(Clone, Copy)]
+pub struct HistoryOpen(pub Signal<bool>);
+
+pub fn provide_history_open() -> HistoryOpen {
+    let signal = use_signal(|| false);
+    use_context_provider(|| HistoryOpen(signal));
+    HistoryOpen(signal)
+}
+
+/// Low-opacity control on the right edge of the project sidebar.
+#[component]
+pub fn HistoryToggle() -> Element {
+    let open = try_use_context::<HistoryOpen>();
+    let Some(HistoryOpen(mut open)) = open else {
+        return rsx! {};
+    };
+    let on = open();
+    rsx! {
+        button {
+            r#type: "button",
+            class: if on { "history-toggle on" } else { "history-toggle" },
+            title: "Save history",
+            onclick: move |_| {
+                let next = !open();
+                open.set(next);
+            },
+            Icon { name: "history", size: 16 }
+        }
+    }
+}
+
+/// Second tree listing prior saves of the open sheet.
+#[component]
+pub fn HistoryTree() -> Element {
+    let open = try_use_context::<HistoryOpen>();
+    let restore = try_use_context::<HistoryRestore>();
+    let path = use_route_path();
+    let Some(HistoryOpen(open)) = open else {
+        return rsx! {};
+    };
+    if !open() {
+        return rsx! {};
+    }
+    let Some(HistoryRestore(mut restore)) = restore else {
+        return rsx! {};
+    };
+
+    let run_id = run_id_from_path(&path);
+    let is_criteria = path.contains("/engineering/design_criteria")
+        || path.ends_with("/analysis/design_criteria");
+    let project_for_criteria = project_id_from_path(&path);
+    let has_sheet = run_id.is_some() || is_criteria;
+
+    let history = use_get_when::<Vec<HistoryEntryDto>>({
+        let run_id = run_id.clone();
+        move || run_id.clone().map(|id| client::run_history(id))
+    });
+
+    let criteria = use_get_when::<suite_analysis::dto::CriteriaDto>({
+        let project_for_criteria = project_for_criteria.clone();
+        move || {
+            if !is_criteria {
+                return None;
+            }
+            project_for_criteria
+                .clone()
+                .map(client::project_criteria)
+        }
+    });
+
+    let entries: Vec<HistoryEntryDto> = if is_criteria {
+        match &*criteria.read() {
+            Some(Ok(Some(dto))) => dto.history.clone(),
+            _ => Vec::new(),
+        }
+    } else {
+        match &*history.read() {
+            Some(Ok(Some(list))) => list.clone(),
+            _ => Vec::new(),
+        }
+    };
+
+    rsx! {
+        div { class: "history-tree",
+            div { class: "history-tree-head", "History" }
+            TreeGroup { label: "Saves".to_string() }
+            if !has_sheet {
+                TreeEmpty { message: "Open a sheet to see its saves" }
+            } else if entries.is_empty() {
+                match (&*history.read(), &*criteria.read()) {
+                    (None, _) | (_, None) if has_sheet => {
+                        rsx! { TreeEmpty { message: "Loading…" } }
+                    }
+                    (Some(Err(_)), _) | (_, Some(Err(_))) => {
+                        rsx! { TreeEmpty { message: "Could not load history" } }
+                    }
+                    _ => rsx! { TreeEmpty { message: "No prior saves" } },
+                }
+            } else {
+                for entry in entries.iter() {
+                    {
+                        let entry = entry.clone();
+                        let label = format_entry(&entry);
+                        rsx! {
+                            button {
+                                key: "{entry.id}",
+                                r#type: "button",
+                                class: "tree-row d1 history-row",
+                                title: "{label}",
+                                onclick: move |_| {
+                                    restore.set(Some(entry.clone()));
+                                },
+                                "{label}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn run_id_from_path(path: &str) -> Option<String> {
+    // /projects/:id/engineering/runs/:run or /analysis/runs/:id
+    let markers = ["/engineering/runs/", "/analysis/runs/"];
+    for marker in markers {
+        if let Some(rest) = path.split(marker).nth(1) {
+            let id = rest.split('/').next().unwrap_or("");
+            if !id.is_empty() {
+                return Some(id.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn project_id_from_path(path: &str) -> Option<String> {
+    let mut parts = path.trim_start_matches('/').split('/');
+    if parts.next() == Some("projects") {
+        parts.next().map(|s| s.to_string())
+    } else {
+        None
+    }
+}
+
+fn format_entry(entry: &HistoryEntryDto) -> String {
+    let when = format_time(entry.saved_at);
+    if entry.title.is_empty() {
+        when
+    } else {
+        format!("{when} · {}", entry.title)
+    }
+}
+
+fn format_time(ms: i64) -> String {
+    // Display as local-ish wall clock without pulling a chrono dep: HH:MM on epoch day.
+    if ms <= 0 {
+        return "—".into();
+    }
+    let secs = ms / 1000;
+    let mins = (secs / 60) % 60;
+    let hours = (secs / 3600) % 24;
+    format!("{hours:02}:{mins:02}")
+}

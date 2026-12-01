@@ -10,7 +10,8 @@ use ses_ui::{
 };
 use suite_analysis_ui::{
     AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
-    ProjectRunPage, RunPage,
+    ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
+    provide_history_restore,
 };
 use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
@@ -142,6 +143,9 @@ pub enum Route {
 #[component]
 fn ProjectLayout(id: ReadSignal<String>) -> Element {
     ses_ui::provide_project_scope(id);
+    provide_analysis_tree_tick();
+    provide_history_open();
+    provide_history_restore();
     rsx! { Outlet::<Route> {} }
 }
 

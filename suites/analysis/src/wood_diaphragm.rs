@@ -4,7 +4,7 @@ use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::DesignCriteria;
 
-use crate::calc::Calculator;
+use crate::calc::{Calculator, SheetGroup};
 
 pub const ID: &str = "wood_diaphragm";
 pub const VERSION: u32 = 1;
@@ -34,6 +34,19 @@ impl Calculator for WoodDiaphragm {
 
     fn version(&self) -> u32 {
         VERSION
+    }
+
+    fn group(&self) -> SheetGroup {
+        SheetGroup::Lateral
+    }
+
+    fn has_sheet(&self) -> bool {
+        true
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(WoodDiaphragmInput::default())
+            .unwrap_or(Value::Object(Default::default()))
     }
 
     fn evaluate(

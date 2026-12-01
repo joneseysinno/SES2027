@@ -13,7 +13,9 @@ pub struct NewRun {
     /// A short label for the run, such as "Pad A, 3rd pick".
     #[serde(default)]
     pub title: String,
-    pub input: Value,
+    /// When omitted, the server fills the calculator's blank sheet.
+    #[serde(default)]
+    pub input: Option<Value>,
 }
 
 /// Title and inputs for an in-place update of an existing run.
@@ -47,6 +49,17 @@ pub struct RunDto {
     pub criteria_revision: u32,
 }
 
+/// One prior save of a sheet (run or criteria).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HistoryEntryDto {
+    pub id: NodeRef,
+    pub title: String,
+    /// Milliseconds since the Unix epoch when this snapshot was current.
+    pub saved_at: i64,
+    /// Inputs (or criteria JSON) to restore into the open sheet.
+    pub input: Value,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SaveCriteria {
     /// Revision the editor loaded; must match the stored revision.
@@ -59,6 +72,9 @@ pub struct CriteriaDto {
     pub project: NodeRef,
     pub criteria: DesignCriteria,
     pub sheet: DesignCriteriaResult,
+    /// Prior criteria revisions, newest first.
+    #[serde(default)]
+    pub history: Vec<HistoryEntryDto>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

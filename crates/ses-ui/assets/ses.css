@@ -71,6 +71,31 @@ body {
 .nav a.active { background: var(--navy-2); color: #fff; border-left-color: var(--accent); }
 .sidebar .spacer { flex: 1; }
 .sidebar.wide { width: 272px; }
+.sidebar-tree-wrap {
+  position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column;
+}
+.sidebar-tree-wrap > .tree { flex: 1; min-height: 0; overflow-y: auto; }
+.history-toggle {
+  position: absolute; top: 48px; right: 4px; z-index: 2;
+  width: 28px; height: 28px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--side-icon); opacity: 0.35;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  padding: 0;
+}
+.history-toggle:hover,
+.history-toggle.on { opacity: 0.9; background: var(--navy-2); color: #fff; }
+.history-tree {
+  width: 200px; flex: none; height: 100vh; border-right: 1px solid var(--navy-2);
+  overflow-y: auto; padding: 10px 0; background: var(--navy);
+  display: flex; flex-direction: column;
+}
+.history-tree-head {
+  padding: 4px 16px 8px; font-weight: 600; color: #fff; font-size: 13px;
+}
+.history-row {
+  width: 100%; text-align: left; background: transparent; border: 0;
+  font: inherit; cursor: pointer;
+}
 
 /* Project tree: department icons on top, that department's items below. */
 .icon-bar {

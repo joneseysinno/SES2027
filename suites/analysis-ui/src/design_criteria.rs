@@ -1,8 +1,11 @@
 //! Design criteria workbench: site and building surfaces on the left, sheet on the right.
 //! Saves to the project's criteria node (not an analysis run).
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use serde::Deserialize;
+use ses_ports::client::ApiClient;
 use ses_criteria::{
     BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,
     SiteClass, SurfaceKind, WindExposure, evaluate_design_criteria,
@@ -14,6 +17,9 @@ use ses_ui::{
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
+
+use super::history::HistoryRestore;
+use super::tree::{bump_analysis_tree, AnalysisTreeTick};
 
 fn trim(v: f64) -> String {
     let s = format!("{v:.3}");
@@ -56,11 +62,16 @@ pub fn DesignCriteriaWorkbench() -> Element {
     let api = use_api();
     let action = use_action();
     let scope = use_project_scope();
+    let tree_tick = try_use_context::<AnalysisTreeTick>().map(|t| t.0);
     let picked = use_signal(String::new);
     let mut criteria = use_signal(DesignCriteria::default);
     let mut revision = use_signal(|| 0u32);
     let mut seismic_stale = use_signal(|| false);
     let mut seeded = use_signal(|| None::<String>);
+    let mut status = use_signal(String::new);
+    let mut last_saved = use_signal(|| None::<DesignCriteria>);
+    let mut focus_at = use_signal(|| None::<DesignCriteria>);
+    let save_gen = use_signal(|| 0u64);
 
     let project_id = move || match scope {
         Some(id) => id(),
@@ -85,8 +96,10 @@ pub fn DesignCriteriaWorkbench() -> Element {
         if let Some(Ok(Some(dto))) = &*loaded.read() {
             criteria.set(dto.criteria.clone());
             revision.set(dto.criteria.revision);
+            last_saved.set(Some(dto.criteria.clone()));
             seeded.set(Some(id.clone()));
             seismic_stale.set(false);
+            status.set("Saved".into());
         }
         if let Some(Ok(Some(head))) = &*site_head.read() {
             let line = head.project.site.one_line();
@@ -98,11 +111,51 @@ pub fn DesignCriteriaWorkbench() -> Element {
         }
     });
 
+    if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
+        use_effect(move || {
+            let Some(entry) = restore() else {
+                return;
+            };
+            if let Ok(parsed) = serde_json::from_value::<DesignCriteria>(entry.input.clone()) {
+                // Load prior values for editing; keep the live revision for the next write.
+                let live_rev = revision();
+                let mut next = parsed;
+                next.revision = live_rev;
+                criteria.set(next.clone());
+                last_saved.set(Some(next));
+                status.set("Restored".into());
+                seismic_stale.set(false);
+            }
+            restore.set(None);
+        });
+    }
+
+    let persist: Rc<dyn Fn()> = {
+        let api = api.clone();
+        Rc::new(move || {
+            persist_criteria(
+                api.clone(),
+                project_id(),
+                criteria,
+                revision,
+                seeded,
+                last_saved,
+                status,
+                save_gen,
+                tree_tick,
+            );
+        })
+    };
+
     let preview = evaluate_design_criteria(&criteria());
 
     let do_lookup = {
         let api = api.clone();
         move |_| {
+            let project = project_id();
+            let Ok(project_ref) = project.parse::<NodeRef>() else {
+                return action.fail("Choose the project these criteria belong to.");
+            };
             let api = api.clone();
             let c = criteria();
             let body = SeismicLookupRequest {
@@ -113,9 +166,14 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 longitude: c.site.longitude,
                 matched_address: None,
             };
+            let expected = revision();
             action.run({
                 let mut criteria = criteria;
                 let mut seismic_stale = seismic_stale;
+                let mut revision = revision;
+                let mut seeded = seeded;
+                let mut last_saved = last_saved;
+                let mut status = status;
                 async move {
                     let resp = client::lookup_seismic(&api, &body).await?;
                     criteria.with_mut(|c| {
@@ -125,35 +183,20 @@ pub fn DesignCriteriaWorkbench() -> Element {
                         c.site.seismic = Some(resp.seismic);
                     });
                     seismic_stale.set(false);
-                    Ok(())
-                }
-            });
-        }
-    };
-
-    let do_save = {
-        let api = api.clone();
-        move |_| {
-            let api = api.clone();
-            let project = project_id();
-            let Ok(project_ref) = project.parse::<NodeRef>() else {
-                return action.fail("Choose the project these criteria belong to.");
-            };
-            let mut body_criteria = criteria();
-            body_criteria.revision = revision();
-            let body = SaveCriteria {
-                expected_revision: revision(),
-                criteria: body_criteria,
-            };
-            action.run({
-                let mut criteria = criteria;
-                let mut revision = revision;
-                let mut seeded = seeded;
-                async move {
-                    let dto = client::save_criteria(&api, project_ref, &body).await?;
+                    status.set("Saving…".into());
+                    let mut body_criteria = criteria();
+                    body_criteria.revision = expected;
+                    let save = SaveCriteria {
+                        expected_revision: expected,
+                        criteria: body_criteria,
+                    };
+                    let dto = client::save_criteria(&api, project_ref, &save).await?;
                     criteria.set(dto.criteria.clone());
                     revision.set(dto.criteria.revision);
+                    last_saved.set(Some(dto.criteria.clone()));
                     seeded.set(Some(project_ref.to_string()));
+                    status.set("Saved".into());
+                    bump_analysis_tree(tree_tick);
                     Ok(())
                 }
             });
@@ -161,13 +204,37 @@ pub fn DesignCriteriaWorkbench() -> Element {
     };
 
     let c = criteria();
+    let status_text = status();
 
     rsx! {
+        div {
+            class: "auto-save-shell",
+            style: "display:contents",
+            onfocusin: move |_| {
+                focus_at.set(Some(criteria()));
+            },
+            onfocusout: {
+                let persist = persist.clone();
+                move |_| {
+                let Some(before) = focus_at() else {
+                    return;
+                };
+                let after = criteria();
+                if before == after {
+                    return;
+                }
+                persist();
+            }},
         Page {
             title: "Design criteria",
             subtitle: Some(
                 "Site seismic, wind, and snow, plus building live loads (ASCE 7-22)".to_string(),
             ),
+            commands: rsx! {
+                if !status_text.is_empty() {
+                    span { class: "save-status", "{status_text} · rev {revision()}" }
+                }
+            },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 if seismic_stale() {
@@ -357,13 +424,18 @@ pub fn DesignCriteriaWorkbench() -> Element {
             Pod { title: "Building surfaces",
                 Commands {
                     Button {
-                        onclick: move |_| {
+                        onclick: {
+                            let persist = persist.clone();
+                            move |_| {
                             criteria.set(DesignCriteria::residential_preset());
-                        },
+                            persist();
+                        }},
                         "Residential preset"
                     }
                     Button {
-                        onclick: move |_| {
+                        onclick: {
+                            let persist = persist.clone();
+                            move |_| {
                             criteria.with_mut(|cr| {
                                 let n = cr.surfaces.len() + 1;
                                 cr.surfaces.push(BuildingSurface {
@@ -376,7 +448,8 @@ pub fn DesignCriteriaWorkbench() -> Element {
                                     serves: None,
                                 });
                             });
-                        },
+                            persist();
+                        }},
                         "Add surface"
                     }
                 }
@@ -436,28 +509,19 @@ pub fn DesignCriteriaWorkbench() -> Element {
                         }
                         Commands {
                             Button {
-                                onclick: move |_| {
+                                onclick: {
+                                    let persist = persist.clone();
+                                    move |_| {
                                     criteria.with_mut(|cr| {
                                         if i < cr.surfaces.len() {
                                             cr.surfaces.remove(i);
                                         }
                                     });
-                                },
+                                    persist();
+                                }},
                                 "Remove"
                             }
                         }
-                    }
-                }
-            }
-            Pod {
-                title: "Save",
-                note: format!("Revision {}", revision()),
-                Commands {
-                    Button {
-                        primary: true,
-                        busy: action.busy(),
-                        onclick: do_save,
-                        "Save design criteria"
                     }
                 }
             }
@@ -470,7 +534,58 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 }
             }
         }
+        }
     }
+}
+
+fn persist_criteria(
+    api: ApiClient,
+    project: String,
+    mut criteria: Signal<DesignCriteria>,
+    mut revision: Signal<u32>,
+    mut seeded: Signal<Option<String>>,
+    mut last_saved: Signal<Option<DesignCriteria>>,
+    mut status: Signal<String>,
+    mut save_gen: Signal<u64>,
+    tree_tick: Option<Signal<u64>>,
+) {
+    let Ok(project_ref) = project.parse::<NodeRef>() else {
+        return;
+    };
+    let current = criteria();
+    if last_saved.read().as_ref() == Some(&current) {
+        return;
+    }
+    let ticket = {
+        let g = save_gen() + 1;
+        save_gen.set(g);
+        g
+    };
+    status.set("Saving…".into());
+    let mut body_criteria = current.clone();
+    body_criteria.revision = revision();
+    let body = SaveCriteria {
+        expected_revision: revision(),
+        criteria: body_criteria,
+    };
+    spawn(async move {
+        match client::save_criteria(&api, project_ref, &body).await {
+            Ok(dto) => {
+                if *save_gen.peek() != ticket {
+                    return;
+                }
+                criteria.set(dto.criteria.clone());
+                revision.set(dto.criteria.revision);
+                last_saved.set(Some(dto.criteria.clone()));
+                seeded.set(Some(project_ref.to_string()));
+                status.set("Saved".into());
+                bump_analysis_tree(tree_tick);
+            }
+            Err(_) => {
+                status.set("Save failed".into());
+            }
+        }
+    });
 }
 
 #[component]

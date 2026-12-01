@@ -16,6 +16,8 @@ pub fn icon_paths(name: &str) -> &'static str {
         "home" => "M4 11l8-7 8 7 M6 10v10h12V10",
         "folder" => "M3 6h7l2 2h9v11H3z",
         "file" => "M6 3h8l4 4v14H6z M14 3v4h4",
+        // A clock face: prior saves of the open sheet.
+        "history" => "M12 4a8 8 0 1 0 8 8 M12 8v5l3 2 M16 3v4h4",
         _ => "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
     }
 }

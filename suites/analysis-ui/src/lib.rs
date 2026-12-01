@@ -3,6 +3,7 @@
 
 mod crane_pad;
 mod design_criteria;
+mod history;
 mod page_save;
 mod print;
 mod ratios;
@@ -12,11 +13,14 @@ mod suite;
 mod tree;
 mod wood_diaphragm;
 
+pub use history::{
+    HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,
+};
 pub use suite::{
     AnalysisPage, CalculatorPage, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,
     RunPage,
 };
-pub use tree::EngineeringTree;
+pub use tree::{EngineeringTree, bump_analysis_tree, provide_analysis_tree_tick};
 
 use dioxus::prelude::ReadSignal;
 use ses_ui::scoped_path;

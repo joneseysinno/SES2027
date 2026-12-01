@@ -21,7 +21,8 @@ use ses_ui::{
 use suite_analysis::client;
 use suite_analysis::dto::*;
 
-use super::page_save::use_page_save;
+use super::history::HistoryRestore;
+use super::page_save::{AutoSaveShell, use_page_save};
 use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
 use super::result_views::{
@@ -125,14 +126,27 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         seeded_from.set(Some(id));
     });
 
-    // Auto-create / debounce in-place save.
     {
         let save = save.clone();
         use_effect(move || {
             let _ = (save.title)();
             let _ = (save.picked)();
             let snapshot = inp();
-            save.sync(serde_json::to_value(&snapshot).ok());
+            save.track(serde_json::to_value(&snapshot).ok());
+        });
+    }
+
+    if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
+        let save = save.clone();
+        use_effect(move || {
+            let Some(entry) = restore() else {
+                return;
+            };
+            if let Ok(parsed) = serde_json::from_value::<Inputs>(entry.input.clone()) {
+                inp.set(parsed);
+                save.restore_from_history(entry.title.clone(), entry.input.clone());
+            }
+            restore.set(None);
         });
     }
 
@@ -186,6 +200,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     };
 
     rsx! {
+        AutoSaveShell { save: save.clone(),
         style { {CSS} {MATH_CSS} }
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
@@ -720,6 +735,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     },
                 }
             }
+        }
         }
     }
 }

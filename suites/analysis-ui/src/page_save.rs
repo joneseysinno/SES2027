@@ -1,4 +1,4 @@
-//! Create a page as soon as a calculator opens, then debounce in-place saves.
+//! Track live sheet inputs and save when a changed field loses focus.
 
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -8,9 +8,8 @@ use ses_ui::{Action, use_action, use_api, use_project_scope};
 use suite_analysis::client;
 use suite_analysis::dto::{NewRun, RunDto, SaveRun};
 
+use super::tree::{bump_analysis_tree, AnalysisTreeTick};
 use super::{calculator_path, engineering_path, run_path};
-
-const DEBOUNCE_MS: u64 = 1200;
 
 /// Auto-save state for one analysis page.
 #[derive(Clone)]
@@ -21,13 +20,16 @@ pub struct PageSave {
     /// Project picker when the workbench is outside a project.
     pub picked: Signal<String>,
     last_saved: Signal<Option<(String, Value)>>,
+    /// Latest inputs from the form (updated by [`PageSave::track`]).
+    live: Signal<Option<Value>>,
+    /// Snapshot taken when a field gained focus.
+    focus_at: Signal<Option<(String, Value)>>,
     save_gen: Signal<u64>,
-    ready: Signal<bool>,
-    creating: Signal<bool>,
     calculator: &'static str,
     api: ApiClient,
     action: Action,
     scope: Option<ReadSignal<String>>,
+    tree_tick: Option<Signal<u64>>,
 }
 
 impl PartialEq for PageSave {
@@ -41,64 +43,68 @@ impl PartialEq for PageSave {
 }
 
 impl PageSave {
-    /// Call from a `use_effect` that reads the live inputs (and `title`).
-    /// `input` is `None` when the form is not ready to save.
-    pub fn sync(&self, input: Option<Value>) {
-        let mut last_saved = self.last_saved;
-        let mut ready = self.ready;
-        let mut save_gen = self.save_gen;
-        let mut status = self.status;
-        let title = (self.title)();
+    /// Keep the live input snapshot current. Call from a `use_effect`.
+    pub fn track(&self, input: Option<Value>) {
+        let mut live = self.live;
+        live.set(input);
+    }
 
-        if !ready() {
-            if let Some(ref v) = input {
-                last_saved.set(Some((title.clone(), v.clone())));
-            }
-            ready.set(true);
-            self.maybe_create(input);
-            return;
+    fn snapshot(&self) -> Option<(String, Value)> {
+        let input = (self.live)()?;
+        Some(((self.title)(), input))
+    }
+
+    fn on_focus_in(&self) {
+        if let Some(snap) = self.snapshot() {
+            let mut focus_at = self.focus_at;
+            focus_at.set(Some(snap));
         }
+    }
 
-        let Some(input) = input else {
+    fn on_focus_out(&self) {
+        let Some(before) = (self.focus_at)() else {
             return;
         };
-
-        if (self.run_id)().is_none() {
-            self.maybe_create(Some(input));
+        let Some(after) = self.snapshot() else {
+            return;
+        };
+        if before == after {
             return;
         }
+        self.save_now(after);
+    }
 
-        let snapshot = (title.clone(), input);
+    /// Write immediately (focus-out, seismic lookup, add/remove surface, …).
+    pub fn save_now(&self, snapshot: (String, Value)) {
+        let mut last_saved = self.last_saved;
+        let mut save_gen = self.save_gen;
+        let mut status = self.status;
+
         if last_saved.read().as_ref() == Some(&snapshot) {
             return;
         }
+        let Some(id) = (self.run_id)() else {
+            return;
+        };
 
         let ticket = {
             let g = save_gen() + 1;
             save_gen.set(g);
             g
         };
-        status.set("Unsaved changes…".into());
+        status.set("Saving…".into());
 
         let api = self.api.clone();
         let action = self.action;
-        let run_id = self.run_id;
+        let tree_tick = self.tree_tick;
         spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(DEBOUNCE_MS)).await;
             if *save_gen.peek() != ticket {
-                return;
-            }
-            let Some(id) = run_id.peek().clone() else {
-                return;
-            };
-            if last_saved.peek().as_ref() == Some(&snapshot) {
                 return;
             }
             let body = SaveRun {
                 title: snapshot.0.clone(),
                 input: snapshot.1.clone(),
             };
-            status.set("Saving…".into());
             match client::update_run(&api, &id, &body).await {
                 Ok(_) => {
                     if *save_gen.peek() != ticket {
@@ -106,64 +112,10 @@ impl PageSave {
                     }
                     last_saved.set(Some(snapshot));
                     status.set("Saved".into());
+                    bump_analysis_tree(tree_tick);
                     action.clear();
                 }
                 Err(e) => {
-                    status.set("Save failed".into());
-                    action.fail(e.to_string());
-                }
-            }
-        });
-    }
-
-    fn maybe_create(&self, input: Option<Value>) {
-        let mut creating = self.creating;
-        let mut status = self.status;
-        let mut last_saved = self.last_saved;
-        let mut run_id = self.run_id;
-
-        if run_id().is_some() || creating() {
-            return;
-        }
-        let Some(input) = input else {
-            return;
-        };
-        let Some(project) = self.project_id() else {
-            return;
-        };
-        creating.set(true);
-        status.set("Saving…".into());
-
-        let api = self.api.clone();
-        let action = self.action;
-        let nav = navigator();
-        let scope = self.scope;
-        let calculator = self.calculator;
-        let title = (self.title)();
-        spawn(async move {
-            let body = NewRun {
-                calculator: calculator.to_string(),
-                title: title.clone(),
-                input: input.clone(),
-            };
-            match client::create_run(&api, project, &body).await {
-                Ok(run) => {
-                    last_saved.set(Some((
-                        if run.title.is_empty() {
-                            title
-                        } else {
-                            run.title.clone()
-                        },
-                        input,
-                    )));
-                    run_id.set(Some(run.id.to_string()));
-                    status.set("Saved".into());
-                    creating.set(false);
-                    action.clear();
-                    nav.push(run_path(scope, &run.id.to_string()));
-                }
-                Err(e) => {
-                    creating.set(false);
                     status.set("Save failed".into());
                     action.fail(e.to_string());
                 }
@@ -180,8 +132,34 @@ impl PageSave {
     }
 
     pub fn new_page(&self) {
+        if self.calculator == ses_criteria::ID {
+            navigator().push(calculator_path(self.scope, self.calculator));
+            return;
+        }
+        let Some(project) = self.project_id() else {
+            self.action.fail("Choose the project this page belongs to.");
+            return;
+        };
+        let api = self.api.clone();
+        let action = self.action;
         let nav = navigator();
-        nav.push(calculator_path(self.scope, self.calculator));
+        let scope = self.scope;
+        let calculator = self.calculator;
+        let mut status = self.status;
+        let tree_tick = self.tree_tick;
+        status.set("Saving…".into());
+        action.run(async move {
+            let body = NewRun {
+                calculator: calculator.to_string(),
+                title: String::new(),
+                input: None,
+            };
+            let run = client::create_run(&api, project, &body).await?;
+            status.set("Saved".into());
+            bump_analysis_tree(tree_tick);
+            nav.push(run_path(scope, &run.id.to_string()));
+            Ok(())
+        });
     }
 
     pub fn duplicate(&self, input: Value) {
@@ -203,15 +181,17 @@ impl PageSave {
             }
         };
         let mut status = self.status;
+        let tree_tick = self.tree_tick;
         status.set("Saving…".into());
         action.run(async move {
             let body = NewRun {
                 calculator: calculator.to_string(),
                 title,
-                input,
+                input: Some(input),
             };
             let run = client::create_run(&api, project, &body).await?;
             status.set("Saved".into());
+            bump_analysis_tree(tree_tick);
             nav.push(run_path(scope, &run.id.to_string()));
             Ok(())
         });
@@ -227,9 +207,11 @@ impl PageSave {
         let nav = navigator();
         let scope = self.scope;
         let mut status = self.status;
+        let tree_tick = self.tree_tick;
         action.run(async move {
             client::delete_run(&api, &id).await?;
             status.set(String::new());
+            bump_analysis_tree(tree_tick);
             nav.push(engineering_path(scope));
             Ok(())
         });
@@ -242,6 +224,20 @@ impl PageSave {
     pub fn needs_project(&self) -> bool {
         self.scope.is_none() && (self.run_id)().is_none()
     }
+
+    /// Apply a history revision into the live form without writing.
+    pub fn restore_from_history(&self, title: String, input: Value) {
+        let mut title_sig = self.title;
+        let mut live = self.live;
+        let mut last_saved = self.last_saved;
+        let mut focus_at = self.focus_at;
+        let mut status = self.status;
+        title_sig.set(title.clone());
+        live.set(Some(input.clone()));
+        last_saved.set(Some((title, input)));
+        focus_at.set(None);
+        status.set("Restored".into());
+    }
 }
 
 /// Wire auto-save for a calculator page. Seeds title and run id from `seed`.
@@ -253,15 +249,15 @@ pub fn use_page_save(
     let api = use_api();
     let action = use_action();
     let scope = use_project_scope();
+    let tree_tick = try_use_context::<AnalysisTreeTick>().map(|t| t.0);
     let mut title = use_signal(|| default_title.to_string());
     let mut status = use_signal(String::new);
     let mut run_id = use_signal(|| None::<String>);
     let picked = use_signal(String::new);
     let mut last_saved = use_signal(|| None::<(String, Value)>);
+    let mut live = use_signal(|| None::<Value>);
+    let mut focus_at = use_signal(|| None::<(String, Value)>);
     let save_gen = use_signal(|| 0u64);
-    let mut ready = use_signal(|| false);
-    let mut creating = use_signal(|| false);
-    // None = calculator route; Some(id) = seeded from that run.
     let mut seeded_key = use_signal(|| None::<Option<String>>);
 
     let seed_id = seed.map(|r| r.id.to_string());
@@ -270,15 +266,16 @@ pub fn use_page_save(
             title.set(run.title.clone());
             run_id.set(seed_id.clone());
             last_saved.set(Some((run.title.clone(), run.input.clone())));
+            live.set(Some(run.input.clone()));
             status.set("Saved".into());
         } else {
             title.set(default_title.to_string());
             run_id.set(None);
             last_saved.set(None);
+            live.set(None);
             status.set(String::new());
         }
-        ready.set(false);
-        creating.set(false);
+        focus_at.set(None);
         seeded_key.set(Some(seed_id));
     }
 
@@ -288,12 +285,29 @@ pub fn use_page_save(
         run_id,
         picked,
         last_saved,
+        live,
+        focus_at,
         save_gen,
-        ready,
-        creating,
         calculator,
         api,
         action,
         scope,
+        tree_tick,
+    }
+}
+
+/// Wraps a sheet so focus-in / focus-out on any field can auto-save.
+#[component]
+pub fn AutoSaveShell(save: PageSave, children: Element) -> Element {
+    let save_in = save.clone();
+    let save_out = save.clone();
+    rsx! {
+        div {
+            class: "auto-save-shell",
+            style: "display:contents",
+            onfocusin: move |_| save_in.on_focus_in(),
+            onfocusout: move |_| save_out.on_focus_out(),
+            {children}
+        }
     }
 }

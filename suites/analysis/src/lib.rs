@@ -20,7 +20,7 @@ pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
 
-pub use calc::{Calculator, CalculatorInfo, find, registry};
+pub use calc::{Calculator, CalculatorInfo, SheetGroup, find, registry};
 pub use crane_pad::{CranePad, CranePadInput, CranePadResult, evaluate_crane_pad};
 pub use form::parse_crane_pad;
 pub use members::{BeamCalc, ColumnCalc, FoundationCalc};
@@ -46,4 +46,6 @@ pub mod kinds {
     pub const SURFACE: &str = "criteria.surface";
     /// run (role `run`) - criteria (role `criteria`). Snapshot used by the run.
     pub const USED: &str = "analysis.used";
+    /// run (role `run`) - revision (role `revision`). Prior save of the sheet.
+    pub const HISTORY: &str = "analysis.history";
 }

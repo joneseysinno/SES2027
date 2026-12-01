@@ -93,7 +93,7 @@ fn new_run(title: &str) -> NewRun {
     NewRun {
         calculator: "crane_pad_bearing".into(),
         title: title.into(),
-        input: pad_input(),
+        input: Some(pad_input()),
     }
 }
 
@@ -164,7 +164,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
             NewRun {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
-                input: zero,
+                input: Some(zero),
             },
         )
         .unwrap_err();
@@ -178,7 +178,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
             NewRun {
                 calculator: "nope".into(),
                 title: String::new(),
-                input: pad_input(),
+                input: Some(pad_input()),
             },
         )
         .unwrap_err();
@@ -192,7 +192,7 @@ fn bad_input_and_unknown_calculators_are_rejected_without_saving() {
             NewRun {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
-                input: json!([1, 2]),
+                input: Some(json!([1, 2])),
             },
         )
         .unwrap_err();
@@ -225,7 +225,7 @@ fn a_client_cannot_smuggle_in_its_own_result() {
             NewRun {
                 calculator: "crane_pad_bearing".into(),
                 title: String::new(),
-                input,
+                input: Some(input),
             },
         )
         .unwrap();
@@ -313,7 +313,7 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
                 NewRun {
                     calculator: rw::ID.into(),
                     title: name.into(),
-                    input,
+                    input: Some(input),
                 },
             )
             .unwrap();
@@ -411,4 +411,74 @@ fn delete_removes_the_run_from_the_project() {
     ));
     let feed = w.feed.0.lock().unwrap();
     assert!(feed.iter().any(|(_, _, s)| s.contains("deleted")));
+}
+
+#[test]
+fn blank_create_uses_the_calculator_defaults() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w
+        .svc
+        .create_run(
+            &eng,
+            project,
+            NewRun {
+                calculator: "crane_pad_bearing".into(),
+                title: String::new(),
+                input: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(run.title, "Crane pad bearing check");
+    assert!(run.input.is_object());
+    assert_eq!(run.result["passes"], json!(true));
+}
+
+#[test]
+fn update_snapshots_the_prior_save_into_history() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let first = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    assert!(w.svc.list_run_history(&eng, first.id).unwrap().is_empty());
+
+    let mut wider = pad_input();
+    wider["pad_length_ft"] = json!(8.0);
+    wider["pad_width_ft"] = json!(8.0);
+    w.svc
+        .update_run(
+            &eng,
+            first.id,
+            SaveRun {
+                title: "Pad A wider".into(),
+                input: wider,
+            },
+        )
+        .unwrap();
+
+    let hist = w.svc.list_run_history(&eng, first.id).unwrap();
+    assert_eq!(hist.len(), 1);
+    assert_eq!(hist[0].title, "Pad A");
+    assert_eq!(hist[0].input["pad_length_ft"], json!(6.0));
+
+    // Same content again does not add another history row.
+    let again = w.svc.get_run(&eng, first.id).unwrap();
+    w.svc
+        .update_run(
+            &eng,
+            first.id,
+            SaveRun {
+                title: again.title.clone(),
+                input: again.input.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(w.svc.list_run_history(&eng, first.id).unwrap().len(), 1);
+
+    w.svc.delete_run(&eng, first.id).unwrap();
+    assert!(matches!(
+        w.svc.list_run_history(&eng, first.id),
+        Err(SesError::NotFound(_))
+    ));
 }

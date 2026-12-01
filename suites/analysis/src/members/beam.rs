@@ -11,7 +11,7 @@ use ses_criteria::DesignCriteria;
 use ses_steel::Steel;
 use ses_wood::Wood;
 
-use crate::calc::Calculator;
+use crate::calc::{Calculator, SheetGroup};
 
 pub const ID: &str = "beam";
 pub const VERSION: u32 = 1;
@@ -166,6 +166,14 @@ impl Calculator for BeamCalc {
 
     fn version(&self) -> u32 {
         VERSION
+    }
+
+    fn group(&self) -> SheetGroup {
+        SheetGroup::Gravity
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(BeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
     fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {

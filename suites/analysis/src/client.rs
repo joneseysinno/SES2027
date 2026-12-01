@@ -20,6 +20,10 @@ pub fn run(id: impl Display) -> String {
     format!("{BASE}/runs/{id}")
 }
 
+pub fn run_history(id: impl Display) -> String {
+    format!("{BASE}/runs/{id}/history")
+}
+
 pub fn project_criteria(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/criteria")
 }

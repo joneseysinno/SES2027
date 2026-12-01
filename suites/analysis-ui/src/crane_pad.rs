@@ -6,7 +6,8 @@ use suite_analysis::crane_pad::{CranePadInput, CranePadResult, ID, evaluate_cran
 use suite_analysis::dto::*;
 use suite_analysis::parse_crane_pad;
 
-use super::page_save::use_page_save;
+use super::history::HistoryRestore;
+use super::page_save::{AutoSaveShell, use_page_save};
 use super::print::print_html;
 use super::ratios::crane_pad_ratios;
 use super::result_views::{
@@ -97,7 +98,26 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                 &allowable(),
                 &self_weight(),
             );
-            save.sync(parsed.ok().and_then(|i| serde_json::to_value(&i).ok()));
+            save.track(parsed.ok().and_then(|i| serde_json::to_value(&i).ok()));
+        });
+    }
+
+    if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
+        let save = save.clone();
+        use_effect(move || {
+            let Some(entry) = restore() else {
+                return;
+            };
+            if let Ok(input) = serde_json::from_value::<CranePadInput>(entry.input.clone()) {
+                reaction.set(input.outrigger_reaction_kips.to_string());
+                length.set(input.pad_length_ft.to_string());
+                width.set(input.pad_width_ft.to_string());
+                allowable.set(input.allowable_pressure_psf.to_string());
+                self_weight.set(input.pad_self_weight_kips.to_string());
+                edited.set(true);
+                save.restore_from_history(entry.title.clone(), entry.input.clone());
+            }
+            restore.set(None);
         });
     }
 
@@ -128,6 +148,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
         .unwrap_or_default();
 
     rsx! {
+        AutoSaveShell { save: save.clone(),
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
@@ -205,6 +226,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                     },
                 }
             }
+        }
         }
     }
 }

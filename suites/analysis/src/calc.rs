@@ -11,6 +11,43 @@ use crate::members::{BeamCalc, ColumnCalc, FoundationCalc};
 use crate::retaining_wall::RetainingWall;
 use crate::wood_diaphragm::WoodDiaphragm;
 
+/// Where a calculator's sheets appear in the engineering tree and ribbon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetGroup {
+    DesignCriteria,
+    Gravity,
+    Lateral,
+    Foundation,
+}
+
+impl SheetGroup {
+    pub const ALL: [SheetGroup; 4] = [
+        SheetGroup::DesignCriteria,
+        SheetGroup::Gravity,
+        SheetGroup::Lateral,
+        SheetGroup::Foundation,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            SheetGroup::DesignCriteria => "design_criteria",
+            SheetGroup::Gravity => "gravity",
+            SheetGroup::Lateral => "lateral",
+            SheetGroup::Foundation => "foundation",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SheetGroup::DesignCriteria => "Design criteria",
+            SheetGroup::Gravity => "Gravity",
+            SheetGroup::Lateral => "Lateral",
+            SheetGroup::Foundation => "Foundation",
+        }
+    }
+}
+
 /// What a client needs to render a calculator picker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CalculatorInfo {
@@ -18,6 +55,9 @@ pub struct CalculatorInfo {
     pub name: String,
     pub description: String,
     pub version: u32,
+    pub group: SheetGroup,
+    /// True when the desktop has a workbench for this calculator.
+    pub has_sheet: bool,
 }
 
 /// A calculator the analysis suite can run, with JSON in and out so the suite
@@ -27,6 +67,13 @@ pub trait Calculator: Send + Sync {
     fn name(&self) -> &'static str;
     fn description(&self) -> &'static str;
     fn version(&self) -> u32;
+    fn group(&self) -> SheetGroup;
+    /// Whether the desktop opens a workbench for this calculator.
+    fn has_sheet(&self) -> bool {
+        false
+    }
+    /// Starting inputs when the ribbon creates a new sheet.
+    fn blank_input(&self) -> Value;
     fn evaluate(&self, input: &Value, criteria: &DesignCriteria) -> Result<Value, CalcError>;
 
     fn info(&self) -> CalculatorInfo {
@@ -35,6 +82,8 @@ pub trait Calculator: Send + Sync {
             name: self.name().to_string(),
             description: self.description().to_string(),
             version: self.version(),
+            group: self.group(),
+            has_sheet: self.has_sheet(),
         }
     }
 }

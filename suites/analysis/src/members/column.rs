@@ -11,7 +11,7 @@ use ses_criteria::DesignCriteria;
 use ses_steel::Steel;
 use ses_wood::Wood;
 
-use crate::calc::Calculator;
+use crate::calc::{Calculator, SheetGroup};
 
 pub const ID: &str = "column";
 pub const VERSION: u32 = 1;
@@ -102,6 +102,14 @@ impl Calculator for ColumnCalc {
 
     fn version(&self) -> u32 {
         VERSION
+    }
+
+    fn group(&self) -> SheetGroup {
+        SheetGroup::Gravity
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(ColumnInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
     fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {

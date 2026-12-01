@@ -166,6 +166,19 @@ impl Calculator for RetainingWall {
         VERSION
     }
 
+    fn group(&self) -> crate::calc::SheetGroup {
+        crate::calc::SheetGroup::Foundation
+    }
+
+    fn has_sheet(&self) -> bool {
+        true
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(Inputs::cantilever_example())
+            .unwrap_or(Value::Object(Default::default()))
+    }
+
     fn evaluate(
         &self,
         input: &Value,

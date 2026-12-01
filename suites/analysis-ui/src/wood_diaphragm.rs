@@ -9,7 +9,8 @@ use suite_analysis::wood_diaphragm::{
     WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
 };
 
-use super::page_save::use_page_save;
+use super::history::HistoryRestore;
+use super::page_save::{AutoSaveShell, use_page_save};
 use super::print::print_html;
 use super::ratios::{RatioChip, wood_diaphragm_ratios};
 use super::result_views::{
@@ -74,14 +75,27 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         seeded_from.set(Some(id));
     });
 
-    // Auto-create / debounced in-place save.
     {
         let save = save.clone();
         use_effect(move || {
             let _ = (save.title)();
             let _ = (save.picked)();
             let snapshot = inp();
-            save.sync(serde_json::to_value(&snapshot).ok());
+            save.track(serde_json::to_value(&snapshot).ok());
+        });
+    }
+
+    if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
+        let save = save.clone();
+        use_effect(move || {
+            let Some(entry) = restore() else {
+                return;
+            };
+            if let Ok(parsed) = serde_json::from_value::<WoodDiaphragmInput>(entry.input.clone()) {
+                inp.set(parsed);
+                save.restore_from_history(entry.title.clone(), entry.input.clone());
+            }
+            restore.set(None);
         });
     }
 
@@ -103,6 +117,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         .unwrap_or_default();
 
     rsx! {
+        AutoSaveShell { save: save.clone(),
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
@@ -593,6 +608,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
             }
+        }
         }
     }
 }

@@ -38,11 +38,62 @@ impl AnalysisService {
         self.check_project_access(p, project, false)?;
         let criteria = self.load_criteria(project)?;
         let sheet = evaluate_design_criteria(&criteria).map_err(|e| SesError::Invalid(e.to_string()))?;
+        let history = self.criteria_history(project)?;
         Ok(CriteriaDto {
             project,
             criteria,
             sheet,
+            history,
         })
+    }
+
+    fn criteria_history(&self, project: NodeRef) -> SesResult<Vec<crate::dto::HistoryEntryDto>> {
+        let mut out = Vec::new();
+        let Some(mut node) = self.graph.follow(&project, kinds::CRITERIA, "criteria")? else {
+            return Ok(out);
+        };
+        // Skip the current node; walk older supersedes.
+        loop {
+            let Some(older) = self.graph.follow(&node, kinds::SUPERSEDES, "older")? else {
+                break;
+            };
+            let Some(rec) = self.graph.get_json::<CriteriaRec>(&older)? else {
+                break;
+            };
+            let mut surfaces = Vec::new();
+            for edge in self.graph.edges_at(&older, Some(kinds::SURFACE))? {
+                let Some(sid) = edge.role("surface") else {
+                    continue;
+                };
+                if let Some(s) = self.graph.get_json::<SurfaceRec>(&sid)? {
+                    surfaces.push(BuildingSurface {
+                        id: s.id,
+                        name: s.name,
+                        kind: s.kind,
+                        dead_psf: s.dead_psf,
+                        occupancy: s.occupancy,
+                        live_override_psf: s.live_override_psf,
+                        serves: s.serves,
+                    });
+                }
+            }
+            surfaces.sort_by(|a, b| a.id.cmp(&b.id));
+            let criteria = DesignCriteria {
+                revision: rec.revision,
+                code: rec.code,
+                site: rec.site,
+                surfaces,
+            };
+            let input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
+            out.push(crate::dto::HistoryEntryDto {
+                id: older,
+                title: format!("Revision {}", rec.revision),
+                saved_at: rec.updated_at,
+                input,
+            });
+            node = older;
+        }
+        Ok(out)
     }
 
     pub fn save_criteria(

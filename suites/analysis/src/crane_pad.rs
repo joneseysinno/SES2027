@@ -9,7 +9,7 @@ use ses_check::CalcError;
 use ses_criteria::DesignCriteria;
 use ses_soil::{BearingInput, evaluate_bearing};
 
-use crate::calc::Calculator;
+use crate::calc::{Calculator, SheetGroup};
 
 pub const ID: &str = "crane_pad_bearing";
 pub const VERSION: u32 = 1;
@@ -27,6 +27,18 @@ pub struct CranePadInput {
     /// Weight of the pad itself, kips. Optional; defaults to zero.
     #[serde(default)]
     pub pad_self_weight_kips: f64,
+}
+
+impl Default for CranePadInput {
+    fn default() -> Self {
+        Self {
+            outrigger_reaction_kips: 60.0,
+            pad_length_ft: 4.0,
+            pad_width_ft: 4.0,
+            allowable_pressure_psf: 4000.0,
+            pad_self_weight_kips: 0.0,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -86,6 +98,18 @@ impl Calculator for CranePad {
 
     fn version(&self) -> u32 {
         VERSION
+    }
+
+    fn group(&self) -> SheetGroup {
+        SheetGroup::Foundation
+    }
+
+    fn has_sheet(&self) -> bool {
+        true
+    }
+
+    fn blank_input(&self) -> Value {
+        serde_json::to_value(CranePadInput::default()).unwrap_or(Value::Object(Default::default()))
     }
 
     fn evaluate(&self, input: &Value, _criteria: &DesignCriteria) -> Result<Value, CalcError> {
