@@ -1,8 +1,8 @@
 //! Which departments a project has, and which one a path belongs to.
 //!
 //! Suites contribute their own departments through
-//! `SuiteMeta::project_sections`. Drafting and Accounting have no suite yet,
-//! so the desktop declares them here and shows a placeholder page.
+//! `SuiteMeta::project_sections`. Accounting has no suite yet, so the
+//! desktop declares it here and shows a placeholder page.
 
 use dioxus::prelude::*;
 use ses_ports::{Principal, ProjectSection, Role};
@@ -23,11 +23,6 @@ const ORDER: [&str; 6] = [
 /// Departments without a suite of their own, for people who work in them.
 fn local_sections(me: &Principal) -> Vec<ProjectSection> {
     let mut out = Vec::new();
-    if me.has_any(&[Role::Admin, Role::Engineer, Role::Drafter]) {
-        out.push(ProjectSection::new(
-            "drafting", "Drafting", "drafting", "drafting",
-        ));
-    }
     if me.has_any(&[Role::Admin, Role::Accountant]) {
         out.push(ProjectSection::new(
             "accounting",
@@ -62,15 +57,6 @@ pub fn project_context(path: &str) -> Option<(String, String)> {
         Some(other) => other.to_string(),
     };
     Some((id, section))
-}
-
-#[component]
-pub fn DraftingPage(id: ReadSignal<String>) -> Element {
-    placeholder(
-        id,
-        "Drafting",
-        "Drawings, markups and revisions for this project will live here.",
-    )
 }
 
 #[component]

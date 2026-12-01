@@ -797,3 +797,68 @@ async fn a_card_timer_saves_tagged_time_that_invoices_at_its_type_of_work() {
     assert_eq!(invoice["lines"][0]["amount"], "240.00");
     assert!(invoice["lines"][0]["description"].as_str().unwrap().starts_with("Engineering: "));
 }
+
+/// The spreader bar starter, related, sectioned and searched through the
+/// drafting API.
+#[tokio::test]
+async fn a_drafting_assembly_is_related_through_the_api() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Red Lift Co", "code": "RL" }))).await;
+    let (status, project) = call(
+        &h,
+        Method::POST,
+        "/api/project/projects",
+        Some(&token),
+        Some(json!({ "code": "2027-100", "name": "100t spreader bar", "description": "", "client": client["id"] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{project}");
+    let pid = project["id"].as_str().unwrap();
+
+    let (status, starters) = call(&h, Method::GET, "/api/draft/starters", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(starters[0]["key"], "spreader_bar_100t");
+
+    let (status, asm) = call(
+        &h,
+        Method::POST,
+        &format!("/api/draft/projects/{pid}/assemblies"),
+        Some(&token),
+        Some(json!({ "starter": "spreader_bar_100t" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{asm}");
+    assert_eq!(asm["parts"], 25);
+    assert_eq!(asm["assembly"]["parts"][0]["shape"]["type"], "extrusion");
+    let aid = asm["id"].as_str().unwrap();
+
+    let (status, rel) = call(&h, Method::GET, &format!("/api/draft/assemblies/{aid}/relations"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rel["relations"]["bores"].as_array().unwrap().len(), 35);
+
+    let (status, hits) = call(
+        &h,
+        Method::POST,
+        &format!("/api/draft/assemblies/{aid}/similar"),
+        Some(&token),
+        Some(json!({ "kind": "joint", "key": "P1|P5-N4", "k": 3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{hits}");
+    assert_eq!(hits.as_array().unwrap().len(), 3);
+
+    let (status, moved) = call(
+        &h,
+        Method::POST,
+        &format!("/api/draft/assemblies/{aid}/parts/P5-N4/move"),
+        Some(&token),
+        Some(json!({ "revision": 7, "by": [0.0, 0.0, 1.0] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{moved}");
+
+    let (status, _) = call(&h, Method::DELETE, &format!("/api/draft/assemblies/{aid}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}

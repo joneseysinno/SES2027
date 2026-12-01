@@ -1,0 +1,39 @@
+use ses_ports::{NavItem, Principal, ProjectSection, Role, SpaceDecl, SuiteMeta, spaces};
+
+pub struct DraftSuite;
+
+const SPACES: &[SpaceDecl] = &[spaces::DRAFT_ASSEMBLY];
+
+/// The people who draft: they get the Drafting department on a project.
+pub fn drafts(p: &Principal) -> bool {
+    p.has_any(&[Role::Admin, Role::Engineer, Role::Drafter])
+}
+
+impl SuiteMeta for DraftSuite {
+    fn id(&self) -> &'static str {
+        "draft"
+    }
+
+    fn label(&self) -> &'static str {
+        "Drafting"
+    }
+
+    /// Drafting lives inside projects; it has no sidebar entries of its own.
+    fn nav(&self, _principal: &Principal) -> Vec<NavItem> {
+        Vec::new()
+    }
+
+    fn project_sections(&self, principal: &Principal) -> Vec<ProjectSection> {
+        if drafts(principal) {
+            vec![ProjectSection::new(
+                "drafting", "Drafting", "drafting", "drafting",
+            )]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn spaces(&self) -> &'static [SpaceDecl] {
+        SPACES
+    }
+}

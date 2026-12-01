@@ -13,6 +13,7 @@ use suite_analysis_ui::{
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
 };
+use suite_draft_ui::{DraftTree, ProjectDraftingPage};
 use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
@@ -28,7 +29,7 @@ use suite_project_ui::{
 };
 
 use crate::account::AccountPage;
-use crate::departments::{AccountingPage, DraftingPage};
+use crate::departments::AccountingPage;
 use crate::home::Home;
 use crate::people::PeoplePage;
 use crate::shell::{NotFound, Shell};
@@ -80,7 +81,7 @@ pub enum Route {
                 #[route("/engineering/:calculator")]
                 ProjectCalculatorPage { id: String, calculator: String },
                 #[route("/drafting")]
-                DraftingPage { id: String },
+                ProjectDraftingPage { id: String },
                 #[route("/accounting")]
                 AccountingPage { id: String },
                 #[layout(ProjectBillingLayout)]
@@ -228,6 +229,7 @@ pub fn tree_branch(
         "overview" => Some(rsx! { OverviewTree { project, current } }),
         "plan" => Some(rsx! { PlanTree { project, current } }),
         "engineering" => Some(rsx! { EngineeringTree { project, current } }),
+        "drafting" => Some(rsx! { DraftTree { project, current } }),
         "billing" => Some(rsx! { BillingTree { project, current } }),
         _ => None,
     }
@@ -240,6 +242,7 @@ pub fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_analysis::AnalysisSuite),
         Box::new(suite_invoice::InvoiceSuite),
         Box::new(suite_plan::PlanSuite),
+        Box::new(suite_draft::DraftSuite),
     ]
 }
 

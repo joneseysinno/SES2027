@@ -156,6 +156,9 @@ pub mod spaces {
 
     // Invoice suite: the office rate schedule (rates by type of work).
     pub const RATE_SCHEDULE: SpaceDecl = SpaceDecl::new(18, "rate_schedule");
+
+    // Owned by the drafting suite: one assembly (its parts' fields) per node.
+    pub const DRAFT_ASSEMBLY: SpaceDecl = SpaceDecl::new(20, "draft_assembly");
 }
 
 #[cfg(test)]

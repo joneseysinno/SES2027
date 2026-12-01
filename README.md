@@ -51,6 +51,8 @@ suites/analysis       member calculators and saved runs per project (pure Rust)
 suites/analysis-ui    Dioxus screens for the analysis suite
 suites/invoice        rates, invoices from approved time, payments, PDF (pure Rust)
 suites/invoice-ui     Dioxus screens for the invoice suite
+suites/draft          drafting: parts as signed distance fields; joints, welds, bores, zones found from them (pure Rust)
+suites/draft-ui       Dioxus screens for drafting: WebGL field view, ledger, sections
 ```
 
 Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.

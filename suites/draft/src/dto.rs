@@ -1,0 +1,194 @@
+//! What crosses the wire between the drafting server and its screens.
+//!
+//! Bulk numbers (point clouds, section grids) travel as base64 so a whole
+//! assembly's view is a few hundred kilobytes, not tens of megabytes of JSON
+//! number text. `view` builds them; the screens hand the strings straight to
+//! the WebGL view, which decodes them into typed arrays.
+
+use serde::{Deserialize, Serialize};
+use ses_ports::NodeRef;
+
+use crate::geom::V3;
+use crate::model::Assembly;
+use crate::relate::Relations;
+
+/// A starter assembly that can seed a project's drafting.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct StarterDto {
+    pub key: String,
+    pub name: String,
+    pub parts: usize,
+    pub beads: usize,
+    pub zones: usize,
+}
+
+/// One assembly in a project's list.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AssemblySummary {
+    pub id: NodeRef,
+    pub project: NodeRef,
+    pub name: String,
+    pub units: String,
+    pub parts: usize,
+    pub beads: usize,
+    pub zones: usize,
+    /// Goes up by one on every saved change; a save names the revision it
+    /// was based on, so two people cannot silently overwrite each other.
+    pub revision: u32,
+    #[serde(default)]
+    pub starter: Option<String>,
+    pub updated_at: i64,
+}
+
+/// An assembly with its fields: the record of truth.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AssemblyDto {
+    #[serde(flatten)]
+    pub summary: AssemblySummary,
+    pub assembly: Assembly,
+    /// The caller may change it.
+    pub can_edit: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct NewAssembly {
+    /// Start from a bundled starter (see `GET /api/draft/starters`) ...
+    #[serde(default)]
+    pub starter: Option<String>,
+    /// ... or from a whole assembly (imported, or written by an AI).
+    #[serde(default)]
+    pub assembly: Option<Assembly>,
+    /// Overrides the starter's or assembly's own name.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SaveAssembly {
+    pub revision: u32,
+    pub assembly: Assembly,
+}
+
+/// Move one part. Its welds stay where they are, so moving a plate away
+/// from its weld shows up at once as a bead on one part only.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MovePart {
+    pub revision: u32,
+    pub by: V3,
+}
+
+/// Change a part's words (not its field).
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct EditPart {
+    pub revision: u32,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub role: Option<String>,
+    #[serde(default)]
+    pub material: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RelationsDto {
+    pub revision: u32,
+    /// How long finding them took, for keeping an eye on speed.
+    pub millis: u64,
+    pub relations: Relations,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SolidKind {
+    Part,
+    Bead,
+    Zone,
+}
+
+/// One solid's point cloud, ready for the GPU.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ViewSolid {
+    pub mark: String,
+    pub kind: SolidKind,
+    /// The part's role, the zone's kind, or "fillet".
+    pub role: String,
+    pub count: usize,
+    /// base64 of little-endian i16 triples: coordinate / `ViewDto::quantum`.
+    pub points: String,
+    /// base64 of i8 triples: unit normal × 127.
+    pub normals: String,
+}
+
+/// Everything the field view draws.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ViewDto {
+    pub revision: u32,
+    pub units: String,
+    pub spacing: f64,
+    /// Model units per i16 step.
+    pub quantum: f64,
+    pub min: V3,
+    pub max: V3,
+    pub solids: Vec<ViewSolid>,
+}
+
+/// A planar section through the field: `origin + i·step·u + j·step·v`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SliceRequest {
+    #[serde(default)]
+    pub name: String,
+    pub origin: V3,
+    pub u: V3,
+    pub v: V3,
+    pub width: f64,
+    pub height: f64,
+    pub step: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SliceDto {
+    pub name: String,
+    pub origin: V3,
+    pub u: V3,
+    pub v: V3,
+    pub step: f64,
+    pub nu: usize,
+    pub nv: usize,
+    /// base64 of little-endian f32 distances, row-major (v rows of u).
+    pub dist: String,
+    /// base64 of little-endian u16 indexes into `owners`.
+    pub owner: String,
+    /// Marks: parts first, then beads.
+    pub owners: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SimilarKind {
+    Part,
+    Joint,
+}
+
+/// "Find me things like this": by a part's mark, or by a joint as `A|B`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SimilarQuery {
+    pub kind: SimilarKind,
+    pub key: String,
+    #[serde(default = "ten")]
+    pub k: usize,
+}
+
+fn ten() -> usize {
+    10
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SimilarHit {
+    pub assembly: NodeRef,
+    pub assembly_name: String,
+    pub project: NodeRef,
+    /// Part mark, or `A|B` for a joint.
+    pub key: String,
+    /// Cosine similarity, 1 is identical.
+    pub score: f32,
+}

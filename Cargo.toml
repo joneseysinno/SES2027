@@ -21,6 +21,8 @@ members = [
     "suites/invoice-ui",
     "suites/plan",
     "suites/plan-ui",
+    "suites/draft",
+    "suites/draft-ui",
 ]
 
 [workspace.package]
@@ -38,6 +40,9 @@ opt-level = 3
 opt-level = 3
 # The retaining wall designer searches thousands of layouts per edit.
 [profile.dev.package.suite-analysis]
+opt-level = 3
+# Drafting samples and probes signed distance fields millions of times.
+[profile.dev.package.suite-draft]
 opt-level = 3
 
 [workspace.dependencies]
@@ -60,6 +65,8 @@ suite-invoice = { path = "suites/invoice", default-features = false }
 suite-invoice-ui = { path = "suites/invoice-ui" }
 suite-plan = { path = "suites/plan", default-features = false }
 suite-plan-ui = { path = "suites/plan-ui" }
+suite-draft = { path = "suites/draft", default-features = false }
+suite-draft-ui = { path = "suites/draft-ui" }
 
 # Storage: ruvector-graph (embedded redb). infinite-db stays available for the
 # shelved ses-graph feature, but is not linked by default.

@@ -31,6 +31,7 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_analysis::AnalysisSuite),
         Box::new(suite_invoice::InvoiceSuite),
         Box::new(suite_plan::PlanSuite),
+        Box::new(suite_draft::DraftSuite),
     ]
 }
 
@@ -75,12 +76,21 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         tracing::info!("added {seeded} starter project templates");
     }
 
+    // Drafting keeps each assembly's fields; relations, clouds and the
+    // similarity index are derived on demand. Access follows the project.
+    let draft = Arc::new(suite_draft::server::DraftService::new(
+        graph.clone(),
+        project.clone(),
+        project.clone(),
+    ));
+
     let protected = Router::new()
         .merge(api::private_routes(auth.clone()))
         .nest("/project", suite_project::server::router(project))
         .nest("/analysis", suite_analysis::server::router(analysis))
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
+        .nest("/draft", suite_draft::server::router(draft))
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()
