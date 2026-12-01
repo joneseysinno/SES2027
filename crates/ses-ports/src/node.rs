@@ -149,6 +149,12 @@ pub mod spaces {
     // Owned by the planning suite.
     pub const PLAN_TEMPLATE: SpaceDecl = SpaceDecl::new(15, "plan_template");
     pub const PLAN: SpaceDecl = SpaceDecl::new(16, "plan");
+
+    // Project suite: a person's running timer.
+    pub const TIMER: SpaceDecl = SpaceDecl::new(17, "timer");
+
+    // Invoice suite: the office rate schedule (rates by type of work).
+    pub const RATE_SCHEDULE: SpaceDecl = SpaceDecl::new(18, "rate_schedule");
 }
 
 #[cfg(test)]

@@ -19,6 +19,10 @@ pub fn router(service: Arc<InvoiceService>) -> Router {
     Router::new()
         .route("/rates", get(list_rates))
         .route("/projects/{id}/rate", get(get_rate).put(set_rate))
+        .route("/projects/{id}/rates", get(project_rates))
+        .route("/projects/{id}/rates/{class}", delete(clear_class_rate))
+        .route("/rate-classes", get(rate_classes))
+        .route("/rate-schedule", get(rate_schedule).put(set_rate_schedule))
         .route("/invoices", get(list_invoices).post(create_invoice))
         .route("/invoices/{id}", get(get_invoice).delete(discard_invoice))
         .route("/invoices/{id}/issue", post(issue_invoice))
@@ -53,6 +57,38 @@ async fn set_rate(
     Json(body): Json<SetRate>,
 ) -> Result<Json<RateDto>, SesError> {
     blocking(s, move |svc| svc.set_rate(&p, id, body)).await
+}
+
+async fn project_rates(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ProjectRates>, SesError> {
+    blocking(s, move |svc| svc.project_rates(&p, id)).await
+}
+
+async fn clear_class_rate(
+    State(s): S,
+    Extension(p): Who,
+    Path((id, class)): Path<(NodeRef, String)>,
+) -> Result<Json<ProjectRates>, SesError> {
+    blocking(s, move |svc| svc.clear_class_rate(&p, id, &class)).await
+}
+
+async fn rate_classes(State(s): S) -> Result<Json<Vec<String>>, SesError> {
+    blocking(s, move |svc| svc.rate_class_names()).await
+}
+
+async fn rate_schedule(State(s): S, Extension(p): Who) -> Result<Json<RateSchedule>, SesError> {
+    blocking(s, move |svc| svc.rate_schedule(&p)).await
+}
+
+async fn set_rate_schedule(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<RateSchedule>,
+) -> Result<Json<RateSchedule>, SesError> {
+    blocking(s, move |svc| svc.set_rate_schedule(&p, body)).await
 }
 
 async fn list_invoices(

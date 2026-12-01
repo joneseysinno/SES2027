@@ -30,4 +30,6 @@ pub mod kinds {
     pub const TIME_LOGS: &str = "time.logs";
     /// activity (tail) - project.
     pub const ACTIVITY_ON: &str = "activity.on";
+    /// timer (tail) - task - person.
+    pub const TIMER_ON: &str = "time.timer";
 }

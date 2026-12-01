@@ -38,6 +38,7 @@ impl ProjectService {
             status: rec.status,
             reject_reason: rec.reject_reason.clone(),
             billed: rec.drawn.is_some(),
+            tag: rec.tag.clone(),
         })
     }
 
@@ -100,6 +101,7 @@ impl ProjectService {
             drawn: None,
             approved_by: None,
             updated_at: now_ms(),
+            tag: new.tag.cleaned(),
         };
         let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
         self.graph.apply(vec![
@@ -117,7 +119,7 @@ impl ProjectService {
     }
 
     /// One person cannot log more than 24 hours on one day.
-    fn check_day_total(
+    pub(super) fn check_day_total(
         &self,
         person: NodeRef,
         date: &str,
@@ -176,6 +178,9 @@ impl ProjectService {
         rec.minutes = upd.minutes;
         rec.note = upd.note.trim().to_string();
         rec.billable = upd.billable;
+        if let Some(class) = &upd.rate_class {
+            rec.tag.rate_class = class.trim().chars().take(60).collect();
+        }
         rec.status = TimeStatus::Draft;
         rec.reject_reason = None;
         rec.updated_at = now_ms();

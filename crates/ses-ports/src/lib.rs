@@ -31,7 +31,10 @@ pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
 pub use shared::ProjectSummary;
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
-pub use work::{NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, WorkTask};
+pub use work::{
+    EditTimer, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, SavedTime, Segment,
+    StartTimer, StopTimer, TaskTime, TimerDto, TimerOutcome, WorkTag, WorkTask, segments_elapsed,
+};
 
 /// Milliseconds since the Unix epoch, used for every stored timestamp.
 pub fn now_ms() -> i64 {

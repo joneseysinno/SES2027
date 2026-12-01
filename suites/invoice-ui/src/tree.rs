@@ -19,7 +19,7 @@ pub fn BillingTree(project: ReadSignal<String>, current: ReadSignal<String>) -> 
 
     rsx! {
         TreeLeaf { to: base.clone(), label: "All invoices", current: here.clone() }
-        TreeLeaf { to: format!("{base}/rate"), label: "Hourly rate", current: here.clone() }
+        TreeLeaf { to: format!("{base}/rate"), label: "Rates", current: here.clone() }
         TreeGroup { label: "Invoices" }
         match &*invoices.read() {
             Some(Ok(list)) if list.is_empty() => rsx! { TreeEmpty { message: "None yet" } },

@@ -5,7 +5,9 @@ use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{NodeRef, Principal, SesError};
+use ses_ports::{
+    EditTimer, NodeRef, Principal, SesError, StartTimer, StopTimer, TimerDto, TimerOutcome,
+};
 
 use super::ProjectService;
 use crate::dto::*;
@@ -44,6 +46,12 @@ pub fn router(service: Arc<ProjectService>) -> Router {
         .route("/time/{id}/submit", post(submit_time))
         .route("/time/{id}/approve", post(approve_time))
         .route("/time/{id}/reject", post(reject_time))
+        .route("/timer", get(my_timer).patch(edit_timer))
+        .route("/timer/start", post(start_timer))
+        .route("/timer/pause", post(pause_timer))
+        .route("/timer/resume", post(resume_timer))
+        .route("/timer/stop", post(stop_timer))
+        .route("/timer/discard", post(discard_timer))
         .with_state(service)
 }
 
@@ -254,4 +262,46 @@ async fn reject_time(
     Json(body): Json<RejectTime>,
 ) -> Result<Json<TimeEntryDto>, SesError> {
     blocking(s, move |svc| svc.reject_time(&p, id, &body.reason)).await
+}
+
+// --- timer ---------------------------------------------------------------
+
+async fn my_timer(State(s): S, Extension(p): Who) -> Result<Json<Option<TimerDto>>, SesError> {
+    blocking(s, move |svc| svc.my_timer(&p)).await
+}
+
+async fn start_timer(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<StartTimer>,
+) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.start_timer(&p, body)).await
+}
+
+async fn pause_timer(State(s): S, Extension(p): Who) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.pause_timer(&p)).await
+}
+
+async fn resume_timer(State(s): S, Extension(p): Who) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.resume_timer(&p)).await
+}
+
+async fn edit_timer(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<EditTimer>,
+) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.edit_timer(&p, body)).await
+}
+
+async fn stop_timer(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<StopTimer>,
+) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.stop_timer(&p, body)).await
+}
+
+async fn discard_timer(State(s): S, Extension(p): Who) -> Result<Json<TimerOutcome>, SesError> {
+    blocking(s, move |svc| svc.discard_timer(&p)).await
 }

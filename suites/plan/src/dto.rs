@@ -1,7 +1,7 @@
 //! Wire types for the planning suite. The server and the desktop UI share them.
 
 use serde::{Deserialize, Deserializer, Serialize};
-use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary};
+use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary, TimerDto};
 
 /// Departments offered for a task. A template may use others (typed in);
 /// these are the ones the pickers suggest, in this order.
@@ -55,10 +55,24 @@ pub struct TemplateTask {
     /// Steps to tick off inside the task.
     #[serde(default)]
     pub checklist: Vec<String>,
+    /// Which rate bills its time; empty means its department's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub rate_class: String,
+    /// Time on it is billable unless the template says otherwise.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub billable: bool,
 }
 
 fn one() -> u32 {
     1
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(b: &bool) -> bool {
+    *b
 }
 
 /// Everything a person edits on a template.
@@ -176,11 +190,64 @@ impl Stage {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A step inside a card. Time can be recorded against one step, so a card's
+/// hours split by what they were spent on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CheckItem {
+    /// Stable inside its card; time entries name it. The server fills it in
+    /// for new steps.
+    #[serde(default)]
+    pub key: String,
     pub text: String,
     #[serde(default)]
     pub done: bool,
+    /// Bill this step at another type of work's rate (empty: the card's).
+    #[serde(default)]
+    pub rate_class: String,
+}
+
+impl CheckItem {
+    pub fn new(text: impl Into<String>) -> Self {
+        Self {
+            text: text.into(),
+            ..Default::default()
+        }
+    }
+}
+
+/// Time recorded on one step of a card (or on the card as a whole, `key`
+/// empty).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StepTime {
+    pub key: String,
+    pub label: String,
+    pub minutes: u32,
+    pub billable_minutes: u32,
+}
+
+/// Everything recorded on a card: totals, the split by step and by person,
+/// and how long it took from first work to done.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardTime {
+    pub minutes: u32,
+    pub billable_minutes: u32,
+    pub entries: u32,
+    /// Card-level time first (key empty), then steps in checklist order,
+    /// then steps that have since been removed.
+    pub by_step: Vec<StepTime>,
+    /// `(person, minutes)`, most first.
+    pub by_person: Vec<(NodeRef, u32)>,
+    /// Minutes per type of work, most first.
+    pub by_rate: Vec<(String, u32)>,
+    /// First and last day with time on it, `YYYY-MM-DD`.
+    pub first_day: Option<String>,
+    pub last_day: Option<String>,
+}
+
+impl CardTime {
+    pub fn step(&self, key: &str) -> Option<&StepTime> {
+        self.by_step.iter().find(|s| s.key == key)
+    }
 }
 
 /// A task in a project's plan: the project suite's task plus its schedule.
@@ -205,6 +272,25 @@ pub struct PlanTaskDto {
     pub checklist: Vec<CheckItem>,
     /// Past its due date and not done.
     pub late: bool,
+    /// Which rate bills its time: as set on the card, else its department.
+    #[serde(default)]
+    pub rate_class: String,
+    /// The rate was set on the card rather than taken from the department.
+    #[serde(default)]
+    pub rate_class_set: bool,
+    /// Time on it is billable by default (a timer can still say otherwise).
+    #[serde(default = "yes")]
+    pub billable: bool,
+    /// When it first left "To do" and when it was finished (ms since epoch).
+    #[serde(default)]
+    pub started_at: Option<i64>,
+    #[serde(default)]
+    pub done_at: Option<i64>,
+    #[serde(default)]
+    pub time: CardTime,
+    /// Timers on it right now (running or paused), anyone's.
+    #[serde(default)]
+    pub timers: Vec<TimerDto>,
 }
 
 impl PlanTaskDto {
@@ -318,6 +404,11 @@ pub struct EditPlanTask {
     pub depends_on: Option<Vec<NodeRef>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub checklist: Option<Vec<CheckItem>>,
+    /// Empty goes back to the department's rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub billable: Option<bool>,
 }
 
 /// A field that is present (even as `null`) becomes `Some(..)`, so "clear

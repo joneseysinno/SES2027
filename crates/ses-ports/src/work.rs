@@ -95,4 +95,170 @@ pub trait ProjectWork: Send + Sync {
     fn delete_task(&self, p: &Principal, task: NodeRef) -> SesResult<()>;
     /// Open and done tasks assigned to `person`, on every project.
     fn tasks_assigned_to(&self, person: NodeRef) -> SesResult<Vec<WorkTask>>;
+    /// Every time entry on the project's tasks.
+    fn time_on_tasks(&self, project: NodeRef) -> SesResult<Vec<TaskTime>>;
+    /// Timers (running or paused) on the project's tasks.
+    fn timers_on(&self, project: NodeRef) -> SesResult<Vec<TimerDto>>;
+}
+
+/// What a stretch of time was for, beyond its task: the step inside the task
+/// and the rate that bills it. Time entries and timers both carry one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WorkTag {
+    /// A step inside the task (a plan checklist item's key). Empty means the
+    /// task as a whole.
+    pub item: String,
+    /// The step's text when the time was recorded, so reports and invoices
+    /// still read well after the step is renamed or removed.
+    pub item_label: String,
+    /// Which rate bills it (Engineering, Drafting ...). Empty means the
+    /// project's default rate.
+    pub rate_class: String,
+}
+
+impl WorkTag {
+    /// Trimmed, with lengths capped, so stored tags stay tidy.
+    pub fn cleaned(&self) -> WorkTag {
+        fn cap(s: &str, n: usize) -> String {
+            s.trim().chars().take(n).collect()
+        }
+        WorkTag {
+            item: cap(&self.item, 40),
+            item_label: if self.item.trim().is_empty() {
+                String::new()
+            } else {
+                cap(&self.item_label, 200)
+            },
+            rate_class: cap(&self.rate_class, 60),
+        }
+    }
+}
+
+/// One time entry as the planning suite sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TaskTime {
+    pub entry: NodeRef,
+    pub task: NodeRef,
+    pub person: NodeRef,
+    /// Work date, `YYYY-MM-DD`.
+    pub date: String,
+    pub minutes: u32,
+    pub billable: bool,
+    #[serde(flatten)]
+    pub tag: WorkTag,
+}
+
+/// One run of a timer, in milliseconds since the Unix epoch. `end` is empty
+/// while it runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Segment {
+    pub start: i64,
+    pub end: Option<i64>,
+}
+
+/// A person's timer. Each person has at most one; it lives on the server so
+/// closing the app, a crash, or moving to another computer loses nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerDto {
+    pub id: NodeRef,
+    pub person: NodeRef,
+    pub project: NodeRef,
+    pub project_code: String,
+    pub project_name: String,
+    pub task: NodeRef,
+    pub task_name: String,
+    #[serde(flatten)]
+    pub tag: WorkTag,
+    pub billable: bool,
+    pub note: String,
+    /// Runs so far, oldest first. Pausing closes the last one.
+    pub segments: Vec<Segment>,
+    pub running: bool,
+    /// Time on the clock when the server answered.
+    pub elapsed_ms: i64,
+    /// The server's clock when it answered.
+    pub as_of: i64,
+}
+
+impl TimerDto {
+    /// Time on the clock `since_ms` after the answer arrived (measured on
+    /// the caller's own clock, so a skewed clock does not matter).
+    pub fn elapsed_after(&self, since_ms: i64) -> i64 {
+        if self.running {
+            self.elapsed_ms + since_ms.max(0)
+        } else {
+            self.elapsed_ms
+        }
+    }
+}
+
+/// Total time in `segments`, counting a running one up to `now`.
+pub fn segments_elapsed(segments: &[Segment], now: i64) -> i64 {
+    segments
+        .iter()
+        .map(|s| (s.end.unwrap_or(now) - s.start).max(0))
+        .sum()
+}
+
+/// Start the caller's timer. A timer already running is stopped and saved
+/// first, so switching tasks is one click.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StartTimer {
+    pub task: NodeRef,
+    #[serde(flatten)]
+    pub tag: WorkTag,
+    #[serde(default = "yes")]
+    pub billable: bool,
+    #[serde(default)]
+    pub note: String,
+    /// The caller's offset from UTC in minutes (Denver in winter is -420),
+    /// used to date the time saved from a timer it replaces.
+    #[serde(default)]
+    pub offset_minutes: i32,
+}
+
+/// Stop the caller's timer and save its time as draft entries, one per day
+/// it ran on.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StopTimer {
+    /// The caller's offset from UTC in minutes; decides which day is which.
+    pub offset_minutes: i32,
+    /// Save this many minutes instead (for a timer left running by mistake),
+    /// dated the day it started.
+    pub minutes: Option<u32>,
+    /// Replaces the timer's note when given.
+    pub note: Option<String>,
+}
+
+/// Change a timer while it runs; absent fields stay as they are.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct EditTimer {
+    pub tag: Option<WorkTag>,
+    pub billable: Option<bool>,
+    pub note: Option<String>,
+}
+
+/// A time entry a timer just saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedTime {
+    pub entry: NodeRef,
+    pub task: NodeRef,
+    pub date: String,
+    pub minutes: u32,
+}
+
+/// What a timer action left behind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerOutcome {
+    /// Entries saved by this action (stopping, or switching away).
+    pub saved: Vec<SavedTime>,
+    /// The caller's timer now, if any.
+    pub timer: Option<TimerDto>,
+}
+
+fn yes() -> bool {
+    true
 }

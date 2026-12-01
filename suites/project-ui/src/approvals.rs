@@ -40,7 +40,15 @@ pub fn ApprovalsPage() -> Element {
                                             td { PersonName { id: e.person } }
                                             td { "{e.date}" }
                                             td { ProjectLabel { code: e.project_code.clone(), name: e.project_name.clone() } }
-                                            td { "{e.task_name}" }
+                                            td { "{e.task_name}"
+                                                    if !e.tag.item_label.is_empty() || !e.tag.rate_class.is_empty() {
+                                                        div { class: "muted small",
+                                                            "{e.tag.item_label}"
+                                                            if !e.tag.item_label.is_empty() && !e.tag.rate_class.is_empty() { " · " }
+                                                            "{e.tag.rate_class}"
+                                                        }
+                                                    }
+                                                }
                                             td { class: "num", "{hours_minutes(e.minutes)}" }
                                             td { "{e.note}" }
                                             td { class: "right",

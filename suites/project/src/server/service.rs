@@ -12,7 +12,9 @@
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use ses_ports::{Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl};
+use ses_ports::{
+    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl, WorkTag,
+};
 
 use crate::dto::*;
 
@@ -67,6 +69,9 @@ pub(super) struct TimeRec {
     pub(super) drawn: Option<NodeRef>,
     pub(super) approved_by: Option<NodeRef>,
     pub(super) updated_at: i64,
+    /// The step and rate it is for (empty on older entries).
+    #[serde(flatten, default)]
+    pub(super) tag: WorkTag,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

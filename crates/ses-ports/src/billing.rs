@@ -14,6 +14,12 @@ pub struct BillableLine {
     pub date: String,
     pub minutes: u32,
     pub note: String,
+    /// Which rate bills it; empty means the project's default rate.
+    #[serde(default)]
+    pub rate_class: String,
+    /// The step inside the task, if the time was recorded against one.
+    #[serde(default)]
+    pub item_label: String,
 }
 
 /// Links a time entry to the invoice line that bills it.

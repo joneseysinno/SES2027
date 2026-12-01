@@ -5,7 +5,7 @@ use ses_ports::{
 };
 
 use super::money::{from_cents, to_cents};
-use super::service::{InvoiceService, RateRec};
+use super::service::{ClassRec, InvoiceService, RateRec, ScheduleRec};
 use crate::dto::*;
 use crate::kinds;
 
@@ -16,7 +16,9 @@ impl InvoiceService {
             let Some(node) = edge.role("rate") else {
                 continue;
             };
-            if let Some(rec) = self.graph.get_json::<RateRec>(&node)? {
+            if let Some(rec) = self.graph.get_json::<RateRec>(&node)?
+                && rec.class.is_empty()
+            {
                 if best
                     .as_ref()
                     .map(|(n, b)| (rec.created_at, node) > (b.created_at, *n))
@@ -48,6 +50,9 @@ impl InvoiceService {
         Self::require_view(p)?;
         let mut latest: HashMap<NodeRef, (NodeRef, RateRec)> = HashMap::new();
         for (node, rec) in self.graph.list_json::<RateRec>(spaces::RATE)? {
+            if !rec.class.is_empty() {
+                continue;
+            }
             let newer = latest
                 .get(&rec.project)
                 .map(|(n, cur)| (rec.created_at, node) > (cur.created_at, *n))
@@ -63,6 +68,7 @@ impl InvoiceService {
 
     pub fn set_rate(&self, p: &Principal, project: NodeRef, body: SetRate) -> SesResult<RateDto> {
         Self::require_manage(p)?;
+        let class = clean_class(&body.class)?;
         let cents = to_cents(body.hourly_rate, "The rate")?;
         if cents <= 0 {
             return Err(SesError::Invalid("The rate must be more than zero.".into()));
@@ -79,6 +85,7 @@ impl InvoiceService {
             cents,
             set_by: p.person,
             created_at: now_ms(),
+            class,
         };
         self.graph.apply(vec![
             Op::put_json(node, &rec)?,
@@ -91,5 +98,232 @@ impl InvoiceService {
             )),
         ])?;
         Ok(Self::rate_dto(&rec))
+    }
+}
+
+// --- rates by type of work ---------------------------------------------------
+
+fn clean_class(name: &str) -> SesResult<String> {
+    let name = name.trim();
+    if name.chars().count() > 60 {
+        return Err(SesError::Invalid(
+            "Keep the type of work under 60 characters.".into(),
+        ));
+    }
+    Ok(name.to_string())
+}
+
+fn check_cents(cents: i64) -> SesResult<()> {
+    if cents <= 0 {
+        return Err(SesError::Invalid("A rate must be more than zero.".into()));
+    }
+    if cents > 1_000_000 {
+        return Err(SesError::Invalid(
+            "That hourly rate is too high to be right.".into(),
+        ));
+    }
+    Ok(())
+}
+
+impl InvoiceService {
+    fn schedule_rec(&self) -> SesResult<(Option<NodeRef>, ScheduleRec)> {
+        let mut found = self.graph.list_json::<ScheduleRec>(spaces::RATE_SCHEDULE)?;
+        found.sort_by_key(|(n, r)| (r.updated_at, *n));
+        match found.pop() {
+            Some((n, r)) => Ok((Some(n), r)),
+            None => Ok((
+                None,
+                ScheduleRec {
+                    classes: STANDARD_RATE_CLASSES
+                        .iter()
+                        .map(|c| ClassRec {
+                            name: (*c).to_string(),
+                            cents: None,
+                        })
+                        .collect(),
+                    ..Default::default()
+                },
+            )),
+        }
+    }
+
+    fn schedule_dto(rec: &ScheduleRec) -> RateSchedule {
+        RateSchedule {
+            classes: rec
+                .classes
+                .iter()
+                .map(|c| RateClass {
+                    name: c.name.clone(),
+                    hourly_rate: c.cents.map(from_cents),
+                })
+                .collect(),
+            updated_at: rec.updated_at,
+        }
+    }
+
+    /// Names of the types of work, for anyone choosing one on a card. No
+    /// money is shown, so everyone may read it.
+    pub fn rate_class_names(&self) -> SesResult<Vec<String>> {
+        Ok(self
+            .schedule_rec()?
+            .1
+            .classes
+            .into_iter()
+            .map(|c| c.name)
+            .collect())
+    }
+
+    pub fn rate_schedule(&self, p: &Principal) -> SesResult<RateSchedule> {
+        Self::require_view(p)?;
+        Ok(Self::schedule_dto(&self.schedule_rec()?.1))
+    }
+
+    /// Replace the office schedule. Removing a type does not change time
+    /// already tagged with it; such time falls back to the project default.
+    pub fn set_rate_schedule(&self, p: &Principal, body: RateSchedule) -> SesResult<RateSchedule> {
+        Self::require_manage(p)?;
+        let _lock = self.graph.command();
+        let mut seen = std::collections::BTreeSet::new();
+        let mut classes = Vec::new();
+        for c in body.classes {
+            let name = clean_class(&c.name)?;
+            if name.is_empty() {
+                continue;
+            }
+            if !seen.insert(name.to_ascii_lowercase()) {
+                return Err(SesError::Invalid(format!("\"{name}\" is listed twice.")));
+            }
+            let cents = match c.hourly_rate {
+                Some(r) => {
+                    let cents = to_cents(r, "The rate")?;
+                    check_cents(cents)?;
+                    Some(cents)
+                }
+                None => None,
+            };
+            classes.push(ClassRec { name, cents });
+        }
+        let (node, _) = self.schedule_rec()?;
+        let node = match node {
+            Some(n) => n,
+            None => self.graph.alloc_node(spaces::RATE_SCHEDULE)?,
+        };
+        let rec = ScheduleRec {
+            classes,
+            updated_by: Some(p.person),
+            updated_at: now_ms(),
+        };
+        self.graph.apply(vec![Op::put_json(node, &rec)?])?;
+        Ok(Self::schedule_dto(&rec))
+    }
+
+    /// The newest rate this project set for one type of work (a cleared one
+    /// counts as none).
+    fn project_class_cents(&self, project: NodeRef) -> SesResult<HashMap<String, (String, i64)>> {
+        let mut latest: HashMap<String, (i64, NodeRef, i64, String)> = HashMap::new();
+        for edge in self.graph.edges_at(&project, Some(kinds::RATE))? {
+            let Some(node) = edge.role("rate") else {
+                continue;
+            };
+            if let Some(rec) = self.graph.get_json::<RateRec>(&node)?
+                && !rec.class.is_empty()
+            {
+                let key = rec.class.to_ascii_lowercase();
+                let newer = latest
+                    .get(&key)
+                    .map(|(at, n, _, _)| (rec.created_at, node) > (*at, *n))
+                    .unwrap_or(true);
+                if newer {
+                    latest.insert(key, (rec.created_at, node, rec.cents, rec.class.clone()));
+                }
+            }
+        }
+        Ok(latest
+            .into_iter()
+            .filter(|(_, (_, _, c, _))| *c > 0)
+            .map(|(k, (_, _, c, name))| (k, (name, c)))
+            .collect())
+    }
+
+    /// Everything that prices a project's time, without a permission check
+    /// (invoicing uses it after its own).
+    pub(super) fn rates_of(&self, project: NodeRef) -> SesResult<ProjectRates> {
+        let default = self.latest_rate(project)?.map(|(_, r)| from_cents(r.cents));
+        let overrides = self.project_class_cents(project)?;
+        let (_, schedule) = self.schedule_rec()?;
+        let mut classes: Vec<ProjectRateLine> = schedule
+            .classes
+            .iter()
+            .map(|c| {
+                let office = c.cents.map(from_cents);
+                let project = overrides
+                    .get(&c.name.to_ascii_lowercase())
+                    .map(|(_, c)| from_cents(*c));
+                ProjectRateLine {
+                    class: c.name.clone(),
+                    office,
+                    project,
+                    effective: project.or(office).or(default),
+                }
+            })
+            .collect();
+        // A project may keep a rate for a type the office has since dropped.
+        for (name, c) in overrides.values() {
+            if !classes.iter().any(|l| l.class.eq_ignore_ascii_case(name)) {
+                classes.push(ProjectRateLine {
+                    class: name.clone(),
+                    office: None,
+                    project: Some(from_cents(*c)),
+                    effective: Some(from_cents(*c)),
+                });
+            }
+        }
+        Ok(ProjectRates {
+            project,
+            default,
+            classes,
+        })
+    }
+
+    pub fn project_rates(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectRates> {
+        Self::require_view(p)?;
+        self.projects.project_info(project)?;
+        self.rates_of(project)
+    }
+
+    /// Stop overriding the office rate for one type of work on a project.
+    pub fn clear_class_rate(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        class: &str,
+    ) -> SesResult<ProjectRates> {
+        Self::require_manage(p)?;
+        let class = clean_class(class)?;
+        if class.is_empty() {
+            return Err(SesError::Invalid(
+                "Name the type of work whose rate to clear.".into(),
+            ));
+        }
+        self.projects.project_info(project)?;
+        let node = self.graph.alloc_node(spaces::RATE)?;
+        let rec = RateRec {
+            project,
+            cents: 0,
+            set_by: p.person,
+            created_at: now_ms(),
+            class,
+        };
+        self.graph.apply(vec![
+            Op::put_json(node, &rec)?,
+            Op::Link(NewEdge::new(
+                kinds::RATE,
+                vec![
+                    Endpoint::new("rate", node),
+                    Endpoint::new("project", project),
+                ],
+            )),
+        ])?;
+        self.rates_of(project)
     }
 }

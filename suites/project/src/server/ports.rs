@@ -66,6 +66,8 @@ impl BillableTime for ProjectService {
                 date: r.date,
                 minutes: r.minutes,
                 note: r.note,
+                rate_class: r.tag.rate_class,
+                item_label: r.tag.item_label,
             })
             .collect();
         lines.sort_by(|a, b| a.date.cmp(&b.date).then(a.entry.cmp(&b.entry)));

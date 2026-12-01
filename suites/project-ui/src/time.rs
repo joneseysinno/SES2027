@@ -76,7 +76,15 @@ pub fn MyTimePage() -> Element {
                                             tr { key: "{e.id}",
                                                 td { "{e.date}" }
                                                 td { ProjectLabel { code: e.project_code.clone(), name: e.project_name.clone() } }
-                                                td { "{e.task_name}" }
+                                                td { "{e.task_name}"
+                                                    if !e.tag.item_label.is_empty() || !e.tag.rate_class.is_empty() {
+                                                        div { class: "muted small",
+                                                            "{e.tag.item_label}"
+                                                            if !e.tag.item_label.is_empty() && !e.tag.rate_class.is_empty() { " · " }
+                                                            "{e.tag.rate_class}"
+                                                        }
+                                                    }
+                                                }
                                                 td { class: "num", "{hours_minutes(e.minutes)}" }
                                                 td { "{e.note}"
                                                     if let Some(reason) = &e.reject_reason {
@@ -160,6 +168,7 @@ fn TimeForm(on_saved: EventHandler<()>, action: Action) -> Element {
                 minutes,
                 note: note(),
                 billable: billable(),
+                tag: Default::default(),
             };
             action.run(async move {
                 client::create_time(&api, &entry).await?;

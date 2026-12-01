@@ -5,11 +5,11 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use ses_ports::NodeRef;
+use ses_ports::{NodeRef, WorkTag};
 use ses_ui::{
     Action, Banner, Button, Commands, EmptyState, Field, Fields, InputButton, Page, Pod, Stat,
-    Stats, Tone, person_name, show, today, use_action, use_api, use_directory, use_get,
-    use_principal,
+    Stats, Tone, hours_minutes, person_name, show, today, use_action, use_api, use_directory,
+    use_get, use_principal,
 };
 use suite_plan::client;
 use suite_plan::dto::{
@@ -19,6 +19,7 @@ use suite_plan::dto::{
 use suite_plan::schedule::{parse_date, workdays_between};
 
 use crate::task_editor::TaskEditor;
+use crate::timer::{TimerButtons, use_timer, use_timer_controls, use_timer_version};
 use crate::widgets::{DeptPill, PersonPicker, plural, short_date, stage_badge};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,7 +44,12 @@ impl View {
 
 #[component]
 pub fn ProjectPlanPage(id: ReadSignal<String>) -> Element {
-    let loaded = use_get::<PlanDto>(move || client::plan(id()));
+    // Reload when the timer saves time, so card totals catch up.
+    let version = use_timer_version();
+    let loaded = use_get::<PlanDto>(move || {
+        let _ = version();
+        client::plan(id())
+    });
     // Every change answers with the whole plan; keep the newest one here so
     // the page updates without another round trip.
     let mut fresh = use_signal(|| None::<PlanDto>);
@@ -71,6 +77,8 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let mut department = use_signal(String::new);
     let mut only_mine = use_signal(|| false);
     let mut adding = use_signal(|| false);
+    // The phase the "Add a task" form starts on (set from a column's menu).
+    let mut add_phase = use_signal(|| None::<String>);
     let mut applying = use_signal(|| false);
     let mut phases_open = use_signal(|| false);
 
@@ -176,7 +184,7 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                 PhasesPod { plan: plan.clone(), action, on_plan, on_close: move |_| phases_open.set(false) }
             }
             if adding() {
-                AddTaskPod { plan: plan.clone(), action, on_plan: move |p| { adding.set(false); on_plan.call(p); } }
+                AddTaskPod { key: "{add_phase():?}", plan: plan.clone(), phase: add_phase(), action, on_plan: move |p| { adding.set(false); add_phase.set(None); on_plan.call(p); } }
             }
             if let Some(task) = picked {
                 TaskEditor { key: "{task.id}", plan: plan.clone(), task, action, on_plan, on_close: move |_| selected.set(None) }
@@ -208,7 +216,9 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                     }
                 }
                 match view() {
-                    View::Board => rsx! { Board { plan: plan.clone(), tasks: shown.clone(), selected: selected(), on_pick: move |id| selected.set(Some(id)) } },
+                    View::Board => rsx! { Board { plan: plan.clone(), tasks: shown.clone(), selected: selected(), action, on_plan,
+                        on_pick: move |id| selected.set(Some(id)),
+                        on_details: move |phase: String| { add_phase.set(Some(phase)); adding.set(true); } } },
                     View::List => rsx! { ListView { plan: plan.clone(), tasks: shown.clone(), action, on_plan, on_pick: move |id| selected.set(Some(id)) } },
                     View::People => rsx! { PeopleView { tasks: shown.clone(), directory_ready: directory.read().is_some(), on_pick: move |id| selected.set(Some(id)) } },
                     View::Timeline => rsx! { Timeline { plan: plan.clone(), tasks: shown.clone(), on_pick: move |id| selected.set(Some(id)) } },
@@ -235,21 +245,289 @@ fn in_column(plan: &PlanDto, t: &PlanTaskDto, key: &str) -> bool {
     }
 }
 
+/// What a right-click opened, and where.
+#[derive(Clone, PartialEq)]
+enum MenuFor {
+    Column { key: String, name: String },
+    Card(NodeRef),
+}
+
+#[derive(Clone, PartialEq)]
+struct Menu {
+    x: f64,
+    y: f64,
+    target: MenuFor,
+}
+
+/// The department most cards in a column belong to, for a quick-added card.
+fn usual_department(tasks: &[&PlanTaskDto]) -> String {
+    let mut count: BTreeMap<&str, usize> = BTreeMap::new();
+    for t in tasks {
+        if !t.department.is_empty() {
+            *count.entry(t.department.as_str()).or_default() += 1;
+        }
+    }
+    count
+        .into_iter()
+        .max_by_key(|(_, n)| *n)
+        .map(|(d, _)| d.to_string())
+        .unwrap_or_else(|| "Engineering".into())
+}
+
 #[component]
-fn Board(plan: PlanDto, tasks: Vec<PlanTaskDto>, selected: Option<NodeRef>, on_pick: EventHandler<NodeRef>) -> Element {
+fn Board(
+    plan: PlanDto,
+    tasks: Vec<PlanTaskDto>,
+    selected: Option<NodeRef>,
+    action: Action,
+    on_plan: EventHandler<PlanDto>,
+    on_pick: EventHandler<NodeRef>,
+    on_details: EventHandler<String>,
+) -> Element {
     let directory = use_directory();
+    let me = use_principal();
+    let api = use_api();
+    let timer = use_timer();
+    let controls = use_timer_controls();
     let cols = columns(&plan, &tasks);
+    let work = plan.access.work;
+    let manage = plan.access.manage;
+    let pid = plan.project.id;
+    // The column whose quick-add box is open, its text, and the open menu.
+    let mut adding_to = use_signal(|| None::<String>);
+    let mut draft = use_signal(String::new);
+    let mut menu = use_signal(|| None::<Menu>);
+    let mut renaming = use_signal(|| None::<String>);
+    let mut new_name = use_signal(String::new);
+
+    let add_card = {
+        let api = api.clone();
+        move |phase: String, department: String| {
+            let name = draft().trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            let api = api.clone();
+            action.run(async move {
+                let p = client::add_task(
+                    &api,
+                    pid,
+                    &NewPlanTask { name, phase, department, ..Default::default() },
+                )
+                .await?;
+                draft.set(String::new());
+                on_plan.call(p);
+                Ok(())
+            });
+        }
+    };
+    let phases_now = plan.phases.clone();
+    let save_phases = {
+        let api = api.clone();
+        move |list: Vec<Phase>, then_rename_new: bool| {
+            let api = api.clone();
+            let before: Vec<String> = phases_now.iter().map(|p| p.key.clone()).collect();
+            action.run(async move {
+                let p = client::set_phases(&api, pid, list).await?;
+                if then_rename_new && let Some(fresh) = p.phases.iter().find(|ph| !before.contains(&ph.key)) {
+                    new_name.set(fresh.name.clone());
+                    renaming.set(Some(fresh.key.clone()));
+                } else {
+                    renaming.set(None);
+                }
+                on_plan.call(p);
+                Ok(())
+            });
+        }
+    };
+    let send_edit = {
+        let api = api.clone();
+        move |id: NodeRef, edit: EditPlanTask| {
+            let api = api.clone();
+            action.run(async move {
+                let p = client::edit_task(&api, id, &edit).await?;
+                on_plan.call(p);
+                Ok(())
+            });
+        }
+    };
+
+    let menu_now = menu();
+    let menu_el = match &menu_now {
+        None => rsx! {},
+        Some(m) => {
+            // Keep the menu on screen near the window's right and bottom edges.
+            let style = format!("left:min({}px, calc(100vw - 240px)); top:min({}px, calc(100vh - 240px))", m.x, m.y);
+            match &m.target {
+                MenuFor::Column { key, name } => {
+                    let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
+                    let name = name.clone();
+                    let phases = plan.phases.clone();
+                    let sp = save_phases.clone();
+                    let is_phase = !key.is_empty();
+                    rsx! {
+                        div { class: "ctx-menu", style: "{style}",
+                            div { class: "ctx-title", "{name}" }
+                            if work {
+                                button { onclick: move |_| { draft.set(String::new()); adding_to.set(Some(k1.clone())); menu.set(None); }, "Add card" }
+                                button { onclick: move |_| { on_details.call(k2.clone()); menu.set(None); }, "Add card with details…" }
+                            }
+                            if manage && is_phase {
+                                div { class: "ctx-sep" }
+                                button { onclick: move |_| { new_name.set(name.clone()); renaming.set(Some(k3.clone())); menu.set(None); }, "Rename phase" }
+                                button {
+                                    onclick: move |_| {
+                                        let mut list = phases.clone();
+                                        let at = list.iter().position(|p| p.key == k4).map(|i| i + 1).unwrap_or(list.len());
+                                        list.insert(at, Phase::new("", "New phase"));
+                                        sp(list, true);
+                                        menu.set(None);
+                                    },
+                                    "Add a phase after this one"
+                                }
+                            }
+                            if !work {
+                                div { class: "ctx-note muted", "Only project members can add cards." }
+                            }
+                        }
+                    }
+                }
+                MenuFor::Card(id) => {
+                    let id = *id;
+                    match plan.task(id).cloned() {
+                        None => rsx! {},
+                        Some(t) => {
+                            let mine = timer().on(id, None).cloned();
+                            let (c1, c2, c3) = (controls.clone(), controls.clone(), controls.clone());
+                            let (e1, e2) = (send_edit.clone(), send_edit.clone());
+                            let next = match t.stage {
+                                Stage::Todo => Some(Stage::Doing),
+                                Stage::Doing => Some(Stage::Review),
+                                Stage::Review => Some(Stage::Done),
+                                Stage::Done => None,
+                            };
+                            let tag = WorkTag { item: String::new(), item_label: String::new(), rate_class: t.rate_class.clone() };
+                            let billable = t.billable;
+                            let me_id = me.person;
+                            rsx! {
+                                div { class: "ctx-menu", style: "{style}",
+                                    div { class: "ctx-title", "{t.name}" }
+                                    button { onclick: move |_| { on_pick.call(id); menu.set(None); }, "Open" }
+                                    if work {
+                                        match &mine {
+                                            Some(m) if m.running => rsx! {
+                                                button { onclick: move |_| { c1.pause(); menu.set(None); }, "Pause timer" }
+                                                button { onclick: move |_| { c2.stop(None); menu.set(None); }, "Stop timer and save" }
+                                            },
+                                            Some(_) => rsx! {
+                                                button { onclick: move |_| { c1.resume(); menu.set(None); }, "Resume timer" }
+                                                button { onclick: move |_| { c2.stop(None); menu.set(None); }, "Stop timer and save" }
+                                            },
+                                            None => rsx! {
+                                                button { onclick: move |_| { c3.start(id, tag.clone(), billable); menu.set(None); }, "Start timer" }
+                                            },
+                                        }
+                                        div { class: "ctx-sep" }
+                                        if let Some(n) = next {
+                                            button { onclick: move |_| { e1(id, EditPlanTask { stage: Some(n), ..Default::default() }); menu.set(None); }, "Move to {n.label()}" }
+                                        }
+                                        if t.assignee != Some(me_id) {
+                                            button { onclick: move |_| { e2(id, EditPlanTask { assignee: Some(Some(me_id)), ..Default::default() }); menu.set(None); }, "Assign to me" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
     rsx! {
+        if menu_now.is_some() {
+            div { class: "ctx-backdrop",
+                onclick: move |_| menu.set(None),
+                oncontextmenu: move |e: MouseEvent| { e.prevent_default(); menu.set(None); },
+            }
+            {menu_el}
+        }
         div { class: "board",
             for (key, name) in cols.iter() {
                 {
                     let here: Vec<&PlanTaskDto> = tasks.iter().filter(|t| in_column(&plan, t, key)).collect();
                     let finished = here.iter().filter(|t| t.done()).count();
+                    let logged: u32 = here.iter().map(|t| t.time.minutes).sum();
+                    let dept = usual_department(&here);
+                    let (k_menu, n_menu) = (key.clone(), name.clone());
+                    let k_plus = key.clone();
+                    let open_here = adding_to() == Some(key.clone());
+                    let is_renaming = renaming() == Some(key.clone()) && !key.is_empty();
+                    let add = add_card.clone();
+                    let add2 = add_card.clone();
+                    let (k_add, d_add) = (key.clone(), dept.clone());
+                    let (k_add2, d_add2) = (key.clone(), dept.clone());
+                    let k_ren = key.clone();
+                    let phases = plan.phases.clone();
+                    let sp = save_phases.clone();
                     rsx! {
                         div { key: "{key}-{name}", class: "board-col",
+                            oncontextmenu: move |e: MouseEvent| {
+                                e.prevent_default();
+                                let c = e.client_coordinates();
+                                menu.set(Some(Menu { x: c.x, y: c.y, target: MenuFor::Column { key: k_menu.clone(), name: n_menu.clone() } }));
+                            },
                             div { class: "board-col-head",
-                                span { "{name}" }
-                                span { class: "muted", "{finished}/{here.len()}" }
+                                if is_renaming {
+                                    input { class: "inline-input", value: "{new_name}", autofocus: true,
+                                        oninput: move |e| new_name.set(e.value()),
+                                        onkeydown: move |e: KeyboardEvent| {
+                                            if e.key() == Key::Enter {
+                                                let mut list = phases.clone();
+                                                if let Some(p) = list.iter_mut().find(|p| p.key == k_ren) { p.name = new_name(); }
+                                                sp(list, false);
+                                            } else if e.key() == Key::Escape {
+                                                renaming.set(None);
+                                            }
+                                        } }
+                                } else {
+                                    span { class: "board-col-name", "{name}" }
+                                }
+                                span { class: "board-col-tools",
+                                    if logged > 0 { span { class: "muted", title: "Time logged in this phase", "{hours_minutes(logged)}" } }
+                                    span { class: "muted", "{finished}/{here.len()}" }
+                                    if work {
+                                        button { class: "tbtn plus", title: "Add a card to {name}",
+                                            onclick: move |_| {
+                                                if adding_to() == Some(k_plus.clone()) {
+                                                    adding_to.set(None);
+                                                } else {
+                                                    draft.set(String::new());
+                                                    adding_to.set(Some(k_plus.clone()));
+                                                }
+                                            },
+                                            "+"
+                                        }
+                                    }
+                                }
+                            }
+                            if open_here {
+                                div { class: "quick-add",
+                                    input { class: "inline-input", placeholder: "Card name, then Enter", value: "{draft}", autofocus: true,
+                                        oninput: move |e| draft.set(e.value()),
+                                        onkeydown: move |e: KeyboardEvent| {
+                                            if e.key() == Key::Enter {
+                                                add(k_add.clone(), d_add.clone());
+                                            } else if e.key() == Key::Escape {
+                                                adding_to.set(None);
+                                            }
+                                        } }
+                                    div { class: "quick-add-row",
+                                        span { class: "muted", "{dept}" }
+                                        Button { small: true, primary: true, busy: action.busy(), onclick: move |_| add2(k_add2.clone(), d_add2.clone()), "Add" }
+                                        Button { small: true, onclick: move |_| adding_to.set(None), "Done" }
+                                    }
+                                }
                             }
                             for t in here.iter() {
                                 {
@@ -258,9 +536,20 @@ fn Board(plan: PlanDto, tasks: Vec<PlanTaskDto>, selected: Option<NodeRef>, on_p
                                     if t.done() { class.push_str(" done"); }
                                     if t.late { class.push_str(" late"); }
                                     if selected == Some(id) { class.push_str(" picked"); }
+                                    let mine = timer().on(id, None).is_some();
+                                    if mine { class.push_str(" timing"); }
+                                    let others: Vec<String> = t.timers.iter().filter(|x| x.person != me.person).map(|x| person_name(&directory, &x.person)).collect();
                                     let ticks = t.checklist.iter().filter(|c| c.done).count();
+                                    let tag = WorkTag { item: String::new(), item_label: String::new(), rate_class: t.rate_class.clone() };
+                                    let over = t.hours > 0 && t.time.minutes > t.hours * 60;
                                     rsx! {
                                         div { key: "{id}", class: "{class}", onclick: move |_| on_pick.call(id),
+                                            oncontextmenu: move |e: MouseEvent| {
+                                                e.prevent_default();
+                                                e.stop_propagation();
+                                                let c = e.client_coordinates();
+                                                menu.set(Some(Menu { x: c.x, y: c.y, target: MenuFor::Card(id) }));
+                                            },
                                             div { class: "card-title", "{t.name}" }
                                             div { class: "card-meta",
                                                 DeptPill { name: t.department.clone() }
@@ -276,7 +565,31 @@ fn Board(plan: PlanDto, tasks: Vec<PlanTaskDto>, selected: Option<NodeRef>, on_p
                                                     if !t.waiting_on.is_empty() && !t.done() { span { title: "Waiting on unfinished tasks", "⏳ waiting on {t.waiting_on.len()}" } }
                                                 }
                                             }
+                                            div { class: "card-meta card-clock",
+                                                span { class: if over { "muted late-text" } else { "muted" },
+                                                    title: "Time logged / estimate",
+                                                    if t.time.minutes > 0 {
+                                                        "⏱ {hours_minutes(t.time.minutes)}"
+                                                        if t.hours > 0 { " / {t.hours}h" }
+                                                    } else if t.hours > 0 {
+                                                        "{t.hours}h est."
+                                                    }
+                                                    if !t.billable { span { class: "nb", title: "Non-billable by default", " · NB" } }
+                                                }
+                                                if !others.is_empty() { span { class: "live-dot", title: "Timing this card now", "● {others.join(\", \")}" } }
+                                                if work && !t.done() {
+                                                    TimerButtons { task: id, tag, billable: t.billable, compact: true, any_step: true }
+                                                }
+                                            }
                                         }
+                                    }
+                                }
+                            }
+                            if work && !open_here {
+                                {
+                                    let k = key.clone();
+                                    rsx! {
+                                        button { class: "board-add", onclick: move |_| { draft.set(String::new()); adding_to.set(Some(k.clone())); }, "+ Add a card" }
                                     }
                                 }
                             }
@@ -488,10 +801,10 @@ fn ApplyTemplatePod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto
 }
 
 #[component]
-fn AddTaskPod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto>) -> Element {
+fn AddTaskPod(plan: PlanDto, phase: Option<String>, action: Action, on_plan: EventHandler<PlanDto>) -> Element {
     let api = use_api();
     let mut name = use_signal(String::new);
-    let first_phase = plan.phases.first().map(|p| p.key.clone()).unwrap_or_default();
+    let first_phase = phase.unwrap_or_else(|| plan.phases.first().map(|p| p.key.clone()).unwrap_or_default());
     let mut phase = use_signal(move || first_phase.clone());
     let mut department = use_signal(|| "Engineering".to_string());
     let mut assignee = use_signal(|| None::<NodeRef>);

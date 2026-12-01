@@ -17,6 +17,44 @@ pub fn project_rate(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/rate")
 }
 
+pub fn project_rates(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/rates")
+}
+
+pub fn rate_schedule() -> String {
+    format!("{BASE}/rate-schedule")
+}
+
+pub fn rate_classes() -> String {
+    format!("{BASE}/rate-classes")
+}
+
+pub async fn set_rate_schedule(api: &ApiClient, body: &RateSchedule) -> Result<RateSchedule, ApiError> {
+    api.put(&rate_schedule(), body).await
+}
+
+/// Stop overriding the office rate for one type of work on a project.
+pub async fn clear_class_rate(
+    api: &ApiClient,
+    project: impl Display,
+    class: &str,
+) -> Result<ProjectRates, ApiError> {
+    api.delete_json(&format!("{}/{}", project_rates(project), encode(class)))
+        .await
+}
+
+/// Just enough percent-encoding for a path segment (spaces, slashes ...).
+fn encode(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
 pub fn invoices() -> String {
     format!("{BASE}/invoices")
 }

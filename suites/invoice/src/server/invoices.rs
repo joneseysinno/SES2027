@@ -3,7 +3,7 @@ use ses_ports::{
 };
 use time::Duration;
 
-use super::money::{from_cents, line_cents};
+use super::money::{from_cents, line_cents, to_cents};
 use super::pdf;
 use super::service::{InvoiceRec, InvoiceService, LineRec, Stored, fmt_date, parse_date, today};
 use crate::dto::*;
@@ -96,15 +96,15 @@ impl InvoiceService {
     }
 
     /// Draw every approved, billable, unbilled entry (optionally up to a date)
-    /// into a new draft invoice at the project's current rate.
+    /// into a new draft invoice. Each line is priced by its type of work:
+    /// the project's rate for that type, else the office's, else the
+    /// project's default rate.
     pub fn create_draft(&self, p: &Principal, new: NewInvoice) -> SesResult<InvoiceDetail> {
         Self::require_manage(p)?;
         let _lock = self.graph.command();
 
         let info = self.projects.project_info(new.project)?;
-        let (_, rate) = self.latest_rate(new.project)?.ok_or_else(|| {
-            SesError::Conflict("Set an hourly rate for this project before invoicing it.".into())
-        })?;
+        let rates = self.rates_of(new.project)?;
         let through = match new
             .through
             .as_deref()
@@ -137,13 +137,47 @@ impl InvoiceService {
                 "There is no approved, billable time left to invoice for this project.".into(),
             ));
         }
+        // Price every line before writing anything, and name every type of
+        // work that has no rate, so one fix covers them all.
+        let mut priced = Vec::with_capacity(billable.len());
+        let mut missing: Vec<String> = Vec::new();
+        for entry in &billable {
+            match resolve_rate(&rates, &entry.rate_class) {
+                Some(r) => priced.push(to_cents(r, "The rate")?),
+                None => {
+                    let name = if entry.rate_class.trim().is_empty() {
+                        "time with no type of work".to_string()
+                    } else {
+                        entry.rate_class.trim().to_string()
+                    };
+                    if !missing.contains(&name) {
+                        missing.push(name);
+                    }
+                    priced.push(0);
+                }
+            }
+        }
+        if !missing.is_empty() {
+            return Err(SesError::Conflict(format!(
+                "Set a rate before invoicing: {}. Set it on the office rate schedule, on this project, or give the project a default rate.",
+                missing.join(", ")
+            )));
+        }
 
         let invoice = self.graph.alloc_node(spaces::INVOICE)?;
         let mut line_nodes = Vec::with_capacity(billable.len());
         let mut line_recs = Vec::with_capacity(billable.len());
-        for entry in &billable {
+        for (entry, rate_cents) in billable.iter().zip(priced.iter().copied()) {
             line_nodes.push(self.graph.alloc_node(spaces::INVOICE_LINE)?);
             let note = entry.note.trim();
+            let what = if !note.is_empty() {
+                note.to_string()
+            } else if !entry.item_label.trim().is_empty() {
+                entry.item_label.trim().to_string()
+            } else {
+                "Professional services".to_string()
+            };
+            let class = entry.rate_class.trim();
             line_recs.push(LineRec {
                 entry: entry.entry,
                 date: entry.date.clone(),
@@ -151,14 +185,14 @@ impl InvoiceService {
                     .people
                     .display_name(&entry.person)
                     .unwrap_or_else(|| "Staff".into()),
-                description: if note.is_empty() {
-                    "Professional services".into()
+                description: if class.is_empty() {
+                    what
                 } else {
-                    note.to_string()
+                    format!("{class}: {what}")
                 },
                 minutes: entry.minutes,
-                rate_cents: rate.cents,
-                amount_cents: line_cents(entry.minutes, rate.cents),
+                rate_cents,
+                amount_cents: line_cents(entry.minutes, rate_cents),
             });
         }
         let total_cents: i64 = line_recs.iter().map(|l| l.amount_cents).sum();
@@ -175,7 +209,11 @@ impl InvoiceService {
             due_date: None,
             terms_days: DEFAULT_TERMS_DAYS,
             notes,
-            rate_cents: rate.cents,
+            rate_cents: rates
+                .default
+                .map(|r| to_cents(r, "The rate"))
+                .transpose()?
+                .unwrap_or(0),
             total_cents,
             created_by: p.person,
             created_at: now_ms(),

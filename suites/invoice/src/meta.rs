@@ -7,6 +7,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::INVOICE,
     spaces::INVOICE_LINE,
     spaces::PAYMENT,
+    spaces::RATE_SCHEDULE,
 ];
 
 impl SuiteMeta for InvoiceSuite {

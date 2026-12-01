@@ -94,6 +94,7 @@ fn entry(task: NodeRef, minutes: u32) -> NewTimeEntry {
         minutes,
         note: "work".into(),
         billable: true,
+        tag: Default::default(),
     }
 }
 
@@ -311,7 +312,8 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 date: today(),
                 minutes: 30,
                 note: String::new(),
-                billable: true
+                billable: true,
+                rate_class: None,
             }
         ),
         Err(SesError::Forbidden(_))
@@ -326,6 +328,7 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 minutes: 120,
                 note: "more".into(),
                 billable: true,
+                rate_class: None,
             },
         )
         .unwrap();
@@ -341,7 +344,8 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 date: today(),
                 minutes: 5,
                 note: String::new(),
-                billable: true
+                billable: true,
+                rate_class: None,
             }
         ),
         Err(SesError::Conflict(_))
@@ -480,6 +484,7 @@ fn non_billable_time_never_reaches_invoicing() {
             &eng,
             NewTimeEntry {
                 billable: false,
+                tag: Default::default(),
                 ..entry(task.id, 60)
             },
         )
@@ -814,4 +819,114 @@ fn next_project_code_counts_every_project() {
     let admin = person(&w, "adm", &[Role::Admin]);
     let projects = w.svc.list_projects(&admin).unwrap();
     assert_eq!(projects[0].site.one_line(), "Mortensen, UT");
+}
+
+#[test]
+fn a_timer_switches_pauses_and_saves_tagged_time() {
+    use ses_ports::{EditTimer, StartTimer, StopTimer, WorkTag};
+    let w = world();
+    let boss = person(&w, "boss", &[Role::Engineer]);
+    let (project, task) = start_project(&w, &boss);
+    let other = w
+        .svc
+        .create_task(
+            &boss,
+            project.id,
+            NewTask {
+                name: "Drawings".into(),
+                description: String::new(),
+                assignee: None,
+            },
+        )
+        .unwrap();
+    let start = |task: NodeRef, item: &str| StartTimer {
+        task,
+        tag: WorkTag {
+            item: item.into(),
+            item_label: format!("step {item}"),
+            rate_class: "Engineering".into(),
+        },
+        billable: true,
+        note: String::new(),
+        offset_minutes: -420,
+    };
+
+    assert!(w.svc.my_timer(&boss).unwrap().is_none());
+    let first = w.svc.start_timer(&boss, start(task.id, "a")).unwrap();
+    assert!(first.timer.as_ref().unwrap().running);
+    // A task with a timer on it cannot be deleted.
+    assert!(matches!(
+        w.svc.delete_task(&boss, task.id),
+        Err(SesError::Conflict(_))
+    ));
+
+    // Starting another switches: the first goes away (too short to save).
+    let second = w.svc.start_timer(&boss, start(other.id, "")).unwrap();
+    assert!(second.saved.is_empty());
+    let mine = w.svc.my_timer(&boss).unwrap().unwrap();
+    assert_eq!(mine.task, other.id);
+    assert_eq!(mine.task_name, "Drawings");
+
+    let paused = w.svc.pause_timer(&boss).unwrap().timer.unwrap();
+    assert!(!paused.running);
+    let resumed = w.svc.resume_timer(&boss).unwrap().timer.unwrap();
+    assert!(resumed.running);
+    assert_eq!(resumed.segments.len(), 2);
+
+    // Change the rate while it runs, then stop with the real time.
+    w.svc
+        .edit_timer(
+            &boss,
+            EditTimer {
+                tag: Some(WorkTag {
+                    item: "b".into(),
+                    item_label: "Check shear walls".into(),
+                    rate_class: "Drafting".into(),
+                }),
+                billable: Some(false),
+                note: None,
+            },
+        )
+        .unwrap();
+    let done = w
+        .svc
+        .stop_timer(
+            &boss,
+            StopTimer {
+                offset_minutes: -420,
+                minutes: Some(45),
+                note: Some("checked".into()),
+            },
+        )
+        .unwrap();
+    assert!(done.timer.is_none());
+    assert_eq!(done.saved.len(), 1);
+    assert_eq!(done.saved[0].minutes, 45);
+    let mine = w.svc.my_time(&boss).unwrap();
+    let e = mine.iter().find(|e| e.id == done.saved[0].entry).unwrap();
+    assert_eq!(e.status, TimeStatus::Draft);
+    assert!(!e.billable);
+    assert_eq!(e.note, "checked");
+    assert_eq!(e.tag.item_label, "Check shear walls");
+    assert_eq!(e.tag.rate_class, "Drafting");
+    assert!(w.svc.my_timer(&boss).unwrap().is_none());
+
+    // A whole day plus is refused, and the timer survives to be corrected.
+    w.svc.start_timer(&boss, start(task.id, "")).unwrap();
+    assert!(matches!(
+        w.svc.stop_timer(
+            &boss,
+            StopTimer {
+                offset_minutes: 0,
+                minutes: Some(25 * 60),
+                note: None,
+            }
+        ),
+        Err(SesError::Invalid(_))
+    ));
+    assert!(w.svc.my_timer(&boss).unwrap().is_some());
+    w.svc.discard_timer(&boss).unwrap();
+    assert!(w.svc.my_timer(&boss).unwrap().is_none());
+    // With the timer gone (and no time on it) the task can go.
+    w.svc.delete_task(&boss, task.id).unwrap();
 }

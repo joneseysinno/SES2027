@@ -33,7 +33,7 @@ pub fn BillingFrame(children: Element) -> Element {
                     RibbonGroup { label: "Invoices",
                         RibbonLink { to: list, label: "All invoices", active: !rate_active }
                         if show_rate {
-                            RibbonLink { to: rate, label: "Hourly rate", active: rate_active }
+                            RibbonLink { to: rate, label: "Rates", active: rate_active }
                         }
                     }
                 }

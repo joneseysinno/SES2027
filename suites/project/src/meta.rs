@@ -8,6 +8,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::TASK,
     spaces::TIME_ENTRY,
     spaces::ACTIVITY,
+    spaces::TIMER,
 ];
 
 impl SuiteMeta for ProjectSuite {

@@ -13,4 +13,6 @@ ses-ui = { workspace = true }
 suite-plan = { workspace = true, features = ["client"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
+time = { workspace = true, features = ["local-offset"] }
+tokio = { workspace = true, features = ["time"] }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"] }

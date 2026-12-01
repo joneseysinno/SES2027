@@ -278,6 +278,8 @@ fn PhaseTasks(
                 hours: 0,
                 depends_on: after,
                 checklist: Vec::new(),
+                rate_class: String::new(),
+                billable: true,
             };
             // Keep phase order in storage too: after the phase's last task.
             let at = b

@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{
     Endpoint, GraphExt, NewEdge, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, SesError,
-    SesResult, WorkTask, now_ms, spaces,
+    SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -135,7 +135,10 @@ impl PlanService {
         task: &WorkTask,
         done: &BTreeSet<NodeRef>,
         today: &str,
+        time: &[&TaskTime],
+        timers: &[&TimerDto],
     ) -> PlanTaskDto {
+        let checklist = keyed(item.checklist.clone());
         // The project suite's done flag wins: someone may have ticked the task
         // off (or reopened it) on the Tasks list.
         let stage = match (task.done, item.stage) {
@@ -163,14 +166,35 @@ impl PlanService {
                 .filter(|d| !done.contains(d))
                 .copied()
                 .collect(),
-            checklist: item.checklist.clone(),
+            time: card_time(&checklist, time),
+            checklist,
             late,
+            rate_class: if item.rate_class.is_empty() {
+                item.department.clone()
+            } else {
+                item.rate_class.clone()
+            },
+            rate_class_set: !item.rate_class.is_empty(),
+            billable: item.billable,
+            started_at: item.started_at,
+            done_at: if stage == Stage::Done { item.done_at } else { None },
+            timers: timers.iter().map(|t| (*t).clone()).collect(),
         }
     }
 
     fn dto(&self, project: NodeRef, rec: &PlanRec, access: ProjectAccess) -> SesResult<PlanDto> {
         let tasks = self.work.tasks(project)?;
         let today = today();
+        let entries = self.work.time_on_tasks(project)?;
+        let timers = self.work.timers_on(project)?;
+        let mut time_of: BTreeMap<NodeRef, Vec<&TaskTime>> = BTreeMap::new();
+        for e in &entries {
+            time_of.entry(e.task).or_default().push(e);
+        }
+        let mut timers_of: BTreeMap<NodeRef, Vec<&TimerDto>> = BTreeMap::new();
+        for t in &timers {
+            timers_of.entry(t.task).or_default().push(t);
+        }
         let joined = self.joined(rec, &tasks);
         let done: BTreeSet<NodeRef> = joined
             .iter()
@@ -190,7 +214,14 @@ impl PlanService {
                 (
                     phase_rank(&item.phase),
                     i,
-                    Self::task_dto(item, task, &done, &today),
+                    Self::task_dto(
+                        item,
+                        task,
+                        &done,
+                        &today,
+                        time_of.get(&task.id).map(Vec::as_slice).unwrap_or(&[]),
+                        timers_of.get(&task.id).map(Vec::as_slice).unwrap_or(&[]),
+                    ),
                 )
             })
             .collect();
@@ -252,7 +283,7 @@ impl PlanService {
                 out.push(MyWorkItem {
                     project: summary.clone(),
                     phase,
-                    task: Self::task_dto(item, &t, &done, &today),
+                    task: Self::task_dto(item, &t, &done, &today, &[], &[]),
                 });
             }
         }
@@ -352,14 +383,11 @@ impl PlanService {
                 due: Some(fmt_date(d)),
                 hours: t.hours,
                 depends_on: t.depends_on.iter().filter_map(|k| ids.get(k.as_str()).copied()).collect(),
-                checklist: t
-                    .checklist
-                    .iter()
-                    .map(|c| CheckItem {
-                        text: c.clone(),
-                        done: false,
-                    })
-                    .collect(),
+                checklist: keyed(t.checklist.iter().map(CheckItem::new).collect()),
+                rate_class: t.rate_class.trim().to_string(),
+                billable: t.billable,
+                started_at: None,
+                done_at: None,
             });
         }
         if rec.start.is_none() {
@@ -467,8 +495,7 @@ impl PlanService {
             start,
             due,
             hours: new.hours,
-            depends_on: Vec::new(),
-            checklist: Vec::new(),
+            ..Default::default()
         });
         self.save(node, rec.clone(), Vec::new())?;
         self.dto(project, &rec, access)
@@ -559,7 +586,24 @@ impl PlanService {
             if done != current.done {
                 self.work.set_task_done(p, task, done)?;
             }
+            let now = now_ms();
+            if stage != Stage::Todo && item.started_at.is_none() {
+                item.started_at = Some(now);
+            }
+            if done {
+                if item.stage != Stage::Done || item.done_at.is_none() {
+                    item.done_at = Some(now);
+                }
+            } else {
+                item.done_at = None;
+            }
             item.stage = stage;
+        }
+        if let Some(class) = edit.rate_class {
+            item.rate_class = class.trim().chars().take(60).collect();
+        }
+        if let Some(b) = edit.billable {
+            item.billable = b;
         }
 
         if let Some(phase) = edit.phase {
@@ -576,14 +620,17 @@ impl PlanService {
             item.depends_on = deps.into_iter().filter(|d| seen.insert(*d)).collect();
         }
         if let Some(list) = edit.checklist {
-            item.checklist = list
-                .into_iter()
-                .map(|c| CheckItem {
-                    text: c.text.trim().to_string(),
-                    done: c.done,
-                })
-                .filter(|c| !c.text.is_empty())
-                .collect();
+            item.checklist = keyed(
+                list.into_iter()
+                    .map(|c| CheckItem {
+                        key: c.key.trim().chars().take(40).collect(),
+                        text: c.text.trim().chars().take(200).collect(),
+                        done: c.done,
+                        rate_class: c.rate_class.trim().chars().take(60).collect(),
+                    })
+                    .filter(|c| !c.text.is_empty())
+                    .collect(),
+            );
         }
         item.start = start;
         item.due = due;
@@ -780,6 +827,8 @@ impl PlanService {
                             .filter_map(|d| key_of.get(d).cloned())
                             .collect(),
                         checklist: i.checklist.iter().map(|c| c.text.clone()).collect(),
+                        rate_class: i.rate_class.clone(),
+                        billable: i.billable,
                     }
                 })
                 .collect(),
@@ -800,4 +849,68 @@ fn check_order(start: &Option<String>, due: &Option<String>) -> SesResult<()> {
         return Err(SesError::Invalid("The due date is before the start".into()));
     }
     Ok(())
+}
+
+/// Give every step a key, keeping the ones it has. Keys stay unique inside
+/// the card, so time recorded on a step finds it again.
+pub(super) fn keyed(list: Vec<CheckItem>) -> Vec<CheckItem> {
+    let mut taken: BTreeSet<String> = BTreeSet::new();
+    let mut out = Vec::with_capacity(list.len());
+    for mut c in list {
+        if c.key.is_empty() || taken.contains(&c.key) {
+            c.key = make_key(&c.text, &taken);
+        }
+        taken.insert(c.key.clone());
+        out.push(c);
+    }
+    out
+}
+
+/// Sum a card's time entries: totals, by step, by person and by rate.
+pub(super) fn card_time(checklist: &[CheckItem], entries: &[&TaskTime]) -> CardTime {
+    let mut out = CardTime::default();
+    let mut steps: BTreeMap<String, StepTime> = BTreeMap::new();
+    let mut people: BTreeMap<NodeRef, u32> = BTreeMap::new();
+    let mut rates: BTreeMap<String, u32> = BTreeMap::new();
+    for e in entries {
+        out.minutes += e.minutes;
+        out.entries += 1;
+        if e.billable {
+            out.billable_minutes += e.minutes;
+        }
+        let s = steps.entry(e.tag.item.clone()).or_insert_with(|| StepTime {
+            key: e.tag.item.clone(),
+            label: e.tag.item_label.clone(),
+            ..Default::default()
+        });
+        s.minutes += e.minutes;
+        if e.billable {
+            s.billable_minutes += e.minutes;
+        }
+        *people.entry(e.person).or_default() += e.minutes;
+        *rates.entry(e.tag.rate_class.clone()).or_default() += e.minutes;
+        if out.first_day.as_deref().is_none_or(|d| e.date.as_str() < d) {
+            out.first_day = Some(e.date.clone());
+        }
+        if out.last_day.as_deref().is_none_or(|d| e.date.as_str() > d) {
+            out.last_day = Some(e.date.clone());
+        }
+    }
+    // The card itself, then its steps in order (with their current text),
+    // then steps removed since.
+    if let Some(s) = steps.remove("") {
+        out.by_step.push(s);
+    }
+    for c in checklist {
+        if let Some(mut s) = steps.remove(&c.key) {
+            s.label = c.text.clone();
+            out.by_step.push(s);
+        }
+    }
+    out.by_step.extend(steps.into_values());
+    out.by_person = people.into_iter().collect();
+    out.by_person.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    out.by_rate = rates.into_iter().collect();
+    out.by_rate.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    out
 }

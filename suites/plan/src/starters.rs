@@ -12,6 +12,9 @@ const ENG: &str = "Engineering";
 const DRAFT: &str = "Drafting";
 const CM: &str = "Construction Management";
 
+/// Starter tasks whose time is not billed by default.
+const NON_BILLABLE: &[&str] = &["open-job", "closeout"];
+
 /// `(starter key, template)` for every starter.
 pub fn all() -> Vec<(&'static str, TemplateBody)> {
     vec![
@@ -70,6 +73,10 @@ impl Builder {
             hours,
             depends_on: depends_on.iter().map(|s| s.to_string()).collect(),
             checklist: checklist.iter().map(|s| s.to_string()).collect(),
+            rate_class: String::new(),
+            // Opening and closing the job is office overhead, not work the
+            // client pays for by the hour.
+            billable: !NON_BILLABLE.contains(&key),
         });
         self
     }

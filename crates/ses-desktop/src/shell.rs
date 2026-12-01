@@ -78,6 +78,9 @@ pub fn Shell() -> Element {
                     }
                 }
                 div { class: "spacer" }
+                suite_plan_ui::TimerBar {
+                    on_open: move |project: ses_ports::NodeRef| { navigator().push(format!("/projects/{project}/plan")); }
+                }
                 div { class: "userbox",
                     div { class: "name", "{me.name}" }
                     div { class: "roles", "{roles}" }

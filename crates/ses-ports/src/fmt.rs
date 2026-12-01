@@ -67,6 +67,26 @@ pub fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// The calendar day (`YYYY-MM-DD`) that instant `ms` falls on for someone
+/// `offset_minutes` east of UTC (Denver in winter is -420).
+pub fn local_date(ms: i64, offset_minutes: i32) -> String {
+    let secs = ms.div_euclid(1000) + i64::from(offset_minutes) * 60;
+    let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+/// The first instant (ms) after `ms` at which the local day changes.
+pub fn next_local_midnight(ms: i64, offset_minutes: i32) -> i64 {
+    let off = i64::from(offset_minutes) * 60_000;
+    ((ms + off).div_euclid(86_400_000) + 1) * 86_400_000 - off
+}
+
+/// `3725000` ms -> `1:02:05`.
+pub fn clock(ms: i64) -> String {
+    let s = ms.max(0) / 1000;
+    format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60)
+}
+
 /// A short timestamp such as `2026-11-19 14:05` (UTC).
 pub fn stamp(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
@@ -140,6 +160,14 @@ mod tests {
         assert_eq!(stamp(0), "1970-01-01 00:00");
         assert_eq!(stamp(1_700_000_000_000), "2023-11-14 22:13");
         assert_eq!(civil_from_days(19_723), (2024, 1, 1));
+        // 2026-12-02 03:00 UTC is still Dec 1 in Denver (UTC-7).
+        let ms = 1_796_180_400_000;
+        assert_eq!(local_date(ms, 0), "2026-12-02");
+        assert_eq!(local_date(ms, -420), "2026-12-01");
+        let mid = next_local_midnight(ms, -420);
+        assert_eq!(local_date(mid, -420), "2026-12-02");
+        assert_eq!(local_date(mid - 1, -420), "2026-12-01");
+        assert_eq!(clock(3_725_000), "1:02:05");
         assert_eq!(today().len(), 10);
     }
 }

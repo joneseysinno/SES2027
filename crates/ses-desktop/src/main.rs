@@ -140,6 +140,8 @@ fn SignedIn(principal: Principal) -> Element {
     use_context_provider(|| principal.clone());
     // One people directory for every screen (see `ses_ui::use_directory`).
     ses_ui::provide_directory();
+    // One timer for the whole app (the server keeps it; see suite-plan-ui).
+    suite_plan_ui::provide_timer();
     rsx! { Router::<Route> {} }
 }
 

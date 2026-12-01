@@ -735,3 +735,65 @@ async fn a_starter_template_becomes_a_planned_project() {
     let (_, feed) = call(&h, Method::GET, &format!("/api/project/projects/{pid}/activity"), Some(&token), None).await;
     assert!(feed.to_string().contains("from template"), "{feed}");
 }
+
+#[tokio::test]
+async fn a_card_timer_saves_tagged_time_that_invoices_at_its_type_of_work() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+
+    // Anyone signed in can read the types of work (no money in it).
+    let (status, classes) = call(&h, Method::GET, "/api/invoice/rate-classes", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(classes[1], "Engineering");
+
+    let (_, templates) = call(&h, Method::GET, "/api/plan/templates", Some(&token), None).await;
+    let bth = templates[2]["id"].as_str().unwrap();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Peak Cranes", "code": "PC" }))).await;
+    let (status, plan) = call(&h, Method::POST, "/api/plan/projects", Some(&token), Some(json!({
+        "project": { "code": "PC101", "name": "Spreader beam", "client": client["id"], "category": "BTH" },
+        "template": bth, "start": "2027-01-04"
+    }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    let card = plan["tasks"].as_array().unwrap().iter().find(|t| t["department"] == "Engineering").unwrap().clone();
+    let step = card["checklist"][0].clone();
+    assert!(!step["key"].as_str().unwrap().is_empty());
+
+    // Start on a step, check it is running, then stop with the real time.
+    let (status, started) = call(&h, Method::POST, "/api/project/timer/start", Some(&token), Some(json!({
+        "task": card["id"], "item": step["key"], "item_label": step["text"], "rate_class": "Engineering",
+        "billable": true, "offset_minutes": -420
+    }))).await;
+    assert_eq!(status, StatusCode::OK, "{started}");
+    let (_, now) = call(&h, Method::GET, "/api/project/timer", Some(&token), None).await;
+    assert_eq!(now["running"], true);
+    assert_eq!(now["item_label"], step["text"]);
+    let (status, stopped) = call(&h, Method::POST, "/api/project/timer/stop", Some(&token), Some(json!({ "offset_minutes": -420, "minutes": 90 }))).await;
+    assert_eq!(status, StatusCode::OK, "{stopped}");
+    assert_eq!(stopped["saved"][0]["minutes"], 90);
+    let (_, none) = call(&h, Method::GET, "/api/project/timer", Some(&token), None).await;
+    assert!(none.is_null());
+
+    // The card shows it, split by step.
+    let (_, plan) = call(&h, Method::GET, &format!("/api/plan/projects/{pid}"), Some(&token), None).await;
+    let card_now = plan["tasks"].as_array().unwrap().iter().find(|t| t["id"] == card["id"]).unwrap().clone();
+    assert_eq!(card_now["time"]["minutes"], 90);
+    assert_eq!(card_now["time"]["by_step"][0]["key"], step["key"]);
+
+    // Submit, approve, and invoice at the office engineering rate.
+    let entry = stopped["saved"][0]["entry"].as_str().unwrap().to_string();
+    let (status, _) = call(&h, Method::POST, &format!("/api/project/time/{entry}/submit"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&h, Method::POST, &format!("/api/project/time/{entry}/approve"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = call(&h, Method::PUT, "/api/invoice/rate-schedule", Some(&token), Some(json!({
+        "classes": [{ "name": "Engineering", "hourly_rate": "160" }]
+    }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, invoice) = call(&h, Method::POST, "/api/invoice/invoices", Some(&token), Some(json!({ "project": pid }))).await;
+    assert_eq!(status, StatusCode::CREATED, "{invoice}");
+    assert_eq!(invoice["lines"][0]["rate"], "160.00");
+    assert_eq!(invoice["lines"][0]["amount"], "240.00");
+    assert!(invoice["lines"][0]["description"].as_str().unwrap().starts_with("Engineering: "));
+}

@@ -307,7 +307,7 @@ fn edits_are_checked() {
             b,
             EditPlanTask {
                 due: Some(None),
-                checklist: Some(vec![CheckItem { text: "Level 1".into(), done: true }]),
+                checklist: Some(vec![CheckItem { done: true, ..CheckItem::new("Level 1") }]),
                 ..Default::default()
             },
         )
@@ -422,6 +422,7 @@ fn tasks_with_time_cannot_be_removed() {
                 minutes: 30,
                 note: String::new(),
                 billable: true,
+                tag: Default::default(),
             },
         )
         .unwrap();
@@ -467,4 +468,124 @@ fn phases_can_be_renamed_but_not_dropped_while_full() {
         w.plan.set_phases(&eng, plan.project.id, phases),
         Err(SesError::Conflict(_))
     ));
+}
+
+#[test]
+fn a_card_splits_its_time_by_step_and_knows_how_long_it_took() {
+    use ses_ports::{StartTimer, StopTimer, WorkTag};
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let card = find(&plan, "Lateral design: shear walls, holdowns, diaphragms").clone();
+    assert_eq!(card.rate_class, "Engineering");
+    assert!(!card.rate_class_set);
+    assert!(card.billable);
+    assert!(card.checklist.iter().all(|c| !c.key.is_empty()));
+    // Opening the job is office overhead in the starters.
+    assert!(!find(&plan, "Open job, confirm scope and fee").billable);
+
+    // Bill this card at a different rate, and move it along.
+    let edited = w
+        .plan
+        .edit_task(
+            &eng,
+            card.id,
+            EditPlanTask {
+                rate_class: Some("Principal".into()),
+                stage: Some(Stage::Doing),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let card2 = edited.task(card.id).unwrap();
+    assert_eq!(card2.rate_class, "Principal");
+    assert!(card2.started_at.is_some());
+
+    // Time on two steps and on the card as a whole.
+    let step = |i: usize| card.checklist[i].clone();
+    let timed = |item: &str, label: &str, minutes: u32, billable: bool| {
+        w.project
+            .start_timer(
+                &eng,
+                StartTimer {
+                    task: card.id,
+                    tag: WorkTag {
+                        item: item.into(),
+                        item_label: label.into(),
+                        rate_class: "Principal".into(),
+                    },
+                    billable,
+                    note: String::new(),
+                    offset_minutes: 0,
+                },
+            )
+            .unwrap();
+        w.project
+            .stop_timer(
+                &eng,
+                StopTimer {
+                    minutes: Some(minutes),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+    };
+    timed(&step(1).key, &step(1).text, 90, true);
+    timed(&step(0).key, &step(0).text, 30, true);
+    timed(&step(1).key, &step(1).text, 15, false);
+    timed("", "", 20, true);
+
+    // A running timer shows on the card.
+    w.project
+        .start_timer(
+            &eng,
+            StartTimer {
+                task: card.id,
+                tag: WorkTag::default(),
+                billable: true,
+                note: String::new(),
+                offset_minutes: 0,
+            },
+        )
+        .unwrap();
+
+    let now = w.plan.plan(&eng, plan.project.id).unwrap();
+    let c = now.task(card.id).unwrap();
+    assert_eq!(c.time.minutes, 155);
+    assert_eq!(c.time.billable_minutes, 140);
+    assert_eq!(c.time.entries, 4);
+    let keys: Vec<&str> = c.time.by_step.iter().map(|s| s.key.as_str()).collect();
+    assert_eq!(keys, ["", step(0).key.as_str(), step(1).key.as_str()]);
+    let s1 = c.time.step(&step(1).key).unwrap();
+    assert_eq!((s1.minutes, s1.billable_minutes), (105, 90));
+    assert_eq!(c.time.by_person, vec![(eng.person, 155)]);
+    assert_eq!(c.timers.len(), 1);
+    assert!(c.timers[0].running);
+
+    // Renaming a step keeps its time with it (keys, not text, link them).
+    let mut list = c.checklist.clone();
+    list[1].text = "Shear wall lengths, nailing and straps".into();
+    list.push(CheckItem::new("Collector at the garage"));
+    let renamed = w
+        .plan
+        .edit_task(&eng, card.id, EditPlanTask { checklist: Some(list), ..Default::default() })
+        .unwrap();
+    let c = renamed.task(card.id).unwrap();
+    assert_eq!(c.checklist[1].key, step(1).key);
+    assert_eq!(
+        c.time.step(&step(1).key).unwrap().label,
+        "Shear wall lengths, nailing and straps"
+    );
+    assert!(!c.checklist.last().unwrap().key.is_empty());
+
+    // Finishing stamps the time; reopening clears it.
+    let done = w
+        .plan
+        .edit_task(&eng, card.id, EditPlanTask { stage: Some(Stage::Done), ..Default::default() })
+        .unwrap();
+    assert!(done.task(card.id).unwrap().done_at.is_some());
+    let reopened = w
+        .plan
+        .edit_task(&eng, card.id, EditPlanTask { stage: Some(Stage::Review), ..Default::default() })
+        .unwrap();
+    assert!(reopened.task(card.id).unwrap().done_at.is_none());
 }

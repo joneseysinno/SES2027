@@ -23,9 +23,31 @@ pub(super) enum Stored {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(super) struct RateRec {
     pub(super) project: NodeRef,
+    /// Zero clears a type-of-work rate (rates are kept as a history).
     pub(super) cents: i64,
     pub(super) set_by: NodeRef,
     pub(super) created_at: i64,
+    /// The type of work; empty for the project's default rate.
+    #[serde(default)]
+    pub(super) class: String,
+}
+
+/// The office rate schedule: one document.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub(super) struct ScheduleRec {
+    #[serde(default)]
+    pub(super) classes: Vec<ClassRec>,
+    #[serde(default)]
+    pub(super) updated_by: Option<NodeRef>,
+    #[serde(default)]
+    pub(super) updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct ClassRec {
+    pub(super) name: String,
+    #[serde(default)]
+    pub(super) cents: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

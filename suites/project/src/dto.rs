@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
+pub use ses_ports::WorkTag;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -225,6 +226,9 @@ pub struct TimeEntryDto {
     pub reject_reason: Option<String>,
     /// True once an invoice line bills this entry; it can no longer change.
     pub billed: bool,
+    /// The step inside the task and the rate that bills it.
+    #[serde(flatten, default)]
+    pub tag: WorkTag,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -236,6 +240,8 @@ pub struct NewTimeEntry {
     pub note: String,
     #[serde(default = "yes")]
     pub billable: bool,
+    #[serde(flatten, default)]
+    pub tag: WorkTag,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -246,6 +252,9 @@ pub struct UpdateTimeEntry {
     pub note: String,
     #[serde(default = "yes")]
     pub billable: bool,
+    /// A new rate for the entry; absent keeps the one it has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rate_class: Option<String>,
 }
 
 fn yes() -> bool {

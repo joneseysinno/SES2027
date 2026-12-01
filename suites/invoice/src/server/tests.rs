@@ -232,6 +232,8 @@ fn add_entry(w: &World, project: NodeRef, date: &str, minutes: u32) -> NodeRef {
             date: date.into(),
             minutes,
             note: format!("work on {date}"),
+            rate_class: String::new(),
+            item_label: String::new(),
         },
         None,
     ));
@@ -253,6 +255,7 @@ fn rate(w: &World, billing: &Principal, project: NodeRef, dollars: rust_decimal:
             project,
             SetRate {
                 hourly_rate: dollars,
+                ..Default::default()
             },
         )
         .unwrap();
@@ -290,7 +293,8 @@ fn rates_are_set_by_billing_validated_and_the_latest_wins() {
             &accountant,
             w.project,
             SetRate {
-                hourly_rate: dec!(100)
+                hourly_rate: dec!(100),
+                ..Default::default()
             }
         ),
         Err(SesError::Forbidden(_))
@@ -299,7 +303,7 @@ fn rates_are_set_by_billing_validated_and_the_latest_wins() {
         assert!(
             matches!(
                 w.svc
-                    .set_rate(&billing, w.project, SetRate { hourly_rate: bad }),
+                    .set_rate(&billing, w.project, SetRate { hourly_rate: bad, ..Default::default() }),
                 Err(SesError::Invalid(_))
             ),
             "{bad}"
@@ -310,7 +314,8 @@ fn rates_are_set_by_billing_validated_and_the_latest_wins() {
             &billing,
             NodeRef::new(spaces::PROJECT.id, 999),
             SetRate {
-                hourly_rate: dec!(100)
+                hourly_rate: dec!(100),
+                ..Default::default()
             }
         ),
         Err(SesError::NotFound(_))
@@ -964,4 +969,80 @@ fn the_pdf_renders_for_every_state_including_long_and_odd_invoices() {
         "pages: {}",
         parsed.get_pages().len()
     );
+}
+
+// ---- rates by type of work ---------------------------------------------
+
+#[test]
+fn each_line_is_priced_by_its_type_of_work() {
+    let w = world();
+    let billing = who(&w, &[Role::Billing]);
+    let drafter = who(&w, &[Role::Drafter]);
+
+    // Everyone can read the names; only billing sees or sets money.
+    assert_eq!(
+        w.svc.rate_class_names().unwrap(),
+        ["Office", "Engineering", "Drafting", "Construction Management"]
+    );
+    assert!(matches!(
+        w.svc.rate_schedule(&drafter),
+        Err(SesError::Forbidden(_))
+    ));
+
+    let tagged = |date: &str, minutes: u32, class: &str, step: &str| {
+        let e = add_entry(&w, w.project, date, minutes);
+        let mut entries = w.time.entries.lock().unwrap();
+        let line = &mut entries.iter_mut().find(|(l, _)| l.entry == e).unwrap().0;
+        line.rate_class = class.into();
+        line.item_label = step.into();
+        line.note = String::new();
+    };
+    tagged("2027-01-04", 60, "Engineering", "Shear wall check");
+    tagged("2027-01-05", 30, "Drafting", "");
+    tagged("2027-01-06", 120, "Field visit", "");
+
+    // Nothing priced yet: the error names every missing type at once.
+    let err = w.svc.create_draft(&billing, new_invoice(w.project)).unwrap_err();
+    let msg = err.message().to_string();
+    assert!(msg.contains("Engineering") && msg.contains("Drafting") && msg.contains("Field visit"), "{msg}");
+
+    // Office rates for the standard types, a project default for the rest,
+    // and this project's own engineering rate.
+    w.svc
+        .set_rate_schedule(
+            &billing,
+            RateSchedule {
+                classes: vec![
+                    RateClass { name: "Engineering".into(), hourly_rate: Some(dec!(150)) },
+                    RateClass { name: "Drafting".into(), hourly_rate: Some(dec!(90)) },
+                ],
+                updated_at: 0,
+            },
+        )
+        .unwrap();
+    rate(&w, &billing, w.project, dec!(100));
+    w.svc
+        .set_rate(
+            &billing,
+            w.project,
+            SetRate { hourly_rate: dec!(175), class: "engineering".into() },
+        )
+        .unwrap();
+    let rates = w.svc.project_rates(&billing, w.project).unwrap();
+    assert_eq!(resolve_rate(&rates, "Engineering"), Some(dec!(175)));
+    assert_eq!(resolve_rate(&rates, "Drafting"), Some(dec!(90)));
+    assert_eq!(resolve_rate(&rates, "Field visit"), Some(dec!(100)));
+
+    let inv = w.svc.create_draft(&billing, new_invoice(w.project)).unwrap();
+    let by_date = |d: &str| inv.lines.iter().find(|l| l.date == d).unwrap().clone();
+    assert_eq!(by_date("2027-01-04").rate, dec!(175));
+    assert_eq!(by_date("2027-01-04").amount, dec!(175));
+    assert_eq!(by_date("2027-01-04").description, "Engineering: Shear wall check");
+    assert_eq!(by_date("2027-01-05").amount, dec!(45));
+    assert_eq!(by_date("2027-01-06").amount, dec!(200));
+    assert_eq!(inv.summary.total, dec!(420));
+
+    // Clearing the project's override goes back to the office rate.
+    let rates = w.svc.clear_class_rate(&billing, w.project, "Engineering").unwrap();
+    assert_eq!(resolve_rate(&rates, "Engineering"), Some(dec!(150)));
 }

@@ -55,7 +55,7 @@ pub(super) struct PlanRec {
     pub(super) updated_at: i64,
 }
 
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone)]
 pub(super) struct ItemRec {
     pub(super) task: Option<NodeRef>,
     #[serde(default)]
@@ -74,6 +74,39 @@ pub(super) struct ItemRec {
     pub(super) depends_on: Vec<NodeRef>,
     #[serde(default)]
     pub(super) checklist: Vec<CheckItem>,
+    /// Empty: bill at the department's rate.
+    #[serde(default)]
+    pub(super) rate_class: String,
+    #[serde(default = "yes")]
+    pub(super) billable: bool,
+    #[serde(default)]
+    pub(super) started_at: Option<i64>,
+    #[serde(default)]
+    pub(super) done_at: Option<i64>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl Default for ItemRec {
+    fn default() -> Self {
+        Self {
+            task: None,
+            phase: String::new(),
+            department: String::new(),
+            stage: Stage::Todo,
+            start: None,
+            due: None,
+            hours: 0,
+            depends_on: Vec::new(),
+            checklist: Vec::new(),
+            rate_class: String::new(),
+            billable: true,
+            started_at: None,
+            done_at: None,
+        }
+    }
 }
 
 impl ItemRec {

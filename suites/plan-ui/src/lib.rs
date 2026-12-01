@@ -9,6 +9,7 @@ mod plan;
 mod task_editor;
 mod template;
 mod templates;
+mod timer;
 mod tree;
 mod widgets;
 
@@ -18,4 +19,5 @@ pub use new_project::{NewFromTemplatePage, NewPlannedProjectPage};
 pub use plan::ProjectPlanPage;
 pub use template::TemplatePage;
 pub use templates::TemplatesPage;
+pub use timer::{TimerBar, TimerState, provide_timer, use_timer};
 pub use tree::PlanTree;

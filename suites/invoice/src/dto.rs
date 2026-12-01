@@ -48,9 +48,75 @@ pub struct RateDto {
     pub set_by: NodeRef,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SetRate {
     pub hourly_rate: Decimal,
+    /// The type of work this rate is for; empty sets the project's default.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub class: String,
+}
+
+/// Types of work a firm bills at different rates. Every card in a plan has
+/// one (by default its department), and every timed entry carries it.
+pub const STANDARD_RATE_CLASSES: &[&str] = &[
+    "Office",
+    "Engineering",
+    "Drafting",
+    "Construction Management",
+];
+
+/// One type of work and its office rate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RateClass {
+    pub name: String,
+    /// The office's standard rate; empty means "use the project's default".
+    #[serde(default)]
+    pub hourly_rate: Option<Decimal>,
+}
+
+/// The office's standard rates by type of work.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RateSchedule {
+    pub classes: Vec<RateClass>,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
+/// How a project prices each type of work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectRateLine {
+    pub class: String,
+    /// The office's standard rate.
+    pub office: Option<Decimal>,
+    /// This project's own rate, set to override the office's.
+    pub project: Option<Decimal>,
+    /// What an invoice will charge: the project's rate, else the office's,
+    /// else the project default.
+    pub effective: Option<Decimal>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectRates {
+    pub project: NodeRef,
+    /// The rate for time with no type of work, or whose type has no rate.
+    pub default: Option<Decimal>,
+    pub classes: Vec<ProjectRateLine>,
+}
+
+/// Rate a project's time from one place: its own class rate, then the
+/// office's, then its default. Pure so it is easy to test and reuse.
+pub fn resolve_rate(rates: &ProjectRates, class: &str) -> Option<Decimal> {
+    let class = class.trim();
+    if !class.is_empty()
+        && let Some(line) = rates
+            .classes
+            .iter()
+            .find(|l| l.class.eq_ignore_ascii_case(class))
+        && let Some(r) = line.project.or(line.office)
+    {
+        return Some(r);
+    }
+    rates.default
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -155,6 +221,7 @@ mod tests {
     fn decimals_travel_as_strings() {
         let json = serde_json::to_string(&SetRate {
             hourly_rate: dec!(125.50),
+            ..Default::default()
         })
         .unwrap();
         assert_eq!(json, r#"{"hourly_rate":"125.50"}"#);

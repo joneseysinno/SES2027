@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use ses_ports::{
     GraphExt, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics, ProjectSummary,
-    ProjectWork, SesError, SesResult, WorkTask, now_ms, spaces,
+    ProjectWork, SesError, SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -69,6 +69,12 @@ impl ProjectService {
         if !self.graph.edges_at(&task, Some(kinds::TIME_LOGS))?.is_empty() {
             return Err(SesError::Conflict(format!(
                 "Time is logged against \"{}\"; mark it done instead of deleting it",
+                rec.name
+            )));
+        }
+        if !self.graph.edges_at(&task, Some(kinds::TIMER_ON))?.is_empty() {
+            return Err(SesError::Conflict(format!(
+                "Someone has a timer on \"{}\"; stop it first",
                 rec.name
             )));
         }
@@ -253,6 +259,26 @@ impl ProjectWork for ProjectService {
 
     fn delete_task(&self, p: &Principal, task: NodeRef) -> SesResult<()> {
         ProjectService::delete_task(self, p, task)
+    }
+
+    fn time_on_tasks(&self, project: NodeRef) -> SesResult<Vec<TaskTime>> {
+        Ok(self
+            .entries_of_project(project)?
+            .into_iter()
+            .map(|(entry, r)| TaskTime {
+                entry,
+                task: r.task,
+                person: r.person,
+                date: r.date,
+                minutes: r.minutes,
+                billable: r.billable,
+                tag: r.tag,
+            })
+            .collect())
+    }
+
+    fn timers_on(&self, project: NodeRef) -> SesResult<Vec<TimerDto>> {
+        self.timers_of_project(project)
     }
 
     fn tasks_assigned_to(&self, person: NodeRef) -> SesResult<Vec<WorkTask>> {
