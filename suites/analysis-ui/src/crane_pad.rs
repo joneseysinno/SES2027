@@ -1,13 +1,16 @@
 //! Crane pad calculator workbench: inputs on the left page, result on the right.
 
 use dioxus::prelude::*;
-use ses_ui::{Banner, EmptyState, Fields, KeyValue, NumberField, Page, Pod, Tone};
+use ses_ui::{
+    Banner, EmptyState, Fields, KeyValue, NumberField, Page, Pod, Tone, bump_generation,
+    use_page_generation, use_sheet,
+};
 use suite_analysis::crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use suite_analysis::dto::*;
 use suite_analysis::parse_crane_pad;
 
 use super::history::HistoryRestore;
-use super::page_save::{AutoSaveShell, use_page_save};
+use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::crane_pad_ratios;
 use super::result_views::{
@@ -25,16 +28,15 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
     let mut width = use_signal(String::new);
     let mut allowable = use_signal(String::new);
     let mut self_weight = use_signal(|| "0".to_string());
-    let mut edited = use_signal(|| false);
     let mut seeded_from = use_signal(|| None::<String>);
     let view = use_signal(|| ResultView::DetailSummary);
+    let generation = use_page_generation();
 
     let seed_for_load = seed.clone();
     use_effect(move || {
         let Some(run) = seed_for_load.clone() else {
             if seeded_from().is_some() {
                 seeded_from.set(None);
-                edited.set(false);
             }
             return;
         };
@@ -48,42 +50,9 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             width.set(input.pad_width_ft.to_string());
             allowable.set(input.allowable_pressure_psf.to_string());
             self_weight.set(input.pad_self_weight_kips.to_string());
+            bump_generation(generation);
         }
-        edited.set(false);
         seeded_from.set(Some(id));
-    });
-
-    let seed_for_edit = seed.clone();
-    use_effect(move || {
-        let _ = (
-            reaction(),
-            length(),
-            width(),
-            allowable(),
-            self_weight(),
-            (save.title)(),
-        );
-        let Some(run) = seed_for_edit.clone() else {
-            return;
-        };
-        if seeded_from().as_deref() != Some(&run.id.to_string()) {
-            return;
-        }
-        if edited() {
-            return;
-        }
-        let Ok(input) = serde_json::from_value::<CranePadInput>(run.input.clone()) else {
-            return;
-        };
-        let changed = reaction() != input.outrigger_reaction_kips.to_string()
-            || length() != input.pad_length_ft.to_string()
-            || width() != input.pad_width_ft.to_string()
-            || allowable() != input.allowable_pressure_psf.to_string()
-            || self_weight() != input.pad_self_weight_kips.to_string()
-            || (save.title)() != run.title;
-        if changed {
-            edited.set(true);
-        }
     });
 
     {
@@ -114,41 +83,38 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                 width.set(input.pad_width_ft.to_string());
                 allowable.set(input.allowable_pressure_psf.to_string());
                 self_weight.set(input.pad_self_weight_kips.to_string());
-                edited.set(true);
+                bump_generation(generation);
                 save.restore_from_history(entry.title.clone(), entry.input.clone());
             }
             restore.set(None);
         });
     }
 
-    let parsed = parse_crane_pad(
-        &reaction(),
-        &length(),
-        &width(),
-        &allowable(),
-        &self_weight(),
-    );
-    let preview = parsed
-        .as_ref()
-        .ok()
-        .map(|i| evaluate_crane_pad(i).map_err(|e| e.to_string()));
-
-    let stored_result = seed
-        .as_ref()
-        .and_then(|r| serde_json::from_value::<CranePadResult>(r.result.clone()).ok());
-    let show_stored = seed.is_some() && !edited();
-    let live_result = if show_stored {
-        stored_result.clone()
-    } else {
-        preview.and_then(|r| r.ok())
-    };
+    let preview = use_sheet(generation, move || {
+        let parsed = parse_crane_pad(
+            &reaction(),
+            &length(),
+            &width(),
+            &allowable(),
+            &self_weight(),
+        );
+        parsed
+            .ok()
+            .map(|i| evaluate_crane_pad(&i).map_err(|e| e.to_string()))
+            .and_then(|r| r.ok())
+    });
+    let live_result = preview();
     let ratio_chips = live_result
         .as_ref()
         .map(crane_pad_ratios)
         .unwrap_or_default();
 
+    let on_commit = {
+        let save = save.clone();
+        move |_| save.commit()
+    };
+
     rsx! {
-        AutoSaveShell { save: save.clone(),
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
@@ -176,6 +142,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
             },
+            on_commit,
+            generation,
             Pod { title: "Inputs",
                 Fields {
                     NumberField { label: "Outrigger reaction (kips)", value: reaction }
@@ -226,7 +194,6 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                     },
                 }
             }
-        }
         }
     }
 }

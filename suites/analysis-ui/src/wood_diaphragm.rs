@@ -1,7 +1,10 @@
 //! Wood diaphragm calculator workbench.
 
 use dioxus::prelude::*;
-use ses_ui::{Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone};
+use ses_ui::{
+    Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone, bump_generation,
+    use_page_generation, use_sheet,
+};
 use suite_analysis::dto::*;
 use suite_analysis::wood_diaphragm::{
     CommonNail, FramingFace, ID, LoadEntryMode, NailSpacing, NailingZoneMode, Nominal, Opening,
@@ -10,7 +13,7 @@ use suite_analysis::wood_diaphragm::{
 };
 
 use super::history::HistoryRestore;
-use super::page_save::{AutoSaveShell, use_page_save};
+use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, wood_diaphragm_ratios};
 use super::result_views::{
@@ -51,6 +54,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
     let mut inp = use_signal(WoodDiaphragmInput::simple_example);
     let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
+    let generation = use_page_generation();
 
     let seed_input: Option<WoodDiaphragmInput> = seed
         .as_ref()
@@ -71,6 +75,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         }
         if let Some(input) = seed_input_for_load.clone() {
             inp.set(input);
+            bump_generation(generation);
         }
         seeded_from.set(Some(id));
     });
@@ -93,31 +98,30 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             };
             if let Ok(parsed) = serde_json::from_value::<WoodDiaphragmInput>(entry.input.clone()) {
                 inp.set(parsed);
+                bump_generation(generation);
                 save.restore_from_history(entry.title.clone(), entry.input.clone());
             }
             restore.set(None);
         });
     }
 
+    let preview = use_sheet(generation, move || {
+        evaluate_wood_diaphragm(&inp()).map_err(|e| e.to_string())
+    });
     let i = inp();
-    let preview = evaluate_wood_diaphragm(&i).map_err(|e| e.to_string());
-    let stored_result = seed
-        .as_ref()
-        .and_then(|r| serde_json::from_value::<WoodDiaphragmResult>(r.result.clone()).ok());
-    let show_stored = stored_result.is_some() && seed_input.as_ref() == Some(&i);
-    let live_result: Option<WoodDiaphragmResult> = if show_stored {
-        stored_result.clone()
-    } else {
-        preview.clone().ok()
-    };
-    let preview_error = if show_stored { None } else { preview.err() };
+    let live_result: Option<WoodDiaphragmResult> = preview().ok();
+    let preview_error = preview().err();
     let ratio_chips = live_result
         .as_ref()
         .map(wood_diaphragm_ratios)
         .unwrap_or_default();
 
+    let on_commit = {
+        let save = save.clone();
+        move |_| save.commit()
+    };
+
     rsx! {
-        AutoSaveShell { save: save.clone(),
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
@@ -137,6 +141,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
             },
+            on_commit,
+            generation,
             div { class: "wd",
                 style { {CSS} }
                 Pod { title: "Geometry",
@@ -608,7 +614,6 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
             }
-        }
         }
     }
 }

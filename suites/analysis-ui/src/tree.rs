@@ -24,6 +24,24 @@ pub fn bump_analysis_tree(tick: Option<Signal<u64>>) {
     }
 }
 
+/// Bumped after design criteria saves so other sheets reload site values.
+#[derive(Clone, Copy)]
+pub struct CriteriaTick(pub Signal<u64>);
+
+/// Provide a shared criteria tick for the project shell.
+pub fn provide_criteria_tick() -> CriteriaTick {
+    let tick = use_signal(|| 0u64);
+    use_context_provider(|| CriteriaTick(tick));
+    CriteriaTick(tick)
+}
+
+pub fn bump_criteria(tick: Option<Signal<u64>>) {
+    if let Some(mut tick) = tick {
+        let next = tick.peek().saturating_add(1);
+        tick.set(next);
+    }
+}
+
 /// `current` is the open path: it highlights the open row and refetches the
 /// runs when the person moves around (after saving a run, say).
 #[component]

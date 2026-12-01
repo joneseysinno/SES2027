@@ -15,19 +15,20 @@ use suite_analysis::retaining_wall::{
     presets, sdc_requires_seismic_earth, step_html, text_html,
 };
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, use_get_when,
-    use_project_scope,
+    Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, bump_generation,
+    use_get_when, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
-use super::page_save::{AutoSaveShell, use_page_save};
+use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
 use super::result_views::{
     AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
 };
+use super::tree::CriteriaTick;
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
 const CSS: &str = r#"
@@ -79,6 +80,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let mut criteria = use_signal(DesignCriteria::default);
+    let generation = use_page_generation();
+    let criteria_tick = try_use_context::<CriteriaTick>().map(|t| t.0);
 
     let seed_input: Option<Inputs> = seed
         .as_ref()
@@ -93,17 +96,25 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     };
     let loaded_criteria = use_get_when::<CriteriaDto>(move || {
         let id = project_id();
+        if let Some(t) = criteria_tick {
+            let _ = t();
+        }
         (!id.is_empty()).then(|| client::project_criteria(id))
     });
-    let mut criteria_seeded = use_signal(|| None::<String>);
+    let mut criteria_seeded = use_signal(|| None::<(String, u64)>);
     use_effect(move || {
         let id = project_id();
-        if id.is_empty() || criteria_seeded() == Some(id.clone()) {
+        let tick = criteria_tick.map(|t| t()).unwrap_or(0);
+        if id.is_empty() {
+            return;
+        }
+        if criteria_seeded() == Some((id.clone(), tick)) {
             return;
         }
         if let Some(Ok(Some(dto))) = &*loaded_criteria.read() {
             criteria.set(dto.criteria.clone());
-            criteria_seeded.set(Some(id));
+            criteria_seeded.set(Some((id, tick)));
+            bump_generation(generation);
         }
     });
 
@@ -122,6 +133,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         }
         if let Some(i) = seed_input_for_load.clone() {
             inp.set(i);
+            bump_generation(generation);
         }
         seeded_from.set(Some(id));
     });
@@ -144,23 +156,20 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             };
             if let Ok(parsed) = serde_json::from_value::<Inputs>(entry.input.clone()) {
                 inp.set(parsed);
+                bump_generation(generation);
                 save.restore_from_history(entry.title.clone(), entry.input.clone());
             }
             restore.set(None);
         });
     }
 
-    let i = inp.read().clone();
-    let stored: Option<RetainingWallResult> = seed
-        .as_ref()
-        .and_then(|r| serde_json::from_value(r.result.clone()).ok());
-    let show_stored = stored.is_some() && seed_input.as_ref() == Some(&i);
-    let preview = use_memo(move || evaluate_retaining_wall(&inp.read(), &criteria.read()));
-    let result = if show_stored {
-        stored.clone().unwrap()
-    } else {
-        preview.read().clone()
-    };
+    let preview = use_sheet(generation, move || {
+        let input = inp();
+        let site = criteria();
+        evaluate_retaining_wall(&input, &site)
+    });
+    let result = preview();
+    let i = inp();
     let ratio_chips = retaining_wall_ratios(&result.sheet);
     let sdc = criteria
         .read()
@@ -199,8 +208,12 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         i.soil.preset.clone()
     };
 
+    let on_commit = {
+        let save = save.clone();
+        move |_| save.commit()
+    };
+
     rsx! {
-        AutoSaveShell { save: save.clone(),
         style { {CSS} {MATH_CSS} }
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
@@ -223,6 +236,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
             },
+            on_commit,
+            generation,
             div { class: "rw",
                 Pod { title: "Wall",
                     label { class: "field",
@@ -735,7 +750,6 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     },
                 }
             }
-        }
         }
     }
 }

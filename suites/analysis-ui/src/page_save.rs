@@ -1,4 +1,4 @@
-//! Track live sheet inputs and save when a changed field loses focus.
+//! Track live sheet inputs and save when the input page commits.
 
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -22,8 +22,6 @@ pub struct PageSave {
     last_saved: Signal<Option<(String, Value)>>,
     /// Latest inputs from the form (updated by [`PageSave::track`]).
     live: Signal<Option<Value>>,
-    /// Snapshot taken when a field gained focus.
-    focus_at: Signal<Option<(String, Value)>>,
     save_gen: Signal<u64>,
     calculator: &'static str,
     api: ApiClient,
@@ -54,27 +52,15 @@ impl PageSave {
         Some(((self.title)(), input))
     }
 
-    fn on_focus_in(&self) {
-        if let Some(snap) = self.snapshot() {
-            let mut focus_at = self.focus_at;
-            focus_at.set(Some(snap));
-        }
-    }
-
-    fn on_focus_out(&self) {
-        let Some(before) = (self.focus_at)() else {
-            return;
-        };
+    /// Save when the input page loses focus and the live snapshot differs from last saved.
+    pub fn commit(&self) {
         let Some(after) = self.snapshot() else {
             return;
         };
-        if before == after {
-            return;
-        }
         self.save_now(after);
     }
 
-    /// Write immediately (focus-out, seismic lookup, add/remove surface, …).
+    /// Write immediately (commit, seismic lookup, add/remove surface, …).
     pub fn save_now(&self, snapshot: (String, Value)) {
         let mut last_saved = self.last_saved;
         let mut save_gen = self.save_gen;
@@ -98,9 +84,6 @@ impl PageSave {
         let action = self.action;
         let tree_tick = self.tree_tick;
         spawn(async move {
-            if *save_gen.peek() != ticket {
-                return;
-            }
             let body = SaveRun {
                 title: snapshot.0.clone(),
                 input: snapshot.1.clone(),
@@ -116,6 +99,9 @@ impl PageSave {
                     action.clear();
                 }
                 Err(e) => {
+                    if *save_gen.peek() != ticket {
+                        return;
+                    }
                     status.set("Save failed".into());
                     action.fail(e.to_string());
                 }
@@ -230,12 +216,10 @@ impl PageSave {
         let mut title_sig = self.title;
         let mut live = self.live;
         let mut last_saved = self.last_saved;
-        let mut focus_at = self.focus_at;
         let mut status = self.status;
         title_sig.set(title.clone());
         live.set(Some(input.clone()));
         last_saved.set(Some((title, input)));
-        focus_at.set(None);
         status.set("Restored".into());
     }
 }
@@ -256,7 +240,6 @@ pub fn use_page_save(
     let picked = use_signal(String::new);
     let mut last_saved = use_signal(|| None::<(String, Value)>);
     let mut live = use_signal(|| None::<Value>);
-    let mut focus_at = use_signal(|| None::<(String, Value)>);
     let save_gen = use_signal(|| 0u64);
     let mut seeded_key = use_signal(|| None::<Option<String>>);
 
@@ -275,7 +258,6 @@ pub fn use_page_save(
             live.set(None);
             status.set(String::new());
         }
-        focus_at.set(None);
         seeded_key.set(Some(seed_id));
     }
 
@@ -286,28 +268,11 @@ pub fn use_page_save(
         picked,
         last_saved,
         live,
-        focus_at,
         save_gen,
         calculator,
         api,
         action,
         scope,
         tree_tick,
-    }
-}
-
-/// Wraps a sheet so focus-in / focus-out on any field can auto-save.
-#[component]
-pub fn AutoSaveShell(save: PageSave, children: Element) -> Element {
-    let save_in = save.clone();
-    let save_out = save.clone();
-    rsx! {
-        div {
-            class: "auto-save-shell",
-            style: "display:contents",
-            onfocusin: move |_| save_in.on_focus_in(),
-            onfocusout: move |_| save_out.on_focus_out(),
-            {children}
-        }
     }
 }

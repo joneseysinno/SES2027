@@ -29,7 +29,7 @@ pub use components::{
 };
 pub use layout::{
     Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
-    Suite, Table, button_class,
+    Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
 };
 pub use data::{
     Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,

@@ -6,6 +6,7 @@
 mod button;
 mod commands;
 mod fields;
+mod live;
 mod page;
 mod pod;
 mod ribbon;
@@ -20,6 +21,7 @@ mod table;
 pub use button::{Button, button_class};
 pub use commands::Commands;
 pub use fields::Fields;
+pub use live::{bump_generation, use_page_generation, use_sheet};
 pub use page::Page;
 pub use pod::Pod;
 pub use ribbon::Ribbon;

@@ -1,8 +1,6 @@
 //! Design criteria workbench: site and building surfaces on the left, sheet on the right.
 //! Saves to the project's criteria node (not an analysis run).
 
-use std::rc::Rc;
-
 use dioxus::prelude::*;
 use serde::Deserialize;
 use ses_ports::client::ApiClient;
@@ -12,19 +10,17 @@ use ses_criteria::{
 };
 use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, KeyValue, Page, Pod, ProjectSelect, Tone, use_action,
-    use_api, use_get_when, use_project_scope,
+    Banner, Button, Commands, EmptyState, EngineerInput, KeyValue, Page, Pod, ProjectSelect, Tone,
+    bump_generation, use_action, use_api, use_get_when, use_page_generation, use_project_scope,
+    use_sheet,
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
-use super::tree::{bump_analysis_tree, AnalysisTreeTick};
-
-fn trim(v: f64) -> String {
-    let s = format!("{v:.3}");
-    s.trim_end_matches('0').trim_end_matches('.').to_string()
-}
+use super::tree::{
+    bump_analysis_tree, bump_criteria, AnalysisTreeTick, CriteriaTick,
+};
 
 #[derive(Deserialize)]
 struct ProjectDetailHead {
@@ -63,6 +59,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
     let action = use_action();
     let scope = use_project_scope();
     let tree_tick = try_use_context::<AnalysisTreeTick>().map(|t| t.0);
+    let criteria_tick = try_use_context::<CriteriaTick>().map(|t| t.0);
     let picked = use_signal(String::new);
     let mut criteria = use_signal(DesignCriteria::default);
     let mut revision = use_signal(|| 0u32);
@@ -70,8 +67,10 @@ pub fn DesignCriteriaWorkbench() -> Element {
     let mut seeded = use_signal(|| None::<String>);
     let mut status = use_signal(String::new);
     let mut last_saved = use_signal(|| None::<DesignCriteria>);
-    let mut focus_at = use_signal(|| None::<DesignCriteria>);
     let save_gen = use_signal(|| 0u64);
+    let generation = use_page_generation();
+    let mut last_good_sheet = use_signal(|| None::<DesignCriteriaResult>);
+    let mut sheet_error = use_signal(|| None::<String>);
 
     let project_id = move || match scope {
         Some(id) => id(),
@@ -100,6 +99,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
             seeded.set(Some(id.clone()));
             seismic_stale.set(false);
             status.set("Saved".into());
+            bump_generation(generation);
         }
         if let Some(Ok(Some(head))) = &*site_head.read() {
             let line = head.project.site.one_line();
@@ -125,14 +125,28 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 last_saved.set(Some(next));
                 status.set("Restored".into());
                 seismic_stale.set(false);
+                bump_generation(generation);
             }
             restore.set(None);
         });
     }
 
-    let persist: Rc<dyn Fn()> = {
+    let preview = use_sheet(generation, move || evaluate_design_criteria(&criteria()));
+    use_effect(move || {
+        match preview() {
+            Ok(sheet) => {
+                last_good_sheet.set(Some(sheet));
+                sheet_error.set(None);
+            }
+            Err(e) => {
+                sheet_error.set(Some(e.to_string()));
+            }
+        }
+    });
+
+    let persist = {
         let api = api.clone();
-        Rc::new(move || {
+        move || {
             persist_criteria(
                 api.clone(),
                 project_id(),
@@ -143,14 +157,14 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 status,
                 save_gen,
                 tree_tick,
+                criteria_tick,
             );
-        })
+        }
     };
-
-    let preview = evaluate_design_criteria(&criteria());
 
     let do_lookup = {
         let api = api.clone();
+        let persist = persist.clone();
         move |_| {
             let project = project_id();
             let Ok(project_ref) = project.parse::<NodeRef>() else {
@@ -166,14 +180,10 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 longitude: c.site.longitude,
                 matched_address: None,
             };
-            let expected = revision();
             action.run({
                 let mut criteria = criteria;
                 let mut seismic_stale = seismic_stale;
-                let mut revision = revision;
-                let mut seeded = seeded;
-                let mut last_saved = last_saved;
-                let mut status = status;
+                let persist = persist.clone();
                 async move {
                     let resp = client::lookup_seismic(&api, &body).await?;
                     criteria.with_mut(|c| {
@@ -183,48 +193,26 @@ pub fn DesignCriteriaWorkbench() -> Element {
                         c.site.seismic = Some(resp.seismic);
                     });
                     seismic_stale.set(false);
-                    status.set("Saving…".into());
-                    let mut body_criteria = criteria();
-                    body_criteria.revision = expected;
-                    let save = SaveCriteria {
-                        expected_revision: expected,
-                        criteria: body_criteria,
-                    };
-                    let dto = client::save_criteria(&api, project_ref, &save).await?;
-                    criteria.set(dto.criteria.clone());
-                    revision.set(dto.criteria.revision);
-                    last_saved.set(Some(dto.criteria.clone()));
-                    seeded.set(Some(project_ref.to_string()));
-                    status.set("Saved".into());
-                    bump_analysis_tree(tree_tick);
+                    bump_generation(generation);
+                    let _ = project_ref;
+                    persist();
                     Ok(())
                 }
             });
         }
     };
 
+    let on_commit = {
+        let persist = persist.clone();
+        move |_| persist()
+    };
+
     let c = criteria();
     let status_text = status();
+    let shown_sheet = last_good_sheet();
+    let err = sheet_error();
 
     rsx! {
-        div {
-            class: "auto-save-shell",
-            style: "display:contents",
-            onfocusin: move |_| {
-                focus_at.set(Some(criteria()));
-            },
-            onfocusout: {
-                let persist = persist.clone();
-                move |_| {
-                let Some(before) = focus_at() else {
-                    return;
-                };
-                let after = criteria();
-                if before == after {
-                    return;
-                }
-                persist();
-            }},
         Page {
             title: "Design criteria",
             subtitle: Some(
@@ -245,6 +233,8 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 }
                 {action.error()}
             },
+            on_commit,
+            generation,
             if scope.is_none() {
                 Pod { title: "Project",
                     ProjectSelect { value: picked, active_only: true }
@@ -255,37 +245,32 @@ pub fn DesignCriteriaWorkbench() -> Element {
                     span { "Address" }
                     input {
                         value: "{c.site.address}",
-                        oninput: move |e| criteria.with_mut(|cr| cr.site.address = e.value()),
+                        oninput: move |e| {
+                            criteria.with_mut(|cr| cr.site.address = e.value());
+                            bump_generation(generation);
+                        },
                     }
                 }
                 div { class: "row2", style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;",
-                    label { class: "field",
-                        span { "Latitude" }
-                        input {
-                            inputmode: "decimal",
-                            value: "{c.site.latitude.map(trim).unwrap_or_default()}",
-                            onchange: move |e| {
-                                let t = e.value();
-                                criteria.with_mut(|cr| {
-                                    cr.site.latitude = t.trim().parse().ok();
-                                });
-                                seismic_stale.set(true);
-                            },
-                        }
+                    EngineerInput {
+                        label: "Latitude",
+                        value: c.site.latitude,
+                        optional: true,
+                        on_value: move |v: Option<f64>| {
+                            criteria.with_mut(|cr| cr.site.latitude = v);
+                            seismic_stale.set(true);
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "Longitude" }
-                        input {
-                            inputmode: "decimal",
-                            value: "{c.site.longitude.map(trim).unwrap_or_default()}",
-                            onchange: move |e| {
-                                let t = e.value();
-                                criteria.with_mut(|cr| {
-                                    cr.site.longitude = t.trim().parse().ok();
-                                });
-                                seismic_stale.set(true);
-                            },
-                        }
+                    EngineerInput {
+                        label: "Longitude",
+                        value: c.site.longitude,
+                        optional: true,
+                        on_value: move |v: Option<f64>| {
+                            criteria.with_mut(|cr| cr.site.longitude = v);
+                            seismic_stale.set(true);
+                            bump_generation(generation);
+                        },
                     }
                 }
                 label { class: "field",
@@ -299,6 +284,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
                                 cr.site.snow_is = cr.site.risk_category.snow_importance();
                             });
                             seismic_stale.set(true);
+                            bump_generation(generation);
                         },
                         option { value: "I", "I" }
                         option { value: "II", "II" }
@@ -314,6 +300,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
                             let v = e.value();
                             criteria.with_mut(|cr| cr.site.site_class = SiteClass::from_id(&v));
                             seismic_stale.set(true);
+                            bump_generation(generation);
                         },
                         option { value: "Default", "Default (C/CD/D envelope)" }
                         option { value: "A", "A" }
@@ -345,17 +332,14 @@ pub fn DesignCriteriaWorkbench() -> Element {
                 }
             }
             Pod { title: "Wind and snow",
-                label { class: "field",
-                    span { "Base wind speed (mph)" }
-                    input {
-                        inputmode: "decimal",
-                        value: "{trim(c.site.wind_speed_mph)}",
-                        onchange: move |e| {
-                            if let Ok(v) = e.value().trim().parse::<f64>() {
-                                criteria.with_mut(|cr| cr.site.wind_speed_mph = v);
-                            }
-                        },
-                    }
+                EngineerInput {
+                    label: "Base wind speed",
+                    unit: "mph",
+                    value: Some(c.site.wind_speed_mph),
+                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                        criteria.with_mut(|cr| cr.site.wind_speed_mph = v);
+                        bump_generation(generation);
+                    },
                 }
                 label { class: "field",
                     span { "Wind exposure" }
@@ -364,60 +348,46 @@ pub fn DesignCriteriaWorkbench() -> Element {
                         onchange: move |e| {
                             let v = e.value();
                             criteria.with_mut(|cr| cr.site.wind_exposure = WindExposure::from_id(&v));
+                            bump_generation(generation);
                         },
                         option { value: "B", "B" }
                         option { value: "C", "C" }
                         option { value: "D", "D" }
                     }
                 }
-                label { class: "field",
-                    span { "Ground snow pg (psf)" }
-                    input {
-                        inputmode: "decimal",
-                        value: "{trim(c.site.ground_snow_psf)}",
-                        onchange: move |e| {
-                            if let Ok(v) = e.value().trim().parse::<f64>() {
-                                criteria.with_mut(|cr| cr.site.ground_snow_psf = v);
-                            }
-                        },
-                    }
+                EngineerInput {
+                    label: "Ground snow pg",
+                    unit: "psf",
+                    value: Some(c.site.ground_snow_psf),
+                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                        criteria.with_mut(|cr| cr.site.ground_snow_psf = v);
+                        bump_generation(generation);
+                    },
                 }
                 div { class: "row2", style: "display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;",
-                    label { class: "field",
-                        span { "Ce" }
-                        input {
-                            inputmode: "decimal",
-                            value: "{trim(c.site.snow_ce)}",
-                            onchange: move |e| {
-                                if let Ok(v) = e.value().trim().parse::<f64>() {
-                                    criteria.with_mut(|cr| cr.site.snow_ce = v);
-                                }
-                            },
-                        }
+                    EngineerInput {
+                        label: "Ce",
+                        value: Some(c.site.snow_ce),
+                        on_value: move |v: Option<f64>| if let Some(v) = v {
+                            criteria.with_mut(|cr| cr.site.snow_ce = v);
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "Ct" }
-                        input {
-                            inputmode: "decimal",
-                            value: "{trim(c.site.snow_ct)}",
-                            onchange: move |e| {
-                                if let Ok(v) = e.value().trim().parse::<f64>() {
-                                    criteria.with_mut(|cr| cr.site.snow_ct = v);
-                                }
-                            },
-                        }
+                    EngineerInput {
+                        label: "Ct",
+                        value: Some(c.site.snow_ct),
+                        on_value: move |v: Option<f64>| if let Some(v) = v {
+                            criteria.with_mut(|cr| cr.site.snow_ct = v);
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "Is" }
-                        input {
-                            inputmode: "decimal",
-                            value: "{trim(c.site.snow_is)}",
-                            onchange: move |e| {
-                                if let Ok(v) = e.value().trim().parse::<f64>() {
-                                    criteria.with_mut(|cr| cr.site.snow_is = v);
-                                }
-                            },
-                        }
+                    EngineerInput {
+                        label: "Is",
+                        value: Some(c.site.snow_is),
+                        on_value: move |v: Option<f64>| if let Some(v) = v {
+                            criteria.with_mut(|cr| cr.site.snow_is = v);
+                            bump_generation(generation);
+                        },
                     }
                 }
             }
@@ -427,35 +397,39 @@ pub fn DesignCriteriaWorkbench() -> Element {
                         onclick: {
                             let persist = persist.clone();
                             move |_| {
-                            criteria.set(DesignCriteria::residential_preset());
-                            persist();
-                        }},
+                                criteria.set(DesignCriteria::residential_preset());
+                                bump_generation(generation);
+                                persist();
+                            }
+                        },
                         "Residential preset"
                     }
                     Button {
                         onclick: {
                             let persist = persist.clone();
                             move |_| {
-                            criteria.with_mut(|cr| {
-                                let n = cr.surfaces.len() + 1;
-                                cr.surfaces.push(BuildingSurface {
-                                    id: format!("s{n}"),
-                                    name: format!("Surface {n}"),
-                                    kind: SurfaceKind::Floor,
-                                    dead_psf: 0.0,
-                                    occupancy: LiveLoadOccupancy::DwellingOther,
-                                    live_override_psf: None,
-                                    serves: None,
+                                criteria.with_mut(|cr| {
+                                    let n = cr.surfaces.len() + 1;
+                                    cr.surfaces.push(BuildingSurface {
+                                        id: format!("s{n}"),
+                                        name: format!("Surface {n}"),
+                                        kind: SurfaceKind::Floor,
+                                        dead_psf: 0.0,
+                                        occupancy: LiveLoadOccupancy::DwellingOther,
+                                        live_override_psf: None,
+                                        serves: None,
+                                    });
                                 });
-                            });
-                            persist();
-                        }},
+                                bump_generation(generation);
+                                persist();
+                            }
+                        },
                         "Add surface"
                     }
                 }
                 for (i, s) in c.surfaces.iter().enumerate() {
                     div {
-                        key: "{s.id}-{i}",
+                        key: "{s.id}",
                         style: "border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;",
                         label { class: "field",
                             span { "Name" }
@@ -468,24 +442,22 @@ pub fn DesignCriteriaWorkbench() -> Element {
                                             surf.name = v;
                                         }
                                     });
+                                    bump_generation(generation);
                                 },
                             }
                         }
-                        label { class: "field",
-                            span { "Dead (psf)" }
-                            input {
-                                inputmode: "decimal",
-                                value: "{trim(s.dead_psf)}",
-                                onchange: move |e| {
-                                    if let Ok(v) = e.value().trim().parse::<f64>() {
-                                        criteria.with_mut(|cr| {
-                                            if let Some(surf) = cr.surfaces.get_mut(i) {
-                                                surf.dead_psf = v;
-                                            }
-                                        });
+                        EngineerInput {
+                            label: "Dead",
+                            unit: "psf",
+                            value: Some(s.dead_psf),
+                            on_value: move |v: Option<f64>| if let Some(v) = v {
+                                criteria.with_mut(|cr| {
+                                    if let Some(surf) = cr.surfaces.get_mut(i) {
+                                        surf.dead_psf = v;
                                     }
-                                },
-                            }
+                                });
+                                bump_generation(generation);
+                            },
                         }
                         label { class: "field",
                             span { "Live load (Table 4.3-1)" }
@@ -501,6 +473,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
                                             }
                                         }
                                     });
+                                    bump_generation(generation);
                                 },
                                 for occ in LiveLoadOccupancy::ALL {
                                     option { key: "{occ.id()}", value: "{occ.id()}", "{occ.label()}" }
@@ -512,13 +485,15 @@ pub fn DesignCriteriaWorkbench() -> Element {
                                 onclick: {
                                     let persist = persist.clone();
                                     move |_| {
-                                    criteria.with_mut(|cr| {
-                                        if i < cr.surfaces.len() {
-                                            cr.surfaces.remove(i);
-                                        }
-                                    });
-                                    persist();
-                                }},
+                                        criteria.with_mut(|cr| {
+                                            if i < cr.surfaces.len() {
+                                                cr.surfaces.remove(i);
+                                            }
+                                        });
+                                        bump_generation(generation);
+                                        persist();
+                                    }
+                                },
                                 "Remove"
                             }
                         }
@@ -527,13 +502,17 @@ pub fn DesignCriteriaWorkbench() -> Element {
             }
         }
         Page { title: "Sheet",
+            notices: rsx! {
+                if let Some(e) = err.clone() {
+                    Banner { tone: Tone::Bad, message: e }
+                }
+            },
             Pod { title: "Design criteria sheet",
-                match preview {
-                    Err(e) => rsx! { Banner { tone: Tone::Bad, message: e.to_string() } },
-                    Ok(sheet) => rsx! { CriteriaSheetView { sheet } },
+                match shown_sheet {
+                    None => rsx! { EmptyState { message: "Enter site values to see the sheet." } },
+                    Some(sheet) => rsx! { CriteriaSheetView { sheet } },
                 }
             }
-        }
         }
     }
 }
@@ -541,13 +520,14 @@ pub fn DesignCriteriaWorkbench() -> Element {
 fn persist_criteria(
     api: ApiClient,
     project: String,
-    mut criteria: Signal<DesignCriteria>,
+    criteria: Signal<DesignCriteria>,
     mut revision: Signal<u32>,
     mut seeded: Signal<Option<String>>,
     mut last_saved: Signal<Option<DesignCriteria>>,
     mut status: Signal<String>,
     mut save_gen: Signal<u64>,
     tree_tick: Option<Signal<u64>>,
+    criteria_tick: Option<Signal<u64>>,
 ) {
     let Ok(project_ref) = project.parse::<NodeRef>() else {
         return;
@@ -574,15 +554,21 @@ fn persist_criteria(
                 if *save_gen.peek() != ticket {
                     return;
                 }
-                criteria.set(dto.criteria.clone());
+                // Keep the live form; only take the server revision and mark saved.
                 revision.set(dto.criteria.revision);
-                last_saved.set(Some(dto.criteria.clone()));
+                let mut saved = current;
+                saved.revision = dto.criteria.revision;
+                last_saved.set(Some(saved));
                 seeded.set(Some(project_ref.to_string()));
                 status.set("Saved".into());
                 bump_analysis_tree(tree_tick);
+                bump_criteria(criteria_tick);
             }
-            Err(_) => {
-                status.set("Save failed".into());
+            Err(e) => {
+                if *save_gen.peek() != ticket {
+                    return;
+                }
+                status.set(format!("Save failed: {e}"));
             }
         }
     });

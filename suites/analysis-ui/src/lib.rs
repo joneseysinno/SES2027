@@ -20,7 +20,10 @@ pub use suite::{
     AnalysisPage, CalculatorPage, ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage,
     RunPage,
 };
-pub use tree::{EngineeringTree, bump_analysis_tree, provide_analysis_tree_tick};
+pub use tree::{
+    CriteriaTick, EngineeringTree, bump_analysis_tree, bump_criteria, provide_analysis_tree_tick,
+    provide_criteria_tick,
+};
 
 use dioxus::prelude::ReadSignal;
 use ses_ui::scoped_path;
