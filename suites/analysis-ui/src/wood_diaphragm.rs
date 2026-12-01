@@ -1,12 +1,7 @@
 //! Wood diaphragm calculator workbench.
 
 use dioxus::prelude::*;
-use ses_ports::NodeRef;
-use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Fields, KeyValue, Page, Pod, ProjectSelect,
-    TextInput, Tone, use_action, use_api, use_project_scope,
-};
-use suite_analysis::client;
+use ses_ui::{Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone};
 use suite_analysis::dto::*;
 use suite_analysis::wood_diaphragm::{
     CommonNail, FramingFace, ID, LoadEntryMode, NailSpacing, NailingZoneMode, Nominal, Opening,
@@ -14,7 +9,12 @@ use suite_analysis::wood_diaphragm::{
     WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
 };
 
-use super::run_path;
+use super::page_save::use_page_save;
+use super::print::print_html;
+use super::ratios::{RatioChip, wood_diaphragm_ratios};
+use super::result_views::{
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+};
 
 const CSS: &str = r#"
 .wd table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
@@ -44,23 +44,23 @@ const CSS: &str = r#"
 
 #[component]
 pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
-    let api = use_api();
-    let nav = navigator();
-    let action = use_action();
-    let scope = use_project_scope();
+    let save = use_page_save(ID, "Wood diaphragm", seed.as_ref());
+    let action = save.action();
 
-    let picked = use_signal(String::new);
-    let mut title = use_signal(String::new);
     let mut inp = use_signal(WoodDiaphragmInput::simple_example);
-    let mut edited = use_signal(|| false);
+    let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
 
+    let seed_input: Option<WoodDiaphragmInput> = seed
+        .as_ref()
+        .and_then(|r| serde_json::from_value(r.input.clone()).ok());
+
     let seed_for_load = seed.clone();
+    let seed_input_for_load = seed_input.clone();
     use_effect(move || {
         let Some(run) = seed_for_load.clone() else {
             if seeded_from().is_some() {
                 seeded_from.set(None);
-                edited.set(false);
             }
             return;
         };
@@ -68,81 +68,56 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
         if seeded_from() == Some(id.clone()) {
             return;
         }
-        if let Ok(input) = serde_json::from_value::<WoodDiaphragmInput>(run.input.clone()) {
-            title.set(run.title.clone());
+        if let Some(input) = seed_input_for_load.clone() {
             inp.set(input);
         }
-        edited.set(false);
         seeded_from.set(Some(id));
     });
 
-    let seed_for_edit = seed.clone();
-    use_effect(move || {
-        let _ = inp();
-        let _ = title();
-        let Some(run) = seed_for_edit.clone() else {
-            return;
-        };
-        if seeded_from().as_deref() != Some(&run.id.to_string()) {
-            return;
-        }
-        if edited() {
-            return;
-        }
-        let Ok(original) = serde_json::from_value::<WoodDiaphragmInput>(run.input.clone()) else {
-            return;
-        };
-        if inp() != original || title() != run.title {
-            edited.set(true);
-        }
-    });
+    // Auto-create / debounced in-place save.
+    {
+        let save = save.clone();
+        use_effect(move || {
+            let _ = (save.title)();
+            let _ = (save.picked)();
+            let snapshot = inp();
+            save.sync(serde_json::to_value(&snapshot).ok());
+        });
+    }
 
-    let preview = evaluate_wood_diaphragm(&inp()).map_err(|e| e.to_string());
-    let preview_ok = preview.is_ok();
+    let i = inp();
+    let preview = evaluate_wood_diaphragm(&i).map_err(|e| e.to_string());
     let stored_result = seed
         .as_ref()
         .and_then(|r| serde_json::from_value::<WoodDiaphragmResult>(r.result.clone()).ok());
-    let show_stored = seed.is_some() && !edited();
-
-    let save = {
-        let api = api.clone();
-        move |_| {
-            let api = api.clone();
-            let project = match scope {
-                Some(id) => id(),
-                None => picked(),
-            };
-            let Ok(project_id) = project.parse::<NodeRef>() else {
-                return action.fail("Choose the project this run belongs to.");
-            };
-            let input = inp();
-            if evaluate_wood_diaphragm(&input).is_err() {
-                return action.fail("Fix the inputs before saving.");
-            }
-            let body = NewRun {
-                calculator: ID.to_string(),
-                title: title(),
-                input: serde_json::to_value(&input).unwrap_or_default(),
-            };
-            action.run(async move {
-                let run = client::create_run(&api, project_id, &body).await?;
-                nav.push(run_path(scope, &run.id.to_string()));
-                Ok(())
-            });
-        }
+    let show_stored = stored_result.is_some() && seed_input.as_ref() == Some(&i);
+    let live_result: Option<WoodDiaphragmResult> = if show_stored {
+        stored_result.clone()
+    } else {
+        preview.clone().ok()
     };
-
-    let subtitle = seed.as_ref().map(|r| {
-        format!("{} v{} · saved run", r.calculator_name, r.version)
-    });
-    let i = inp();
+    let preview_error = if show_stored { None } else { preview.err() };
+    let ratio_chips = live_result
+        .as_ref()
+        .map(wood_diaphragm_ratios)
+        .unwrap_or_default();
 
     rsx! {
         Page {
-            title: "Wood diaphragm",
-            subtitle: subtitle.unwrap_or_else(|| {
-                "SDPWS 2021 / NDS 2024 · ASD wind and seismic".into()
-            }),
+            leading: rsx! { AnalysisTitle { save: save.clone() } },
+            center: rsx! { RatioChips { chips: ratio_chips.clone() } },
+            commands: rsx! {
+                AnalysisCommands {
+                    save: save.clone(),
+                    show_project_picker: save.needs_project(),
+                    on_duplicate: {
+                        let save = save.clone();
+                        move |_| {
+                            save.duplicate(serde_json::to_value(&inp()).unwrap_or_default());
+                        }
+                    },
+                }
+            },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -560,21 +535,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod {
-                    title: "Save this run",
-                    note: "The server recomputes the result when you save.",
-                    Fields {
-                        ProjectSelect { value: picked, active_only: true }
-                        TextInput { label: "Title", value: title, placeholder: "Roof diaphragm, N-S" }
-                    }
+                Pod { title: "Examples",
                     Commands {
-                        Button {
-                            primary: true,
-                            disabled: !preview_ok,
-                            busy: action.busy(),
-                            onclick: save,
-                            "Save run to project"
-                        }
                         Button {
                             onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()),
                             "Simple example"
@@ -587,24 +549,189 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 }
             }
         }
-        Page { title: "Result",
+        Page {
+            title: "Results",
+            center: rsx! { ResultViewTabs { view } },
+            commands: rsx! {
+                PrintCommand {
+                    on_print: {
+                        let live = live_result.clone();
+                        let chips = ratio_chips.clone();
+                        let title = (save.title)();
+                        move |_| {
+                            if let Some(result) = live.clone() {
+                                print_html(&wood_diaphragm_report_html(
+                                    &title,
+                                    view(),
+                                    &result,
+                                    &chips,
+                                ));
+                            }
+                        }
+                    },
+                }
+            },
             div { class: "wd",
                 Pod { title: "Result",
-                    if show_stored {
-                        match stored_result {
-                            Some(result) => rsx! { WoodDiaphragmResultView { result } },
-                            None => rsx! { EmptyState { message: "Could not read the stored result." } },
-                        }
-                    } else {
-                        match &preview {
-                            Err(e) => rsx! { Banner { tone: Tone::Bad, message: e.clone() } },
-                            Ok(result) => rsx! { WoodDiaphragmResultView { result: result.clone() } },
+                    if let Some(e) = preview_error.clone() {
+                        Banner { tone: Tone::Bad, message: e }
+                    }
+                    if let Some(result) = live_result.clone() {
+                        match view() {
+                            ResultView::OnePage => rsx! {
+                                WoodDiaphragmOnePage { result: result.clone(), chips: ratio_chips.clone() }
+                            },
+                            ResultView::DetailSummary => rsx! {
+                                WoodDiaphragmResultView { result: result.clone() }
+                            },
+                            // The calculation sheet in the result view already carries
+                            // each step's formula, substitution, and code references.
+                            ResultView::DetailResults => rsx! {
+                                WoodDiaphragmResultView { result: result.clone() }
+                            },
                         }
                     }
                 }
             }
         }
     }
+}
+
+#[component]
+fn WoodDiaphragmOnePage(result: WoodDiaphragmResult, chips: Vec<RatioChip>) -> Element {
+    rsx! {
+        div { class: "verdict",
+            span { class: if result.passes { "result-pass" } else { "result-fail" },
+                if result.passes { "PASSES" } else { "FAILS" }
+            }
+        }
+        RatioChips { chips }
+        KeyValue { rows: vec![
+            ("Demand/capacity".into(), format!("{:.2}", result.demand_capacity_ratio)),
+            ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
+            ("Wind unit shear".into(), format!("{:.1} / {:.1} plf", result.v_wind_plf, result.v_allow_wind_plf)),
+            ("Seismic unit shear".into(), format!("{:.1} / {:.1} plf", result.v_seismic_plf, result.v_allow_seismic_plf)),
+        ] }
+    }
+}
+
+fn wood_diaphragm_report_html(
+    title: &str,
+    view: ResultView,
+    result: &WoodDiaphragmResult,
+    chips: &[RatioChip],
+) -> String {
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+    };
+    let mut h = String::new();
+    h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
+    h.push_str(&esc(title));
+    h.push_str(" — wood diaphragm</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}.step{margin-bottom:10px}.mono{font-family:Consolas,monospace}</style></head><body>");
+    h.push_str(&format!("<h1>{}</h1><p>Wood diaphragm (SDPWS 2021 / NDS 2024, ASD)</p>", esc(title)));
+    h.push_str(if result.passes {
+        "<p class=\"ok\">PASSES</p>"
+    } else {
+        "<p class=\"ng\">FAILS</p>"
+    });
+    match view {
+        ResultView::OnePage => {
+            h.push_str("<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>");
+            for c in chips {
+                h.push_str(&format!(
+                    "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
+                    esc(c.label),
+                    c.percent()
+                ));
+            }
+            h.push_str("</table>");
+            h.push_str(&format!(
+                "<table><tr><td>Demand/capacity</td><td class=\"r\">{:.2}</td></tr>\
+                 <tr><td>vn,adj</td><td class=\"r\">{:.0} plf</td></tr>\
+                 <tr><td>Wind unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
+                 <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr></table>",
+                result.demand_capacity_ratio,
+                result.vn_plf,
+                result.v_wind_plf,
+                result.v_allow_wind_plf,
+                result.v_seismic_plf,
+                result.v_allow_seismic_plf
+            ));
+        }
+        ResultView::DetailSummary | ResultView::DetailResults => {
+            h.push_str(&format!(
+                "<table><tr><td>Demand/capacity</td><td class=\"r\">{:.2}</td></tr>\
+                 <tr><td>vn,adj</td><td class=\"r\">{:.0} plf</td></tr>\
+                 <tr><td>Ga</td><td class=\"r\">{:.1} kip/in</td></tr>\
+                 <tr><td>Wind unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
+                 <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
+                 <tr><td>Chord force</td><td class=\"r\">{:.0} lb</td></tr>\
+                 <tr><td>Collector L / R</td><td class=\"r\">{:.0} / {:.0} lb</td></tr>\
+                 <tr><td>Δ simple</td><td class=\"r\">{:.4} in</td></tr>\
+                 <tr><td>Δ cantilever</td><td class=\"r\">{:.4} in</td></tr></table>",
+                result.demand_capacity_ratio,
+                result.vn_plf,
+                result.ga_kip_in,
+                result.v_wind_plf,
+                result.v_allow_wind_plf,
+                result.v_seismic_plf,
+                result.v_allow_seismic_plf,
+                result.chord_force_lb,
+                result.collector_left_lb,
+                result.collector_right_lb,
+                result.deflection_simple_in,
+                result.deflection_cantilever_in
+            ));
+            if view == ResultView::DetailResults {
+                h.push_str("<h2>Calculation sheet</h2>");
+                for s in &result.steps {
+                    h.push_str(&format!(
+                        "<div class=\"step\"><strong>{}. {}</strong>",
+                        s.n,
+                        esc(&s.title)
+                    ));
+                    for c in &s.refs {
+                        h.push_str(&format!(
+                            "<div>{} {}{} — {}</div>",
+                            esc(c.source.short()),
+                            esc(&c.loc),
+                            if c.confirm { "†" } else { "" },
+                            esc(&c.title)
+                        ));
+                    }
+                    h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.formula)));
+                    if !s.subst.is_empty() {
+                        h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.subst)));
+                    }
+                    h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.result)));
+                    if let Some(c) = &s.check {
+                        h.push_str(&format!(
+                            "<div class=\"{}\">{} — {}{}</div>",
+                            if c.ok { "ok" } else { "ng" },
+                            if c.ok { "OK" } else { "NOT OK" },
+                            esc(&c.text),
+                            c.ratio
+                                .map(|x| format!(" (D/C = {x:.2})"))
+                                .unwrap_or_default()
+                        ));
+                    }
+                    if !s.note.is_empty() {
+                        h.push_str(&format!("<div><em>{}</em></div>", esc(&s.note)));
+                    }
+                    h.push_str("</div>");
+                }
+            }
+            h.push_str("<h2>Assumptions</h2><ul>");
+            for a in &result.assumptions {
+                h.push_str(&format!("<li>{}</li>", esc(a)));
+            }
+            h.push_str("</ul>");
+        }
+    }
+    h.push_str("</body></html>");
+    h
 }
 
 fn spacing_id(s: NailSpacing) -> &'static str {

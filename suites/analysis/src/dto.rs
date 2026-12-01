@@ -16,6 +16,14 @@ pub struct NewRun {
     pub input: Value,
 }
 
+/// Title and inputs for an in-place update of an existing run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SaveRun {
+    #[serde(default)]
+    pub title: String,
+    pub input: Value,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunDto {
     pub id: NodeRef,
@@ -31,6 +39,9 @@ pub struct RunDto {
     pub author: NodeRef,
     /// Milliseconds since the Unix epoch.
     pub created_at: i64,
+    /// Milliseconds since the Unix epoch of the last in-place save, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated_at: Option<i64>,
     /// Criteria revision stamped when the run was saved, if any.
     #[serde(default)]
     pub criteria_revision: u32,

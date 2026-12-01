@@ -109,7 +109,12 @@ body {
 .userbox .roles { color: var(--side-muted); font-size: 12px; margin-bottom: 8px; }
 .userbox button { margin-right: 6px; }
 
-.main { flex: 1; overflow: auto; padding: 24px 32px 48px; }
+.main {
+  flex: 1; min-width: 0; min-height: 0; overflow: hidden;
+  padding: 24px 32px 24px; display: flex; flex-direction: column; gap: 12px;
+}
+.main > .suite,
+.main > .page { flex: 1; min-height: 0; }
 h1 { margin: 0; font-size: 22px; }
 h2 { margin: 0; font-size: 16px; }
 h3 { margin: 0 0 8px; font-size: 14px; }
@@ -119,10 +124,11 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .mono { font-family: Consolas, "Cascadia Mono", monospace; }
 
 /* Suite layout: ribbon of pages, then a stage of one or more pages. */
-.suite { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
+.suite { display: flex; flex-direction: column; gap: 16px; min-height: 0; flex: 1; }
 .ribbon {
   display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end;
   padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto;
+  flex: none;
 }
 .ribbon-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ribbon-label {
@@ -140,16 +146,62 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 }
 .stage {
   display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
-  gap: 16px; align-items: start;
+  grid-template-rows: minmax(0, 1fr); gap: 16px; align-items: stretch;
+  flex: 1; min-height: 0;
 }
-.page { min-width: 0; }
+.page {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+}
 .page-header {
-  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
-  margin-bottom: 18px;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; gap: 12px 16px; margin-bottom: 12px; flex: none;
 }
+.page-header:not(:has(.page-center)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.page-leading { min-width: 0; }
 .page-title { min-width: 0; }
-.page-meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }
-.page-body { display: flex; flex-direction: column; gap: 0; }
+.page-center {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+  min-width: 0;
+}
+.page-meta {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end;
+  min-width: 0;
+}
+.page-notices { flex: none; margin-bottom: 10px; }
+.page-body {
+  display: flex; flex-direction: column; gap: 0;
+  flex: 1; min-height: 0; overflow: auto; padding-bottom: 24px;
+}
+.page-header-title {
+  font: inherit; font-size: 18px; font-weight: 600; width: 100%; max-width: 320px;
+  border: 1px solid transparent; border-radius: 6px; padding: 4px 8px; background: transparent;
+}
+.page-header-title:hover, .page-header-title:focus {
+  border-color: var(--line); background: #fff; outline: none;
+}
+.ratio-chip {
+  display: inline-flex; flex-direction: column; gap: 1px; padding: 4px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: #fff; min-width: 4.5em;
+}
+.ratio-chip .label { font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ratio-chip .value { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ratio-chip.bad { border-color: #c0392b; color: #c0392b; }
+.ratio-chip.bad .label { color: #c0392b; }
+.view-tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.view-tabs button {
+  font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px;
+  border: 1px solid var(--line); background: #fff; cursor: pointer; line-height: 1.2;
+}
+.view-tabs button:hover { background: var(--btn-hover); }
+.view-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.save-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
+@media (max-width: 1199px) {
+  .stage { align-content: start; overflow: auto; grid-template-rows: none; }
+  .page { height: auto; min-height: min(70vh, 720px); }
+  .page-header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 4px; }
+}
 .pod {
   background: var(--card); border: 1px solid var(--line); border-radius: 8px;
   padding: 16px 18px; margin-bottom: 16px;

@@ -8,7 +8,7 @@ use crate::*;
 
 #[component]
 pub fn UiGallery() -> Element {
-    let text = use_signal(|| "Sample".to_string());
+    let mut text = use_signal(|| "Sample".to_string());
     let number = use_signal(|| "125.50".to_string());
     let date = use_signal(today);
     let checked = use_signal(|| true);
@@ -30,11 +30,30 @@ pub fn UiGallery() -> Element {
                 }
             },
             Stage {
-                Page { title: "UI gallery", subtitle: "Every shared ses-ui container",
+                Page {
+                    leading: rsx! {
+                        input {
+                            class: "page-header-title",
+                            value: "{text}",
+                            placeholder: "Page title",
+                            oninput: move |e| text.set(e.value()),
+                        }
+                    },
+                    center: rsx! {
+                        div { class: "ratio-chip",
+                            span { class: "label", "Moment" }
+                            span { class: "value", "72%" }
+                        }
+                        div { class: "ratio-chip bad",
+                            span { class: "label", "Shear" }
+                            span { class: "value", "108%" }
+                        }
+                    },
                     commands: rsx! {
                         Commands {
-                            Button { "Button" }
-                            Button { primary: true, "Primary" }
+                            Button { "Duplicate" }
+                            Button { danger: true, "Delete" }
+                            span { class: "save-status", "Saved" }
                         }
                     },
                     notices: rsx! {
@@ -115,9 +134,26 @@ pub fn UiGallery() -> Element {
                         }
                     }
                 }
-                Page { title: "Second page", subtitle: "Stage shows pages side by side when wide",
+                Page {
+                    title: "Results",
+                    subtitle: "Header stays put; the body scrolls",
+                    center: rsx! {
+                        div { class: "view-tabs",
+                            button { class: "on", "One-page summary" }
+                            button { "Detail summary" }
+                            button { "Detail results" }
+                        }
+                    },
+                    commands: rsx! {
+                        Commands { Button { primary: true, "Print PDF" } }
+                    },
                     Pod { title: "Result",
                         EmptyState { message: "A second page in the stage." }
+                    }
+                    for i in 1..=8 {
+                        Pod { key: "{i}", title: "Pod {i}",
+                            p { class: "muted", "Scroll the page body; the header stays fixed." }
+                        }
                     }
                 }
             }

@@ -323,3 +323,92 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
         assert_eq!(out.wall.kind == WallType::Cantilever, name == "Cantilever");
     }
 }
+
+#[test]
+fn update_rewrites_the_same_run_in_place() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let first = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    assert!(first.updated_at.is_none());
+
+    let mut wider = pad_input();
+    wider["pad_length_ft"] = json!(8.0);
+    wider["pad_width_ft"] = json!(8.0);
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    let updated = w
+        .svc
+        .update_run(
+            &eng,
+            first.id,
+            SaveRun {
+                title: "Pad A wider".into(),
+                input: wider,
+            },
+        )
+        .unwrap();
+
+    assert_eq!(updated.id, first.id);
+    assert_eq!(updated.project, project);
+    assert_eq!(updated.title, "Pad A wider");
+    assert_eq!(updated.author, first.author);
+    assert_eq!(updated.created_at, first.created_at);
+    assert!(updated.updated_at.is_some());
+    assert!(updated.updated_at.unwrap() >= first.created_at);
+    let pressure = updated.result["applied_pressure_psf"].as_f64().unwrap();
+    assert!((pressure - 984.375).abs() < 1e-6, "63 kips / 64 sf");
+
+    let listed = w.svc.list_runs(&eng, project).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].id, first.id);
+    assert_eq!(listed[0].title, "Pad A wider");
+}
+
+#[test]
+fn only_engineers_on_the_project_may_update_or_delete() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let outsider = person(&w, &[Role::Engineer]);
+    let drafter = person(&w, &[Role::Drafter]);
+    let project = project_with(&w, &[&eng, &drafter]);
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    let body = SaveRun {
+        title: "x".into(),
+        input: pad_input(),
+    };
+
+    assert!(matches!(
+        w.svc.update_run(&drafter, run.id, body.clone()),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc.update_run(&outsider, run.id, body.clone()),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc.delete_run(&drafter, run.id),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(matches!(
+        w.svc.delete_run(&outsider, run.id),
+        Err(SesError::Forbidden(_))
+    ));
+    assert!(w.svc.update_run(&eng, run.id, body).is_ok());
+}
+
+#[test]
+fn delete_removes_the_run_from_the_project() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    w.svc.delete_run(&eng, run.id).unwrap();
+
+    assert!(w.svc.list_runs(&eng, project).unwrap().is_empty());
+    assert!(matches!(
+        w.svc.get_run(&eng, run.id),
+        Err(SesError::NotFound(_))
+    ));
+    let feed = w.feed.0.lock().unwrap();
+    assert!(feed.iter().any(|(_, _, s)| s.contains("deleted")));
+}

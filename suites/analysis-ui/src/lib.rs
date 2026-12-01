@@ -3,7 +3,11 @@
 
 mod crane_pad;
 mod design_criteria;
+mod page_save;
+mod print;
+mod ratios;
 mod retaining_wall;
+mod result_views;
 mod suite;
 mod tree;
 mod wood_diaphragm;
@@ -33,4 +37,9 @@ pub(crate) fn run_path(scope: Option<ReadSignal<String>>, run: &str) -> String {
         &format!("engineering/runs/{run}"),
         &format!("/analysis/runs/{run}"),
     )
+}
+
+/// Engineering / Analysis home for the current scope.
+pub(crate) fn engineering_path(scope: Option<ReadSignal<String>>) -> String {
+    scoped_path(scope, "engineering", "/analysis")
 }

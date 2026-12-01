@@ -10,19 +10,23 @@ use ses_criteria::DesignCriteria;
 use suite_analysis::retaining_wall::rebar::Bar;
 use suite_analysis::retaining_wall::{
     BaseFixity, ID, Inputs, LateralMode, LoadKind, LoadLine, LoadPlace, MATH_CSS,
-    RetainingWallResult, SeismicMethod, Source, Step, ValueSource, WallType, detail_svg,
-    evaluate_retaining_wall, load_presets, loads_svg, presets, report_html, sdc_requires_seismic_earth,
-    step_html, text_html,
+    RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
+    detail_summary_html, detail_svg, evaluate_retaining_wall, load_presets, loads_svg, one_page_html,
+    presets, sdc_requires_seismic_earth, step_html, text_html,
 };
-use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, ProjectSelect, TextInput,
-    Tone, use_action, use_api, use_get_when, use_project_scope,
+    Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, use_get_when,
+    use_project_scope,
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
 
-use super::run_path;
+use super::page_save::use_page_save;
+use super::print::print_html;
+use super::ratios::retaining_wall_ratios;
+use super::result_views::{
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+};
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
 const CSS: &str = r#"
@@ -33,10 +37,9 @@ const CSS: &str = r#"
 .rw .loadline .head input { flex: 1; }
 .rw .loadline .body { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
 .rw .addrow { display: flex; flex-wrap: wrap; gap: 6px; }
-.rw .tabs { display: flex; gap: 6px; margin-bottom: 10px; }
-.rw .tabs button { border: 1px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
-.rw .tabs button.on { background: var(--navy); color: #fff; border-color: var(--navy); }
 .rw .svg svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+.rw .one-page { display: flex; flex-direction: column; gap: 12px; }
+.rw .ratio-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .rw table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
 .rw table.checks td, .rw table.checks th { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; vertical-align: top; }
 .rw table.checks tr.ng td { background: var(--bad-tint); }
@@ -56,9 +59,6 @@ const CSS: &str = r#"
 .rw .math .mx { font-size: 14px; }
 .rw .math .mx .res { color: var(--navy-2); }
 .rw .subhead { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.rw .printbar { display: flex; gap: 6px; justify-content: flex-end; margin-bottom: 8px; }
-.rw button.hist { display: block; width: 100%; text-align: left; border: 1px solid var(--line); background: var(--card); border-radius: 4px; padding: 4px 8px; margin-bottom: 4px; cursor: pointer; font-size: 12.5px; }
-.rw button.hist:hover { border-color: var(--navy); }
 .rw .check { margin: 6px 0 0 38px; padding: 3px 8px; font-size: 12px; border-radius: 4px; display: flex; gap: 8px; }
 .rw .check.ok { background: var(--ok-bg); color: var(--ok); }
 .rw .check.ng { background: var(--bad-bg); color: var(--bad); }
@@ -66,47 +66,29 @@ const CSS: &str = r#"
 .rw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
 "#;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Sheet {
-    Calcs,
-    Detail,
-    Loads,
-}
-
 /// Workbench for the retaining wall calculator. A saved run seeds the criteria;
 /// until they change, the stored (server) result is shown.
 #[component]
 pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
-    let api = use_api();
-    let nav = navigator();
-    let action = use_action();
     let scope = use_project_scope();
+    let save = use_page_save(ID, "Retaining wall", seed.as_ref());
+    let action = save.action();
 
-    let picked = use_signal(String::new);
-    let mut title = use_signal(String::new);
     let mut inp = use_signal(Inputs::cantilever_example);
-    let mut sheet = use_signal(|| Sheet::Calcs);
+    let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let mut criteria = use_signal(DesignCriteria::default);
 
     let seed_input: Option<Inputs> = seed
         .as_ref()
         .and_then(|r| serde_json::from_value(r.input.clone()).ok());
-    let mut last_saved = use_signal(|| seed_input.clone());
-    let mut save_gen = use_signal(|| 0u64);
-    let mut save_status = use_signal(|| {
-        if seed_input.is_some() {
-            "Saved".into()
-        } else {
-            String::new()
-        }
-    });
-    let history = use_signal(Vec::<(String, String)>::new);
-    let mut autosave_ready = use_signal(|| false);
 
-    let project_id = move || match scope {
-        Some(id) => id(),
-        None => picked(),
+    let project_id = {
+        let picked = save.picked;
+        move || match scope {
+            Some(id) => id(),
+            None => picked(),
+        }
     };
     let loaded_criteria = use_get_when::<CriteriaDto>(move || {
         let id = project_id();
@@ -138,13 +120,21 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             return;
         }
         if let Some(i) = seed_input_for_load.clone() {
-            last_saved.set(Some(i.clone()));
             inp.set(i);
         }
-        title.set(run.title.clone());
         seeded_from.set(Some(id));
-        save_status.set("Saved".into());
     });
+
+    // Auto-create / debounce in-place save.
+    {
+        let save = save.clone();
+        use_effect(move || {
+            let _ = (save.title)();
+            let _ = (save.picked)();
+            let snapshot = inp();
+            save.sync(serde_json::to_value(&snapshot).ok());
+        });
+    }
 
     let i = inp.read().clone();
     let stored: Option<RetainingWallResult> = seed
@@ -157,6 +147,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     } else {
         preview.read().clone()
     };
+    let ratio_chips = retaining_wall_ratios(&result.sheet);
     let sdc = criteria
         .read()
         .site
@@ -182,137 +173,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         format!("Horizontal seismic coefficient as a fraction of g: ⅔ PGA_M for the design earthquake (ASCE 7 §11.4.5), halved for a wall that can slide or tilt a little (Mononobe–Okabe, Seed–Whitman: AASHTO 11.6.5.2.2). Use the geotechnical engineer's value where given.{hint}")
     };
 
-    let project_for_save = move || match scope {
-        Some(id) => id(),
-        None => picked(),
-    };
-
-    let persist = {
-        let api = api.clone();
-        move |navigate: bool| {
-            let api = api.clone();
-            let project = project_for_save();
-            let Ok(project_id) = project.parse::<NodeRef>() else {
-                return action.fail("Choose the project this run belongs to.");
-            };
-            let snapshot = inp.read().clone();
-            let body = NewRun {
-                calculator: ID.to_string(),
-                title: title(),
-                input: serde_json::to_value(&snapshot).unwrap_or_default(),
-            };
-            let mut last_saved = last_saved;
-            let mut save_status = save_status;
-            let mut history = history;
-            save_status.set("Saving…".into());
-            action.run(async move {
-                let run = client::create_run(&api, project_id, &body).await?;
-                last_saved.set(Some(snapshot));
-                let label = if run.title.is_empty() {
-                    run.calculator_name.clone()
-                } else {
-                    run.title.clone()
-                };
-                history.write().insert(0, (run.id.to_string(), label));
-                if history.read().len() > 20 {
-                    history.write().truncate(20);
-                }
-                save_status.set("Saved".into());
-                if navigate {
-                    nav.push(run_path(scope, &run.id.to_string()));
-                }
-                Ok(())
-            });
-        }
-    };
-
-    // Debounced auto-save: each change becomes a new Saved runs history entry.
-    // Skip the first effect so opening the calculator does not invent a run.
-    {
-        let api = api.clone();
-        use_effect(move || {
-            let current = inp.read().clone();
-            let _title = title();
-            if !autosave_ready() {
-                last_saved.set(Some(current));
-                autosave_ready.set(true);
-                return;
-            }
-            let project = project_for_save();
-            if project.parse::<NodeRef>().is_err() {
-                return;
-            }
-            if last_saved.read().as_ref() == Some(&current) {
-                return;
-            }
-            let ticket = {
-                let g = save_gen() + 1;
-                save_gen.set(g);
-                g
-            };
-            save_status.set("Unsaved changes…".into());
-            let api = api.clone();
-            let mut last_saved = last_saved;
-            let mut save_status = save_status;
-            let mut history = history;
-            let save_gen = save_gen;
-            let action = action;
-            let nav = nav;
-            let title_now = title();
-            spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(1200)).await;
-                if *save_gen.peek() != ticket {
-                    return;
-                }
-                let Ok(project_id) = project.parse::<NodeRef>() else {
-                    return;
-                };
-                if last_saved.peek().as_ref() == Some(&current) {
-                    return;
-                }
-                let body = NewRun {
-                    calculator: ID.to_string(),
-                    title: title_now,
-                    input: serde_json::to_value(&current).unwrap_or_default(),
-                };
-                save_status.set("Saving…".into());
-                match client::create_run(&api, project_id, &body).await {
-                    Ok(run) => {
-                        if *save_gen.peek() != ticket {
-                            return;
-                        }
-                        last_saved.set(Some(current));
-                        let label = if run.title.is_empty() {
-                            run.calculator_name.clone()
-                        } else {
-                            run.title.clone()
-                        };
-                        history.write().insert(0, (run.id.to_string(), label));
-                        if history.read().len() > 20 {
-                            history.write().truncate(20);
-                        }
-                        save_status.set("Saved".into());
-                        nav.push(run_path(scope, &run.id.to_string()));
-                        action.clear();
-                    }
-                    Err(e) => {
-                        save_status.set("Save failed".into());
-                        action.fail(e.to_string());
-                    }
-                }
-            });
-        });
-    }
-
-    let save_now = {
-        let persist = persist;
-        move |_| persist(true)
-    };
-
     let cant = i.kind == WallType::Cantilever;
-    let subtitle = seed.as_ref().map(|r| format!("{} v{} · saved run", r.calculator_name, r.version)).unwrap_or_else(|| {
-        "Cantilever or top-supported wall · ACI 318-19 and Bowles, 5th ed. · every change redesigns the wall".into()
-    });
     let soil_src = i.soil.sources();
     let soil_choice = if i.soil.preset == "custom" {
         if soil_src.every(ValueSource::Estimated) {
@@ -327,8 +188,22 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     rsx! {
         style { {CSS} {MATH_CSS} }
         Page {
-            title: "Retaining wall",
-            subtitle,
+            leading: rsx! { AnalysisTitle { save: save.clone() } },
+            center: rsx! { RatioChips { chips: ratio_chips.clone() } },
+            commands: rsx! {
+                AnalysisCommands {
+                    save: save.clone(),
+                    show_project_picker: save.needs_project(),
+                    on_duplicate: {
+                        let inp = inp;
+                        let save = save.clone();
+                        move |_| {
+                            let v = serde_json::to_value(&inp()).unwrap_or_default();
+                            save.duplicate(v);
+                        }
+                    },
+                }
+            },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
                 {action.error()}
@@ -768,37 +643,51 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Save and history", note: "Changes save automatically to the project after a short pause. Each save is a new entry under Saved runs.".to_string(),
-                    ProjectSelect { value: picked, active_only: true }
-                    TextInput { label: "Title", value: title, placeholder: "Wall W1, gridline A" }
-                    if !save_status().is_empty() {
-                        p { class: "muted", "{save_status}" }
-                    }
+                Pod { title: "Examples",
                     Commands {
-                        Button { primary: true, busy: action.busy(), onclick: save_now, "Save now" }
                         Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
                         Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
                         Button { onclick: move |_| inp.set(Inputs::default()), "Basement wall example" }
                     }
-                    if !history().is_empty() {
-                        p { class: "subhead", "This session" }
-                        for (id, label) in history() {
-                            button {
-                                class: "hist",
-                                onclick: {
-                                    let id = id.clone();
-                                    move |_| {
-                                        nav.push(run_path(scope, &id));
-                                    }
-                                },
-                                "{label}"
-                            }
-                        }
-                    }
                 }
             }
         }
-        Page { title: "Designed wall",
+        Page {
+            title: "Results",
+            center: rsx! { ResultViewTabs { view } },
+            commands: rsx! {
+                PrintCommand {
+                    on_print: {
+                        let result = result.clone();
+                        let chips = ratio_chips.clone();
+                        move |_| {
+                            let ratios: Vec<(String, f64, bool)> = chips
+                                .iter()
+                                .map(|c| (c.label.to_string(), c.ratio, !c.bad()))
+                                .collect();
+                            let html = match view() {
+                                ResultView::OnePage => one_page_html(
+                                    &result.wall,
+                                    &result.sheet,
+                                    &result.message,
+                                    &ratios,
+                                ),
+                                ResultView::DetailSummary => detail_summary_html(
+                                    &result.wall,
+                                    &result.sheet,
+                                    &result.message,
+                                ),
+                                ResultView::DetailResults => detail_results_html(
+                                    &result.wall,
+                                    &result.sheet,
+                                    &result.message,
+                                ),
+                            };
+                            print_html(&html);
+                        }
+                    },
+                }
+            },
             div { class: "rw",
                 Banner { tone: if result.designed { Tone::Ok } else { Tone::Bad }, message: result.message.clone() }
                 for s in result.sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)) {
@@ -807,24 +696,28 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         message: format!("{}: {}", s.title, s.check.as_ref().unwrap().text),
                     }
                 }
-                if !result.sheet.steps.is_empty() {
-                    div { class: "printbar",
-                        Button { small: true, onclick: { let r = result.clone(); move |_| print_report(&r) }, "Print report" }
-                        Button { small: true, onclick: { let r = result.clone(); move |_| {
-                            if let Err(e) = open_report(&r) { action.fail(e); }
-                        } }, "Open in browser" }
-                    }
-                    ResultOutputs { result: result.clone() }
-                }
-                div { class: "tabs",
-                    button { class: if sheet() == Sheet::Calcs { "on" } else { "" }, onclick: move |_| sheet.set(Sheet::Calcs), "Calculations" }
-                    button { class: if sheet() == Sheet::Detail { "on" } else { "" }, onclick: move |_| sheet.set(Sheet::Detail), "Detail" }
-                    button { class: if sheet() == Sheet::Loads { "on" } else { "" }, onclick: move |_| sheet.set(Sheet::Loads), "Loads" }
-                }
-                match sheet() {
-                    Sheet::Calcs => rsx! { CalcSheet { result: result.clone() } },
-                    Sheet::Detail => rsx! { div { class: "svg", dangerous_inner_html: detail_svg(&result.wall, &result.sheet) } },
-                    Sheet::Loads => rsx! { div { class: "svg", dangerous_inner_html: loads_svg(&result.wall, &result.sheet) } },
+                match view() {
+                    ResultView::OnePage => rsx! {
+                        OnePageView { result: result.clone(), chips: ratio_chips.clone() }
+                    },
+                    ResultView::DetailSummary => rsx! {
+                        if !result.sheet.steps.is_empty() {
+                            ResultOutputs { result: result.clone() }
+                        }
+                        CalcSheet { result: result.clone(), detail: false }
+                    },
+                    ResultView::DetailResults => rsx! {
+                        if !result.sheet.steps.is_empty() {
+                            ResultOutputs { result: result.clone() }
+                        }
+                        CalcSheet { result: result.clone(), detail: true }
+                        if !result.sheet.steps.is_empty() {
+                            h3 { class: "group", "Section detail and design diagrams" }
+                            div { class: "svg", dangerous_inner_html: detail_svg(&result.wall, &result.sheet) }
+                            h3 { class: "group", "Loads on the wall" }
+                            div { class: "svg", dangerous_inner_html: loads_svg(&result.wall, &result.sheet) }
+                        }
+                    },
                 }
             }
         }
@@ -950,9 +843,26 @@ fn ResultOutputs(result: RetainingWallResult) -> Element {
     }
 }
 
+#[component]
+fn OnePageView(result: RetainingWallResult, chips: Vec<super::ratios::RatioChip>) -> Element {
+    rsx! {
+        div { class: "one-page",
+            if result.sheet.steps.is_empty() {
+                Banner { tone: Tone::Bad, message: "Enter valid criteria to run the analysis.".to_string() }
+            } else {
+                p { class: "muted", "{result.message}" }
+                div { class: "ratio-row",
+                    RatioChips { chips }
+                }
+                ResultOutputs { result: result.clone() }
+            }
+        }
+    }
+}
+
 /// The cited calculation sheet: summary of checks, then every step by group.
 #[component]
-fn CalcSheet(result: RetainingWallResult) -> Element {
+fn CalcSheet(result: RetainingWallResult, detail: bool) -> Element {
     let r = &result.sheet;
     let checks: Vec<&Step> = r.steps.iter().filter(|s| s.check.is_some()).collect();
     let failing = checks
@@ -983,7 +893,7 @@ fn CalcSheet(result: RetainingWallResult) -> Element {
                 if r.steps.iter().any(|s| s.group == g) {
                     h3 { class: "group", "{g.title_for(r.kind)}" }
                     for s in r.steps.iter().filter(|s| s.group == g) {
-                        StepCard { key: "{s.n}", step: s.clone() }
+                        StepCard { key: "{s.n}", step: s.clone(), detail }
                     }
                 }
             }
@@ -993,16 +903,55 @@ fn CalcSheet(result: RetainingWallResult) -> Element {
 }
 
 #[component]
-fn StepCard(step: Step) -> Element {
+fn StepCard(step: Step, detail: bool) -> Element {
+    let code: Vec<_> = step
+        .refs
+        .iter()
+        .filter(|c| !c.source.literature())
+        .cloned()
+        .collect();
+    let lit: Vec<_> = step
+        .refs
+        .iter()
+        .filter(|c| c.source.literature())
+        .cloned()
+        .collect();
     rsx! {
         div { class: "step",
             div { class: "head", span { class: "n", "{step.n}" } h4 { "{step.title}" } }
-            ul { class: "refs",
-                for c in step.refs.iter() {
-                    li { class: if c.source == Source::Bowles { "bowles" } else { "aci" },
-                        span { class: "src", "{c.source.short()}" }
-                        span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                        span { dangerous_inner_html: text_html(&c.title) }
+            if detail {
+                if !code.is_empty() {
+                    p { class: "subhead", "Code" }
+                    ul { class: "refs",
+                        for c in code.iter() {
+                            li { class: "aci",
+                                span { class: "src", "{c.source.short()}" }
+                                span { class: "loc", "{c.loc}" if c.confirm { "†" } }
+                                span { dangerous_inner_html: text_html(&c.title) }
+                            }
+                        }
+                    }
+                }
+                if !lit.is_empty() {
+                    p { class: "subhead", "Literature" }
+                    ul { class: "refs",
+                        for c in lit.iter() {
+                            li { class: "bowles",
+                                span { class: "src", "{c.source.short()}" }
+                                span { class: "loc", "{c.loc}" if c.confirm { "†" } }
+                                span { dangerous_inner_html: text_html(&c.title) }
+                            }
+                        }
+                    }
+                }
+            } else {
+                ul { class: "refs",
+                    for c in step.refs.iter() {
+                        li { class: if c.source.literature() { "bowles" } else { "aci" },
+                            span { class: "src", "{c.source.short()}" }
+                            span { class: "loc", "{c.loc}" if c.confirm { "†" } }
+                            span { dangerous_inner_html: text_html(&c.title) }
+                        }
                     }
                 }
             }
@@ -1017,44 +966,4 @@ fn StepCard(step: Step) -> Element {
             if !step.note.is_empty() { p { class: "note", dangerous_inner_html: text_html(&step.note) } }
         }
     }
-}
-
-/// The printable report: a hidden frame holds it, and the frame prints, so
-/// the print dialog sees only the report and not the app around it.
-fn print_report(r: &RetainingWallResult) {
-    let html = report_html(&r.wall, &r.sheet, &r.message);
-    let Ok(doc) = serde_json::to_string(&html) else {
-        return;
-    };
-    let js = format!(
-        r#"(function(){{
-  var old = document.getElementById('rw-print-frame'); if (old) old.remove();
-  var f = document.createElement('iframe');
-  f.id = 'rw-print-frame';
-  f.setAttribute('aria-hidden', 'true');
-  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
-  document.body.appendChild(f);
-  var d = f.contentWindow.document; d.open(); d.write({doc}); d.close();
-  setTimeout(function(){{ f.contentWindow.focus(); f.contentWindow.print(); }}, 250);
-}})();"#
-    );
-    document::eval(&js);
-}
-
-/// Saves the report under Documents/SES Retaining walls and opens it in the
-/// default browser, for printing to PDF or sending.
-fn open_report(r: &RetainingWallResult) -> Result<(), String> {
-    let html = report_html(&r.wall, &r.sheet, &r.message);
-    let name = r.wall.meta.project.trim();
-    let name = if name.is_empty() {
-        "Retaining wall"
-    } else {
-        name
-    };
-    ses_ui::files::save_and_open(
-        "SES Retaining walls",
-        &format!("{name}.html"),
-        html.as_bytes(),
-    )
-    .map(|_| ())
 }

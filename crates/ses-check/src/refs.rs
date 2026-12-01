@@ -79,6 +79,18 @@ impl Source {
             }
         }
     }
+
+    /// True for textbooks and papers (as opposed to building codes).
+    pub fn literature(self) -> bool {
+        matches!(
+            self,
+            Source::Bowles
+                | Source::Nchrp611
+                | Source::MononobeOkabe
+                | Source::SeedWhitman
+                | Source::Wood
+        )
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -21,7 +21,10 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             "/projects/{id}/criteria",
             get(get_criteria).put(save_criteria),
         )
-        .route("/runs/{id}", get(get_run))
+        .route(
+            "/runs/{id}",
+            get(get_run).put(update_run).delete(delete_run),
+        )
         .with_state(service)
 }
 
@@ -53,6 +56,24 @@ async fn get_run(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<RunDto>, SesError> {
     blocking(s, move |svc| svc.get_run(&p, id)).await
+}
+
+async fn update_run(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<SaveRun>,
+) -> Result<Json<RunDto>, SesError> {
+    blocking(s, move |svc| svc.update_run(&p, id, body)).await
+}
+
+async fn delete_run(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_run(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn get_criteria(

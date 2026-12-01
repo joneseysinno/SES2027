@@ -24,6 +24,8 @@ struct RunRec {
     result: Value,
     author: NodeRef,
     created_at: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    updated_at: Option<i64>,
     #[serde(default)]
     criteria_revision: u32,
 }
@@ -94,6 +96,7 @@ impl AnalysisService {
             result,
             author: p.person,
             created_at: now_ms(),
+            updated_at: None,
             criteria_revision: criteria.revision,
         };
         let node = self.graph.alloc_node(spaces::ANALYSIS_RUN)?;
@@ -127,6 +130,97 @@ impl AnalysisService {
         Ok(to_dto(node, project, &rec))
     }
 
+    /// Re-run the calculator and overwrite the same run node.
+    pub fn update_run(&self, p: &Principal, run: NodeRef, save: SaveRun) -> SesResult<RunDto> {
+        if !p.can_run_analysis() {
+            return Err(SesError::Forbidden(
+                "Only engineers can run analyses.".into(),
+            ));
+        }
+        let (project, mut rec) = self.load_run(run)?;
+        self.check_project_access(p, project, true)?;
+
+        let calc = crate::find(&rec.calculator).map_err(calc_error)?;
+        let size = serde_json::to_vec(&save.input)
+            .map(|b| b.len())
+            .unwrap_or(usize::MAX);
+        if !save.input.is_object() || size > MAX_INPUT_BYTES {
+            return Err(SesError::Invalid(
+                "The inputs must be a small set of named values.".into(),
+            ));
+        }
+
+        let criteria = self.load_criteria(project)?;
+        let result = calc
+            .evaluate(&save.input, &criteria)
+            .map_err(calc_error)?;
+
+        let title = {
+            let t = save.title.trim();
+            if t.is_empty() {
+                calc.name().to_string()
+            } else if t.chars().count() > 120 {
+                return Err(SesError::Invalid(
+                    "Keep the title under 120 characters.".into(),
+                ));
+            } else {
+                t.to_string()
+            }
+        };
+
+        rec.version = calc.version();
+        rec.title = title;
+        rec.input = save.input;
+        rec.result = result;
+        rec.updated_at = Some(now_ms());
+        rec.criteria_revision = criteria.revision;
+
+        let mut ops = vec![Op::put_json(run, &rec)?];
+        // Point the run at the project's current criteria snapshot.
+        for edge in self.graph.edges_at(&run, Some(kinds::USED))? {
+            ops.push(Op::Unlink(edge.id));
+        }
+        if let Some(criteria_node) = self.criteria_node(project)? {
+            ops.push(Op::Link(NewEdge::new(
+                kinds::USED,
+                vec![
+                    Endpoint::new("run", run),
+                    Endpoint::new("criteria", criteria_node),
+                ],
+            )));
+        }
+        self.graph.apply(ops)?;
+        Ok(to_dto(run, project, &rec))
+    }
+
+    /// Remove a run from the project and erase its node.
+    pub fn delete_run(&self, p: &Principal, run: NodeRef) -> SesResult<()> {
+        if !p.can_run_analysis() {
+            return Err(SesError::Forbidden(
+                "Only engineers can delete analyses.".into(),
+            ));
+        }
+        let (project, rec) = self.load_run(run)?;
+        self.check_project_access(p, project, true)?;
+
+        let mut ops: Vec<Op> = self
+            .graph
+            .edges_at(&run, None)?
+            .into_iter()
+            .map(|e| Op::Unlink(e.id))
+            .collect();
+        ops.push(Op::Delete { node: run });
+        self.graph.apply(ops)?;
+        if let Err(e) = self.activity.record(
+            project,
+            p.person,
+            &format!("deleted {}: {}", rec.calculator, rec.title),
+        ) {
+            tracing::warn!("could not record analysis activity: {e}");
+        }
+        Ok(())
+    }
+
     pub fn list_runs(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<RunDto>> {
         self.check_project_access(p, project, false)?;
         let mut out = Vec::new();
@@ -138,11 +232,21 @@ impl AnalysisService {
                 out.push(to_dto(run, project, &rec));
             }
         }
-        out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)));
+        out.sort_by(|a, b| {
+            let a_t = a.updated_at.unwrap_or(a.created_at);
+            let b_t = b.updated_at.unwrap_or(b.created_at);
+            b_t.cmp(&a_t).then(b.id.cmp(&a.id))
+        });
         Ok(out)
     }
 
     pub fn get_run(&self, p: &Principal, run: NodeRef) -> SesResult<RunDto> {
+        let (project, rec) = self.load_run(run)?;
+        self.check_project_access(p, project, false)?;
+        Ok(to_dto(run, project, &rec))
+    }
+
+    fn load_run(&self, run: NodeRef) -> SesResult<(NodeRef, RunRec)> {
         if run.space != spaces::ANALYSIS_RUN.id {
             return Err(SesError::NotFound("That run does not exist.".into()));
         }
@@ -156,8 +260,7 @@ impl AnalysisService {
             .iter()
             .find_map(|e| e.role("project"))
             .ok_or_else(|| SesError::Internal("run has no project".into()))?;
-        self.check_project_access(p, project, false)?;
-        Ok(to_dto(run, project, &rec))
+        Ok((project, rec))
     }
 
     pub fn seismic_lookup(
@@ -215,6 +318,7 @@ fn to_dto(id: NodeRef, project: NodeRef, rec: &RunRec) -> RunDto {
         result: rec.result.clone(),
         author: rec.author,
         created_at: rec.created_at,
+        updated_at: rec.updated_at,
         criteria_revision: rec.criteria_revision,
     }
 }

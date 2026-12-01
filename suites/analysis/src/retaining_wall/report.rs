@@ -58,9 +58,97 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// The full report. `summary` is the designer's one-paragraph description.
-pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
+/// One-page calc-package sheet: title block, pass/fail, governing ratios, design summary.
+pub fn one_page_html(inp: &Inputs, r: &Results, summary: &str, ratios: &[(String, f64, bool)]) -> String {
+    let mut h = String::with_capacity(16 * 1024);
+    open_doc(&mut h, inp, "one-page summary");
+    meta_block(&mut h, inp);
+    banner(&mut h, r);
+    if !summary.trim().is_empty() {
+        let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
+    }
+    if !ratios.is_empty() {
+        h.push_str("<h2>Governing ratios</h2><table><thead><tr><th>Check</th><th>Utilization</th><th></th></tr></thead><tbody>");
+        for (label, ratio, ok) in ratios {
+            let pct = if ratio.is_finite() {
+                format!("{:.0}%", ratio * 100.0)
+            } else {
+                "—".into()
+            };
+            let _ = write!(
+                h,
+                r#"<tr><td>{}</td><td class="r">{}</td><td class="{}">{}</td></tr>"#,
+                esc(label),
+                pct,
+                if *ok { "ok" } else { "ng" },
+                if *ok { "OK" } else { "NG" }
+            );
+        }
+        h.push_str("</tbody></table>");
+    }
+    if !r.warnings.is_empty() {
+        h.push_str("<ul class=\"warn\">");
+        for w in &r.warnings {
+            let _ = write!(h, "<li>{}</li>", text_html(w));
+        }
+        h.push_str("</ul>");
+    }
+    close_doc(&mut h);
+    h
+}
+
+/// Detail summary: check table and each step's formula, result, and pass/fail.
+pub fn detail_summary_html(inp: &Inputs, r: &Results, summary: &str) -> String {
+    let mut h = String::with_capacity(128 * 1024);
+    open_doc(&mut h, inp, "detail summary");
+    meta_block(&mut h, inp);
+    banner(&mut h, r);
+    if !summary.trim().is_empty() {
+        let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
+    }
+    check_table(&mut h, r);
+    steps_html(&mut h, r, false);
+    close_doc(&mut h);
+    h
+}
+
+/// Full review set: equations, code vs literature references, notes, and drawings.
+pub fn detail_results_html(inp: &Inputs, r: &Results, summary: &str) -> String {
     let mut h = String::with_capacity(256 * 1024);
+    open_doc(&mut h, inp, "detail results");
+    meta_block(&mut h, inp);
+    banner(&mut h, r);
+    if !summary.trim().is_empty() {
+        let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
+    }
+    if !r.warnings.is_empty() {
+        h.push_str("<ul class=\"warn\">");
+        for w in &r.warnings {
+            let _ = write!(h, "<li>{}</li>", text_html(w));
+        }
+        h.push_str("</ul>");
+    }
+    check_table(&mut h, r);
+    steps_html(&mut h, r, true);
+    if !r.steps.is_empty() {
+        let _ = write!(
+            h,
+            r#"<div class="fig"><h2>Section detail and design diagrams</h2>{}</div><div class="fig"><h2>Loads on the wall</h2>{}</div>"#,
+            detail_svg(inp, r),
+            loads_svg(inp, r)
+        );
+    }
+    sources_html(&mut h, r);
+    close_doc(&mut h);
+    h
+}
+
+/// The full report (detail results). Kept for callers that still want one document.
+pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
+    detail_results_html(inp, r, summary)
+}
+
+fn open_doc(h: &mut String, inp: &Inputs, kind: &str) {
     let project = if inp.meta.project.trim().is_empty() {
         "Untitled project"
     } else {
@@ -68,15 +156,18 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
     };
     let _ = write!(
         h,
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{} — retaining wall calculations</title><style>{REPORT_CSS}{MATH_CSS}</style></head><body><div class="page">"#,
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{} — retaining wall {kind}</title><style>{REPORT_CSS}{MATH_CSS}</style></head><body><div class="page">"#,
         esc(project)
     );
     let _ = write!(
         h,
-        r#"<h1>{}</h1><p class="sub">{} — calculations per ACI 318-19 and Bowles, Foundation Analysis and Design, 5th ed. Per 1 ft of wall.</p>"#,
+        r#"<h1>{}</h1><p class="sub">{} — {kind} per ACI 318-19 and Bowles, Foundation Analysis and Design, 5th ed. Per 1 ft of wall.</p>"#,
         esc(project),
         esc(inp.kind.name())
     );
+}
+
+fn meta_block(h: &mut String, inp: &Inputs) {
     let cell = |k: &str, v: &str| {
         format!(
             "<div><b>{k}</b>{}</div>",
@@ -91,6 +182,9 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
         cell("Sheet", &inp.meta.sheet),
         cell("Wall", inp.kind.name())
     );
+}
+
+fn banner(h: &mut String, r: &Results) {
     let failing: Vec<_> = r
         .steps
         .iter()
@@ -107,42 +201,35 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
             failing.len().max(1)
         );
     }
-    if !summary.trim().is_empty() {
-        let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
-    }
-    if !r.warnings.is_empty() {
-        h.push_str("<ul class=\"warn\">");
-        for w in &r.warnings {
-            let _ = write!(h, "<li>{}</li>", text_html(w));
-        }
-        h.push_str("</ul>");
-    }
+}
 
-    // check summary
-    if r.steps.iter().any(|s| s.check.is_some()) {
-        h.push_str("<h2>Summary of checks</h2><table><thead><tr><th>Step</th><th>Check</th><th>Result</th><th>Ratio</th><th></th></tr></thead><tbody>");
-        for s in r.steps.iter().filter(|s| s.check.is_some()) {
-            let c = s.check.as_ref().unwrap();
-            let ratio = c
-                .ratio
-                .filter(|x| x.is_finite())
-                .map(|x| format!("{x:.2}"))
-                .unwrap_or_default();
-            let _ = write!(
-                h,
-                r#"<tr><td class="n">{}</td><td>{}</td><td>{}</td><td class="r">{}</td><td class="{}">{}</td></tr>"#,
-                esc(&s.n),
-                esc(&s.title),
-                text_html(&c.text),
-                ratio,
-                if c.ok { "ok" } else { "ng" },
-                if c.ok { "OK" } else { "NG" }
-            );
-        }
-        h.push_str("</tbody></table>");
+fn check_table(h: &mut String, r: &Results) {
+    if !r.steps.iter().any(|s| s.check.is_some()) {
+        return;
     }
+    h.push_str("<h2>Summary of checks</h2><table><thead><tr><th>Step</th><th>Check</th><th>Result</th><th>Ratio</th><th></th></tr></thead><tbody>");
+    for s in r.steps.iter().filter(|s| s.check.is_some()) {
+        let c = s.check.as_ref().unwrap();
+        let ratio = c
+            .ratio
+            .filter(|x| x.is_finite())
+            .map(|x| format!("{x:.2}"))
+            .unwrap_or_default();
+        let _ = write!(
+            h,
+            r#"<tr><td class="n">{}</td><td>{}</td><td>{}</td><td class="r">{}</td><td class="{}">{}</td></tr>"#,
+            esc(&s.n),
+            esc(&s.title),
+            text_html(&c.text),
+            ratio,
+            if c.ok { "ok" } else { "ng" },
+            if c.ok { "OK" } else { "NG" }
+        );
+    }
+    h.push_str("</tbody></table>");
+}
 
-    // the steps, by group
+fn steps_html(h: &mut String, r: &Results, split_refs: bool) {
     for g in r.groups() {
         let steps: Vec<_> = r.steps.iter().filter(|s| s.group == *g).collect();
         if steps.is_empty() {
@@ -157,22 +244,24 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
                 esc(&s.title)
             );
             if !s.refs.is_empty() {
-                h.push_str(r#"<div class="refs">"#);
-                for c in &s.refs {
-                    let _ = write!(
-                        h,
-                        r#"<span><span class="src">{} {}</span> {}{}</span>"#,
-                        esc(c.source.short()),
-                        esc(&c.loc),
-                        text_html(&c.title),
-                        if c.confirm {
-                            " (number to confirm)"
-                        } else {
-                            ""
-                        }
-                    );
+                if split_refs {
+                    let code: Vec<_> = s.refs.iter().filter(|c| !c.source.literature()).collect();
+                    let lit: Vec<_> = s.refs.iter().filter(|c| c.source.literature()).collect();
+                    if !code.is_empty() {
+                        h.push_str(r#"<div class="refs"><b>Code: </b>"#);
+                        write_refs(h, &code);
+                        h.push_str("</div>");
+                    }
+                    if !lit.is_empty() {
+                        h.push_str(r#"<div class="refs"><b>Literature: </b>"#);
+                        write_refs(h, &lit);
+                        h.push_str("</div>");
+                    }
+                } else {
+                    h.push_str(r#"<div class="refs">"#);
+                    write_refs(h, &s.refs.iter().collect::<Vec<_>>());
+                    h.push_str("</div>");
                 }
-                h.push_str("</div>");
             }
             h.push_str(&step_html(s));
             if let Some(c) = &s.check {
@@ -190,18 +279,26 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
             h.push_str("</div>");
         }
     }
+}
 
-    // drawings
-    if !r.steps.is_empty() {
+fn write_refs(h: &mut String, refs: &[&crate::retaining_wall::refs::CodeRef]) {
+    for c in refs {
         let _ = write!(
             h,
-            r#"<div class="fig"><h2>Section detail and design diagrams</h2>{}</div><div class="fig"><h2>Loads on the wall</h2>{}</div>"#,
-            detail_svg(inp, r),
-            loads_svg(inp, r)
+            r#"<span><span class="src">{} {}</span> {}{}</span>"#,
+            esc(c.source.short()),
+            esc(&c.loc),
+            text_html(&c.title),
+            if c.confirm {
+                " (number to confirm)"
+            } else {
+                ""
+            }
         );
     }
+}
 
-    // sources
+fn sources_html(h: &mut String, r: &Results) {
     let mut used: Vec<Source> = r
         .steps
         .iter()
@@ -209,15 +306,29 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
         .collect();
     used.sort();
     used.dedup();
-    if !used.is_empty() {
-        h.push_str(r#"<h2>References</h2><ul class="sources">"#);
-        for s in used {
+    if used.is_empty() {
+        return;
+    }
+    let code: Vec<_> = used.iter().copied().filter(|s| !s.literature()).collect();
+    let lit: Vec<_> = used.iter().copied().filter(|s| s.literature()).collect();
+    if !code.is_empty() {
+        h.push_str(r#"<h2>Code references</h2><ul class="sources">"#);
+        for s in code {
             let _ = write!(h, "<li>{}</li>", esc(s.long()));
         }
         h.push_str("</ul>");
     }
+    if !lit.is_empty() {
+        h.push_str(r#"<h2>Literature references</h2><ul class="sources">"#);
+        for s in lit {
+            let _ = write!(h, "<li>{}</li>", esc(s.long()));
+        }
+        h.push_str("</ul>");
+    }
+}
+
+fn close_doc(h: &mut String) {
     h.push_str("</div></body></html>");
-    h
 }
 
 #[cfg(test)]

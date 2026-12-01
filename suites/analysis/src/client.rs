@@ -36,6 +36,18 @@ pub async fn create_run(
     api.post(&project_runs(project), body).await
 }
 
+pub async fn update_run(
+    api: &ApiClient,
+    id: impl Display + Send,
+    body: &SaveRun,
+) -> Result<RunDto, ApiError> {
+    api.put(&run(id), body).await
+}
+
+pub async fn delete_run(api: &ApiClient, id: impl Display + Send) -> Result<(), ApiError> {
+    api.delete(&run(id)).await
+}
+
 pub async fn get_criteria(
     api: &ApiClient,
     project: impl Display + Send,

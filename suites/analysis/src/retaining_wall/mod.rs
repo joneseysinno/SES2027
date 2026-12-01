@@ -28,7 +28,7 @@ pub use detail::{detail_svg, loads_svg};
 pub use inputs::*;
 pub use math::{MATH_CSS, equations_html, step_html, text_html};
 pub use refs::{CodeRef, Source};
-pub use report::report_html;
+pub use report::{detail_results_html, detail_summary_html, one_page_html, report_html};
 pub use soil::{SoilPreset, presets};
 
 use serde::{Deserialize, Serialize};
