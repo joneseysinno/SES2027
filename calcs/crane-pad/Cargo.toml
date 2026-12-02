@@ -1,0 +1,15 @@
+[package]
+name = "calc-crane-pad"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Crane pad bearing method over ses-soil"
+
+[dependencies]
+ses-calc = { workspace = true }
+ses-check = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ses-soil = { workspace = true }

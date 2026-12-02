@@ -40,8 +40,13 @@ fn world() -> World {
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
     graph.declare(&[spaces::PERSON, spaces::PROJECT]).unwrap();
     graph.declare(AnalysisSuite.spaces()).unwrap();
+    graph.declare(ses_calc_store::SPACES).unwrap();
     let feed = Arc::new(Feed::default());
-    let svc = AnalysisService::new(graph.clone(), feed.clone());
+    let calcs = Arc::new(
+        ses_calc_store::CalcStore::new(graph.clone(), Arc::new(ses_calcs::registry()), feed.clone())
+            .with_source(Arc::new(super::CriteriaSource::new(graph.clone()))),
+    );
+    let svc = AnalysisService::new(graph.clone(), feed.clone(), calcs);
     World {
         svc,
         graph,
@@ -289,13 +294,13 @@ fn runs_keep_their_calculator_version() {
     assert_eq!(again, run);
     assert_eq!(
         again.version,
-        crate::find("crane_pad_bearing").unwrap().version()
+        ses_calcs::registry().find("crane_pad_bearing").unwrap().version().major as u32
     );
 }
 
 #[test]
 fn the_server_designs_both_kinds_of_retaining_wall() {
-    use crate::retaining_wall::{self as rw, WallType};
+    use calc_retaining_wall::{self as rw, WallType};
     let w = world();
     let eng = person(&w, &[Role::Engineer]);
     let project = project_with(&w, &[&eng]);
@@ -320,6 +325,7 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
         assert_eq!(run.calculator_name, "Retaining wall");
         let out: rw::RetainingWallResult = serde_json::from_value(run.result).unwrap();
         assert!(out.designed, "{name}: {}", out.message);
+        assert!(!run.governing.is_empty(), "{name}: every method reports governing ratios");
         assert_eq!(out.wall.kind == WallType::Cantilever, name == "Cantilever");
     }
 }
@@ -569,14 +575,35 @@ fn criteria_a_run_used_are_never_changed_in_place() {
     let project = project_with(&w, &[&eng]);
 
     let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
-    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    // The retaining wall reads the criteria port, so its run links to rev 1.
+    let wall = NewRun { calculator: "retaining_wall".into(), title: "Wall A".into(), input: None };
+    let run = w.svc.create_run(&eng, project, wall).unwrap();
     // Same person, same sitting, but a run now points at rev 1: keep it.
     let r2 = save_wind(&w, &eng, project, r1, 120.0).unwrap();
     assert_eq!(r2, 2);
     let dto = w.svc.get_criteria(&eng, project).unwrap();
     assert_eq!(dto.history.len(), 1);
     assert_eq!(dto.history[0].input["wind_site"]["wind_speed_mph"], json!(110.0));
-    assert_eq!(w.svc.get_run(&eng, run.id).unwrap().criteria_revision, 1);
+    let again = w.svc.get_run(&eng, run.id).unwrap();
+    assert_eq!(again.criteria_revision, 1);
+    assert!(again.stale, "the criteria moved on after the run");
+}
+
+#[test]
+fn runs_that_do_not_read_criteria_do_not_pin_them() {
+    // A crane pad never read the criteria (it ignored them before calc
+    // nodes, too). It draws no input edge, so criteria stay editable in
+    // place and the run never goes stale over them.
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    save_wind(&w, &eng, project, r1, 120.0).unwrap();
+    assert!(w.svc.get_criteria(&eng, project).unwrap().history.is_empty());
+    let again = w.svc.get_run(&eng, run.id).unwrap();
+    assert!(!again.stale);
+    assert_eq!(again.criteria_revision, 0);
 }
 
 #[test]

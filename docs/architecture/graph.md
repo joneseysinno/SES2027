@@ -50,20 +50,26 @@ crate that touches storage).
    it followed the edge that pointed back at the starting node. Keep a
    `seen` set on any walk.
 
-## Linking analysis modules
+## Linking calculations
 
-A calculator that uses another module's output (a retaining wall reading
-design criteria, a beam reading a load takedown) should:
+Calculations follow these rules through `ses-calc-store`; you rarely write
+the edges by hand. Details in [calculations.md](calculations.md).
 
+* **What a calc read is an edge.** `calc.input` (roles `consumer`,
+  `source`; attrs `port`, `source_version`) points from the calc node to the
+  exact node it read, e.g. the criteria revision. Runs saved before this
+  have the older `analysis.used` edge; both are read.
+* **Only real reads draw edges.** A method declares its ports; one that does
+  not read criteria (a crane pad) is not linked to them and never goes stale
+  over them.
+* **Treat a linked node as frozen.** Once anything points at a node as "the
+  version I used", it must not be edited in place
+  (`ses_calc_store::used_as_input`). Make a new revision instead (see the
+  session rule in [saving.md](saving.md)).
+* **Stale is a flag, not a recompute.** When the source moves on, the calc
+  shows `stale`; the stored result stays the evidence until someone saves it
+  again. `GET /api/calc/sources/{id}/dependents` walks everything downstream.
 * **Read the source through the same `Doc` key** on the client
   (`use_criteria_doc(project)`), so an edit upstream shows downstream at once.
-* **Record the link in the graph** on the server when the result is saved: an
-  edge from the run to the exact revision it used. Runs already do this for
-  criteria (`analysis.used`, plus `criteria_revision` on the run). It lets a
-  later QC check answer "this wall was designed for criteria rev 7; rev 9
-  changed wind".
-* **Treat a linked revision as frozen.** Once anything points at a node as
-  "the version I used", that node must not be edited in place. Make a new
-  revision instead (see the session rule in [saving.md](saving.md)).
-* **Never copy upstream values into its own record as truth.** Keep a snapshot
-  for the report if needed, but the edge is the link.
+* **Never copy upstream values into a record as truth.** Keep a snapshot for
+  the report if needed, but the edge is the link.

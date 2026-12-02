@@ -1,0 +1,91 @@
+{
+  "method": "design_criteria",
+  "version": "2.0.0",
+  "input": {
+    "code": "ibc",
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "address": "",
+      "assumptions": [
+        "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.",
+        "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
+        "Design aid only. A licensed engineer must review before relying on these values.",
+        "Is defaults from Risk Category (Table 1.5-2) when not overridden.",
+        "Live-load reduction (§4.7 / §4.8.2) is not applied.",
+        "Risk Category drives snow importance and seismic/wind map selection.",
+        "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.",
+        "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
+        "Site Class F is excluded from the USGS lookup.",
+        "Snow drift, unbalanced snow, and sliding snow are not included."
+      ],
+      "flat_roof_psf": 0.0,
+      "flat_roof_source": "ASCE 7-22 §7.3",
+      "ground_snow_psf": 0.0,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "seismic": null,
+      "site_class": "Default",
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "surfaces": [],
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    },
+    "governing": []
+  }
+}

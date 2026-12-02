@@ -1,0 +1,100 @@
+//! Typed calls to `/api/calc` (feature `client`).
+
+use std::fmt::Display;
+
+use ses_calc::MethodInfo;
+use ses_ports::client::{ApiClient, ApiError};
+
+use crate::dto::*;
+
+pub const BASE: &str = "/api/calc";
+
+pub fn methods() -> String {
+    format!("{BASE}/methods")
+}
+
+pub fn project_nodes(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/nodes")
+}
+
+pub fn node(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}")
+}
+
+pub fn history(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/history")
+}
+
+pub fn upgrade(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/upgrade")
+}
+
+pub fn issue(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/issue")
+}
+
+pub fn dependents(source: impl Display) -> String {
+    format!("{BASE}/sources/{source}/dependents")
+}
+
+pub async fn list_methods(api: &ApiClient) -> Result<Vec<MethodInfo>, ApiError> {
+    api.get(&methods()).await
+}
+
+pub async fn create(
+    api: &ApiClient,
+    project: impl Display + Send,
+    body: &NewNode,
+) -> Result<CalcNodeDto, ApiError> {
+    api.post(&project_nodes(project), body).await
+}
+
+/// Save, refused (409) unless the node is still at `revision`.
+pub async fn save_at(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+    body: &SaveNode,
+) -> Result<CalcNodeDto, ApiError> {
+    let path = format!("{}?{}", node(id), ses_ports::ExpectVersion::query(revision));
+    api.put(&path, body).await
+}
+
+pub async fn preview_upgrade(
+    api: &ApiClient,
+    id: impl Display + Send,
+) -> Result<UpgradePreviewDto, ApiError> {
+    api.get(&upgrade(id)).await
+}
+
+pub async fn accept_upgrade(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+) -> Result<CalcNodeDto, ApiError> {
+    let path = format!(
+        "{}?{}",
+        upgrade(id),
+        ses_ports::ExpectVersion::query(revision)
+    );
+    api.post_empty(&path).await
+}
+
+pub async fn delete(api: &ApiClient, id: impl Display + Send) -> Result<(), ApiError> {
+    api.delete(&node(id)).await
+}
+
+pub async fn set_issued(
+    api: &ApiClient,
+    id: impl Display + Send,
+    issued: bool,
+) -> Result<CalcNodeDto, ApiError> {
+    api.post(&issue(id), &IssueBody { issued }).await
+}
+
+pub async fn list_dependents(
+    api: &ApiClient,
+    source: impl Display + Send,
+) -> Result<Vec<DependentDto>, ApiError> {
+    api.get(&dependents(source)).await
+}

@@ -1,0 +1,642 @@
+{
+  "method": "beam",
+  "version": "1.0.0",
+  "input": {
+    "dead": 15.0,
+    "line_loads": false,
+    "live": 40.0,
+    "roof_live": 0.0,
+    "snow": 0.0,
+    "span_ft": 16.0,
+    "tributary_ft": 4.0,
+    "unbraced_ft": 0.0
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Simply supported single span; reactions are wL/2 per unfactored case.",
+        "Links carry unfactored case loads; receiving calculators apply their own factors.",
+        "Self-weight of a chosen section is reported on the option and not folded into the link.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "demand": {
+        "loads_plf": {
+          "loads": [
+            {
+              "axial": 60.0,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 160.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        },
+        "span_ft": 16.0,
+        "unbraced_ft": 0.0
+      },
+      "link": {
+        "loads": [
+          {
+            "axial": 480.0,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 1280.0,
+            "case": "live",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
+      "options": [
+        {
+          "deflection_in": 0.0,
+          "max_moment": 10496.0,
+          "max_shear": 2624.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "concrete",
+            "message": "Concrete beam passes strength checks.",
+            "method": "strength",
+            "passes": true,
+            "ratio": 0.1317897350552498,
+            "section": "12×24 with 3#5, f'c=4000 psi",
+            "self_weight": 300.0,
+            "steps": [
+              {
+                "check": null,
+                "formula": "M_u = max over combinations",
+                "n": "1",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "5.3.1",
+                    "source": "Aci",
+                    "title": "Load combinations referred to the general building code"
+                  }
+                ],
+                "result": "10496 lb-ft",
+                "subst": "M_u = 10496 lb-ft",
+                "title": "Factored moment from ASCE 7 strength combinations"
+              },
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.11663144125158587,
+                  "text": "M_u / φM_n = 0.12"
+                },
+                "formula": "φM_n = φ A_s f_y (d − a/2)",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "22.2.2.4.1",
+                    "source": "Aci",
+                    "title": "Equivalent rectangular stress block"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "Table 21.2.2",
+                    "source": "Aci",
+                    "title": "φ for tension-controlled sections"
+                  }
+                ],
+                "result": "89993 lb-ft",
+                "subst": "a = 1.368 in.; φ = 0.90; A_s = 0.93 in²",
+                "title": "Flexural strength φM_n"
+              },
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.1317897350552498,
+                  "text": "V_u / φV_c = 0.13"
+                },
+                "formula": "φV_c = 0.75 × 2λ√f'c b_w d",
+                "n": "3",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "Table 22.5.5.1",
+                    "source": "Aci",
+                    "title": "V_c"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "Table 21.2.1",
+                    "source": "Aci",
+                    "title": "φ = 0.75 for shear"
+                  }
+                ],
+                "result": "19911 lb",
+                "subst": "b_w = 12 in.; d = 22.19 in.; f'c = 4000 psi",
+                "title": "One-way shear strength φV_c"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 1.1391936790123456,
+          "max_moment": 7040.0,
+          "max_shear": 1760.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "wood",
+            "message": "Wood beam exceeds allowable stress.",
+            "method": "asd",
+            "passes": false,
+            "ratio": 2.9666502057613173,
+            "section": "Douglas Fir-Larch No.2 2x12",
+            "self_weight": 4.1015625,
+            "steps": [
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 2.9666502057613173,
+                  "text": "fb / Fb' = 2.97"
+                },
+                "formula": "Fb' = Fb CD CM Ct CL CF Cr",
+                "n": "1",
+                "note": "Column Cp does not apply to this beam.",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.3",
+                    "source": "Awc",
+                    "title": "Bending members"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "4.3",
+                    "source": "Awc",
+                    "title": "Adjustment factors"
+                  }
+                ],
+                "result": "900 psi",
+                "subst": "Fb=900; CD=1; CF=1.00; CL=1; Cr=1",
+                "title": "Adjusted allowable bending Fb'"
+              },
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.8691358024691359,
+                  "text": "fv / Fv' = 0.87"
+                },
+                "formula": "Fv' = Fv CD CM Ct",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.4.2",
+                    "source": "Awc",
+                    "title": "Shear design"
+                  }
+                ],
+                "result": "180 psi",
+                "subst": "Fv=180; CD=1",
+                "title": "Adjusted allowable shear Fv'"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 1.3019356331569665,
+          "max_moment": 7040.0,
+          "max_shear": 1760.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "wood",
+            "message": "Wood beam exceeds allowable stress.",
+            "method": "asd",
+            "passes": false,
+            "ratio": 3.0514116402116405,
+            "section": "Spruce-Pine-Fir No.2 2x12",
+            "self_weight": 4.1015625,
+            "steps": [
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 3.0514116402116405,
+                  "text": "fb / Fb' = 3.05"
+                },
+                "formula": "Fb' = Fb CD CM Ct CL CF Cr",
+                "n": "1",
+                "note": "Column Cp does not apply to this beam.",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.3",
+                    "source": "Awc",
+                    "title": "Bending members"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "4.3",
+                    "source": "Awc",
+                    "title": "Adjustment factors"
+                  }
+                ],
+                "result": "875 psi",
+                "subst": "Fb=875; CD=1; CF=1.00; CL=1; Cr=1",
+                "title": "Adjusted allowable bending Fb'"
+              },
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 1.1588477366255145,
+                  "text": "fv / Fv' = 1.16"
+                },
+                "formula": "Fv' = Fv CD CM Ct",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.4.2",
+                    "source": "Awc",
+                    "title": "Shear design"
+                  }
+                ],
+                "result": "135 psi",
+                "subst": "Fv=135; CD=1",
+                "title": "Adjusted allowable shear Fv'"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 2.0494151185517144,
+          "max_moment": 7040.0,
+          "max_shear": 1760.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "wood",
+            "message": "Wood beam exceeds allowable stress.",
+            "method": "asd",
+            "passes": false,
+            "ratio": 3.989286583881178,
+            "section": "Douglas Fir-Larch No.2 2x10",
+            "self_weight": 3.3723958333333335,
+            "steps": [
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 3.989286583881178,
+                  "text": "fb / Fb' = 3.99"
+                },
+                "formula": "Fb' = Fb CD CM Ct CL CF Cr",
+                "n": "1",
+                "note": "Column Cp does not apply to this beam.",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.3",
+                    "source": "Awc",
+                    "title": "Bending members"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "4.3",
+                    "source": "Awc",
+                    "title": "Adjustment factors"
+                  }
+                ],
+                "result": "990 psi",
+                "subst": "Fb=900; CD=1; CF=1.10; CL=1; Cr=1",
+                "title": "Adjusted allowable bending Fb'"
+              },
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 1.057057057057057,
+                  "text": "fv / Fv' = 1.06"
+                },
+                "formula": "Fv' = Fv CD CM Ct",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.4.2",
+                    "source": "Awc",
+                    "title": "Shear design"
+                  }
+                ],
+                "result": "180 psi",
+                "subst": "Fv=180; CD=1",
+                "title": "Adjusted allowable shear Fv'"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 2.3421887069162453,
+          "max_moment": 7040.0,
+          "max_shear": 1760.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "wood",
+            "message": "Wood beam exceeds allowable stress.",
+            "method": "asd",
+            "passes": false,
+            "ratio": 4.103266200563498,
+            "section": "Spruce-Pine-Fir No.2 2x10",
+            "self_weight": 3.3723958333333335,
+            "steps": [
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 4.103266200563498,
+                  "text": "fb / Fb' = 4.10"
+                },
+                "formula": "Fb' = Fb CD CM Ct CL CF Cr",
+                "n": "1",
+                "note": "Column Cp does not apply to this beam.",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.3",
+                    "source": "Awc",
+                    "title": "Bending members"
+                  },
+                  {
+                    "confirm": false,
+                    "loc": "4.3",
+                    "source": "Awc",
+                    "title": "Adjustment factors"
+                  }
+                ],
+                "result": "963 psi",
+                "subst": "Fb=875; CD=1; CF=1.10; CL=1; Cr=1",
+                "title": "Adjusted allowable bending Fb'"
+              },
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 1.4094094094094094,
+                  "text": "fv / Fv' = 1.41"
+                },
+                "formula": "Fv' = Fv CD CM Ct",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.4.2",
+                    "source": "Awc",
+                    "title": "Shear design"
+                  }
+                ],
+                "result": "135 psi",
+                "subst": "Fv=135; CD=1",
+                "title": "Adjusted allowable shear Fv'"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 0.0,
+          "max_moment": 10496.0,
+          "max_shear": 2624.0,
+          "option": {
+            "link": {
+              "loads": [
+                {
+                  "axial": 480.0,
+                  "case": "dead",
+                  "moment": 0.0,
+                  "shear": 0.0
+                },
+                {
+                  "axial": 1280.0,
+                  "case": "live",
+                  "moment": 0.0,
+                  "shear": 0.0
+                }
+              ]
+            },
+            "material": "steel",
+            "message": "Steel beam passes AISC F2 / G (LRFD).",
+            "method": "strength",
+            "passes": true,
+            "ratio": 0.3155505449079294,
+            "section": "W8×10 Fy=50 ksi",
+            "self_weight": 10.0,
+            "steps": [
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.3155505449079294,
+                  "text": "Mu / φbMn = 0.32"
+                },
+                "formula": "φbMn = 0.90 Mp = 0.90 Fy Zx",
+                "n": "1",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "F2.1",
+                    "source": "Aisc",
+                    "title": "Yielding (plastic moment)"
+                  }
+                ],
+                "result": "33.3 kip-ft",
+                "subst": "Zx=8.9 in³; Lp=4.0 ft",
+                "title": "Flexural strength φbMn (Lb ≤ Lp)"
+              },
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.0652103680508959,
+                  "text": "Vu / φvVn = 0.07"
+                },
+                "formula": "φvVn = 1.00 × 0.6 Fy Aw",
+                "n": "2",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "G2.1",
+                    "source": "Aisc",
+                    "title": "Shear strength"
+                  }
+                ],
+                "result": "40.2 kips",
+                "subst": "Aw = d tw = 1.34 in²",
+                "title": "Shear strength φvVn"
+              }
+            ]
+          }
+        },
+        {
+          "deflection_in": 0.0,
+          "max_moment": 0.0,
+          "max_shear": 0.0,
+          "option": {
+            "link": {
+              "loads": []
+            },
+            "material": "cold_formed",
+            "message": "Cold-formed: no stud/joist table in this build; AISI S100 effective-width design is a follow-on.",
+            "method": "strength",
+            "passes": false,
+            "ratio": 0.0,
+            "section": "",
+            "self_weight": 0.0,
+            "steps": []
+          }
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Concrete",
+        "ratio": 0.1317897350552498,
+        "ok": true
+      },
+      {
+        "label": "Wood",
+        "ratio": 2.9666502057613173,
+        "ok": false
+      },
+      {
+        "label": "Wood",
+        "ratio": 3.0514116402116405,
+        "ok": false
+      },
+      {
+        "label": "Wood",
+        "ratio": 3.989286583881178,
+        "ok": false
+      },
+      {
+        "label": "Wood",
+        "ratio": 4.103266200563498,
+        "ok": false
+      },
+      {
+        "label": "Structural steel",
+        "ratio": 0.3155505449079294,
+        "ok": true
+      },
+      {
+        "label": "Cold-formed steel",
+        "ratio": 0.0,
+        "ok": false
+      }
+    ]
+  }
+}

@@ -2,13 +2,13 @@
 //! cited calculation sheet and drawings on the right.
 //!
 //! The entered values are design criteria. Every change redesigns the wall
-//! (thickness unless fixed, bars, footing) with `suite_analysis::retaining_wall::solve`,
+//! (thickness unless fixed, bars, footing) with `calc_retaining_wall::solve`,
 //! the same function the server runs when the run is saved.
 
 use dioxus::prelude::*;
 use ses_criteria::DesignCriteria;
-use suite_analysis::retaining_wall::rebar::Bar;
-use suite_analysis::retaining_wall::{
+use calc_retaining_wall::rebar::Bar;
+use calc_retaining_wall::{
     BaseFixity, ID, Inputs, LateralMode, LoadKind, LoadLine, LoadPlace, MATH_CSS,
     RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, load_presets, loads_svg, one_page_html,
@@ -401,7 +401,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                                     w.soil.sources = None;
                                 } else {
                                     let src = if id == "custom-est" { ValueSource::Estimated } else { ValueSource::Report };
-                                    w.soil.sources = Some(suite_analysis::retaining_wall::SoilSources::all(src));
+                                    w.soil.sources = Some(calc_retaining_wall::SoilSources::all(src));
                                     w.soil.preset = "custom".into();
                                 }
                             },
@@ -423,7 +423,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         summary: "Soil unit weight used for earth pressure and bearing.",
                         restrictions: "Finite number in pounds per cubic foot.",
                         on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Gamma, v);
+                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Gamma, v);
                         },
                     }
                     EngineerInput {
@@ -433,7 +433,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         summary: "Effective friction angle of the retained soil.",
                         restrictions: "Between 0 and 50 degrees.",
                         on_value: move |v: Option<f64>| if let Some(v) = v {
-                            inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Phi, v.clamp(0.0, 50.0));
+                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Phi, v.clamp(0.0, 50.0));
                         },
                     }
                     EngineerInput {
@@ -443,7 +443,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         summary: "Soil cohesion used where the lateral-pressure model needs it.",
                         restrictions: "Finite number in pounds per square foot.",
                         on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::Cohesion, v);
+                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Cohesion, v);
                         },
                     }
                     EngineerInput {
@@ -453,7 +453,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         summary: "Allowable soil bearing pressure under the footing.",
                         restrictions: "Finite number in pounds per square foot.",
                         on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(suite_analysis::retaining_wall::SoilValue::QAllow, v);
+                            inp.write().soil.edit(calc_retaining_wall::SoilValue::QAllow, v);
                         },
                     }
                     label { class: "field",

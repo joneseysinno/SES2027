@@ -4,8 +4,11 @@ use ses_criteria::{
     SiteCriteria, SnowCriteria, SurfaceKind, WindBuildingCriteria, WindExposure, WindSiteCriteria,
     evaluate_design_criteria, validate_seismic, validate_site, validate_snow, validate_wind_site,
 };
+use std::sync::Arc;
+
+use ses_calc_store::{PortKind, PortSource, Resolved};
 use ses_ports::{
-    Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use crate::dto::{CriteriaDto, SaveCriteria};
@@ -183,29 +186,73 @@ fn soft_sheet(criteria: &DesignCriteria) -> ses_criteria::DesignCriteriaResult {
     })
 }
 
-impl AnalysisService {
-    fn load_surfaces(&self, node: &NodeRef) -> SesResult<Vec<BuildingSurface>> {
-        let mut surfaces = Vec::new();
-        for edge in self.graph.edges_at(node, Some(kinds::SURFACE))? {
-            let Some(sid) = edge.role("surface") else {
-                continue;
-            };
-            if let Some(s) = self.graph.get_json::<SurfaceRec>(&sid)? {
-                surfaces.push(BuildingSurface {
-                    id: s.id,
-                    name: s.name,
-                    kind: s.kind,
-                    dead_psf: s.dead_psf,
-                    occupancy: s.occupancy,
-                    live_override_psf: s.live_override_psf,
-                    serves: s.serves,
-                });
-            }
+fn load_surfaces(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<BuildingSurface>> {
+    let mut surfaces = Vec::new();
+    for edge in graph.edges_at(node, Some(kinds::SURFACE))? {
+        let Some(sid) = edge.role("surface") else {
+            continue;
+        };
+        if let Some(s) = graph.get_json::<SurfaceRec>(&sid)? {
+            surfaces.push(BuildingSurface {
+                id: s.id,
+                name: s.name,
+                kind: s.kind,
+                dead_psf: s.dead_psf,
+                occupancy: s.occupancy,
+                live_override_psf: s.live_override_psf,
+                serves: s.serves,
+            });
         }
-        surfaces.sort_by(|a, b| a.id.cmp(&b.id));
-        Ok(surfaces)
+    }
+    surfaces.sort_by(|a, b| a.id.cmp(&b.id));
+    Ok(surfaces)
+}
+
+/// The current criteria of a project, or the defaults when none were saved.
+pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<DesignCriteria> {
+    let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
+        return Ok(DesignCriteria::default());
+    };
+    let rec: CriteriaRec = graph
+        .get_json(&node)?
+        .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
+    let surfaces = load_surfaces(graph, &node)?;
+    Ok(criteria_from_rec(rec, surfaces))
+}
+
+/// Feeds the `criteria` port of every method from the project's current
+/// criteria node. The calc store draws a `calc.input` edge to that node and
+/// flags the calc stale when the project moves to another one.
+pub struct CriteriaSource {
+    graph: Arc<dyn Graph>,
+}
+
+impl CriteriaSource {
+    pub fn new(graph: Arc<dyn Graph>) -> Self {
+        Self { graph }
+    }
+}
+
+impl PortSource for CriteriaSource {
+    fn kind(&self) -> PortKind {
+        PortKind::Criteria
     }
 
+    fn resolve(&self, project: NodeRef) -> SesResult<Resolved> {
+        let criteria = load_criteria(self.graph.as_ref(), project)?;
+        let node = self.current(project)?;
+        let revision = criteria.revision;
+        let value = serde_json::to_value(&criteria)
+            .map_err(|e| SesError::Internal(format!("criteria did not serialize: {e}")))?;
+        Ok(Resolved { value, node, revision })
+    }
+
+    fn current(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {
+        Ok(self.graph.follow(&project, kinds::CRITERIA, "criteria")?)
+    }
+}
+
+impl AnalysisService {
     pub fn get_criteria(&self, p: &Principal, project: NodeRef) -> SesResult<CriteriaDto> {
         self.check_project_access(p, project, false)?;
         let criteria = self.load_criteria(project)?;
@@ -243,7 +290,7 @@ impl AnalysisService {
             let Some(rec) = self.graph.get_json::<CriteriaRec>(&older)? else {
                 break;
             };
-            let surfaces = self.load_surfaces(&older)?;
+            let surfaces = load_surfaces(self.graph.as_ref(), &older)?;
             let updated_at = rec.updated_at;
             let revision = rec.revision;
             let criteria = criteria_from_rec(rec, surfaces);
@@ -314,13 +361,13 @@ impl AnalysisService {
         // Pages auto-save every few seconds. While the same person keeps
         // editing (saves closer than SESSION_GAP_MS), update the current
         // revision in place instead of adding a history row per save.
-        // Not once a run has used it: a run's `analysis.used` edge must keep
-        // pointing at exactly the criteria it was designed for.
+        // Not once a calc has read it: its `calc.input` edge must keep pointing
+        // at exactly the criteria it was designed for.
         if let Some(old) = previous {
             if let Some(prev) = self.graph.get_json::<CriteriaRec>(&old)? {
                 let same_session = prev.author == p.person
                     && now - prev.updated_at < crate::SESSION_GAP_MS;
-                let used_by_a_run = !self.graph.edges_at(&old, Some(kinds::USED))?.is_empty();
+                let used_by_a_run = ses_calc_store::used_as_input(self.graph.as_ref(), &old)?;
                 if same_session && !used_by_a_run {
                     let rec = CriteriaRec {
                         revision,
@@ -430,18 +477,6 @@ impl AnalysisService {
     }
 
     pub(crate) fn load_criteria(&self, project: NodeRef) -> SesResult<DesignCriteria> {
-        let Some(node) = self.graph.follow(&project, kinds::CRITERIA, "criteria")? else {
-            return Ok(DesignCriteria::default());
-        };
-        let rec: CriteriaRec = self
-            .graph
-            .get_json(&node)?
-            .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
-        let surfaces = self.load_surfaces(&node)?;
-        Ok(criteria_from_rec(rec, surfaces))
-    }
-
-    pub(crate) fn criteria_node(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {
-        Ok(self.graph.follow(&project, kinds::CRITERIA, "criteria")?)
+        load_criteria(self.graph.as_ref(), project)
     }
 }

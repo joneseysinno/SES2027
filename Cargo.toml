@@ -4,6 +4,14 @@ members = [
     "crates/ses-ports",
     "crates/ses-graph",
     "crates/ses-check",
+    "crates/ses-calc",
+    "crates/ses-calcs",
+    "crates/ses-calc-store",
+    "calcs/criteria",
+    "calcs/crane-pad",
+    "calcs/members",
+    "calcs/retaining-wall",
+    "calcs/wood-lateral",
     "crates/ses-criteria",
     "crates/ses-concrete",
     "crates/ses-soil",
@@ -39,7 +47,7 @@ opt-level = 3
 [profile.dev.package.blake2]
 opt-level = 3
 # The retaining wall designer searches thousands of layouts per edit.
-[profile.dev.package.suite-analysis]
+[profile.dev.package.calc-retaining-wall]
 opt-level = 3
 # Drafting samples and probes signed distance fields millions of times.
 [profile.dev.package.suite-draft]
@@ -50,6 +58,14 @@ opt-level = 3
 ses-ports = { path = "crates/ses-ports" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
+ses-calc = { path = "crates/ses-calc" }
+ses-calcs = { path = "crates/ses-calcs" }
+ses-calc-store = { path = "crates/ses-calc-store" }
+calc-criteria = { path = "calcs/criteria" }
+calc-crane-pad = { path = "calcs/crane-pad" }
+calc-members = { path = "calcs/members" }
+calc-retaining-wall = { path = "calcs/retaining-wall" }
+calc-wood-lateral = { path = "calcs/wood-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
 ses-concrete = { path = "crates/ses-concrete" }
 ses-soil = { path = "crates/ses-soil" }

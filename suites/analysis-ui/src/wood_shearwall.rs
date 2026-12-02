@@ -6,7 +6,7 @@ use ses_ui::{
     use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
-use suite_analysis::wood_shearwall::{
+use calc_wood_lateral::shearwall::{
     CommonNail, DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, FramingFace,
     GypsumEdgeSpacing, GypsumFastener, GypsumOrientation, GypsumThickness, ID, LumberLayout,
     Nominal, Opening, PanelGrade, PanelMaterial, PanelThickness, PlasterFastener, PlasterSpacing,
@@ -945,7 +945,7 @@ fn wood_shearwall_report_html(
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(c.label),
+                    esc(&c.label),
                     c.percent()
                 ));
             }

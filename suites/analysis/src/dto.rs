@@ -5,7 +5,10 @@ use serde_json::Value;
 use ses_criteria::{DesignCriteria, DesignCriteriaResult, SeismicSnapshot};
 use ses_ports::NodeRef;
 
-pub use crate::calc::CalculatorInfo;
+/// A method the server can run. Grouping and which screen opens it are
+/// decided by the analysis UI, not sent from here.
+pub use ses_calc::MethodInfo as CalculatorInfo;
+pub use ses_calc::{Governing, MethodVersion};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NewRun {
@@ -32,8 +35,15 @@ pub struct RunDto {
     pub project: NodeRef,
     pub calculator: String,
     pub calculator_name: String,
-    /// The calculator version that produced `result`.
+    /// Major version of the method that produced `result` (the whole
+    /// version is `method_version`).
     pub version: u32,
+    #[serde(default)]
+    pub method_version: Option<MethodVersion>,
+    /// The method's major version moved on: the run must be upgraded
+    /// (`/api/calc/nodes/{id}/upgrade`) before it can be edited.
+    #[serde(default)]
+    pub needs_upgrade: bool,
     pub title: String,
     pub input: Value,
     /// What the server computed. Always the server's number, never the client's.
@@ -47,11 +57,55 @@ pub struct RunDto {
     /// Criteria revision stamped when the run was saved, if any.
     #[serde(default)]
     pub criteria_revision: u32,
+    /// The criteria changed after this run was saved: its result may be out
+    /// of date. Open and save it to recompute.
+    #[serde(default)]
+    pub stale: bool,
+    /// Governing demand/capacity ratios, the same shape for every method.
+    #[serde(default)]
+    pub governing: Vec<Governing>,
+    #[serde(default)]
+    pub passes: Option<bool>,
+    /// Issued runs are frozen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issued_at: Option<i64>,
     /// How many times this run has been saved (the graph's version of the
     /// run node). Send it back as `?version=` so a save on top of someone
     /// else's is refused.
     #[serde(default)]
     pub revision: u64,
+}
+
+impl From<ses_calc_store::dto::CalcNodeDto> for RunDto {
+    fn from(n: ses_calc_store::dto::CalcNodeDto) -> Self {
+        RunDto {
+            criteria_revision: n.criteria_revision(),
+            id: n.id,
+            project: n.project,
+            calculator: n.method,
+            calculator_name: n.method_name,
+            version: n.method_version.major as u32,
+            method_version: Some(n.method_version),
+            needs_upgrade: n.needs_upgrade,
+            title: n.title,
+            input: n.input,
+            result: n.result,
+            author: n.author,
+            created_at: n.created_at,
+            updated_at: n.updated_at,
+            stale: n.stale,
+            governing: n.governing,
+            passes: n.passes,
+            issued_at: n.issued_at,
+            revision: n.revision,
+        }
+    }
+}
+
+impl From<ses_calc_store::dto::HistoryEntryDto> for HistoryEntryDto {
+    fn from(h: ses_calc_store::dto::HistoryEntryDto) -> Self {
+        HistoryEntryDto { id: h.id, title: h.title, saved_at: h.saved_at, input: h.input }
+    }
 }
 
 /// One prior save of a sheet (run or criteria).

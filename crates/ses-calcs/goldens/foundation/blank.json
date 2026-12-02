@@ -1,0 +1,117 @@
+{
+  "method": "foundation",
+  "version": "1.0.0",
+  "input": {
+    "allowable_pressure_psf": 3000.0,
+    "length_ft": 4.0,
+    "loads": {
+      "loads": []
+    },
+    "thickness_in": 12.0,
+    "width_ft": 4.0
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Bearing uses unfactored service loads; flexure uses strength combinations.",
+        "Centered 12 in. column assumed for cantilever length.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "bearing_passes": true,
+      "bearing_ratio": 0.050020833333333334,
+      "flexure_ratio": 0.0,
+      "passes": true,
+      "service_load_kips": 2.401,
+      "shear_ratio": 0.0,
+      "steps": [
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.050020833333333334,
+            "text": "q / q_allow = 0.05"
+          },
+          "formula": "q = P / A ≤ q_allow",
+          "n": "1",
+          "note": "Uses unfactored D+L(+S) from the linked column.",
+          "refs": [],
+          "result": "150 psf (ratio 0.05)",
+          "subst": "P = 2.4 kips; A = 16.0 sf",
+          "title": "Service bearing pressure"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "M_u / φMn = 0.00"
+          },
+          "formula": "M_u = q_u ℓ² / 2",
+          "n": "2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "13.3",
+              "source": "Aci",
+              "title": "Shallow foundations"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2",
+              "source": "Aci",
+              "title": "Flexural strength"
+            }
+          ],
+          "result": "φMn = 12131 lb-ft/ft",
+          "subst": "ℓ = 1.50 ft; M_u = 0 lb-ft/ft",
+          "title": "Footing flexure φMn"
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 0.050020833333333334,
+        "ok": true
+      },
+      {
+        "label": "Flexure",
+        "ratio": 0.0,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.0,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

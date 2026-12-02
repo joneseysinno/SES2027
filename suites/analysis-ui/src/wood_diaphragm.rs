@@ -6,7 +6,7 @@ use ses_ui::{
     use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
-use suite_analysis::wood_diaphragm::{
+use calc_wood_lateral::diaphragm::{
     CommonNail, FramingFace, ID, LoadEntryMode, NailSpacing, NailingZoneMode, Nominal, Opening,
     PanelCase, PanelGrade, PanelMaterial, PanelThickness, Species, Step, WallSegment,
     WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
@@ -663,7 +663,7 @@ fn wood_diaphragm_report_html(
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(c.label),
+                    esc(&c.label),
                     c.percent()
                 ));
             }

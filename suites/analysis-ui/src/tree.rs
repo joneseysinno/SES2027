@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 use ses_ui::{TreeEmpty, TreeGroup, TreeLeaf, project_path, use_get};
-use suite_analysis::SheetGroup;
+use crate::groups::SheetGroup;
 use suite_analysis::client;
 use suite_analysis::dto::RunDto;
 
@@ -101,5 +101,5 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
 }
 
 fn calculator_group(id: &str) -> Option<SheetGroup> {
-    suite_analysis::find(id).ok().map(|c| c.group())
+    crate::groups::group_of(id)
 }

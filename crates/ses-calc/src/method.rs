@@ -1,0 +1,100 @@
+use std::collections::BTreeMap;
+
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ses_check::CalcError;
+
+use crate::outcome::Outcome;
+use crate::port::{Port, PortInfo};
+use crate::version::MethodVersion;
+
+/// Everything a method is evaluated with: its own literal inputs and the
+/// values bound to its ports (by port name).
+#[derive(Debug, Clone, Copy)]
+pub struct Inputs<'a> {
+    pub value: &'a Value,
+    pub bound: &'a BTreeMap<String, Value>,
+}
+
+impl<'a> Inputs<'a> {
+    pub fn new(value: &'a Value, bound: &'a BTreeMap<String, Value>) -> Self {
+        Self { value, bound }
+    }
+
+    /// The literal inputs as the method's typed input struct.
+    pub fn parse<T: DeserializeOwned>(&self) -> Result<T, CalcError> {
+        serde_json::from_value(self.value.clone())
+            .map_err(|e| CalcError::Invalid(format!("inputs could not be read: {e}")))
+    }
+
+    /// The value bound to `port`, or the type's default when nothing is
+    /// bound (an optional port).
+    pub fn port<T: DeserializeOwned + Default>(&self, port: &str) -> Result<T, CalcError> {
+        match self.bound.get(port) {
+            None | Some(Value::Null) => Ok(T::default()),
+            Some(v) => serde_json::from_value(v.clone())
+                .map_err(|e| CalcError::Invalid(format!("'{port}' could not be read: {e}"))),
+        }
+    }
+}
+
+/// A calculator: a pure, versioned function from inputs to an [`Outcome`].
+///
+/// Ids are permanent: stored calculations name them. Existing ids keep
+/// their original spelling (`retaining_wall`); new ones are dotted by code
+/// family (`steel.beam`).
+pub trait Method: Send + Sync {
+    fn id(&self) -> &'static str;
+    fn version(&self) -> MethodVersion;
+    fn name(&self) -> &'static str;
+    fn description(&self) -> &'static str;
+
+    /// Slots other graph nodes can feed. Most methods take the project's
+    /// design criteria ([`Port::CRITERIA`]).
+    fn ports(&self) -> &'static [Port] {
+        &[]
+    }
+
+    /// Starting inputs for a new calculation.
+    fn blank(&self) -> Value;
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError>;
+
+    /// Bring inputs saved by an older version up to this one. Called only
+    /// when `from < self.version()`. Write one small step per version that
+    /// changed the input shape, and test each.
+    fn migrate(&self, _from: MethodVersion, input: Value) -> Result<Value, CalcError> {
+        Ok(input)
+    }
+
+    /// Evaluate with literal inputs and `(port, value)` bindings. A
+    /// convenience for tests and live previews.
+    fn run(&self, input: &Value, bound: &[(&str, Value)]) -> Result<Outcome, CalcError> {
+        let bound: BTreeMap<String, Value> =
+            bound.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        self.evaluate(Inputs::new(input, &bound))
+    }
+
+    fn info(&self) -> MethodInfo {
+        MethodInfo {
+            id: self.id().to_string(),
+            name: self.name().to_string(),
+            description: self.description().to_string(),
+            version: self.version(),
+            ports: self.ports().iter().map(PortInfo::from).collect(),
+        }
+    }
+}
+
+/// What a client needs to list and label methods. Grouping, icons and which
+/// screen opens a method belong to each suite's UI, not here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MethodInfo {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    pub version: MethodVersion,
+    #[serde(default)]
+    pub ports: Vec<PortInfo>,
+}

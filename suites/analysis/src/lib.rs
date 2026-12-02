@@ -1,39 +1,22 @@
-//! The analysis suite: run a calculator against a project and keep the run.
+//! The analysis suite: groups calculations by project and owns the
+//! project's design criteria.
 //!
-//! Member modules (beam, wall, column, diaphragm, shear wall, foundation) and
-//! pure calculators live here. Material capacity comes from ses-concrete,
-//! ses-wood, ses-steel, ses-cfs; loads and combinations from ses-criteria; soil
-//! from ses-soil. Links between members carry unfactored [`ses_check::CaseLoads`].
+//! Calculators are not here. They are shared methods in `calcs/*` (behind
+//! the `ses_calc::Method` contract), and saved calculations are calc nodes
+//! in `ses-calc-store`. This suite forwards its run endpoints to that store
+//! and feeds it the criteria port (see `server::CriteriaSource`). Which
+//! screen opens a method, and how methods group in the ribbon, is the
+//! analysis UI's business (`suite-analysis-ui`).
 
-pub mod calc;
-pub mod crane_pad;
-mod design_criteria_calc;
 pub mod dto;
-mod form;
-pub mod members;
 mod meta;
-pub mod retaining_wall;
-pub mod wood_diaphragm;
-pub mod wood_shearwall;
 
 #[cfg(feature = "client")]
 pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
 
-pub use calc::{Calculator, CalculatorInfo, SheetGroup, find, registry};
-pub use crane_pad::{CranePad, CranePadInput, CranePadResult, evaluate_crane_pad};
-pub use form::parse_crane_pad;
-pub use members::{BeamCalc, ColumnCalc, FoundationCalc};
 pub use meta::AnalysisSuite;
-pub use retaining_wall::{RetainingWall, RetainingWallResult};
-pub use wood_diaphragm::{
-    WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
-};
-pub use wood_shearwall::{
-    WoodShearwall, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
-};
-pub use ses_check::CalcError;
 pub use ses_criteria::{
     BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,
     SeismicSnapshot, SiteClass, SiteCriteria, SurfaceKind, WindExposure, evaluate_design_criteria,
@@ -49,26 +32,21 @@ pub mod keys {
         format!("analysis/criteria/{project}")
     }
 
+    /// A run is a calc node; its key belongs to the calc store.
     pub fn run(id: impl Display) -> String {
-        format!("analysis/run/{id}")
+        ses_calc_store::keys::node(id)
     }
 }
 
 pub mod kinds {
-    /// run (role `run`) - project (role `project`). Written by this suite.
-    pub const ABOUT: &str = "analysis.about";
     /// project (role `project`) - criteria (role `criteria`). Current design criteria.
     pub const CRITERIA: &str = "analysis.criteria";
     /// criteria (role `newer`) - criteria (role `older`). Prior revision.
     pub const SUPERSEDES: &str = "criteria.supersedes";
     /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
-    /// run (role `run`) - criteria (role `criteria`). Snapshot used by the run.
-    pub const USED: &str = "analysis.used";
-    /// run (role `run`) - revision (role `revision`). Prior save of the sheet.
-    pub const HISTORY: &str = "analysis.history";
+    /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
+    pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }
 
-/// Saves closer together than this are one editing session: history keeps
-/// one row for the session instead of one per auto-save.
-pub const SESSION_GAP_MS: i64 = 10 * 60 * 1000;
+pub use ses_calc_store::SESSION_GAP_MS;

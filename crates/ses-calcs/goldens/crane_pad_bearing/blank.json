@@ -1,0 +1,63 @@
+{
+  "method": "crane_pad_bearing",
+  "version": "1.0.0",
+  "input": {
+    "allowable_pressure_psf": 4000.0,
+    "outrigger_reaction_kips": 60.0,
+    "pad_length_ft": 4.0,
+    "pad_self_weight_kips": 0.0,
+    "pad_width_ft": 4.0
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "applied_pressure_psf": 3750.0,
+      "area_sf": 16.0,
+      "assumptions": [
+        "Pressure is uniform over the full pad area (rigid pad, load at the centroid).",
+        "The reaction is the factored-as-entered vertical load; no dynamic or impact amplification is added.",
+        "The allowable pressure is taken as given and compared directly; it is not adjusted for pad size, depth, or soil conditions.",
+        "Pad bending, punching, and settlement are not checked."
+      ],
+      "demand_capacity_ratio": 0.9375,
+      "min_square_pad_side_ft": 3.872983346207417,
+      "passes": true,
+      "total_load_kips": 60.0
+    },
+    "governing": [
+      {
+        "label": "Bearing",
+        "ratio": 0.9375,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

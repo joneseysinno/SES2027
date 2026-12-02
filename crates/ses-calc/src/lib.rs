@@ -1,0 +1,40 @@
+//! The calculator contract every SES calculation is written against.
+//!
+//! A *method* is a pure, versioned function from inputs to an [`Outcome`].
+//! It never touches storage, HTTP or UI, so the same code runs on the
+//! server (the saved, authoritative result), in the desktop for live
+//! preview, and later on web and mobile. Methods live in `calcs/*` crates,
+//! outside every suite, so any suite may use any method.
+//!
+//! What this crate gives a method:
+//!
+//! * [`MethodVersion`]: semver. Major = numbers or meaning change, minor =
+//!   new optional inputs or outputs, patch = fixes that the golden tests
+//!   prove change nothing.
+//! * [`Port`]: a named input slot filled either by the method's own literal
+//!   inputs or by a link to another node in the graph (design criteria,
+//!   case loads from a member above).
+//! * [`Outcome`]: the same shape for every method, so ratio chips, QC and
+//!   reports are written once.
+//! * [`Method::migrate`]: how inputs saved by an older version are brought
+//!   forward, one tested step at a time.
+//! * [`fingerprint`]: a hash of everything a result depends on.
+//! * [`golden`]: the shared golden-test runner.
+//!
+//! See `docs/architecture/calculations.md`.
+
+pub mod fingerprint;
+pub mod golden;
+mod method;
+mod outcome;
+mod port;
+mod registry;
+mod version;
+
+pub use fingerprint::{canonical, fingerprint};
+pub use method::{Inputs, Method, MethodInfo};
+pub use outcome::{Governing, Outcome, finite};
+pub use port::{Port, PortInfo, PortKind};
+pub use registry::Registry;
+pub use ses_check::CalcError;
+pub use version::MethodVersion;

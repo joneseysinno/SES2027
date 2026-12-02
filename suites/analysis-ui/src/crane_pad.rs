@@ -5,9 +5,9 @@ use ses_ui::{
     Banner, EmptyState, Fields, KeyValue, NumberField, Page, Pod, Tone, bump_generation,
     use_page_generation, use_sheet,
 };
-use suite_analysis::crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
+use calc_crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use suite_analysis::dto::*;
-use suite_analysis::parse_crane_pad;
+use calc_crane_pad::parse_crane_pad;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
@@ -297,7 +297,7 @@ fn crane_pad_report_html(
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(c.label),
+                    esc(&c.label),
                     c.percent()
                 ));
             }

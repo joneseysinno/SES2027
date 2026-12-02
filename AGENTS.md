@@ -33,10 +33,27 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 8. **Keep UI code portable** (desktop now; web and mobile later): timers via
    `ses_ui::sleep`; keep `tokio` and file system calls behind a `ses-ui`
    helper (like `ses_ui::files`) so a web build can swap them out.
+9. **Rust modules use `name.rs`, never `mod.rs`.** Put the module root at
+   `foo.rs` and children under `foo/` (e.g. `shearwall.rs` +
+   `shearwall/tables.rs`). Do not create `foo/mod.rs`.
+
+10. **Calculators are shared methods, not suite code.** A new calculator is
+    a `ses_calc::Method` in a `calcs/<family>` crate, registered in
+    `crates/ses-calcs`, with golden cases. Suites only group and show
+    methods (e.g. `suites/analysis-ui/src/groups.rs`). Saved calculations
+    are calc nodes in `ses-calc-store`; what a calc reads from other nodes
+    is a port fed by a `PortSource`, recorded as a `calc.input` edge. Bump
+    the method's **major** version whenever numbers or input meaning change
+    (stored calcs then need a reviewed upgrade); write a `migrate` step for
+    input shape changes. See
+    [docs/architecture/calculations.md](docs/architecture/calculations.md).
 
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).
+  Golden calc results: `cargo test -p ses-calcs`. Record new or deliberately
+  changed ones with `SES_GOLDEN_UPDATE=1 cargo test -p ses-calcs`, and say why
+  in the commit.
 * `crates/ses-server/tests/http.rs` is occasionally flaky; re-run once before
   chasing it.
 * If you changed how something works, update the matching file in `docs/`

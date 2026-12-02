@@ -42,12 +42,16 @@ crates/ses-wood       AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms 
 crates/ses-steel      AISC 360 structural steel checks
 crates/ses-cfs        AISI S100 cold-formed steel (trait surface)
 crates/ses-soil       earth pressure, bearing, stability
+crates/ses-calc       the calculator contract: Method trait, semver versions, ports, Outcome/Governing, fingerprints, golden tests
+calcs/*               the methods themselves, one crate per family (criteria, crane-pad, members, retaining-wall, wood-lateral)
+crates/ses-calcs      builds the registry of every method SES ships; holds the golden test cases (goldens/)
+crates/ses-calc-store calc nodes on the graph: inputs as edges, pinned versions, staleness, upgrades, issue; /api/calc
 crates/ses-ui         shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
 crates/ses-server     composition root: auth, people, mounts each suite under /api/<suite>
 crates/ses-desktop    composition root: sign-in, sidebar, one route per suite screen
 suites/project        clients, projects, tasks, time + approval, activity feed (pure Rust)
 suites/project-ui     Dioxus screens for the project suite
-suites/analysis       member calculators and saved runs per project (pure Rust)
+suites/analysis       groups calc nodes by project, owns design criteria and feeds the criteria port (pure Rust)
 suites/analysis-ui    Dioxus screens for the analysis suite
 suites/invoice        rates, invoices from approved time, payments, PDF (pure Rust)
 suites/invoice-ui     Dioxus screens for the invoice suite
@@ -55,7 +59,7 @@ suites/draft          drafting: parts as signed distance fields; joints, welds, 
 suites/draft-ui       Dioxus screens for drafting: WebGL field view, ledger, sections
 ```
 
-Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.
+Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph. Calculations are not owned by a suite: any suite can show calc nodes (see [docs/architecture/calculations.md](docs/architecture/calculations.md)).
 
 ## Docs
 

@@ -1,0 +1,155 @@
+//! Design criteria methods wrapping ses-criteria.
+//!
+//! Each criteria sheet is a method so it can be listed, versioned and later
+//! stored as a calc node; today the project criteria screens own their saves.
+
+use serde_json::Value;
+use ses_check::CalcError;
+use ses_criteria::{
+    DesignCriteria, BUILDING_LOADS_ID, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
+    evaluate_seismic, evaluate_site, evaluate_snow, evaluate_wind_site,
+};
+
+use ses_calc::{Inputs, Method, MethodVersion, Outcome};
+
+fn blank() -> Value {
+    serde_json::to_value(DesignCriteria::default()).unwrap_or(Value::Object(Default::default()))
+}
+
+macro_rules! criteria_calc {
+    ($ty:ident, $id:expr, $name:expr, $desc:expr, $eval:ident) => {
+        pub struct $ty;
+
+        impl Method for $ty {
+            fn id(&self) -> &'static str {
+                $id
+            }
+
+            fn name(&self) -> &'static str {
+                $name
+            }
+
+            fn description(&self) -> &'static str {
+                $desc
+            }
+
+            fn version(&self) -> MethodVersion {
+        MethodVersion::legacy(DESIGN_CRITERIA_VERSION)
+    }
+
+            fn blank(&self) -> Value {
+                blank()
+            }
+
+            fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let parsed: DesignCriteria = inputs.parse()?;
+                let result = $eval(&parsed)?;
+                Ok(Outcome::of(&result)?)
+            }
+        }
+    };
+}
+
+criteria_calc!(
+    SiteCriteriaCalc,
+    SITE_ID,
+    "Site",
+    "Project address, Risk Category, and site class.",
+    evaluate_site
+);
+
+criteria_calc!(
+    SeismicCriteriaCalc,
+    SEISMIC_ID,
+    "Seismic",
+    "USGS ASCE 7-22 seismic design values for the project site.",
+    evaluate_seismic
+);
+
+criteria_calc!(
+    SnowCriteriaCalc,
+    SNOW_ID,
+    "Snow",
+    "ASCE 7-22 ground and flat-roof snow for the project.",
+    evaluate_snow
+);
+
+criteria_calc!(
+    WindSiteCriteriaCalc,
+    WIND_SITE_ID,
+    "Wind (site)",
+    "Basic wind speed and exposure for the project site.",
+    evaluate_wind_site
+);
+
+/// Building directional wind — stub until Ch. 27 inputs land.
+pub struct WindBuildingCriteriaCalc;
+
+impl Method for WindBuildingCriteriaCalc {
+    fn id(&self) -> &'static str {
+        WIND_BUILDING_ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Wind (building)"
+    }
+
+    fn description(&self) -> &'static str {
+        "ASCE 7-22 directional procedure for the building (coming next)."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::legacy(DESIGN_CRITERIA_VERSION)
+    }
+
+    fn blank(&self) -> Value {
+        blank()
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let parsed: DesignCriteria = inputs.parse()?;
+        // Stub sheet: reuse site wind echo until building procedure ships.
+        let result = evaluate_wind_site(&parsed)?;
+        Ok(Outcome::of(&result)?)
+    }
+}
+
+criteria_calc!(
+    BuildingLoadsCalc,
+    BUILDING_LOADS_ID,
+    "Building loads",
+    "Building surfaces and ASCE 7-22 Table 4.3-1 live loads.",
+    evaluate_building_loads
+);
+
+/// Legacy id kept in the registry so old bookmarks resolve.
+pub struct DesignCriteriaCalc;
+
+impl Method for DesignCriteriaCalc {
+    fn id(&self) -> &'static str {
+        ses_criteria::ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Design criteria"
+    }
+
+    fn description(&self) -> &'static str {
+        "Legacy entry; opens Site criteria."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::legacy(DESIGN_CRITERIA_VERSION)
+    }
+
+    fn blank(&self) -> Value {
+        blank()
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let parsed: DesignCriteria = inputs.parse()?;
+        let result = evaluate_design_criteria(&parsed)?;
+        Ok(Outcome::of(&result)?)
+    }
+}

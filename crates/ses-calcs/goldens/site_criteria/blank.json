@@ -1,0 +1,74 @@
+{
+  "method": "site_criteria",
+  "version": "2.0.0",
+  "input": {
+    "code": "ibc",
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "address": "",
+      "assumptions": [
+        "Design aid only. A licensed engineer must review before relying on these values.",
+        "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
+        "Risk Category drives snow importance and seismic/wind map selection."
+      ],
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "governing": []
+  }
+}

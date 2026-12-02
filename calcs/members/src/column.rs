@@ -1,0 +1,153 @@
+//! Column member: reads unfactored case loads from framing members.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use ses_cfs::ColdFormed;
+use ses_check::{
+    CalcError, CaseLoad, CaseLoads, ColumnDemand, ColumnMaterial, ColumnOption, LoadCase,
+};
+use ses_concrete::Concrete;
+use ses_steel::Steel;
+use ses_wood::Wood;
+
+use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
+
+pub const ID: &str = "column";
+pub const VERSION: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ColumnInput {
+    /// Unbraced length, ft.
+    pub length_ft: f64,
+    /// Unfactored case loads from beams / tributary (axial in lb).
+    #[serde(default)]
+    pub loads: CaseLoads,
+    /// Optional extra dead load from the column's own tributary, lb.
+    #[serde(default)]
+    pub extra_dead_lb: f64,
+}
+
+impl Default for ColumnInput {
+    fn default() -> Self {
+        Self {
+            length_ft: 10.0,
+            loads: CaseLoads::new(vec![
+                CaseLoad::new(LoadCase::Dead, 5_000.0, 0.0, 0.0),
+                CaseLoad::new(LoadCase::Live, 8_000.0, 0.0, 0.0),
+            ]),
+            extra_dead_lb: 0.0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ColumnResult {
+    pub demand: ColumnDemand,
+    pub options: Vec<ColumnOption>,
+    pub assumptions: Vec<String>,
+}
+
+pub fn evaluate_column(input: &ColumnInput) -> Result<ColumnResult, CalcError> {
+    if !(input.length_ft.is_finite() && input.length_ft > 0.0) {
+        return Err(CalcError::Invalid(
+            "Column length must be greater than zero".into(),
+        ));
+    }
+    let mut loads = input.loads.clone();
+    if input.extra_dead_lb != 0.0 {
+        loads.push(CaseLoad::new(
+            LoadCase::Dead,
+            input.extra_dead_lb,
+            0.0,
+            0.0,
+        ));
+    }
+    let demand = ColumnDemand {
+        length_ft: input.length_ft,
+        loads,
+    };
+
+    let mut options = Vec::new();
+    options.extend(Concrete.design_column(&demand));
+    options.extend(Wood.design_column(&demand));
+    options.extend(Steel.design_column(&demand));
+    options.extend(ColdFormed.design_column(&demand));
+
+    Ok(ColumnResult {
+        demand,
+        options,
+        assumptions: vec![
+            "Incoming loads are unfactored case loads from linked members.".into(),
+            "Each material applies its own combinations and member parameters (e.g. wood Cp vs beam CL).".into(),
+            "Design aid only. A licensed engineer must review before relying on these values.".into(),
+        ],
+    })
+}
+
+pub struct ColumnCalc;
+
+impl Method for ColumnCalc {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Column"
+    }
+
+    fn description(&self) -> &'static str {
+        "Column from unfactored linked loads, with concrete, wood, and steel options."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::legacy(VERSION)
+    }
+
+    fn blank(&self) -> Value {
+        serde_json::to_value(ColumnInput::default()).unwrap_or(Value::Object(Default::default()))
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let parsed: ColumnInput = inputs.parse()?;
+        let result = evaluate_column(&parsed)?;
+        // One ratio per material option.
+        let gov = result
+            .options
+            .iter()
+            .map(|o| Governing::new(o.option.material.label(), o.option.ratio, o.option.passes))
+            .collect();
+        Ok(Outcome::of(&result)?.governing(gov))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::beam::{BeamInput, evaluate_beam};
+    use ses_check::MaterialId;
+
+    #[test]
+    fn reads_beam_link() {
+        let beam = evaluate_beam(&BeamInput {
+            span_ft: 12.0,
+            tributary_ft: 1.0,
+            dead: 200.0,
+            live: 300.0,
+            snow: 0.0,
+            roof_live: 0.0,
+            unbraced_ft: 0.0,
+            line_loads: true,
+        })
+        .unwrap();
+        let col = evaluate_column(&ColumnInput {
+            length_ft: 10.0,
+            loads: beam.link,
+            extra_dead_lb: 0.0,
+        })
+        .unwrap();
+        assert!(col.options.iter().any(|o| o.option.material == MaterialId::Wood));
+        assert!(col.options.iter().any(|o| o.option.material == MaterialId::Concrete));
+        // Dead reaction 200*12/2 = 1200, not factored
+        assert!((col.demand.loads.axial(LoadCase::Dead) - 1200.0).abs() < 1e-6);
+    }
+}

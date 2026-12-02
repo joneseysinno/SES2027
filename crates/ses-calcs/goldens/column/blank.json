@@ -1,0 +1,208 @@
+{
+  "method": "column",
+  "version": "1.0.0",
+  "input": {
+    "extra_dead_lb": 0.0,
+    "length_ft": 10.0,
+    "loads": {
+      "loads": [
+        {
+          "axial": 5000.0,
+          "case": "dead",
+          "moment": 0.0,
+          "shear": 0.0
+        },
+        {
+          "axial": 8000.0,
+          "case": "live",
+          "moment": 0.0,
+          "shear": 0.0
+        }
+      ]
+    }
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Incoming loads are unfactored case loads from linked members.",
+        "Each material applies its own combinations and member parameters (e.g. wood Cp vs beam CL).",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "demand": {
+        "length_ft": 10.0,
+        "loads": {
+          "loads": [
+            {
+              "axial": 5000.0,
+              "case": "dead",
+              "moment": 0.0,
+              "shear": 0.0
+            },
+            {
+              "axial": 8000.0,
+              "case": "live",
+              "moment": 0.0,
+              "shear": 0.0
+            }
+          ]
+        }
+      },
+      "options": [
+        {
+          "option": {
+            "link": {
+              "loads": []
+            },
+            "material": "concrete",
+            "message": "Concrete column within φP_n,max (simplified).",
+            "method": "strength",
+            "passes": true,
+            "ratio": 0.03592964516799784,
+            "section": "16×16 with 4#7, f'c=4000",
+            "self_weight": 2666.666666666666,
+            "steps": []
+          }
+        },
+        {
+          "option": {
+            "link": {
+              "loads": []
+            },
+            "material": "wood",
+            "message": "Wood column exceeds Fc'.",
+            "method": "asd",
+            "passes": false,
+            "ratio": 2.8189424262091896,
+            "section": "Douglas Fir-Larch No.2 4x4",
+            "self_weight": 29.774305555555557,
+            "steps": [
+              {
+                "check": {
+                  "ok": false,
+                  "ratio": 2.8189424262091896,
+                  "text": "P / P' = 2.82"
+                },
+                "formula": "Fc' = Fc CD CM Ct Cp",
+                "n": "1",
+                "note": "Beam CD / CL / Cr do not apply; this column uses Cp.",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "3.7.1",
+                    "source": "Awc",
+                    "title": "Column stability factor Cp"
+                  }
+                ],
+                "result": "Fc' = 376 psi; P' = 4612 lb",
+                "subst": "CD=1.00; le/d=34.3; Cp=0.279",
+                "title": "Column stability factor Cp"
+              }
+            ]
+          }
+        },
+        {
+          "option": {
+            "link": {
+              "loads": []
+            },
+            "material": "steel",
+            "message": "Steel column passes AISC E3 (LRFD).",
+            "method": "strength",
+            "passes": true,
+            "ratio": 0.05922949356873368,
+            "section": "W8×31 Fy=50 ksi",
+            "self_weight": 310.0,
+            "steps": [
+              {
+                "check": {
+                  "ok": true,
+                  "ratio": 0.05922949356873368,
+                  "text": "Pu / φcPn = 0.06"
+                },
+                "formula": "φcPn = 0.90 Fcr Ag",
+                "n": "1",
+                "note": "",
+                "refs": [
+                  {
+                    "confirm": false,
+                    "loc": "E3",
+                    "source": "Aisc",
+                    "title": "Flexural buckling of members without slender elements"
+                  }
+                ],
+                "result": "317.4 kips",
+                "subst": "KL/r=59.4; Fcr=38.6 ksi",
+                "title": "Compressive strength φcPn"
+              }
+            ]
+          }
+        },
+        {
+          "option": {
+            "link": {
+              "loads": []
+            },
+            "material": "cold_formed",
+            "message": "Cold-formed: no section checked in this build.",
+            "method": "strength",
+            "passes": false,
+            "ratio": 0.0,
+            "section": "",
+            "self_weight": 0.0,
+            "steps": []
+          }
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Concrete",
+        "ratio": 0.03592964516799784,
+        "ok": true
+      },
+      {
+        "label": "Wood",
+        "ratio": 2.8189424262091896,
+        "ok": false
+      },
+      {
+        "label": "Structural steel",
+        "ratio": 0.05922949356873368,
+        "ok": true
+      },
+      {
+        "label": "Cold-formed steel",
+        "ratio": 0.0,
+        "ok": false
+      }
+    ]
+  }
+}

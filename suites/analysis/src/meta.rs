@@ -2,12 +2,9 @@ use ses_ports::{NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta, spaces
 
 pub struct AnalysisSuite;
 
-const SPACES: &[SpaceDecl] = &[
-    spaces::ANALYSIS_RUN,
-    spaces::ANALYSIS_CRITERIA,
-    spaces::ANALYSIS_SURFACE,
-    spaces::ANALYSIS_REVISION,
-];
+/// Criteria only. Runs and their history (spaces 9 and 19) are calc nodes,
+/// declared by `ses_calc_store::SPACES`.
+const SPACES: &[SpaceDecl] = &[spaces::ANALYSIS_CRITERIA, spaces::ANALYSIS_SURFACE];
 
 impl SuiteMeta for AnalysisSuite {
     fn id(&self) -> &'static str {

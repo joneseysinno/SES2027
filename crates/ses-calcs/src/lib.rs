@@ -1,0 +1,33 @@
+//! Every method SES ships, in one [`Registry`].
+//!
+//! Only composition roots (the server, the desktop) and tests call
+//! [`registry`]; suites receive the registry they are given. Adding a method:
+//! write it in a `calcs/*` crate, add it here, add its golden cases, and give
+//! it a screen (or let the generic one show it) in the suite UIs that offer it.
+
+use ses_calc::Registry;
+
+pub use ses_calc;
+
+/// The registry, built fresh. Cheap: methods are unit structs.
+pub fn registry() -> Registry {
+    use calc_criteria::*;
+    Registry::new()
+        .with(SiteCriteriaCalc)
+        .with(SeismicCriteriaCalc)
+        .with(SnowCriteriaCalc)
+        .with(WindSiteCriteriaCalc)
+        .with(WindBuildingCriteriaCalc)
+        .with(BuildingLoadsCalc)
+        .with(DesignCriteriaCalc)
+        .with(calc_crane_pad::CranePad)
+        .with(calc_retaining_wall::RetainingWall)
+        .with(calc_members::BeamCalc)
+        .with(calc_members::ColumnCalc)
+        .with(calc_members::FoundationCalc)
+        .with(calc_wood_lateral::WoodDiaphragm)
+        .with(calc_wood_lateral::WoodShearwall)
+}
+
+#[cfg(test)]
+mod goldens;

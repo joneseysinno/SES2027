@@ -1,0 +1,15 @@
+[package]
+name = "calc-criteria"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Design criteria methods (site, seismic, snow, wind, building loads) over ses-criteria"
+
+[dependencies]
+ses-calc = { workspace = true }
+ses-check = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ses-criteria = { workspace = true }

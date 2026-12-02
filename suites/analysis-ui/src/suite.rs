@@ -11,7 +11,7 @@ use ses_ui::{
 
 use suite_analysis::client;
 use suite_analysis::dto::*;
-use suite_analysis::SheetGroup;
+use crate::groups::SheetGroup;
 
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
@@ -152,13 +152,13 @@ fn AnalysisSuite(selection: Selection) -> Element {
                 Ribbon {
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {
-                            let sheets: Vec<_> = list.iter().filter(|c| c.has_sheet).cloned().collect();
+                            let sheets: Vec<_> = list.iter().filter(|c| crate::groups::has_screen(&c.id)).cloned().collect();
                             rsx! {
                                 for group in SheetGroup::ALL {
                                     {
                                         let in_group: Vec<_> = sheets
                                             .iter()
-                                            .filter(|c| c.group == group)
+                                            .filter(|c| crate::groups::group_of(&c.id) == Some(group))
                                             .cloned()
                                             .collect();
                                         if in_group.is_empty() {
@@ -279,19 +279,19 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         ses_criteria::BUILDING_LOADS_ID => {
             rsx! { BuildingLoadsWorkbench {} }
         }
-        suite_analysis::crane_pad::ID => {
+        calc_crane_pad::ID => {
             let seed = seeded.cloned();
             rsx! { CranePadWorkbench { seed } }
         }
-        suite_analysis::retaining_wall::ID => {
+        calc_retaining_wall::ID => {
             let seed = seeded.cloned();
             rsx! { RetainingWallWorkbench { seed } }
         }
-        suite_analysis::wood_diaphragm::ID => {
+        calc_wood_lateral::diaphragm::ID => {
             let seed = seeded.cloned();
             rsx! { WoodDiaphragmWorkbench { seed } }
         }
-        suite_analysis::wood_shearwall::ID => {
+        calc_wood_lateral::shearwall::ID => {
             let seed = seeded.cloned();
             rsx! { WoodShearwallWorkbench { seed } }
         }

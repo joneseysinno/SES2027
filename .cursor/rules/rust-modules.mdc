@@ -1,0 +1,23 @@
+---
+description: Rust modules use name.rs, never mod.rs
+alwaysApply: true
+---
+
+# Rust module layout
+
+Never create or extend a `mod.rs`. Prefer the `name.rs` + `name/` form.
+
+```
+// GOOD — module root beside its folder
+src/shearwall.rs
+src/shearwall/tables.rs
+src/shearwall/checks.rs
+
+// BAD — do not use
+src/shearwall/mod.rs
+src/shearwall/tables.rs
+```
+
+- New modules: write `foo.rs` and put children under `foo/`.
+- Parent declares `mod foo;` (or `pub mod foo;`) as usual.
+- If you find an existing `mod.rs` while editing, move it to `name.rs` in the same change when practical.

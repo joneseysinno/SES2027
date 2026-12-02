@@ -1,0 +1,70 @@
+{
+  "method": "building_loads",
+  "version": "2.0.0",
+  "input": {
+    "code": "ibc",
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {
+    "criteria": {
+      "code": "ibc",
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Design aid only. A licensed engineer must review before relying on these values.",
+        "Live-load reduction (§4.7 / §4.8.2) is not applied.",
+        "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf)."
+      ],
+      "flat_roof_psf": 0.0,
+      "surfaces": []
+    },
+    "governing": []
+  }
+}

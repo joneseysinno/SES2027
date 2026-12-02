@@ -1,0 +1,75 @@
+//! Calculations on the graph.
+//!
+//! A *calc node* is one saved calculation: which method, at which version,
+//! with which literal inputs, and the outcome the server computed. What it
+//! was fed by other nodes (today: the project's design criteria) is an
+//! edge, `calc.input`, stamped with the version of the source it read. So
+//! the graph itself can answer "what used this?" and "is this still
+//! current?" without any suite knowing the method's types.
+//!
+//! This crate is not a suite. Suites (analysis today, others tomorrow)
+//! group and show calc nodes; they do not own them. Methods come from a
+//! [`ses_calc::Registry`] the composition root builds (`ses_calcs::registry`),
+//! and port values come from [`PortSource`]s that the owning suites provide.
+//!
+//! Storage keeps the names calc nodes had when they were "analysis runs"
+//! (space 9 `analysis_run`, edge kinds `analysis.about` and
+//! `analysis.history`), so existing data loads unchanged.
+
+pub mod dto;
+
+#[cfg(feature = "client")]
+pub mod client;
+#[cfg(feature = "server")]
+mod routes;
+#[cfg(feature = "server")]
+mod store;
+
+#[cfg(feature = "server")]
+pub use routes::router;
+#[cfg(feature = "server")]
+pub use store::{CalcStore, PortSource, Resolved, check_project_access, dependents, used_as_input};
+
+pub use ses_calc::{Governing, MethodInfo, MethodVersion, PortKind};
+
+use ses_ports::{SpaceDecl, spaces};
+
+/// The graph spaces this crate writes. The composition root declares them.
+pub const SPACES: &[SpaceDecl] = &[spaces::ANALYSIS_RUN, spaces::ANALYSIS_REVISION];
+
+/// Document keys (see `ses_ui::use_doc` and the change feed).
+pub mod keys {
+    use std::fmt::Display;
+
+    /// One calc node, as screens open it and as saves announce it.
+    pub fn node(id: impl Display) -> String {
+        format!("calc/node/{id}")
+    }
+}
+
+/// Edge kinds. The first two keep their pre-refactor spelling so stored
+/// data needs no migration.
+pub mod kinds {
+    /// calc (role `run`) - project (role `project`). Which project a calc belongs to.
+    pub const ABOUT: &str = "analysis.about";
+    /// calc (role `run`) - snapshot (role `revision`). A prior save.
+    pub const HISTORY: &str = "analysis.history";
+    /// calc (role `consumer`) - any node (role `source`). The calc read
+    /// `source` through port `port` (attr) at graph version
+    /// `source_version` (attr).
+    pub const INPUT: &str = "calc.input";
+    /// Legacy form of [`INPUT`] for the criteria port: run (role `run`) -
+    /// criteria (role `criteria`). Read, never written.
+    pub const LEGACY_USED: &str = "analysis.used";
+}
+
+/// Inputs larger than this are refused: calc inputs are a small set of
+/// named values, not documents.
+pub const MAX_INPUT_BYTES: usize = 16 * 1024;
+
+/// Saves closer together than this are one editing session: history keeps
+/// one row for the session instead of one per auto-save.
+pub const SESSION_GAP_MS: i64 = 10 * 60 * 1000;
+
+#[cfg(all(test, feature = "server"))]
+mod tests;

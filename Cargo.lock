@@ -529,6 +529,67 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-crane-pad"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-check",
+ "ses-soil",
+]
+
+[[package]]
+name = "calc-criteria"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-check",
+ "ses-criteria",
+]
+
+[[package]]
+name = "calc-members"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-cfs",
+ "ses-check",
+ "ses-concrete",
+ "ses-soil",
+ "ses-steel",
+ "ses-wood",
+]
+
+[[package]]
+name = "calc-retaining-wall"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-check",
+ "ses-concrete",
+ "ses-criteria",
+ "ses-soil",
+]
+
+[[package]]
+name = "calc-wood-lateral"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-check",
+ "ses-wood",
+]
+
+[[package]]
 name = "cc"
 version = "1.11.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5231,6 +5292,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-calc"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-check",
+ "sha2",
+]
+
+[[package]]
+name = "ses-calc-store"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-graph",
+ "ses-ports",
+ "tempfile",
+ "tracing",
+]
+
+[[package]]
+name = "ses-calcs"
+version = "0.1.0"
+dependencies = [
+ "calc-crane-pad",
+ "calc-criteria",
+ "calc-members",
+ "calc-retaining-wall",
+ "calc-wood-lateral",
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-criteria",
+]
+
+[[package]]
 name = "ses-cfs"
 version = "0.1.0"
 dependencies = [
@@ -5328,6 +5428,8 @@ dependencies = [
  "rand 0.8.8",
  "serde",
  "serde_json",
+ "ses-calc-store",
+ "ses-calcs",
  "ses-graph",
  "ses-ports",
  "sha2",
@@ -5663,18 +5765,16 @@ name = "suite-analysis"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "calc-retaining-wall",
  "reqwest",
  "serde",
  "serde_json",
- "ses-cfs",
- "ses-check",
- "ses-concrete",
+ "ses-calc",
+ "ses-calc-store",
+ "ses-calcs",
  "ses-criteria",
  "ses-graph",
  "ses-ports",
- "ses-soil",
- "ses-steel",
- "ses-wood",
  "tempfile",
  "tracing",
 ]
@@ -5683,9 +5783,14 @@ dependencies = [
 name = "suite-analysis-ui"
 version = "0.1.0"
 dependencies = [
+ "calc-crane-pad",
+ "calc-members",
+ "calc-retaining-wall",
+ "calc-wood-lateral",
  "dioxus",
  "serde",
  "serde_json",
+ "ses-calc",
  "ses-criteria",
  "ses-ports",
  "ses-ui",

@@ -38,6 +38,9 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
 /// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
 pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
     graph.declare(&[spaces::PERSON, spaces::SESSION])?;
+    // Calc nodes are not a suite's: they are shared by every suite that
+    // shows calculations.
+    graph.declare(ses_calc_store::SPACES)?;
     for suite in suites() {
         graph.declare(suite.spaces())?;
     }
@@ -57,8 +60,21 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         suite_project::server::ProjectService::new(graph.clone()).with_changes(changes.clone()),
     );
 
+    // Calculations live on the graph as calc nodes. Methods come from the
+    // shared registry; each port kind is fed by the suite that owns that
+    // data (analysis owns design criteria).
+    let calcs = Arc::new(
+        ses_calc_store::CalcStore::new(
+            graph.clone(),
+            Arc::new(ses_calcs::registry()),
+            project.clone(),
+        )
+        .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone())))
+        .with_changes(changes.clone()),
+    );
+
     let analysis = Arc::new(
-        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone())
+        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone())
             .with_changes(changes.clone()),
     );
 
@@ -95,6 +111,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .merge(api::private_routes(auth.clone()))
         .merge(api::change_routes(feed))
         .nest("/project", suite_project::server::router(project))
+        .nest("/calc", ses_calc_store::router(calcs))
         .nest("/analysis", suite_analysis::server::router(analysis))
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))

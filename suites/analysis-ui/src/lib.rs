@@ -4,6 +4,7 @@
 mod crane_pad;
 mod criteria_save;
 mod design_criteria;
+mod groups;
 mod history;
 mod page_save;
 mod print;

@@ -1,0 +1,19 @@
+[package]
+name = "ses-calcs"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Builds the registry of every method SES ships (composition roots call it)"
+
+[dependencies]
+ses-calc = { workspace = true }
+calc-criteria = { workspace = true }
+calc-crane-pad = { workspace = true }
+calc-members = { workspace = true }
+calc-retaining-wall = { workspace = true }
+calc-wood-lateral = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ses-criteria = { workspace = true }

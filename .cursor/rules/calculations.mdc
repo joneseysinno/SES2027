@@ -1,0 +1,15 @@
+---
+description: Calculators (methods), golden tests, calc nodes and ports in SES
+globs: calcs/**/*.rs, crates/ses-calc/**/*.rs, crates/ses-calcs/**/*.rs, crates/ses-calc-store/**/*.rs, suites/analysis-ui/src/groups.rs
+alwaysApply: false
+---
+
+See @docs/architecture/calculations.md and @docs/decisions/0003-calculations-on-the-graph.md.
+
+- A calculator is a `ses_calc::Method` in a `calcs/<family>` crate: pure math, no UI, no storage, no suite imports. Register it in `crates/ses-calcs/src/lib.rs`.
+- Return `Outcome::of(&result)?.governing(..).passes(..)`; screens read `Governing`, never recompute ratios.
+- Declare a port only if the method reads it (`Port::CRITERIA`); read it with `inputs.port("criteria")`.
+- Numbers or input meaning changed: bump the **major** version. Input shape changed: add a `migrate` step and test it.
+- Add golden cases in `crates/ses-calcs/src/goldens.rs`; record with `SES_GOLDEN_UPDATE=1 cargo test -p ses-calcs`. A golden diff without a major bump is a bug.
+- Ids are permanent. New ids are dotted by family (`steel.beam`).
+- Grouping and which screen opens a method belong to the suite UI (`groups.rs`), never to the method.

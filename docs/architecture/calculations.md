@@ -1,0 +1,95 @@
+# Calculations
+
+How a calculator is written, stored, versioned and shown. Why it is this way:
+[decision 0003](../decisions/0003-calculations-on-the-graph.md).
+
+## The layers
+
+```
+calcs/<family>         Method impls: pure math, no UI, no storage
+crates/ses-calc        the contract (Method, MethodVersion, Port, Outcome, Governing,
+                       fingerprint, golden runner)
+crates/ses-calcs       registry() of every method + golden cases (goldens/<id>/<case>.json)
+crates/ses-calc-store  calc nodes on the graph, /api/calc, PortSource
+suites/<name>          feeds ports it owns (analysis: criteria), forwards its endpoints
+suites/<name>-ui       groups methods and picks the screen (analysis-ui: groups.rs)
+```
+
+Dependencies only point down this list. A method never sees a suite; the
+store never sees a method's Rust types (JSON in, `Outcome` out).
+
+## Writing a method
+
+```rust
+impl Method for RetainingWall {
+    fn id(&self) -> &'static str { ID }                 // permanent; stored calcs name it
+    fn version(&self) -> MethodVersion { MethodVersion::new(1, 0, 0) }
+    fn ports(&self) -> &'static [Port] { &[Port::CRITERIA] }  // only if it reads them
+    fn blank(&self) -> Value { .. }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let input: MyInput = inputs.parse()?;
+        let criteria: DesignCriteria = inputs.port("criteria")?;   // default if unbound
+        let result = solve(&input, &criteria);
+        Ok(Outcome::of(&result)?.governing(governing(&result)).passes(result.ok))
+    }
+}
+```
+
+* **Governing ratios** are the same shape for every method
+  (`Governing { label, ratio, ok }`). The page header, stored node and QC all
+  read them; screens do not compute their own.
+* **Ports** are what other nodes feed. Declare only what the method truly
+  reads: a declared port draws an edge and makes the calc go stale when the
+  source changes.
+* **Versions**: major when numbers or the meaning of an input change; minor
+  for new optional inputs; patch for fixes that leave every golden alone.
+  Changing the input shape needs a `migrate` step (one per version, tested).
+* **Goldens**: add cases in `crates/ses-calcs/src/goldens.rs`, record with
+  `SES_GOLDEN_UPDATE=1 cargo test -p ses-calcs`, commit the JSON. A golden
+  diff in review means numbers changed: that must come with a major bump.
+* Register it in `crates/ses-calcs/src/lib.rs`.
+
+## Calc nodes
+
+Stored in space 9 (`analysis_run`) with history snapshots in 19. Edges:
+
+| Kind | Roles | Meaning |
+| --- | --- | --- |
+| `analysis.about` | `run`, `project` | which project the calc belongs to |
+| `analysis.history` | `run`, `revision` | a prior save (one per editing session, plus one per upgrade) |
+| `calc.input` | `consumer`, `source` (attrs `port`, `source_version`) | what the calc read, at which version |
+| `analysis.used` | `run`, `criteria` | legacy form of `calc.input`; read, never written |
+
+Rules the store enforces:
+
+* **Server computes.** The client sends inputs; the result is always the
+  server's. Inputs are a JSON object under 16 KB.
+* **Pinned version.** A node made by another major refuses saves (400) until
+  `GET /api/calc/nodes/{id}/upgrade` (preview) and `POST` (accept). A node
+  saved by a newer server is refused by an older one.
+* **Stale is a flag.** `stale` is true when a bound source is no longer the
+  current one, or has a new version. Nothing reruns on read.
+* **Issued is frozen.** `POST /nodes/{id}/issue {issued:true}` needs a
+  current, non-stale calc; saves and deletes then answer 403 (not 409, so the
+  client's save loop does not retry). Only admins reopen.
+* **Sources referenced by a calc are frozen too.** Before editing a source in
+  place, check `ses_calc_store::used_as_input`; if true, write a new revision.
+* Saves take `?version=N` and announce `ses_calc_store::keys::node(id)` on
+  the change feed, as in [saving.md](saving.md).
+
+## Feeding a port
+
+The suite that owns the data implements `PortSource` and the composition
+root registers it (`CalcStore::with_source`). Analysis does this for design
+criteria (`suite_analysis::server::CriteriaSource`): `resolve` returns the
+criteria JSON, the current criteria node and its revision number; `current`
+returns just the node, cheaply, for staleness checks.
+
+## Showing calcs in a suite
+
+Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own
+`/api/analysis/runs` which forwards there (`RunDto` carries `stale`,
+`needs_upgrade`, `governing`, `issued_at`). Keep grouping and the
+method-to-screen table in the suite's UI crate, like
+`suites/analysis-ui/src/groups.rs`. A method missing from that table still
+runs and saves; it has no button yet.
