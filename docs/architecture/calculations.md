@@ -93,3 +93,11 @@ Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own
 method-to-screen table in the suite's UI crate, like
 `suites/analysis-ui/src/groups.rs`. A method missing from that table still
 runs and saves; it has no button yet.
+
+In analysis, every calc page shows `PageSave::calc_status()` in its notices
+(`suites/analysis-ui/src/calc_status.rs`): issued (admins reopen), needs
+upgrade (preview the before/after governing ratios, then accept; the
+migrated inputs reach the workbench through `HistoryRestore`), stale
+(recompute with current criteria), or an Issue button. Each action is a
+`Doc::command`, so it is ordered with the page's own saves. The engineering
+tree adds "· stale", "· upgrade" or "· issued" to a leaf.

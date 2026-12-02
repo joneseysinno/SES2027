@@ -5791,6 +5791,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-calc",
+ "ses-calc-store",
  "ses-criteria",
  "ses-ports",
  "ses-ui",

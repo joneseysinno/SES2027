@@ -79,11 +79,7 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
                                         TreeLeaf {
                                             key: "{r.id}",
                                             to: format!("{base}/runs/{}", r.id),
-                                            label: if r.title.is_empty() {
-                                                r.calculator_name.clone()
-                                            } else {
-                                                r.title.clone()
-                                            },
+                                            label: leaf_label(r),
                                             depth: 1,
                                             current: here.clone(),
                                         }
@@ -97,6 +93,20 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
             Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load sheets" } },
             None => rsx! { TreeEmpty { message: "Loading…" } },
         }
+    }
+}
+
+/// Title, with a word when the stored result needs attention.
+fn leaf_label(r: &RunDto) -> String {
+    let title = if r.title.is_empty() { r.calculator_name.clone() } else { r.title.clone() };
+    if r.issued_at.is_some() {
+        format!("{title} · issued")
+    } else if r.needs_upgrade {
+        format!("{title} · upgrade")
+    } else if r.stale {
+        format!("{title} · stale")
+    } else {
+        title
     }
 }
 

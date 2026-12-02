@@ -1,6 +1,7 @@
 //! Desktop screens for the analysis suite. Each screen is written once and
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
+mod calc_status;
 mod crane_pad;
 mod criteria_save;
 mod design_criteria;

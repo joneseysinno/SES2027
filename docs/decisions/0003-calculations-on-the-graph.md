@@ -57,8 +57,7 @@ their spelling; new ones are dotted by family (`steel.beam`).
   criteria does not freeze them or mark those calcs stale.
 * Bumping a major now has a cost (users review upgrades). That is the point.
 
-Left for later stages: screens for stale/upgrade/issue (the server side is
-done); the retaining wall's own copies of beta1/Whitney, Rankine Ka and load
+Left for later stages: the retaining wall's own copies of beta1/Whitney, Rankine Ka and load
 combinations replaced by `ses-concrete`/`ses-soil`/`ses-criteria` (this
 changes numbers, so it is a major bump with new goldens); calc-to-calc ports
 (`CaseLoads`); announcing dependents on the change feed when a source

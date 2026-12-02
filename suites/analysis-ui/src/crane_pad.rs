@@ -140,6 +140,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             },
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
+                {save.calc_status()}
                 {action.error()}
             },
             on_commit,

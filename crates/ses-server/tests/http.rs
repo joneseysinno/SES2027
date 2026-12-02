@@ -284,6 +284,30 @@ async fn admin_creates_people_and_a_project_runs_through_the_api() {
     assert!(ids.contains(&"seismic_criteria"));
     assert!(ids.contains(&"design_criteria"));
     assert!(ids.contains(&"beam"));
+
+    // The same run is a calc node on /api/calc; issuing it freezes it for
+    // every suite that shows it.
+    let (status, node) = call(&h, Method::GET, &format!("/api/calc/nodes/{rid}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{node}");
+    assert_eq!(node["method"], "crane_pad_bearing");
+    assert_eq!(node["governing"][0]["label"], "Bearing");
+    let (status, methods) = call(&h, Method::GET, "/api/calc/methods", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(methods.as_array().unwrap().len() >= 14);
+    let (status, issued) = call(&h, Method::POST, &format!("/api/calc/nodes/{rid}/issue"), Some(&token), Some(json!({ "issued": true }))).await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert!(issued["issued_at"].is_number());
+    let (status, _) = call(
+        &h,
+        Method::PUT,
+        &format!("/api/analysis/runs/{rid}"),
+        Some(&token),
+        Some(json!({ "title": "Pad A", "input": { "outrigger_reaction_kips": 70.0, "pad_length_ft": 6.0, "pad_width_ft": 6.0, "allowable_pressure_psf": 2500.0 } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "issued calcs are frozen");
+    let (_, fetched) = call(&h, Method::GET, &format!("/api/analysis/runs/{rid}"), Some(&token), None).await;
+    assert!(fetched["issued_at"].is_number());
     assert_eq!(
         call(&h, Method::GET, "/api/analysis/calculators", None, None)
             .await
