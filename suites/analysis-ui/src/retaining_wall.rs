@@ -16,9 +16,8 @@ use suite_analysis::retaining_wall::{
 };
 use ses_ui::{
     Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, bump_generation,
-    use_get_when, use_page_generation, use_project_scope, use_sheet,
+    use_page_generation, use_project_scope, use_sheet,
 };
-use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
@@ -28,7 +27,7 @@ use super::ratios::retaining_wall_ratios;
 use super::result_views::{
     AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
 };
-use super::tree::CriteriaTick;
+use super::criteria_save::use_criteria_doc;
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
 const CSS: &str = r#"
@@ -81,42 +80,30 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let mut seeded_from = use_signal(|| None::<String>);
     let mut criteria = use_signal(DesignCriteria::default);
     let generation = use_page_generation();
-    let criteria_tick = try_use_context::<CriteriaTick>().map(|t| t.0);
 
     let seed_input: Option<Inputs> = seed
         .as_ref()
         .and_then(|r| serde_json::from_value(r.input.clone()).ok());
 
-    let project_id = {
-        let picked = save.picked;
-        move || match scope {
-            Some(id) => id(),
-            None => picked(),
-        }
+    // The project's criteria come from the shared store, so an edit on a
+    // criteria page reaches this sheet at once (no reload, no tick).
+    let project = match scope {
+        Some(id) => id(),
+        None => (save.picked)(),
     };
-    let loaded_criteria = use_get_when::<CriteriaDto>(move || {
-        let id = project_id();
-        if let Some(t) = criteria_tick {
-            let _ = t();
-        }
-        (!id.is_empty()).then(|| client::project_criteria(id))
-    });
-    let mut criteria_seeded = use_signal(|| None::<(String, u64)>);
-    use_effect(move || {
-        let id = project_id();
-        let tick = criteria_tick.map(|t| t()).unwrap_or(0);
-        if id.is_empty() {
+    let criteria_doc = use_criteria_doc(Some(project));
+    let mut criteria_seen = use_signal(|| None::<DesignCriteria>);
+    use_effect(use_reactive!(|criteria_doc| {
+        let Some(c) = criteria_doc.and_then(|d| d.get()) else {
+            return;
+        };
+        if criteria_seen.peek().as_ref() == Some(&c) {
             return;
         }
-        if criteria_seeded() == Some((id.clone(), tick)) {
-            return;
-        }
-        if let Some(Ok(Some(dto))) = &*loaded_criteria.read() {
-            criteria.set(dto.criteria.clone());
-            criteria_seeded.set(Some((id, tick)));
-            bump_generation(generation);
-        }
-    });
+        criteria.set(c.clone());
+        criteria_seen.set(Some(c));
+        bump_generation(generation);
+    }));
 
     let seed_for_load = seed.clone();
     let seed_input_for_load = seed_input.clone();

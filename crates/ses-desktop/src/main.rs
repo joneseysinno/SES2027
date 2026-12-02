@@ -140,6 +140,9 @@ fn SignedIn(principal: Principal) -> Element {
     use_context_provider(|| principal.clone());
     // One people directory for every screen (see `ses_ui::use_directory`).
     ses_ui::provide_directory();
+    // One store for every document screens edit. It sits above the router, so
+    // leaving a page never cancels a save (see docs/architecture/saving.md).
+    ses_ui::provide_doc_store();
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
     rsx! { Router::<Route> {} }

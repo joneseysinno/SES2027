@@ -226,8 +226,18 @@ impl AnalysisService {
         let Some(mut node) = self.graph.follow(&project, kinds::CRITERIA, "criteria")? else {
             return Ok(out);
         };
+        // Walk newer -> older. Only the edge where `node` is the newer end
+        // counts: the edge that made `node` obsolete also touches it, and
+        // following that one would lead back to `node` forever.
+        let mut seen = std::collections::HashSet::from([node]);
         loop {
-            let Some(older) = self.graph.follow(&node, kinds::SUPERSEDES, "older")? else {
+            let older = self
+                .graph
+                .edges_at(&node, Some(kinds::SUPERSEDES))?
+                .into_iter()
+                .find(|e| e.role("newer") == Some(node))
+                .and_then(|e| e.role("older"));
+            let Some(older) = older.filter(|o| seen.insert(*o)) else {
                 break;
             };
             let Some(rec) = self.graph.get_json::<CriteriaRec>(&older)? else {
@@ -299,6 +309,44 @@ impl AnalysisService {
             .follow(&project, kinds::CRITERIA, "criteria")?;
 
         let revision = current.revision.saturating_add(1);
+        let now = now_ms();
+
+        // Pages auto-save every few seconds. While the same person keeps
+        // editing (saves closer than SESSION_GAP_MS), update the current
+        // revision in place instead of adding a history row per save.
+        // Not once a run has used it: a run's `analysis.used` edge must keep
+        // pointing at exactly the criteria it was designed for.
+        if let Some(old) = previous {
+            if let Some(prev) = self.graph.get_json::<CriteriaRec>(&old)? {
+                let same_session = prev.author == p.person
+                    && now - prev.updated_at < crate::SESSION_GAP_MS;
+                let used_by_a_run = !self.graph.edges_at(&old, Some(kinds::USED))?.is_empty();
+                if same_session && !used_by_a_run {
+                    let rec = CriteriaRec {
+                        revision,
+                        code: body.criteria.code,
+                        site: StoredSite::from(&body.criteria),
+                        seismic: body.criteria.seismic.clone(),
+                        wind_site: Some(body.criteria.wind_site.clone()),
+                        wind_building: body.criteria.wind_building.clone(),
+                        snow: Some(body.criteria.snow.clone()),
+                        author: p.person,
+                        updated_at: now,
+                    };
+                    let mut ops = vec![Op::put_json(old, &rec)?];
+                    for edge in self.graph.edges_at(&old, Some(kinds::SURFACE))? {
+                        ops.push(Op::Unlink(edge.id));
+                        if let Some(sid) = edge.role("surface") {
+                            ops.push(Op::Delete { node: sid });
+                        }
+                    }
+                    self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
+                    self.graph.apply(ops)?;
+                    return self.get_criteria(p, project);
+                }
+            }
+        }
+
         let node = self.graph.alloc_node(spaces::ANALYSIS_CRITERIA)?;
         let rec = CriteriaRec {
             revision,
@@ -309,7 +357,7 @@ impl AnalysisService {
             wind_building: body.criteria.wind_building.clone(),
             snow: Some(body.criteria.snow.clone()),
             author: p.person,
-            updated_at: now_ms(),
+            updated_at: now,
         };
 
         let mut ops = vec![Op::put_json(node, &rec)?];
@@ -333,7 +381,28 @@ impl AnalysisService {
             ],
         )));
 
-        for surface in &body.criteria.surfaces {
+        self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
+
+        self.graph.apply(ops)?;
+        if let Err(e) = self.activity.record(
+            project,
+            p.person,
+            &format!("updated design criteria (rev {revision})"),
+        ) {
+            tracing::warn!("could not record criteria activity: {e}");
+        }
+
+        self.get_criteria(p, project)
+    }
+
+    /// Store each surface and link it to `node`.
+    fn surface_ops(
+        &self,
+        node: NodeRef,
+        surfaces: &[BuildingSurface],
+        ops: &mut Vec<Op>,
+    ) -> SesResult<()> {
+        for surface in surfaces {
             let sid = self.graph.alloc_node(spaces::ANALYSIS_SURFACE)?;
             let srec = SurfaceRec {
                 id: surface.id.clone(),
@@ -353,17 +422,7 @@ impl AnalysisService {
                 ],
             )));
         }
-
-        self.graph.apply(ops)?;
-        if let Err(e) = self.activity.record(
-            project,
-            p.person,
-            &format!("updated design criteria (rev {revision})"),
-        ) {
-            tracing::warn!("could not record criteria activity: {e}");
-        }
-
-        self.get_criteria(p, project)
+        Ok(())
     }
 
     pub(crate) fn load_criteria(&self, project: NodeRef) -> SesResult<DesignCriteria> {

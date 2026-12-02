@@ -57,6 +57,10 @@ suites/draft-ui       Dioxus screens for drafting: WebGL field view, ledger, sec
 
 Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph.
 
+## Docs
+
+Design notes and rules live in [`docs/`](docs/README.md); [`AGENTS.md`](AGENTS.md) is the short version for AI tools (Cursor reads `.cursor/rules/`). Start with [saving](docs/architecture/saving.md) before touching how a screen loads or saves.
+
 ## Add a suite
 
 1. Create `suites/<name>` depending only on `ses-ports`. `server` mounts the Axum routes; `client` is the typed HTTP API any UI can call. No Dioxus in this crate.

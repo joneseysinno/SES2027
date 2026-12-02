@@ -62,7 +62,6 @@ pub fn AnalysisCommands(
     on_duplicate: EventHandler<()>,
     #[props(default)] show_project_picker: bool,
 ) -> Element {
-    let status = (save.status)();
     let no_run = (save.run_id)().is_none();
     let busy = save.action().busy();
     let save_new = save.clone();
@@ -88,9 +87,7 @@ pub fn AnalysisCommands(
                 busy,
                 on_confirm: move |_| save_del.delete_page(),
             }
-            if !status.is_empty() {
-                span { class: "save-status", "{status}" }
-            }
+            {save.status_bar()}
         }
     }
 }

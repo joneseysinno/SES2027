@@ -1,0 +1,39 @@
+# Working on SES (for AI assistants and new people)
+
+Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
+(`crates/ses-server`), one embedded graph (`crates/ses-graph`). Suites live in
+`suites/<name>` (pure Rust, server + typed client) and `suites/<name>-ui`
+(Dioxus screens). Full map: [README.md](README.md). Deeper notes: [docs/](docs/README.md).
+
+## Rules that matter most
+
+1. **Saving goes through `ses_ui::Doc`.** Never call a save endpoint from a
+   screen, never keep your own dirty/saving flags, never debounce in an
+   effect. Write a `DocSpec`, open it with `use_doc("<suite>/<kind>/<id>")`,
+   edit the draft, show `doc.status_bar()`. See
+   [docs/architecture/saving.md](docs/architecture/saving.md).
+2. **Rules live on the suite's server**, not in the UI and not in shared
+   crates: permissions, validation (accept incomplete input), revision check
+   under `graph.command()`, history.
+3. **Buttons use `Action::run`; edits sent per keystroke/change use
+   `Action::queue`** (never drops work).
+4. **In a Dioxus effect, never read a signal you also write.** Use `.peek()`.
+   Capture changing plain values with `use_reactive!`.
+5. **Suites never import each other.** Share through `ses-ports` traits or
+   graph edges. Only `ses-graph` touches storage. See
+   [docs/architecture/graph.md](docs/architecture/graph.md).
+6. **Anything the server needs must not live in `ses-ui`** (it pulls Dioxus).
+   Put it in `ses-ports` or the suite crate.
+7. **Space ids** are in `crates/ses-ports/src/node.rs`. Re-read it before
+   adding one; others add them too.
+8. **Keep UI code portable** (desktop now; web and mobile later): timers via
+   `ses_ui::sleep`; keep `tokio` and file system calls behind a `ses-ui`
+   helper (like `ses_ui::files`) so a web build can swap them out.
+
+## Before you finish
+
+* `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).
+* `crates/ses-server/tests/http.rs` is occasionally flaky; re-run once before
+  chasing it.
+* If you changed how something works, update the matching file in `docs/`
+  in the same change, and add a `docs/decisions/` entry for a real decision.

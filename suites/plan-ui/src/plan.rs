@@ -344,7 +344,7 @@ fn Board(
         let api = api.clone();
         move |id: NodeRef, edit: EditPlanTask| {
             let api = api.clone();
-            action.run(async move {
+            action.queue(async move {
                 let p = client::edit_task(&api, id, &edit).await?;
                 on_plan.call(p);
                 Ok(())
@@ -608,7 +608,7 @@ fn ListView(plan: PlanDto, tasks: Vec<PlanTaskDto>, action: Action, on_plan: Eve
     let cols = columns(&plan, &tasks);
     let send = move |id: NodeRef, edit: EditPlanTask| {
         let api = api.clone();
-        action.run(async move {
+        action.queue(async move {
             let p = client::edit_task(&api, id, &edit).await?;
             on_plan.call(p);
             Ok(())

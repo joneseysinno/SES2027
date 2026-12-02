@@ -1,0 +1,26 @@
+# SES docs
+
+Shared notes for everyone working on SES, people and AI tools alike (Cursor,
+Claude, Copilot). If a rule here and the code disagree, the code wins. Fix the
+doc in the same change.
+
+Start with the top-level [README](../README.md) for how to run SES and how the
+crates fit together. Then:
+
+| Doc | Read it when |
+| --- | --- |
+| [architecture/saving.md](architecture/saving.md) | A screen loads or saves anything. One save path for the whole app. |
+| [architecture/graph.md](architecture/graph.md) | You add a node kind, an edge, or link one suite's data to another's. |
+| [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
+
+AI tools: [`AGENTS.md`](../AGENTS.md) at the repo root is the short version of
+these rules, and `.cursor/rules/` points Cursor at the right doc for the file
+it is editing.
+
+## Keeping docs useful
+
+* One subject per file. Prefer editing a file to adding a new one.
+* Say what to do, then why. Link to the code (`crates/ses-ui/src/doc.rs`)
+  rather than copying it; copies go stale.
+* A decision that changes how suites work together gets an entry in
+  `decisions/` (copy the template there).

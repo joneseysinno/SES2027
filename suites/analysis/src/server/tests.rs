@@ -482,3 +482,99 @@ fn update_snapshots_the_prior_save_into_history() {
         Err(SesError::NotFound(_))
     ));
 }
+
+#[test]
+fn quick_saves_share_one_history_row() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    for len in [7.0, 8.0, 9.0] {
+        let mut input = pad_input();
+        input["pad_length_ft"] = json!(len);
+        w.svc
+            .update_run(&eng, run.id, SaveRun { title: "Pad A".into(), input })
+            .unwrap();
+    }
+    // Three auto-saves in one sitting: one snapshot of where the session began.
+    let hist = w.svc.list_run_history(&eng, run.id).unwrap();
+    assert_eq!(hist.len(), 1);
+    assert_eq!(hist[0].input["pad_length_ft"], json!(6.0));
+    assert_eq!(
+        w.svc.get_run(&eng, run.id).unwrap().input["pad_length_ft"],
+        json!(9.0)
+    );
+}
+
+fn save_wind(w: &World, p: &Principal, project: NodeRef, expected: u32, mph: f64) -> SesResult<u32> {
+    let mut criteria = w.svc.get_criteria(p, project)?.criteria;
+    criteria.wind_site.wind_speed_mph = mph;
+    let dto = w.svc.save_criteria(
+        p,
+        project,
+        crate::dto::SaveCriteria {
+            expected_revision: expected,
+            criteria,
+        },
+    )?;
+    Ok(dto.criteria.revision)
+}
+
+#[test]
+fn criteria_auto_saves_update_in_place_but_still_check_the_revision() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let other = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng, &other]);
+
+    let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
+    let r2 = save_wind(&w, &eng, project, r1, 115.0).unwrap();
+    let r3 = save_wind(&w, &eng, project, r2, 120.0).unwrap();
+    assert_eq!((r1, r2, r3), (1, 2, 3));
+    // Same person, same sitting: no history row per save.
+    assert!(w.svc.get_criteria(&eng, project).unwrap().history.is_empty());
+
+    // A stale revision is still refused.
+    assert!(matches!(
+        save_wind(&w, &eng, project, r1, 125.0),
+        Err(SesError::Conflict(_))
+    ));
+
+    // Someone else's save starts a new history row.
+    let r4 = save_wind(&w, &other, project, r3, 130.0).unwrap();
+    let dto = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(r4, 4);
+    assert_eq!(dto.criteria.wind_site.wind_speed_mph, 130.0);
+    assert_eq!(dto.history.len(), 1);
+    assert_eq!(dto.history[0].input["wind_site"]["wind_speed_mph"], json!(120.0));
+
+    // A longer chain still ends (history used to loop back on the oldest row).
+    let r5 = save_wind(&w, &eng, project, r4, 135.0).unwrap();
+    save_wind(&w, &other, project, r5, 140.0).unwrap();
+    let speeds: Vec<_> = w
+        .svc
+        .get_criteria(&eng, project)
+        .unwrap()
+        .history
+        .iter()
+        .map(|h| h.input["wind_site"]["wind_speed_mph"].clone())
+        .collect();
+    assert_eq!(speeds, vec![json!(135.0), json!(130.0), json!(120.0)]);
+}
+
+#[test]
+fn criteria_a_run_used_are_never_changed_in_place() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+
+    let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    // Same person, same sitting, but a run now points at rev 1: keep it.
+    let r2 = save_wind(&w, &eng, project, r1, 120.0).unwrap();
+    assert_eq!(r2, 2);
+    let dto = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(dto.history.len(), 1);
+    assert_eq!(dto.history[0].input["wind_site"]["wind_speed_mph"], json!(110.0));
+    assert_eq!(w.svc.get_run(&eng, run.id).unwrap().criteria_revision, 1);
+}

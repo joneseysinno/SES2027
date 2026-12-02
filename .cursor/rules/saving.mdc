@@ -1,0 +1,16 @@
+---
+description: How screens save data in SES (Dioxus UI crates)
+globs: suites/*-ui/**/*.rs, crates/ses-ui/**/*.rs, crates/ses-desktop/**/*.rs
+alwaysApply: false
+---
+
+Screens save only through `ses_ui::Doc` (see @docs/architecture/saving.md and
+@crates/ses-ui/src/doc.rs):
+
+- Write a `DocSpec` (load + save via the suite's typed client; no rules in it).
+- Open with `use_doc(Some("<suite>/<kind>/<id>".into()), || spec)`; same key = same shared copy.
+- Read `doc.get()` / `doc.peek()`, change `doc.edit(..)` / `doc.set(..)`, send now `doc.flush()`.
+- Show `doc.status_bar()`; do not add your own saving/dirty flags or debounce effects.
+- Buttons: `use_action().run(..)`. Per-change edits: `.queue(..)`.
+- In effects never read a signal you also write; use `.peek()`. Use `use_reactive!` for captured non-signal values.
+- Timers: `ses_ui::sleep`, never `tokio::time` in UI crates.

@@ -173,12 +173,14 @@ pub trait GraphExt: Graph {
         Ok(out)
     }
 
-    /// The node playing `role` on the first edge of `kind` that touches `node`.
+    /// The node playing `role` on the first edge of `kind` that touches `node`,
+    /// never `node` itself. (On a chain such as newer -> older, the edge that
+    /// points *at* `node` also touches it; returning `node` would loop.)
     fn follow(&self, node: &NodeRef, kind: &str, role: &str) -> GraphResult<Option<NodeRef>> {
         Ok(self
             .edges_at(node, Some(kind))?
             .into_iter()
-            .find_map(|e| e.role(role)))
+            .find_map(|e| e.role(role).filter(|n| n != node)))
     }
 }
 

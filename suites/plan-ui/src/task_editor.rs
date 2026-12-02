@@ -33,7 +33,7 @@ pub(crate) fn TaskEditor(
         let api = api.clone();
         move |edit: EditPlanTask| {
             let api = api.clone();
-            action.run(async move {
+            action.queue(async move {
                 let plan = client::edit_task(&api, id, &edit).await?;
                 on_plan.call(plan);
                 Ok(())
@@ -341,7 +341,7 @@ fn CardTimePanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_plan: Even
     let classes = rate_classes(&task.rate_class);
     let send = move |edit: EditPlanTask| {
         let api = api.clone();
-        action.run(async move {
+        action.queue(async move {
             let p = client::edit_task(&api, id, &edit).await?;
             on_plan.call(p);
             Ok(())

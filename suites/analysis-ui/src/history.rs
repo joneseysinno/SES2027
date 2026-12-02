@@ -76,9 +76,23 @@ pub fn HistoryTree() -> Element {
         move || run_id.clone().map(|id| client::run_history(id))
     });
 
+    // Refetch the list whenever the shared criteria document saves a new revision.
+    let criteria_doc = crate::criteria_save::use_criteria_doc(
+        project_for_criteria.clone().filter(|_| is_criteria),
+    );
+    let mut criteria_rev = use_signal(|| 0u32);
+    // `use_reactive` re-runs this when the open document changes (another
+    // project); reading `revision()` re-runs it on every save.
+    use_effect(use_reactive!(|criteria_doc| {
+        let rev = criteria_doc.map(|d| d.revision()).unwrap_or(0);
+        if *criteria_rev.peek() != rev {
+            criteria_rev.set(rev);
+        }
+    }));
     let criteria = use_get_when::<suite_analysis::dto::CriteriaDto>({
         let project_for_criteria = project_for_criteria.clone();
         move || {
+            let _ = criteria_rev();
             if !is_criteria {
                 return None;
             }

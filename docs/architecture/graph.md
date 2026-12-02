@@ -1,0 +1,63 @@
+# The graph and linking suites
+
+All SES data is one graph: nodes (JSON payloads) joined by named edges.
+Everything links to everything, but suites stay separate crates. This page
+is how to link them without tangling them.
+
+Code: `crates/ses-ports/src/graph.rs` (the trait every suite uses),
+`crates/ses-ports/src/node.rs` (space ids), `crates/ses-graph` (the only
+crate that touches storage).
+
+## Pieces
+
+* **Space**: a kind of node with a fixed id, e.g. `spaces::PROJECT` (4),
+  `spaces::ANALYSIS_CRITERIA` (13). Ids live in `ses-ports/src/node.rs`,
+  1 to 126. Pick the next free one and re-read the file first: several
+  pieces of work add spaces.
+* **Node** (`NodeRef { space, addr }`): one record. Store with
+  `Op::put_json`, read with `graph.get_json::<T>(&node)`.
+* **Edge**: a named relationship with *roles*, e.g. kind
+  `criteria.supersedes` with roles `newer` and `older`. An edge may join more
+  than two nodes. `graph.edges_at(&node, Some(kind))` lists edges touching a
+  node.
+* **Op list**: `graph.apply(vec![...])` runs puts, deletes, links and unlinks
+  as one command: all or nothing.
+
+## Rules
+
+1. **Only `ses-graph` talks to storage.** Suites use the `Graph` trait from
+   `ses-ports`.
+2. **A suite never imports another suite.** To use another suite's data, go
+   through a port trait in `ses-ports` (`ProjectLookup`, `PersonDirectory`,
+   `BillableTime`, `ActivityLog`, `ProjectWork`) or follow an edge to a node
+   kind the other suite publishes.
+3. **Edge kinds are namespaced by the suite that owns them**
+   (`criteria.supersedes`, `analysis.run`). The owner decides what the edge
+   means; other suites may read it.
+4. **Read-check-write under the lock.** Validation that depends on what is
+   stored (revision checks, uniqueness) goes between `let _lock =
+   graph.command();` and `graph.apply(...)`.
+5. **Directed walks pick the role explicitly.** `graph.follow(node, kind,
+   role)` returns the node in `role` on the first matching edge, and never
+   `node` itself. On a chain (newer to older), filter for the edge where your
+   node is the *other* end. The criteria history once looped forever because
+   it followed the edge that pointed back at the starting node. Keep a
+   `seen` set on any walk.
+
+## Linking analysis modules
+
+A calculator that uses another module's output (a retaining wall reading
+design criteria, a beam reading a load takedown) should:
+
+* **Read the source through the same `Doc` key** on the client
+  (`use_criteria_doc(project)`), so an edit upstream shows downstream at once.
+* **Record the link in the graph** on the server when the result is saved: an
+  edge from the run to the exact revision it used. Runs already do this for
+  criteria (`analysis.used`, plus `criteria_revision` on the run). It lets a
+  later QC check answer "this wall was designed for criteria rev 7; rev 9
+  changed wind".
+* **Treat a linked revision as frozen.** Once anything points at a node as
+  "the version I used", that node must not be edited in place. Make a new
+  revision instead (see the session rule in [saving.md](saving.md)).
+* **Never copy upstream values into its own record as truth.** Keep a snapshot
+  for the report if needed, but the edge is the link.

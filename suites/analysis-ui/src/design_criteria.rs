@@ -52,19 +52,7 @@ impl SiteHead {
 }
 
 fn status_commands(save: ProjectCriteriaSave) -> Element {
-    let status_text = (save.status)();
-    let rev = (save.revision)();
-    let dirty = save.dirty();
-    rsx! {
-        if !status_text.is_empty() {
-            span { class: "save-status", "{status_text} · rev {rev}" }
-        }
-        Button {
-            busy: (save.busy)(),
-            onclick: move |_| save.save_now(),
-            if dirty { "Save" } else { "Saved" }
-        }
-    }
+    save.status_bar()
 }
 
 fn project_picker(save: ProjectCriteriaSave, scope: Option<ReadSignal<String>>) -> Element {
@@ -85,7 +73,7 @@ fn use_history_restore(save: ProjectCriteriaSave, generation: Signal<u64>) {
                 return;
             };
             if let Ok(parsed) = serde_json::from_value::<DesignCriteria>(entry.input.clone()) {
-                save.restore(parsed);
+                save.set(parsed);
                 bump_generation(generation);
             }
             restore.set(None);
@@ -105,7 +93,6 @@ pub fn SiteCriteriaWorkbench() -> Element {
     let save = use_project_criteria();
     let action = use_action();
     let generation = use_page_generation();
-    let mut criteria = save.criteria;
 
     let project_id = {
         let picked = save.picked;
@@ -118,23 +105,23 @@ pub fn SiteCriteriaWorkbench() -> Element {
         let id = project_id();
         (!id.is_empty()).then(|| format!("/api/project/projects/{id}"))
     });
+    // Fill an empty address from the project once the criteria have loaded.
     use_effect(move || {
+        let address_empty = save.criteria().site.address.trim().is_empty();
         if let Some(Ok(Some(head))) = &*site_head.read() {
             let line = head.project.site.one_line();
-            criteria.with_mut(|c| {
-                if c.site.address.trim().is_empty() && !line.is_empty() {
-                    c.site.address = line;
-                }
-            });
+            if address_empty && !line.is_empty() && save.loaded() {
+                save.edit(|c| c.site.address = line);
+            }
         }
     });
 
     use_history_restore(save, generation);
 
-    let preview = use_sheet(generation, move || evaluate_site(&criteria()));
+    let preview = use_sheet(generation, move || evaluate_site(&save.criteria()));
     let sheet = preview().ok();
     let err = preview().err().map(|e| e.to_string());
-    let c = criteria();
+    let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
     rsx! {
@@ -155,7 +142,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     input {
                         value: "{c.site.address}",
                         oninput: move |e| {
-                            criteria.with_mut(|cr| cr.site.address = e.value());
+                            save.edit(|cr| cr.site.address = e.value());
                             bump_generation(generation);
                         },
                     }
@@ -166,7 +153,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         value: c.site.latitude,
                         optional: true,
                         on_value: move |v: Option<f64>| {
-                            criteria.with_mut(|cr| cr.site.latitude = v);
+                            save.edit(|cr| cr.site.latitude = v);
                             bump_generation(generation);
                         },
                     }
@@ -175,7 +162,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         value: c.site.longitude,
                         optional: true,
                         on_value: move |v: Option<f64>| {
-                            criteria.with_mut(|cr| cr.site.longitude = v);
+                            save.edit(|cr| cr.site.longitude = v);
                             bump_generation(generation);
                         },
                     }
@@ -186,7 +173,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         value: "{c.site.risk_category.id()}",
                         onchange: move |e| {
                             let v = e.value();
-                            criteria.with_mut(|cr| {
+                            save.edit(|cr| {
                                 cr.site.risk_category = RiskCategory::from_id(&v);
                                 cr.snow.snow_is = cr.site.risk_category.snow_importance();
                             });
@@ -204,7 +191,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         value: "{c.site.site_class.id()}",
                         onchange: move |e| {
                             let v = e.value();
-                            criteria.with_mut(|cr| cr.site.site_class = SiteClass::from_id(&v));
+                            save.edit(|cr| cr.site.site_class = SiteClass::from_id(&v));
                             bump_generation(generation);
                         },
                         option { value: "Default", "Default (C/CD/D envelope)" }
@@ -259,14 +246,13 @@ pub fn SeismicCriteriaWorkbench() -> Element {
     let save = use_project_criteria();
     let action = use_action();
     let generation = use_page_generation();
-    let mut criteria = save.criteria;
 
     use_history_restore(save, generation);
 
-    let preview = use_sheet(generation, move || evaluate_seismic(&criteria()));
+    let preview = use_sheet(generation, move || evaluate_seismic(&save.criteria()));
     let sheet = preview().ok();
     let err = preview().err().map(|e| e.to_string());
-    let c = criteria();
+    let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
     let do_lookup = {
@@ -276,7 +262,7 @@ pub fn SeismicCriteriaWorkbench() -> Element {
             let Ok(_project_ref) = project.parse::<NodeRef>() else {
                 return action.fail("Choose the project these criteria belong to.");
             };
-            let site = criteria();
+            let site = save.criteria();
             let body = SeismicLookupRequest {
                 address: site.site.address.clone(),
                 risk_category: site.site.risk_category.id().to_string(),
@@ -289,7 +275,7 @@ pub fn SeismicCriteriaWorkbench() -> Element {
                 let api = api.clone();
                 async move {
                     let resp = client::lookup_seismic(&api, &body).await?;
-                    criteria.with_mut(|cr| {
+                    save.edit(|cr| {
                         cr.site.matched_address = resp.matched_address;
                         cr.site.latitude = Some(resp.latitude);
                         cr.site.longitude = Some(resp.longitude);
@@ -368,12 +354,11 @@ pub fn SnowCriteriaWorkbench() -> Element {
     let save = use_project_criteria();
     let action = use_action();
     let generation = use_page_generation();
-    let mut criteria = save.criteria;
     use_history_restore(save, generation);
-    let preview = use_sheet(generation, move || evaluate_snow(&criteria()));
+    let preview = use_sheet(generation, move || evaluate_snow(&save.criteria()));
     let sheet = preview().ok();
     let err = preview().err().map(|e| e.to_string());
-    let c = criteria();
+    let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
     rsx! {
@@ -392,7 +377,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
                 EngineerInput {
                     label: "Ground snow pg", unit: "psf", value: Some(c.snow.ground_snow_psf),
                     on_value: move |v: Option<f64>| if let Some(v) = v {
-                        criteria.with_mut(|cr| cr.snow.ground_snow_psf = v);
+                        save.edit(|cr| cr.snow.ground_snow_psf = v);
                         bump_generation(generation);
                     },
                 }
@@ -400,21 +385,21 @@ pub fn SnowCriteriaWorkbench() -> Element {
                     EngineerInput {
                         label: "Ce", value: Some(c.snow.snow_ce),
                         on_value: move |v: Option<f64>| if let Some(v) = v {
-                            criteria.with_mut(|cr| cr.snow.snow_ce = v);
+                            save.edit(|cr| cr.snow.snow_ce = v);
                             bump_generation(generation);
                         },
                     }
                     EngineerInput {
                         label: "Ct", value: Some(c.snow.snow_ct),
                         on_value: move |v: Option<f64>| if let Some(v) = v {
-                            criteria.with_mut(|cr| cr.snow.snow_ct = v);
+                            save.edit(|cr| cr.snow.snow_ct = v);
                             bump_generation(generation);
                         },
                     }
                     EngineerInput {
                         label: "Is", value: Some(c.snow.snow_is),
                         on_value: move |v: Option<f64>| if let Some(v) = v {
-                            criteria.with_mut(|cr| cr.snow.snow_is = v);
+                            save.edit(|cr| cr.snow.snow_is = v);
                             bump_generation(generation);
                         },
                     }
@@ -451,12 +436,11 @@ pub fn WindSiteCriteriaWorkbench() -> Element {
     let save = use_project_criteria();
     let action = use_action();
     let generation = use_page_generation();
-    let mut criteria = save.criteria;
     use_history_restore(save, generation);
-    let preview = use_sheet(generation, move || evaluate_wind_site(&criteria()));
+    let preview = use_sheet(generation, move || evaluate_wind_site(&save.criteria()));
     let sheet = preview().ok();
     let err = preview().err().map(|e| e.to_string());
-    let c = criteria();
+    let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
     rsx! {
@@ -475,7 +459,7 @@ pub fn WindSiteCriteriaWorkbench() -> Element {
                 EngineerInput {
                     label: "Base wind speed", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
                     on_value: move |v: Option<f64>| if let Some(v) = v {
-                        criteria.with_mut(|cr| cr.wind_site.wind_speed_mph = v);
+                        save.edit(|cr| cr.wind_site.wind_speed_mph = v);
                         bump_generation(generation);
                     },
                 }
@@ -485,7 +469,7 @@ pub fn WindSiteCriteriaWorkbench() -> Element {
                         value: "{c.wind_site.wind_exposure.id()}",
                         onchange: move |e| {
                             let v = e.value();
-                            criteria.with_mut(|cr| cr.wind_site.wind_exposure = WindExposure::from_id(&v));
+                            save.edit(|cr| cr.wind_site.wind_exposure = WindExposure::from_id(&v));
                             bump_generation(generation);
                         },
                         option { value: "B", "B" }
@@ -547,11 +531,10 @@ pub fn BuildingLoadsWorkbench() -> Element {
     let save = use_project_criteria();
     let action = use_action();
     let generation = use_page_generation();
-    let mut criteria = save.criteria;
     use_history_restore(save, generation);
-    let preview = use_sheet(generation, move || evaluate_building_loads(&criteria()));
+    let preview = use_sheet(generation, move || evaluate_building_loads(&save.criteria()));
     let sheet = preview().ok();
-    let c = criteria();
+    let c = save.criteria();
     let on_commit = move |_| save.save_now();
 
     rsx! {
@@ -570,7 +553,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                 Commands {
                     Button {
                         onclick: move |_| {
-                            criteria.set(DesignCriteria::residential_preset());
+                            save.set(DesignCriteria::residential_preset());
                             bump_generation(generation);
                             save.save_now();
                         },
@@ -578,7 +561,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                     }
                     Button {
                         onclick: move |_| {
-                            criteria.with_mut(|cr| {
+                            save.edit(|cr| {
                                 let n = cr.surfaces.len() + 1;
                                 cr.surfaces.push(BuildingSurface {
                                     id: format!("s{n}"),
@@ -606,7 +589,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                 value: "{s.name}",
                                 oninput: move |e| {
                                     let v = e.value();
-                                    criteria.with_mut(|cr| {
+                                    save.edit(|cr| {
                                         if let Some(surf) = cr.surfaces.get_mut(i) {
                                             surf.name = v;
                                         }
@@ -618,7 +601,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                         EngineerInput {
                             label: "Dead", unit: "psf", value: Some(s.dead_psf),
                             on_value: move |v: Option<f64>| if let Some(v) = v {
-                                criteria.with_mut(|cr| {
+                                save.edit(|cr| {
                                     if let Some(surf) = cr.surfaces.get_mut(i) {
                                         surf.dead_psf = v;
                                     }
@@ -632,7 +615,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                 value: "{s.occupancy.id()}",
                                 onchange: move |e| {
                                     let v = e.value();
-                                    criteria.with_mut(|cr| {
+                                    save.edit(|cr| {
                                         if let Some(surf) = cr.surfaces.get_mut(i) {
                                             surf.occupancy = LiveLoadOccupancy::from_id(&v);
                                             if surf.occupancy == LiveLoadOccupancy::Deck {
@@ -650,7 +633,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                         Commands {
                             Button {
                                 onclick: move |_| {
-                                    criteria.with_mut(|cr| {
+                                    save.edit(|cr| {
                                         if i < cr.surfaces.len() {
                                             cr.surfaces.remove(i);
                                         }

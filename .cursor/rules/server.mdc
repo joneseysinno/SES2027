@@ -1,0 +1,13 @@
+---
+description: Suite server rules in SES (validation, revisions, graph writes)
+globs: suites/*/src/server/**/*.rs, crates/ses-server/**/*.rs, crates/ses-graph/**/*.rs, crates/ses-ports/**/*.rs
+alwaysApply: false
+---
+
+See @docs/architecture/saving.md ("Rules stay on the server") and @docs/architecture/graph.md.
+
+- Check permissions, then take `let _lock = graph.command();`, check `expected_revision` (409 `SesError::Conflict` if stale), validate, then one `graph.apply(ops)`.
+- Accept incomplete input; refuse only values that are wrong.
+- History: one row per editing session (`SESSION_GAP_MS`), never in place once another node links to that revision.
+- Walks along edges: pick the role explicitly and keep a `seen` set.
+- Suites never import each other; go through `ses-ports` traits or edges.

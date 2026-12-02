@@ -171,8 +171,17 @@ impl AnalysisService {
         };
 
         let changed = rec.title != title || rec.input != save.input;
+        // Pages save on their own every few seconds while you work. Keep one
+        // history row per editing session, not one per save: snapshot the
+        // prior state on the first edit after creation, or when the last save
+        // is older than SESSION_GAP_MS.
+        let now = now_ms();
+        let new_session = match rec.updated_at {
+            None => true,
+            Some(last) => now - last >= crate::SESSION_GAP_MS,
+        };
         let mut ops = Vec::new();
-        if changed {
+        if changed && new_session {
             let snap = self.graph.alloc_node(spaces::ANALYSIS_REVISION)?;
             ops.push(Op::put_json(snap, &rec)?);
             ops.push(Op::Link(NewEdge::new(
@@ -188,7 +197,7 @@ impl AnalysisService {
         rec.title = title;
         rec.input = save.input;
         rec.result = result;
-        rec.updated_at = Some(now_ms());
+        rec.updated_at = Some(now);
         rec.criteria_revision = criteria.revision;
 
         ops.push(Op::put_json(run, &rec)?);

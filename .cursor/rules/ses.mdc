@@ -1,0 +1,9 @@
+---
+description: SES workspace rules (always on)
+alwaysApply: true
+---
+
+Follow @AGENTS.md. For anything that loads or saves data read
+@docs/architecture/saving.md first; for graph nodes, edges, or linking suites
+read @docs/architecture/graph.md. If code and docs disagree, trust the code
+and update the doc in the same change.

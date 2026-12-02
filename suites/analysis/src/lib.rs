@@ -49,3 +49,7 @@ pub mod kinds {
     /// run (role `run`) - revision (role `revision`). Prior save of the sheet.
     pub const HISTORY: &str = "analysis.history";
 }
+
+/// Saves closer together than this are one editing session: history keeps
+/// one row for the session instead of one per auto-save.
+pub const SESSION_GAP_MS: i64 = 10 * 60 * 1000;

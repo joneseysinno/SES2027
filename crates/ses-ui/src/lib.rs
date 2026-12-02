@@ -4,6 +4,9 @@
 //! - Layout: [`Suite`], [`Ribbon`], [`Stage`], [`Page`], [`Pod`], [`Row`],
 //!   [`Fields`], [`Commands`], [`Button`], [`Table`].
 //! - Data: [`use_get`], [`use_get_when`], [`use_projects`], [`use_directory`].
+//! - Saving: [`use_doc`] opens a shared, auto-saving document from the
+//!   [`DocStore`]; [`SaveStatus`] shows where the save stands. The only save
+//!   path for editing screens (see `docs/architecture/saving.md`).
 //! - Actions: [`use_action`] for button work with a busy flag and one error slot.
 //! - Components: [`Banner`], [`Badge`], [`Stat`], form fields, [`ProjectSelect`],
 //!   two-step buttons, and the project tree pieces.
@@ -13,6 +16,7 @@
 mod action;
 mod components;
 mod data;
+mod doc;
 mod expr;
 mod fields;
 pub mod files;
@@ -20,6 +24,7 @@ mod gallery;
 mod icons;
 mod layout;
 mod scope;
+mod time;
 mod tree;
 
 pub use action::{Action, use_action};
@@ -31,6 +36,11 @@ pub use layout::{
     Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
     Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
 };
+pub use doc::{
+    Doc, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store, use_doc,
+    use_doc_store,
+};
+pub use time::sleep;
 pub use data::{
     Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,
     use_projects,
