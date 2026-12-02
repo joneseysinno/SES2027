@@ -11,7 +11,11 @@
 //!   (`base` / `mine` / `theirs`). Different fields → merged and sent again.
 //!   The same field → [`SaveState::Conflict`] until [`Doc::keep_mine`] or
 //!   [`Doc::take_theirs`];
-//! * on a network failure shows [`SaveState::Offline`] and retries.
+//! * on a network failure shows [`SaveState::Offline`] and retries;
+//! * runs [`Doc::command`]s (server-side edits such as "move this part") in
+//!   order with the saves, and retries one against the newer copy on a 409;
+//! * reloads when the server says someone else saved (the store long-polls
+//!   `GET /api/changes`; see `ses_ports::changes`).
 //!
 //! The store lives above the router, so leaving a page never cancels a save,
 //! and every screen that opens the same key shares one copy (a change on one
@@ -45,6 +49,8 @@ use crate::use_api;
 pub const QUIET: Duration = Duration::from_millis(600);
 /// Wait before retrying after the server could not be reached.
 const OFFLINE_RETRY: Duration = Duration::from_secs(5);
+/// A command that cannot reach the server is tried this many times.
+const COMMAND_TRIES: usize = 3;
 
 /// Where a document's save stands. One [`crate::SaveStatus`] chip shows it.
 #[derive(Clone, Debug, PartialEq)]
@@ -66,7 +72,7 @@ pub enum SaveState {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stored<T> {
     pub doc: T,
-    pub revision: u32,
+    pub revision: u64,
 }
 
 type BoxFut<T> = Pin<Box<dyn Future<Output = Result<Stored<T>, ApiError>>>>;
@@ -78,10 +84,10 @@ pub struct DocSpec<T: 'static> {
     /// Store `draft`, expecting the server to still be at `revision`.
     /// Answer the stored copy. Answer an [`ApiError`] with status 409 when the
     /// server moved on; the loop then reloads and merges.
-    pub save: Rc<dyn Fn(ApiClient, T, u32) -> BoxFut<T>>,
+    pub save: Rc<dyn Fn(ApiClient, T, u64) -> BoxFut<T>>,
     /// Write `revision` into the document when the type carries its own copy
     /// of it (design criteria do). `None` when it does not.
-    pub stamp: Option<Rc<dyn Fn(&mut T, u32)>>,
+    pub stamp: Option<Rc<dyn Fn(&mut T, u64)>>,
 }
 
 impl<T: 'static> DocSpec<T> {
@@ -89,7 +95,7 @@ impl<T: 'static> DocSpec<T> {
     where
         L: Fn(ApiClient) -> LF + 'static,
         LF: Future<Output = Result<Stored<T>, ApiError>> + 'static,
-        S: Fn(ApiClient, T, u32) -> SF + 'static,
+        S: Fn(ApiClient, T, u64) -> SF + 'static,
         SF: Future<Output = Result<Stored<T>, ApiError>> + 'static,
     {
         Self {
@@ -99,26 +105,33 @@ impl<T: 'static> DocSpec<T> {
         }
     }
 
-    pub fn with_stamp(mut self, stamp: impl Fn(&mut T, u32) + 'static) -> Self {
+    pub fn with_stamp(mut self, stamp: impl Fn(&mut T, u64) + 'static) -> Self {
         self.stamp = Some(Rc::new(stamp));
         self
     }
 }
 
-enum Msg {
+/// A server-side edit: given the revision it applies to, answer the stored
+/// result. Called again (with the newer revision) after a 409.
+type Command<T> = Rc<dyn Fn(ApiClient, u64) -> BoxFut<T>>;
+
+enum Msg<T: 'static> {
     Changed,
     Flush,
     Reload,
     KeepMine,
+    /// The change feed says the server copy is now at this revision.
+    Remote(u64),
+    Command(Command<T>),
 }
 
 /// One open document. `Copy`, so closures and child components can hold it.
 pub struct Doc<T: 'static> {
     draft: Signal<Option<T>>,
     base: Signal<Option<T>>,
-    revision: Signal<u32>,
+    revision: Signal<u64>,
     status: Signal<SaveState>,
-    tx: CopyValue<UnboundedSender<Msg>>,
+    tx: CopyValue<UnboundedSender<Msg<T>>>,
 }
 
 impl<T> Clone for Doc<T> {
@@ -180,6 +193,28 @@ where
         self.send(Msg::Reload);
     }
 
+    /// Ask the server to make a change (move a part, add a row) instead of
+    /// sending the whole draft. Runs after any edits waiting to be saved and
+    /// before later ones; the answer becomes the document. On a 409 the
+    /// document is reloaded and the command tried once more at the new
+    /// revision, so commands that express intent ("move by 10 mm") land on
+    /// top of other people's work.
+    pub fn command<F, Fut>(&self, run: F)
+    where
+        F: Fn(ApiClient, u64) -> Fut + 'static,
+        Fut: Future<Output = Result<Stored<T>, ApiError>> + 'static,
+    {
+        self.send(Msg::Command(Rc::new(move |api, rev| Box::pin(run(api, rev)))));
+    }
+
+    /// True while something is waiting to reach the server.
+    pub fn pending(&self) -> bool {
+        matches!(
+            *self.status.peek(),
+            SaveState::Dirty | SaveState::Saving | SaveState::Offline
+        )
+    }
+
     /// After a conflict: keep the draft and overwrite the server copy.
     pub fn keep_mine(&self) {
         self.send(Msg::KeepMine);
@@ -198,7 +233,7 @@ where
         (self.status)()
     }
 
-    pub fn revision(&self) -> u32 {
+    pub fn revision(&self) -> u64 {
         (self.revision)()
     }
 
@@ -215,13 +250,14 @@ where
         self.send(Msg::Changed);
     }
 
-    fn send(&self, msg: Msg) {
+    fn send(&self, msg: Msg<T>) {
         let _ = self.tx.peek().unbounded_send(msg);
     }
 }
 
 /// Every open document, keyed by a string the suite picks
-/// (`"analysis/criteria/<project>"`, `"analysis/run/<id>"`).
+/// (`"analysis/criteria/<project>"`, `"analysis/run/<id>"`). Suites build
+/// keys with their `keys` module so the server announces the same strings.
 #[derive(Clone)]
 pub struct DocStore {
     scope: ScopeId,
@@ -233,17 +269,26 @@ pub struct DocStore {
 struct Entry {
     doc: Box<dyn Any>,
     flush: Rc<dyn Fn()>,
+    /// Someone saved: the server copy is now at this revision.
+    remote: Rc<dyn Fn(u64)>,
+    pending: Rc<dyn Fn() -> bool>,
 }
 
 /// Provide the store. Call once, high enough that pages come and go under it
-/// (the desktop does it right after sign-in).
+/// (the desktop does it right after sign-in). It also starts the watcher
+/// that reloads open documents when someone else saves them.
 pub fn provide_doc_store() -> DocStore {
     let api = use_api();
-    let store = use_hook(|| DocStore {
-        scope: current_scope_id(),
-        api,
-        docs: Rc::new(RefCell::new(HashMap::new())),
-        tasks: Rc::new(RefCell::new(Vec::new())),
+    let store = use_hook(|| {
+        let store = DocStore {
+            scope: current_scope_id(),
+            api,
+            docs: Rc::new(RefCell::new(HashMap::new())),
+            tasks: Rc::new(RefCell::new(Vec::new())),
+        };
+        let watcher = Runtime::current().spawn(store.scope, watch_changes(store.clone()));
+        store.tasks.borrow_mut().push(watcher);
+        store
     });
     {
         let tasks = store.tasks.clone();
@@ -290,15 +335,55 @@ impl DocStore {
             Entry {
                 doc: Box::new(doc),
                 flush: Rc::new(move || doc.flush()),
+                remote: Rc::new(move |rev| doc.send(Msg::Remote(rev))),
+                pending: Rc::new(move || doc.pending()),
             },
         );
         doc
     }
 
-    /// Ask every open document to send now (before the window closes, say).
+    /// Ask every open document to send now.
     pub fn flush_all(&self) {
         for entry in self.docs.borrow().values() {
             (entry.flush)();
+        }
+    }
+
+    /// True while any open document has something not yet on the server.
+    pub fn pending(&self) -> bool {
+        self.docs.borrow().values().any(|e| (e.pending)())
+    }
+
+    /// Send everything now and wait (at most `limit`) until it is stored.
+    /// Answers `false` when something is still unsaved (the server is down,
+    /// say). The desktop calls this before the window closes.
+    pub async fn flush_and_wait(&self, limit: Duration) -> bool {
+        self.flush_all();
+        let mut waited = Duration::ZERO;
+        let step = Duration::from_millis(50);
+        // Give the loops a moment to pick up the flush before judging.
+        sleep(step).await;
+        while self.pending() {
+            if waited >= limit {
+                return false;
+            }
+            sleep(step).await;
+            waited += step;
+        }
+        true
+    }
+
+    fn remote(&self, key: &str, revision: u64) {
+        let hit = self.docs.borrow().get(key).map(|e| e.remote.clone());
+        if let Some(remote) = hit {
+            remote(revision);
+        }
+    }
+
+    fn remote_all(&self) {
+        let all: Vec<_> = self.docs.borrow().values().map(|e| e.remote.clone()).collect();
+        for remote in all {
+            remote(u64::MAX);
         }
     }
 }
@@ -316,8 +401,42 @@ async fn sleep(d: Duration) {
     crate::time::sleep(d).await
 }
 
-async fn save_loop<T>(doc: Doc<T>, spec: DocSpec<T>, api: ApiClient, mut rx: UnboundedReceiver<Msg>)
-where
+/// Long-poll the server's change feed and pass each saved key to the
+/// document open under it. Quietly stops against a server without a feed.
+async fn watch_changes(store: DocStore) {
+    let mut after: Option<u64> = None;
+    loop {
+        let path = match after {
+            Some(seq) => format!("/api/changes?after={seq}"),
+            None => "/api/changes".to_string(),
+        };
+        match store.api.get::<ses_ports::ChangesDto>(&path).await {
+            Ok(feed) => {
+                if feed.reset && after.is_some() {
+                    store.remote_all();
+                } else {
+                    for change in &feed.changes {
+                        store.remote(&change.key, change.revision);
+                    }
+                }
+                after = Some(feed.seq);
+            }
+            Err(e) if e.status == 404 => return,
+            Err(_) => {
+                // Offline or signed out for a moment: try again later and
+                // catch up (or reset) from where we were.
+                sleep(OFFLINE_RETRY).await;
+            }
+        }
+    }
+}
+
+async fn save_loop<T>(
+    doc: Doc<T>,
+    spec: DocSpec<T>,
+    api: ApiClient,
+    mut rx: UnboundedReceiver<Msg<T>>,
+) where
     T: Clone + PartialEq + Serialize + DeserializeOwned + 'static,
 {
     let Doc {
@@ -347,7 +466,7 @@ where
                 // Wait for a reload request before trying again.
                 loop {
                     match rx.next().await {
-                        Some(Msg::Reload) => break,
+                        Some(Msg::Reload) | Some(Msg::Remote(_)) => break,
                         Some(_) => continue,
                         None => return,
                     }
@@ -370,71 +489,161 @@ where
         match msg {
             Msg::Changed => {
                 waiting = true;
-                continue;
             }
             Msg::Reload => {
-                waiting = false;
-                if let Some(next) = refetch_and_merge(&spec, &api, doc).await {
-                    if next {
-                        waiting = true;
-                    }
+                if refetch_and_merge(&spec, &api, doc).await == Some(true) {
+                    waiting = true;
                 }
-                continue;
+            }
+            Msg::Remote(rev) => {
+                // Our own saves come back here too; they are already in.
+                if rev > *revision.peek() && refetch_and_merge(&spec, &api, doc).await == Some(true)
+                {
+                    waiting = true;
+                }
             }
             Msg::KeepMine => {
                 // The base is already the server copy; just send the draft.
+                waiting = false;
                 status.set(SaveState::Saving);
+                send_draft(&spec, &api, doc).await;
             }
             Msg::Flush => {
-                if matches!(*status.peek(), SaveState::Conflict(_)) {
-                    waiting = false;
-                    continue;
+                waiting = false;
+                if !matches!(*status.peek(), SaveState::Conflict(_)) {
+                    send_draft(&spec, &api, doc).await;
                 }
+            }
+            Msg::Command(command) => {
+                // Edits typed before the command go first.
+                waiting = false;
+                if !matches!(*status.peek(), SaveState::Conflict(_)) {
+                    send_draft(&spec, &api, doc).await;
+                }
+                run_command(&spec, &api, doc, command).await;
             }
         }
-        waiting = false;
+    }
+}
 
-        // Send until the draft matches what is stored, one request at a time.
-        loop {
-            let Some(sent) = draft.peek().clone() else { break };
-            if base.peek().as_ref() == Some(&sent) {
-                if !matches!(*status.peek(), SaveState::Conflict(_)) {
-                    status.set(SaveState::Saved);
-                }
-                break;
+/// Send until the draft matches what is stored, one request at a time.
+async fn send_draft<T>(spec: &DocSpec<T>, api: &ApiClient, doc: Doc<T>)
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + 'static,
+{
+    let Doc {
+        mut draft,
+        mut base,
+        mut revision,
+        mut status,
+        ..
+    } = doc;
+    loop {
+        let Some(sent) = draft.peek().clone() else { return };
+        if base.peek().as_ref() == Some(&sent) {
+            if !matches!(*status.peek(), SaveState::Conflict(_)) {
+                status.set(SaveState::Saved);
             }
-            status.set(SaveState::Saving);
-            let rev = *revision.peek();
-            match (spec.save)(api.clone(), sent.clone(), rev).await {
-                Ok(stored) => {
-                    revision.set(stored.revision);
-                    base.set(Some(stored.doc.clone()));
-                    let unchanged = draft.peek().as_ref() == Some(&sent);
-                    if unchanged {
-                        draft.set(Some(stored.doc));
-                    } else if let Some(stamp) = &spec.stamp {
-                        // Edited while the request was out: keep the edits,
-                        // move them onto the new revision, and go round again.
-                        draft.with_mut(|d| {
-                            if let Some(d) = d {
-                                stamp(d, stored.revision);
-                            }
-                        });
+            return;
+        }
+        status.set(SaveState::Saving);
+        let rev = *revision.peek();
+        match (spec.save)(api.clone(), sent.clone(), rev).await {
+            Ok(stored) => {
+                revision.set(stored.revision);
+                base.set(Some(stored.doc.clone()));
+                let unchanged = draft.peek().as_ref() == Some(&sent);
+                if unchanged {
+                    draft.set(Some(stored.doc));
+                } else if let Some(stamp) = &spec.stamp {
+                    // Edited while the request was out: keep the edits,
+                    // move them onto the new revision, and go round again.
+                    draft.with_mut(|d| {
+                        if let Some(d) = d {
+                            stamp(d, stored.revision);
+                        }
+                    });
+                }
+                status.set(SaveState::Saved);
+            }
+            Err(e) if e.status == 409 => {
+                let before = *revision.peek();
+                match refetch_and_merge(spec, api, doc).await {
+                    // The server moved on: send the merged draft.
+                    Some(true) if *revision.peek() != before => continue,
+                    // A 409 that is not about revisions ("another contact
+                    // is already called that"): sending again would loop.
+                    Some(true) => {
+                        status.set(SaveState::Failed(e.message));
+                        return;
                     }
-                    status.set(SaveState::Saved);
+                    _ => return,
                 }
-                Err(e) if e.status == 409 => match refetch_and_merge(&spec, &api, doc).await {
-                    Some(true) => continue,
-                    _ => break,
-                },
-                Err(e) if e.status == 0 => {
-                    status.set(SaveState::Offline);
-                    sleep(OFFLINE_RETRY).await;
+            }
+            Err(e) if e.status == 0 => {
+                status.set(SaveState::Offline);
+                sleep(OFFLINE_RETRY).await;
+            }
+            Err(e) => {
+                status.set(SaveState::Failed(e.message));
+                return;
+            }
+        }
+    }
+}
+
+async fn run_command<T>(spec: &DocSpec<T>, api: &ApiClient, doc: Doc<T>, command: Command<T>)
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + 'static,
+{
+    let Doc {
+        mut draft,
+        mut base,
+        mut revision,
+        mut status,
+        ..
+    } = doc;
+    let mut retried_409 = false;
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        status.set(SaveState::Saving);
+        let rev = *revision.peek();
+        match command(api.clone(), rev).await {
+            Ok(stored) => {
+                let old_base = base.peek().clone();
+                let mine = draft.peek().clone();
+                revision.set(stored.revision);
+                base.set(Some(stored.doc.clone()));
+                // Unsaved edits (only after a conflict) stay on top.
+                let next = match (old_base, mine) {
+                    (Some(b), Some(m)) if m != b => match merge(&b, &m, &stored.doc) {
+                        Merge::Clean(v) | Merge::Conflict(v, _) => v,
+                    },
+                    _ => stored.doc,
+                };
+                let more = base.peek().as_ref() != Some(&next);
+                draft.set(Some(next));
+                if !matches!(*status.peek(), SaveState::Conflict(_)) {
+                    status.set(if more { SaveState::Dirty } else { SaveState::Saved });
                 }
-                Err(e) => {
+                return;
+            }
+            Err(e) if e.status == 409 && !retried_409 => {
+                retried_409 = true;
+                let before = *revision.peek();
+                if refetch_and_merge(spec, api, doc).await.is_none() || *revision.peek() == before {
                     status.set(SaveState::Failed(e.message));
-                    break;
+                    return;
                 }
+            }
+            Err(e) if e.status == 0 && tries < COMMAND_TRIES => {
+                status.set(SaveState::Offline);
+                sleep(OFFLINE_RETRY).await;
+            }
+            Err(e) => {
+                status.set(SaveState::Failed(e.message));
+                return;
             }
         }
     }
@@ -502,6 +711,84 @@ where
             Some(false)
         }
     }
+}
+
+/// Fold a newer server copy (`theirs`) into a local copy (`mine`) that
+/// started from `base`: fields only they changed are taken, fields you
+/// changed are kept (yours win where both changed).
+pub fn rebase<T>(base: &T, mine: &T, theirs: &T) -> T
+where
+    T: Clone + Serialize + DeserializeOwned,
+{
+    match merge(base, mine, theirs) {
+        Merge::Clean(v) | Merge::Conflict(v, _) => v,
+    }
+}
+
+/// A form over a [`Doc`] whose fields save when you leave them, not on
+/// every keystroke. `value` is the form's own copy; [`DocForm::commit`]
+/// hands it to the document (call it from `onchange`, which fires when a
+/// field loses focus). When the document changes underneath (a save came
+/// back tidied, someone else saved) only the fields that changed there are
+/// copied into the form, so whatever you are typing stays.
+pub struct DocForm<T: 'static> {
+    pub value: Signal<T>,
+    doc: Doc<T>,
+}
+
+impl<T> Clone for DocForm<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+impl<T> Copy for DocForm<T> {}
+impl<T> PartialEq for DocForm<T> {
+    fn eq(&self, other: &Self) -> bool {
+        self.value == other.value
+    }
+}
+
+impl<T> DocForm<T>
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + 'static,
+{
+    /// Send the form's copy to the document (it saves after [`QUIET`]).
+    pub fn commit(&self) {
+        let value = self.value.peek().clone();
+        if self.doc.peek().as_ref() != Some(&value) {
+            self.doc.set(value);
+        }
+    }
+
+    pub fn doc(&self) -> Doc<T> {
+        self.doc
+    }
+}
+
+/// Open a [`DocForm`]. Call it from a component that renders only once the
+/// document has loaded (`doc.get().is_some()`).
+pub fn use_doc_form<T>(doc: Doc<T>) -> DocForm<T>
+where
+    T: Clone + PartialEq + Serialize + DeserializeOwned + 'static,
+{
+    let start = || {
+        doc.peek()
+            .expect("use_doc_form: render the form after the document has loaded")
+    };
+    let mut value = use_signal(start);
+    let mut last = use_signal(start);
+    let draft = doc.get();
+    use_effect(use_reactive!(|draft| {
+        let Some(draft) = draft else { return };
+        let old = last.peek().clone();
+        if old == draft {
+            return;
+        }
+        let mine = value.peek().clone();
+        value.set(rebase(&old, &mine, &draft));
+        last.set(draft);
+    }));
+    DocForm { value, doc }
 }
 
 enum Merge<T> {
@@ -651,7 +938,7 @@ where
 #[component]
 pub fn SaveStatus(
     state: SaveState,
-    #[props(default)] revision: u32,
+    #[props(default)] revision: u64,
     on_save: EventHandler<()>,
     #[props(default)] on_keep_mine: Option<EventHandler<()>>,
     #[props(default)] on_take_theirs: Option<EventHandler<()>>,

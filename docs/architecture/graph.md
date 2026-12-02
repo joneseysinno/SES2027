@@ -22,6 +22,11 @@ crate that touches storage).
   node.
 * **Op list**: `graph.apply(vec![...])` runs puts, deletes, links and unlinks
   as one command: all or nothing.
+* **Version**: `graph.version(&node)` counts the node's `Put`s (0 = absent).
+  `Op::Expect { node, version }` in an op list makes the whole command fail
+  with `GraphError::Stale` (HTTP 409) if the node moved. This is the shared
+  revision check; see [saving.md](saving.md). `get_json_versioned` reads both
+  under one lock.
 
 ## Rules
 
@@ -35,8 +40,9 @@ crate that touches storage).
    (`criteria.supersedes`, `analysis.run`). The owner decides what the edge
    means; other suites may read it.
 4. **Read-check-write under the lock.** Validation that depends on what is
-   stored (revision checks, uniqueness) goes between `let _lock =
-   graph.command();` and `graph.apply(...)`.
+   stored (uniqueness, totals) goes between `let _lock = graph.command();`
+   and `graph.apply(...)`. A plain "has it changed since the client loaded
+   it" check needs no lock: put an `Op::Expect` in the op list.
 5. **Directed walks pick the role explicitly.** `graph.follow(node, kind,
    role)` returns the node in `role` on the first matching edge, and never
    `node` itself. On a chain (newer to older), filter for the edge where your

@@ -121,6 +121,9 @@ impl Graph for FlakyGraph {
     fn get(&self, n: &NodeRef) -> GraphResult<Option<Vec<u8>>> {
         self.inner.get(n)
     }
+    fn version(&self, n: &NodeRef) -> GraphResult<u64> {
+        self.inner.version(n)
+    }
     fn list(&self, s: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
         self.inner.list(s)
     }
@@ -1016,7 +1019,7 @@ fn each_line_is_priced_by_its_type_of_work() {
                     RateClass { name: "Engineering".into(), hourly_rate: Some(dec!(150)) },
                     RateClass { name: "Drafting".into(), hourly_rate: Some(dec!(90)) },
                 ],
-                updated_at: 0,
+                ..Default::default()
             },
         )
         .unwrap();

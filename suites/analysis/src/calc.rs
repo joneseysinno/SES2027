@@ -13,6 +13,7 @@ use crate::design_criteria_calc::{
 use crate::members::{BeamCalc, ColumnCalc, FoundationCalc};
 use crate::retaining_wall::RetainingWall;
 use crate::wood_diaphragm::WoodDiaphragm;
+use crate::wood_shearwall::WoodShearwall;
 
 /// Where a calculator's sheets appear in the engineering tree and ribbon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -107,6 +108,7 @@ pub fn registry() -> Vec<Box<dyn Calculator>> {
         Box::new(ColumnCalc),
         Box::new(FoundationCalc),
         Box::new(WoodDiaphragm),
+        Box::new(WoodShearwall),
     ]
 }
 

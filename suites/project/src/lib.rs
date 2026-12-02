@@ -15,6 +15,13 @@ pub mod server;
 
 pub use meta::ProjectSuite;
 
+/// Document keys for the shared save path (see `suite_analysis::keys`).
+pub mod keys {
+    pub fn contact(id: impl std::fmt::Display) -> String {
+        format!("project/contact/{id}")
+    }
+}
+
 /// Relationship kinds this suite writes. Other suites may read the edges but
 /// only this suite creates them.
 pub mod kinds {

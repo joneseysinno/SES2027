@@ -154,3 +154,27 @@ async fn set_password(
     blocking_raw(auth, move |a| a.set_password(&who, id, body)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+/// How long `GET /api/changes` holds a request open when nothing has changed.
+const CHANGES_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
+
+#[derive(serde::Deserialize)]
+struct ChangesQuery {
+    after: Option<u64>,
+}
+
+/// Saved-document keys since `after` (see `ses_ports::changes`). Waits up to
+/// 25 s for the next one, so an idle client costs one request per 25 s.
+pub fn change_routes(feed: Arc<ses_ports::ChangeFeed>) -> Router {
+    Router::new()
+        .route(
+            "/changes",
+            get(
+                |State(feed): State<Arc<ses_ports::ChangeFeed>>,
+                 axum::extract::Query(q): axum::extract::Query<ChangesQuery>| async move {
+                    Json(feed.wait(q.after, CHANGES_WAIT).await)
+                },
+            ),
+        )
+        .with_state(feed)
+}

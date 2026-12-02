@@ -36,6 +36,7 @@ pub struct AnalysisService {
     pub(crate) graph: Arc<dyn Graph>,
     pub(crate) activity: Arc<dyn ActivityLog>,
     http: Arc<dyn HttpGet>,
+    pub(crate) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 impl AnalysisService {
@@ -44,7 +45,14 @@ impl AnalysisService {
             graph,
             activity,
             http: Arc::new(ReqwestGet),
+            changes: Arc::new(ses_ports::NoChanges),
         }
+    }
+
+    /// Announce saves on the server's change feed (see `ses_ports::changes`).
+    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
+        self.changes = changes;
+        self
     }
 
     pub fn calculators(&self) -> Vec<CalculatorInfo> {
@@ -129,11 +137,23 @@ impl AnalysisService {
         ) {
             tracing::warn!("could not record analysis activity: {e}");
         }
-        Ok(to_dto(node, project, &rec))
+        self.run_dto(node, project, &rec)
     }
 
     /// Re-run the calculator and overwrite the same run node.
     pub fn update_run(&self, p: &Principal, run: NodeRef, save: SaveRun) -> SesResult<RunDto> {
+        self.update_run_at(p, run, save, ses_ports::ExpectVersion::default())
+    }
+
+    /// [`Self::update_run`], refused with 409 when the run is no longer at
+    /// the version the caller loaded.
+    pub fn update_run_at(
+        &self,
+        p: &Principal,
+        run: NodeRef,
+        save: SaveRun,
+        expect: ses_ports::ExpectVersion,
+    ) -> SesResult<RunDto> {
         if !p.can_run_analysis() {
             return Err(SesError::Forbidden(
                 "Only engineers can run analyses.".into(),
@@ -180,7 +200,7 @@ impl AnalysisService {
             None => true,
             Some(last) => now - last >= crate::SESSION_GAP_MS,
         };
-        let mut ops = Vec::new();
+        let mut ops: Vec<Op> = expect.op(run).into_iter().collect();
         if changed && new_session {
             let snap = self.graph.alloc_node(spaces::ANALYSIS_REVISION)?;
             ops.push(Op::put_json(snap, &rec)?);
@@ -215,7 +235,9 @@ impl AnalysisService {
             )));
         }
         self.graph.apply(ops)?;
-        Ok(to_dto(run, project, &rec))
+        let dto = self.run_dto(run, project, &rec)?;
+        self.changes.changed(&crate::keys::run(run), dto.revision);
+        Ok(dto)
     }
 
     /// Remove a run from the project and erase its node and history.
@@ -287,7 +309,7 @@ impl AnalysisService {
                 continue;
             };
             if let Some(rec) = self.graph.get_json::<RunRec>(&run)? {
-                out.push(to_dto(run, project, &rec));
+                out.push(self.run_dto(run, project, &rec)?);
             }
         }
         out.sort_by(|a, b| {
@@ -301,7 +323,13 @@ impl AnalysisService {
     pub fn get_run(&self, p: &Principal, run: NodeRef) -> SesResult<RunDto> {
         let (project, rec) = self.load_run(run)?;
         self.check_project_access(p, project, false)?;
-        Ok(to_dto(run, project, &rec))
+        self.run_dto(run, project, &rec)
+    }
+
+    fn run_dto(&self, id: NodeRef, project: NodeRef, rec: &RunRec) -> SesResult<RunDto> {
+        let mut dto = to_dto(id, project, rec);
+        dto.revision = self.graph.version(&id)?;
+        Ok(dto)
     }
 
     fn load_run(&self, run: NodeRef) -> SesResult<(NodeRef, RunRec)> {
@@ -378,6 +406,7 @@ fn to_dto(id: NodeRef, project: NodeRef, rec: &RunRec) -> RunDto {
         created_at: rec.created_at,
         updated_at: rec.updated_at,
         criteria_revision: rec.criteria_revision,
+        revision: 0,
     }
 }
 

@@ -61,6 +61,10 @@ pub struct ClientDto {
     /// Projects that name this contact as their client.
     #[serde(default)]
     pub projects: usize,
+    /// How many times the contact has been saved (graph version). Send it
+    /// back as `?version=` so a save on top of someone else's is refused.
+    #[serde(default)]
+    pub version: u64,
 }
 
 impl ClientDto {

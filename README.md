@@ -38,7 +38,7 @@ crates/ses-graph      the only crate that calls InfiniteDb
 crates/ses-check      shared calculation language (sheets, load cases, material traits)
 crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations
 crates/ses-concrete   ACI 318-19 section capacity
-crates/ses-wood       AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms
+crates/ses-wood       AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear walls
 crates/ses-steel      AISC 360 structural steel checks
 crates/ses-cfs        AISI S100 cold-formed steel (trait surface)
 crates/ses-soil       earth pressure, bearing, stability

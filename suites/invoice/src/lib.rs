@@ -16,6 +16,13 @@ pub mod server;
 pub use meta::InvoiceSuite;
 
 /// Relationship kinds this suite writes.
+/// Document keys for the shared save path (see `suite_analysis::keys`).
+pub mod keys {
+    pub fn rate_schedule() -> String {
+        "invoice/rate-schedule".to_string()
+    }
+}
+
 pub mod kinds {
     /// rate (role `rate`) - project (role `project`).
     pub const RATE: &str = "invoice.rate";

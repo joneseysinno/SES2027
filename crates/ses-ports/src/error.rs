@@ -49,6 +49,7 @@ impl From<GraphError> for SesError {
         match e {
             GraphError::Invalid(m) => SesError::Invalid(m),
             GraphError::Capacity(m) => SesError::Conflict(m),
+            GraphError::Stale(m) => SesError::Conflict(m),
             other => SesError::Internal(other.to_string()),
         }
     }

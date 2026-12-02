@@ -9,12 +9,16 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 
 1. **Saving goes through `ses_ui::Doc`.** Never call a save endpoint from a
    screen, never keep your own dirty/saving flags, never debounce in an
-   effect. Write a `DocSpec`, open it with `use_doc("<suite>/<kind>/<id>")`,
-   edit the draft, show `doc.status_bar()`. See
+   effect. Name the document in the suite's `keys` module, write a
+   `DocSpec`, open it with `use_doc(Some(keys::thing(id)), ..)`, edit the
+   draft, show `doc.status_bar()`. Text forms use `use_doc_form` (commit on
+   leaving a field); server-side edits use `doc.command`. See
    [docs/architecture/saving.md](docs/architecture/saving.md).
 2. **Rules live on the suite's server**, not in the UI and not in shared
-   crates: permissions, validation (accept incomplete input), revision check
-   under `graph.command()`, history.
+   crates: permissions, validation (accept incomplete input), history. Every
+   save endpoint takes `?version=N` (`ses_ports::ExpectVersion`), adds
+   `expect.op(node)` to its `apply`, answers `graph.version(&node)`, and
+   then calls `self.changes.changed(&keys::thing(id), version)`.
 3. **Buttons use `Action::run`; edits sent per keystroke/change use
    `Action::queue`** (never drops work).
 4. **In a Dioxus effect, never read a signal you also write.** Use `.peek()`.

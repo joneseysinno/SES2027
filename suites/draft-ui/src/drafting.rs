@@ -5,12 +5,12 @@ use dioxus::document;
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Banner, Button, Commands, EmptyState, Page, Pod, Stat, Stats, Tone, show, use_action,
-    use_api, use_get,
+    Badge, Banner, Button, Commands, Doc, DocSpec, EmptyState, Page, Pod, SaveState, Stat, Stats,
+    Stored, Tone, show, use_action, use_api, use_doc, use_get,
 };
 use suite_draft::client;
 use suite_draft::dto::{
-    AssemblyDto, AssemblySummary, NewAssembly, RelationsDto, StarterDto, ViewDto,
+    AssemblyDto, AssemblySummary, NewAssembly, RelationsDto, SaveAssembly, StarterDto, ViewDto,
 };
 use suite_draft::relate::{Relations, Severity};
 use suite_draft::view::joint_keys;
@@ -106,26 +106,52 @@ fn StartAssembly(project: String, on_created: EventHandler<AssemblyDto>) -> Elem
     }
 }
 
-#[component]
-fn AssemblyScreen(id: NodeRef, on_saved: EventHandler<()>) -> Element {
-    let loaded = use_get::<AssemblyDto>(move || client::assembly(id));
-    // Edits answer with the whole assembly; keep the newest here.
-    let mut fresh = use_signal(|| None::<AssemblyDto>);
-    use_effect(move || {
-        if let Some(Ok(a)) = &*loaded.read() {
-            fresh.set(Some(a.clone()));
-        }
-    });
-    match fresh() {
-        Some(asm) => rsx! {
-            Workspace { asm, on_asm: move |a: AssemblyDto| { fresh.set(Some(a)); on_saved.call(()); } }
+/// An assembly as a shared document: edits are server commands
+/// ([`ses_ui::Doc::command`]) that answer with the new assembly, run in
+/// order, and are retried at the newer revision if someone else saved first.
+pub(crate) fn assembly_spec(id: NodeRef) -> DocSpec<AssemblyDto> {
+    DocSpec::new(
+        move |api| async move { Ok(stored(client::get(&api, id).await?)) },
+        move |api, a: AssemblyDto, rev| async move {
+            let body = SaveAssembly {
+                revision: rev as u32,
+                assembly: a.assembly,
+            };
+            Ok(stored(client::save(&api, id, &body).await?))
         },
-        None => show(loaded, |_| rsx! {}),
+    )
+}
+
+pub(crate) fn stored(a: AssemblyDto) -> Stored<AssemblyDto> {
+    Stored {
+        revision: a.summary.revision as u64,
+        doc: a,
     }
 }
 
 #[component]
-fn Workspace(asm: AssemblyDto, on_asm: EventHandler<AssemblyDto>) -> Element {
+fn AssemblyScreen(id: NodeRef, on_saved: EventHandler<()>) -> Element {
+    let doc = use_doc(Some(suite_draft::keys::assembly(id)), move || assembly_spec(id));
+    let Some(doc) = doc else { return rsx! {} };
+    // The list's counts follow each new revision.
+    let revision = doc.revision();
+    let mut seen = use_signal(|| None::<u64>);
+    use_effect(use_reactive!(|revision| {
+        let before = *seen.peek();
+        seen.set(Some(revision));
+        if before.is_some() && before != Some(revision) {
+            on_saved.call(());
+        }
+    }));
+    match (doc.get(), doc.status()) {
+        (Some(asm), _) => rsx! { Workspace { asm, doc } },
+        (None, SaveState::Failed(message)) => rsx! { Banner { tone: Tone::Bad, message } },
+        (None, _) => rsx! { div { class: "loading", "Loading the assembly…" } },
+    }
+}
+
+#[component]
+fn Workspace(asm: AssemblyDto, doc: Doc<AssemblyDto>) -> Element {
     let id = asm.summary.id;
     let mut revision = use_signal(|| asm.summary.revision);
     let rev = asm.summary.revision;
@@ -217,6 +243,7 @@ fn Workspace(asm: AssemblyDto, on_asm: EventHandler<AssemblyDto>) -> Element {
         Page {
             title: s.name.clone(),
             subtitle: format!("{} parts · {} welds · {} zones · {} · revision {}", s.parts, s.beads, s.zones, s.units, s.revision),
+            commands: rsx! { {doc.status_bar()} },
             status: rsx! {
                 if let Some((_, _, problems, warnings)) = stats {
                     if problems > 0 {
@@ -273,7 +300,7 @@ fn Workspace(asm: AssemblyDto, on_asm: EventHandler<AssemblyDto>) -> Element {
                         }
                     }
                     if picked() != Picked::None {
-                        PickedDetail { asm: asm.clone(), relations: rel.clone(), keys: keys.clone(), picked, on_asm }
+                        PickedDetail { asm: asm.clone(), relations: rel.clone(), keys: keys.clone(), picked, doc }
                     }
                     match &*relations.read() {
                         None => rsx! { Pod { div { class: "loading", "Finding joints, welds and bores from the fields…" } } },

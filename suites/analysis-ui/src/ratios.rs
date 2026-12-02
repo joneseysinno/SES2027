@@ -3,6 +3,7 @@
 use suite_analysis::crane_pad::CranePadResult;
 use suite_analysis::retaining_wall::{Group, Results};
 use suite_analysis::wood_diaphragm::WoodDiaphragmResult;
+use suite_analysis::wood_shearwall::WoodShearwallResult;
 
 /// One chip in the analysis header: label and demand/capacity as a fraction.
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +88,52 @@ pub fn wood_diaphragm_ratios(result: &WoodDiaphragmResult) -> Vec<RatioChip> {
         ratio: result.demand_capacity_ratio,
         ok: result.passes,
     }]
+}
+
+pub fn wood_shearwall_ratios(result: &WoodShearwallResult) -> Vec<RatioChip> {
+    let mut shear = 0.0_f64;
+    if result.v_allow_wind_plf > 0.0 {
+        shear = shear.max(result.v_wind_plf / result.v_allow_wind_plf);
+    } else if result.v_wind_plf > 0.0 {
+        shear = f64::INFINITY;
+    }
+    if result.v_allow_seismic_plf > 0.0 {
+        shear = shear.max(result.v_seismic_plf / result.v_allow_seismic_plf);
+    } else if result.v_seismic_plf > 0.0 {
+        shear = f64::INFINITY;
+    }
+    let mut chips = vec![
+        RatioChip {
+            label: "Shear",
+            ratio: shear,
+            ok: shear <= 1.0,
+        },
+        RatioChip {
+            label: "Tension",
+            ratio: result.tension_ratio,
+            ok: result.tension_ratio <= 1.0,
+        },
+        RatioChip {
+            label: "Compression",
+            ratio: result.compression_ratio,
+            ok: result.compression_ratio <= 1.0,
+        },
+    ];
+    if let Some(r) = result.anchorage_ratio {
+        chips.push(RatioChip {
+            label: "Anchorage",
+            ratio: r,
+            ok: r <= 1.0,
+        });
+    }
+    if let Some(r) = result.drift_ratio {
+        chips.push(RatioChip {
+            label: "Drift",
+            ratio: r,
+            ok: r <= 1.0,
+        });
+    }
+    chips
 }
 
 pub fn crane_pad_ratios(result: &CranePadResult) -> Vec<RatioChip> {

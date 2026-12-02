@@ -864,3 +864,60 @@ async fn a_drafting_assembly_is_related_through_the_api() {
     let (status, _) = call(&h, Method::DELETE, &format!("/api/draft/assemblies/{aid}"), Some(&token), None).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
+
+#[tokio::test]
+async fn a_stale_save_is_refused_and_every_save_is_announced() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+
+    // The feed needs a signed-in caller.
+    assert_eq!(
+        call(&h, Method::GET, "/api/changes", None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    let (status, start) = call(&h, Method::GET, "/api/changes", Some(&t), None).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let seq = start["seq"].as_u64().unwrap();
+
+    let (_, schedule) = call(&h, Method::GET, "/api/invoice/rate-schedule", Some(&t), None).await;
+    let v = schedule["version"].as_u64().unwrap();
+    let body = json!({ "classes": [{ "name": "Engineering", "hourly_rate": "150" }] });
+    let (status, saved) = call(
+        &h,
+        Method::PUT,
+        &format!("/api/invoice/rate-schedule?version={v}"),
+        Some(&t),
+        Some(body.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let v2 = saved["version"].as_u64().unwrap();
+    assert_eq!(v2, v + 1);
+
+    // A second save from the same stale copy is refused.
+    let (status, _) = call(
+        &h,
+        Method::PUT,
+        &format!("/api/invoice/rate-schedule?version={v}"),
+        Some(&t),
+        Some(body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    // The good save is on the feed, under the key screens open it by.
+    let (status, feed) = call(
+        &h,
+        Method::GET,
+        &format!("/api/changes?after={seq}"),
+        Some(&t),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{feed}");
+    let changes = feed["changes"].as_array().unwrap();
+    assert_eq!(changes.len(), 1, "{feed}");
+    assert_eq!(changes[0]["key"], json!(suite_invoice::keys::rate_schedule()));
+    assert_eq!(changes[0]["revision"], json!(v2));
+}

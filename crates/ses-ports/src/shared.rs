@@ -30,3 +30,23 @@ impl ProjectSummary {
         self.status == "active"
     }
 }
+
+/// `?version=N` on a save: the [`crate::Graph::version`] the client last
+/// loaded. The server adds `Op::Expect` so a save made on top of someone
+/// else's is refused with 409. Absent means "do not check" (older clients).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExpectVersion {
+    #[serde(default)]
+    pub version: Option<u64>,
+}
+
+impl ExpectVersion {
+    /// The check to add to a command, if the client asked for one.
+    pub fn op(&self, node: NodeRef) -> Option<crate::Op> {
+        self.version.map(|version| crate::Op::Expect { node, version })
+    }
+
+    pub fn query(version: u64) -> String {
+        format!("version={version}")
+    }
+}

@@ -80,6 +80,10 @@ pub struct RateSchedule {
     pub classes: Vec<RateClass>,
     #[serde(default)]
     pub updated_at: i64,
+    /// How many times the schedule has been saved (graph version). Send it
+    /// back as `?version=` so a save on top of someone else's is refused.
+    #[serde(default)]
+    pub version: u64,
 }
 
 /// How a project prices each type of work.

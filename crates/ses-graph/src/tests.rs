@@ -288,3 +288,71 @@ fn find_indexes_top_level_and_nested_scalars() {
     assert_eq!(g.find(THING, "site.city", "Logan").unwrap(), vec![a]);
     assert!(g.find(THING, "code", "OTHER").unwrap().is_empty());
 }
+
+#[test]
+fn versions_count_puts_and_survive_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let a;
+    {
+        let g = open(&dir);
+        let fresh = g.alloc_node(THING).unwrap();
+        assert_eq!(g.version(&fresh).unwrap(), 0);
+        a = put(&g, THING, "one");
+        assert_eq!(g.version(&a).unwrap(), 1);
+        g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+        assert_eq!(g.version(&a).unwrap(), 2);
+    }
+    let g = open(&dir);
+    assert_eq!(g.version(&a).unwrap(), 2);
+    assert_eq!(g.get_json_versioned::<String>(&a).unwrap(), Some(("two".to_string(), 2)));
+    // A version is not a findable field.
+    assert!(g.find(THING, "ses.version", "2").unwrap().is_empty());
+}
+
+#[test]
+fn expect_refuses_a_stale_write_and_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "one");
+    let b = put(&g, THING, "b");
+    // Someone else saves first.
+    g.apply(vec![Op::put_json(a, &"theirs").unwrap()]).unwrap();
+    let err = g
+        .apply(vec![
+            Op::put_json(b, &"b2").unwrap(),
+            Op::Expect { node: a, version: 1 },
+            Op::put_json(a, &"mine").unwrap(),
+        ])
+        .unwrap_err();
+    assert!(matches!(err, GraphError::Stale(_)));
+    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("theirs"));
+    assert_eq!(g.get_json::<String>(&b).unwrap().as_deref(), Some("b"));
+    // The current version goes through.
+    g.apply(vec![Op::Expect { node: a, version: 2 }, Op::put_json(a, &"mine").unwrap()])
+        .unwrap();
+    assert_eq!(g.version(&a).unwrap(), 3);
+    // Version 0 means "must not exist yet".
+    let c = g.alloc_node(THING).unwrap();
+    g.apply(vec![Op::Expect { node: c, version: 0 }, Op::put_json(c, &"new").unwrap()])
+        .unwrap();
+    assert!(g.apply(vec![Op::Expect { node: c, version: 0 }]).is_err());
+}
+
+#[test]
+fn a_failed_command_puts_versions_back() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "one");
+    let err = g.apply(vec![
+        Op::put_json(a, &"two").unwrap(),
+        Op::UpdateEdge(ses_ports::Edge {
+            id: ses_ports::EdgeId(42),
+            kind: "nope".into(),
+            endpoints: vec![Endpoint::new("x", a), Endpoint::new("y", a)],
+            attrs: Default::default(),
+        }),
+    ]);
+    assert!(err.is_err());
+    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("one"));
+    assert_eq!(g.version(&a).unwrap(), 1);
+}

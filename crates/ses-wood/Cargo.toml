@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms"
+description = "AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear walls"
 
 [dependencies]
 ses-check = { workspace = true }

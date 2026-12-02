@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{delete, get, post};
 use axum::{Extension, Json, Router};
@@ -80,9 +80,10 @@ async fn update_client(
     State(s): S,
     Extension(p): Who,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ses_ports::ExpectVersion>,
     Json(body): Json<NewClient>,
 ) -> Result<Json<ClientDto>, SesError> {
-    blocking(s, move |svc| svc.update_client(&p, id, body)).await
+    blocking(s, move |svc| svc.update_client_at(&p, id, body, expect)).await
 }
 
 async fn delete_client(

@@ -45,15 +45,22 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     let auth = Arc::new(Auth::new(graph.clone())?.with_dev_bypass(auth_disabled));
 
+    // Every suite announces its saves here; open screens long-poll it
+    // (GET /api/changes) and reload what changed.
+    let feed = Arc::new(ses_ports::ChangeFeed::new());
+    let changes: Arc<dyn ses_ports::ChangeLog> = feed.clone();
+
     // --- suites, in dependency order --------------------------------------
     // The project suite comes first: later suites receive it as a port
     // (BillableTime, ProjectLookup, ActivityLog) and never see its types.
-    let project = Arc::new(suite_project::server::ProjectService::new(graph.clone()));
+    let project = Arc::new(
+        suite_project::server::ProjectService::new(graph.clone()).with_changes(changes.clone()),
+    );
 
-    let analysis = Arc::new(suite_analysis::server::AnalysisService::new(
-        graph.clone(),
-        project.clone(),
-    ));
+    let analysis = Arc::new(
+        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone())
+            .with_changes(changes.clone()),
+    );
 
     let invoice = Arc::new(suite_invoice::server::InvoiceService::new(
         graph.clone(),
@@ -62,7 +69,8 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         auth.clone(),
         project.clone(),
         company,
-    ));
+    )
+    .with_changes(changes.clone()));
 
     // Planning drives projects and tasks through the project suite's rules
     // (ProjectWork) and reports to the project feed (ActivityLog).
@@ -78,14 +86,14 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
-    let draft = Arc::new(suite_draft::server::DraftService::new(
-        graph.clone(),
-        project.clone(),
-        project.clone(),
-    ));
+    let draft = Arc::new(
+        suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
+            .with_changes(changes.clone()),
+    );
 
     let protected = Router::new()
         .merge(api::private_routes(auth.clone()))
+        .merge(api::change_routes(feed))
         .nest("/project", suite_project::server::router(project))
         .nest("/analysis", suite_analysis::server::router(analysis))
         .nest("/invoice", suite_invoice::server::router(invoice))

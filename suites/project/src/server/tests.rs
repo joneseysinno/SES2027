@@ -930,3 +930,54 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
     // With the timer gone (and no time on it) the task can go.
     w.svc.delete_task(&boss, task.id).unwrap();
 }
+
+/// Records what the service announces on the change feed.
+#[derive(Default)]
+struct Heard(std::sync::Mutex<Vec<(String, u64)>>);
+
+impl ses_ports::ChangeLog for Heard {
+    fn changed(&self, key: &str, revision: u64) {
+        self.0.lock().unwrap().push((key.to_string(), revision));
+    }
+}
+
+#[test]
+fn contact_saves_are_versioned_and_announced() {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    graph.declare(&[spaces::PERSON]).unwrap();
+    graph.declare(ProjectSuite.spaces()).unwrap();
+    let heard = Arc::new(Heard::default());
+    let svc = ProjectService::new(graph.clone()).with_changes(heard.clone());
+    let w = World { svc, graph, _dir: dir };
+    let eng = person(&w, "eng", &[Role::Engineer]);
+    let other = person(&w, "oth", &[Role::Engineer]);
+
+    let jim = w.svc.create_client(&eng, contact("Heritage Homes", "Jim", "")).unwrap();
+    assert_eq!(jim.version, 1);
+    let at = |v: u64| ses_ports::ExpectVersion { version: Some(v) };
+
+    // Two people open version 1; the first save wins ...
+    let mut mine = jim.info.clone();
+    mine.phone = "8015551234".into();
+    let saved = w.svc.update_client_at(&eng, jim.id, mine, at(1)).unwrap();
+    assert_eq!(saved.version, 2);
+    assert_eq!(
+        heard.0.lock().unwrap().last().cloned(),
+        Some((crate::keys::contact(jim.id), 2))
+    );
+
+    // ... and the second, still at version 1, is refused and changes nothing.
+    let mut theirs = jim.info.clone();
+    theirs.city = "Ogden".into();
+    let err = w.svc.update_client_at(&other, jim.id, theirs.clone(), at(1)).unwrap_err();
+    assert!(matches!(err, SesError::Conflict(_)));
+    let now = w.svc.get_client(&other, jim.id).unwrap();
+    assert_eq!((now.version, now.info.city.as_str()), (2, ""));
+
+    // Reloaded at version 2, it goes through.
+    theirs.phone = now.info.phone.clone();
+    let after = w.svc.update_client_at(&other, jim.id, theirs, at(2)).unwrap();
+    assert_eq!((after.version, after.info.city.as_str()), (3, "Ogden"));
+    assert_eq!(heard.0.lock().unwrap().len(), 2);
+}

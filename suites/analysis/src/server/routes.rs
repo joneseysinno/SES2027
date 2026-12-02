@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
@@ -63,9 +63,10 @@ async fn update_run(
     State(s): S,
     Extension(p): Extension<Principal>,
     Path(id): Path<NodeRef>,
+    Query(expect): Query<ses_ports::ExpectVersion>,
     Json(body): Json<SaveRun>,
 ) -> Result<Json<RunDto>, SesError> {
-    blocking(s, move |svc| svc.update_run(&p, id, body)).await
+    blocking(s, move |svc| svc.update_run_at(&p, id, body, expect)).await
 }
 
 async fn delete_run(

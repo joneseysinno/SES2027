@@ -15,7 +15,7 @@ use suite_analysis::dto::SaveCriteria;
 
 /// The store key for a project's criteria.
 pub fn criteria_key(project: &str) -> String {
-    format!("analysis/criteria/{project}")
+    suite_analysis::keys::criteria(project)
 }
 
 /// How criteria load and save. The revision lives inside the document too,
@@ -27,7 +27,7 @@ pub fn criteria_spec(project: String) -> DocSpec<DesignCriteria> {
             let project = load_project.clone();
             async move {
                 let dto = client::get_criteria(&api, project).await?;
-                let revision = dto.criteria.revision;
+                let revision = dto.criteria.revision as u64;
                 Ok(Stored {
                     doc: dto.criteria,
                     revision,
@@ -37,13 +37,13 @@ pub fn criteria_spec(project: String) -> DocSpec<DesignCriteria> {
         move |api, mut criteria, revision| {
             let project = project.clone();
             async move {
-                criteria.revision = revision;
+                criteria.revision = revision as u32;
                 let body = SaveCriteria {
-                    expected_revision: revision,
+                    expected_revision: revision as u32,
                     criteria,
                 };
                 let dto = client::save_criteria(&api, project, &body).await?;
-                let revision = dto.criteria.revision;
+                let revision = dto.criteria.revision as u64;
                 Ok(Stored {
                     doc: dto.criteria,
                     revision,
@@ -51,7 +51,7 @@ pub fn criteria_spec(project: String) -> DocSpec<DesignCriteria> {
             }
         },
     )
-    .with_stamp(|c, rev| c.revision = rev)
+    .with_stamp(|c, rev| c.revision = rev as u32)
 }
 
 /// Open a project's criteria from the shared store (`None` until a project is known).

@@ -41,18 +41,22 @@ fn run_spec(id: String) -> DocSpec<RunDraft> {
             let id = load_id.clone();
             async move {
                 let run: RunDto = api.get(&client::run(&id)).await?;
-                Ok(Stored { doc: run.into(), revision: 0 })
+                let revision = run.revision;
+                Ok(Stored { doc: run.into(), revision })
             }
         },
-        move |api, draft: RunDraft, _rev| {
+        move |api, draft: RunDraft, rev| {
             let id = id.clone();
             async move {
                 let body = SaveRun {
                     title: draft.title,
                     input: draft.input,
                 };
-                let run = client::update_run(&api, &id, &body).await?;
-                Ok(Stored { doc: run.into(), revision: 0 })
+                // Refused (409) if someone else saved the run first; the
+                // store then reloads and merges.
+                let run = client::update_run_at(&api, &id, rev, &body).await?;
+                let revision = run.revision;
+                Ok(Stored { doc: run.into(), revision })
             }
         },
     )
@@ -264,7 +268,7 @@ pub fn use_page_save(
     }
 
     let doc = use_doc(
-        seed_id.as_ref().map(|id| format!("analysis/run/{id}")),
+        seed_id.as_ref().map(suite_analysis::keys::run),
         {
             let id = seed_id.clone().unwrap_or_default();
             move || run_spec(id)

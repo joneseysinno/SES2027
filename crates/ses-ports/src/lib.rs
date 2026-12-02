@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod billing;
+pub mod changes;
 pub mod directory;
 pub mod error;
 pub mod fmt;
@@ -22,6 +23,9 @@ pub mod client;
 pub mod http;
 
 pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
+pub use changes::{Change, ChangeLog, ChangesDto, NoChanges};
+#[cfg(feature = "server")]
+pub use changes::ChangeFeed;
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
 pub use graph::{
@@ -29,7 +33,7 @@ pub use graph::{
 };
 pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
-pub use shared::ProjectSummary;
+pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use work::{
     EditTimer, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, SavedTime, Segment,

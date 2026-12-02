@@ -86,9 +86,10 @@ async fn rate_schedule(State(s): S, Extension(p): Who) -> Result<Json<RateSchedu
 async fn set_rate_schedule(
     State(s): S,
     Extension(p): Who,
+    Query(expect): Query<ses_ports::ExpectVersion>,
     Json(body): Json<RateSchedule>,
 ) -> Result<Json<RateSchedule>, SesError> {
-    blocking(s, move |svc| svc.set_rate_schedule(&p, body)).await
+    blocking(s, move |svc| svc.set_rate_schedule_at(&p, body, expect)).await
 }
 
 async fn list_invoices(

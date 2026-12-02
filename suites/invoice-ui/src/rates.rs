@@ -4,8 +4,9 @@ use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::{NodeRef, ProjectSummary};
 use ses_ui::{
-    Action, Badge, Button, Commands, Page, Pod, ProjectLabel, RequireRole, Table, Tone, fmt_money,
-    parse_money, reload, show, use_action, use_api, use_get, use_principal, use_projects,
+    Action, Badge, Button, Commands, Doc, DocForm, DocSpec, Page, Pod, ProjectLabel, RequireRole,
+    Stored, Table, Tone, fmt_money, parse_money, reload, show, use_action, use_api, use_doc,
+    use_doc_form, use_get, use_principal, use_projects,
 };
 
 use suite_invoice::client;
@@ -115,78 +116,120 @@ fn RateRow(
     }
 }
 
+/// How the office schedule loads and saves through the shared store. The
+/// stored copy's bookkeeping (`version`, `updated_at`) is kept out of the
+/// draft so it never looks like an edit.
+fn schedule_spec() -> DocSpec<RateSchedule> {
+    fn bare(mut s: RateSchedule) -> Stored<RateSchedule> {
+        let revision = s.version;
+        s.version = 0;
+        s.updated_at = 0;
+        Stored { doc: s, revision }
+    }
+    DocSpec::new(
+        |api| async move { Ok(bare(api.get(&client::rate_schedule()).await?)) },
+        |api, s: RateSchedule, version| async move {
+            Ok(bare(client::set_rate_schedule_at(&api, version, &s).await?))
+        },
+    )
+}
+
 /// The office's standard rate for each type of work. Cards and timed time
 /// carry a type (by default the card's department); invoices price each line
-/// from it.
+/// from it. Each change saves when you leave the field.
 #[component]
 pub(crate) fn RateSchedulePod() -> Element {
-    let api = use_api();
-    let action = use_action();
-    let loaded = use_get::<RateSchedule>(client::rate_schedule);
-    // (name, rate text) rows being edited.
-    let mut rows = use_signal(Vec::<(String, String)>::new);
-    let mut ready = use_signal(|| false);
-    use_effect(move || {
-        if let Some(Ok(s)) = &*loaded.read()
-            && !*ready.peek()
-        {
-            rows.set(
-                s.classes
-                    .iter()
-                    .map(|c| (c.name.clone(), c.hourly_rate.map(|r| r.to_string()).unwrap_or_default()))
-                    .collect(),
-            );
-            ready.set(true);
-        }
-    });
-    let save = move |_| {
-        let api = api.clone();
-        let mut classes = Vec::new();
-        for (name, text) in rows() {
-            let rate = if text.trim().is_empty() {
-                None
-            } else {
-                match parse_money(&text) {
-                    Some(r) => Some(r),
-                    None => return action.fail(format!("\"{text}\" is not a rate; use a number such as 125 or 125.50.")),
-                }
-            };
-            classes.push(RateClass { name, hourly_rate: rate });
-        }
-        action.run(async move {
-            let saved = client::set_rate_schedule(&api, &RateSchedule { classes, updated_at: 0 }).await?;
-            rows.set(
-                saved
-                    .classes
-                    .iter()
-                    .map(|c| (c.name.clone(), c.hourly_rate.map(|r| r.to_string()).unwrap_or_default()))
-                    .collect(),
-            );
-            Ok(())
-        });
-    };
-    let list = rows();
+    let doc = use_doc(Some(suite_invoice::keys::rate_schedule()), schedule_spec);
+    let Some(doc) = doc else { return rsx! {} };
     rsx! {
         Pod { title: "Office rates by type of work",
             note: "Each card bills at its type of work (its department unless the card says otherwise). A project can override any of these; time with no rate here uses the project's default rate.".to_string(),
-            {action.error()}
-            table { class: "compact",
-                thead { tr { th { "Type of work" } th { "Rate ($/h)" } th { "" } } }
-                tbody {
-                    for (i, (name, text)) in list.iter().enumerate() {
-                        tr { key: "{i}",
-                            td { input { value: "{name}", oninput: move |e| rows.with_mut(|r| r[i].0 = e.value()) } }
-                            td { input { style: "width:120px", inputmode: "decimal", placeholder: "project default", value: "{text}",
-                                oninput: move |e| rows.with_mut(|r| r[i].1 = e.value()) } }
-                            td { Button { small: true, danger: true, onclick: move |_| rows.with_mut(|r| { r.remove(i); }), "Remove" } }
-                        }
-                    }
+            Commands { {doc.status_bar()} }
+            if doc.get().is_some() {
+                RateScheduleRows { schedule: doc }
+            }
+        }
+    }
+}
+
+#[component]
+fn RateScheduleRows(schedule: Doc<RateSchedule>) -> Element {
+    let form = use_doc_form(schedule);
+    let mut value = form.value;
+    let mut new_name = use_signal(String::new);
+    let count = value.read().classes.len();
+    rsx! {
+        table { class: "compact",
+            thead { tr { th { "Type of work" } th { "Rate ($/h)" } th { "" } } }
+            tbody {
+                for i in 0..count {
+                    RateClassRow { key: "{i}", form, i }
                 }
             }
-            Commands {
-                Button { onclick: move |_| rows.with_mut(|r| r.push((String::new(), String::new()))), "Add a type of work" }
-                Button { primary: true, busy: action.busy(), onclick: save, "Save office rates" }
+        }
+        Commands {
+            input { value: "{new_name}", placeholder: "New type of work", oninput: move |e| new_name.set(e.value()) }
+            Button {
+                disabled: new_name().trim().is_empty(),
+                onclick: move |_| {
+                    let name = new_name().trim().to_string();
+                    value.with_mut(|s| s.classes.push(RateClass { name, hourly_rate: None }));
+                    new_name.set(String::new());
+                    form.commit();
+                },
+                "Add a type of work"
             }
+        }
+    }
+}
+
+/// One type of work. The rate is typed as text and stored once it reads as
+/// money, so "12." on the way to "12.50" is never refused mid-typing.
+#[component]
+fn RateClassRow(form: DocForm<RateSchedule>, i: usize) -> Element {
+    let mut value = form.value;
+    let class = value.read().classes.get(i).cloned();
+    let stored = class
+        .as_ref()
+        .and_then(|c| c.hourly_rate)
+        .map(|r| r.to_string())
+        .unwrap_or_default();
+    let mut text = use_signal(|| stored.clone());
+    let mut wrong = use_signal(|| false);
+    use_effect(use_reactive!(|stored| {
+        text.set(stored);
+        wrong.set(false);
+    }));
+    let Some(class) = class else { return rsx! {} };
+    rsx! {
+        tr {
+            td { input { value: "{class.name}",
+                oninput: move |e| value.with_mut(|s| if let Some(c) = s.classes.get_mut(i) { c.name = e.value() }),
+                onchange: move |_| form.commit() } }
+            td {
+                input { style: "width:120px", inputmode: "decimal", placeholder: "project default", value: "{text}",
+                    class: if wrong() { "bad" } else { "" },
+                    oninput: move |e| text.set(e.value()),
+                    onchange: move |_| {
+                        let t = text();
+                        let rate = if t.trim().is_empty() { Some(None) } else { parse_money(&t).map(Some) };
+                        match rate {
+                            Some(r) => {
+                                wrong.set(false);
+                                value.with_mut(|s| if let Some(c) = s.classes.get_mut(i) { c.hourly_rate = r });
+                                form.commit();
+                            }
+                            None => wrong.set(true),
+                        }
+                    } }
+                if wrong() { div { class: "muted", "Use a number such as 125 or 125.50." } }
+            }
+            td { Button { small: true, danger: true,
+                onclick: move |_| {
+                    value.with_mut(|s| { if i < s.classes.len() { s.classes.remove(i); } });
+                    form.commit();
+                },
+                "Remove" } }
         }
     }
 }

@@ -7,8 +7,11 @@ alwaysApply: false
 Screens save only through `ses_ui::Doc` (see @docs/architecture/saving.md and
 @crates/ses-ui/src/doc.rs):
 
-- Write a `DocSpec` (load + save via the suite's typed client; no rules in it).
-- Open with `use_doc(Some("<suite>/<kind>/<id>".into()), || spec)`; same key = same shared copy.
+- Name the document in the suite crate's `keys` module (server announces the same key).
+- Write a `DocSpec` (load + save via the suite's typed client, `?version=` on save; no rules in it).
+- Open with `use_doc(Some(keys::thing(id)), || spec)`; same key = same shared copy.
+- Text forms: `use_doc_form(doc)`, write `form.value` on input, `form.commit()` on `onchange`.
+- Server-side edits on an open document: `doc.command(|api, rev| ..)`, not `use_action`.
 - Read `doc.get()` / `doc.peek()`, change `doc.edit(..)` / `doc.set(..)`, send now `doc.flush()`.
 - Show `doc.status_bar()`; do not add your own saving/dirty flags or debounce effects.
 - Buttons: `use_action().run(..)`. Per-change edits: `.queue(..)`.

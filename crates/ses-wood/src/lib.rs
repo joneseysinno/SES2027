@@ -1,8 +1,9 @@
-//! AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms.
+//! AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear walls.
 
 pub mod diaphragm;
 pub mod lumber;
 pub mod section;
+pub mod shearwall;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,

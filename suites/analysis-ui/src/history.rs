@@ -80,7 +80,7 @@ pub fn HistoryTree() -> Element {
     let criteria_doc = crate::criteria_save::use_criteria_doc(
         project_for_criteria.clone().filter(|_| is_criteria),
     );
-    let mut criteria_rev = use_signal(|| 0u32);
+    let mut criteria_rev = use_signal(|| 0u64);
     // `use_reactive` re-runs this when the open document changes (another
     // project); reading `revision()` re-runs it on every save.
     use_effect(use_reactive!(|criteria_doc| {

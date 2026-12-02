@@ -2,7 +2,7 @@
 //! Picking a row focuses it in the field view and the sections.
 
 use dioxus::prelude::*;
-use ses_ui::{Badge, Button, Commands, EmptyState, Pod, Tone, use_action, use_api};
+use ses_ui::{Badge, Button, Commands, Doc, EmptyState, Pod, Tone, use_action, use_api};
 use suite_draft::client;
 use suite_draft::dto::{AssemblyDto, EditPart, SimilarHit, SimilarKind, SimilarQuery};
 use suite_draft::geom::V3;
@@ -295,7 +295,7 @@ pub fn PickedDetail(
     relations: Option<Relations>,
     keys: Vec<String>,
     picked: Signal<Picked>,
-    on_asm: EventHandler<AssemblyDto>,
+    doc: Doc<AssemblyDto>,
 ) -> Element {
     let api = use_api();
     let action = use_action();
@@ -313,7 +313,6 @@ pub fn PickedDetail(
         similar.set(None);
     }));
     let id = asm.summary.id;
-    let revision = asm.summary.revision;
     let u = asm.assembly.units.clone();
     let steps: &[f64] = if u == "mm" {
         &[1.0, 3.0, 10.0, 25.0]
@@ -404,16 +403,16 @@ pub fn PickedDetail(
         _ => None,
     };
 
-    let nudge = {
-        let api = api.clone();
-        move |mark: String, by: V3| {
-            let api = api.clone();
-            action.run(async move {
-                let a = client::move_part(&api, id, &mark, revision, by).await?;
-                on_asm.call(a);
-                Ok(())
-            });
-        }
+    // Each nudge is queued on the assembly: quick clicks all land, in order,
+    // each on top of the last.
+    let nudge = move |mark: String, by: V3| {
+        doc.command(move |api, rev| {
+            let mark = mark.clone();
+            async move {
+                let a = client::move_part(&api, id, &mark, rev as u32, by).await?;
+                Ok(crate::drafting::stored(a))
+            }
+        });
     };
     let find = {
         let api = api.clone();
@@ -462,7 +461,7 @@ pub fn PickedDetail(
                 }
             }
             if let (Some(mark), true) = (part_mark.clone(), asm.can_edit) {
-                PartWords { asm: asm.clone(), mark, on_asm }
+                PartWords { asm: asm.clone(), mark, doc }
             }
             if let Some(q) = query {
                 Commands {
@@ -496,56 +495,50 @@ pub fn PickedDetail(
 /// Name, role and material: words that seed AI retrieval ("other cheek
 /// plates") and the cut list.
 #[component]
-fn PartWords(asm: AssemblyDto, mark: String, on_asm: EventHandler<AssemblyDto>) -> Element {
-    let api = use_api();
-    let action = use_action();
+fn PartWords(asm: AssemblyDto, mark: String, doc: Doc<AssemblyDto>) -> Element {
     let part = asm.assembly.part(&mark).cloned();
-    let Some(part) = part else { return rsx! {} };
-    let mut role = use_signal(|| part.role.clone());
-    let mut material = use_signal(|| part.material.clone());
+    let (now_role, now_material) = part
+        .as_ref()
+        .map(|p| (p.role.clone(), p.material.clone()))
+        .unwrap_or_default();
+    let mut role = use_signal(|| now_role.clone());
+    let mut material = use_signal(|| now_material.clone());
     // Show the stored words again when another part is picked or saved.
-    let stored = (
-        mark.clone(),
-        asm.summary.revision,
-        part.role.clone(),
-        part.material.clone(),
-    );
+    let stored = (mark.clone(), asm.summary.revision, now_role, now_material);
     use_effect(use_reactive!(|stored| {
         role.set(stored.2.clone());
         material.set(stored.3.clone());
     }));
-    let changed = role() != part.role || material() != part.material;
+    if part.is_none() {
+        return rsx! {};
+    }
     let id = asm.summary.id;
-    let revision = asm.summary.revision;
+    // Saved when you leave the field, through the assembly's command queue.
+    let save = move |_| {
+        let mark = mark.clone();
+        let (role, material) = (role(), material());
+        doc.command(move |api, rev| {
+            let mark = mark.clone();
+            let body = EditPart {
+                revision: rev as u32,
+                role: Some(role.clone()),
+                material: Some(material.clone()),
+                ..Default::default()
+            };
+            async move {
+                let a = client::edit_part(&api, id, &mark, &body).await?;
+                Ok(crate::drafting::stored(a))
+            }
+        });
+    };
+    let save2 = save.clone();
     rsx! {
         div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px",
             label { class: "muted", "Role"
-                input { value: "{role}", oninput: move |e| role.set(e.value()) }
+                input { value: "{role}", oninput: move |e| role.set(e.value()), onchange: save }
             }
             label { class: "muted", "Material"
-                input { value: "{material}", placeholder: "e.g. A572 Gr 50", oninput: move |e| material.set(e.value()) }
-            }
-        }
-        if changed {
-            {action.error()}
-            Commands {
-                Button { small: true, primary: true, busy: action.busy(),
-                    onclick: move |_| {
-                        let api = api.clone();
-                        let mark = mark.clone();
-                        action.run(async move {
-                            let a = client::edit_part(&api, id, &mark, &EditPart {
-                                revision,
-                                role: Some(role()),
-                                material: Some(material()),
-                                ..Default::default()
-                            }).await?;
-                            on_asm.call(a);
-                            Ok(())
-                        });
-                    },
-                    "Save"
-                }
+                input { value: "{material}", placeholder: "e.g. A572 Gr 50", oninput: move |e| material.set(e.value()), onchange: save2 }
             }
         }
     }

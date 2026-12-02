@@ -11,13 +11,18 @@ mod vault;
 
 use std::time::Duration;
 
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::tao::event::{Event, WindowEvent};
+use dioxus::desktop::{Config, LogicalSize, WindowBuilder, WindowCloseBehaviour};
 use dioxus::prelude::*;
 use ses_ports::Principal;
 use ses_ports::auth::TokenPair;
 use ses_ports::client::ApiClient;
 
 use routes::Route;
+
+/// How long closing the window or signing out waits for open documents to
+/// reach the server.
+pub const SAVE_BEFORE_LEAVING: Duration = Duration::from_secs(5);
 
 #[derive(Clone, PartialEq)]
 pub enum AuthState {
@@ -142,10 +147,50 @@ fn SignedIn(principal: Principal) -> Element {
     ses_ui::provide_directory();
     // One store for every document screens edit. It sits above the router, so
     // leaving a page never cancels a save (see docs/architecture/saving.md).
-    ses_ui::provide_doc_store();
+    let docs = ses_ui::provide_doc_store();
+    save_before_closing(docs);
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
     rsx! { Router::<Route> {} }
+}
+
+/// Closing the window must not lose an edit made in the last half second.
+/// While signed in, the close button hides the window instead; the open
+/// documents are sent, then the window really closes (after at most
+/// `SAVE_BEFORE_LEAVING`, so a dead server cannot keep the app alive).
+fn save_before_closing(docs: ses_ui::DocStore) {
+    let window = dioxus::desktop::use_window();
+    use_hook({
+        let window = window.clone();
+        move || window.set_close_behavior(WindowCloseBehaviour::WindowHides)
+    });
+    {
+        let window = window.clone();
+        use_drop(move || window.set_close_behavior(WindowCloseBehaviour::WindowCloses));
+    }
+    let mut closing = use_signal(|| false);
+    let id = window.id();
+    dioxus::desktop::use_wry_event_handler(move |event, _| {
+        if let Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            window_id,
+            ..
+        } = event
+            && *window_id == id
+            && !*closing.peek()
+        {
+            closing.set(true);
+            let docs = docs.clone();
+            let window = window.clone();
+            spawn(async move {
+                if !docs.flush_and_wait(SAVE_BEFORE_LEAVING).await {
+                    eprintln!("closing with unsaved edits: the server could not be reached");
+                }
+                window.set_close_behavior(WindowCloseBehaviour::WindowCloses);
+                window.close();
+            });
+        }
+    });
 }
 
 /// Debug builds skip the login UI. Override with `SES_AUTH_DISABLED=0` / `1`.

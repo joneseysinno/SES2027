@@ -578,3 +578,26 @@ fn criteria_a_run_used_are_never_changed_in_place() {
     assert_eq!(dto.history[0].input["wind_site"]["wind_speed_mph"], json!(110.0));
     assert_eq!(w.svc.get_run(&eng, run.id).unwrap().criteria_revision, 1);
 }
+
+#[test]
+fn a_run_saved_from_a_stale_copy_is_refused() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
+    assert_eq!(run.revision, 1);
+    let at = |v: u64| ses_ports::ExpectVersion { version: Some(v) };
+    let save = |len: f64| {
+        let mut input = pad_input();
+        input["pad_length_ft"] = json!(len);
+        SaveRun { title: "Pad A".into(), input }
+    };
+    let first = w.svc.update_run_at(&eng, run.id, save(7.0), at(1)).unwrap();
+    assert_eq!(first.revision, 2);
+    assert!(matches!(
+        w.svc.update_run_at(&eng, run.id, save(8.0), at(1)),
+        Err(SesError::Conflict(_))
+    ));
+    assert_eq!(w.svc.get_run(&eng, run.id).unwrap().input["pad_length_ft"], json!(7.0));
+    assert_eq!(w.svc.update_run_at(&eng, run.id, save(8.0), at(2)).unwrap().revision, 3);
+}

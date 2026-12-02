@@ -7,6 +7,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | # | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-one-save-path.md) | One save path for every screen; rules stay with each suite | Accepted 2026-12-01 |
+| [0002](0002-versions-and-change-feed.md) | Versions in the graph, saves announced on a feed | Accepted 2026-12-02 |
 
 ## Template
 

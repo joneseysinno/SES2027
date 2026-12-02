@@ -80,6 +80,7 @@ impl ProjectService {
             id,
             info: rec.info,
             projects,
+            version: 0,
         }
     }
 
@@ -111,7 +112,9 @@ impl ProjectService {
     pub fn get_client(&self, _p: &Principal, id: NodeRef) -> SesResult<ClientDto> {
         let rec: ClientRec = self.load(id, spaces::CLIENT, "contact")?;
         let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
-        Ok(Self::client_dto(id, rec, n))
+        let mut dto = Self::client_dto(id, rec, n);
+        dto.version = self.graph.version(&id)?;
+        Ok(dto)
     }
 
     pub fn create_client(&self, p: &Principal, new: NewClient) -> SesResult<ClientDto> {
@@ -134,7 +137,9 @@ impl ProjectService {
         };
         let id = self.graph.alloc_node(spaces::CLIENT)?;
         self.graph.apply(vec![Op::put_json(id, &rec)?])?;
-        Ok(Self::client_dto(id, rec, 0))
+        let mut dto = Self::client_dto(id, rec, 0);
+        dto.version = self.graph.version(&id)?;
+        Ok(dto)
     }
 
     pub fn update_client(
@@ -142,6 +147,18 @@ impl ProjectService {
         p: &Principal,
         id: NodeRef,
         new: NewClient,
+    ) -> SesResult<ClientDto> {
+        self.update_client_at(p, id, new, ses_ports::ExpectVersion::default())
+    }
+
+    /// [`Self::update_client`], refused with 409 when the contact is no
+    /// longer at the version the caller loaded.
+    pub fn update_client_at(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        new: NewClient,
+        expect: ses_ports::ExpectVersion,
     ) -> SesResult<ClientDto> {
         forbid_edit(p)?;
         let info = prepare(&new)?;
@@ -160,9 +177,15 @@ impl ProjectService {
         rec.name_key = contacts::name_key(&info.name);
         rec.info = info;
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
+        ops.push(Op::put_json(id, &rec)?);
+        self.graph.apply(ops)?;
         let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
-        Ok(Self::client_dto(id, rec, n))
+        let mut dto = Self::client_dto(id, rec, n);
+        dto.version = self.graph.version(&id)?;
+        self.changes
+            .changed(&crate::keys::contact(id), dto.version);
+        Ok(dto)
     }
 
     /// Remove a contact no project uses. A client of a project stays, because

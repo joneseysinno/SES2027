@@ -37,8 +37,8 @@ pub use layout::{
     Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
 };
 pub use doc::{
-    Doc, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store, use_doc,
-    use_doc_store,
+    Doc, DocForm, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store,
+    rebase, use_doc, use_doc_form, use_doc_store,
 };
 pub use time::sleep;
 pub use data::{

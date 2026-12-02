@@ -1,9 +1,9 @@
 //! The analysis suite: run a calculator against a project and keep the run.
 //!
-//! Member modules (beam, wall, column, diaphragm, foundation) and pure
-//! calculators live here. Material capacity comes from ses-concrete, ses-wood,
-//! ses-steel, ses-cfs; loads and combinations from ses-criteria; soil from
-//! ses-soil. Links between members carry unfactored [`ses_check::CaseLoads`].
+//! Member modules (beam, wall, column, diaphragm, shear wall, foundation) and
+//! pure calculators live here. Material capacity comes from ses-concrete,
+//! ses-wood, ses-steel, ses-cfs; loads and combinations from ses-criteria; soil
+//! from ses-soil. Links between members carry unfactored [`ses_check::CaseLoads`].
 
 pub mod calc;
 pub mod crane_pad;
@@ -14,6 +14,7 @@ pub mod members;
 mod meta;
 pub mod retaining_wall;
 pub mod wood_diaphragm;
+pub mod wood_shearwall;
 
 #[cfg(feature = "client")]
 pub mod client;
@@ -29,11 +30,29 @@ pub use retaining_wall::{RetainingWall, RetainingWallResult};
 pub use wood_diaphragm::{
     WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
 };
+pub use wood_shearwall::{
+    WoodShearwall, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
+};
 pub use ses_check::CalcError;
 pub use ses_criteria::{
     BuildingSurface, DesignCriteria, DesignCriteriaResult, LiveLoadOccupancy, RiskCategory,
     SeismicSnapshot, SiteClass, SiteCriteria, SurfaceKind, WindExposure, evaluate_design_criteria,
 };
+
+/// Document keys: what screens open a document under (`ses_ui::use_doc`)
+/// and what the server announces on the change feed after a save. One
+/// function per kind, so the two sides cannot drift apart.
+pub mod keys {
+    use std::fmt::Display;
+
+    pub fn criteria(project: impl Display) -> String {
+        format!("analysis/criteria/{project}")
+    }
+
+    pub fn run(id: impl Display) -> String {
+        format!("analysis/run/{id}")
+    }
+}
 
 pub mod kinds {
     /// run (role `run`) - project (role `project`). Written by this suite.

@@ -47,6 +47,11 @@ pub struct RunDto {
     /// Criteria revision stamped when the run was saved, if any.
     #[serde(default)]
     pub criteria_revision: u32,
+    /// How many times this run has been saved (the graph's version of the
+    /// run node). Send it back as `?version=` so a save on top of someone
+    /// else's is refused.
+    #[serde(default)]
+    pub revision: u64,
 }
 
 /// One prior save of a sheet (run or criteria).

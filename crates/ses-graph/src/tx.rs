@@ -9,7 +9,8 @@ use crate::{GraphDb, SLOT_COUNT};
 pub(crate) enum Undo {
     RestoreNode {
         node: NodeRef,
-        prev: Option<Vec<u8>>,
+        /// Payload and version before the command.
+        prev: Option<(Vec<u8>, u64)>,
     },
     DeleteEdge(EdgeId),
     RestoreEdge(Edge),
@@ -21,8 +22,8 @@ impl GraphDb {
             let result = match step {
                 Undo::RestoreNode {
                     node,
-                    prev: Some(bytes),
-                } => self.write_node(&node, bytes),
+                    prev: Some((bytes, version)),
+                } => self.write_node(&node, bytes, version),
                 Undo::RestoreNode { node, prev: None } => self.erase_node(&node),
                 Undo::DeleteEdge(id) => self.erase_edge(id),
                 Undo::RestoreEdge(edge) => self.write_edge(&edge),
@@ -31,6 +32,10 @@ impl GraphDb {
                 tracing::error!("rollback step failed: {e}");
             }
         }
+    }
+
+    fn snapshot(&self, node: &NodeRef, version: u64) -> GraphResult<Option<(Vec<u8>, u64)>> {
+        Ok(self.read_node(node)?.map(|bytes| (bytes, version)))
     }
 
     pub(crate) fn apply_ops(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
@@ -45,6 +50,14 @@ impl GraphDb {
                     }
                 }
                 Op::Delete { node } => self.check_declared(node.space)?,
+                Op::Expect { node, version } => {
+                    let now = self.node_version(node)?;
+                    if now != *version {
+                        return Err(GraphError::Stale(format!(
+                            "{node} changed since it was read (version {now}, expected {version}). Reload and try again."
+                        )));
+                    }
+                }
                 Op::Link(new) => self.validate_endpoints(&new.kind, &new.endpoints)?,
                 Op::UpdateEdge(edge) => self.validate_endpoints(&edge.kind, &edge.endpoints)?,
                 Op::Unlink(_) => {}
@@ -59,20 +72,23 @@ impl GraphDb {
         let result: GraphResult<()> = (|| {
             for op in ops {
                 match op {
+                    Op::Expect { .. } => {}
                     Op::Put { node, payload } => {
+                        let version = self.node_version(&node)?;
                         if touched.insert(node) {
                             undo.push(Undo::RestoreNode {
                                 node,
-                                prev: self.read_node(&node)?,
+                                prev: self.snapshot(&node, version)?,
                             });
                         }
-                        self.write_node(&node, payload)?;
+                        self.write_node(&node, payload, version + 1)?;
                     }
                     Op::Delete { node } => {
                         if touched.insert(node) {
+                            let version = self.node_version(&node)?;
                             undo.push(Undo::RestoreNode {
                                 node,
-                                prev: self.read_node(&node)?,
+                                prev: self.snapshot(&node, version)?,
                             });
                         }
                         self.erase_node(&node)?;

@@ -84,6 +84,7 @@ pub struct DraftService {
     /// Which revision of each assembly is in the index, under which keys.
     indexed: Mutex<HashMap<NodeRef, (u32, Vec<String>)>>,
     options: Options,
+    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 /// Point spacing for the field view when the caller does not ask.
@@ -105,7 +106,14 @@ impl DraftService {
             derived: Mutex::new(HashMap::new()),
             indexed: Mutex::new(HashMap::new()),
             options: Options::default(),
+            changes: Arc::new(ses_ports::NoChanges),
         }
+    }
+
+    /// Announce saves on the server's change feed (see `ses_ports::changes`).
+    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
+        self.changes = changes;
+        self
     }
 
     /// Use another vector index (ruvector, for one). It starts empty and
@@ -304,6 +312,8 @@ impl DraftService {
         rec.updated_at = now_ms();
         self.graph.apply(vec![Op::put_json(id, &rec)?])?;
         self.forget(id);
+        self.changes
+            .changed(&crate::keys::assembly(id), rec.revision as u64);
         let a = self.access(p, rec.project)?;
         Ok(self.dto(p, id, rec, a))
     }

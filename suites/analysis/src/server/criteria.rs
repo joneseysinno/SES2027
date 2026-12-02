@@ -342,6 +342,8 @@ impl AnalysisService {
                     }
                     self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
                     self.graph.apply(ops)?;
+                    self.changes
+                        .changed(&crate::keys::criteria(project), revision as u64);
                     return self.get_criteria(p, project);
                 }
             }
@@ -391,6 +393,8 @@ impl AnalysisService {
         ) {
             tracing::warn!("could not record criteria activity: {e}");
         }
+        self.changes
+            .changed(&crate::keys::criteria(project), revision as u64);
 
         self.get_criteria(p, project)
     }

@@ -33,6 +33,16 @@ pub async fn set_rate_schedule(api: &ApiClient, body: &RateSchedule) -> Result<R
     api.put(&rate_schedule(), body).await
 }
 
+/// [`set_rate_schedule`], refused (409) unless the schedule is still at `version`.
+pub async fn set_rate_schedule_at(
+    api: &ApiClient,
+    version: u64,
+    body: &RateSchedule,
+) -> Result<RateSchedule, ApiError> {
+    let path = format!("{}?{}", rate_schedule(), ses_ports::ExpectVersion::query(version));
+    api.put(&path, body).await
+}
+
 /// Stop overriding the office rate for one type of work on a project.
 pub async fn clear_class_rate(
     api: &ApiClient,

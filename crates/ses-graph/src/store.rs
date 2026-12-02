@@ -13,6 +13,8 @@ use crate::index::{index_fields, payload_from_property, payload_key, payload_pro
 use crate::GraphDb;
 
 const ROLES_KEY: &str = "ses.roles";
+/// How many times the node has been stored (see `Graph::version`).
+const VERSION_KEY: &str = "ses.version";
 const ATTR_PREFIX: &str = "attr.";
 
 impl GraphDb {
@@ -98,15 +100,41 @@ impl GraphDb {
         Ok(payload_from_property(prop))
     }
 
-    pub(crate) fn write_node(&self, node: &NodeRef, payload: Vec<u8>) -> GraphResult<()> {
+    /// 0 when the node is absent. Nodes stored before versions existed
+    /// count as stored once.
+    pub(crate) fn node_version(&self, node: &NodeRef) -> GraphResult<u64> {
+        self.check_declared(node.space)?;
+        let Some(n) = self.db.get_node(&node_id(node)) else {
+            return Ok(0);
+        };
+        if n.get_property(payload_key()).is_none() {
+            return Ok(0);
+        }
+        Ok(match n.get_property(VERSION_KEY) {
+            Some(PropertyValue::Integer(v)) if *v > 0 => *v as u64,
+            _ => 1,
+        })
+    }
+
+    pub(crate) fn write_node(
+        &self,
+        node: &NodeRef,
+        payload: Vec<u8>,
+        version: u64,
+    ) -> GraphResult<()> {
         let label = self.space_name(node.space)?;
         let id = node_id(node);
         let mut builder = NodeBuilder::new()
             .id(id.clone())
             .label(label)
-            .property(payload_key(), payload_property(&payload));
+            .property(payload_key(), payload_property(&payload))
+            .property(VERSION_KEY, PropertyValue::Integer(version as i64));
         for (key, value) in index_fields(&payload) {
-            if key == payload_key() || key.starts_with(ATTR_PREFIX) || key == ROLES_KEY {
+            if key == payload_key()
+                || key.starts_with(ATTR_PREFIX)
+                || key == ROLES_KEY
+                || key == VERSION_KEY
+            {
                 continue;
             }
             builder = builder.property(key, value);
@@ -156,6 +184,10 @@ impl GraphDb {
     ) -> GraphResult<Vec<NodeRef>> {
         self.check_declared(space.id)?;
         let mut out = Vec::new();
+        // Bookkeeping properties are not payload fields.
+        if field == VERSION_KEY || field == ROLES_KEY || field == payload_key() {
+            return Ok(out);
+        }
         let candidates = self
             .db
             .get_nodes_by_property(field, &PropertyValue::String(value.to_string()));

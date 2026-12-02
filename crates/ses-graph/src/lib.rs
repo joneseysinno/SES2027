@@ -74,6 +74,10 @@ impl Graph for GraphDb {
         self.read_node(node)
     }
 
+    fn version(&self, node: &NodeRef) -> GraphResult<u64> {
+        self.node_version(node)
+    }
+
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
         self.list_space(space)
     }

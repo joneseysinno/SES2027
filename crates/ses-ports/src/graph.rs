@@ -18,6 +18,9 @@ pub enum GraphError {
     Codec(String),
     #[error("storage error: {0}")]
     Storage(String),
+    /// An [`Op::Expect`] did not hold: someone changed the node first.
+    #[error("{0}")]
+    Stale(String),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
@@ -96,6 +99,10 @@ impl NewEdge {
 /// One step of an application transaction.
 #[derive(Debug, Clone)]
 pub enum Op {
+    /// Refuse the whole command unless `node` is still at `version`
+    /// (see [`Graph::version`]). Checked before anything is written.
+    /// `version: 0` means "must not exist yet".
+    Expect { node: NodeRef, version: u64 },
     Put { node: NodeRef, payload: Vec<u8> },
     Delete { node: NodeRef },
     Link(NewEdge),
@@ -127,6 +134,12 @@ pub trait Graph: Send + Sync {
     fn alloc_node(&self, space: SpaceDecl) -> GraphResult<NodeRef>;
 
     fn get(&self, node: &NodeRef) -> GraphResult<Option<Vec<u8>>>;
+
+    /// How many times `node` has been stored: 0 when it does not exist, and
+    /// one more after every `Put`. This is the revision a client sends back
+    /// so a save can be refused when someone else saved first
+    /// ([`Op::Expect`]). Suites need no revision field of their own.
+    fn version(&self, node: &NodeRef) -> GraphResult<u64>;
 
     /// Every live node in a space. Prefer `edges_at` when a relationship
     /// narrows the set.
@@ -161,6 +174,18 @@ pub trait GraphExt: Graph {
                 .map(Some)
                 .map_err(|e| GraphError::Codec(e.to_string())),
         }
+    }
+
+    /// The node and its [`Graph::version`], read under one lock.
+    fn get_json_versioned<T: DeserializeOwned>(
+        &self,
+        node: &NodeRef,
+    ) -> GraphResult<Option<(T, u64)>> {
+        let _lock = self.command();
+        let Some(value) = self.get_json(node)? else {
+            return Ok(None);
+        };
+        Ok(Some((value, self.version(node)?)))
     }
 
     fn list_json<T: DeserializeOwned>(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, T)>> {

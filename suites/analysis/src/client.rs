@@ -48,6 +48,17 @@ pub async fn update_run(
     api.put(&run(id), body).await
 }
 
+/// [`update_run`], refused (409) unless the run is still at `revision`.
+pub async fn update_run_at(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+    body: &SaveRun,
+) -> Result<RunDto, ApiError> {
+    let path = format!("{}?{}", run(id), ses_ports::ExpectVersion::query(revision));
+    api.put(&path, body).await
+}
+
 pub async fn delete_run(api: &ApiClient, id: impl Display + Send) -> Result<(), ApiError> {
     api.delete(&run(id)).await
 }

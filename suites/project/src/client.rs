@@ -66,6 +66,17 @@ pub async fn update_client(
     api.put(&contact(id), body).await
 }
 
+/// [`update_client`], refused (409) unless the contact is still at `version`.
+pub async fn update_client_at(
+    api: &ApiClient,
+    id: NodeRef,
+    version: u64,
+    body: &NewClient,
+) -> Result<ClientDto, ApiError> {
+    let path = format!("{}?{}", contact(id), ses_ports::ExpectVersion::query(version));
+    api.put(&path, body).await
+}
+
 pub async fn delete_client(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
     api.delete(&contact(id)).await
 }

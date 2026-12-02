@@ -6,7 +6,9 @@ alwaysApply: false
 
 See @docs/architecture/saving.md ("Rules stay on the server") and @docs/architecture/graph.md.
 
-- Check permissions, then take `let _lock = graph.command();`, check `expected_revision` (409 `SesError::Conflict` if stale), validate, then one `graph.apply(ops)`.
+- Check permissions, validate, then one `graph.apply(ops)` that starts with `expect.op(node)` (`Query<ses_ports::ExpectVersion>`); the graph answers 409 if the node moved. Return `graph.version(&node)` in the DTO.
+- After a successful save: `self.changes.changed(&crate::keys::thing(id), version)`.
+- Checks that read other stored data (uniqueness, totals) still go under `let _lock = graph.command();`.
 - Accept incomplete input; refuse only values that are wrong.
 - History: one row per editing session (`SESSION_GAP_MS`), never in place once another node links to that revision.
 - Walks along edges: pick the role explicitly and keep a `seen` set.

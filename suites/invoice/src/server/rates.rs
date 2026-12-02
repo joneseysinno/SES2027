@@ -158,7 +158,18 @@ impl InvoiceService {
                 })
                 .collect(),
             updated_at: rec.updated_at,
+            version: 0,
         }
+    }
+
+    fn schedule_now(&self) -> SesResult<RateSchedule> {
+        let (node, rec) = self.schedule_rec()?;
+        let mut dto = Self::schedule_dto(&rec);
+        dto.version = match node {
+            Some(n) => self.graph.version(&n)?,
+            None => 0,
+        };
+        Ok(dto)
     }
 
     /// Names of the types of work, for anyone choosing one on a card. No
@@ -175,12 +186,24 @@ impl InvoiceService {
 
     pub fn rate_schedule(&self, p: &Principal) -> SesResult<RateSchedule> {
         Self::require_view(p)?;
-        Ok(Self::schedule_dto(&self.schedule_rec()?.1))
+        let _lock = self.graph.command();
+        self.schedule_now()
     }
 
     /// Replace the office schedule. Removing a type does not change time
     /// already tagged with it; such time falls back to the project default.
     pub fn set_rate_schedule(&self, p: &Principal, body: RateSchedule) -> SesResult<RateSchedule> {
+        self.set_rate_schedule_at(p, body, ses_ports::ExpectVersion::default())
+    }
+
+    /// [`Self::set_rate_schedule`], refused with 409 when the schedule is no
+    /// longer at the version the caller loaded.
+    pub fn set_rate_schedule_at(
+        &self,
+        p: &Principal,
+        body: RateSchedule,
+        expect: ses_ports::ExpectVersion,
+    ) -> SesResult<RateSchedule> {
         Self::require_manage(p)?;
         let _lock = self.graph.command();
         let mut seen = std::collections::BTreeSet::new();
@@ -213,8 +236,13 @@ impl InvoiceService {
             updated_by: Some(p.person),
             updated_at: now_ms(),
         };
-        self.graph.apply(vec![Op::put_json(node, &rec)?])?;
-        Ok(Self::schedule_dto(&rec))
+        let mut ops: Vec<Op> = expect.op(node).into_iter().collect();
+        ops.push(Op::put_json(node, &rec)?);
+        self.graph.apply(ops)?;
+        let dto = self.schedule_now()?;
+        self.changes
+            .changed(&crate::keys::rate_schedule(), dto.version);
+        Ok(dto)
     }
 
     /// The newest rate this project set for one type of work (a cleared one

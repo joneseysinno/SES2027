@@ -35,6 +35,13 @@ pub mod server;
 pub use meta::{DraftSuite, drafts};
 
 /// Relationship kinds this suite writes.
+/// Document keys for the shared save path (see `suite_analysis::keys`).
+pub mod keys {
+    pub fn assembly(id: impl std::fmt::Display) -> String {
+        format!("draft/assembly/{id}")
+    }
+}
+
 pub mod kinds {
     /// assembly (tail) - project.
     pub const ASSEMBLY_OF: &str = "draft.assembly_of";

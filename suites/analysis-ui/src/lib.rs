@@ -13,6 +13,7 @@ mod result_views;
 mod suite;
 mod tree;
 mod wood_diaphragm;
+mod wood_shearwall;
 
 pub use history::{
     HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,

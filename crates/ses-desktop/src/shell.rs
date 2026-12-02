@@ -18,6 +18,7 @@ pub fn Shell() -> Element {
     let api = use_context::<ApiClient>();
     let mut auth = use_context::<Signal<AuthState>>();
     let action = use_action();
+    let docs = ses_ui::use_doc_store();
     let current = use_route::<Route>().to_string();
 
     let mut groups: Vec<(String, Vec<NavItem>)> = suites()
@@ -91,7 +92,10 @@ pub fn Shell() -> Element {
                     Button { ghost: true, small: true, busy: action.busy(),
                         onclick: move |_| {
                             let api = api.clone();
+                            let docs = docs.clone();
                             action.run(async move {
+                                // Leaving tears down the open documents: store their edits first.
+                                docs.flush_and_wait(crate::SAVE_BEFORE_LEAVING).await;
                                 api.logout().await;
                                 vault::clear();
                                 auth.set(AuthState::SignedOut { notice: None });
