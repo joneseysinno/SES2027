@@ -74,6 +74,10 @@ pub struct RunDto {
     /// else's is refused.
     #[serde(default)]
     pub revision: u64,
+    /// Inputs the method can read from shared criteria values, and what
+    /// each is linked to.
+    #[serde(default)]
+    pub links: Vec<ses_calc_store::dto::LinkDto>,
 }
 
 impl From<ses_calc_store::dto::CalcNodeDto> for RunDto {
@@ -98,6 +102,7 @@ impl From<ses_calc_store::dto::CalcNodeDto> for RunDto {
             passes: n.passes,
             issued_at: n.issued_at,
             revision: n.revision,
+            links: n.links,
         }
     }
 }
@@ -134,6 +139,31 @@ pub struct CriteriaDto {
     /// Prior criteria revisions, newest first.
     #[serde(default)]
     pub history: Vec<HistoryEntryDto>,
+}
+
+/// One shared criteria value: a graph node calculators can link to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CriteriaValueDto {
+    /// The value node (link target).
+    pub id: NodeRef,
+    /// Stable key inside the project (`material/fc`, `surface/<id>/snow`).
+    pub key: String,
+    pub label: String,
+    /// Quantity concept it denotes (`concrete.fc`), if typed.
+    #[serde(default)]
+    pub concept: Option<String>,
+    /// The concept's name (`Concrete compressive strength`).
+    #[serde(default)]
+    pub concept_name: Option<String>,
+    /// Edition symbols for the concept (`ACI 318-19 f′c`).
+    #[serde(default)]
+    pub symbols: Vec<String>,
+    pub value: f64,
+    pub unit: String,
+    /// Where the value came from (`entered`, `office default`, `ASCE 7-22 §7.3`).
+    pub source: String,
+    /// Graph version; moves when the value changes.
+    pub version: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

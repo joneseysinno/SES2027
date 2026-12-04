@@ -15,6 +15,7 @@ client = ["ses-ports/client"]
 [dependencies]
 ses-calc = { workspace = true }
 ses-ports = { workspace = true }
+ses-codes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 axum = { workspace = true, optional = true }

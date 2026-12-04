@@ -17,8 +17,11 @@ crate that touches storage; how it maps onto the ledger is in
   1 to 999 (1000 and up belong to the graph itself). Pick the next free one
   and re-read the file first: several pieces of work add spaces.
 * **Node** (`NodeRef { space, id }`, id is a random u128 and also the
-  ledger's claim id; text form `4.<32 hex digits>`): one record. Store with
-  `Op::put_json`, read with `graph.get_json::<T>(&node)`.
+  ledger's claim id; text form `4.<32 hex digits>`): one record. New
+  records use the compact codec: `Op::put_cbor` / `graph.get_cbor::<T>`
+  (`ses_ports::cbor`, minicbor numbered fields behind marker byte 0xC5 and
+  a version byte). Older ones use `Op::put_json` / `get_json`.
+  `graph.history(&node)` returns every payload since the last delete.
 * **Edge**: a named relationship with *roles*, e.g. kind
   `criteria.supersedes` with roles `newer` and `older`. An edge may join more
   than two nodes. `graph.edges_at(&node, Some(kind))` lists edges touching a

@@ -169,6 +169,16 @@ impl Method for RetainingWall {
         &[Port::CRITERIA]
     }
 
+    /// Inputs that can read the project's shared criteria values.
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const LINKS: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::new("/wall/fc", "Concrete f′c", "concrete.fc", "psi"),
+            ses_calc::LinkField::new("/wall/fy", "Reinforcement fy", "rebar.fy", "psi"),
+            ses_calc::LinkField::new("/soil/q_allow", "Allowable bearing", "soil.bearing_allowable", "psf"),
+        ];
+        LINKS
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(Inputs::cantilever_example())
             .unwrap_or(Value::Object(Default::default()))

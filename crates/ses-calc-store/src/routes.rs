@@ -25,6 +25,8 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/nodes/{id}/history", get(history))
         .route("/nodes/{id}/upgrade", get(upgrade_preview).post(upgrade))
         .route("/nodes/{id}/issue", post(issue))
+        .route("/nodes/{id}/links", get(get_links).put(set_links))
+        .route("/nodes/{id}/links/auto", post(auto_link))
         .route("/sources/{id}/dependents", get(dependents))
         .with_state(store)
 }
@@ -133,4 +135,31 @@ async fn dependents(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<DependentDto>>, SesError> {
     blocking(s, move |st| st.dependents_of(&p, id)).await
+}
+
+async fn get_links(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<LinkDto>>, SesError> {
+    blocking(s, move |st| st.get(&p, id).map(|n| n.links)).await
+}
+
+async fn set_links(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SetLinks>,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    blocking(s, move |st| st.set_links(&p, id, body, expect)).await
+}
+
+async fn auto_link(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    blocking(s, move |st| st.auto_link(&p, id, expect)).await
 }

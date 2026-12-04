@@ -44,6 +44,31 @@ fn updating_a_node_replaces_the_payload() {
 }
 
 #[test]
+fn history_keeps_every_payload_since_the_last_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let a;
+    {
+        let g = open(&dir);
+        a = put(&g, THING, "one");
+        g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+        g.apply(vec![Op::put_json(a, &"three").unwrap()]).unwrap();
+    }
+    let g = open(&dir);
+    let texts = |g: &GraphDb| -> Vec<String> {
+        g.history(&a)
+            .unwrap()
+            .iter()
+            .map(|b| serde_json::from_slice(b).unwrap())
+            .collect()
+    };
+    assert_eq!(texts(&g), ["one", "two", "three"], "survives reopen, oldest first");
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(texts(&g).is_empty());
+    g.apply(vec![Op::put_json(a, &"again").unwrap()]).unwrap();
+    assert_eq!(texts(&g), ["again"], "a delete starts the history over");
+}
+
+#[test]
 fn many_nodes_with_large_addresses_stay_distinct() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);

@@ -6,7 +6,7 @@ use serde_json::Value;
 use ses_check::CalcError;
 
 use crate::outcome::Outcome;
-use crate::port::{Port, PortInfo};
+use crate::port::{LinkField, LinkFieldInfo, Port, PortInfo};
 use crate::version::MethodVersion;
 
 /// Everything a method is evaluated with: its own literal inputs and the
@@ -53,6 +53,12 @@ pub trait Method: Send + Sync {
     /// Slots other graph nodes can feed. Most methods take the project's
     /// design criteria ([`Port::CRITERIA`]).
     fn ports(&self) -> &'static [Port] {
+        &[]
+    }
+
+    /// Inputs that may be linked to shared values (design criteria) instead
+    /// of typed in. See [`LinkField`].
+    fn links(&self) -> &'static [LinkField] {
         &[]
     }
 
@@ -104,6 +110,7 @@ pub trait Method: Send + Sync {
             description: self.description().to_string(),
             version: self.version(),
             ports: self.ports().iter().map(PortInfo::from).collect(),
+            links: self.links().iter().map(LinkFieldInfo::from).collect(),
             has_schema: self.schema().is_some(),
         }
     }
@@ -119,6 +126,9 @@ pub struct MethodInfo {
     pub version: MethodVersion,
     #[serde(default)]
     pub ports: Vec<PortInfo>,
+    /// Inputs that can be linked to shared values.
+    #[serde(default)]
+    pub links: Vec<LinkFieldInfo>,
     /// `GET /api/calc/methods/{id}/schema` describes its inputs.
     #[serde(default)]
     pub has_schema: bool,

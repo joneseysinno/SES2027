@@ -84,7 +84,41 @@ The suite that owns the data implements `PortSource` and the composition
 root registers it (`CalcStore::with_source`). Analysis does this for design
 criteria (`suite_analysis::server::CriteriaSource`): `resolve` returns the
 criteria JSON, the current criteria node and its revision number; `current`
-returns just the node, cheaply, for staleness checks.
+returns just the node, cheaply, for staleness checks; `publish_values`
+creates the project's shared value nodes on demand (projects saved before
+values were nodes).
+
+## Linking inputs to shared values
+
+A port hands a method a whole document. Most inputs are one number that
+the project already knows (f′c, fy, allowable bearing, a roof's snow load).
+Declare those in `Method::links`:
+
+```rust
+fn links(&self) -> &'static [LinkField] {
+    &[LinkField::new("/wall/fc", "Concrete f′c", "concrete.fc", "psi")]
+}
+```
+
+* `concept` is a quantity in `ses_codes::LIBRARY`; the unit must have the
+  quantity's dimension (a test in the analysis suite checks every method).
+* Saving criteria writes one value node per number (space 22), with
+  `value.of` from the project and `code.denotes` to the quantity. Only
+  changed values are rewritten.
+* A `calc.link` edge (consumer calc, source value, attr `field`) is the
+  link. Evaluation copies the value into the input, converted to the
+  field's unit, and records binding `field:<pointer>` at the value's
+  version, mirrored as a `calc.input` edge. The calc is stale when that
+  value's version moves or the link's value is deleted.
+* Blank new calcs auto-link inputs with exactly one candidate.
+  `LinkField::manual()` opts out. `PUT /api/calc/nodes/{id}/links` sets
+  links (type-checked: same concept, same project); `POST .../links/auto`
+  links what is unambiguous.
+* The page strip (`analysis-ui/src/calc_status.rs`) lists the links and
+  offers the project's values of the right concept.
+
+A linked input overrides whatever the form sends for it; unlink to type a
+different number.
 
 ## Showing calcs in a suite
 

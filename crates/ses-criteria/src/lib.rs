@@ -1,7 +1,9 @@
 //! IBC / IRC / ASCE 7 design criteria and load combinations.
 
 pub mod combinations;
+pub mod loads;
 pub mod site;
+pub mod values;
 
 pub use combinations::{
     CombinedEffects, Combination, CombinationSet, ComboOptions, TransientCase, apply_all,
@@ -17,4 +19,6 @@ pub use site::{
     CRITERIA_SHEET_IDS, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
+pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
 pub use site::{ID, VERSION};
+pub use values::{CriteriaValue, criteria_values};

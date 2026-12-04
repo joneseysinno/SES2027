@@ -94,6 +94,15 @@ impl RiskCategory {
         }
     }
 
+    /// Seismic importance factor Ie from Table 1.5-2.
+    pub fn seismic_importance(self) -> f64 {
+        match self {
+            Self::I | Self::II => 1.0,
+            Self::III => 1.25,
+            Self::IV => 1.5,
+        }
+    }
+
     /// Snow importance factor I_s from Table 1.5-2.
     pub fn snow_importance(self) -> f64 {
         match self {
@@ -302,10 +311,12 @@ pub enum LiveLoadOccupancy {
     DwellingStairs,
     PassengerGarage,
     Deck,
+    /// Walls and other surfaces that carry no floor or roof live load.
+    NoLive,
 }
 
 impl LiveLoadOccupancy {
-    pub const ALL: [LiveLoadOccupancy; 8] = [
+    pub const ALL: [LiveLoadOccupancy; 9] = [
         Self::AtticNoStorage,
         Self::AtticWithStorage,
         Self::Sleeping,
@@ -314,6 +325,7 @@ impl LiveLoadOccupancy {
         Self::DwellingStairs,
         Self::PassengerGarage,
         Self::Deck,
+        Self::NoLive,
     ];
 
     pub fn id(self) -> &'static str {
@@ -326,6 +338,7 @@ impl LiveLoadOccupancy {
             Self::DwellingStairs => "dwelling_stairs",
             Self::PassengerGarage => "passenger_garage",
             Self::Deck => "deck",
+            Self::NoLive => "no_live",
         }
     }
 
@@ -338,6 +351,7 @@ impl LiveLoadOccupancy {
             "dwelling_stairs" => Self::DwellingStairs,
             "passenger_garage" => Self::PassengerGarage,
             "deck" => Self::Deck,
+            "no_live" => Self::NoLive,
             _ => Self::DwellingOther,
         }
     }
@@ -352,6 +366,7 @@ impl LiveLoadOccupancy {
             Self::DwellingStairs => "Stairs, one- and two-family dwellings",
             Self::PassengerGarage => "Passenger vehicle garages",
             Self::Deck => "Balconies and decks",
+            Self::NoLive => "No live load (walls)",
         }
     }
 
@@ -366,6 +381,7 @@ impl LiveLoadOccupancy {
             Self::DwellingStairs => Some(40.0),
             Self::PassengerGarage => Some(40.0),
             Self::Deck => None,
+            Self::NoLive => Some(0.0),
         }
     }
 
@@ -389,9 +405,34 @@ pub enum SurfaceKind {
     Stairs,
     Attic,
     Other,
+    Wall,
 }
 
 impl SurfaceKind {
+    pub const ALL: [SurfaceKind; 8] = [
+        Self::Roof,
+        Self::Floor,
+        Self::Deck,
+        Self::Wall,
+        Self::Garage,
+        Self::Stairs,
+        Self::Attic,
+        Self::Other,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Roof => "Roof",
+            Self::Floor => "Floor",
+            Self::Deck => "Deck / balcony",
+            Self::Garage => "Garage",
+            Self::Stairs => "Stairs",
+            Self::Attic => "Attic",
+            Self::Other => "Other",
+            Self::Wall => "Wall",
+        }
+    }
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Roof => "roof",
@@ -401,6 +442,7 @@ impl SurfaceKind {
             Self::Stairs => "stairs",
             Self::Attic => "attic",
             Self::Other => "other",
+            Self::Wall => "wall",
         }
     }
 
@@ -412,6 +454,7 @@ impl SurfaceKind {
             "stairs" => Self::Stairs,
             "attic" => Self::Attic,
             "other" => Self::Other,
+            "wall" => Self::Wall,
             _ => Self::Deck,
         }
     }
@@ -428,6 +471,11 @@ pub struct BuildingSurface {
     pub live_override_psf: Option<f64>,
     /// For a deck: id of the surface it serves.
     pub serves: Option<String>,
+    /// Loads besides dead and live (snow, ice, rain, wind, seismic…).
+    /// `None` means the defaults for the surface kind
+    /// ([`crate::loads::default_loads`]); an empty list means none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loads: Option<Vec<crate::loads::SurfaceLoad>>,
 }
 
 impl BuildingSurface {
@@ -450,6 +498,14 @@ impl BuildingSurface {
     pub fn live_is_entered(&self) -> bool {
         self.live_override_psf.is_some()
     }
+
+    /// The extra loads this surface carries (its own list, or the kind's
+    /// defaults when it never chose).
+    pub fn extra_loads(&self) -> Vec<crate::loads::SurfaceLoad> {
+        self.loads
+            .clone()
+            .unwrap_or_else(|| crate::loads::default_loads(self.kind))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -469,6 +525,9 @@ pub struct DesignCriteria {
     pub snow: SnowCriteria,
     #[serde(default)]
     pub surfaces: Vec<BuildingSurface>,
+    /// Office material defaults every calculator can link to.
+    #[serde(default)]
+    pub materials: crate::loads::MaterialCriteria,
 }
 
 impl Default for DesignCriteria {
@@ -482,52 +541,43 @@ impl Default for DesignCriteria {
             wind_building: WindBuildingCriteria::default(),
             snow: SnowCriteria::default(),
             surfaces: Vec::new(),
+            materials: crate::loads::MaterialCriteria::default(),
         }
     }
 }
 
 impl DesignCriteria {
+    /// Defaults with the residential surfaces. Only for a brand-new
+    /// project: on an existing one use [`Self::use_residential_surfaces`],
+    /// which leaves site, seismic, wind and snow alone.
     pub fn residential_preset() -> Self {
         let mut c = Self::default();
-        c.surfaces = vec![
-            BuildingSurface {
-                id: "roof".into(),
-                name: "Roof".into(),
-                kind: SurfaceKind::Roof,
-                dead_psf: 0.0,
-                occupancy: LiveLoadOccupancy::OrdinaryRoof,
-                live_override_psf: None,
-                serves: None,
-            },
-            BuildingSurface {
-                id: "main".into(),
-                name: "Main floor".into(),
-                kind: SurfaceKind::Floor,
-                dead_psf: 0.0,
-                occupancy: LiveLoadOccupancy::DwellingOther,
-                live_override_psf: None,
-                serves: None,
-            },
-            BuildingSurface {
-                id: "sleep".into(),
-                name: "Sleeping".into(),
-                kind: SurfaceKind::Floor,
-                dead_psf: 0.0,
-                occupancy: LiveLoadOccupancy::Sleeping,
-                live_override_psf: None,
-                serves: None,
-            },
-            BuildingSurface {
-                id: "deck".into(),
-                name: "Deck".into(),
-                kind: SurfaceKind::Deck,
-                dead_psf: 0.0,
-                occupancy: LiveLoadOccupancy::Deck,
-                live_override_psf: None,
-                serves: Some("main".into()),
-            },
-        ];
+        c.use_residential_surfaces();
         c
+    }
+
+    /// Replace the building surfaces with the residential set. Nothing
+    /// else changes. (The Building loads button used to replace the whole
+    /// criteria with [`Self::residential_preset`], which wiped Site,
+    /// Seismic and Snow; found in a real ledger on 2026-12-04.)
+    pub fn use_residential_surfaces(&mut self) {
+        let surface = |id: &str, name: &str, kind, occupancy, serves: Option<&str>| BuildingSurface {
+            id: id.into(),
+            name: name.into(),
+            kind,
+            dead_psf: 0.0,
+            occupancy,
+            live_override_psf: None,
+            serves: serves.map(str::to_string),
+            loads: None,
+        };
+        self.surfaces = vec![
+            surface("roof", "Roof", SurfaceKind::Roof, LiveLoadOccupancy::OrdinaryRoof, None),
+            surface("main", "Main floor", SurfaceKind::Floor, LiveLoadOccupancy::DwellingOther, None),
+            surface("sleep", "Sleeping", SurfaceKind::Floor, LiveLoadOccupancy::Sleeping, None),
+            surface("deck", "Deck", SurfaceKind::Deck, LiveLoadOccupancy::Deck, Some("main")),
+            surface("wall", "Exterior wall", SurfaceKind::Wall, LiveLoadOccupancy::NoLive, None),
+        ];
     }
 }
 
@@ -542,6 +592,9 @@ pub struct SurfaceLine {
     pub live_source: String,
     pub concentrated_note: Option<String>,
     pub governing_roof_psf: Option<f64>,
+    /// Each extra load with its value and where it came from.
+    #[serde(default)]
+    pub loads: Vec<crate::loads::LoadLine>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -750,6 +803,7 @@ pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSh
             live_source,
             concentrated_note: s.occupancy.concentrated_note().map(str::to_string),
             governing_roof_psf: governing,
+            loads: crate::loads::load_lines(s, input),
         });
     }
     Ok(BuildingLoadsSheet {
@@ -759,6 +813,9 @@ pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSh
             "Design aid only. A licensed engineer must review before relying on these values.".into(),
             "Live-load reduction (§4.7 / §4.8.2) is not applied.".into(),
             "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).".into(),
+            "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.".into(),
+            "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it.".into(),
+            "Ice, rain and wind pressures are entered by the engineer.".into(),
         ],
     })
 }
@@ -824,7 +881,7 @@ mod tests {
         let mut c = DesignCriteria::residential_preset();
         c.snow.ground_snow_psf = 40.0;
         let r = evaluate_design_criteria(&c).unwrap();
-        assert_eq!(r.surfaces.len(), 4);
+        assert_eq!(r.surfaces.len(), 5, "roof, two floors, deck, exterior wall");
         assert!(r.flat_roof_psf > 0.0);
         let roof = r.surfaces.iter().find(|s| s.id == "roof").unwrap();
         assert_eq!(roof.governing_roof_psf, Some(r.flat_roof_psf.max(20.0)));

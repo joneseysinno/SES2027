@@ -17,6 +17,7 @@ client = ["dep:reqwest", "dep:tokio"]
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
+minicbor = { workspace = true }
 thiserror = { workspace = true }
 rust_decimal = { workspace = true }
 axum = { workspace = true, optional = true }

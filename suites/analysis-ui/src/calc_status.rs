@@ -9,6 +9,10 @@
 //!   saved. Recompute with the current values.
 //! * Otherwise engineers can **issue** it.
 //!
+//! Below the strip, [`LinkedInputs`] lists the inputs the method can read
+//! from the project's shared criteria values (f′c, fy, bearing, a surface's
+//! loads) and lets an engineer link or unlink each one.
+//!
 //! The rules live on the server (`ses-calc-store`); this only shows them.
 //! Every action goes through the page's `Doc` as a command, so it lands in
 //! order with the page's own saves.
@@ -16,12 +20,12 @@
 use dioxus::prelude::*;
 use ses_calc::Governing;
 use ses_calc_store::client as calc;
-use ses_calc_store::dto::{CalcNodeDto, UpgradePreviewDto};
+use ses_calc_store::dto::{CalcNodeDto, LinkChoice, LinkDto, SetLinks, UpgradePreviewDto};
 use ses_ui::{
     ApiClient, Banner, Doc, Stored, Tone, stamp, use_action, use_api, use_get_when, use_principal,
 };
 use suite_analysis::client;
-use suite_analysis::dto::{HistoryEntryDto, RunDto, SaveRun};
+use suite_analysis::dto::{CriteriaValueDto, HistoryEntryDto, RunDto, SaveRun};
 
 use super::history::HistoryRestore;
 use super::page_save::{PageSave, RunDraft};
@@ -35,6 +39,12 @@ const CSS: &str = r#"
 .calc-upgrade td.r { text-align: right; font-variant-numeric: tabular-nums; }
 .calc-upgrade td.bad { color: var(--bad); font-weight: 600; }
 .calc-upgrade .row { display: flex; gap: 8px; margin-top: 10px; }
+.calc-links { margin: -6px 0 14px; font-size: 13px; }
+.calc-links summary { cursor: pointer; color: var(--muted, #666); }
+.calc-links table { border-collapse: collapse; margin-top: 6px; }
+.calc-links td { padding: 3px 8px; border-bottom: 1px solid var(--line, #ddd); }
+.calc-links td.r { text-align: right; font-variant-numeric: tabular-nums; }
+.calc-links .stale { color: var(--warn, #a60); font-weight: 600; }
 "#;
 
 fn stored(run: RunDto) -> Stored<RunDraft> {
@@ -121,7 +131,21 @@ pub fn CalcStatus(save: PageSave) -> Element {
             }
         }
     } else if r.stale {
-        let message = if r.criteria_revision > 0 {
+        let moved: Vec<String> = r
+            .links
+            .iter()
+            .filter(|l| l.stale)
+            .map(|l| match l.value_now {
+                Some(v) => format!("{} (now {} {})", l.label, num(v), l.unit),
+                None => format!("{} (its value was removed)", l.label),
+            })
+            .collect();
+        let message = if !moved.is_empty() {
+            format!(
+                "Linked criteria values changed after this was saved: {}. The result shown is from before.",
+                moved.join(", ")
+            )
+        } else if r.criteria_revision > 0 {
             format!(
                 "The design criteria changed after this was saved (it used revision {}). The result shown is from then.",
                 r.criteria_revision
@@ -162,9 +186,16 @@ pub fn CalcStatus(save: PageSave) -> Element {
         rsx! {}
     };
 
+    let links = r.links.clone();
+    let project = r.project.to_string();
+    let frozen = r.issued_at.is_some() || r.needs_upgrade || !engineer;
+
     rsx! {
         style { {CSS} }
         div { class: "calc-status", {strip} }
+        if !links.is_empty() {
+            LinkedInputs { doc, id: id.clone(), project, links, frozen }
+        }
         if let Some(p) = preview() {
             UpgradePanel {
                 preview: p,
@@ -291,6 +322,114 @@ fn accept_upgrade(doc: Doc<RunDraft>, restore: Option<HistoryRestore>, id: Strin
         let id = id.clone();
         async move {
             let n = calc::accept_upgrade(&api, &id, rev).await?;
+            if let Some(HistoryRestore(mut pending)) = restore {
+                pending.set(Some(HistoryEntryDto {
+                    id: n.id,
+                    title: n.title.clone(),
+                    saved_at: n.updated_at.unwrap_or(n.created_at),
+                    input: n.input.clone(),
+                }));
+            }
+            Ok(node(n))
+        }
+    });
+}
+
+fn num(v: f64) -> String {
+    if (v - v.round()).abs() < 1e-9 {
+        format!("{v:.0}")
+    } else {
+        format!("{v:.2}")
+    }
+}
+
+/// Inputs this calc can read from the project's shared criteria values.
+/// A linked input is copied in (unit-converted) on every save, and the calc
+/// goes stale when that one value changes, and only then.
+#[component]
+fn LinkedInputs(
+    doc: Doc<RunDraft>,
+    id: String,
+    project: String,
+    links: Vec<LinkDto>,
+    frozen: bool,
+) -> Element {
+    let restore = try_use_context::<HistoryRestore>();
+    let values = use_get_when::<Vec<CriteriaValueDto>>({
+        let project = project.clone();
+        move || Some(client::project_criteria_values(&project))
+    });
+    let values: Vec<CriteriaValueDto> = match &*values.read() {
+        Some(Ok(Some(v))) => v.clone(),
+        _ => Vec::new(),
+    };
+    let linked = links.iter().filter(|l| l.value.is_some()).count();
+    let summary = format!(
+        "Criteria links: {linked} of {} inputs read the project's values",
+        links.len()
+    );
+    rsx! {
+        details { class: "calc-links", open: linked < links.len(),
+            summary { "{summary}" }
+            table {
+                for l in links.iter().cloned() {
+                    {
+                        let choices: Vec<CriteriaValueDto> = values
+                            .iter()
+                            .filter(|v| v.concept.as_deref() == Some(l.concept.as_str()))
+                            .cloned()
+                            .collect();
+                        let selected = l.value.map(|n| n.to_string()).unwrap_or_default();
+                        let now = l.value_now.map(|v| format!("{} {}", num(v), l.unit)).unwrap_or_default();
+                        let symbols = choices.first().map(|v| v.symbols.join(" · ")).unwrap_or_default();
+                        let field = l.field.clone();
+                        let id = id.clone();
+                        rsx! {
+                            tr { key: "{l.field}",
+                                td { title: "{symbols}", "{l.label}" }
+                                td {
+                                    select {
+                                        disabled: frozen,
+                                        value: "{selected}",
+                                        onchange: move |e| {
+                                            let v = e.value();
+                                            let value = v.parse().ok();
+                                            set_link(doc, restore, id.clone(), field.clone(), value);
+                                        },
+                                        option { value: "", "Entered on this calc" }
+                                        for c in choices.iter() {
+                                            option { key: "{c.id}", value: "{c.id}",
+                                                "{c.label}: {num(c.value)} {c.unit}"
+                                            }
+                                        }
+                                    }
+                                }
+                                td { class: if l.stale { "r stale" } else { "r" }, "{now}" }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Link (or unlink) one input, then hand the recomputed inputs to the
+/// workbench so its fields show the linked number.
+fn set_link(
+    doc: Doc<RunDraft>,
+    restore: Option<HistoryRestore>,
+    id: String,
+    field: String,
+    value: Option<ses_ports::NodeRef>,
+) {
+    doc.command(move |api, rev| {
+        let id = id.clone();
+        let body = SetLinks {
+            links: vec![LinkChoice { field: field.clone(), value }],
+        };
+        async move {
+            let n = calc::set_links(&api, &id, rev, &body).await?;
             if let Some(HistoryRestore(mut pending)) = restore {
                 pending.set(Some(HistoryEntryDto {
                     id: n.id,

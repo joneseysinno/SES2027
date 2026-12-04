@@ -945,3 +945,35 @@ async fn a_stale_save_is_refused_and_every_save_is_announced() {
     assert_eq!(changes[0]["key"], json!(suite_invoice::keys::rate_schedule()));
     assert_eq!(changes[0]["revision"], json!(v2));
 }
+
+#[tokio::test]
+async fn criteria_round_trip_over_http_and_publish_shared_values() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+    call(&h, Method::POST, "/api/people", Some(&t), Some(json!({ "name": "Erin", "email": "erin@ses.test", "password": "erin password 1", "roles": ["engineer"] }))).await;
+    let erin = login(&h, "erin@ses.test", "erin password 1").await;
+    let token = erin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    let (_, project) = call(&h, Method::POST, "/api/project/projects", Some(&token), Some(json!({ "code": "2027-010", "name": "X", "description": "", "client": client["id"] }))).await;
+    let pid = project["id"].as_str().unwrap();
+    let path = format!("/api/analysis/projects/{pid}/criteria");
+    let (_, dto) = call(&h, Method::GET, &path, Some(&token), None).await;
+    let mut c = dto["criteria"].clone();
+    c["site"]["address"] = json!("1 Main St");
+    c["wind_site"]["wind_speed_mph"] = json!(120.0);
+    c["surfaces"] = json!([{ "id": "w1", "name": "Exterior wall", "kind": "wall", "dead_psf": 12.0,
+        "occupancy": "no_live", "loads": [{ "load": "wind", "psf": 25.0 }, { "load": "seismic" }] }]);
+    let (s, _) = call(&h, Method::PUT, &path, Some(&token), Some(json!({ "expected_revision": 0, "criteria": c }))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, again) = call(&h, Method::GET, &path, Some(&token), None).await;
+    assert_eq!(again["criteria"]["site"]["address"], json!("1 Main St"));
+    assert_eq!(again["criteria"]["surfaces"][0]["loads"][0]["psf"], json!(25.0));
+
+    let (s, values) = call(&h, Method::GET, &format!("{path}/values"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let keys: Vec<_> = values.as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap().to_string()).collect();
+    for k in ["material/fc", "wind/v", "surface/w1/dead", "surface/w1/wind"] {
+        assert!(keys.iter().any(|x| x == k), "missing {k} in {keys:?}");
+    }
+}

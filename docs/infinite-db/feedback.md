@@ -34,6 +34,11 @@ dependency; Phase 1b adds it).
 | R-1 | reader | Incremental `FeedSource::apply_chunk` | A live view costs per change, not per ledger size | P1 | open |
 | R-2 | reader | A projection index maintained from the feed | Replaces `ses-graph/src/catalog.rs`; QC and department views reuse it | P2 | open |
 | R-3 | reader | An app tag namespace SES can reserve | SES's endpoint space tag (TagId 1) cannot collide with reader tags | P2 | open |
+| F-9 | core | Revision history of one id as a supported read | Lost in-place edits can be listed and restored; it found aj's "criteria don't save" | P2 | open |
+| F-10 | core | Read a set of ids as of one commit | An old criteria revision shows the surfaces it had then, not today's | P2 | open |
+| R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | open |
+| R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | open |
+| R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | open |
 
 ## Core (infinite-db)
 
@@ -211,6 +216,68 @@ will move its tags there in Phase 1b either way.
 
 SES works better because: a reader profile can never read SES's space tag
 as a weight or name.
+
+### F-9 Revision history of one id as a supported read (P2)
+
+Evidence: aj reported "design criteria still do not save". The ledger held
+every in-place auto-save of the criteria node, so `Graph::history` (new,
+`ses-graph/src/lib.rs` `payload_history`: every payload since the last
+tombstone) showed the cause at once: the "Residential preset" button
+replaced the whole criteria (site, seismic, snow) and the next auto-save
+wrote that over revision 16. SES now lists those copies in the criteria
+history panel so a wiped revision can be restored.
+
+Change: a documented `history(id)` read (revisions since the last delete,
+oldest first, with commit time), instead of SES filtering `fetch`.
+
+SES works better because: every auto-saving screen gets undo for free,
+and diagnosing "it didn't save" is one read, not a guess.
+
+### F-10 Read several ids as of one commit (P2)
+
+Evidence: criteria surfaces are separate nodes. Restoring an old criteria
+revision from history shows today's surfaces, because SES can read the
+criteria node's old payload but not "the surfaces as they were then".
+
+Change: `as_of(commit)` for `get` and `edges_at`.
+
+SES works better because: history entries and issued calcs can show the
+whole picture at a point in time (criteria with their surfaces, a calc with
+the values it linked).
+
+### R-4 Keyed lookup by owner and key (P3)
+
+Evidence: `ses_codes::sync_values` reads every value of a project
+(`value.of` edges, then each payload) on every criteria save to find the
+node for `material/fc`. About 40 values per project today.
+
+Change: a projection index (owner, key) to node, kept from the feed (see R-2).
+
+SES works better because: value sync is O(changed values).
+
+### R-5 Staleness closure over versioned input edges (P2)
+
+Evidence: `ses-calc-store` decides staleness per binding: the binding's
+recorded `source_version` against the source's version now
+(`store.rs` `bindings`). With values as nodes this is precise (changing
+wind does not stale a footing linked to f′c, test
+`only_the_linked_value_moving_makes_the_calc_stale`), but asking "what is
+stale in this project" loads every calc.
+
+Change: the reader's `staleness_closure` taking SES's `calc.input` edges
+with a `source_version` attr as provenance pins.
+
+SES works better because: a project dashboard of stale calcs is one call.
+
+### R-6 Typed links as a reader rule (P3)
+
+Evidence: `CalcStore::checked_links` refuses a link unless the value's
+`code.denotes` quantity equals the input's concept.
+
+Change: a reader constraint "endpoint role `source` must denote concept X".
+
+SES works better because: the rule is data in the code graph, so other
+suites (drafting, QC) get the same check without SES code.
 
 ## Measurements
 

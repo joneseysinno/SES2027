@@ -199,6 +199,7 @@ fn new(input: Value) -> NewNode {
         method: "test.scale".into(),
         title: String::new(),
         input: Some(input),
+        links: None,
     }
 }
 
@@ -509,4 +510,202 @@ fn methods_without_a_description_say_so() {
     let store = w.store(1);
     assert!(matches!(store.schema("test.scale"), Err(SesError::NotFound(_))));
     assert!(matches!(store.schema("nope"), Err(SesError::NotFound(_))));
+}
+
+// --- links to shared values ------------------------------------------------
+
+/// `y = fc/1000 + load`, both inputs linkable.
+struct Footing;
+
+impl Method for Footing {
+    fn id(&self) -> &'static str {
+        "test.footing"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Footing"
+    }
+    fn description(&self) -> &'static str {
+        "fc over 1000 plus a load"
+    }
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const L: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::new("/mat/fc", "f′c", "concrete.fc", "psi"),
+            ses_calc::LinkField::new("/load", "Dead load", "load.dead", "psf"),
+        ];
+        L
+    }
+    fn blank(&self) -> Value {
+        json!({ "mat": { "fc": 4000.0 }, "load": 0.0 })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let fc = inputs.value.pointer("/mat/fc").and_then(Value::as_f64).unwrap_or(0.0);
+        let load = inputs.value.pointer("/load").and_then(Value::as_f64).unwrap_or(0.0);
+        Ok(Outcome::new(json!({ "y": fc / 1000.0 + load })))
+    }
+}
+
+const VALUES: SpaceDecl = spaces::CRITERIA_VALUE;
+
+struct Linked {
+    w: World,
+    store: CalcStore,
+    index: ses_codes::LibraryIndex,
+}
+
+impl Linked {
+    fn new() -> Self {
+        let w = World::new();
+        w.graph.declare(&[ses_codes::CODE_LIBRARY, VALUES]).unwrap();
+        let (_, index) = ses_codes::seed(w.graph.as_ref(), &ses_codes::LIBRARY).unwrap();
+        let registry = Registry::new().with(Footing);
+        let store = CalcStore::new(w.graph.clone(), Arc::new(registry), w.feed.clone());
+        Linked { w, store, index }
+    }
+
+    /// Make the project's values exactly `vals` (key, concept, value, unit).
+    fn values(&self, project: NodeRef, vals: &[(&str, &str, f64, &str)]) {
+        let wanted: Vec<_> = vals
+            .iter()
+            .map(|(k, c, v, u)| ses_codes::WantedValue {
+                key: (*k).into(),
+                label: (*k).into(),
+                concept: (*c).into(),
+                value: *v,
+                unit: (*u).into(),
+                source: "entered".into(),
+            })
+            .collect();
+        let ops = ses_codes::sync_values(self.w.graph.as_ref(), project, VALUES, &self.index, &wanted)
+            .unwrap();
+        if !ops.is_empty() {
+            self.w.graph.apply(ops).unwrap();
+        }
+    }
+
+    fn value(&self, project: NodeRef, key: &str) -> NodeRef {
+        ses_codes::values_of(self.w.graph.as_ref(), &project)
+            .unwrap()
+            .into_iter()
+            .find(|v| v.key == key)
+            .unwrap()
+            .node
+    }
+}
+
+fn footing() -> NewNode {
+    NewNode { method: "test.footing".into(), title: String::new(), input: None, links: None }
+}
+
+#[test]
+fn new_calcs_link_unique_values_and_copy_them_in_converted() {
+    let l = Linked::new();
+    let eng = l.w.person(&[Role::Engineer]);
+    let project = l.w.project(&[&eng]);
+    l.values(project, &[
+        ("material/fc", "concrete.fc", 3.0, "ksi"),
+        ("surface/roof/dead", "load.dead", 15.0, "psf"),
+        ("surface/floor/dead", "load.dead", 10.0, "psf"),
+    ]);
+    let calc = l.store.create(&eng, project, footing()).unwrap();
+    // f'c had one candidate: linked, 3 ksi read as 3000 psi.
+    assert_eq!(calc.input["mat"]["fc"], json!(3000.0));
+    assert_eq!(calc.result["y"], json!(3.0));
+    let fc = calc.links.iter().find(|x| x.field == "/mat/fc").unwrap();
+    assert_eq!(fc.value, Some(l.value(project, "material/fc")));
+    assert_eq!(fc.value_now, Some(3000.0));
+    // Two dead loads: ambiguous, left for the engineer.
+    assert_eq!(calc.links.iter().find(|x| x.field == "/load").unwrap().value, None);
+    // The link is also a calc.input edge, so "what reads f'c?" is a walk.
+    let deps = crate::dependents(l.w.graph.as_ref(), l.value(project, "material/fc")).unwrap();
+    assert_eq!(deps, vec![(calc.id, 1)]);
+}
+
+#[test]
+fn only_the_linked_value_moving_makes_the_calc_stale() {
+    let l = Linked::new();
+    let eng = l.w.person(&[Role::Engineer]);
+    let project = l.w.project(&[&eng]);
+    let vals = |fc: f64, v: f64| {
+        l.values(project, &[
+            ("material/fc", "concrete.fc", fc, "psi"),
+            ("wind/v", "wind.basic_speed", v, "mph"),
+        ])
+    };
+    vals(2500.0, 110.0);
+    let calc = l.store.create(&eng, project, footing()).unwrap();
+    assert!(!calc.stale);
+
+    vals(2500.0, 120.0); // wind moved; this calc never read it
+    assert!(!l.store.get(&eng, calc.id).unwrap().stale);
+
+    vals(3000.0, 120.0); // f'c moved
+    let now = l.store.get(&eng, calc.id).unwrap();
+    assert!(now.stale);
+    assert!(now.links.iter().find(|x| x.field == "/mat/fc").unwrap().stale);
+    assert_eq!(now.input["mat"]["fc"], json!(2500.0), "the calc keeps what it read");
+
+    // Saving re-reads the linked value, whatever the form sent for it.
+    let saved = l
+        .store
+        .save(&eng, calc.id, SaveNode { title: String::new(), input: json!({ "mat": { "fc": 1.0 }, "load": 2.0 }) }, ExpectVersion::default())
+        .unwrap();
+    assert!(!saved.stale);
+    assert_eq!(saved.input["mat"]["fc"], json!(3000.0));
+    assert_eq!(saved.input["load"], json!(2.0));
+}
+
+#[test]
+fn links_are_typed_by_concept_and_kept_inside_the_project() {
+    let l = Linked::new();
+    let eng = l.w.person(&[Role::Engineer]);
+    let project = l.w.project(&[&eng]);
+    let other = l.w.project(&[&eng]);
+    l.values(project, &[
+        ("wind/v", "wind.basic_speed", 110.0, "mph"),
+        ("surface/roof/dead", "load.dead", 15.0, "psf"),
+        ("surface/floor/dead", "load.dead", 10.0, "psf"),
+    ]);
+    l.values(other, &[("surface/roof/dead", "load.dead", 99.0, "psf")]);
+    let calc = l.store.create(&eng, project, footing()).unwrap();
+    let set = |field: &str, value: Option<NodeRef>| {
+        l.store.set_links(
+            &eng,
+            calc.id,
+            SetLinks { links: vec![LinkChoice { field: field.into(), value }] },
+            ExpectVersion::default(),
+        )
+    };
+    // A wind speed is not an f'c.
+    assert!(matches!(set("/mat/fc", Some(l.value(project, "wind/v"))), Err(SesError::Invalid(_))));
+    // Another project's value is not this project's.
+    assert!(matches!(set("/load", Some(l.value(other, "surface/roof/dead"))), Err(SesError::Invalid(_))));
+    // An input the method never declared.
+    assert!(matches!(set("/nope", None), Err(SesError::Invalid(_))));
+
+    // Picking one of the two dead loads works and recomputes.
+    let floor = l.value(project, "surface/floor/dead");
+    let linked = set("/load", Some(floor)).unwrap();
+    assert_eq!(linked.input["load"], json!(10.0));
+    assert_eq!(linked.links.iter().find(|x| x.field == "/load").unwrap().value, Some(floor));
+    // Unlinking keeps the last number as a plain input.
+    let unlinked = set("/load", None).unwrap();
+    assert_eq!(unlinked.input["load"], json!(10.0));
+    assert!(unlinked.links.iter().all(|x| x.value.is_none()));
+}
+
+#[test]
+fn a_removed_value_shows_its_link_as_broken() {
+    let l = Linked::new();
+    let eng = l.w.person(&[Role::Engineer]);
+    let project = l.w.project(&[&eng]);
+    l.values(project, &[("surface/roof/dead", "load.dead", 15.0, "psf")]);
+    let calc = l.store.create(&eng, project, footing()).unwrap();
+    assert_eq!(calc.input["load"], json!(15.0));
+    l.values(project, &[]); // the surface was deleted from the criteria
+    let now = l.store.get(&eng, calc.id).unwrap();
+    assert!(now.stale);
+    assert_eq!(now.input["load"], json!(15.0));
 }

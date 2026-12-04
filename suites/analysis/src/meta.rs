@@ -4,7 +4,12 @@ pub struct AnalysisSuite;
 
 /// Criteria only. Runs and their history (spaces 9 and 19) are calc nodes,
 /// declared by `ses_calc_store::SPACES`.
-const SPACES: &[SpaceDecl] = &[spaces::ANALYSIS_CRITERIA, spaces::ANALYSIS_SURFACE];
+const SPACES: &[SpaceDecl] = &[
+    spaces::ANALYSIS_CRITERIA,
+    spaces::ANALYSIS_SURFACE,
+    spaces::CRITERIA_VALUE,
+    spaces::CODE_LIBRARY,
+];
 
 impl SuiteMeta for AnalysisSuite {
     fn id(&self) -> &'static str {

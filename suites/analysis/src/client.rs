@@ -84,3 +84,15 @@ pub async fn lookup_seismic(
 ) -> Result<SeismicLookupResponse, ApiError> {
     api.post(&seismic_lookup(), body).await
 }
+
+/// The project's shared criteria values (nodes calculators link to).
+pub fn project_criteria_values(project: impl Display) -> String {
+    format!("{}/values", project_criteria(project))
+}
+
+pub async fn criteria_values(
+    api: &ApiClient,
+    project: impl Display + Send,
+) -> Result<Vec<CriteriaValueDto>, ApiError> {
+    api.get(&project_criteria_values(project)).await
+}

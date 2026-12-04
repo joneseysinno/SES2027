@@ -133,6 +133,13 @@ pub mod spaces {
 
     // Owned by the drafting suite: one assembly (its parts' fields) per node.
     pub const DRAFT_ASSEMBLY: SpaceDecl = SpaceDecl::new(20, "draft_assembly");
+
+    // Owned by ses-codes: editions, quantity concepts, symbols (shared by all projects).
+    pub const CODE_LIBRARY: SpaceDecl = SpaceDecl::new(21, "code_library");
+
+    // Analysis suite: one shared value (f'c, V, a surface's snow load...) per node.
+    // Calculators link to these instead of copying them. Next free id: 23.
+    pub const CRITERIA_VALUE: SpaceDecl = SpaceDecl::new(22, "criteria_value");
 }
 
 #[cfg(test)]

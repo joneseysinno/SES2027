@@ -41,6 +41,10 @@ pub fn issue(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/issue")
 }
 
+pub fn links(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/links")
+}
+
 pub fn dependents(source: impl Display) -> String {
     format!("{BASE}/sources/{source}/dependents")
 }
@@ -105,4 +109,26 @@ pub async fn list_dependents(
     source: impl Display + Send,
 ) -> Result<Vec<DependentDto>, ApiError> {
     api.get(&dependents(source)).await
+}
+
+/// Link or unlink inputs to shared values; refused (409) unless the node is
+/// still at `revision`.
+pub async fn set_links(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+    body: &SetLinks,
+) -> Result<CalcNodeDto, ApiError> {
+    let path = format!("{}?{}", links(id), ses_ports::ExpectVersion::query(revision));
+    api.put(&path, body).await
+}
+
+/// Link every input that has exactly one matching value in the project.
+pub async fn auto_link(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+) -> Result<CalcNodeDto, ApiError> {
+    let path = format!("{}/auto?{}", links(id), ses_ports::ExpectVersion::query(revision));
+    api.post_empty(&path).await
 }

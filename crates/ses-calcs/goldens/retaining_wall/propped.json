@@ -109,6 +109,11 @@
   "bound": {
     "criteria": {
       "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
       "revision": 0,
       "seismic": null,
       "site": {

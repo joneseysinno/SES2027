@@ -5,6 +5,7 @@ members = [
     "crates/ses-graph",
     "crates/ses-check",
     "crates/ses-calc",
+    "crates/ses-codes",
     "crates/ses-calcs",
     "crates/ses-calc-store",
     "crates/ses-calc-ui",
@@ -60,6 +61,7 @@ ses-ports = { path = "crates/ses-ports" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
+ses-codes = { path = "crates/ses-codes" }
 ses-calcs = { path = "crates/ses-calcs" }
 ses-calc-store = { path = "crates/ses-calc-store" }
 ses-calc-ui = { path = "crates/ses-calc-ui" }
@@ -94,6 +96,8 @@ infinite-db = { version = "=0.5.0", default-features = false, features = ["embed
 # Shared
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Compact payloads: numbered fields, no names on disk (aj, 2026-12-04).
+minicbor = { version = "0.25", features = ["alloc", "derive"] }
 thiserror = "2"
 rust_decimal = { version = "1", features = ["serde-str"] }
 rust_decimal_macros = "1"

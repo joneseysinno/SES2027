@@ -41,6 +41,13 @@ pub trait PortSource: Send + Sync {
     fn current(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {
         Ok(self.resolve(project)?.node)
     }
+
+    /// Make sure the project's shared value nodes (see `ses_codes::values`)
+    /// exist before calcs are linked to them. Sources that publish none
+    /// keep the default.
+    fn publish_values(&self, _project: NodeRef) -> SesResult<()> {
+        Ok(())
+    }
 }
 
 /// What a port read, kept in the calc node (and mirrored on the
@@ -108,6 +115,8 @@ impl Rec {
 }
 
 struct Evaluated {
+    /// The input as evaluated: the caller's, with linked values copied in.
+    input: Value,
     outcome: ses_calc::Outcome,
     bindings: BTreeMap<String, BindingRec>,
     fingerprint: String,
@@ -183,9 +192,18 @@ impl CalcStore {
         engineer(p, "run analyses")?;
         check_project_access(self.graph.as_ref(), p, project, true)?;
         let method = self.registry.find(&new.method).map_err(calc_error)?;
+        // A blank calc starts from the project's values; one created with
+        // inputs (a copy, an import) keeps its numbers unless told to link.
+        let blank = new.input.is_none();
         let input = new.input.unwrap_or_else(|| method.blank());
         check_input(&input)?;
-        let ev = self.evaluate(method.as_ref(), project, &input)?;
+        let links = match &new.links {
+            Some(choices) => self.checked_links(method.as_ref(), project, &[], choices)?,
+            None if blank => self.auto_links(method.as_ref(), project, &[])?,
+            None => Vec::new(),
+        };
+        let ev = self.evaluate(method.as_ref(), project, &input, &links)?;
+        let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
 
         let mut rec = Rec {
@@ -220,6 +238,7 @@ impl CalcStore {
             )),
         ];
         input_links(node, &rec.bindings, &mut ops);
+        link_edges(node, &links, &mut ops);
         self.graph.apply(ops)?;
         self.record(project, p, &format!("ran {}: {}", method.name(), rec.title));
         self.dto(node, project, &rec, &mut Currents::new())
@@ -242,10 +261,11 @@ impl CalcStore {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
         check_input(&save.input)?;
-        let ev = self.evaluate(method.as_ref(), project, &save.input)?;
+        let links = self.links_of(id)?;
+        let ev = self.evaluate(method.as_ref(), project, &save.input, &links)?;
         let title = title(method.as_ref(), &save.title)?;
 
-        let changed = rec.title != title || rec.input != save.input;
+        let changed = rec.title != title || rec.input != ev.input;
         // Pages save on their own every few seconds. Keep one history row
         // per editing session: snapshot the prior state on the first edit
         // after creation, or when the last save is older than the gap.
@@ -258,7 +278,7 @@ impl CalcStore {
             self.snapshot(id, &rec, &mut ops)?;
         }
         rec.title = title;
-        rec.input = save.input;
+        rec.input = ev.input.clone();
         rec.updated_at = Some(now);
         rec.apply(method.as_ref(), ev);
         ops.push(Op::put_json(id, &rec)?);
@@ -303,7 +323,7 @@ impl CalcStore {
         let (project, rec) = self.load(id)?;
         check_project_access(self.graph.as_ref(), p, project, false)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
-        let (input, ev) = self.upgraded(method.as_ref(), project, &rec)?;
+        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec)?;
         Ok(UpgradePreviewDto {
             id,
             from: rec.stored_version(),
@@ -332,7 +352,7 @@ impl CalcStore {
         not_issued(&rec)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         let from = rec.stored_version();
-        let (input, ev) = self.upgraded(method.as_ref(), project, &rec)?;
+        let (input, ev) = self.upgraded(method.as_ref(), project, id, &rec)?;
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
         self.snapshot(id, &rec, &mut ops)?;
         rec.input = input;
@@ -394,6 +414,195 @@ impl CalcStore {
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
         self.changes.changed(&keys::node(id), dto.revision);
         Ok(dto)
+    }
+
+    // --- links to shared values -----------------------------------------
+
+    /// Link (or unlink) inputs to shared values, then recompute and save.
+    /// Each value must be the project's own and denote the concept the
+    /// input expects: a wind speed cannot feed f′c.
+    pub fn set_links(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        body: SetLinks,
+        expect: ExpectVersion,
+    ) -> SesResult<CalcNodeDto> {
+        let (project, rec) = self.load(id)?;
+        let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
+        let have = self.links_of(id)?;
+        let links = self.checked_links(method.as_ref(), project, &have, &body.links)?;
+        self.relink(p, id, links, expect)
+    }
+
+    /// Link every unlinked automatic input that has exactly one candidate value of
+    /// its concept in the project. Inputs with several candidates (a dead
+    /// load: which surface?) are left for the engineer to pick.
+    pub fn auto_link(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        expect: ExpectVersion,
+    ) -> SesResult<CalcNodeDto> {
+        let (project, rec) = self.load(id)?;
+        let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
+        let have = self.links_of(id)?;
+        let links = self.auto_links(method.as_ref(), project, &have)?;
+        self.relink(p, id, links, expect)
+    }
+
+    fn relink(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        links: Vec<(String, NodeRef)>,
+        expect: ExpectVersion,
+    ) -> SesResult<CalcNodeDto> {
+        engineer(p, "link analyses")?;
+        let (project, mut rec) = self.load(id)?;
+        check_project_access(self.graph.as_ref(), p, project, true)?;
+        not_issued(&rec)?;
+        let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
+        pinned(method.as_ref(), &rec)?;
+        let ev = self.evaluate(method.as_ref(), project, &rec.input, &links)?;
+        let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
+        if ev.input != rec.input {
+            self.snapshot(id, &rec, &mut ops)?;
+        }
+        rec.input = ev.input.clone();
+        rec.updated_at = Some(now_ms());
+        rec.apply(method.as_ref(), ev);
+        ops.push(Op::put_json(id, &rec)?);
+        self.unlink_inputs(id, &mut ops)?;
+        for edge in self.graph.edges_at(&id, Some(kinds::LINK))? {
+            if edge.role("consumer") == Some(id) {
+                ops.push(Op::Unlink(edge.id));
+            }
+        }
+        input_links(id, &rec.bindings, &mut ops);
+        link_edges(id, &links, &mut ops);
+        self.graph.apply(ops)?;
+        self.record(project, p, &format!("linked inputs of {}", rec.title));
+        let dto = self.dto(id, project, &rec, &mut Currents::new())?;
+        self.changes.changed(&keys::node(id), dto.revision);
+        Ok(dto)
+    }
+
+    /// `have` with `choices` applied, each checked.
+    fn checked_links(
+        &self,
+        method: &dyn Method,
+        project: NodeRef,
+        have: &[(String, NodeRef)],
+        choices: &[LinkChoice],
+    ) -> SesResult<Vec<(String, NodeRef)>> {
+        let mut out: BTreeMap<String, NodeRef> = have.iter().cloned().collect();
+        for c in choices {
+            let Some(field) = method.links().iter().find(|f| f.path == c.field) else {
+                return Err(SesError::Invalid(format!(
+                    "{} has no linkable input '{}'.",
+                    method.name(),
+                    c.field
+                )));
+            };
+            let Some(node) = c.value else {
+                out.remove(&c.field);
+                continue;
+            };
+            let Some(v) = ses_codes::read_value(self.graph.as_ref(), &node)? else {
+                return Err(SesError::Invalid("That value no longer exists.".into()));
+            };
+            if ses_codes::owner_of(self.graph.as_ref(), &node)? != Some(project) {
+                return Err(SesError::Invalid(format!(
+                    "{} belongs to another project.",
+                    v.label
+                )));
+            }
+            if v.concept.as_deref() != Some(field.concept) {
+                return Err(SesError::Invalid(format!(
+                    "{} is {}, but {} expects {}.",
+                    v.label,
+                    v.concept.as_deref().unwrap_or("untyped"),
+                    field.label,
+                    field.concept
+                )));
+            }
+            out.insert(c.field.clone(), node);
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    fn auto_links(
+        &self,
+        method: &dyn Method,
+        project: NodeRef,
+        have: &[(String, NodeRef)],
+    ) -> SesResult<Vec<(String, NodeRef)>> {
+        let mut out: BTreeMap<String, NodeRef> = have.iter().cloned().collect();
+        if method.links().is_empty() {
+            return Ok(out.into_iter().collect());
+        }
+        for source in &self.sources {
+            source.publish_values(project)?;
+        }
+        let values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        for field in method.links() {
+            if out.contains_key(field.path) || !field.auto {
+                continue;
+            }
+            let mut fits = values.iter().filter(|v| v.concept.as_deref() == Some(field.concept));
+            if let (Some(only), None) = (fits.next(), fits.next()) {
+                out.insert(field.path.to_string(), only.node);
+            }
+        }
+        Ok(out.into_iter().collect())
+    }
+
+    /// The calc's links, field -> value node.
+    fn links_of(&self, id: NodeRef) -> SesResult<Vec<(String, NodeRef)>> {
+        let mut out = Vec::new();
+        for edge in self.graph.edges_at(&id, Some(kinds::LINK))? {
+            if edge.role("consumer") != Some(id) {
+                continue;
+            }
+            if let (Some(field), Some(source)) = (edge.attr("field"), edge.role("source")) {
+                out.push((field.to_string(), source));
+            }
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    fn link_dtos(
+        &self,
+        id: NodeRef,
+        method: &dyn Method,
+        bindings: &[BindingDto],
+    ) -> SesResult<Vec<LinkDto>> {
+        let links = self.links_of(id)?;
+        let mut out = Vec::new();
+        for f in method.links() {
+            let node = links.iter().find(|(p, _)| p == f.path).map(|(_, n)| *n);
+            let value = match node {
+                Some(n) => ses_codes::read_value(self.graph.as_ref(), &n)?,
+                None => None,
+            };
+            let port = link_port(f.path);
+            out.push(LinkDto {
+                field: f.path.to_string(),
+                label: f.label.to_string(),
+                concept: f.concept.to_string(),
+                unit: f.unit.to_string(),
+                value: node,
+                value_label: value.as_ref().map(|v| v.label.clone()),
+                value_now: value
+                    .as_ref()
+                    .and_then(|v| ses_calc::units::convert(v.value, &v.unit, f.unit)),
+                stale: bindings.iter().any(|b| b.port == port && b.stale)
+                    || (node.is_some() && !bindings.iter().any(|b| b.port == port)),
+            });
+        }
+        Ok(out)
     }
 
     // --- queries ---------------------------------------------------------
@@ -479,9 +688,37 @@ impl CalcStore {
         method: &dyn Method,
         project: NodeRef,
         input: &Value,
+        links: &[(String, NodeRef)],
     ) -> SesResult<Evaluated> {
         let mut values = BTreeMap::new();
         let mut bindings = BTreeMap::new();
+        // Linked inputs first: copy each value in, in the unit the method
+        // reads, and remember which version was read.
+        let mut input = input.clone();
+        for (path, node) in links {
+            let Some(field) = method.links().iter().find(|f| f.path == path) else {
+                continue;
+            };
+            let Some(v) = ses_codes::read_value(self.graph.as_ref(), node)? else {
+                continue;
+            };
+            let number = ses_calc::units::convert(v.value, &v.unit, field.unit).ok_or_else(|| {
+                SesError::Invalid(format!(
+                    "{} is in {}, which cannot be read as {}.",
+                    v.label, v.unit, field.unit
+                ))
+            })?;
+            set_pointer(&mut input, path, Value::from(number))?;
+            bindings.insert(
+                link_port(path),
+                BindingRec {
+                    source: Some(*node),
+                    version: Some(v.version),
+                    revision: 0,
+                },
+            );
+        }
+        let input = &input;
         for port in method.ports() {
             let Some(source) = self.sources.iter().find(|s| s.kind() == port.kind) else {
                 continue;
@@ -507,6 +744,7 @@ impl CalcStore {
             .map_err(calc_error)?;
         let fingerprint = fingerprint(method.id(), method.version(), input, &values);
         Ok(Evaluated {
+            input: input.clone(),
             outcome,
             bindings,
             fingerprint,
@@ -518,6 +756,7 @@ impl CalcStore {
         &self,
         method: &dyn Method,
         project: NodeRef,
+        id: NodeRef,
         rec: &Rec,
     ) -> SesResult<(Value, Evaluated)> {
         let from = rec.stored_version();
@@ -528,8 +767,8 @@ impl CalcStore {
             .registry
             .migrate(method, from, rec.input.clone())
             .map_err(calc_error)?;
-        let ev = self.evaluate(method, project, &input)?;
-        Ok((input, ev))
+        let ev = self.evaluate(method, project, &input, &self.links_of(id)?)?;
+        Ok((ev.input.clone(), ev))
     }
 
     fn snapshot(&self, id: NodeRef, rec: &Rec, ops: &mut Vec<Op>) -> SesResult<()> {
@@ -631,9 +870,15 @@ impl CalcStore {
                     PortKind::Json
                 })
         };
+        let links = self.links_of(id)?;
         let mut out = Vec::new();
         for (port, b) in recorded {
-            let now = self.current(project, kind_of(&port), cache)?;
+            let now = match port.strip_prefix(LINK_PREFIX) {
+                // A linked input is current while the link still points at
+                // the same value node and that node has not moved.
+                Some(path) => links.iter().find(|(f, _)| f == path).map(|(_, n)| *n),
+                None => self.current(project, kind_of(&port), cache)?,
+            };
             let stale = if now != b.source {
                 true
             } else {
@@ -667,6 +912,10 @@ impl CalcStore {
             None => (rec.calculator.clone(), stored),
         };
         let bindings = self.bindings(id, project, rec, method.as_deref(), cache)?;
+        let links = match &method {
+            Some(m) => self.link_dtos(id, m.as_ref(), &bindings)?,
+            None => Vec::new(),
+        };
         Ok(CalcNodeDto {
             id,
             project,
@@ -684,6 +933,7 @@ impl CalcStore {
             fingerprint: rec.fingerprint.clone(),
             stale: bindings.iter().any(|b| b.stale),
             bindings,
+            links,
             author: rec.author,
             created_at: rec.created_at,
             updated_at: rec.updated_at,
@@ -715,6 +965,48 @@ fn input_links(id: NodeRef, bindings: &BTreeMap<String, BindingRec>, ops: &mut V
         }
         ops.push(Op::Link(edge));
     }
+}
+
+/// Bindings of linked inputs are named `field:<json pointer>`.
+const LINK_PREFIX: &str = "field:";
+
+fn link_port(path: &str) -> String {
+    format!("{LINK_PREFIX}{path}")
+}
+
+fn link_edges(id: NodeRef, links: &[(String, NodeRef)], ops: &mut Vec<Op>) {
+    for (field, source) in links {
+        ops.push(Op::Link(
+            NewEdge::new(
+                kinds::LINK,
+                vec![
+                    Endpoint::new("consumer", id),
+                    Endpoint::new("source", *source),
+                ],
+            )
+            .attr("field", field.clone()),
+        ));
+    }
+}
+
+/// Write `value` at JSON pointer `path`, creating objects on the way.
+fn set_pointer(root: &mut Value, path: &str, value: Value) -> SesResult<()> {
+    let bad = || SesError::Internal(format!("bad link path '{path}'"));
+    let mut at = root;
+    let mut parts = path.strip_prefix('/').ok_or_else(bad)?.split('/').peekable();
+    while let Some(part) = parts.next() {
+        let key = part.replace("~1", "/").replace("~0", "~");
+        if !at.is_object() {
+            *at = Value::Object(Default::default());
+        }
+        let obj = at.as_object_mut().ok_or_else(bad)?;
+        if parts.peek().is_none() {
+            obj.insert(key, value);
+            return Ok(());
+        }
+        at = obj.entry(key).or_insert_with(|| Value::Object(Default::default()));
+    }
+    Err(bad())
 }
 
 /// True when any calc read `node` (new `calc.input` or legacy

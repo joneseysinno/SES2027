@@ -20,6 +20,8 @@ pub enum Dim {
     Angle,
     /// Plain number: a factor, a coefficient, a count.
     Ratio,
+    /// Velocity (mph, m/s): basic wind speed.
+    Speed,
 }
 
 /// (unit, dimension, factor to SI base: m, kN, kN/m, kPa, kN/m³, deg, 1).
@@ -43,6 +45,8 @@ const UNITS: &[(&str, Dim, f64)] = &[
     ("pcf", Dim::UnitWeight, 0.157_087_463_844_475),
     ("kN/m³", Dim::UnitWeight, 1.0),
     ("deg", Dim::Angle, 1.0),
+    ("mph", Dim::Speed, 0.447_04),
+    ("m/s", Dim::Speed, 1.0),
     ("", Dim::Ratio, 1.0),
     ("g", Dim::Ratio, 1.0),
 ];
@@ -52,6 +56,11 @@ fn find(unit: &str) -> Option<(Dim, f64)> {
         .iter()
         .find(|(u, ..)| *u == unit)
         .map(|(_, d, f)| (*d, *f))
+}
+
+/// The dimension of `unit`, if SES knows the unit.
+pub fn dim_of(unit: &str) -> Option<Dim> {
+    find(unit).map(|(d, _)| d)
 }
 
 /// `value` in `from`, expressed in `to`. `None` if either is unknown or the
@@ -77,6 +86,7 @@ pub fn metric(unit: &str) -> &str {
         "psf" | "ksf" => "kPa",
         "psi" | "ksi" => "MPa",
         "pcf" => "kN/m³",
+        "mph" => "m/s",
         other => other,
     }
 }

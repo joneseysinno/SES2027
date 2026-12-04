@@ -175,6 +175,14 @@ impl Method for FoundationCalc {
         MethodVersion::legacy(VERSION)
     }
 
+    /// Inputs that can read the project's shared criteria values.
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const LINKS: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::new("/allowable_pressure_psf", "Allowable bearing", "soil.bearing_allowable", "psf"),
+        ];
+        LINKS
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(FoundationInput::default())
             .unwrap_or(Value::Object(Default::default()))

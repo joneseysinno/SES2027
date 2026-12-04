@@ -186,6 +186,22 @@ impl GraphDb {
         (!last.tombstone() && last.scope().0 == node.space as u64).then(|| last.payload().to_vec())
     }
 
+    /// Payloads since the last delete, oldest first (see [`Graph::history`]).
+    pub(crate) fn payload_history(&self, node: &NodeRef) -> Vec<Vec<u8>> {
+        let mut out = Vec::new();
+        for claim in self.revisions(node) {
+            if claim.scope().0 != node.space as u64 {
+                continue;
+            }
+            if claim.tombstone() {
+                out.clear();
+            } else {
+                out.push(claim.payload().to_vec());
+            }
+        }
+        out
+    }
+
     pub(crate) fn count_version(&self, node: &NodeRef) -> u64 {
         let mut version = 0;
         for claim in self.revisions(node) {
@@ -294,6 +310,11 @@ impl Graph for GraphDb {
     fn version(&self, node: &NodeRef) -> GraphResult<u64> {
         self.check_declared(node.space)?;
         Ok(self.count_version(node))
+    }
+
+    fn history(&self, node: &NodeRef) -> GraphResult<Vec<Vec<u8>>> {
+        self.check_declared(node.space)?;
+        Ok(self.payload_history(node))
     }
 
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {

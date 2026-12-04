@@ -51,8 +51,12 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     (stored calcs then need a reviewed upgrade); write a `migrate` step for
     input shape changes. Describe inputs (`Method::schema`, `sketch`)
     so `ses-calc-ui` generates the screen; rules tying inputs together go
-    in `Method::edit`. See
-    [docs/architecture/calculations.md](docs/architecture/calculations.md).
+    in `Method::edit`. Inputs that are really a project value (f′c, fy,
+    bearing, a surface's loads) are declared in `Method::links` with their
+    quantity concept from `ses-codes`; never copy criteria into a method by
+    hand. See
+    [docs/architecture/calculations.md](docs/architecture/calculations.md)
+    and [ADR 0005](docs/decisions/0005-shared-values-and-code-library.md).
 
 ## Before you finish
 

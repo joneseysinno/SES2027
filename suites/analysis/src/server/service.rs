@@ -17,6 +17,8 @@ pub struct AnalysisService {
     http: Arc<dyn HttpGet>,
     pub(crate) changes: Arc<dyn ses_ports::ChangeLog>,
     pub(crate) calcs: Arc<CalcStore>,
+    /// Code library ids (quantities), seeded into the graph on first use.
+    library: ses_codes::LibraryCache,
 }
 
 impl AnalysisService {
@@ -31,7 +33,14 @@ impl AnalysisService {
             http: Arc::new(ReqwestGet),
             changes: Arc::new(ses_ports::NoChanges),
             calcs,
+            library: ses_codes::LibraryCache::default(),
         }
+    }
+
+    /// The code library index. Seeds the library into the graph once per
+    /// process (idempotent: unchanged definitions write nothing).
+    pub(crate) fn library(&self) -> SesResult<Arc<ses_codes::LibraryIndex>> {
+        Ok(self.library.get(self.graph.as_ref())?)
     }
 
     /// Announce saves on the server's change feed (see `ses_ports::changes`).
@@ -50,6 +59,7 @@ impl AnalysisService {
             method: new.calculator,
             title: new.title,
             input: new.input,
+            links: None,
         };
         self.calcs.create(p, project, node).map(RunDto::from)
     }
