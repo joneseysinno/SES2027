@@ -1,0 +1,830 @@
+//! The retaining wall described as data: every engineer input with its
+//! unit, limits, symbol, governing clause, sketch item and the checks it
+//! drives, plus a sketch drawn from the values. Screens and reports are
+//! generated from this (see `ses_calc::schema`).
+
+use serde_json::{Value, json};
+use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
+use ses_calc::sketch::{Fill, Item, Sketch, Stroke};
+use ses_calc::units::Dim;
+
+use crate::inputs::{Inputs, LoadPlace, WallType};
+
+const MOMENT: &str = "Moment";
+const SHEAR: &str = "Shear";
+const BEARING: &str = "Bearing";
+const OVERTURNING: &str = "Overturning";
+const SLIDING: &str = "Sliding";
+const ALL: &[&str] = &[MOMENT, SHEAR, BEARING, OVERTURNING, SLIDING];
+const STABILITY: &[&str] = &[BEARING, OVERTURNING, SLIDING];
+
+fn aci(loc: &str, title: &str) -> ClauseRef {
+    ClauseRef::new("aci-318-19", loc, title)
+}
+fn ibc(loc: &str, title: &str) -> ClauseRef {
+    ClauseRef::new("ibc-2021", loc, title)
+}
+fn asce(loc: &str, title: &str) -> ClauseRef {
+    ClauseRef::new("asce-7-22", loc, title)
+}
+fn bowles(loc: &str, title: &str) -> ClauseRef {
+    ClauseRef::new("bowles-5", loc, title)
+}
+
+fn cantilever() -> When {
+    When::is("/kind", &[json!("Cantilever")])
+}
+fn propped() -> When {
+    When::is("/kind", &[json!("Propped")])
+}
+
+fn bars() -> Kind {
+    Kind::choice(&[
+        ("N3", "#3"),
+        ("N4", "#4"),
+        ("N5", "#5"),
+        ("N6", "#6"),
+        ("N7", "#7"),
+        ("N8", "#8"),
+        ("N9", "#9"),
+        ("N10", "#10"),
+        ("N11", "#11"),
+    ])
+}
+
+fn spacing() -> Kind {
+    Kind::range(Dim::Length, "in", Some(3.0), Some(18.0))
+}
+
+fn cover() -> Kind {
+    Kind::range(Dim::Length, "in", Some(0.75), Some(4.0))
+}
+
+/// Every input a designer sets, grouped as the report reads.
+pub fn schema() -> Schema {
+    let groups = vec![
+        Group::new("system", "Wall"),
+        Group::new("geometry", "Geometry").note(
+            "Click a dimension on the sketch to edit it. The stem and footing sizes are starting points: the designer may thicken them.",
+        ),
+        Group::new("soil", "Soil"),
+        Group::new("seismic", "Seismic earth pressure")
+            .note("IBC 1803.5.12 requires it for Seismic Design Category D, E and F."),
+        Group::new("stability", "Stability (cantilever)").when(cantilever()),
+        Group::new("loads", "Loads")
+            .note("A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together."),
+        Group::new("concrete", "Concrete and reinforcement"),
+        Group::new("design", "Designer limits"),
+    ];
+
+    let inputs = vec![
+        // --- system ---------------------------------------------------------
+        InputSpec::new(
+            "/kind",
+            "Wall type",
+            "system",
+            Kind::choice(&[
+                ("Cantilever", "Cantilever retaining wall"),
+                ("Propped", "Supported at the top (basement wall)"),
+            ]),
+        )
+        .help("Switching type also switches the usual earth pressure: at rest for a wall that cannot yield, active for one that can.")
+        .drives(ALL),
+        InputSpec::new(
+            "/wall/base",
+            "Stem base",
+            "system",
+            Kind::choice(&[("Pinned", "Pinned (free to rotate)"), ("Fixed", "Fixed in the footing")]),
+        )
+        .when(propped())
+        .help("A basement wall is usually taken as pinned at the footing and the floor above.")
+        .drives(&[MOMENT, SHEAR]),
+        InputSpec::new("/cant/slab", "Slab against the stem at the base", "system", Kind::Toggle)
+            .when(cantilever())
+            .help("A basement slab cast against the exposed face holds the base horizontally, so sliding is carried by the slab.")
+            .drives(&[SLIDING]),
+        // --- geometry -------------------------------------------------------
+        InputSpec::new(
+            "/wall/height",
+            "Stem height",
+            "geometry",
+            Kind::range(Dim::Length, "ft", Some(2.0), Some(30.0)),
+        )
+        .symbol("H")
+        .help("Top of footing to the top of the stem (to the floor that props it, for a basement wall).")
+        .sketch("H")
+        .drives(ALL),
+        InputSpec::new(
+            "/wall/backfill",
+            "Retained height",
+            "geometry",
+            Kind::range(Dim::Length, "ft", Some(0.0), Some(30.0)),
+        )
+        .symbol("h")
+        .help("Soil height above the top of footing on the backfill side.")
+        .sketch("hb")
+        .drives(ALL),
+        InputSpec::new(
+            "/wall/thickness",
+            "Stem thickness",
+            "geometry",
+            Kind::range(Dim::Length, "in", Some(6.0), Some(36.0)),
+        )
+        .symbol("t")
+        .code(aci("11.3.1.1", "Minimum wall thickness"))
+        .sketch("t")
+        .drives(&[MOMENT, SHEAR, OVERTURNING]),
+        InputSpec::new(
+            "/footing/width",
+            "Footing width",
+            "geometry",
+            Kind::range(Dim::Length, "ft", Some(1.0), Some(30.0)),
+        )
+        .symbol("B")
+        .code(aci("13.3.1.1", "Base area from unfactored loads and permissible bearing pressure"))
+        .sketch("B")
+        .drives(STABILITY),
+        InputSpec::new(
+            "/footing/heel",
+            "Heel (beyond the soil face)",
+            "geometry",
+            Kind::range(Dim::Length, "in", Some(0.0), Some(240.0)),
+        )
+        .symbol("L_heel")
+        .sketch("heel")
+        .drives(&[BEARING, OVERTURNING, SLIDING, MOMENT]),
+        InputSpec::new(
+            "/footing/thickness",
+            "Footing thickness",
+            "geometry",
+            Kind::range(Dim::Length, "in", Some(8.0), Some(48.0)),
+        )
+        .symbol("h_f")
+        .code(aci("13.3.1.2", "Depth of footing above bottom reinforcement at least 6 in."))
+        .sketch("tf")
+        .drives(&[SHEAR, MOMENT, OVERTURNING]),
+        InputSpec::new(
+            "/cant/toe_soil",
+            "Soil over the toe",
+            "geometry",
+            Kind::range(Dim::Length, "ft", Some(0.0), Some(10.0)),
+        )
+        .symbol("h_s")
+        .when(cantilever())
+        .sketch("hs")
+        .drives(&[SLIDING, BEARING]),
+        InputSpec::new(
+            "/cant/slope",
+            "Backfill slope",
+            "geometry",
+            Kind::range(Dim::Angle, "deg", Some(0.0), Some(45.0)),
+        )
+        .symbol("β")
+        .when(cantilever())
+        .help("Must be flatter than the soil's friction angle.")
+        .code(bowles("11", "Lateral earth pressure: sloping backfill"))
+        .sketch("beta")
+        .drives(ALL),
+        InputSpec::new(
+            "/footing/slab",
+            "Slab on grade",
+            "geometry",
+            Kind::range(Dim::Length, "in", Some(0.0), Some(12.0)),
+        )
+        .help("Drawn; for a basement wall it provides the sliding restraint.")
+        .sketch("slab")
+        .advanced(),
+        // --- soil -----------------------------------------------------------
+        InputSpec::new(
+            "/soil/gamma",
+            "Unit weight",
+            "soil",
+            Kind::range(Dim::UnitWeight, "pcf", Some(80.0), Some(150.0)),
+        )
+        .symbol("γ")
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/phi",
+            "Friction angle",
+            "soil",
+            Kind::range(Dim::Angle, "deg", Some(0.0), Some(45.0)),
+        )
+        .symbol("φ")
+        .code(bowles("11", "Rankine and at-rest coefficients from φ"))
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/cohesion",
+            "Cohesion",
+            "soil",
+            Kind::range(Dim::Pressure, "psf", Some(0.0), Some(2000.0)),
+        )
+        .symbol("c")
+        .advanced()
+        .drives(&[SLIDING]),
+        InputSpec::new(
+            "/soil/q_allow",
+            "Allowable bearing pressure",
+            "soil",
+            Kind::range(Dim::Pressure, "psf", Some(500.0), Some(12000.0)),
+        )
+        .symbol("q_a")
+        .code(ibc("1806.2", "Presumptive load-bearing values"))
+        .drives(&[BEARING]),
+        InputSpec::new(
+            "/soil/lateral",
+            "Lateral pressure",
+            "soil",
+            Kind::choice(&[
+                ("AtRest", "At rest, K₀ = 1 − sin φ (wall cannot yield)"),
+                ("Active", "Active, Rankine Kₐ (wall can yield)"),
+                ("EquivalentFluid", "Equivalent fluid pressure from the report"),
+            ]),
+        )
+        .code(bowles("11", "At-rest and active earth pressure"))
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/efp",
+            "Equivalent fluid pressure",
+            "soil",
+            Kind::range(Dim::UnitWeight, "pcf", Some(20.0), Some(150.0)),
+        )
+        .symbol("EFP")
+        .when(When::is("/soil/lateral", &[json!("EquivalentFluid")]))
+        .drives(ALL),
+        InputSpec::new(
+            "/cant/friction",
+            "Base friction coefficient",
+            "soil",
+            Kind::Number {
+                dim: Dim::Ratio,
+                unit: String::new(),
+                min: Some(0.1),
+                max: Some(0.8),
+                optional: true,
+            },
+        )
+        .symbol("μ")
+        .when(cantilever())
+        .help("Leave blank to use tan(⅔ φ).")
+        .code(ibc("1806.2", "Lateral sliding resistance"))
+        .drives(&[SLIDING]),
+        InputSpec::new("/cant/passive", "Count passive resistance at the toe", "soil", Kind::Toggle)
+            .when(cantilever())
+            .help("Needs soil over the toe that will not be dug out. The sliding factor of safety rises to 2.0.")
+            .drives(&[SLIDING]),
+        InputSpec::new("/soil/report", "Geotechnical report", "soil", Kind::Text { multiline: false })
+            .advanced(),
+        // --- seismic --------------------------------------------------------
+        InputSpec::new(
+            "/soil/seismic",
+            "Method",
+            "seismic",
+            Kind::choice(&[
+                ("None", "None (static only)"),
+                ("MononobeOkabe", "Mononobe–Okabe"),
+                ("SeedWhitman", "Seed–Whitman"),
+                ("Wood", "Wood (wall that cannot yield)"),
+                ("ReportPressure", "Seismic pressure c·H from the report"),
+                ("IncludedInReport", "Included in the reported lateral pressure"),
+            ]),
+        )
+        .code(ibc("1803.5.12", "Seismic lateral earth pressure, SDC D–F"))
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/kh",
+            "Horizontal seismic coefficient",
+            "seismic",
+            Kind::range(Dim::Ratio, "g", Some(0.0), Some(1.0)),
+        )
+        .symbol("k_h")
+        .when(When::is(
+            "/soil/seismic",
+            &[json!("MononobeOkabe"), json!("SeedWhitman"), json!("Wood")],
+        ))
+        .help("⅔ PGA_M for the design earthquake, halved for a wall that can slide or tilt a little.")
+        .code(asce("11.8.3", "PGA_M for the geotechnical investigation"))
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/seismic_coef",
+            "Seismic pressure coefficient",
+            "seismic",
+            Kind::range(Dim::UnitWeight, "pcf", Some(0.0), Some(100.0)),
+        )
+        .symbol("c")
+        .when(When::is("/soil/seismic", &[json!("ReportPressure")]))
+        .help("Seismic pressure p = c·H, psf per ft of retained height.")
+        .drives(ALL),
+        InputSpec::new("/soil/inertia", "Include wall inertia", "seismic", Kind::Toggle)
+            .when(When::is_not("/soil/seismic", &[json!("None")]))
+            .code(ClauseRef::new("aashto-lrfd-9", "11.6.5.1", "Seismic inertia of the wall and the soil over the heel"))
+            .drives(ALL),
+        // --- stability (cantilever) ------------------------------------------
+        InputSpec::new(
+            "/cant/fs_overturning",
+            "Required FS, overturning",
+            "stability",
+            Kind::range(Dim::Ratio, "", Some(1.0), Some(3.0)),
+        )
+        .symbol("FS_OT")
+        .code(ibc("1807.2.3", "Safety factor 1.5 against overturning and sliding"))
+        .drives(&[OVERTURNING]),
+        InputSpec::new(
+            "/cant/fs_sliding",
+            "Required FS, sliding",
+            "stability",
+            Kind::range(Dim::Ratio, "", Some(1.0), Some(3.0)),
+        )
+        .symbol("FS_S")
+        .code(ibc("1807.2.3", "Safety factor 1.5 against overturning and sliding"))
+        .drives(&[SLIDING]),
+        InputSpec::new(
+            "/cant/top_ecc",
+            "Eccentricity of loads on top",
+            "stability",
+            Kind::range(Dim::Length, "in", Some(-24.0), Some(24.0)),
+        )
+        .symbol("e")
+        .help("From the stem centreline, positive toward the exposed face.")
+        .advanced()
+        .drives(&[MOMENT, OVERTURNING]),
+        InputSpec::new(
+            "/cant/wind_top",
+            "Wind at the top of the stem",
+            "stability",
+            Kind::range(Dim::LineLoad, "plf", Some(0.0), Some(5000.0)),
+        )
+        .symbol("W")
+        .help("Strength level, from a wall or building above. Checked in both directions.")
+        .code(asce("2.3.1", "Strength load combinations"))
+        .sketch("wind")
+        .drives(ALL),
+        InputSpec::new(
+            "/cant/seismic_top",
+            "Seismic at the top of the stem",
+            "stability",
+            Kind::range(Dim::LineLoad, "plf", Some(0.0), Some(5000.0)),
+        )
+        .symbol("E")
+        .code(asce("2.3.6", "Load combinations with seismic load effects"))
+        .drives(ALL),
+        // --- loads ----------------------------------------------------------
+        InputSpec::new(
+            "/loads/lines",
+            "Load lines",
+            "loads",
+            Kind::Table {
+                columns: vec![
+                    InputSpec::new("/title", "Title", "loads", Kind::Text { multiline: false }),
+                    InputSpec::new(
+                        "/kind",
+                        "Kind",
+                        "loads",
+                        Kind::choice(&[("Dead", "Dead (D)"), ("Live", "Live (L)"), ("RoofLive", "Roof live (Lr)"), ("Snow", "Snow (S)")]),
+                    ),
+                    InputSpec::new(
+                        "/place",
+                        "Where",
+                        "loads",
+                        Kind::choice(&[("WallTop", "Top of wall (plf)"), ("Backfill", "Backfill surcharge (psf)")]),
+                    ),
+                    InputSpec::new("/value", "Value", "loads", Kind::range(Dim::Ratio, "", Some(0.0), None)),
+                ],
+                blank: json!({ "title": "", "kind": "Dead", "place": "WallTop", "value": 0.0 }),
+            },
+        )
+        .code(asce("2.3.1", "Strength load combinations"))
+        .sketch("loads")
+        .drives(ALL),
+        // --- concrete -------------------------------------------------------
+        InputSpec::new(
+            "/wall/fc",
+            "Concrete strength",
+            "concrete",
+            Kind::range(Dim::Pressure, "psi", Some(2500.0), Some(10000.0)),
+        )
+        .symbol("f′c")
+        .code(aci("19.2.1.1", "Limits for f′c"))
+        .drives(&[MOMENT, SHEAR]),
+        InputSpec::new(
+            "/wall/fy",
+            "Reinforcement yield strength",
+            "concrete",
+            Kind::range(Dim::Pressure, "psi", Some(40000.0), Some(80000.0)),
+        )
+        .symbol("f_y")
+        .code(aci("20.2.2.4", "Nonprestressed deformed reinforcement"))
+        .drives(&[MOMENT]),
+        InputSpec::new(
+            "/wall/gamma_c",
+            "Concrete unit weight",
+            "concrete",
+            Kind::range(Dim::UnitWeight, "pcf", Some(90.0), Some(160.0)),
+        )
+        .symbol("w_c")
+        .advanced()
+        .drives(STABILITY),
+        InputSpec::new("/wall/vert_inside/bar", "Stem bars, exposed face", "concrete", bars())
+            .drives(&[MOMENT]),
+        InputSpec::new("/wall/vert_inside/spacing", "spacing", "concrete", spacing())
+            .symbol("s")
+            .code(aci("11.7.2.1", "Maximum spacing of longitudinal reinforcement"))
+            .drives(&[MOMENT]),
+        InputSpec::new("/wall/cover_inside", "cover", "concrete", cover())
+            .code(aci("20.5.1.3.1", "Specified concrete cover"))
+            .drives(&[MOMENT, SHEAR]),
+        InputSpec::new("/wall/vert_outside/bar", "Stem bars, soil face", "concrete", bars())
+            .drives(&[MOMENT]),
+        InputSpec::new("/wall/vert_outside/spacing", "spacing", "concrete", spacing())
+            .drives(&[MOMENT]),
+        InputSpec::new("/wall/cover_outside", "cover", "concrete", cover())
+            .code(aci("20.5.1.3.1", "Specified concrete cover: exposed to earth"))
+            .drives(&[MOMENT, SHEAR]),
+        InputSpec::new("/wall/horiz/bar", "Horizontal bars, each face", "concrete", bars()),
+        InputSpec::new("/wall/horiz/spacing", "spacing", "concrete", spacing())
+            .code(aci("11.6.1", "Minimum wall reinforcement")),
+        InputSpec::new("/footing/bars/bar", "Footing bottom bars", "concrete", bars())
+            .drives(&[MOMENT]),
+        InputSpec::new("/footing/bars/spacing", "spacing", "concrete", spacing())
+            .drives(&[MOMENT]),
+        InputSpec::new("/footing/cover", "cover", "concrete", cover())
+            .code(aci("20.5.1.3.1", "Cast against and permanently in contact with ground: 3 in."))
+            .drives(&[MOMENT, SHEAR]),
+        InputSpec::new("/footing/top_bars/bar", "Heel top bars", "concrete", bars())
+            .when(cantilever())
+            .drives(&[MOMENT]),
+        InputSpec::new("/footing/top_bars/spacing", "spacing", "concrete", spacing())
+            .when(cantilever())
+            .drives(&[MOMENT]),
+        InputSpec::new("/footing/gross_bearing", "Bearing on a gross basis", "concrete", Kind::Toggle)
+            .help("Count the backfill and surcharge over the heel as footing load (conservative).")
+            .advanced()
+            .drives(&[BEARING]),
+        // --- designer -------------------------------------------------------
+        InputSpec::new(
+            "/design/thickness",
+            "Keep stem thickness",
+            "design",
+            Kind::Number {
+                dim: Dim::Length,
+                unit: "in".into(),
+                min: Some(6.0),
+                max: Some(36.0),
+                optional: true,
+            },
+        )
+        .help("Blank lets the designer choose the thickness.")
+        .drives(&[MOMENT, SHEAR]),
+        InputSpec::new("/design/max_bar", "Largest bar allowed", "design", bars()),
+    ];
+
+    Schema {
+        groups,
+        inputs,
+        sketch: true,
+        layout: Some(Layout {
+            columns: vec![
+                vec!["system".into(), "geometry".into(), "loads".into()],
+                vec![
+                    "soil".into(),
+                    "seismic".into(),
+                    "stability".into(),
+                    "concrete".into(),
+                    "design".into(),
+                ],
+            ],
+            sketch: SketchPlace::Top,
+        }),
+    }
+}
+
+/// Feet and inches to the nearest half inch: 12'-6", 8".
+fn ft_in(ft: f64) -> String {
+    let total = (ft * 24.0).round() / 2.0;
+    let feet = (total / 12.0).trunc();
+    let inches = total - feet * 12.0;
+    let inch = if inches.fract() == 0.0 {
+        format!("{inches:.0}")
+    } else {
+        format!("{inches:.1}")
+    };
+    if feet == 0.0 {
+        format!("{inch}\"")
+    } else {
+        format!("{feet:.0}'-{inch}\"")
+    }
+}
+
+/// The wall drawn from its inputs: footing, stem, backfill, toe soil,
+/// slope, slab or diaphragm, loads, and a dimension for each sized input.
+/// Origin at the toe end of the top of footing; feet; y up.
+pub fn sketch(i: &Inputs) -> Sketch {
+    let mut s = Sketch::default();
+    let cant = i.kind == WallType::Cantilever;
+    let h = i.wall.height.max(0.5);
+    let hb = i.wall.backfill.clamp(0.0, h);
+    let t = (i.wall.thickness / 12.0).max(0.25);
+    let b = i.footing.width.max(t);
+    let tf = (i.footing.thickness / 12.0).max(0.25);
+    let heel = (i.footing.heel / 12.0).max(0.0);
+    let mut toe = b - heel - t;
+    if toe < -1e-9 {
+        s.warnings.push(format!(
+            "The heel ({}) and stem ({}) are wider than the footing ({}): there is no toe.",
+            ft_in(heel),
+            ft_in(t),
+            ft_in(b)
+        ));
+        toe = 0.0;
+    }
+    if i.wall.backfill > i.wall.height + 1e-9 {
+        s.warnings.push("The retained height is above the top of the stem.".into());
+    }
+    let (x0, x1) = (toe, toe + t); // exposed face, soil face
+    let size = h.max(b);
+    let off = size * 0.07;
+
+    // Soil behind (drawn first, under the concrete).
+    let slope = if cant { i.cant.slope.clamp(0.0, 60.0) } else { 0.0 };
+    let run = size * 0.35;
+    let rise = run * slope.to_radians().tan();
+    let back = b.max(x1 + run) + size * 0.15;
+    s.items.push(Item::Region {
+        id: "backfill".into(),
+        points: vec![[x1, -tf], [back, -tf], [back, hb + rise], [x1 + run, hb + rise], [x1, hb]],
+        fill: Fill::Soil,
+    });
+    // Soil in front.
+    let front = -size * 0.15;
+    let hs = if cant { i.cant.toe_soil.max(0.0) } else { 0.0 };
+    s.items.push(Item::Region {
+        id: "front".into(),
+        points: vec![[front, -tf], [x0, -tf], [x0, hs], [front, hs]],
+        fill: Fill::Soil,
+    });
+    s.items.push(Item::Line { a: [front, hs], b: [x0, hs], stroke: Stroke::Ground });
+    s.items.push(Item::Line { a: [x1, hb], b: [x1 + run, hb + rise], stroke: Stroke::Ground });
+    s.items.push(Item::Line { a: [x1 + run, hb + rise], b: [back, hb + rise], stroke: Stroke::Ground });
+
+    // Concrete.
+    s.items.push(Item::Region {
+        id: "footing".into(),
+        points: vec![[0.0, -tf], [b, -tf], [b, 0.0], [0.0, 0.0]],
+        fill: Fill::Concrete,
+    });
+    s.items.push(Item::Region {
+        id: "stem".into(),
+        points: vec![[x0, 0.0], [x1, 0.0], [x1, h], [x0, h]],
+        fill: Fill::Concrete,
+    });
+
+    // Slab on grade and, for a basement wall, the floor that props the top.
+    let slab = (i.footing.slab / 12.0).max(0.0);
+    let slab_here = !cant || i.cant.slab;
+    if slab_here && slab > 0.0 {
+        s.items.push(Item::Region {
+            id: "slab".into(),
+            points: vec![[front, 0.0], [x0, 0.0], [x0, slab], [front, slab]],
+            fill: Fill::Concrete,
+        });
+        s.items.push(Item::Label {
+            id: "slab".into(),
+            at: [front + size * 0.02, slab + size * 0.02],
+            text: format!("slab {}", ft_in(slab)),
+            input: Some("/footing/slab".into()),
+        });
+    }
+    if !cant {
+        let d = (size * 0.04).max(0.5);
+        s.items.push(Item::Region {
+            id: "diaphragm".into(),
+            points: vec![[front, h - d], [x0, h - d], [x0, h], [front, h]],
+            fill: Fill::Structure,
+        });
+        s.items.push(Item::Label {
+            id: "diaphragm".into(),
+            at: [front + size * 0.02, h + size * 0.02],
+            text: "floor (props the top)".into(),
+            input: None,
+        });
+    }
+
+    // Dimensions.
+    s.items.push(Item::Dim {
+        id: "H".into(),
+        a: [x0, 0.0],
+        b: [x0, h],
+        offset: (x0 - front) + off * 0.5,
+        text: format!("H = {}", ft_in(h)),
+        input: Some("/wall/height".into()),
+    });
+    s.items.push(Item::Dim {
+        id: "t".into(),
+        a: [x0, h],
+        b: [x1, h],
+        // Above the load arrow on the stem, when there is one.
+        offset: if top_load(i) > 0.0 { off * 1.5 + size * 0.12 } else { off },
+        text: format!("t = {}", ft_in(t)),
+        input: Some("/wall/thickness".into()),
+    });
+    s.items.push(Item::Dim {
+        id: "hb".into(),
+        a: [back, hb],
+        b: [back, 0.0],
+        offset: off,
+        text: format!("h = {}", ft_in(hb)),
+        input: Some("/wall/backfill".into()),
+    });
+    s.items.push(Item::Dim {
+        id: "B".into(),
+        a: [b, -tf],
+        b: [0.0, -tf],
+        offset: off * 2.0,
+        text: format!("B = {}", ft_in(b)),
+        input: Some("/footing/width".into()),
+    });
+    if heel > 0.0 {
+        s.items.push(Item::Dim {
+            id: "heel".into(),
+            a: [b, -tf],
+            b: [x1, -tf],
+            offset: off,
+            text: format!("heel {}", ft_in(heel)),
+            input: Some("/footing/heel".into()),
+        });
+    }
+    s.items.push(Item::Dim {
+        id: "tf".into(),
+        a: [0.0, -tf],
+        b: [0.0, 0.0],
+        offset: off,
+        text: ft_in(tf),
+        input: Some("/footing/thickness".into()),
+    });
+    if cant && hs > 0.0 {
+        s.items.push(Item::Dim {
+            id: "hs".into(),
+            a: [front, 0.0],
+            b: [front, hs],
+            offset: off * 0.6,
+            text: format!("h_s = {}", ft_in(hs)),
+            input: Some("/cant/toe_soil".into()),
+        });
+    }
+    if cant {
+        s.items.push(Item::Label {
+            id: "beta".into(),
+            at: [x1 + run * 0.55, hb + rise * 0.55 + size * 0.04],
+            text: format!("β = {slope:.0}°"),
+            input: Some("/cant/slope".into()),
+        });
+    }
+
+    // Loads: vertical on top of the stem, surcharge on the backfill,
+    // horizontal wind at the top of a cantilever stem.
+    let top = top_load(i);
+    let surcharge: f64 = i
+        .loads
+        .lines
+        .iter()
+        .filter(|l| l.place == LoadPlace::Backfill)
+        .map(|l| l.value)
+        .sum();
+    let arrow = size * 0.12;
+    if top > 0.0 {
+        s.items.push(Item::Arrow {
+            id: "loads".into(),
+            at: [(x0 + x1) / 2.0, h],
+            dir: [0.0, -arrow],
+            text: format!("{top:.0} plf"),
+            input: Some("/loads/lines".into()),
+        });
+    }
+    if surcharge > 0.0 {
+        for k in 0..3 {
+            let x = x1 + run * 0.2 + (back - x1 - run * 0.2) * (k as f64) / 2.0;
+            let y = if x < x1 + run { hb + rise * (x - x1) / run } else { hb + rise };
+            s.items.push(Item::Arrow {
+                // The middle arrow carries the label and, when nothing sits on
+                // the stem, the link to the load table.
+                id: match (k, top > 0.0) {
+                    (1, false) => "loads".into(),
+                    (1, true) => "surcharge".into(),
+                    _ => format!("surcharge{k}"),
+                },
+                at: [x, y],
+                dir: [0.0, -arrow * 0.6],
+                text: if k == 1 { format!("{surcharge:.0} psf") } else { String::new() },
+                input: Some("/loads/lines".into()),
+            });
+        }
+    }
+    if cant && i.cant.wind_top > 0.0 {
+        s.items.push(Item::Arrow {
+            id: "wind".into(),
+            at: [x0, h * 0.97],
+            dir: [arrow, 0.0],
+            text: format!("W {:.0} plf", i.cant.wind_top),
+            input: Some("/cant/wind_top".into()),
+        });
+    }
+    s
+}
+
+/// Draw from stored JSON; unreadable input draws nothing.
+/// Line load on top of the stem, plf (the sum of the top load lines).
+fn top_load(i: &Inputs) -> f64 {
+    i.loads
+        .lines
+        .iter()
+        .filter(|l| l.place == LoadPlace::WallTop)
+        .map(|l| l.value)
+        .sum()
+}
+
+pub fn sketch_value(input: &Value) -> Option<Sketch> {
+    serde_json::from_value::<Inputs>(input.clone())
+        .ok()
+        .map(|i| sketch(&i))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::inputs::Inputs;
+
+    #[test]
+    fn every_path_in_the_schema_exists_in_both_examples() {
+        let s = schema();
+        for example in [Inputs::cantilever_example(), Inputs::default()] {
+            let v = serde_json::to_value(&example).unwrap();
+            for spec in &s.inputs {
+                if spec.path == "/cant/friction" || spec.path == "/design/thickness" {
+                    // Option<f64>: present as null.
+                    assert!(v.pointer(&spec.path).is_some(), "{}", spec.path);
+                    continue;
+                }
+                assert!(v.pointer(&spec.path).is_some(), "missing {}", spec.path);
+            }
+            assert!(s.validate(&v).is_empty(), "{:?}", s.validate(&v));
+        }
+    }
+
+    #[test]
+    fn every_group_and_sketch_link_is_real() {
+        let s = schema();
+        let sketch = sketch(&Inputs::cantilever_example());
+        for spec in &s.inputs {
+            assert!(s.groups.iter().any(|g| g.id == spec.group), "{}", spec.group);
+            if let Some(id) = &spec.sketch {
+                if id == "slab" || id == "wind" {
+                    continue; // drawn only when present
+                }
+                assert!(
+                    sketch.items.iter().any(|i| i.id() == Some(id.as_str())),
+                    "no sketch item {id}"
+                );
+            }
+        }
+        let labels: Vec<_> = crate::governing(&crate::evaluate_retaining_wall(
+            &Inputs::cantilever_example(),
+            &ses_criteria::DesignCriteria::default(),
+        )
+        .sheet)
+        .into_iter()
+        .map(|g| g.label)
+        .collect();
+        for spec in &s.inputs {
+            for d in &spec.drives {
+                assert!(ALL.contains(&d.as_str()), "{d}");
+            }
+        }
+        for l in labels {
+            assert!(ALL.contains(&l.as_str()), "governing label {l} is not in the schema");
+        }
+    }
+
+    #[test]
+    fn the_sketch_follows_the_inputs() {
+        let mut i = Inputs::cantilever_example();
+        let a = sketch(&i);
+        i.wall.height = 20.0;
+        let b = sketch(&i);
+        let h = |s: &Sketch| match s.item_for_input("/wall/height") {
+            Some(Item::Dim { b, .. }) => b[1],
+            _ => panic!("no H"),
+        };
+        assert_eq!(h(&a), 12.0);
+        assert_eq!(h(&b), 20.0);
+        assert!(a.warnings.is_empty());
+        i.footing.heel = 200.0;
+        assert!(!sketch(&i).warnings.is_empty(), "heel wider than footing");
+    }
+
+    #[test]
+    fn feet_and_inches() {
+        assert_eq!(ft_in(12.0), "12'-0\"");
+        assert_eq!(ft_in(14.0 / 12.0), "1'-2\"");
+        assert_eq!(ft_in(8.0 / 12.0), "8\"");
+        assert_eq!(ft_in(12.5), "12'-6\"");
+    }
+}

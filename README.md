@@ -1,6 +1,6 @@
 # SES Suite
 
-A desktop app (Dioxus) and server (Axum) for engineers, drafters, accountants and billing. Data lives in an embedded [infinite-db](https://crates.io/crates/infinite-db) 0.4.0 graph; there is no separate database to install.
+A desktop app (Dioxus) and server (Axum) for engineers, drafters, accountants and billing. Data lives in an embedded [infinite-db](https://crates.io/crates/infinite-db) 0.5 claim ledger (`<SES_DATA_DIR>/ledger`); there is no separate database to install. See [docs/architecture/storage.md](docs/architecture/storage.md).
 
 ## Run it
 
@@ -20,7 +20,7 @@ Server settings (environment variables):
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SES_DATA_DIR` | `./data` | Where the graph database lives |
+| `SES_DATA_DIR` | `./data` | Where the ledger lives (`ledger/` inside it). An old `graph.redb` there is ignored. |
 | `SES_ADDR` | `127.0.0.1:8080` | Listen address |
 | `SES_ADMIN_EMAIL` | `admin@ses.local` | First administrator (created only when the directory is empty) |
 | `SES_ADMIN_PASSWORD` | random, printed once | First administrator's password |
@@ -34,7 +34,7 @@ Tests: `cargo test --workspace`.
 
 ```
 crates/ses-ports      traits and wire types every suite shares (no suite depends on another)
-crates/ses-graph      the only crate that calls InfiniteDb
+crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims
 crates/ses-check      shared calculation language (sheets, load cases, material traits)
 crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations
 crates/ses-concrete   ACI 318-19 section capacity
@@ -46,6 +46,7 @@ crates/ses-calc       the calculator contract: Method trait, semver versions, po
 calcs/*               the methods themselves, one crate per family (criteria, crane-pad, members, retaining-wall, wood-lateral)
 crates/ses-calcs      builds the registry of every method SES ships; holds the golden test cases (goldens/)
 crates/ses-calc-store calc nodes on the graph: inputs as edges, pinned versions, staleness, upgrades, issue; /api/calc
+crates/ses-calc-ui    calculator input screens generated from a method's description: form, live ratios, sketch
 crates/ses-ui         shared Dioxus pieces: data hooks, actions, components, fields, project scope, tree
 crates/ses-server     composition root: auth, people, mounts each suite under /api/<suite>
 crates/ses-desktop    composition root: sign-in, sidebar, one route per suite screen

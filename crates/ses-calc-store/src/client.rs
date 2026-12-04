@@ -13,6 +13,14 @@ pub fn methods() -> String {
     format!("{BASE}/methods")
 }
 
+pub fn schema(method: impl Display) -> String {
+    format!("{BASE}/methods/{method}/schema")
+}
+
+pub fn sketch(method: impl Display) -> String {
+    format!("{BASE}/methods/{method}/sketch")
+}
+
 pub fn project_nodes(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/nodes")
 }

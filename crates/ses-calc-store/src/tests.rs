@@ -502,3 +502,11 @@ fn equal_inputs_give_equal_fingerprints() {
     assert_eq!(store.list(&eng, project).unwrap().len(), 3);
     assert_eq!(w.feed.0.lock().unwrap().len(), 3);
 }
+
+#[test]
+fn methods_without_a_description_say_so() {
+    let w = World::new();
+    let store = w.store(1);
+    assert!(matches!(store.schema("test.scale"), Err(SesError::NotFound(_))));
+    assert!(matches!(store.schema("nope"), Err(SesError::NotFound(_))));
+}

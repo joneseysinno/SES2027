@@ -1407,6 +1407,10 @@ pub(crate) fn stem_detailing_ok(inp: &Inputs) -> bool {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Hook {
     pub db: f64,
+    /// Centre-to-centre spacing of the hooked bars, in.
+    pub s: f64,
+    /// ψ_r, Table 25.4.3.2: 1.0 for No. 11 and smaller bars spaced s ≥ 6d_b, else 1.6.
+    pub psi_r: f64,
     pub psi_c: f64,
     pub ldh: f64,
     pub avail: f64,
@@ -1420,17 +1424,28 @@ pub(crate) fn hook(inp: &Inputs) -> Hook {
     } else {
         1.0
     };
-    // ψe = 1.0 (uncoated), ψr = 1.6 (no confining ties assumed), ψo = 1.0 (side
-    // cover along the wall is large).
-    let ldh_eq = w.fy * 1.0 * 1.6 * 1.0 * psi_c / (55.0 * w.fc.sqrt()) * db.powf(1.5);
+    // ψe = 1.0 (uncoated); ψo = 1.0 (side cover along the wall is large).
+    // ψr = 1.0 for No. 11 and smaller bars spaced at least 6d_b apart; closer
+    // hooks without confining ties take 1.6 (Table 25.4.3.2). No ties are assumed.
+    let s = w.vert_outside.spacing;
+    let psi_r = psi_r(w.vert_outside.bar.number(), db, s);
+    let ldh_eq = w.fy * 1.0 * psi_r * 1.0 * psi_c / (55.0 * w.fc.sqrt()) * db.powf(1.5);
     let ldh = ldh_eq.max(8.0 * db).max(6.0);
     let avail = ft.thickness - ft.cover - ft.bars.bar.dia();
     Hook {
         db,
+        s,
+        psi_r,
         psi_c,
         ldh,
         avail,
     }
+}
+
+/// ψ_r for a hooked bar, ACI 318-19 Table 25.4.3.2, with no confining ties:
+/// 1.0 for No. 11 and smaller bars at s ≥ 6d_b, otherwise 1.6.
+pub(crate) fn psi_r(bar_number: u32, db: f64, s: f64) -> f64 {
+    if bar_number <= 11 && s >= 6.0 * db - 1e-9 { 1.0 } else { 1.6 }
 }
 
 /// Tension development length of the soil-face bars, ACI 318-19 Eq. (25.4.2.4a),
@@ -1590,6 +1605,11 @@ fn moment_ok(
 }
 
 pub(crate) fn footing_ok(inp: &Inputs, m: &Model, f: &Foot) -> bool {
+    footing_fails(inp, m, f).is_empty()
+}
+
+/// The footing checks that fail, by name (empty when the footing passes).
+pub(crate) fn footing_fails(inp: &Inputs, m: &Model, f: &Foot) -> Vec<&'static str> {
     let (w, ft) = (&inp.wall, &inp.footing);
     let (fc, fy, tf) = (w.fc, w.fy, ft.thickness);
     let as_b = ft.bars.as_per_ft();
@@ -1597,33 +1617,84 @@ pub(crate) fn footing_ok(inp: &Inputs, m: &Model, f: &Foot) -> bool {
     let as_min = slab_rho_min(fy) * 12.0 * tf;
     let (as_long, as_long_req) = long_steel(inp);
     let hk = hook(inp);
+    let mut out = vec![];
     if f.any_off() {
-        return false;
+        out.push("bearing off the footing");
+        return out;
     }
-    let toe_ok = m.toe <= 1e-6 || {
+    if m.toe > 1e-6 {
         let (_, mt) = f.toe_m();
         let (_, vt) = f.toe_v();
-        moment_ok(mt, (as_b, f.d_bot), Some((as_t, f.d_top)), fc, fy, tf)
-            && vt <= 0.75 * footing_vc(as_b, f.d_bot, fc) * 1.0000001
-    };
-    let heel_ok = m.heel <= 1e-6 || {
+        if !moment_ok(mt, (as_b, f.d_bot), Some((as_t, f.d_top)), fc, fy, tf) {
+            out.push("toe flexure");
+        }
+        if vt > 0.75 * footing_vc(as_b, f.d_bot, fc) * 1.0000001 {
+            out.push("toe shear");
+        }
+    }
+    if m.heel > 1e-6 {
         let (_, mh) = f.heel_m();
         let (_, vh) = f.heel_v();
-        moment_ok(mh, (as_t, f.d_top), Some((as_b, f.d_bot)), fc, fy, tf)
-            && vh.abs() <= 0.75 * footing_vc(as_t, f.d_top, fc) * 1.0000001
-    };
-    toe_ok
-        && heel_ok
-        && as_b >= as_min - 1e-9
-        && as_t >= as_min - 1e-9
-        && f.d_bot >= 6.0
-        && ft.cover >= 3.0
-        && ft.top_cover >= exposed_cover(ft.top_bars.bar) - 1e-9
-        && ft.bars.spacing <= (3.0 * tf).min(18.0) + 1e-9
-        && ft.top_bars.spacing <= (3.0 * tf).min(18.0) + 1e-9
-        && proportions_ok(inp)
-        && as_long >= as_long_req - 1e-9
-        && hk.avail >= hk.ldh - 1e-9
+        if !moment_ok(mh, (as_t, f.d_top), Some((as_b, f.d_bot)), fc, fy, tf) {
+            out.push("heel flexure");
+        }
+        if vh.abs() > 0.75 * footing_vc(as_t, f.d_top, fc) * 1.0000001 {
+            out.push("heel shear");
+        }
+    }
+    if as_b < as_min - 1e-9 || as_t < as_min - 1e-9 {
+        out.push("minimum steel");
+    }
+    if f.d_bot < 6.0 {
+        out.push("d ≥ 6 in.");
+    }
+    if ft.cover < 3.0 || ft.top_cover < exposed_cover(ft.top_bars.bar) - 1e-9 {
+        out.push("cover");
+    }
+    if ft.bars.spacing > (3.0 * tf).min(18.0) + 1e-9
+        || ft.top_bars.spacing > (3.0 * tf).min(18.0) + 1e-9
+    {
+        out.push("bar spacing");
+    }
+    if !proportions_ok(inp) {
+        out.push("practical proportions");
+    }
+    if as_long < as_long_req - 1e-9 {
+        out.push("longitudinal steel");
+    }
+    if hk.avail < hk.ldh - 1e-9 {
+        out.push("hook development of the stem bars");
+    }
+    out
+}
+
+/// What sets the footing thickness: the checks that would fail 1 in. thinner,
+/// with the same width, toe, heel and bars.
+pub(crate) fn thickness_governs(inp: &Inputs) -> String {
+    let t = inp.footing.thickness;
+    if t - 1.0 < MIN_FOOTING_THICKNESS - 1e-9 {
+        return format!("the {} in. practical minimum", f1(MIN_FOOTING_THICKNESS));
+    }
+    let mut thin = inp.clone();
+    thin.footing.thickness = t - 1.0;
+    let m = Model::new(&thin);
+    let st = stability(&thin, &m);
+    let mut why: Vec<&str> = vec![];
+    if !st.overturning_ok(thin.cant.fs_overturning) {
+        why.push("overturning");
+    }
+    if !st.sliding_ok() {
+        why.push("sliding");
+    }
+    if !st.bearing_ok(thin.soil.q_allow) {
+        why.push("bearing");
+    }
+    why.extend(footing_fails(&thin, &m, &footing(&thin, &m)));
+    if why.is_empty() {
+        "nothing (it would pass)".to_string()
+    } else {
+        why.join(", ")
+    }
 }
 
 /// Service deflection at the top of the stem, in., with I_e at the base section.
@@ -2672,10 +2743,10 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         "Development of the stem bars into the footing (standard hook)",
         vec![aci("13.3.7.3", "Stem flexural reinforcement developed into the footing"), aci("25.4.3.1", "ℓ_dh = (f_y ψ_e ψ_r ψ_o ψ_c / (55 λ √f′c)) d_b^1.5 ≥ 8d_b, 6 in."), aci("Table 25.4.3.2", "Modification factors for hooked bars")],
         "ℓ_dh = f_y ψ_e ψ_r ψ_o ψ_c d_b^1.5 / (55 √f′c) ;  available = h_f − bottom cover − d_b,footing",
-        format!("ℓ_dh = {} × 1.0 × 1.6 × 1.0 × {} × {}^1.5 / (55 × √{}) ;  available = {} − {} − {}", f0(w.fy), f3(hk.psi_c), f3(hk.db), f0(w.fc), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia())),
+        format!("s = {} in. {} 6d_b = {} in. → ψ_r = {} ;  ℓ_dh = {} × 1.0 × {} × 1.0 × {} × {}^1.5 / (55 × √{}) ;  available = {} − {} − {}", f2(hk.s), if hk.psi_r < 1.5 { "≥" } else { "<" }, f2(6.0 * hk.db), f1(hk.psi_r), f0(w.fy), f1(hk.psi_r), f3(hk.psi_c), f3(hk.db), f0(w.fc), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia())),
         format!("ℓ_dh = {} in. (≥ 8d_b = {} in., 6 in.) ;  available = {} in.", f2(hk.ldh), f2(8.0 * hk.db), f2(hk.avail)),
         check_le(hk.ldh, hk.avail, format!("ℓ_dh = {} ≤ {} in. available", f2(hk.ldh), f2(hk.avail))),
-        "ψ_r = 1.6 assumes no confining ties around the hooks; ψ_o = 1.0 because the side cover along the wall is large. Hooks rest on the bottom mat and turn toward the toe. If this fails, thicken the footing or use smaller bars at closer spacing.",
+        "ℓ_dh is the straight embedment from the top of the footing to the outside of the bend; the 12d_b tail is not part of it. No confining ties are assumed, so ψ_r = 1.0 needs the hooked bars at least 6d_b apart, else 1.6. ψ_o = 1.0 because the side cover along the wall is large. Hooks rest on the bottom mat and turn toward the toe. If this fails, thicken the footing or use smaller bars at closer spacing (ℓ_dh grows with d_b^1.5).",
     );
     let (ld_t, lap_b, conf) = lap(inp);
     b.add(
@@ -2807,7 +2878,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         vec![bowles_confirm("§12-4", "Concrete retaining walls: trial proportions (base 0.4H to 0.7H, toe about B/3)")],
         "B ≥ max(h + 12 in., 24 in.) ;  toe and heel ≥ 6 in. ;  h_f ≥ 10 in.",
         format!("B = {} ft = {} H′ ;  heel {} in., toe {} in. (toe = {} B) ;  h_f = {} in.", f2(ft.width), f2(ft.width / m.hh), f1(proj_heel), f1(proj_toe), f2(proj_toe / 12.0 / ft.width), f1(tf_in)),
-        format!("B_min = {} in.", f1(b_min)),
+        format!("B_min = {} in. ;  h_f = {} in.: 1 in. thinner, with the same bars, fails {}", f1(b_min), f1(tf_in), thickness_governs(inp)),
         check_bool(proportions_ok(inp), if proportions_ok(inp) { "proportions within practical limits".into() } else { format!("check B ≥ {} in., projections ≥ {} in., h_f ≥ {} in.", f1(b_min), f1(MIN_FOOTING_PROJECTION), f1(MIN_FOOTING_THICKNESS)) }),
         "Bowles' trial proportions are shown as a ratio for comparison; they are a starting point, not a requirement.",
     );
@@ -3065,30 +3136,59 @@ mod tests {
         }
     }
 
-    /// Hooked development: #8 bars, f′c = 4000 psi: ℓ_dh = 60000 × 1.6 × 0.8667 / (55 √4000) = 23.92 in.
+    /// Hooked development: #8 bars at 4 in. (< 6d_b), f′c = 4000 psi:
+    /// ℓ_dh = 60000 × 1.6 × 0.8667 / (55 √4000) = 23.92 in.
     #[test]
     fn hook_length() {
         let mut i = Inputs::cantilever_example();
         i.wall.vert_outside = crate::rebar::Layer {
             bar: Bar::N8,
-            spacing: 8.0,
+            spacing: 4.0,
         };
         let hk = hook(&i);
+        assert_eq!(hk.psi_r, 1.6);
         assert!(close(
             hk.ldh,
             60000.0 * 1.6 * (4000.0 / 15000.0 + 0.6) / (55.0 * 4000f64.sqrt()),
             1e-9
         ));
         assert!(close(hk.ldh, 23.92, 1e-3));
+        // At 8 in. = 8d_b ≥ 6d_b, ψ_r = 1.0: 23.92 / 1.6 = 14.95 in.
+        i.wall.vert_outside.spacing = 8.0;
+        assert_eq!(hook(&i).psi_r, 1.0);
+        assert!(close(hook(&i).ldh, 14.95, 1e-3));
+        // #4 at 4 in. ≥ 6d_b = 3 in.: ψ_r = 1.0, and the 6 in. minimum governs.
+        i.wall.vert_outside.spacing = 4.0;
         i.wall.vert_outside.bar = Bar::N4;
+        assert_eq!(hook(&i).psi_r, 1.0);
         assert!(close(
             hook(&i).ldh,
             6.0f64.max(
-                60000.0 * 1.6 * (4000.0 / 15000.0 + 0.6) / (55.0 * 4000f64.sqrt())
+                60000.0 * (4000.0 / 15000.0 + 0.6) / (55.0 * 4000f64.sqrt())
                     * 0.5f64.powf(1.5)
             ),
             1e-9
         ));
+        assert!(close(hook(&i).ldh, 6.0, 1e-12));
+    }
+
+    /// The thread's hand check: #5 at 12 in., f′c = 2500 psi, f_y = 60 ksi.
+    /// ψ_c = 2500/15000 + 0.6 = 0.7667 ; ℓ_dh = 60000 × 0.7667 / (55 × 50) × 0.625^1.5 = 8.27 in.
+    #[test]
+    fn hook_length_no5_2500_psi() {
+        let mut i = Inputs::cantilever_example();
+        i.wall.fc = 2500.0;
+        i.wall.vert_outside = crate::rebar::Layer { bar: Bar::N5, spacing: 12.0 };
+        let hk = hook(&i);
+        assert_eq!(hk.psi_r, 1.0);
+        assert!(close(hk.psi_c, 0.7667, 1e-3));
+        assert!(close(hk.ldh, 8.265, 1e-3));
+        // A 12 in. footing with 3 in. cover and #4 bottom bars has 8.5 in.: it fits; 11 in. does not.
+        i.footing.bars.bar = Bar::N4;
+        i.footing.thickness = 12.0;
+        assert!(hook(&i).avail >= hook(&i).ldh);
+        i.footing.thickness = 11.0;
+        assert!(hook(&i).avail < hook(&i).ldh);
     }
 
     #[test]
@@ -3120,11 +3220,13 @@ mod tests {
         tall.wall.backfill = 16.0;
         let dt = design_wall(&tall).unwrap();
         assert!(dt.footing.width > d.footing.width);
-        // Counting passive resistance never needs a wider footing.
+        // Counting passive resistance raises the sliding FS required to 2.0
+        // (so it can need a wider footing); the design meets it.
         let mut pas = Inputs::cantilever_example();
         pas.cant.passive = true;
         let dp = design_wall(&pas).unwrap();
-        assert!(dp.footing.width <= d.footing.width + 1e-9);
+        let cp = analyze(&dp).cant.unwrap();
+        assert!(cp.fs_sliding >= 2.0 - 1e-9);
         // An entered stem thickness is kept.
         let mut fixed = Inputs::cantilever_example();
         fixed.design.thickness = Some(12.0);

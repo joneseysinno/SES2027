@@ -9,6 +9,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0001](0001-one-save-path.md) | One save path for every screen; rules stay with each suite | Accepted 2026-12-01 |
 | [0002](0002-versions-and-change-feed.md) | Versions in the graph, saves announced on a feed | Accepted 2026-12-02 |
 | [0003](0003-calculations-on-the-graph.md) | Calculators are shared methods; saved calcs are graph nodes | Accepted 2026-12-02 |
+| [0004](0004-all-data-through-infinite-db.md) | All SES data goes through the infinite-db 0.5 ledger | Accepted 2026-12-04 |
 
 ## Template
 

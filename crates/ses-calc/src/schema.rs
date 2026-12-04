@@ -1,0 +1,508 @@
+//! What a method's inputs *are*: the description a screen, a report, a QC
+//! check or another platform builds itself from.
+//!
+//! A method describes each engineer input once ([`InputSpec`]): where it
+//! lives in the input JSON, its unit and dimension, limits, label and code
+//! symbol, which group it belongs to, when it applies, which code clause
+//! governs it, which part of the sketch shows it, and which governing checks
+//! it drives. Everything here is plain data (serde), so a desktop, web or
+//! phone client renders the same form from `GET /api/calc/methods/{id}/schema`.
+//!
+//! Clause references carry a stable address ([`ClauseRef::address`]) so they
+//! can become edges to code nodes once the codes live in the graph.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::units::Dim;
+
+/// The full description of a method's inputs.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Schema {
+    pub groups: Vec<Group>,
+    pub inputs: Vec<InputSpec>,
+    /// The method can draw a parametric sketch of its inputs
+    /// (`Method::sketch`).
+    #[serde(default)]
+    pub sketch: bool,
+    /// Optional hand-tuning. Without it, groups stack in order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layout: Option<Layout>,
+}
+
+impl Schema {
+    pub fn input(&self, path: &str) -> Option<&InputSpec> {
+        self.inputs.iter().find(|i| i.path == path)
+    }
+
+    pub fn in_group<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a InputSpec> + 'a {
+        self.inputs.iter().filter(move |i| i.group == group)
+    }
+
+    /// Governing labels any input of `group` drives, in first-seen order.
+    pub fn drives_of_group(&self, group: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for i in self.in_group(group) {
+            for d in &i.drives {
+                if !out.contains(d) {
+                    out.push(d.clone());
+                }
+            }
+        }
+        out
+    }
+
+    /// Check every input of `value` against its limits and choices.
+    /// Inputs that do not apply (`when`) are skipped.
+    pub fn validate(&self, value: &Value) -> Vec<Problem> {
+        let mut out = Vec::new();
+        for spec in &self.inputs {
+            if !spec.applies(value) {
+                continue;
+            }
+            let Some(v) = value.pointer(&spec.path) else {
+                continue;
+            };
+            if let Some(message) = spec.kind.problem(v) {
+                out.push(Problem {
+                    path: spec.path.clone(),
+                    message: format!("{}: {message}", spec.label),
+                });
+            }
+        }
+        out
+    }
+}
+
+/// A heading on the form and in the report.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Group {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+}
+
+impl Group {
+    pub fn new(id: &str, label: &str) -> Self {
+        Group {
+            id: id.into(),
+            label: label.into(),
+            note: None,
+            when: None,
+        }
+    }
+
+    pub fn note(mut self, note: &str) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    pub fn when(mut self, when: When) -> Self {
+        self.when = Some(when);
+        self
+    }
+
+    pub fn applies(&self, value: &Value) -> bool {
+        self.when.as_ref().is_none_or(|w| w.holds(value))
+    }
+}
+
+/// One engineer input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct InputSpec {
+    /// JSON pointer into the method's input, e.g. `/wall/height`.
+    pub path: String,
+    pub label: String,
+    /// The symbol the code and the report use, e.g. `H`, `f'c`, `φ`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub symbol: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub help: Option<String>,
+    pub kind: Kind,
+    pub group: String,
+    /// Shown only when "more" is open.
+    #[serde(default)]
+    pub advanced: bool,
+    /// Relevant only when this holds (e.g. cantilever-only options).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<When>,
+    /// Provisions that govern the value.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub code: Vec<ClauseRef>,
+    /// Id of the sketch item that shows this input (a dimension, an arrow).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sketch: Option<String>,
+    /// Governing check labels (`Governing::label`) this input moves.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drives: Vec<String>,
+}
+
+impl InputSpec {
+    pub fn new(path: &str, label: &str, group: &str, kind: Kind) -> Self {
+        InputSpec {
+            path: path.into(),
+            label: label.into(),
+            symbol: None,
+            help: None,
+            kind,
+            group: group.into(),
+            advanced: false,
+            when: None,
+            code: Vec::new(),
+            sketch: None,
+            drives: Vec::new(),
+        }
+    }
+
+    pub fn symbol(mut self, s: &str) -> Self {
+        self.symbol = Some(s.into());
+        self
+    }
+    pub fn help(mut self, s: &str) -> Self {
+        self.help = Some(s.into());
+        self
+    }
+    pub fn advanced(mut self) -> Self {
+        self.advanced = true;
+        self
+    }
+    pub fn when(mut self, w: When) -> Self {
+        self.when = Some(w);
+        self
+    }
+    pub fn code(mut self, c: ClauseRef) -> Self {
+        self.code.push(c);
+        self
+    }
+    pub fn sketch(mut self, id: &str) -> Self {
+        self.sketch = Some(id.into());
+        self
+    }
+    pub fn drives(mut self, labels: &[&str]) -> Self {
+        self.drives = labels.iter().map(|s| s.to_string()).collect();
+        self
+    }
+
+    pub fn applies(&self, value: &Value) -> bool {
+        self.when.as_ref().is_none_or(|w| w.holds(value))
+    }
+}
+
+/// What kind of value, which picks the widget.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Kind {
+    Number {
+        dim: Dim,
+        /// The unit the value is stored in (`ft`, `in`, `psf`, ...).
+        unit: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<f64>,
+        /// `null` is allowed and means "use the method's default".
+        #[serde(default)]
+        optional: bool,
+    },
+    Choice {
+        options: Vec<Choice>,
+    },
+    Toggle,
+    Text {
+        #[serde(default)]
+        multiline: bool,
+    },
+    /// A list of rows (load lines). `columns` paths are relative to a row.
+    Table {
+        columns: Vec<InputSpec>,
+        /// A new row's value.
+        blank: Value,
+    },
+}
+
+impl Kind {
+    pub fn number(dim: Dim, unit: &str) -> Kind {
+        Kind::Number {
+            dim,
+            unit: unit.into(),
+            min: None,
+            max: None,
+            optional: false,
+        }
+    }
+
+    /// `number(..)` with limits; either may be omitted.
+    pub fn range(dim: Dim, unit: &str, min: Option<f64>, max: Option<f64>) -> Kind {
+        Kind::Number {
+            dim,
+            unit: unit.into(),
+            min,
+            max,
+            optional: false,
+        }
+    }
+
+    pub fn choice(options: &[(&str, &str)]) -> Kind {
+        Kind::Choice {
+            options: options
+                .iter()
+                .map(|(v, l)| Choice {
+                    value: Value::String(v.to_string()),
+                    label: l.to_string(),
+                })
+                .collect(),
+        }
+    }
+
+    fn problem(&self, v: &Value) -> Option<String> {
+        match self {
+            Kind::Number {
+                min, max, optional, ..
+            } => {
+                if v.is_null() {
+                    return (!optional).then(|| "a value is required".into());
+                }
+                let x = v.as_f64()?;
+                if !x.is_finite() {
+                    return Some("not a number".into());
+                }
+                if let Some(m) = min
+                    && x < *m
+                {
+                    return Some(format!("at least {m}"));
+                }
+                if let Some(m) = max
+                    && x > *m
+                {
+                    return Some(format!("at most {m}"));
+                }
+                None
+            }
+            Kind::Choice { options } => (!options.iter().any(|o| &o.value == v))
+                .then(|| "not one of the choices".into()),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Choice {
+    pub value: Value,
+    pub label: String,
+}
+
+/// "Only relevant when the value at `path` is one of `any_of`"
+/// (or is not, with `negate`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct When {
+    pub path: String,
+    pub any_of: Vec<Value>,
+    #[serde(default)]
+    pub negate: bool,
+}
+
+impl When {
+    pub fn is(path: &str, values: &[Value]) -> When {
+        When {
+            path: path.into(),
+            any_of: values.to_vec(),
+            negate: false,
+        }
+    }
+
+    pub fn is_not(path: &str, values: &[Value]) -> When {
+        When {
+            negate: true,
+            ..When::is(path, values)
+        }
+    }
+
+    pub fn holds(&self, value: &Value) -> bool {
+        let v = value.pointer(&self.path).unwrap_or(&Value::Null);
+        self.any_of.contains(v) != self.negate
+    }
+}
+
+/// A provision that governs an input. `code` is the edition key
+/// (`aci-318-19`), `loc` the section, table or equation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClauseRef {
+    pub code: String,
+    pub loc: String,
+    pub title: String,
+}
+
+impl ClauseRef {
+    pub fn new(code: &str, loc: &str, title: &str) -> Self {
+        ClauseRef {
+            code: code.into(),
+            loc: loc.into(),
+            title: title.into(),
+        }
+    }
+
+    /// Stable address, e.g. `code:aci-318-19/22.2.2.4.1`. Today it is a
+    /// label; when design codes become graph nodes it is the node key, and a
+    /// calc can draw a `calc.cites` edge to it.
+    pub fn address(&self) -> String {
+        format!("code:{}/{}", self.code, self.loc)
+    }
+
+    /// The code's printed name: "ACI 318-19".
+    pub fn name(&self) -> &str {
+        match self.code.as_str() {
+            "aci-318-19" => "ACI 318-19",
+            "asce-7-22" => "ASCE 7-22",
+            "asce-7-16" => "ASCE 7-16",
+            "ibc-2021" => "IBC 2021",
+            "ibc-2024" => "IBC 2024",
+            "aashto-lrfd-9" => "AASHTO LRFD 9th",
+            "bowles-5" => "Bowles 5th ed.",
+            other => other,
+        }
+    }
+
+    /// Short form for a chip: "ACI 318-19 §22.2.2.4.1".
+    pub fn short(&self) -> String {
+        format!("{} §{}", self.name(), self.loc)
+    }
+}
+
+/// Hand-tuned arrangement. Groups not named still appear, after the named
+/// ones, so a layout never hides an input.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Layout {
+    /// Columns of group ids, left to right.
+    pub columns: Vec<Vec<String>>,
+    /// Put the sketch above the columns (`top`) or as the first item of the
+    /// last column (`side`).
+    #[serde(default)]
+    pub sketch: SketchPlace,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SketchPlace {
+    #[default]
+    Top,
+    Side,
+}
+
+/// Write `new` at JSON pointer `path` in `value`, creating objects on the
+/// way. Array indices must already exist. Returns false if the path could
+/// not be reached.
+pub fn set(value: &mut Value, path: &str, new: Value) -> bool {
+    if path.is_empty() {
+        *value = new;
+        return true;
+    }
+    let Some(rest) = path.strip_prefix('/') else {
+        return false;
+    };
+    let mut cur = value;
+    let parts: Vec<String> = rest
+        .split('/')
+        .map(|p| p.replace("~1", "/").replace("~0", "~"))
+        .collect();
+    for (i, part) in parts.iter().enumerate() {
+        let last = i + 1 == parts.len();
+        if cur.is_null() {
+            *cur = Value::Object(Default::default());
+        }
+        cur = match cur {
+            Value::Object(map) => {
+                if last {
+                    map.insert(part.clone(), new);
+                    return true;
+                }
+                map.entry(part.clone()).or_insert(Value::Null)
+            }
+            Value::Array(items) => {
+                let Ok(ix) = part.parse::<usize>() else { return false };
+                let Some(slot) = items.get_mut(ix) else { return false };
+                if last {
+                    *slot = new;
+                    return true;
+                }
+                slot
+            }
+            _ => return false,
+        };
+    }
+    false
+}
+
+/// One input that is out of its limits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Problem {
+    pub path: String,
+    pub message: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn schema() -> Schema {
+        Schema {
+            groups: vec![Group::new("g", "Geometry")],
+            inputs: vec![
+                InputSpec::new(
+                    "/h",
+                    "Height",
+                    "g",
+                    Kind::range(Dim::Length, "ft", Some(1.0), Some(30.0)),
+                )
+                .drives(&["Moment", "Shear"]),
+                InputSpec::new("/kind", "Type", "g", Kind::choice(&[("a", "A"), ("b", "B")])),
+                InputSpec::new("/slope", "Slope", "g", Kind::number(Dim::Angle, "deg"))
+                    .when(When::is("/kind", &[json!("b")]))
+                    .drives(&["Sliding", "Moment"]),
+            ],
+            ..Schema::default()
+        }
+    }
+
+    #[test]
+    fn limits_and_choices_are_checked_only_where_they_apply() {
+        let s = schema();
+        assert!(s.validate(&json!({ "h": 10.0, "kind": "a", "slope": -99 })).is_empty());
+        let p = s.validate(&json!({ "h": 40.0, "kind": "c" }));
+        assert_eq!(p.len(), 2);
+        assert!(p[0].message.contains("at most 30"));
+        assert!(p[1].message.contains("choices"));
+    }
+
+    #[test]
+    fn group_drives_are_the_union_in_order() {
+        assert_eq!(schema().drives_of_group("g"), vec!["Moment", "Shear", "Sliding"]);
+    }
+
+    #[test]
+    fn set_writes_through_objects_and_arrays() {
+        let mut v = json!({ "a": { "b": 1 }, "rows": [ { "x": 1 } ] });
+        assert!(set(&mut v, "/a/b", json!(2)));
+        assert!(set(&mut v, "/a/c/d", json!(3)));
+        assert!(set(&mut v, "/rows/0/x", json!(4)));
+        assert!(!set(&mut v, "/rows/5/x", json!(4)));
+        assert_eq!(v, json!({ "a": { "b": 2, "c": { "d": 3 } }, "rows": [ { "x": 4 } ] }));
+    }
+
+    #[test]
+    fn clause_addresses_are_stable() {
+        let c = ClauseRef::new("aci-318-19", "22.2.2.4.1", "Whitney stress block");
+        assert_eq!(c.address(), "code:aci-318-19/22.2.2.4.1");
+        assert_eq!(c.short(), "ACI 318-19 §22.2.2.4.1");
+    }
+
+    #[test]
+    fn the_schema_round_trips_as_json() {
+        let s = schema();
+        let back: Schema = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
+        assert_eq!(back, s);
+    }
+}

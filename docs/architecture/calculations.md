@@ -11,6 +11,7 @@ crates/ses-calc        the contract (Method, MethodVersion, Port, Outcome, Gover
                        fingerprint, golden runner)
 crates/ses-calcs       registry() of every method + golden cases (goldens/<id>/<case>.json)
 crates/ses-calc-store  calc nodes on the graph, /api/calc, PortSource
+crates/ses-calc-ui     CalcForm + SketchView: input screens generated from a description
 suites/<name>          feeds ports it owns (analysis: criteria), forwards its endpoints
 suites/<name>-ui       groups methods and picks the screen (analysis-ui: groups.rs)
 ```
@@ -101,3 +102,51 @@ migrated inputs reach the workbench through `HistoryRestore`), stale
 (recompute with current criteria), or an Issue button. Each action is a
 `Doc::command`, so it is ordered with the page's own saves. The engineering
 tree adds "· stale", "· upgrade" or "· issued" to a leaf.
+
+## Describing inputs: generated screens
+
+A method can describe its inputs (`Method::schema`) and draw itself from
+them (`Method::sketch`). `ses-calc-ui` turns that into the screen, so a new
+calculator needs no hand-written form. The retaining wall is the pilot
+(`calcs/retaining-wall/src/describe.rs`; its page has a "Generated (pilot)"
+/ "Classic" switch while the two are compared).
+
+* **`Schema`** (`ses_calc::schema`): `groups` (id, label, note, `when`) and
+  `inputs`. Each `InputSpec` is self-describing: `path` (JSON pointer into
+  the method's input), label and symbol, help, `kind` (`Number { dim, unit,
+  min, max, optional }`, `Choice`, `Toggle`, `Text`, `Table { columns }`),
+  `advanced` (behind "More inputs"), `when` (visibility condition on another
+  input), `code` (clause refs), `sketch` (the drawing item that shows it) and
+  `drives` (labels of the governing checks it moves).
+* **Code clauses** are `ClauseRef { code, loc, title }` with an `address()`
+  of `code:{code}/{loc}`. Today that is text for the info pane. When the
+  design codes become graph nodes, the address is what an input will link
+  to, so keep `code` and `loc` exact.
+* **Units**: values are stored in the method's units (`unit`); the form
+  shows and accepts SI through `ses_calc::units::convert` and converts back.
+  Expressions with units (`10'+6"`) still work in number fields.
+* **Live ratios**: the page passes `governing` from the live preview; each
+  group header shows the worst ratio of the checks its inputs `drive`, and
+  the chips light up while an input that drives them is hovered or focused.
+* **`Sketch`** (`ses_calc::sketch`) is data, not SVG: regions, lines,
+  dimensions, arrows and labels in model units (ft, y up). An item that
+  shows an input names its path; clicking it focuses the field, and
+  focusing the field highlights it. `warnings` are drawn under it.
+* **`Method::edit(&mut Value, path, new)`** applies one edit. The default
+  just sets the value; override it when inputs are tied together (picking a
+  soil preset, a wall type that implies a pressure mode). The form never
+  holds such rules, so every platform gets the same behaviour.
+* **Layout**: the method may hint `Layout { columns, sketch: Top | Side }`;
+  a page can pass its own `layout` to `CalcForm` to override it. Groups a
+  layout leaves out are appended, never hidden.
+* **Server**: `GET /api/calc/methods/{id}/schema` and
+  `POST /api/calc/methods/{id}/sketch` (body: input JSON) serve the same
+  descriptions, for the web and mobile shells.
+* `schema.validate(&input)` returns the problems the form shows per field
+  (limits, missing required values). It does not replace the method's own
+  checks in `evaluate`.
+
+Writing one: describe every input the classic screen had, give each a
+clause where a code governs it, name the checks it drives with the exact
+`Governing` labels, and add tests that every path exists in `blank()` and
+every `sketch` id appears in the drawing (see the retaining wall's tests).

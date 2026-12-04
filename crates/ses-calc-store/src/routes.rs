@@ -18,6 +18,8 @@ type S = State<Arc<CalcStore>>;
 pub fn router(store: Arc<CalcStore>) -> Router {
     Router::new()
         .route("/methods", get(methods))
+        .route("/methods/{id}/schema", get(schema))
+        .route("/methods/{id}/sketch", post(sketch))
         .route("/projects/{id}/nodes", get(list).post(create))
         .route("/nodes/{id}", get(get_node).put(save).delete(delete))
         .route("/nodes/{id}/history", get(history))
@@ -29,6 +31,21 @@ pub fn router(store: Arc<CalcStore>) -> Router {
 
 async fn methods(State(s): S) -> Json<Vec<MethodInfo>> {
     Json(s.methods())
+}
+
+async fn schema(
+    State(s): S,
+    Path(id): Path<String>,
+) -> Result<Json<ses_calc::Schema>, SesError> {
+    blocking(s, move |st| st.schema(&id)).await
+}
+
+async fn sketch(
+    State(s): S,
+    Path(id): Path<String>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<Json<ses_calc::Sketch>, SesError> {
+    blocking(s, move |st| st.sketch(&id, &input)).await
 }
 
 async fn list(

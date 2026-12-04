@@ -14,6 +14,9 @@ use calc_retaining_wall::{
     detail_summary_html, detail_svg, evaluate_retaining_wall, load_presets, loads_svg, one_page_html,
     presets, sdc_requires_seismic_earth, step_html, text_html,
 };
+use calc_retaining_wall::{RetainingWall, describe};
+use ses_calc::Method;
+use ses_calc_ui::CalcForm;
 use ses_ui::{
     Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, bump_generation,
     use_page_generation, use_project_scope, use_sheet,
@@ -31,6 +34,10 @@ use super::criteria_save::use_criteria_doc;
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
 const CSS: &str = r#"
+.rw-view { display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); margin-bottom: 8px; }
+.rw-view .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
+.rw-view .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
+.rw-view .seg button.on { background: var(--accent, #2b6cb0); color: #fff; }
 .rw .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rw .field input, .rw .field select { width: 100%; box-sizing: border-box; }
 .rw .loadline { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
@@ -76,6 +83,9 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let action = save.action();
 
     let mut inp = use_signal(Inputs::cantilever_example);
+    // Pilot: the input screen generated from the method's description.
+    let mut generated = use_signal(|| true);
+    let schema = use_hook(describe::schema);
     let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let mut criteria = use_signal(DesignCriteria::default);
@@ -216,6 +226,37 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             },
             on_commit,
             generation,
+            div { class: "rw-view",
+                span { "Inputs" }
+                div { class: "seg",
+                    button { r#type: "button", class: if generated() { "on" } else { "" }, onclick: move |_| generated.set(true), "Generated (pilot)" }
+                    button { r#type: "button", class: if !generated() { "on" } else { "" }, onclick: move |_| generated.set(false), "Classic" }
+                }
+            }
+            if generated() {
+                div { class: "rw",
+                    CalcForm {
+                        schema: schema.clone(),
+                        value: serde_json::to_value(&i).unwrap_or_default(),
+                        governing: calc_retaining_wall::governing(&result.sheet),
+                        sketch: Some(describe::sketch(&i)),
+                        on_edit: move |(path, val): (String, serde_json::Value)| {
+                            let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
+                            RetainingWall.edit(&mut v, &path, val);
+                            if let Ok(next) = serde_json::from_value::<Inputs>(v) {
+                                inp.set(next);
+                            }
+                        },
+                    }
+                    Pod { title: "Examples",
+                        Commands {
+                            Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
+                            Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
+                            Button { onclick: move |_| inp.set(Inputs::default()), "Basement wall example" }
+                        }
+                    }
+                }
+            } else {
             div { class: "rw",
                 Pod { title: "Wall",
                     label { class: "field",
@@ -658,6 +699,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         Button { onclick: move |_| inp.set(Inputs::default()), "Basement wall example" }
                     }
                 }
+            }
             }
         }
         Page {

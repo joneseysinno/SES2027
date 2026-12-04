@@ -76,3 +76,15 @@ shown. This decision keeps that open:
   it is the same preview/accept flow as a method upgrade.
 * The retaining wall already cites code per step (`calc_retaining_wall::refs`);
   those citations become stable node addresses rather than strings.
+
+## Addendum (2026-12-02): screens from descriptions
+
+Methods may describe their inputs and draw themselves (`Method::schema`,
+`Method::sketch`, `Method::edit`), and `ses-calc-ui` generates the screen.
+Chosen so a new calculator, or a calculator reused in another suite, gets
+its screen without new UI code, and so web and mobile render the same
+descriptions from `/api/calc/methods/{id}/schema`. Each input's clause
+reference carries a graph-style address (`code:{code}/{loc}`) so it can
+become an edge once codes are nodes. Piloted on the retaining wall beside
+its classic screen; the classic screen goes once the generated one is
+accepted.

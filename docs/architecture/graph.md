@@ -1,20 +1,23 @@
 # The graph and linking suites
 
-All SES data is one graph: nodes (JSON payloads) joined by named edges.
+All SES data is one graph: nodes joined by named edges with roles, stored
+as claims in one infinite-db ledger ([storage.md](storage.md)).
 Everything links to everything, but suites stay separate crates. This page
 is how to link them without tangling them.
 
 Code: `crates/ses-ports/src/graph.rs` (the trait every suite uses),
 `crates/ses-ports/src/node.rs` (space ids), `crates/ses-graph` (the only
-crate that touches storage).
+crate that touches storage; how it maps onto the ledger is in
+[storage.md](storage.md)).
 
 ## Pieces
 
 * **Space**: a kind of node with a fixed id, e.g. `spaces::PROJECT` (4),
   `spaces::ANALYSIS_CRITERIA` (13). Ids live in `ses-ports/src/node.rs`,
-  1 to 126. Pick the next free one and re-read the file first: several
-  pieces of work add spaces.
-* **Node** (`NodeRef { space, addr }`): one record. Store with
+  1 to 999 (1000 and up belong to the graph itself). Pick the next free one
+  and re-read the file first: several pieces of work add spaces.
+* **Node** (`NodeRef { space, id }`, id is a random u128 and also the
+  ledger's claim id; text form `4.<32 hex digits>`): one record. Store with
   `Op::put_json`, read with `graph.get_json::<T>(&node)`.
 * **Edge**: a named relationship with *roles*, e.g. kind
   `criteria.supersedes` with roles `newer` and `older`. An edge may join more
@@ -22,7 +25,8 @@ crate that touches storage).
   node.
 * **Op list**: `graph.apply(vec![...])` runs puts, deletes, links and unlinks
   as one command: all or nothing.
-* **Version**: `graph.version(&node)` counts the node's `Put`s (0 = absent).
+* **Version**: `graph.version(&node)` counts the node's `Put`s since it was
+  last deleted (0 = absent), read from the ledger's revisions.
   `Op::Expect { node, version }` in an op list makes the whole command fail
   with `GraphError::Stale` (HTTP 409) if the node moved. This is the shared
   revision check; see [saving.md](saving.md). `get_json_versioned` reads both

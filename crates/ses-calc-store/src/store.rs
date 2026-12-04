@@ -159,6 +159,23 @@ impl CalcStore {
         self.registry.infos()
     }
 
+    /// How a method's inputs are described, for generated screens.
+    pub fn schema(&self, method: &str) -> SesResult<ses_calc::Schema> {
+        let m = self.registry.find(method).map_err(calc_error)?;
+        m.schema().ok_or_else(|| {
+            SesError::NotFound(format!("{} has no input description yet.", m.name()))
+        })
+    }
+
+    /// The method's sketch of `input` (for clients that do not run methods
+    /// locally). Nothing is stored.
+    pub fn sketch(&self, method: &str, input: &Value) -> SesResult<ses_calc::Sketch> {
+        let m = self.registry.find(method).map_err(calc_error)?;
+        check_input(input)?;
+        m.sketch(input)
+            .ok_or_else(|| SesError::NotFound(format!("{} draws no sketch.", m.name())))
+    }
+
     // --- commands --------------------------------------------------------
 
     /// Run a method for a project and keep the result as a new calc node.

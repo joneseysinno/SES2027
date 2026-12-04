@@ -20,6 +20,10 @@
 //!   forward, one tested step at a time.
 //! * [`fingerprint`]: a hash of everything a result depends on.
 //! * [`golden`]: the shared golden-test runner.
+//! * [`schema`]: what each input *is* (unit, limits, symbol, group, when it
+//!   applies, governing clause, sketch item, checks it drives), so screens
+//!   and reports are generated from the method instead of written by hand.
+//! * [`sketch`]: a parametric drawing computed from the inputs.
 //!
 //! See `docs/architecture/calculations.md`.
 
@@ -29,6 +33,9 @@ mod method;
 mod outcome;
 mod port;
 mod registry;
+pub mod schema;
+pub mod sketch;
+pub mod units;
 mod version;
 
 pub use fingerprint::{canonical, fingerprint};
@@ -36,5 +43,7 @@ pub use method::{Inputs, Method, MethodInfo};
 pub use outcome::{Governing, Outcome, finite};
 pub use port::{Port, PortInfo, PortKind};
 pub use registry::Registry;
+pub use schema::Schema;
+pub use sketch::Sketch;
 pub use ses_check::CalcError;
 pub use version::MethodVersion;

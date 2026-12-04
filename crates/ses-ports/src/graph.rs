@@ -24,7 +24,7 @@ pub enum GraphError {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
-pub struct EdgeId(pub u64);
+pub struct EdgeId(pub u128);
 
 /// One participant in a relationship, with the role it plays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

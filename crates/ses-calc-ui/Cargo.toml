@@ -1,0 +1,14 @@
+[package]
+name = "ses-calc-ui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Calculator input screens generated from a method's description: form, live ratios, parametric sketch"
+
+[dependencies]
+ses-calc = { workspace = true }
+ses-ui = { workspace = true }
+serde_json = { workspace = true }
+dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "document"] }

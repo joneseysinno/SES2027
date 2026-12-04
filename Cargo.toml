@@ -7,6 +7,7 @@ members = [
     "crates/ses-calc",
     "crates/ses-calcs",
     "crates/ses-calc-store",
+    "crates/ses-calc-ui",
     "calcs/criteria",
     "calcs/crane-pad",
     "calcs/members",
@@ -61,6 +62,7 @@ ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
 ses-calcs = { path = "crates/ses-calcs" }
 ses-calc-store = { path = "crates/ses-calc-store" }
+ses-calc-ui = { path = "crates/ses-calc-ui" }
 calc-criteria = { path = "calcs/criteria" }
 calc-crane-pad = { path = "calcs/crane-pad" }
 calc-members = { path = "calcs/members" }
@@ -84,10 +86,10 @@ suite-plan-ui = { path = "suites/plan-ui" }
 suite-draft = { path = "suites/draft", default-features = false }
 suite-draft-ui = { path = "suites/draft-ui" }
 
-# Storage: ruvector-graph (embedded redb). infinite-db stays available for the
-# shelved ses-graph feature, but is not linked by default.
-ruvector-graph = { version = "2.3", default-features = false, features = ["storage"] }
-infinite-db = { version = "=0.4.0", default-features = false, features = ["embedded"] }
+# Storage: infinite-db 0.5 (claim ledger). ses-graph is the only crate that
+# calls it. Pinned exactly: SES is the test bed for the 0.5 line, and every
+# bump is a deliberate step recorded in docs/infinite-db/feedback.md.
+infinite-db = { version = "=0.5.0", default-features = false, features = ["embedded"] }
 
 # Shared
 serde = { version = "1", features = ["derive"] }

@@ -11,6 +11,8 @@ crates fit together. Then:
 | --- | --- |
 | [architecture/saving.md](architecture/saving.md) | A screen loads or saves anything. One save path for the whole app. |
 | [architecture/graph.md](architecture/graph.md) | You add a node kind, an edge, or link one suite's data to another's. |
+| [architecture/storage.md](architecture/storage.md) | You touch `ses-graph`, or need to know how SES data sits in the infinite-db ledger. |
+| [infinite-db/feedback.md](infinite-db/feedback.md) | SES works around infinite-db or its reader, or you bump either. What to change there, and why SES gains. |
 | [architecture/calculations.md](architecture/calculations.md) | You add or change a calculator, or show calculations in a suite. |
 | [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
 

@@ -3,50 +3,21 @@ use std::str::FromStr;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-/// Number of base-128 digits in a node address.
-pub const ADDR_DIGITS: usize = 8;
-/// Node addresses are 56 bits: eight digits of seven bits each.
+/// The public identity of a node: the space (which kind of record) and a
+/// 128-bit id that is unique across the whole ledger.
 ///
-/// infinite-db 0.4.0 keys its endpoint index with 7 bits per coordinate, so a
-/// node coordinate above 127 would collapse into another node's index row.
-/// Addresses are therefore spread across eight small coordinates.
-pub const ADDR_BITS: u32 = 7 * ADDR_DIGITS as u32;
-pub const ADDR_MAX: u64 = (1u64 << ADDR_BITS) - 1;
-
-/// The public identity of a node. Other suites may store and pass this value;
-/// they may not read the node's private payload.
+/// The id is the infinite-db `NodeId` of the node's claims, so another suite,
+/// a reader profile, or a code library can name the same node without a
+/// lookup table. New ids are random (see `Graph::alloc_node`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeRef {
     pub space: u16,
-    pub addr: u64,
+    pub id: u128,
 }
 
 impl NodeRef {
-    pub const fn new(space: u16, addr: u64) -> Self {
-        Self { space, addr }
-    }
-
-    /// The address as eight base-128 coordinates (least significant first).
-    pub fn digits(&self) -> [u32; ADDR_DIGITS] {
-        let mut out = [0u32; ADDR_DIGITS];
-        for (i, slot) in out.iter_mut().enumerate() {
-            *slot = ((self.addr >> (7 * i)) & 0x7f) as u32;
-        }
-        out
-    }
-
-    pub fn from_digits(space: u16, digits: &[u32]) -> Option<Self> {
-        if digits.len() < ADDR_DIGITS {
-            return None;
-        }
-        let mut addr = 0u64;
-        for (i, d) in digits.iter().take(ADDR_DIGITS).enumerate() {
-            if *d > 0x7f {
-                return None;
-            }
-            addr |= (*d as u64) << (7 * i);
-        }
-        Some(Self { space, addr })
+    pub const fn new(space: u16, id: u128) -> Self {
+        Self { space, id }
     }
 
     pub fn is_in(&self, space: SpaceDecl) -> bool {
@@ -56,7 +27,7 @@ impl NodeRef {
 
 impl fmt::Display for NodeRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}.{:014x}", self.space, self.addr)
+        write!(f, "{}.{:032x}", self.space, self.id)
     }
 }
 
@@ -75,13 +46,13 @@ impl FromStr for NodeRef {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let bad = || ParseNodeRefError(s.to_string());
-        let (space, addr) = s.split_once('.').ok_or_else(bad)?;
+        let (space, id) = s.split_once('.').ok_or_else(bad)?;
         let space: u16 = space.parse().map_err(|_| bad())?;
-        let addr = u64::from_str_radix(addr, 16).map_err(|_| bad())?;
-        if addr > ADDR_MAX {
+        if id.is_empty() || id.len() > 32 {
             return Err(bad());
         }
-        Ok(Self { space, addr })
+        let id = u128::from_str_radix(id, 16).map_err(|_| bad())?;
+        Ok(Self { space, id })
     }
 }
 
@@ -114,13 +85,16 @@ impl SpaceDecl {
 
 /// Registry of every space id in use. A new suite adds its spaces here.
 ///
-/// Ids must stay below 127: the endpoint index also keeps only seven bits of
-/// the space id. Id 127 is reserved for the graph's own edge space.
+/// Each space is stored as its own infinite-db scope (`SpaceId`) with claim
+/// kind `ses.<name>`. Id 0 and ids from `RESERVED_SPACE_MIN` up are kept for
+/// the graph itself (relationships live in `LINK_SPACE_ID`).
 pub mod spaces {
     use super::SpaceDecl;
 
-    pub const MAX_SPACE_ID: u16 = 126;
-    pub const EDGE_SPACE_ID: u16 = 127;
+    pub const MAX_SPACE_ID: u16 = 999;
+    pub const RESERVED_SPACE_MIN: u16 = 1000;
+    /// Scope that holds relationship (edge) claims.
+    pub const LINK_SPACE_ID: u16 = 1000;
 
     // Shared spaces whose NodeRef format every suite may use.
     pub const PERSON: SpaceDecl = SpaceDecl::new(1, "person");
@@ -166,25 +140,27 @@ mod tests {
     use super::*;
 
     #[test]
-    fn digits_round_trip() {
-        let n = NodeRef::new(4, 0x00ab_cdef_0123_4567 & ADDR_MAX);
-        let back = NodeRef::from_digits(4, &n.digits()).unwrap();
-        assert_eq!(n, back);
-        assert!(n.digits().iter().all(|d| *d <= 127));
-    }
-
-    #[test]
     fn string_round_trip() {
-        let n = NodeRef::new(12, 0x1234_5678_9abc);
+        let n = NodeRef::new(12, 0x1234_5678_9abc_def0_1122_3344_5566_7788);
         let s = n.to_string();
+        assert_eq!(s, "12.123456789abcdef01122334455667788");
         assert_eq!(s.parse::<NodeRef>().unwrap(), n);
         let json = serde_json::to_string(&n).unwrap();
         assert_eq!(serde_json::from_str::<NodeRef>(&json).unwrap(), n);
     }
 
     #[test]
-    fn rejects_oversized_address() {
-        assert!("4.ffffffffffffff".parse::<NodeRef>().is_ok());
-        assert!("4.fffffffffffffff".parse::<NodeRef>().is_err());
+    fn short_ids_parse_and_print_padded() {
+        let n: NodeRef = "4.1".parse().unwrap();
+        assert_eq!(n, NodeRef::new(4, 1));
+        assert_eq!(n.to_string(), format!("4.{:032x}", 1));
+    }
+
+    #[test]
+    fn rejects_bad_text() {
+        assert!("4.".parse::<NodeRef>().is_err());
+        assert!("x.1".parse::<NodeRef>().is_err());
+        assert!(format!("4.{}", "f".repeat(33)).parse::<NodeRef>().is_err());
+        assert!("4.zz".parse::<NodeRef>().is_err());
     }
 }

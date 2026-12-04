@@ -13,6 +13,7 @@
 pub mod calc;
 pub mod cantilever;
 pub mod design;
+pub mod describe;
 pub mod detail;
 pub mod inputs;
 pub mod math;
@@ -40,7 +41,9 @@ use ses_calc::{Governing, Inputs as CalcInputs, Method, MethodVersion, Outcome, 
 
 pub const ID: &str = "retaining_wall";
 /// 3: seismic earth pressure (Mononobe–Okabe or Seed–Whitman) for SDC D/E/F.
-pub const VERSION: u32 = 3;
+/// 4: hooked stem bars take ψ_r = 1.0 when spaced s ≥ 6d_b (ACI 318-19
+///    Table 25.4.3.2), not 1.6 always; cantilever footings get thinner.
+pub const VERSION: u32 = 4;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -169,6 +172,59 @@ impl Method for RetainingWall {
     fn blank(&self) -> Value {
         serde_json::to_value(Inputs::cantilever_example())
             .unwrap_or(Value::Object(Default::default()))
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn sketch(&self, input: &Value) -> Option<ses_calc::Sketch> {
+        describe::sketch_value(input)
+    }
+
+    /// Soil values go through `Soil::edit` (marks them hand-entered and
+    /// keeps the other values' sources); a wall-type switch also switches
+    /// the usual earth pressure, as the hand-built screen does.
+    fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        let Ok(mut typed) = serde_json::from_value::<Inputs>(input.clone()) else {
+            ses_calc::schema::set(input, path, value);
+            return;
+        };
+        let soil = match path {
+            "/soil/gamma" => Some(SoilValue::Gamma),
+            "/soil/phi" => Some(SoilValue::Phi),
+            "/soil/cohesion" => Some(SoilValue::Cohesion),
+            "/soil/q_allow" => Some(SoilValue::QAllow),
+            _ => None,
+        };
+        match (soil, value.as_f64()) {
+            (Some(which), Some(x)) => typed.soil.edit(which, x),
+            _ if path == "/kind" => {
+                let Ok(kind) = serde_json::from_value::<WallType>(value) else {
+                    return;
+                };
+                if typed.kind == kind {
+                    return;
+                }
+                typed.kind = kind;
+                match (kind, typed.soil.lateral) {
+                    (WallType::Cantilever, LateralMode::AtRest) => {
+                        typed.soil.lateral = LateralMode::Active
+                    }
+                    (WallType::Propped, LateralMode::Active) => {
+                        typed.soil.lateral = LateralMode::AtRest
+                    }
+                    _ => {}
+                }
+            }
+            _ => {
+                ses_calc::schema::set(input, path, value);
+                return;
+            }
+        }
+        if let Ok(v) = serde_json::to_value(&typed) {
+            *input = v;
+        }
     }
 
     fn evaluate(&self, inputs: CalcInputs<'_>) -> Result<Outcome, CalcError> {
