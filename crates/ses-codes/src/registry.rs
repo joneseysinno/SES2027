@@ -73,6 +73,22 @@ pub mod kinds {
     pub const SCOPE: &str = "code.scope";
     /// owner, e.g. a project (role `owner`) → shared value (role `value`).
     pub const VALUE_OF: &str = "value.of";
+    /// provision (role `item`) → parent provision or edition (role `in`):
+    /// where it is filed (plan §2 **contains**, the place forest).
+    pub const CONTAINS: &str = "code.contains";
+    /// formula or lookup (role `interior`) → its provision (role `of`).
+    pub const INTERIOR: &str = "code.interior";
+    /// formula or lookup (role `by`) → edition symbol (role `symbol`);
+    /// attrs `var`, `dir` (`in` / `out`): the interior's typed ports.
+    pub const USES: &str = "code.uses";
+    /// provision or edition (role `new`) → predecessor (role `old`); attrs
+    /// `change`, and the port diff `added` / `removed` / `reshaped`.
+    pub const SUPERSEDES: &str = "code.supersedes";
+    /// predecessor provision (role `old`) → the edition that dropped it
+    /// (role `by`); attr `note` says why when authored.
+    pub const WITHDRAWS: &str = "code.withdraws";
+    /// adoption bundle (role `bundle`) → an edition it adopts (role `edition`).
+    pub const ADOPTS: &str = "code.adopts";
 }
 
 /// Every kind of plan §3.1 and the Appendix registry, plus SES's own.
@@ -84,10 +100,17 @@ pub const KINDS: &[Entry] = &[
     e("edition", Reader::Place, "one published edition of a standard (a library scope)", true),
     e(kinds::VALUE_OF, Reader::Values, "owner (project) → a shared value calcs link to", true),
     e("interface", Reader::Dataflow, "a design function's port signature (concept)", false),
+    e("provision", Reader::Place, "a citable chapter, section, table, equation or figure of one edition", true),
+    e(kinds::CONTAINS, Reader::Place, "provision → the provision or edition it is filed in", true),
+    e(kinds::INTERIOR, Reader::Dataflow, "formula or lookup → the provision it encodes", true),
+    e(kinds::USES, Reader::Dataflow, "formula or lookup → an edition symbol it reads or writes (typed port)", true),
+    e(kinds::SUPERSEDES, Reader::Dataflow, "provision or edition → its predecessor, with the port diff", true),
+    e(kinds::WITHDRAWS, Reader::Dataflow, "predecessor provision → the edition that dropped it", true),
+    e(kinds::ADOPTS, Reader::Composition, "adoption bundle → an edition it adopts", true),
+    e("bundle", Reader::Composition, "a model code's set of adopted editions", true),
     e("implements", Reader::Dataflow, "edition provision → the concept it realises", false),
-    e("supersedes", Reader::Dataflow, "provision → its predecessor in the previous edition", false),
-    e("equation", Reader::Dataflow, "interior equation node of a provision", false),
-    e("lookup", Reader::Dataflow, "interior table lookup of a provision", false),
+    e("equation", Reader::Dataflow, "interior equation node of a provision", true),
+    e("lookup", Reader::Dataflow, "interior table lookup of a provision", true),
     e("conditional", Reader::Dataflow, "interior branch of a provision", false),
     e("flow", Reader::Dataflow, "hyperedge wiring interior nodes", false),
     e("except", Reader::Applicability, "stratified exception", false),
@@ -101,8 +124,7 @@ pub const KINDS: &[Entry] = &[
     e("site", Reader::Composition, "a hole a project fills", false),
     e("binds", Reader::Composition, "project node fills a site", false),
     e("instance_of", Reader::Composition, "project node → template", false),
-    e("adopts", Reader::Composition, "jurisdiction bundle of edition scopes", false),
-    e("golden", Reader::Dataflow, "worked example that admits an encoding", false),
+    e("golden", Reader::Dataflow, "worked example that admits an encoding (held on the formula)", true),
 ];
 
 /// Tags (small values on claims).
@@ -110,11 +132,11 @@ pub const TAGS: &[Entry] = &[
     e("edition", Reader::Place, "edition id a claim belongs to", true),
     e("dim", Reader::Dataflow, "dimension signature of a quantity", true),
     e("unit", Reader::Values, "unit a value or quantity is written in", true),
-    e("provision_level", Reader::Place, "section / subsection / equation / table entry", false),
+    e("provision_level", Reader::Place, "chapter / appendix / section / table / equation / figure", true),
     e("attach", Reader::Higraph, "boundary or distributive attachment", false),
     e("region", Reader::Higraph, "orthogonal region", false),
-    e("unit_system", Reader::Dataflow, "inch-pound or SI validity of an equation (D-CG5)", false),
-    e("port_dir", Reader::Dataflow, "in / out", false),
+    e("unit_system", Reader::Dataflow, "inch-pound or SI validity of an equation (D-CG5)", true),
+    e("port_dir", Reader::Dataflow, "in / out (the `dir` attr of code.uses)", true),
     e("optional", Reader::Dataflow, "optional interface port", false),
     e("axis_type", Reader::Applicability, "condition-chart axis", false),
     e("axis_edition", Reader::Applicability, "edition of a chart axis", false),
@@ -149,7 +171,17 @@ mod tests {
 
     #[test]
     fn every_written_edge_kind_is_registered() {
-        for k in [kinds::DENOTES, kinds::SCOPE, kinds::VALUE_OF] {
+        for k in [
+            kinds::DENOTES,
+            kinds::SCOPE,
+            kinds::VALUE_OF,
+            kinds::CONTAINS,
+            kinds::INTERIOR,
+            kinds::USES,
+            kinds::SUPERSEDES,
+            kinds::WITHDRAWS,
+            kinds::ADOPTS,
+        ] {
             assert!(lookup(k).is_some_and(|e| e.written), "{k}");
         }
     }

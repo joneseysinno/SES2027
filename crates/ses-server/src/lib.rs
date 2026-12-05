@@ -100,6 +100,15 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         tracing::info!("added {seeded} starter project templates");
     }
 
+    // The design-code library (editions, provisions, equations, tables,
+    // supersedes diffs) lives in the graph. Idempotent: a stamp skips the
+    // write when the shipped library has not changed.
+    match ses_codes::seed_document(graph.as_ref()) {
+        Ok((0, _)) => {}
+        Ok((n, _)) => tracing::info!("code library: wrote {n} graph ops"),
+        Err(e) => tracing::warn!("code library not seeded: {e}"),
+    }
+
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
     let draft = Arc::new(

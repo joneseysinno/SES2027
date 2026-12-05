@@ -1,0 +1,40 @@
+# International Building Code 2021, only the parts SES cites. `?` = verify.
+edition IBC 2021
+key ibc-2021
+title International Building Code, 2021
+scope chapters 16 and 18 partial; the rest by reference
+
+sym qa qa soil.bearing_allowable
+sym qlat lateral soil.lateral_bearing
+sym mu μ soil.friction
+sym SF SF stability.sf
+
+ch 16 | Structural design
+sec 1604.5 | Risk category
+sec 1605 | Load combinations
+sec 1607 | Live loads
+sec 1608 | Snow loads
+sec 1609 | Wind loads
+sec 1613 | Earthquake loads
+ch 18 | Soils and foundations
+sec 1803 | Geotechnical investigations
+sec 1803.5.12 | Seismic design categories D through F
+sec 1806 | Presumptive load-bearing values of soils
+sec 1806.2 | Presumptive load-bearing values
+tab 1806.2 | Presumptive load-bearing values
+  lookup material -> qa qlat mu
+  row crystalline_bedrock | 12000 1200 0.70
+  row sedimentary_foliated_rock | 4000 400 0.35
+  row sandy_gravel_GW_GP | 3000 200 0.35
+  row sand_silty_clayey_sand_SW_SP_SM_SC_GM_GC | 2000 150 0.25
+  row clay_silt_CL_ML_MH_CH | 1500 100 -
+  note clay and silt sliding uses cohesion 130 psf instead of a friction coefficient ?
+sec 1807 | Foundation walls, retaining walls and embedded posts and poles
+sec 1807.2 | Retaining walls
+sec 1807.2.3 | Safety factor
+  lookup case -> SF
+  row static | 1.5
+  row with_earthquake | 1.1
+ch 19 | Concrete
+ch 22 | Steel
+ch 23 | Wood

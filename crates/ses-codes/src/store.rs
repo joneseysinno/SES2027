@@ -43,15 +43,110 @@ pub enum LibRec {
         #[n(2)]
         note: String,
     },
+    /// A citable provision (chapter, section, table, equation, figure) of
+    /// one edition. Its place is a `code.contains` edge; see
+    /// [`crate::document`].
+    #[n(3)]
+    Provision {
+        #[n(0)]
+        edition: String,
+        #[n(1)]
+        loc: String,
+        /// [`crate::outline::Kind::code`].
+        #[n(2)]
+        kind: u8,
+        #[n(3)]
+        title: String,
+        /// Number or title not yet checked against a licensed copy.
+        #[n(4)]
+        verify: bool,
+        /// What changed against the predecessor edition (ours, paraphrased).
+        #[n(5)]
+        change: Option<String>,
+        /// Advisory note (ours).
+        #[n(6)]
+        note: Option<String>,
+    },
+    /// Interior equation of a provision: our encoding, `out = expression`.
+    #[n(4)]
+    Formula {
+        #[n(0)]
+        edition: String,
+        #[n(1)]
+        loc: String,
+        #[n(2)]
+        index: u16,
+        #[n(3)]
+        expr: String,
+        #[n(4)]
+        unit_system: Option<String>,
+        #[n(5)]
+        goldens: Vec<GoldenRec>,
+    },
+    /// Interior table lookup of a provision.
+    #[n(5)]
+    Lookup {
+        #[n(0)]
+        edition: String,
+        #[n(1)]
+        loc: String,
+        #[n(2)]
+        index: u16,
+        #[n(3)]
+        axes: Vec<String>,
+        #[n(4)]
+        outputs: Vec<String>,
+        #[n(5)]
+        rows: Vec<RowRec>,
+    },
+    /// An adoption bundle (D-CG14); its editions are `code.adopts` edges.
+    #[n(6)]
+    Bundle {
+        #[n(0)]
+        id: String,
+    },
+    /// Fingerprint of the code library sources last written.
+    #[n(7)]
+    Stamp {
+        #[n(0)]
+        hash: u64,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub struct GoldenRec {
+    #[n(0)]
+    pub names: Vec<String>,
+    #[n(1)]
+    pub values: Vec<f64>,
+    #[n(2)]
+    pub output: f64,
+    #[n(3)]
+    pub tol: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub struct RowRec {
+    #[n(0)]
+    pub keys: Vec<String>,
+    #[n(1)]
+    pub values: Vec<Option<f64>>,
+    #[n(2)]
+    pub verify: bool,
 }
 
 impl LibRec {
     /// The natural key a seed matches on.
-    fn key(&self) -> String {
+    pub fn key(&self) -> String {
         match self {
             LibRec::Edition { id, .. } => format!("e:{id}"),
             LibRec::Quantity { id, .. } => format!("q:{id}"),
             LibRec::Symbol { edition, text, .. } => format!("s:{edition}/{text}"),
+            LibRec::Provision { edition, loc, .. } => format!("p:{edition}/{loc}"),
+            LibRec::Formula { edition, loc, index, .. } => format!("f:{edition}/{loc}#{index}"),
+            LibRec::Lookup { edition, loc, index, .. } => format!("l:{edition}/{loc}#{index}"),
+            LibRec::Bundle { id } => format!("b:{id}"),
+            LibRec::Stamp { .. } => "stamp".into(),
         }
     }
 }
@@ -87,6 +182,7 @@ impl LibraryIndex {
                 LibRec::Symbol { edition, text, .. } => {
                     index.symbols.insert(format!("{edition}/{text}"), node);
                 }
+                _ => {}
             }
         }
         Ok(index)
@@ -188,7 +284,7 @@ pub fn seed(graph: &dyn Graph, lib: &Library) -> GraphResult<(usize, LibraryInde
     Ok((n, index))
 }
 
-fn relink(
+pub(crate) fn relink(
     edges: &[ses_ports::Edge],
     kind: &str,
     role: &str,

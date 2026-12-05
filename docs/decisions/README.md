@@ -11,6 +11,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0003](0003-calculations-on-the-graph.md) | Calculators are shared methods; saved calcs are graph nodes | Accepted 2026-12-02 |
 | [0004](0004-all-data-through-infinite-db.md) | All SES data goes through the infinite-db 0.5 ledger | Accepted 2026-12-04 |
 | [0005](0005-shared-values-and-code-library.md) | Criteria values are shared nodes; calculators link to them | Accepted 2026-12-04 |
+| [0006](0006-design-codes-in-the-graph.md) | Design codes are a graph of editions, provisions and encodings | Accepted 2026-12-05 |
 
 ## Template
 

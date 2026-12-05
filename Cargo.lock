@@ -4843,7 +4843,9 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-calc",
+ "ses-codes",
  "ses-criteria",
+ "ses-wood",
 ]
 
 [[package]]
@@ -4957,6 +4959,7 @@ dependencies = [
  "serde_json",
  "ses-calc-store",
  "ses-calcs",
+ "ses-codes",
  "ses-graph",
  "ses-ports",
  "sha2",

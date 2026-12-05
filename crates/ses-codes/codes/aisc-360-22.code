@@ -1,0 +1,227 @@
+# AISC 360-22. Numbers, paraphrased titles and our own math only (kips, in, ksi).
+# `?` marks what aj should check against the printed specification.
+edition AISC 360-22
+key aisc-360-22
+title Specification for structural steel buildings, 2022
+supersedes AISC 360-16
+scope every chapter outlined; B, D, E, F2, G2, H1, J2, J3 in depth
+
+sym Fy Fy steel.fy
+sym Fu Fu steel.fu
+sym E E steel.e
+sym Fe Fe steel.fe
+sym Fcr Fcr steel.fcr
+sym Lc Lc steel.lc
+sym r r steel.r
+sym ry ry steel.ry
+sym Ag Ag steel.ag
+sym Ae Ae steel.ae
+sym Aw Aw steel.aw
+sym Zx Zx steel.zx
+sym Sx Sx steel.sx
+sym Pn Pn steel.pn
+sym Mp Mp steel.mp
+sym Mn Mn steel.mn
+sym Vn Vn steel.vn
+sym Lb Lb steel.lb
+sym Lp Lp steel.lp
+sym Lr Lr steel.lr
+sym Cb Cb steel.cb
+sym Cv1 Cv1 steel.cv1
+sym phi φ strength.phi
+sym Omega Ω strength.omega
+sym Fnt Fnt steel.fnt
+sym Fnv Fnv steel.fnv
+sym FEXX FEXX steel.fexx
+sym Fnw Fnw steel.fnw
+sym Pr Pr steel.pr
+sym Pc Pc steel.pc
+sym Mrx Mrx steel.mrx
+sym Mcx Mcx steel.mcx
+sym Mry Mry steel.mry
+sym Mcy Mcy steel.mcy
+sym ratio ratio member.ratio
+sym lambda_p λp steel.lambda_p
+sym lambda_r λr steel.lambda_r
+sym fc f′c concrete.fc
+
+ch A | General provisions
+sec A1 | Scope
+sec A2 | Referenced specifications, codes and standards
+sec A3 | Materials
+  change referenced ASTM material specifications updated
+sec A3.1 | Structural steel materials
+sec A4 | Structural design drawings and specifications
+
+ch B | Design requirements
+sec B1 | General provisions
+sec B2 | Loads and load combinations
+sec B3 | Design basis
+  lookup limit_state -> phi Omega
+  row compression | 0.90 1.67
+  row flexure | 0.90 1.67
+  row shear_general | 0.90 1.67
+  row shear_rolled_I_stocky_web | 1.00 1.50
+  row tension_yielding | 0.90 1.67
+  row tension_rupture | 0.75 2.00
+  row bolt_tension_shear | 0.75 2.00
+  row weld_metal | 0.75 2.00
+  note phi and Omega collected from the member chapters for lookup
+sec B3.1 | Design for strength using LRFD
+eq B3-1 | LRFD: required strength at most design strength
+sec B3.2 | Design for strength using ASD
+eq B3-2 | ASD: required strength at most allowable strength
+sec B4 | Member properties
+sec B4.1 | Classification of sections for local buckling
+tab B4.1a | Width-to-thickness ratios: compression elements in members subject to axial compression
+  expr lambda_r = 0.56*sqrt(E/Fy)
+  golden E=29000 Fy=50 -> lambda_r=13.487
+  note row for flanges of rolled I-shapes
+tab B4.1b | Width-to-thickness ratios: compression elements in members subject to flexure
+  expr lambda_p = 0.38*sqrt(E/Fy)
+  golden E=29000 Fy=50 -> lambda_p=9.1515
+  expr lambda_r = 1.0*sqrt(E/Fy)
+  golden E=29000 Fy=50 -> lambda_r=24.083
+  expr lambda_p = 3.76*sqrt(E/Fy)
+  golden E=29000 Fy=50 -> lambda_p=90.553
+  expr lambda_r = 5.70*sqrt(E/Fy)
+  golden E=29000 Fy=50 -> lambda_r=137.27
+  note flange of rolled I-shape (0.38, 1.0) and web in flexure (3.76, 5.70)
+sec B5 | Fabrication and erection
+sec B6 | Quality control and quality assurance
+sec B7 | Evaluation of existing structures
+
+ch C | Design for stability
+sec C1 | General stability requirements
+sec C2 | Calculation of required strengths
+sec C3 | Calculation of available strengths
+
+ch D | Design of members for tension
+sec D1 | Slenderness limitations
+sec D2 | Tensile strength
+eq D2-1 | Tensile yielding in the gross section
+  expr Pn = Fy*Ag
+  golden Fy=50 Ag=10 -> Pn=500
+eq D2-2 | Tensile rupture in the net section
+  expr Pn = Fu*Ae
+  golden Fu=65 Ae=8 -> Pn=520
+sec D3 | Effective net area
+
+ch E | Design of members for compression
+sec E1 | General provisions
+sec E2 | Effective length
+sec E3 | Flexural buckling of members without slender elements
+eq E3-1 | Nominal compressive strength
+  expr Pn = Fcr*Ag
+  golden Fcr=40 Ag=10 -> Pn=400
+eq E3-2 | Critical stress, inelastic buckling
+  expr Fcr = 0.658^(Fy/Fe)*Fy
+  golden Fy=50 Fe=100 -> Fcr=40.558
+  note applies where Fy/Fe is at most 2.25 (Lc/r at most 4.71 sqrt(E/Fy))
+eq E3-3 | Critical stress, elastic buckling
+  expr Fcr = 0.877*Fe
+  golden Fe=20 -> Fcr=17.54
+eq E3-4 | Elastic buckling stress
+  expr Fe = pi^2*E/(Lc/r)^2
+  golden E=29000 Lc=120 r=2 -> Fe=79.505
+sec E4 | Torsional and flexural-torsional buckling of single angles and members without slender elements
+sec E5 | Single-angle compression members
+sec E6 | Built-up members
+sec E7 | Members with slender elements
+
+ch F | Design of members for flexure
+sec F1 | General provisions
+sec F2 | Doubly symmetric compact I-shaped members and channels bent about their major axis
+sec F2.1 | Yielding
+eq F2-1 | Plastic moment
+  expr Mn = Fy*Zx
+  golden Fy=50 Zx=100 -> Mn=5000
+sec F2.2 | Lateral-torsional buckling
+eq F2-2 | Inelastic lateral-torsional buckling
+  expr Mn = min(Cb*(Mp - (Mp - 0.7*Fy*Sx)*((Lb - Lp)/(Lr - Lp))), Mp)
+  golden Cb=1 Mp=5000 Fy=50 Sx=88 Lb=120 Lp=80 Lr=240 -> Mn=4520
+eq F2-5 | Limiting unbraced length for yielding
+  expr Lp = 1.76*ry*sqrt(E/Fy)
+  golden ry=2 E=29000 Fy=50 -> Lp=84.77
+sec F3 | Doubly symmetric I-shaped members with compact webs and noncompact or slender flanges
+sec F4 | Other I-shaped members with compact or noncompact webs
+sec F5 | Doubly symmetric and singly symmetric I-shaped members with slender webs
+sec F6 | I-shaped members and channels bent about their minor axis
+sec F7 | Square and rectangular HSS and box sections
+sec F8 | Round HSS
+sec F9 | Tees and double angles loaded in the plane of symmetry
+sec F10 | Single angles
+sec F11 | Rectangular bars and rounds
+sec F12 | Unsymmetrical shapes
+sec F13 | Proportions of beams and girders
+
+ch G | Design of members for shear
+sec G1 | General provisions
+sec G2 | I-shaped members and channels
+sec G2.1 | Shear strength of webs without tension field action
+eq G2-1 | Nominal shear strength
+  expr Vn = 0.6*Fy*Aw*Cv1
+  golden Fy=50 Aw=5 Cv1=1 -> Vn=150
+  note rolled I-shapes with h/tw at most 2.24 sqrt(E/Fy): phi 1.00, Omega 1.50, Cv1 1.0
+sec G2.2 | Shear strength of interior web panels considering tension field action
+sec G3 | Single angles and tees
+sec G4 | Rectangular HSS, box sections, and other singly and doubly symmetric members
+sec G5 | Round HSS
+sec G6 | Weak-axis shear in doubly symmetric and singly symmetric shapes
+sec G7 | Beams and girders with web openings
+
+ch H | Design of members for combined forces and torsion
+sec H1 | Doubly and singly symmetric members subject to flexure and axial force
+sec H1.1 | Doubly and singly symmetric members subject to flexure and compression
+eq H1-1a | Interaction where Pr/Pc is at least 0.2
+  expr ratio = Pr/Pc + 8/9*(Mrx/Mcx + Mry/Mcy)
+  golden Pr=50 Pc=100 Mrx=100 Mcx=400 Mry=0 Mcy=100 -> ratio=0.72222
+eq H1-1b | Interaction where Pr/Pc is below 0.2
+  expr ratio = Pr/(2*Pc) + (Mrx/Mcx + Mry/Mcy)
+  golden Pr=10 Pc=100 Mrx=100 Mcx=400 Mry=0 Mcy=100 -> ratio=0.3
+sec H2 | Unsymmetric and other members subject to flexure and axial force
+sec H3 | Members subject to torsion and combined torsion, flexure, shear and/or axial force
+sec H4 | Rupture of flanges with holes subjected to tension
+
+ch I | Design of composite members
+sec I1 | General provisions
+sec I2 | Axial force
+sec I3 | Flexure
+sec I8 | Steel anchors
+
+ch J | Design of connections
+sec J1 | General provisions
+sec J2 | Welds
+tab J2.5 | Available strength of welded joints
+  expr Fnw = 0.60*FEXX
+  golden FEXX=70 -> Fnw=42
+  note fillet welds, shear on the effective area: phi 0.75, Omega 2.00
+sec J3 | Bolts and threaded parts
+tab J3.2 | Nominal strength of fasteners and threaded parts ?
+  lookup group threads -> Fnt Fnv
+  row A N | 90? 54?
+  row A X | 90? 68?
+  row B N | 113? 68?
+  row B X | 113? 84?
+  row C N | 150? 90?
+  row C X | 150? 113?
+  note N threads not excluded from shear planes; X threads excluded
+  change values copied forward from 360-16; confirm whether 360-22 revised bolt strengths
+sec J4 | Affected elements of members and connecting elements
+sec J7 | Bearing strength
+sec J10 | Flanges and webs with concentrated forces
+
+ch K | Additional requirements for HSS and box-section connections ?
+ch L | Design for serviceability
+ch M | Fabrication and erection
+ch N | Quality control and quality assurance
+
+app 1 | Design by advanced analysis
+app 2 | Design for ponding
+app 3 | Fatigue
+app 4 | Structural design for fire conditions
+  change revised: prescriptive fire-protection equations moved in, new assemblies, critical-temperature method
+app 5 | Evaluation of existing structures
+app 6 | Member stability bracing
+app 7 | Alternative methods of design for stability
+app 8 | Approximate second-order analysis

@@ -57,6 +57,10 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     hand. See
     [docs/architecture/calculations.md](docs/architecture/calculations.md)
     and [ADR 0005](docs/decisions/0005-shared-values-and-code-library.md).
+11. **Code clauses and coefficients come from the code library**
+    (`crates/ses-codes/codes/*.code`, [docs/codes/](docs/codes/README.md)).
+    Cite provisions that exist there (`ses-calcs` checks every citation);
+    add a missing one to the `.code` file, never code text, `?` if unsure.
 
 ## Before you finish
 

@@ -18,15 +18,31 @@
 //!   node that denotes `concrete.fc`; calculators link to it instead of
 //!   holding a copy, so a change marks exactly the calcs that read it.
 //!
+//! * [`outline`], [`document`], [`diff`], [`resolve`]: the **design-code
+//!   library** (ADR 0006). One `codes/*.code` file per edition (ASCE 7-16/-22,
+//!   ACI 318-19, AISC 360-16/-22, NDS 2018/2024, SDPWS 2021, IBC 2021/2024)
+//!   becomes provision nodes in a `code.contains` tree, formula and lookup
+//!   interiors ([`expr`] evaluates them against golden cases), computed
+//!   `code.supersedes` diffs and adoption bundles. [`verify`] writes the
+//!   check list aj works through.
+//!
 //! Licensing (plan §0): only identifiers, short paraphrased names and our
 //! own encoding. No code text.
 
+pub mod diff;
+pub mod document;
+pub mod expr;
 pub mod library;
+pub mod outline;
 pub mod registry;
+pub mod resolve;
 pub mod store;
 pub mod values;
+pub mod verify;
 
+pub use document::{CodeIndex, seed_document};
 pub use library::{Edition, LIBRARY, Library, Quantity, Report, Symbol};
+pub use outline::catalog;
 pub use store::{LibraryCache, LibraryIndex, seed};
 pub use values::{SharedValue, WantedValue, owner_of, read_value, sync_values, values_of};
 

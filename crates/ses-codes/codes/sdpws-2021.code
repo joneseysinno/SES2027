@@ -1,0 +1,93 @@
+# AWC SDPWS 2021 (Special design provisions for wind and seismic). Numbers,
+# paraphrased titles and our own math only. `?` = verify. Unit shear table
+# values live in ses-wood (transcribed, confirm-flagged); here only their place.
+edition SDPWS 2021
+key sdpws-2021
+title Special design provisions for wind and seismic, 2021
+scope chapters outlined; 4.1-4.3 in depth
+
+sym v v lateral.v
+sym vn vn lateral.vn
+sym vs vs lateral.vs
+sym vw vw lateral.vw
+sym va va lateral.allowable
+sym omega_d ΩD lateral.omega_d
+sym phi_d φD lateral.phi_d
+sym delta δ lateral.deflection
+sym h h lateral.h
+sym bs b lateral.b
+sym L L lateral.l
+sym W W lateral.w
+sym E E lateral.e
+sym A A lateral.a
+sym Ga Ga lateral.ga
+sym da Δa lateral.da
+sym xdc Σ(xΔc) lateral.chord_slip_sum
+sym aspect aspect lateral.aspect_factor
+sym Co Co lateral.co
+
+ch 1 | Designer flowchart ?
+ch 2 | General design requirements
+sec 2.1 | General
+sec 2.2 | Terminology
+sec 2.3 | Notation
+ch 3 | Members and connections
+sec 3.1 | Framing
+sec 3.2 | Sheathing
+sec 3.3 | Connections
+ch 4 | Lateral force-resisting systems
+sec 4.1 | General
+sec 4.1.4 | Shear capacity
+  expr va = vn/omega_d
+  golden vn=520 omega_d=2.0 -> va=260
+  lookup method -> omega_d phi_d
+  row ASD | 2.0 -
+  row LRFD | - 0.50?
+  expr vw = 1.4*vs
+  golden vs=520 -> vw=728
+  note seismic vs and wind vw nominal capacities; ses-wood applies vn/2.0 wind and vn/2.8 seismic with vn the wind value ?
+sec 4.2 | Wood-frame diaphragms
+sec 4.2.2 | Deflection ?
+eq 4.2-1 | Deflection of a simple-span blocked diaphragm ?
+  expr delta = 5*v*L^3/(8*E*A*W) + 0.25*v*L/(1000*Ga) + xdc/(2*W) !ip
+  golden v=300 L=40 E=1600000 A=16.5 W=20 Ga=15 xdc=0 -> delta=0.222727
+  note v plf, L and W ft, E psi, A sq in, Ga kips/in, x ft, chord slip in; result in.
+eq 4.2-2 | Unit shear at the support of a cantilever diaphragm, uniform load ?
+eq 4.2-3 | Unit shear at the support of a cantilever diaphragm, tip load ?
+tab 4.2.2 | Maximum diaphragm aspect ratios ?
+tab 4.2.3 | Diaphragm framing and fastening adjustments ?
+sec 4.2.5 | Diaphragm types and construction ?
+sec 4.2.5.2 | Unblocked diaphragm limits ?
+sec 4.2.6 | Diaphragm aspect ratios and design ?
+sec 4.2.6.1 | Diaphragm aspect ratio limits ?
+sec 4.2.7 | Wood structural panel diaphragms ?
+tab 4.2A | Nominal unit shear capacities for wood-frame diaphragms, blocked and unblocked ?
+tab 4.2B | Nominal unit shear capacities for high-load blocked diaphragms ?
+tab 4.2C | Nominal unit shear capacities for diaphragms with other sheathing ?
+sec 4.3 | Wood-frame shear walls
+sec 4.3.2 | Deflection
+eq 4.3-1 | Shear wall deflection
+  expr delta = 8*v*h^3/(E*A*bs) + v*h/(1000*Ga) + h*da/bs !ip
+  golden v=500 h=8 E=1600000 A=16.5 bs=4 Ga=20 da=0.15 -> delta=0.519394
+sec 4.3.3 | Unit shear capacities
+sec 4.3.4 | Shear wall aspect ratios ?
+tab 4.3.4 | Maximum shear wall aspect ratios ?
+  expr aspect = if(h/bs > 2, 1.25 - 0.125*h/bs, 1.0)
+  golden h=8 bs=3 -> aspect=0.916667
+  golden h=8 bs=4 -> aspect=1.0
+  note 2021 factor for wood structural panel walls with h/b over 2 (seismic) ?
+sec 4.3.5 | Shear wall types
+sec 4.3.5.1 | Segmented shear walls
+sec 4.3.5.2 | Force-transfer shear walls
+sec 4.3.5.3 | Perforated shear walls
+sec 4.3.5.4 | Summing shear capacities ?
+tab 4.3.5.6 | Shear capacity adjustment factor Co for perforated walls ?
+sec 4.3.6 | Construction requirements
+sec 4.3.6.1 | Framing requirements ?
+sec 4.3.6.1.2 | Boundary member and end post requirements ?
+tab 4.3A | Nominal unit shear capacities for wood-frame shear walls, wood-based panels ?
+tab 4.3B | Nominal unit shear capacities for wood structural panels applied over gypsum ?
+tab 4.3C | Nominal unit shear capacities for gypsum and portland cement plaster walls ?
+tab 4.3D | Nominal unit shear capacities for lumber sheathing ?
+sec 4.4 | Wood structural panels designed to resist combined shear and uplift
+app A | Background and supplemental information ?

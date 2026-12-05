@@ -376,6 +376,12 @@ shape rules. Every other kind is an ordinary claim. The tag registry lives with 
 > `docs/decisions/0005-shared-values-and-code-library.md`. CG1
 > (SEMANTICS.md entries) and CG4 onward are not started. Every identifier
 > still needs the licensed-copy check of section 8 before fixtures pin it.
+>
+> **2026-12-05:** the document layer and part of CG5/CG7/D-CG14 run too:
+> ASCE 7-16/-22, ACI 318-19, AISC 360-16/-22, NDS 2018/2024, SDPWS 2021 and
+> IBC 2021/2024 as provision forests with formula and lookup interiors,
+> golden cases, computed supersedes diffs and adoption bundles. See
+> `docs/codes/README.md` and ADR 0006.
 
 ### Wave C0 — vocabulary and gates
 

@@ -22,6 +22,18 @@ pub enum Dim {
     Ratio,
     /// Velocity (mph, m/s): basic wind speed.
     Speed,
+    /// Area (in², ft²): section and tributary areas.
+    Area,
+    /// Length³ (in³): section modulus.
+    SectionModulus,
+    /// Length⁴ (in⁴): moment of inertia.
+    Inertia,
+    /// Force × length (kip-ft, lb-in): moments.
+    Moment,
+    /// Force × length² (lb-in²): flexural rigidity EI.
+    Rigidity,
+    /// Seconds: periods.
+    Time,
 }
 
 /// (unit, dimension, factor to SI base: m, kN, kN/m, kPa, kN/m³, deg, 1).
@@ -46,6 +58,31 @@ const UNITS: &[(&str, Dim, f64)] = &[
     ("kN/m³", Dim::UnitWeight, 1.0),
     ("deg", Dim::Angle, 1.0),
     ("mph", Dim::Speed, 0.447_04),
+    ("in²", Dim::Area, 0.000_645_16),
+    ("ft²", Dim::Area, 0.092_903_04),
+    ("mm²", Dim::Area, 1e-6),
+    ("m²", Dim::Area, 1.0),
+    ("in³", Dim::SectionModulus, 1.638_706_4e-5),
+    ("mm³", Dim::SectionModulus, 1e-9),
+    ("m³", Dim::SectionModulus, 1.0),
+    ("in⁴", Dim::Inertia, 4.162_314_256e-7),
+    ("mm⁴", Dim::Inertia, 1e-12),
+    ("m⁴", Dim::Inertia, 1.0),
+    ("lb-in", Dim::Moment, 0.004_448_221_615_260_5 * 0.0254),
+    ("lb-ft", Dim::Moment, 0.004_448_221_615_260_5 * 0.3048),
+    ("kip-in", Dim::Moment, 4.448_221_615_260_5 * 0.0254),
+    ("kip-ft", Dim::Moment, 4.448_221_615_260_5 * 0.3048),
+    ("kN·m", Dim::Moment, 1.0),
+    (
+        "lb-in²",
+        Dim::Rigidity,
+        0.004_448_221_615_260_5 * 0.000_645_16,
+    ),
+    ("kip-in²", Dim::Rigidity, 4.448_221_615_260_5 * 0.000_645_16),
+    ("kN·m²", Dim::Rigidity, 1.0),
+    ("s", Dim::Time, 1.0),
+    ("kips/in", Dim::LineLoad, 4.448_221_615_260_5 / 0.0254),
+    ("lb/in", Dim::LineLoad, 0.004_448_221_615_260_5 / 0.0254),
     ("m/s", Dim::Speed, 1.0),
     ("", Dim::Ratio, 1.0),
     ("g", Dim::Ratio, 1.0),
@@ -87,6 +124,12 @@ pub fn metric(unit: &str) -> &str {
         "psi" | "ksi" => "MPa",
         "pcf" => "kN/m³",
         "mph" => "m/s",
+        "in²" | "ft²" => "mm²",
+        "in³" => "mm³",
+        "in⁴" => "mm⁴",
+        "lb-in" | "lb-ft" | "kip-in" | "kip-ft" => "kN·m",
+        "lb-in²" | "kip-in²" => "kN·m²",
+        "kips/in" | "lb/in" => "kN/m",
         other => other,
     }
 }
