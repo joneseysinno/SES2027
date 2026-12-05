@@ -387,6 +387,7 @@ mod tests {
         c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("floor", SurfaceKind::Floor, 12.0), surface("wall", SurfaceKind::Wall, 10.0)];
         c.building = BuildingGeometry {
             blocks: vec![Block { length: 40.0, width: 30.0, eave_ft: 20.0, stories: 2, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }],
+            ..Default::default()
         };
         c
     }

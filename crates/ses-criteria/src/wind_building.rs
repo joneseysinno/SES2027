@@ -377,6 +377,7 @@ mod tests {
         c.wind_site.wind_exposure = WindExposure::C;
         c.building = BuildingGeometry {
             blocks: vec![Block { length: 60.0, width: 40.0, eave_ft: eave, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }],
+            ..Default::default()
         };
         c
     }

@@ -22,6 +22,7 @@ const GEOMETRY_CSS: &str = r#"
 .views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
 .views figure { margin: 0; }
 .views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
+.parts-outline { font-size: 12px; margin: 4px 0 0 16px; padding: 0; columns: 2 320px; }
 "#;
 
 /// The next free block id (`b1`, `b2`...).
@@ -57,6 +58,7 @@ fn edit_block(
         if let Some(b) = cr.building.blocks.get_mut(i) {
             f(b);
         }
+        cr.building.blocks_edited();
     });
     bump_generation(generation);
 }
@@ -98,6 +100,10 @@ pub fn GeometryCriteriaWorkbench() -> Element {
     let c = save.criteria();
     let on_commit = move |_| save.save_now();
     let picked_i = picked().as_deref().and_then(picked_block);
+    // Blocks can only be edited while the parts are exactly what blocks
+    // describe; a porch, overhangs or a heel would be lost (ADR 0013).
+    let simple = c.building.block_editable();
+    let outline = c.building.parts.outline();
     let surfaces: Vec<(String, String)> =
         c.surfaces.iter().filter(|s| s.kind == ses_criteria::SurfaceKind::Roof).map(|s| (s.id.clone(), s.name.clone())).collect();
 
@@ -115,7 +121,22 @@ pub fn GeometryCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "Blocks",
+            if !simple {
+                Banner { tone: Tone::Warn, message: "This building has parts that blocks cannot show (an attached roof, overhangs or a heel). The block editor is off so they are not lost; the parts editor comes next.".to_string() }
+            }
+            if !outline.is_empty() {
+                Pod { title: "Parts",
+                    p { class: "muted",
+                        "The building as connected parts: each block is a foundation, floors, one wall per side per story, and a roof, each placed by what it sits on or is beside. Load sheets read the blocks made from these parts."
+                    }
+                    ul { class: "parts-outline",
+                        for (k, line) in outline.iter().enumerate() {
+                            li { key: "{k}", "{line}" }
+                        }
+                    }
+                }
+            }
+            if simple { Pod { title: "Blocks",
                 p { class: "muted",
                     "Enter the building as rectangles in plan (x east, y north, from the south-west corner). "
                     "Where a block sits against a taller one the step is found for you; roof snow drifts read it."
@@ -126,6 +147,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                             save.edit(|cr| {
                                 let b = new_block(cr);
                                 cr.building.blocks.push(b);
+                                cr.building.blocks_edited();
                             });
                             bump_generation(generation);
                             save.save_now();
@@ -231,6 +253,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                                         if i < cr.building.blocks.len() {
                                             cr.building.blocks.remove(i);
                                         }
+                                        cr.building.blocks_edited();
                                     });
                                     bump_generation(generation);
                                     save.save_now();
@@ -240,7 +263,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                         }
                     }
                 }
-            }
+            } }
         }
         Page { title: "Sheet",
             match sheet {
@@ -303,5 +326,37 @@ mod tests {
         assert_eq!(ses_criteria::building_steps(&c.building).len(), 0);
         c.building.blocks.push(b);
         assert_eq!(ses_criteria::building_steps(&c.building).len(), 1);
+    }
+
+    #[test]
+    fn an_attached_roof_turns_the_block_editor_off() {
+        let mut c = DesignCriteria::default();
+        c.building.blocks.push(Block::new("b1", "Main"));
+        c.building.blocks_edited();
+        assert!(c.building.block_editable());
+        c.building.parts.parts.push(ses_criteria::Part {
+            id: "p1".into(),
+            name: "Porch".into(),
+            kind: ses_criteria::PartKind::Roof {
+                form: RoofForm::Mono,
+                pitch: 3.0,
+                ridge: ses_criteria::Axis::X,
+                reversed: false,
+                heel_ft: 0.0,
+                overhang: Default::default(),
+                surface: None,
+            },
+        });
+        c.building.parts.links.push(ses_criteria::Link::Attached {
+            part: "p1".into(),
+            host: "b1/w1s".into(),
+            below_eave_ft: 1.0,
+            depth_ft: 8.0,
+            from_ft: 0.0,
+            width_ft: 0.0,
+        });
+        c.building.sync();
+        assert_eq!(c.building.blocks.len(), 2);
+        assert!(!c.building.block_editable());
     }
 }

@@ -46,11 +46,26 @@ pub mod kinds {
     /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
     /// criteria (role `criteria`) - building part (role `part`): a block of
-    /// the building geometry.
+    /// the building geometry, as saved before parts (ADR 0013). Read only.
     pub const BLOCK: &str = "criteria.block";
-    /// upper part (role `upper`) - lower part (role `lower`): a roof step.
+    /// criteria (role `criteria`) - building part (role `part`), attr
+    /// `order`: one part of the building (foundation, floor, wall, roof,
+    /// posts; ADR 0013).
+    pub const PART: &str = "criteria.part";
+    /// upper part (role `upper`) - one or more parts (role `lower`): the
+    /// upper part sits on the lower ones. Also the gravity load path.
+    pub const ON: &str = "part.on";
+    /// roof (role `part`) - wall (role `host`): an attached roof. Attrs
+    /// `below_eave`, `depth`, `from`, `width` (ft).
+    pub const ATTACHES: &str = "part.attaches";
+    /// attached roof (role `part`) - post line (role `support`).
+    pub const HELD: &str = "part.held";
+    /// foundation (role `part`) - foundation (role `host`): placed against
+    /// the host's side. Attrs `side`, `offset` (ft).
+    pub const BESIDE: &str = "part.beside";
+    /// upper roof (role `upper`) - lower roof (role `lower`): a roof step.
     /// Attrs `side`, `length`, `height`, `lu_upper`, `lu_lower` (ft). Derived
-    /// from the blocks on every save; drifts and sliding snow read it.
+    /// from the parts on every save; drifts and sliding snow read it.
     pub const ADJOINS: &str = "part.adjoins";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};

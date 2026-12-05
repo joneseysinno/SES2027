@@ -22,7 +22,8 @@ pub enum RoofForm {
     Flat,
     Gable,
     Hip,
-    /// Single slope rising toward +x (ridge along y) or +y (ridge along x).
+    /// Single slope rising toward +x (ridge along y) or +y (ridge along x);
+    /// toward -x or -y when the block is `reversed`.
     Mono,
 }
 
@@ -125,6 +126,14 @@ pub struct Block {
     /// The building surface (criteria `surfaces`) this roof carries.
     #[serde(default)]
     pub roof_surface: Option<String>,
+    /// A mono roof that rises toward -x or -y (a porch on the north or
+    /// east side of its house).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub reversed: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 fn one() -> u32 {
@@ -147,14 +156,25 @@ impl Block {
             parapet_ft: 0.0,
             stories: 1,
             roof_surface: Some("roof".into()),
+            reversed: false,
         }
     }
 
-    fn x1(&self) -> f64 {
+    /// The high edge of a mono roof.
+    pub fn mono_high_side(&self) -> Side {
+        match (self.ridge, self.reversed) {
+            (Axis::Y, false) => Side::East,
+            (Axis::Y, true) => Side::West,
+            (Axis::X, false) => Side::North,
+            (Axis::X, true) => Side::South,
+        }
+    }
+
+    pub(crate) fn x1(&self) -> f64 {
         self.x + self.length
     }
 
-    fn y1(&self) -> f64 {
+    pub(crate) fn y1(&self) -> f64 {
         self.y + self.width
     }
 
@@ -216,18 +236,58 @@ impl Block {
         // ridge.
         let gable_end = matches!(self.roof, RoofForm::Gable)
             && side.axis() == self.ridge;
-        let high_mono_side = self.roof == RoofForm::Mono
-            && ((self.ridge == Axis::Y && side == Side::East)
-                || (self.ridge == Axis::X && side == Side::North));
+        let high_mono_side = self.roof == RoofForm::Mono && side == self.mono_high_side();
         let roof = if gable_end || high_mono_side { self.ridge_ft() } else { self.eave_ft };
         roof + self.parapet_ft.max(0.0)
     }
 }
 
+/// The building: its parts and relationships (the source, ADR 0013) and
+/// the blocks the load sheets read, one per roof, made from the parts.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct BuildingGeometry {
     #[serde(default)]
     pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "crate::parts::Structure::is_empty")]
+    pub parts: crate::parts::Structure,
+}
+
+impl BuildingGeometry {
+    /// The building made from `parts`, with its blocks.
+    pub fn from_parts(parts: crate::parts::Structure) -> Self {
+        let (blocks, _) = parts.blocks();
+        Self { blocks, parts }
+    }
+
+    /// True when the parts are exactly what the blocks make (no attached
+    /// roof, overhang or heel), so the blocks can be edited without losing
+    /// anything.
+    pub fn block_editable(&self) -> bool {
+        self.parts.is_empty() || crate::parts::Structure::from_blocks(&self.parts.blocks().0) == self.parts
+    }
+
+    /// Make parts and blocks agree when either may have been edited (a
+    /// save). A building that blocks describe fully follows its blocks, so
+    /// a client that edits only blocks still works; any other building
+    /// follows its parts.
+    pub fn sync(&mut self) {
+        if self.block_editable() {
+            self.blocks_edited();
+        } else {
+            self.parts_edited();
+        }
+    }
+
+    /// The parts were edited: remake the blocks from them.
+    pub fn parts_edited(&mut self) {
+        self.blocks = self.parts.blocks().0;
+    }
+
+    /// The block list was edited directly (the block editor): rebuild the
+    /// parts from it.
+    pub fn blocks_edited(&mut self) {
+        self.parts = crate::parts::Structure::from_blocks(&self.blocks);
+    }
 }
 
 /// Where a taller block meets a lower roof.
@@ -305,7 +365,7 @@ pub fn steps(g: &BuildingGeometry) -> Vec<Step> {
 }
 
 /// The side of `a` that `b` sits against and the shared span, if any.
-fn shared_edge(a: &Block, b: &Block) -> Option<(Side, f64, f64)> {
+pub(crate) fn shared_edge(a: &Block, b: &Block) -> Option<(Side, f64, f64)> {
     let span = |a0: f64, a1: f64, b0: f64, b1: f64| {
         let (from, to) = (a0.max(b0), a1.min(b1));
         (to - from > TOL).then_some((from, to))
@@ -327,7 +387,7 @@ fn shared_edge(a: &Block, b: &Block) -> Option<(Side, f64, f64)> {
 
 /// Problems that make the geometry unusable for loads (shown on the sheet).
 pub fn problems(g: &BuildingGeometry) -> Vec<String> {
-    let mut out = Vec::new();
+    let mut out = if g.parts.is_empty() { Vec::new() } else { g.parts.resolve().flags };
     let mut ids = std::collections::HashSet::new();
     for b in &g.blocks {
         if !ids.insert(b.id.as_str()) {
@@ -460,10 +520,14 @@ pub fn elevation_view(g: &BuildingGeometry, across: Axis) -> View {
                 if ridge_across_page {
                     pts.push([s1, r]);
                     pts.push([s0, r]);
+                    pts.push([s0, e]);
+                } else if b.reversed {
+                    // High edge toward -x / -y: the left of the page.
+                    pts.push([s0, r]);
                 } else {
                     pts.push([s1, r]);
+                    pts.push([s0, e]);
                 }
-                pts.push([s0, e]);
             }
             RoofForm::Gable if ridge_across_page => {
                 pts.push([s1, r]);
@@ -650,7 +714,7 @@ mod tests {
 
     #[test]
     fn a_two_story_block_beside_a_one_story_block_makes_one_step() {
-        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 20.0), flat("b2", 40.0, 5.0, 60.0, 20.0, 10.0)] };
+        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 20.0), flat("b2", 40.0, 5.0, 60.0, 20.0, 10.0)], ..Default::default() };
         let s = steps(&g);
         assert_eq!(s.len(), 1);
         let s = &s[0];
@@ -659,13 +723,13 @@ mod tests {
         assert_eq!(s.height, 10.0);
         assert_eq!((s.lu_upper, s.lu_lower), (40.0, 60.0));
         // The same pair the other way round gives the same step.
-        let g2 = BuildingGeometry { blocks: vec![g.blocks[1].clone(), g.blocks[0].clone()] };
+        let g2 = BuildingGeometry { blocks: vec![g.blocks[1].clone(), g.blocks[0].clone()], ..Default::default() };
         assert_eq!(steps(&g2)[0].id, "b1-b2");
     }
 
     #[test]
     fn a_parapet_counts_and_equal_heights_make_no_step() {
-        let mut g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 12.0), flat("b2", 0.0, 30.0, 40.0, 20.0, 12.0)] };
+        let mut g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 12.0), flat("b2", 0.0, 30.0, 40.0, 20.0, 12.0)], ..Default::default() };
         assert!(steps(&g).is_empty());
         g.blocks[0].parapet_ft = 3.0;
         let s = steps(&g);
@@ -690,14 +754,14 @@ mod tests {
 
     #[test]
     fn overlaps_and_corner_touches_are_not_steps() {
-        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 10.0, 10.0, 20.0), flat("b2", 10.0, 10.0, 10.0, 10.0, 10.0), flat("b3", 5.0, 5.0, 10.0, 10.0, 10.0)] };
+        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 10.0, 10.0, 20.0), flat("b2", 10.0, 10.0, 10.0, 10.0, 10.0), flat("b3", 5.0, 5.0, 10.0, 10.0, 10.0)], ..Default::default() };
         assert!(steps(&g).iter().all(|s| s.lower != "b2" || s.upper != "b1"));
         assert!(problems(&g).iter().any(|p| p.contains("overlap")));
     }
 
     #[test]
     fn views_cover_plan_elevations_and_each_step() {
-        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 20.0), flat("b2", 40.0, 0.0, 30.0, 30.0, 10.0)] };
+        let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 40.0, 30.0, 20.0), flat("b2", 40.0, 0.0, 30.0, 30.0, 10.0)], ..Default::default() };
         let v = views(&g);
         let ids: Vec<_> = v.iter().map(|v| v.id.as_str()).collect();
         assert_eq!(ids, ["plan", "elev-south", "elev-east", "step-b1-b2"]);
