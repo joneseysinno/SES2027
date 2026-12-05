@@ -17,3 +17,7 @@ calc-wood-lateral = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ses-criteria = { workspace = true }
+
+[dev-dependencies]
+ses-codes = { workspace = true }
+ses-wood = { workspace = true }

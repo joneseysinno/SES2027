@@ -57,8 +57,7 @@ their spelling; new ones are dotted by family (`steel.beam`).
   criteria does not freeze them or mark those calcs stale.
 * Bumping a major now has a cost (users review upgrades). That is the point.
 
-Left for later stages: screens for stale/upgrade/issue (the server side is
-done); the retaining wall's own copies of beta1/Whitney, Rankine Ka and load
+Left for later stages: the retaining wall's own copies of beta1/Whitney, Rankine Ka and load
 combinations replaced by `ses-concrete`/`ses-soil`/`ses-criteria` (this
 changes numbers, so it is a major bump with new goldens); calc-to-calc ports
 (`CaseLoads`); announcing dependents on the change feed when a source
@@ -77,3 +76,15 @@ shown. This decision keeps that open:
   it is the same preview/accept flow as a method upgrade.
 * The retaining wall already cites code per step (`calc_retaining_wall::refs`);
   those citations become stable node addresses rather than strings.
+
+## Addendum (2026-12-02): screens from descriptions
+
+Methods may describe their inputs and draw themselves (`Method::schema`,
+`Method::sketch`, `Method::edit`), and `ses-calc-ui` generates the screen.
+Chosen so a new calculator, or a calculator reused in another suite, gets
+its screen without new UI code, and so web and mobile render the same
+descriptions from `/api/calc/methods/{id}/schema`. Each input's clause
+reference carries a graph-style address (`code:{code}/{loc}`) so it can
+become an edge once codes are nodes. Piloted on the retaining wall beside
+its classic screen; the classic screen goes once the generated one is
+accepted.

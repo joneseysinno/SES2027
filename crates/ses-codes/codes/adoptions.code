@@ -1,0 +1,4 @@
+# Adoption bundles (D-CG14): which standard editions a model building code
+# adopts. A project frame picks one. `adopt BUNDLE = EDITION, ...`
+adopt IBC 2021 adoption = IBC 2021, ASCE 7-16, ACI 318-19, AISC 360-16, NDS 2018, SDPWS 2021
+adopt IBC 2024 adoption = IBC 2024, ASCE 7-22, ACI 318-19, AISC 360-22, NDS 2024, SDPWS 2021

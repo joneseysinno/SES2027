@@ -224,7 +224,7 @@ fn who(w: &World, roles: &[Role]) -> Principal {
 fn add_entry(w: &World, project: NodeRef, date: &str, minutes: u32) -> NodeRef {
     let entry = NodeRef::new(
         spaces::TIME_ENTRY.id,
-        1000 + w.time.entries.lock().unwrap().len() as u64,
+        1000 + w.time.entries.lock().unwrap().len() as u128,
     );
     w.time.entries.lock().unwrap().push((
         BillableLine {

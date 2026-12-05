@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use ses_criteria::{
-    BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, SeismicSnapshot,
+    BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, MaterialCriteria,
+    SeismicSnapshot, SurfaceLoad,
     SiteCriteria, SnowCriteria, SurfaceKind, WindBuildingCriteria, WindExposure, WindSiteCriteria,
     evaluate_design_criteria, validate_seismic, validate_site, validate_snow, validate_wind_site,
 };
@@ -32,6 +33,8 @@ struct CriteriaRec {
     wind_building: WindBuildingCriteria,
     #[serde(default)]
     snow: Option<SnowCriteria>,
+    #[serde(default)]
+    materials: MaterialCriteria,
     author: NodeRef,
     updated_at: i64,
 }
@@ -132,6 +135,8 @@ struct SurfaceRec {
     occupancy: LiveLoadOccupancy,
     live_override_psf: Option<f64>,
     serves: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    loads: Option<Vec<SurfaceLoad>>,
 }
 
 fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> DesignCriteria {
@@ -148,6 +153,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         wind_building: rec.wind_building,
         snow,
         surfaces,
+        materials: rec.materials,
     }
 }
 
@@ -201,6 +207,7 @@ fn load_surfaces(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<BuildingSur
                 occupancy: s.occupancy,
                 live_override_psf: s.live_override_psf,
                 serves: s.serves,
+                loads: s.loads,
             });
         }
     }
@@ -220,16 +227,38 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     Ok(criteria_from_rec(rec, surfaces))
 }
 
+/// Ops that make the project's shared value nodes match `criteria`.
+pub(crate) fn value_ops(
+    graph: &dyn Graph,
+    index: &ses_codes::LibraryIndex,
+    project: NodeRef,
+    criteria: &DesignCriteria,
+) -> SesResult<Vec<Op>> {
+    let wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values(criteria)
+        .into_iter()
+        .map(|v| ses_codes::WantedValue {
+            key: v.key,
+            label: v.label,
+            concept: v.concept.to_string(),
+            value: v.value,
+            unit: v.unit.to_string(),
+            source: v.source,
+        })
+        .collect();
+    Ok(ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?)
+}
+
 /// Feeds the `criteria` port of every method from the project's current
 /// criteria node. The calc store draws a `calc.input` edge to that node and
 /// flags the calc stale when the project moves to another one.
 pub struct CriteriaSource {
     graph: Arc<dyn Graph>,
+    library: ses_codes::LibraryCache,
 }
 
 impl CriteriaSource {
     pub fn new(graph: Arc<dyn Graph>) -> Self {
-        Self { graph }
+        Self { graph, library: ses_codes::LibraryCache::default() }
     }
 }
 
@@ -249,6 +278,22 @@ impl PortSource for CriteriaSource {
 
     fn current(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {
         Ok(self.graph.follow(&project, kinds::CRITERIA, "criteria")?)
+    }
+
+    /// Projects whose criteria were saved before values were nodes get
+    /// them now, so a new calc can link to them.
+    fn publish_values(&self, project: NodeRef) -> SesResult<()> {
+        if !ses_codes::values_of(self.graph.as_ref(), &project)?.is_empty() {
+            return Ok(());
+        }
+        let _lock = self.graph.command();
+        let criteria = load_criteria(self.graph.as_ref(), project)?;
+        let index = self.library.get(self.graph.as_ref())?;
+        let ops = value_ops(self.graph.as_ref(), &index, project, &criteria)?;
+        if !ops.is_empty() {
+            self.graph.apply(ops)?;
+        }
+        Ok(())
     }
 }
 
@@ -273,6 +318,10 @@ impl AnalysisService {
         let Some(mut node) = self.graph.follow(&project, kinds::CRITERIA, "criteria")? else {
             return Ok(out);
         };
+        // Auto-saves in one sitting rewrite the current node in place. The
+        // ledger kept every one of those copies; list them too, so an
+        // accidental overwrite can be undone from the history panel.
+        self.in_place_history(&node, true, &mut out)?;
         // Walk newer -> older. Only the edge where `node` is the newer end
         // counts: the edge that made `node` obsolete also touches it, and
         // following that one would lead back to `node` forever.
@@ -287,20 +336,10 @@ impl AnalysisService {
             let Some(older) = older.filter(|o| seen.insert(*o)) else {
                 break;
             };
-            let Some(rec) = self.graph.get_json::<CriteriaRec>(&older)? else {
+            if self.graph.get_json::<CriteriaRec>(&older)?.is_none() {
                 break;
-            };
-            let surfaces = load_surfaces(self.graph.as_ref(), &older)?;
-            let updated_at = rec.updated_at;
-            let revision = rec.revision;
-            let criteria = criteria_from_rec(rec, surfaces);
-            let input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
-            out.push(crate::dto::HistoryEntryDto {
-                id: older,
-                title: format!("Revision {revision}"),
-                saved_at: updated_at,
-                input,
-            });
+            }
+            self.in_place_history(&older, false, &mut out)?;
             node = older;
         }
         Ok(out)
@@ -351,6 +390,28 @@ impl AnalysisService {
             ));
         }
 
+        let m = &body.criteria.materials;
+        for (label, v) in [
+            ("Concrete f′c", m.concrete_fc_psi),
+            ("Reinforcement fy", m.rebar_fy_psi),
+            ("Allowable soil bearing", m.soil_bearing_psf),
+        ] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(SesError::Invalid(format!("{label} must be greater than zero")));
+            }
+        }
+        for surface in &body.criteria.surfaces {
+            for load in surface.loads.iter().flatten() {
+                if load.psf.is_some_and(|v| !v.is_finite()) {
+                    return Err(SesError::Invalid(format!(
+                        "{} {} load is not a number",
+                        surface.name,
+                        load.load.label()
+                    )));
+                }
+            }
+        }
+
         let previous = self
             .graph
             .follow(&project, kinds::CRITERIA, "criteria")?;
@@ -377,6 +438,7 @@ impl AnalysisService {
                         wind_site: Some(body.criteria.wind_site.clone()),
                         wind_building: body.criteria.wind_building.clone(),
                         snow: Some(body.criteria.snow.clone()),
+                        materials: body.criteria.materials.clone(),
                         author: p.person,
                         updated_at: now,
                     };
@@ -388,6 +450,7 @@ impl AnalysisService {
                         }
                     }
                     self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
+                    ops.extend(self.value_ops(project, &body.criteria)?);
                     self.graph.apply(ops)?;
                     self.changes
                         .changed(&crate::keys::criteria(project), revision as u64);
@@ -405,6 +468,7 @@ impl AnalysisService {
             wind_site: Some(body.criteria.wind_site.clone()),
             wind_building: body.criteria.wind_building.clone(),
             snow: Some(body.criteria.snow.clone()),
+            materials: body.criteria.materials.clone(),
             author: p.person,
             updated_at: now,
         };
@@ -431,6 +495,7 @@ impl AnalysisService {
         )));
 
         self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
+        ops.extend(self.value_ops(project, &body.criteria)?);
 
         self.graph.apply(ops)?;
         if let Err(e) = self.activity.record(
@@ -444,6 +509,80 @@ impl AnalysisService {
             .changed(&crate::keys::criteria(project), revision as u64);
 
         self.get_criteria(p, project)
+    }
+
+    /// Every stored copy of criteria node `node`, newest first. `skip_latest`
+    /// leaves out the copy that is current. Consecutive identical copies
+    /// are listed once.
+    fn in_place_history(
+        &self,
+        node: &NodeRef,
+        skip_latest: bool,
+        out: &mut Vec<crate::dto::HistoryEntryDto>,
+    ) -> SesResult<()> {
+        // Surfaces are separate nodes that a save replaces, so an older
+        // copy is shown with the surfaces the node has now.
+        let surfaces = load_surfaces(self.graph.as_ref(), node)?;
+        let mut copies: Vec<CriteriaRec> = self
+            .graph
+            .history(node)?
+            .iter()
+            .filter_map(|b| serde_json::from_slice(b).ok())
+            .collect();
+        if skip_latest {
+            copies.pop();
+        }
+        let mut last: Option<serde_json::Value> = None;
+        for rec in copies.into_iter().rev() {
+            let updated_at = rec.updated_at;
+            let revision = rec.revision;
+            let criteria = criteria_from_rec(rec, surfaces.clone());
+            let mut input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
+            let mut same = input.clone();
+            if let Some(o) = same.as_object_mut() {
+                o.remove("revision");
+            }
+            if last.as_ref() == Some(&same) {
+                continue;
+            }
+            last = Some(same);
+            if let Some(o) = input.as_object_mut() {
+                o.insert("revision".into(), serde_json::json!(revision));
+            }
+            out.push(crate::dto::HistoryEntryDto {
+                id: *node,
+                title: format!("Revision {revision}"),
+                saved_at: updated_at,
+                input,
+            });
+        }
+        Ok(())
+    }
+
+    /// The ops that make the project's shared value nodes match `criteria`
+    /// (see `ses_codes::values`). Unchanged values get no op, so only the
+    /// calcs linked to a value that moved go stale.
+    fn value_ops(&self, project: NodeRef, criteria: &DesignCriteria) -> SesResult<Vec<Op>> {
+        value_ops(self.graph.as_ref(), &*self.library()?, project, criteria)
+    }
+
+    pub fn criteria_values(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+    ) -> SesResult<Vec<crate::dto::CriteriaValueDto>> {
+        self.check_project_access(p, project, false)?;
+        let mut values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        if values.is_empty() {
+            let _lock = self.graph.command();
+            let criteria = self.load_criteria(project)?;
+            let ops = self.value_ops(project, &criteria)?;
+            if !ops.is_empty() {
+                self.graph.apply(ops)?;
+            }
+            values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        }
+        Ok(values.into_iter().map(value_dto).collect())
     }
 
     /// Store each surface and link it to `node`.
@@ -463,6 +602,7 @@ impl AnalysisService {
                 occupancy: surface.occupancy,
                 live_override_psf: surface.live_override_psf,
                 serves: surface.serves.clone(),
+                loads: surface.loads.clone(),
             };
             ops.push(Op::put_json(sid, &srec)?);
             ops.push(Op::Link(NewEdge::new(
@@ -478,5 +618,38 @@ impl AnalysisService {
 
     pub(crate) fn load_criteria(&self, project: NodeRef) -> SesResult<DesignCriteria> {
         load_criteria(self.graph.as_ref(), project)
+    }
+}
+
+/// A shared value as the screens see it, with the concept's name and the
+/// symbols each code edition uses for it.
+pub(crate) fn value_dto(v: ses_codes::SharedValue) -> crate::dto::CriteriaValueDto {
+    let lib = &ses_codes::LIBRARY;
+    let concept_name = v
+        .concept
+        .as_deref()
+        .and_then(|c| lib.quantity(c))
+        .map(|q| q.name.to_string());
+    let symbols = v
+        .concept
+        .as_deref()
+        .map(|c| {
+            lib.symbols_for(c)
+                .into_iter()
+                .map(|s| format!("{} {}", s.edition, s.text))
+                .collect()
+        })
+        .unwrap_or_default();
+    crate::dto::CriteriaValueDto {
+        id: v.node,
+        key: v.key,
+        label: v.label,
+        concept: v.concept,
+        concept_name,
+        symbols,
+        value: v.value,
+        unit: v.unit,
+        source: v.source,
+        version: v.version,
     }
 }

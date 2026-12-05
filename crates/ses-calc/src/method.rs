@@ -6,7 +6,7 @@ use serde_json::Value;
 use ses_check::CalcError;
 
 use crate::outcome::Outcome;
-use crate::port::{Port, PortInfo};
+use crate::port::{LinkField, LinkFieldInfo, Port, PortInfo};
 use crate::version::MethodVersion;
 
 /// Everything a method is evaluated with: its own literal inputs and the
@@ -56,6 +56,12 @@ pub trait Method: Send + Sync {
         &[]
     }
 
+    /// Inputs that may be linked to shared values (design criteria) instead
+    /// of typed in. See [`LinkField`].
+    fn links(&self) -> &'static [LinkField] {
+        &[]
+    }
+
     /// Starting inputs for a new calculation.
     fn blank(&self) -> Value;
 
@@ -76,6 +82,27 @@ pub trait Method: Send + Sync {
         self.evaluate(Inputs::new(input, &bound))
     }
 
+    /// What each input is, for generated forms and reports. `None` means
+    /// the method has only a hand-built screen.
+    fn schema(&self) -> Option<crate::Schema> {
+        None
+    }
+
+    /// A drawing of `input`, for methods whose schema says `sketch: true`.
+    /// Called on every edit, so keep it cheap and never fail: draw what can
+    /// be drawn and add a warning for the rest.
+    fn sketch(&self, _input: &Value) -> Option<crate::Sketch> {
+        None
+    }
+
+    /// Apply one field edit from a generated form. The default writes the
+    /// value at `path`; a method overrides it when an edit implies others
+    /// (switching wall type changes the usual earth pressure; editing a soil
+    /// value marks it as hand-entered).
+    fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        crate::schema::set(input, path, value);
+    }
+
     fn info(&self) -> MethodInfo {
         MethodInfo {
             id: self.id().to_string(),
@@ -83,6 +110,8 @@ pub trait Method: Send + Sync {
             description: self.description().to_string(),
             version: self.version(),
             ports: self.ports().iter().map(PortInfo::from).collect(),
+            links: self.links().iter().map(LinkFieldInfo::from).collect(),
+            has_schema: self.schema().is_some(),
         }
     }
 }
@@ -97,4 +126,10 @@ pub struct MethodInfo {
     pub version: MethodVersion,
     #[serde(default)]
     pub ports: Vec<PortInfo>,
+    /// Inputs that can be linked to shared values.
+    #[serde(default)]
+    pub links: Vec<LinkFieldInfo>,
+    /// `GET /api/calc/methods/{id}/schema` describes its inputs.
+    #[serde(default)]
+    pub has_schema: bool,
 }

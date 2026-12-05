@@ -1,6 +1,6 @@
 ---
 description: Calculators (methods), golden tests, calc nodes and ports in SES
-globs: calcs/**/*.rs, crates/ses-calc/**/*.rs, crates/ses-calcs/**/*.rs, crates/ses-calc-store/**/*.rs, suites/analysis-ui/src/groups.rs
+globs: calcs/**/*.rs, crates/ses-calc/**/*.rs, crates/ses-calc-ui/**/*.rs, crates/ses-calcs/**/*.rs, crates/ses-calc-store/**/*.rs, suites/analysis-ui/src/groups.rs
 alwaysApply: false
 ---
 
@@ -13,3 +13,4 @@ See @docs/architecture/calculations.md and @docs/decisions/0003-calculations-on-
 - Add golden cases in `crates/ses-calcs/src/goldens.rs`; record with `SES_GOLDEN_UPDATE=1 cargo test -p ses-calcs`. A golden diff without a major bump is a bug.
 - Ids are permanent. New ids are dotted by family (`steel.beam`).
 - Grouping and which screen opens a method belong to the suite UI (`groups.rs`), never to the method.
+- Prefer describing inputs (`Method::schema`, `Method::sketch`) over a hand-written form; `ses_calc_ui::CalcForm` renders them. Rules that tie inputs together go in `Method::edit`, not in the screen.

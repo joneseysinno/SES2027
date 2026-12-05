@@ -137,7 +137,7 @@ pub fn HistoryTree() -> Element {
                         let label = format_entry(&entry);
                         rsx! {
                             button {
-                                key: "{entry.id}",
+                                key: "{entry.id}-{entry.saved_at}",
                                 r#type: "button",
                                 class: "tree-row d1 history-row",
                                 title: "{label}",

@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "cant": {
       "friction": null,
@@ -97,6 +97,11 @@
   "bound": {
     "criteria": {
       "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
       "revision": 0,
       "seismic": null,
       "site": {
@@ -125,39 +130,39 @@
   "outcome": {
     "result": {
       "designed": true,
-      "message": "Designed a 16 in. cantilever stem: soil face #4 @ 6 in. o.c., exposed face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 11.5 ft wide × 12 in. thick, toe 30 in., heel 92 in.; bottom #4 @ 8 in. o.c., top #6 @ 12 in. o.c., 10 #5 longitudinal. Overturning FS 5.89, sliding FS 1.50, service q_max 1,607 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
+      "message": "Designed a 12 in. cantilever stem: soil face #5 @ 6 in. o.c., exposed face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 11 ft wide × 11 in. thick, toe 18 in., heel 102 in.; bottom #4 @ 8 in. o.c., top #5 @ 6 in. o.c., 9 #5 longitudinal. Overturning FS 5.53, sliding FS 1.54, service q_max 1,960 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
       "sheet": {
         "all_ok": true,
         "cant": {
-          "defl_top": 0.0717930845421429,
-          "delta_arm": 7.8,
+          "defl_top": 0.4745626165807274,
+          "delta_arm": 7.749999999999999,
           "delta_pah": 0.0,
           "e_top": 0.0,
-          "fs_ot_min": 5.892846917350638,
+          "fs_ot_min": 5.529021683494106,
           "fs_ot_req": 1.5,
-          "fs_overturning": 5.892846917350638,
-          "fs_sl_min": 1.5047178522395135,
+          "fs_overturning": 5.529021683494106,
+          "fs_sl_min": 1.5373297599955313,
           "fs_sl_req": 1.5,
-          "fs_sliding": 1.5047178522395135,
+          "fs_sliding": 1.5373297599955313,
           "h_heel": 12.0,
-          "h_virtual": 13.0,
-          "ldh": 8.456402533090115,
-          "ldh_avail": 8.5,
+          "h_virtual": 12.916666666666666,
+          "ldh": 7.386363636363636,
+          "ldh_avail": 7.5,
           "m_stem": 13920.000000000007,
           "p_top": 0.0,
-          "p_virtual": 520.0000000000002,
+          "p_virtual": 516.6666666666669,
           "p_virtual_q": 33.33333333333334,
-          "pah": 3380.0000000000014,
+          "pah": 3336.8055555555566,
           "pav": 0.0,
           "pp": 0.0,
-          "pqh": 433.3333333333335,
+          "pqh": 430.55555555555566,
           "r_slab": 0.0,
           "slab": false,
           "v_stem": 3280.000000000001,
           "w_top": 0.0
         },
-        "d_wall": 13.75,
-        "delta_arm": 7.8,
+        "d_wall": 9.6875,
+        "delta_arm": 7.749999999999999,
         "delta_pah": 0.0,
         "diagram": [
           [
@@ -773,8 +778,8 @@
         "m_max": 13920.000000000007,
         "p_soil": 480.00000000000017,
         "p_sur": 33.33333333333334,
-        "q_heel": 1134.801512287334,
-        "q_toe": 1606.9376181474486,
+        "q_heel": 1087.7492730333638,
+        "q_toe": 1959.9779996939087,
         "r_bot": 3280.000000000001,
         "r_top": 0.0,
         "steps": [
@@ -853,7 +858,7 @@
               }
             ],
             "result": "μ = 0.364 ;  Kₚ = 3.000 ;  passive resistance not counted",
-            "subst": "μ = tan(⅔φ) = tan(20.0°) ;  Kₚ = tan²(45° + 30.0°/2) ;  Dₚ = 2.00 + 1.00 ft",
+            "subst": "μ = tan(⅔φ) = tan(20.0°) ;  Kₚ = tan²(45° + 30.0°/2) ;  Dₚ = 2.00 + 0.92 ft",
             "title": "Base friction and passive resistance"
           },
           {
@@ -900,8 +905,8 @@
                 "title": "Wall stability"
               }
             ],
-            "result": "H′ = 13.000 ft  (soil over the heel edge 12.000 ft)",
-            "subst": "H′ = 12.00 + 7.67 × tan 0.0° + 1.00",
+            "result": "H′ = 12.917 ft  (soil over the heel edge 12.000 ft)",
+            "subst": "H′ = 12.00 + 8.50 × tan 0.0° + 0.92",
             "title": "Height of the virtual back"
           },
           {
@@ -930,15 +935,15 @@
                 "title": "Wall stability"
               }
             ],
-            "result": "Pₐₕ = 3,380 lb/ft ;  Pₐᵥ = 0 lb/ft ;  P_q = 433 lb/ft ;  base pressure 520 + 33 psf",
-            "subst": "Pₐₕ = ½ × 40.00 × 13.000² ;  Pₐᵥ = ½ × 0.00 × 13.000² ;  P_q = 0.3333 × 100 × 13.000",
+            "result": "Pₐₕ = 3,337 lb/ft ;  Pₐᵥ = 0 lb/ft ;  P_q = 431 lb/ft ;  base pressure 517 + 33 psf",
+            "subst": "Pₐₕ = ½ × 40.00 × 12.917² ;  Pₐᵥ = ½ × 0.00 × 12.917² ;  P_q = 0.3333 × 100 × 12.917",
             "title": "Earth thrust on the virtual back (service)"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.2545458962430309,
-              "text": "FS = 5.89 ≥ 1.50"
+              "ratio": 0.27129573473693885,
+              "text": "FS = 5.53 ≥ 1.50"
             },
             "formula": "ΣM_R = Σ W (B − x) + Pₐᵥ B ;  ΣM_O = Pₐₕ H′/3 + P_q H′/2 ;  FS = ΣM_R / ΣM_O",
             "group": "Stability",
@@ -958,15 +963,15 @@
                 "title": "Safety factor 1.5 against overturning and sliding of retaining walls"
               }
             ],
-            "result": "ΣM_R = 102,909 lb-ft/ft ;  ΣM_O = 17,463 lb-ft/ft ;  FS = 5.89",
-            "subst": "ΣM_R = Stem 2,400 × 3.17 + Footing 1,725 × 5.75 + Soil over heel 11,040 × 7.67 + Soil over toe 600 × 1.25 ;  ΣM_O = 3,380 × 13.000/3 + 433 × 13.000/2",
+            "result": "ΣM_R = 94,809 lb-ft/ft ;  ΣM_O = 17,147 lb-ft/ft ;  FS = 5.53",
+            "subst": "ΣM_R = Stem 1,800 × 2.00 + Footing 1,512 × 5.50 + Soil over heel 12,240 × 6.75 + Soil over toe 360 × 0.75 ;  ΣM_O = 3,337 × 12.917/3 + 431 × 12.917/2",
             "title": "Overturning about the toe"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.9968646266590832,
-              "text": "FS = 1.50 ≥ 1.50"
+              "ratio": 0.9757177926513048,
+              "text": "FS = 1.54 ≥ 1.50"
             },
             "formula": "FS = (μ ΣV + Pₚ) / (Pₐₕ + P_q)",
             "group": "Stability",
@@ -980,15 +985,15 @@
                 "title": "Wall stability: sliding, FS = (ΣV tan δ + Pₚ) / ΣP_h ≥ 1.5"
               }
             ],
-            "result": "Resisting = 5,738 lb/ft ;  driving = 3,813 lb/ft ;  FS = 1.50",
-            "subst": "FS = (0.364 × 15,765 + 0) / (3,380 + 433)",
+            "result": "Resisting = 5,792 lb/ft ;  driving = 3,767 lb/ft ;  FS = 1.54",
+            "subst": "FS = (0.364 × 15,912 + 0) / (3,337 + 431)",
             "title": "Sliding on the base"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.8034688090737243,
-              "text": "q_max = 1,607 ≤ q_a = 2,000 psf ;  e = 0.330 ≤ B/6 = 1.917 ft"
+              "ratio": 0.9799889998469543,
+              "text": "q_max = 1,960 ≤ q_a = 2,000 psf ;  e = 0.619 ≤ B/6 = 1.833 ft"
             },
             "formula": "x̄ = (ΣM_R − ΣM_O)/ΣV from the toe ;  e = B/2 − x̄ ;  q = (ΣV/B)(1 ± 6e/B) for e ≤ B/6",
             "group": "Stability",
@@ -1014,8 +1019,8 @@
                 "title": "Wall stability: resultant within the middle third"
               }
             ],
-            "result": "Governing D + H: q_toe = 1,607 psf, q_heel = 1,135 psf ;  B/6 = 1.917 ft ;  q_a = 2,000 psf",
-            "subst": "D + H: ΣV = 15,765, x̄ = 5.420 ft from toe, e = 0.330 ft, q_max = 1,607 psf ;  D + L + H: ΣV = 16,532, x̄ = 5.524 ft from toe, e = 0.226 ft, q_max = 1,607 psf",
+            "result": "Governing D + L + H: q_toe = 1,960 psf, q_heel = 1,088 psf ;  B/6 = 1.833 ft ;  q_a = 2,000 psf",
+            "subst": "D + H: ΣV = 15,912, x̄ = 4.881 ft from toe, e = 0.619 ft, q_max = 1,935 psf ;  D + L + H: ΣV = 16,762, x̄ = 4.975 ft from toe, e = 0.525 ft, q_max = 1,960 psf",
             "title": "Resultant location and bearing pressure"
           },
           {
@@ -1066,8 +1071,8 @@
                 "title": "Flexural reinforcement at the base of the stem developed into the footing"
               }
             ],
-            "result": "d = 13.75 in. ;  A_s = 0.400 in²/ft  (#4 @ 6 in. o.c.)",
-            "subst": "d = 16.00 − 2.00 − 0.500/2 ;  A_s = 0.20 × 12 / 6.00",
+            "result": "d = 9.69 in. ;  A_s = 0.620 in²/ft  (#5 @ 6 in. o.c.)",
+            "subst": "d = 12.00 − 2.00 − 0.625/2 ;  A_s = 0.31 × 12 / 6.00",
             "title": "Effective depth and steel, soil face"
           },
           {
@@ -1075,7 +1080,7 @@
             "formula": "P_u = γ_D (P_D + stem weight) + Σ γ_i P_i ;  M_ua = 1.6 M_H + Σ γ_i P_i e",
             "group": "WallFlexure",
             "n": "5.2",
-            "note": "Every combination was run; M_u/φM_n: 1.4D + 1.6H gives 0.86, 1.2D + 1.6L + 1.6H gives 0.87, 0.9D + 1.6H gives 0.88.",
+            "note": "Every combination was run; M_u/φM_n: 1.4D + 1.6H gives 0.85, 1.2D + 1.6L + 1.6H gives 0.85, 0.9D + 1.6H gives 0.86.",
             "refs": [
               {
                 "confirm": false,
@@ -1090,8 +1095,8 @@
                 "title": "Factored loads and induced reactions"
               }
             ],
-            "result": "P_u = 2,160 lb/ft ;  M_ua = 22.27 kip-ft/ft   [governing: 0.9D + 1.6H]",
-            "subst": "P_u = 0.9 × (0 + 2,400) ;  M_ua = 1.6 × 13,920",
+            "result": "P_u = 1,620 lb/ft ;  M_ua = 22.27 kip-ft/ft   [governing: 0.9D + 1.6H]",
+            "subst": "P_u = 0.9 × (0 + 1,800) ;  M_ua = 1.6 × 13,920",
             "title": "Factored axial load and moment at the base"
           },
           {
@@ -1130,20 +1135,20 @@
                 "title": "Sway magnifier δ = 1 / (1 − P_u / (0.75 P_c)) ≥ 1"
               }
             ],
-            "result": "P_c = 318,736 lb/ft ;  δ = 1/(1 − 2,160/(0.75 × 318,736)) = 1.009 ;  M_u = 22.48 kip-ft/ft",
-            "subst": "E_c = 3,605 ksi ;  I_g = 4,096 in⁴/ft ;  (EI)eff = 2,953,213 kip-in²/ft ;  P_c = π² × 2,953,213,159 / (2.1 × 12.00 × 12)²",
+            "result": "P_c = 134,467 lb/ft ;  δ = 1/(1 − 1,620/(0.75 × 134,467)) = 1.016 ;  M_u = 22.64 kip-ft/ft",
+            "subst": "E_c = 3,605 ksi ;  I_g = 1,728 in⁴/ft ;  (EI)eff = 1,245,887 kip-in²/ft ;  P_c = π² × 1,245,886,802 / (2.1 × 12.00 × 12)²",
             "title": "Slenderness: moment magnifier for the cantilever stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.8827709799116381,
-              "text": "M_u = 22.48 ≤ φM_n = 25.46 kip-ft/ft"
+              "ratio": 0.8569004979028852,
+              "text": "M_u = 22.64 ≤ φM_n = 26.42 kip-ft/ft"
             },
             "formula": "A_se = A_s + (P_u/f_y)(h/2)/d ;  a = A_se f_y/(0.85 f′c b) ;  M_n = A_se f_y (d − a/2) ;  φM_n ≥ M_u",
             "group": "WallFlexure",
             "n": "5.4",
-            "note": "The A_se treatment of axial load is accurate for light compression (P_u = 2,160 lb/ft is 0.3% of f′c A_g). The section is tension-controlled.",
+            "note": "The A_se treatment of axial load is accurate for light compression (P_u = 1,620 lb/ft is 0.3% of f′c A_g). The section is tension-controlled.",
             "refs": [
               {
                 "confirm": false,
@@ -1164,8 +1169,8 @@
                 "title": "φ for moment and axial force"
               }
             ],
-            "result": "M_n = 28.29 kip-ft/ft ;  φ = 0.90 ;  φM_n = 25.46 kip-ft/ft",
-            "subst": "A_se = 0.400 + (2,160/60,000)(8.00/13.75) = 0.421 ;  a = 0.619 in. ;  c = 0.728 in. ;  ε_t = 0.0536",
+            "result": "M_n = 29.35 kip-ft/ft ;  φ = 0.90 ;  φM_n = 26.42 kip-ft/ft",
+            "subst": "A_se = 0.620 + (1,620/60,000)(6.00/9.69) = 0.637 ;  a = 0.936 in. ;  c = 1.102 in. ;  ε_t = 0.0234",
             "title": "Design flexural strength at the base"
           },
           {
@@ -1188,15 +1193,15 @@
                 "title": "E_c = 57,000 √f′c"
               }
             ],
-            "result": "Δ_top = 0.072 in. = ℓ/2,006",
-            "subst": "M_a = 13.92 kip-ft/ft ;  M_cr = 20.24 kip-ft/ft ;  I_cr = 469.7 in⁴/ft ;  I_e = 2,792.0 in⁴/ft",
+            "result": "Δ_top = 0.475 in. = ℓ/303",
+            "subst": "M_a = 13.92 kip-ft/ft ;  M_cr = 11.38 kip-ft/ft ;  I_cr = 320.1 in⁴/ft ;  I_e = 422.4 in⁴/ft",
             "title": "Service deflection at the top of the stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.5634291368084119,
-              "text": "V_u = 4,349 ≤ φV_c = 7,719 lb/ft"
+              "ratio": 0.5975825530950025,
+              "text": "V_u = 4,606 ≤ φV_c = 7,707 lb/ft"
             },
             "formula": "V_u = 1.6 V(y = d) ;  λ_s = √(2/(1 + d/10)) ≤ 1 ;  V_c = 8 λ_s ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d",
             "group": "WallShear",
@@ -1228,15 +1233,15 @@
                 "title": "φ = 0.75 for shear"
               }
             ],
-            "result": "V_u = 4,349 lb/ft ;  φV_c = 7,719 lb/ft",
-            "subst": "V_u = 1.6 × 2,718 at y = 1.15 ft  [1.4D + 1.6H] ;  λ_s = 0.918 ;  ρ_w = 0.0024 ;  V_c = 8 × 0.918 × 0.0024^(1/3) × √4,000 × 12 × 13.75",
+            "result": "V_u = 4,606 lb/ft ;  φV_c = 7,707 lb/ft",
+            "subst": "V_u = 1.6 × 2,879 at y = 0.81 ft  [1.4D + 1.6H] ;  λ_s = 1.000 ;  ρ_w = 0.0053 ;  V_c = 8 × 1.000 × 0.0053^(1/3) × √4,000 × 12 × 9.69",
             "title": "Stem shear at d above the footing"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.8639999999999999,
-              "text": "A_s = 0.400 ≥ 0.346 in²/ft"
+              "ratio": 0.4180645161290322,
+              "text": "A_s = 0.620 ≥ 0.259 in²/ft"
             },
             "formula": "A_s,min = ρ_min × 12 h ;  ρ_min = 0.0018 × 60,000/f_y ≥ 0.0014 (f_y ≥ 60 ksi)",
             "group": "WallDetailing",
@@ -1256,15 +1261,15 @@
                 "title": "A_s,min for one-way slabs (Table 7.6.1.1)"
               }
             ],
-            "result": "A_s,min = 0.346 in²/ft ;  A_s = 0.400 in²/ft",
-            "subst": "A_s,min = 0.0018 × 12 × 16.00",
+            "result": "A_s,min = 0.259 in²/ft ;  A_s = 0.620 in²/ft",
+            "subst": "A_s,min = 0.0018 × 12 × 12.00",
             "title": "Minimum flexural reinforcement, soil face"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.9599999999999999,
-              "text": "ρ_t = 0.0021 ≥ 0.0020"
+              "ratio": 0.7199999999999999,
+              "text": "ρ_t = 0.0028 ≥ 0.0020"
             },
             "formula": "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)",
             "group": "WallDetailing",
@@ -1284,8 +1289,8 @@
                 "title": "Shrinkage and temperature reinforcement ≥ 0.0018 A_g"
               }
             ],
-            "result": "ρ_t = 0.0021 ;  ρ_t,min = 0.0020",
-            "subst": "ρ_t = 2 × 0.200 / (12 × 16.00)",
+            "result": "ρ_t = 0.0028 ;  ρ_t,min = 0.0020",
+            "subst": "ρ_t = 2 × 0.200 / (12 × 12.00)",
             "title": "Horizontal reinforcement"
           },
           {
@@ -1319,7 +1324,7 @@
               }
             ],
             "result": "soil face s_max = 10.00 in. ;  other layers s_max = 18.00 in.",
-            "subst": "s_max = min(3 × 16.00, 18) = 18.00 in. ;  crack control: 15 × 40,000/40,000 − 2.5 × 2.00 = 10.00 in. ;  soil face 6.00 in., front face 18.00 in., horizontal 12.00 in.",
+            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  crack control: 15 × 40,000/40,000 − 2.5 × 2.00 = 10.00 in. ;  soil face 6.00 in., front face 18.00 in., horizontal 12.00 in.",
             "title": "Maximum bar spacing and crack control"
           },
           {
@@ -1341,14 +1346,14 @@
               }
             ],
             "result": "",
-            "subst": "soil face #4 bars: 2.00 in. ;  exposed face #4 bars: 2.00 in.",
+            "subst": "soil face #5 bars: 2.00 in. ;  exposed face #4 bars: 2.00 in.",
             "title": "Concrete cover, both faces"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.5,
-              "text": "h = 16.00 in. ≥ 8.00 in."
+              "ratio": 0.6666666666666666,
+              "text": "h = 12.00 in. ≥ 8.00 in."
             },
             "formula": "h ≥ 8 in. (practical minimum for two layers and the base dowels)",
             "group": "WallDetailing",
@@ -1363,19 +1368,19 @@
               }
             ],
             "result": "",
-            "subst": "h = 16.00 in. ;  vertical bars at both faces: soil face #4 @ 6 in. o.c., exposed face #4 @ 18 in. o.c.",
+            "subst": "h = 12.00 in. ;  vertical bars at both faces: soil face #5 @ 6 in. o.c., exposed face #4 @ 18 in. o.c.",
             "title": "Stem thickness"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.9948708862458959,
-              "text": "ℓ_dh = 8.46 ≤ 8.50 in. available"
+              "ratio": 0.9848484848484848,
+              "text": "ℓ_dh = 7.39 ≤ 7.50 in. available"
             },
             "formula": "ℓ_dh = f_y ψ_e ψ_r ψ_o ψ_c d_b^1.5 / (55 √f′c) ;  available = h_f − bottom cover − d_b,footing",
             "group": "WallDetailing",
             "n": "7.6",
-            "note": "ψ_r = 1.6 assumes no confining ties around the hooks; ψ_o = 1.0 because the side cover along the wall is large. Hooks rest on the bottom mat and turn toward the toe. If this fails, thicken the footing or use smaller bars at closer spacing.",
+            "note": "ℓ_dh is the straight embedment from the top of the footing to the outside of the bend; the 12d_b tail is not part of it. No confining ties are assumed, so ψ_r = 1.0 needs the hooked bars at least 6d_b apart, else 1.6. ψ_o = 1.0 because the side cover along the wall is large. Hooks rest on the bottom mat and turn toward the toe. If this fails, thicken the footing or use smaller bars at closer spacing (ℓ_dh grows with d_b^1.5).",
             "refs": [
               {
                 "confirm": false,
@@ -1396,8 +1401,8 @@
                 "title": "Modification factors for hooked bars"
               }
             ],
-            "result": "ℓ_dh = 8.46 in. (≥ 8d_b = 4.00 in., 6 in.) ;  available = 8.50 in.",
-            "subst": "ℓ_dh = 60,000 × 1.0 × 1.6 × 1.0 × 0.867 × 0.500^1.5 / (55 × √4,000) ;  available = 12.00 − 3.00 − 0.500",
+            "result": "ℓ_dh = 7.39 in. (≥ 8d_b = 5.00 in., 6 in.) ;  available = 7.50 in.",
+            "subst": "s = 6.00 in. ≥ 6d_b = 3.75 in. → ψ_r = 1.0 ;  ℓ_dh = 60,000 × 1.0 × 1.0 × 1.0 × 0.867 × 0.625^1.5 / (55 × √4,000) ;  available = 11.00 − 3.00 − 0.500",
             "title": "Development of the stem bars into the footing (standard hook)"
           },
           {
@@ -1420,7 +1425,7 @@
                 "title": "Class B tension lap = 1.3 ℓ_d"
               }
             ],
-            "result": "ℓ_d = 12.0 in. ;  Class B lap = 15.6 in.",
+            "result": "ℓ_d = 14.2 in. ;  Class B lap = 18.5 in.",
             "subst": "(c_b + K_tr)/d_b = 2.50 (K_tr = 0, ≤ 2.5) ;  ψ_t = ψ_e = ψ_g = 1.0, ψ_s = 0.8",
             "title": "Lap splice of the dowels with the stem bars"
           },
@@ -1454,15 +1459,15 @@
                 "title": "H factor 1.6 where it adds"
               }
             ],
-            "result": "Governing for the toe (1.4D + 1.6H): q_u,toe = 2,408 psf, q_u,heel = 1,430 psf",
-            "subst": "1.4D + 1.6H: ΣV_u = 22,071, q_toe = 2,408, q_heel = 1,430 psf ;  1.2D + 1.6L + 1.6H: ΣV_u = 20,145, q_toe = 2,245, q_heel = 1,258 psf ;  0.9D + 1.6H: ΣV_u = 14,188, q_toe = 2,001, q_heel = 467 psf",
+            "result": "Governing for the toe (1.4D + 1.6H): q_u,toe = 2,880 psf, q_u,heel = 1,171 psf",
+            "subst": "1.4D + 1.6H: ΣV_u = 22,278, q_toe = 2,880, q_heel = 1,171 psf ;  1.2D + 1.6L + 1.6H: ΣV_u = 20,455, q_toe = 2,702, q_heel = 1,017 psf ;  0.9D + 1.6H: ΣV_u = 14,321, q_toe = 2,337, q_heel = 267 psf",
             "title": "Factored bearing pressure"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.5773343280877414,
-              "text": "M_u = 6.65 ≤ φM_n = 11.51 kip-ft/ft"
+              "ratio": 0.28880458005551307,
+              "text": "M_u = 2.94 ≤ φM_n = 10.16 kip-ft/ft"
             },
             "formula": "M_u = ∫ q_u(x)(x − x_face) dx − γ_D w_ftg a_t²/2 ;  φM_n = φ A_s f_y (d − a/2)",
             "group": "Footing",
@@ -1488,15 +1493,15 @@
                 "title": "Equivalent rectangular stress block"
               }
             ],
-            "result": "M_u = 6.65 kip-ft/ft (bottom tension) ;  φM_n = 0.90 × 12.79 = 11.51 kip-ft/ft",
-            "subst": "a_t = 2.50 ft ;  d = 12.00 − 3.00 − 0.500/2 = 8.75 in. ;  A_s = 0.300 in²/ft (#4 @ 8 in. o.c., bottom)  [1.4D + 1.6H]",
+            "result": "M_u = 2.94 kip-ft/ft (bottom tension) ;  φM_n = 0.90 × 11.29 = 10.16 kip-ft/ft",
+            "subst": "a_t = 1.50 ft ;  d = 11.00 − 3.00 − 0.500/2 = 7.75 in. ;  A_s = 0.300 in²/ft (#4 @ 8 in. o.c., bottom)  [1.4D + 1.6H]",
             "title": "Toe flexure at the front face of the stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.6648979019912467,
-              "text": "V_u = 3,759 ≤ φV_c = 5,654 lb/ft"
+              "ratio": 0.42929895440293736,
+              "text": "V_u = 2,239 ≤ φV_c = 5,214 lb/ft"
             },
             "formula": "V_u = ∫ q_u dx − γ_D w_ftg (a_t − d)  beyond d ;  V_c = 8 ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d",
             "group": "Footing",
@@ -1522,15 +1527,15 @@
                 "title": "λ_s may be taken as 1.0 for one-way shallow foundations"
               }
             ],
-            "result": "V_u = 3,759 lb/ft ;  φV_c = 5,654 lb/ft",
-            "subst": "ρ_w = 0.0029 ;  d = 8.75 in.  [1.4D + 1.6H]",
+            "result": "V_u = 2,239 lb/ft ;  φV_c = 5,214 lb/ft",
+            "subst": "ρ_w = 0.0032 ;  d = 7.75 in.  [1.4D + 1.6H]",
             "title": "Toe shear at d from the stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.9947335113216768,
-              "text": "M_u = 18.32 ≤ φM_n = 18.42 kip-ft/ft"
+              "ratio": 0.9747552624297482,
+              "text": "M_u = 22.39 ≤ φM_n = 22.97 kip-ft/ft"
             },
             "formula": "M_u = (γ_D w_ftg + γ_D γ Hₛ + Σ γ_i q_i) a_h²/2 + γ_D γ tan β a_h³/3 + 1.6 Pₐᵥ a_h − ∫ q_u(x)(a_h − x) dx",
             "group": "Footing",
@@ -1556,15 +1561,15 @@
                 "title": "General considerations: the heel carries the soil weight as a cantilever with top tension"
               }
             ],
-            "result": "M_u = 18.32 kip-ft/ft (top tension) ;  φM_n = 0.90 × 20.46 = 18.42 kip-ft/ft",
-            "subst": "a_h = 7.67 ft ;  top d = 12.00 − 2.00 − 0.750/2 = 9.62 in. ;  A_s = 0.440 in²/ft (#6 @ 12 in. o.c., top)  [0.9D + 1.6H]",
+            "result": "M_u = 22.39 kip-ft/ft (top tension) ;  φM_n = 0.90 × 25.52 = 22.97 kip-ft/ft",
+            "subst": "a_h = 8.50 ft ;  top d = 11.00 − 2.00 − 0.625/2 = 8.69 in. ;  A_s = 0.620 in²/ft (#5 @ 6 in. o.c., top)  [0.9D + 1.6H]",
             "title": "Heel flexure at the back face of the stem"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.5384979993792539,
-              "text": "V_u = 3,686 ≤ φV_c = 6,845 lb/ft"
+              "ratio": 0.45646653146816984,
+              "text": "V_u = 3,272 ≤ φV_c = 7,167 lb/ft"
             },
             "formula": "V_u = (down − up) over the heel, at the stem face ;  V_c = 8 ρ_w^(1/3) √f′c b d ≤ 5 √f′c b d",
             "group": "Footing",
@@ -1590,8 +1595,8 @@
                 "title": "λ_s may be taken as 1.0 for one-way shallow foundations"
               }
             ],
-            "result": "V_u = 3,686 lb/ft ;  φV_c = 6,845 lb/ft",
-            "subst": "ρ_w = 0.0038 ;  d = 9.62 in.  [1.2D + 1.6L + 1.6H]",
+            "result": "V_u = 3,272 lb/ft ;  φV_c = 7,167 lb/ft",
+            "subst": "ρ_w = 0.0059 ;  d = 8.69 in.  [1.2D + 1.6L + 1.6H]",
             "title": "Heel shear at the back face of the stem"
           },
           {
@@ -1630,8 +1635,8 @@
                 "title": "s ≤ min(3h, 18 in.)"
               }
             ],
-            "result": "A_s,min = 0.259 in²/ft",
-            "subst": "A_s,min = 0.0018 × 12 × 12.00 ;  bottom #4 @ 8 in. o.c. = 0.300 in²/ft ;  top #6 @ 12 in. o.c. = 0.440 in²/ft ;  d = 8.75 in. ;  covers 3.00 / 2.00 in.",
+            "result": "A_s,min = 0.238 in²/ft",
+            "subst": "A_s,min = 0.0018 × 12 × 11.00 ;  bottom #4 @ 8 in. o.c. = 0.300 in²/ft ;  top #5 @ 6 in. o.c. = 0.620 in²/ft ;  d = 7.75 in. ;  covers 3.00 / 2.00 in.",
             "title": "Footing minimum reinforcement, depth and cover"
           },
           {
@@ -1652,15 +1657,15 @@
                 "title": "Concrete retaining walls: trial proportions (base 0.4H to 0.7H, toe about B/3)"
               }
             ],
-            "result": "B_min = 28.0 in.",
-            "subst": "B = 11.50 ft = 0.88 H′ ;  heel 92.0 in., toe 30.0 in. (toe = 0.22 B) ;  h_f = 12.0 in.",
+            "result": "B_min = 24.0 in. ;  h_f = 11.0 in.: 1 in. thinner, with the same bars, fails heel flexure, hook development of the stem bars",
+            "subst": "B = 11.00 ft = 0.85 H′ ;  heel 102.0 in., toe 18.0 in. (toe = 0.14 B) ;  h_f = 11.0 in.",
             "title": "Footing proportions"
           },
           {
             "check": {
               "ok": true,
-              "ratio": 0.9615483870967743,
-              "text": "n A_b = 3.100 ≥ 2.981 in²"
+              "ratio": 0.9367741935483871,
+              "text": "n A_b = 2.790 ≥ 2.614 in²"
             },
             "formula": "n A_b ≥ 0.0018 B h_f",
             "group": "Footing",
@@ -1674,8 +1679,8 @@
                 "title": "Shrinkage and temperature reinforcement ≥ 0.0018 A_g"
               }
             ],
-            "result": "n A_b = 3.100 in² ;  required = 2.981 in²",
-            "subst": "10 #5 : n A_b = 10 × 0.31 ;  0.0018 × 138.0 × 12.0",
+            "result": "n A_b = 2.790 in² ;  required = 2.614 in²",
+            "subst": "9 #5 : n A_b = 9 × 0.31 ;  0.0018 × 132.0 × 11.0",
             "title": "Footing longitudinal reinforcement"
           }
         ],
@@ -1706,17 +1711,17 @@
           },
           "cover": 3.0,
           "gross_bearing": true,
-          "heel": 92.0,
+          "heel": 102.0,
           "long_bar": "N5",
-          "long_count": 10,
+          "long_count": 9,
           "slab": 4.0,
-          "thickness": 12.0,
+          "thickness": 11.0,
           "top_bars": {
-            "bar": "N6",
-            "spacing": 12.0
+            "bar": "N5",
+            "spacing": 6.0
           },
           "top_cover": 2.0,
-          "width": 11.5
+          "width": 11.0
         },
         "kind": "Cantilever",
         "loads": {
@@ -1764,13 +1769,13 @@
             "bar": "N4",
             "spacing": 12.0
           },
-          "thickness": 16.0,
+          "thickness": 12.0,
           "vert_inside": {
             "bar": "N4",
             "spacing": 18.0
           },
           "vert_outside": {
-            "bar": "N4",
+            "bar": "N5",
             "spacing": 6.0
           }
         }
@@ -1779,27 +1784,27 @@
     "governing": [
       {
         "label": "Moment",
-        "ratio": 0.9947335113216768,
+        "ratio": 0.9747552624297482,
         "ok": true
       },
       {
         "label": "Shear",
-        "ratio": 0.6648979019912467,
+        "ratio": 0.5975825530950025,
         "ok": true
       },
       {
         "label": "Bearing",
-        "ratio": 0.8034688090737243,
+        "ratio": 0.9799889998469543,
         "ok": true
       },
       {
         "label": "Overturning",
-        "ratio": 0.2545458962430309,
+        "ratio": 0.27129573473693885,
         "ok": true
       },
       {
         "label": "Sliding",
-        "ratio": 0.9968646266590832,
+        "ratio": 0.9757177926513048,
         "ok": true
       }
     ],

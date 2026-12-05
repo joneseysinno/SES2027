@@ -10,12 +10,14 @@ description = "Dioxus screens for the analysis suite"
 [dependencies]
 ses-criteria = { workspace = true }
 ses-calc = { workspace = true }
+ses-calc-store = { workspace = true, features = ["client"] }
 calc-crane-pad = { workspace = true }
 calc-members = { workspace = true }
 calc-retaining-wall = { workspace = true }
 calc-wood-lateral = { workspace = true }
 ses-ports = { workspace = true }
 ses-ui = { workspace = true }
+ses-calc-ui = { workspace = true }
 suite-analysis = { workspace = true, features = ["client"] }
 serde = { workspace = true }
 serde_json = { workspace = true }

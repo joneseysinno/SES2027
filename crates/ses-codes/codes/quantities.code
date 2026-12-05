@@ -1,0 +1,243 @@
+# Quantity concepts beyond the Rust seed (`library.rs`), typed by the unit's
+# dimension (D-CG4). Edition-independent: symbols in each edition denote
+# these. Format: q id | unit | name. Ids never change; append only.
+
+# --- concrete ---------------------------------------------------------------
+q concrete.ec | psi | Modulus of elasticity of concrete
+q concrete.fr | psi | Modulus of rupture of concrete
+q concrete.wc | pcf | Density (unit weight) of concrete
+q concrete.lambda | | Lightweight concrete modification factor
+q concrete.lambda_s | | Size effect modification factor for shear
+q concrete.beta1 | | Ratio of stress-block depth to neutral-axis depth
+q concrete.eps_cu | | Maximum usable compressive strain of concrete
+q concrete.vc | lb | Nominal shear strength provided by concrete
+q concrete.vc_stress | psi | Nominal two-way shear stress provided by concrete
+q concrete.cover | in | Specified clear cover to reinforcement
+q concrete.beta_c | | Ratio of long to short side of a column or loaded area
+q concrete.alpha_s | | Column location constant for two-way shear
+q concrete.bo | in | Perimeter of the two-way shear critical section
+# --- reinforcement ----------------------------------------------------------
+q rebar.es | psi | Modulus of elasticity of reinforcement
+q rebar.db | in | Nominal bar diameter
+q rebar.ld | in | Development length of a straight bar in tension
+q rebar.ldh | in | Development length of a standard hook in tension
+q rebar.lst | in | Tension lap splice length
+q rebar.cb | in | Smaller of cover and half bar spacing to bar center
+q rebar.ktr | in | Transverse reinforcement index
+q rebar.psi_t | | Casting position factor
+q rebar.psi_e | | Coating factor
+q rebar.psi_s | | Bar size factor
+q rebar.psi_g | | Reinforcement grade factor
+q rebar.psi_r | | Confining reinforcement factor for hooks
+q rebar.psi_o | | Location factor for hooks
+q rebar.psi_c | | Concrete strength factor for hooks
+q rebar.rho | | Reinforcement ratio
+q rebar.fs | psi | Stress in reinforcement at service loads
+q rebar.spacing | in | Center-to-center spacing of reinforcement
+q rebar.cc | in | Clear cover from the tension face to the nearest reinforcement
+# --- sections and members -----------------------------------------------------
+q section.b | in | Width of compression face
+q section.bw | in | Web width
+q section.d | in | Effective depth
+q section.h | in | Overall thickness or depth
+q section.ag | in² | Gross area
+q section.as | in² | Area of tension reinforcement
+q section.ast | in² | Total area of longitudinal reinforcement
+q section.ig | in⁴ | Gross moment of inertia
+q section.icr | in⁴ | Cracked moment of inertia
+q section.ie | in⁴ | Effective moment of inertia
+q section.yt | in | Centroid to extreme tension fiber
+q section.c | in | Neutral-axis depth
+q section.a | in | Depth of equivalent rectangular stress block
+q section.zx | in³ | Plastic section modulus about the strong axis
+q section.sx | in³ | Elastic section modulus about the strong axis
+q section.r | in | Radius of gyration
+q section.ry | in | Radius of gyration about the weak axis
+q section.aw | in² | Web area for shear
+q section.ae | in² | Effective net area
+q section.an | in² | Net area
+q section.lw | in | Wall length (horizontal)
+q member.lu | in | Unsupported length
+q member.lc | in | Effective length (k times unsupported length)
+q member.k | | Effective length factor
+q member.ei | lb-in² | Flexural rigidity
+q member.beta_dns | | Sustained to total axial load ratio
+q member.mn | lb-in | Nominal flexural strength
+q member.mu | lb-in | Factored moment
+q member.ma | lb-in | Service moment
+q member.mcr | lb-in | Cracking moment
+q member.mua | lb-in | Factored moment without second-order effects
+q member.pn | lb | Nominal axial strength
+q member.po | lb | Nominal axial strength at zero eccentricity
+q member.pu | lb | Factored axial force
+q member.pc | lb | Critical buckling load
+q member.vn | lb | Nominal shear strength
+q member.nu | lb | Factored axial force normal to the section (compression positive)
+q member.delta | | Moment magnification factor
+q member.cm | | Equivalent uniform moment factor
+q strength.phi | | Strength reduction (resistance) factor
+q strength.omega | | Safety factor (ASD)
+q strain.eps_t | | Net tensile strain in extreme tension reinforcement
+q strain.eps_ty | | Yield strain of reinforcement
+q member.deflection | in | Deflection
+q member.lc_wall | in | Wall height between supports
+q member.ratio | | Interaction or demand ratio
+# --- loads and combinations -------------------------------------------------
+q load.factor | | Load factor in a combination
+q load.live_unreduced | psf | Unreduced design live load
+q load.roof_live_unreduced | psf | Unreduced roof live load
+q load.kll | | Live load element factor
+q load.area_trib | ft² | Tributary area
+q load.r1 | | Roof live load reduction factor for tributary area
+q load.r2 | | Roof live load reduction factor for slope
+q load.f1 | | Live load factor in combinations with transient loads
+q load.effect | lb | A load effect (force)
+q load.lateral_soil | pcf | Design lateral soil load (equivalent fluid pressure)
+# --- snow ---------------------------------------------------------------------
+q snow.ce | | Snow exposure factor
+q snow.ct | | Snow thermal factor
+q snow.cs | | Roof slope factor
+q snow.sloped_roof | psf | Sloped roof snow load
+q snow.minimum | psf | Minimum roof snow load for low-slope roofs
+q snow.minimum_max | psf | Upper limit of the minimum roof snow load
+q snow.rain_surcharge | psf | Rain-on-snow surcharge
+# --- seismic ------------------------------------------------------------------
+q seismic.fa | | Short-period site coefficient
+q seismic.fv | | Long-period site coefficient
+q seismic.sms | g | MCER short-period spectral acceleration adjusted for site class
+q seismic.sm1 | g | MCER 1-second spectral acceleration adjusted for site class
+q seismic.t0 | s | Spectrum corner period T0
+q seismic.ts | s | Spectrum corner period TS
+q seismic.tl | s | Long-period transition period
+q seismic.t | s | Fundamental period
+q seismic.ct | | Approximate period coefficient
+q seismic.x | | Approximate period exponent
+q seismic.hn | ft | Structural height
+q seismic.r | | Response modification coefficient
+q seismic.omega0 | | Overstrength factor
+q seismic.cd | | Deflection amplification factor
+q seismic.cs | | Seismic response coefficient
+q seismic.rho | | Redundancy factor
+q seismic.base_shear | kips | Seismic base shear
+q seismic.weight | kips | Effective seismic weight
+q seismic.qe | kips | Effect of horizontal seismic forces
+q seismic.eh | kips | Horizontal seismic load effect
+q seismic.ev | kips | Vertical seismic load effect
+q seismic.emh | kips | Horizontal seismic load effect including overstrength
+q seismic.fp | kips | Out-of-plane or anchorage design force
+q seismic.wp | kips | Weight tributary to the anchor or wall
+q seismic.ka | | Amplification factor for diaphragm flexibility
+q seismic.lf | ft | Span of a flexible diaphragm
+q seismic.pga | g | Mapped peak ground acceleration
+q seismic.fpga | | Site coefficient for PGA
+q seismic.pgam | g | MCEG peak ground acceleration adjusted for site class
+q seismic.sdc_rank | | Seismic design category rank (A=1 .. F=6)
+# --- wind -------------------------------------------------------------------
+q wind.kz | | Velocity pressure exposure coefficient
+q wind.kzt | | Topographic factor
+q wind.kd | | Wind directionality factor
+q wind.ke | | Ground elevation factor
+q wind.k1 | | Topographic multiplier for shape and maximum speed-up
+q wind.k2 | | Topographic multiplier for distance from crest
+q wind.k3 | | Topographic multiplier for height above local terrain
+q wind.qz | psf | Velocity pressure at height z
+q wind.z | ft | Height above ground
+q wind.zg | ft | Gradient height (terrain constant)
+q wind.alpha | | Power-law exponent (terrain constant)
+q wind.ground_elevation | ft | Ground elevation above sea level
+q wind.gust | | Gust-effect factor
+q wind.cp | | External pressure coefficient
+q wind.gcpi | | Internal pressure coefficient
+q wind.gcp | | Product of external pressure coefficient and gust factor
+q wind.gcpf | | External pressure coefficient for the envelope procedure
+q wind.p | psf | Design wind pressure
+# --- steel ----------------------------------------------------------------------
+q steel.fu | ksi | Specified minimum tensile strength
+q steel.e | ksi | Modulus of elasticity of steel
+q steel.fe | ksi | Elastic buckling stress
+q steel.fcr | ksi | Critical stress
+q steel.lb | in | Unbraced length for lateral-torsional buckling
+q steel.lp | in | Limiting unbraced length for the plastic moment
+q steel.lr | in | Limiting unbraced length for inelastic lateral-torsional buckling
+q steel.cb | | Lateral-torsional buckling modification factor
+q steel.mp | kip-in | Plastic moment
+q steel.mn | kip-in | Nominal flexural strength
+q steel.pn | kips | Nominal axial strength
+q steel.vn | kips | Nominal shear strength
+q steel.cv1 | | Web shear strength coefficient
+q steel.ag | in² | Gross area
+q steel.fnt | ksi | Nominal tensile stress of a bolt
+q steel.fnv | ksi | Nominal shear stress of a bolt
+q steel.fexx | ksi | Filler metal classification strength
+q steel.fnw | ksi | Nominal stress of weld metal
+q steel.pr | kips | Required axial strength
+q steel.pc | kips | Available axial strength
+q steel.mrx | kip-in | Required flexural strength, strong axis
+q steel.mcx | kip-in | Available flexural strength, strong axis
+q steel.mry | kip-in | Required flexural strength, weak axis
+q steel.mcy | kip-in | Available flexural strength, weak axis
+# --- wood -------------------------------------------------------------------
+q wood.fb | psi | Reference bending design value
+q wood.ft | psi | Reference tension design value parallel to grain
+q wood.fv | psi | Reference shear design value parallel to grain
+q wood.fc | psi | Reference compression design value parallel to grain
+q wood.fc_perp | psi | Reference compression design value perpendicular to grain
+q wood.e | psi | Reference modulus of elasticity
+q wood.emin | psi | Reference modulus of elasticity for stability
+q wood.emin_adj | psi | Adjusted modulus of elasticity for stability
+q wood.fc_star | psi | Fc multiplied by all applicable factors except CP
+q wood.fce | psi | Critical buckling design value for compression members
+q wood.fbe | psi | Critical buckling design value for bending members
+q wood.fb_star | psi | Fb multiplied by all applicable factors except CL, CV, Cfu
+q wood.cd | | Load duration factor
+q wood.cm | | Wet service factor
+q wood.ct | | Temperature factor
+q wood.cl | | Beam stability factor
+q wood.cf | | Size factor
+q wood.cfu | | Flat use factor
+q wood.ci | | Incising factor
+q wood.cr | | Repetitive member factor
+q wood.cp | | Column stability factor
+q wood.c | | Column buckling and crushing interaction factor
+q wood.kf | | Format conversion factor (LRFD)
+q wood.lambda | | Time effect factor (LRFD)
+q wood.rb | | Slenderness ratio for bending members
+q wood.le | in | Effective length
+q wood.width | in | Dressed or nominal width (depth) of a member
+q wood.thickness | in | Dressed or nominal thickness (breadth) of a member
+q wood.fv_actual | psi | Actual shear stress parallel to grain
+q wood.shear | lb | Shear force
+# --- wood lateral (SDPWS) -----------------------------------------------------------
+q lateral.v | plf | Induced unit shear
+q lateral.vn | plf | Nominal unit shear capacity
+q lateral.vs | plf | Nominal unit shear capacity for seismic
+q lateral.vw | plf | Nominal unit shear capacity for wind
+q lateral.allowable | plf | ASD allowable unit shear
+q lateral.omega_d | | ASD reduction factor for unit shear
+q lateral.phi_d | | LRFD resistance factor for unit shear
+q lateral.deflection | in | Deflection of a diaphragm or shear wall
+q lateral.h | ft | Shear wall height
+q lateral.b | ft | Shear wall length
+q lateral.l | ft | Diaphragm length
+q lateral.w | ft | Diaphragm width
+q lateral.e | psi | Modulus of elasticity of end posts or chords
+q lateral.a | in² | Area of end post or chord cross section
+q lateral.ga | kips/in | Apparent shear stiffness
+q lateral.da | in | Total vertical elongation of the anchorage system
+q lateral.chord_slip_sum | in | Sum of chord splice slip times distance (ft-in)
+q lateral.aspect_factor | | Shear wall aspect ratio adjustment factor
+q lateral.co | | Shear capacity adjustment factor for perforated walls
+q lateral.sheathing_ratio | | Ratio of full-height sheathing to wall length
+q lateral.wind_ratio | | Ratio of wind to seismic nominal unit shear
+q steel.lambda_p | | Limiting width-to-thickness ratio for compact elements
+q steel.lambda_r | | Limiting width-to-thickness ratio for noncompact elements
+q steel.lc | in | Effective length for flexural buckling
+q steel.r | in | Radius of gyration
+q steel.ry | in | Radius of gyration about the weak axis
+q steel.zx | in³ | Plastic section modulus about the strong axis
+q steel.sx | in³ | Elastic section modulus about the strong axis
+q steel.aw | in² | Web area
+q steel.ae | in² | Effective net area
+q soil.lateral_bearing | pcf | Allowable lateral bearing pressure per foot of depth
+q soil.friction | | Coefficient of friction for sliding resistance
+q stability.sf | | Factor of safety against overturning or sliding

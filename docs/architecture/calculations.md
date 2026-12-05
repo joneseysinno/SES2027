@@ -11,6 +11,7 @@ crates/ses-calc        the contract (Method, MethodVersion, Port, Outcome, Gover
                        fingerprint, golden runner)
 crates/ses-calcs       registry() of every method + golden cases (goldens/<id>/<case>.json)
 crates/ses-calc-store  calc nodes on the graph, /api/calc, PortSource
+crates/ses-calc-ui     CalcForm + SketchView: input screens generated from a description
 suites/<name>          feeds ports it owns (analysis: criteria), forwards its endpoints
 suites/<name>-ui       groups methods and picks the screen (analysis-ui: groups.rs)
 ```
@@ -83,7 +84,41 @@ The suite that owns the data implements `PortSource` and the composition
 root registers it (`CalcStore::with_source`). Analysis does this for design
 criteria (`suite_analysis::server::CriteriaSource`): `resolve` returns the
 criteria JSON, the current criteria node and its revision number; `current`
-returns just the node, cheaply, for staleness checks.
+returns just the node, cheaply, for staleness checks; `publish_values`
+creates the project's shared value nodes on demand (projects saved before
+values were nodes).
+
+## Linking inputs to shared values
+
+A port hands a method a whole document. Most inputs are one number that
+the project already knows (f′c, fy, allowable bearing, a roof's snow load).
+Declare those in `Method::links`:
+
+```rust
+fn links(&self) -> &'static [LinkField] {
+    &[LinkField::new("/wall/fc", "Concrete f′c", "concrete.fc", "psi")]
+}
+```
+
+* `concept` is a quantity in `ses_codes::LIBRARY`; the unit must have the
+  quantity's dimension (a test in the analysis suite checks every method).
+* Saving criteria writes one value node per number (space 22), with
+  `value.of` from the project and `code.denotes` to the quantity. Only
+  changed values are rewritten.
+* A `calc.link` edge (consumer calc, source value, attr `field`) is the
+  link. Evaluation copies the value into the input, converted to the
+  field's unit, and records binding `field:<pointer>` at the value's
+  version, mirrored as a `calc.input` edge. The calc is stale when that
+  value's version moves or the link's value is deleted.
+* Blank new calcs auto-link inputs with exactly one candidate.
+  `LinkField::manual()` opts out. `PUT /api/calc/nodes/{id}/links` sets
+  links (type-checked: same concept, same project); `POST .../links/auto`
+  links what is unambiguous.
+* The page strip (`analysis-ui/src/calc_status.rs`) lists the links and
+  offers the project's values of the right concept.
+
+A linked input overrides whatever the form sends for it; unlink to type a
+different number.
 
 ## Showing calcs in a suite
 
@@ -93,3 +128,59 @@ Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own
 method-to-screen table in the suite's UI crate, like
 `suites/analysis-ui/src/groups.rs`. A method missing from that table still
 runs and saves; it has no button yet.
+
+In analysis, every calc page shows `PageSave::calc_status()` in its notices
+(`suites/analysis-ui/src/calc_status.rs`): issued (admins reopen), needs
+upgrade (preview the before/after governing ratios, then accept; the
+migrated inputs reach the workbench through `HistoryRestore`), stale
+(recompute with current criteria), or an Issue button. Each action is a
+`Doc::command`, so it is ordered with the page's own saves. The engineering
+tree adds "· stale", "· upgrade" or "· issued" to a leaf.
+
+## Describing inputs: generated screens
+
+A method can describe its inputs (`Method::schema`) and draw itself from
+them (`Method::sketch`). `ses-calc-ui` turns that into the screen, so a new
+calculator needs no hand-written form. The retaining wall is the pilot
+(`calcs/retaining-wall/src/describe.rs`; its page has a "Generated (pilot)"
+/ "Classic" switch while the two are compared).
+
+* **`Schema`** (`ses_calc::schema`): `groups` (id, label, note, `when`) and
+  `inputs`. Each `InputSpec` is self-describing: `path` (JSON pointer into
+  the method's input), label and symbol, help, `kind` (`Number { dim, unit,
+  min, max, optional }`, `Choice`, `Toggle`, `Text`, `Table { columns }`),
+  `advanced` (behind "More inputs"), `when` (visibility condition on another
+  input), `code` (clause refs), `sketch` (the drawing item that shows it) and
+  `drives` (labels of the governing checks it moves).
+* **Code clauses** are `ClauseRef { code, loc, title }` with an `address()`
+  of `code:{code}/{loc}`. Today that is text for the info pane. When the
+  design codes become graph nodes, the address is what an input will link
+  to, so keep `code` and `loc` exact.
+* **Units**: values are stored in the method's units (`unit`); the form
+  shows and accepts SI through `ses_calc::units::convert` and converts back.
+  Expressions with units (`10'+6"`) still work in number fields.
+* **Live ratios**: the page passes `governing` from the live preview; each
+  group header shows the worst ratio of the checks its inputs `drive`, and
+  the chips light up while an input that drives them is hovered or focused.
+* **`Sketch`** (`ses_calc::sketch`) is data, not SVG: regions, lines,
+  dimensions, arrows and labels in model units (ft, y up). An item that
+  shows an input names its path; clicking it focuses the field, and
+  focusing the field highlights it. `warnings` are drawn under it.
+* **`Method::edit(&mut Value, path, new)`** applies one edit. The default
+  just sets the value; override it when inputs are tied together (picking a
+  soil preset, a wall type that implies a pressure mode). The form never
+  holds such rules, so every platform gets the same behaviour.
+* **Layout**: the method may hint `Layout { columns, sketch: Top | Side }`;
+  a page can pass its own `layout` to `CalcForm` to override it. Groups a
+  layout leaves out are appended, never hidden.
+* **Server**: `GET /api/calc/methods/{id}/schema` and
+  `POST /api/calc/methods/{id}/sketch` (body: input JSON) serve the same
+  descriptions, for the web and mobile shells.
+* `schema.validate(&input)` returns the problems the form shows per field
+  (limits, missing required values). It does not replace the method's own
+  checks in `evaluate`.
+
+Writing one: describe every input the classic screen had, give each a
+clause where a code governs it, name the checks it drives with the exact
+`Governing` labels, and add tests that every path exists in `blank()` and
+every `sketch` id appears in the drawing (see the retaining wall's tests).

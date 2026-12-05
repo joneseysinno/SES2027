@@ -1,8 +1,6 @@
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
 
 use super::*;
-use crate::ids::{make_edge_id, split_edge_id};
 use ses_ports::{Endpoint, Graph as _, GraphExt, NewEdge};
 
 const THING: SpaceDecl = SpaceDecl::new(20, "thing");
@@ -18,19 +16,6 @@ fn put(g: &GraphDb, space: SpaceDecl, text: &str) -> NodeRef {
     let node = g.alloc_node(space).unwrap();
     g.apply(vec![Op::put_json(node, &text).unwrap()]).unwrap();
     node
-}
-
-#[test]
-fn edge_id_packing_round_trips_and_keeps_slot_in_low_bits() {
-    for counter in [0u64, 1, 127, 128, 16383, 16384, 1 << 30, (1 << 49) + 12345] {
-        for slot in [0u64, 1, 127, 128, 9000, SLOT_COUNT - 1] {
-            let id = make_edge_id(counter, slot);
-            assert_eq!(split_edge_id(id), (counter, slot));
-            // What the engine's endpoint index keeps: 7 bits of each half.
-            let kept = ((id & 0x7F) | (((id >> 32) & 0x7F) << 7)) as u64;
-            assert_eq!(kept, slot);
-        }
-    }
 }
 
 #[test]
@@ -56,6 +41,31 @@ fn updating_a_node_replaces_the_payload() {
     g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
     assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("two"));
     assert_eq!(g.list(THING).unwrap().len(), 1);
+}
+
+#[test]
+fn history_keeps_every_payload_since_the_last_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let a;
+    {
+        let g = open(&dir);
+        a = put(&g, THING, "one");
+        g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+        g.apply(vec![Op::put_json(a, &"three").unwrap()]).unwrap();
+    }
+    let g = open(&dir);
+    let texts = |g: &GraphDb| -> Vec<String> {
+        g.history(&a)
+            .unwrap()
+            .iter()
+            .map(|b| serde_json::from_slice(b).unwrap())
+            .collect()
+    };
+    assert_eq!(texts(&g), ["one", "two", "three"], "survives reopen, oldest first");
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(texts(&g).is_empty());
+    g.apply(vec![Op::put_json(a, &"again").unwrap()]).unwrap();
+    assert_eq!(texts(&g), ["again"], "a delete starts the history over");
 }
 
 #[test]
@@ -140,9 +150,9 @@ fn edge_update_changes_attributes_only() {
 }
 
 #[test]
-fn a_hub_node_keeps_every_edge_beyond_the_index_precision() {
-    // The endpoint index keeps 7 bits per coordinate; naive sequential edge
-    // ids would start overwriting each other after 128 edges at one node.
+fn a_hub_node_keeps_every_edge() {
+    // Regression guard from the 0.4 era, when the endpoint index kept 7 bits
+    // per coordinate and edges past 128 at one node collided.
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
     let hub = put(&g, THING, "hub");
@@ -181,11 +191,6 @@ fn a_hub_node_keeps_every_edge_beyond_the_index_precision() {
     drop(g);
     let g = open(&dir);
     assert_eq!(g.edges_at(&hub, Some("t.spoke")).unwrap().len(), 401);
-    let before = g.next_counter.load(Ordering::SeqCst);
-    assert!(
-        before >= 401,
-        "counter resumes past existing edges, got {before}"
-    );
 }
 
 #[test]
@@ -222,7 +227,9 @@ fn undeclared_spaces_and_clashing_ids_are_rejected() {
     assert!(g.declare(&[SpaceDecl::new(20, "different")]).is_err());
     assert!(g.declare(&[SpaceDecl::new(99, "thing")]).is_err());
     assert!(g.declare(&[SpaceDecl::new(0, "zero")]).is_err());
-    assert!(g.declare(&[SpaceDecl::new(127, "reserved")]).is_err());
+    assert!(g.declare(&[SpaceDecl::new(1000, "reserved")]).is_err());
+    g.declare(&[SpaceDecl::new(127, "was_reserved_in_0_4")])
+        .unwrap();
     g.declare(&[THING]).unwrap();
 }
 
@@ -278,11 +285,13 @@ fn find_indexes_top_level_and_nested_scalars() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
     let a = g.alloc_node(THING).unwrap();
-    g.apply(vec![Op::put_json(
-        a,
-        &serde_json::json!({ "code": "WCS101", "site": { "city": "Logan" } }),
-    )
-    .unwrap()])
+    g.apply(vec![
+        Op::put_json(
+            a,
+            &serde_json::json!({ "code": "WCS101", "site": { "city": "Logan" } }),
+        )
+        .unwrap(),
+    ])
     .unwrap();
     assert_eq!(g.find(THING, "code", "WCS101").unwrap(), vec![a]);
     assert_eq!(g.find(THING, "site.city", "Logan").unwrap(), vec![a]);
@@ -304,7 +313,10 @@ fn versions_count_puts_and_survive_reopen() {
     }
     let g = open(&dir);
     assert_eq!(g.version(&a).unwrap(), 2);
-    assert_eq!(g.get_json_versioned::<String>(&a).unwrap(), Some(("two".to_string(), 2)));
+    assert_eq!(
+        g.get_json_versioned::<String>(&a).unwrap(),
+        Some(("two".to_string(), 2))
+    );
     // A version is not a findable field.
     assert!(g.find(THING, "ses.version", "2").unwrap().is_empty());
 }
@@ -320,7 +332,10 @@ fn expect_refuses_a_stale_write_and_writes_nothing() {
     let err = g
         .apply(vec![
             Op::put_json(b, &"b2").unwrap(),
-            Op::Expect { node: a, version: 1 },
+            Op::Expect {
+                node: a,
+                version: 1,
+            },
             Op::put_json(a, &"mine").unwrap(),
         ])
         .unwrap_err();
@@ -328,14 +343,32 @@ fn expect_refuses_a_stale_write_and_writes_nothing() {
     assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("theirs"));
     assert_eq!(g.get_json::<String>(&b).unwrap().as_deref(), Some("b"));
     // The current version goes through.
-    g.apply(vec![Op::Expect { node: a, version: 2 }, Op::put_json(a, &"mine").unwrap()])
-        .unwrap();
+    g.apply(vec![
+        Op::Expect {
+            node: a,
+            version: 2,
+        },
+        Op::put_json(a, &"mine").unwrap(),
+    ])
+    .unwrap();
     assert_eq!(g.version(&a).unwrap(), 3);
     // Version 0 means "must not exist yet".
     let c = g.alloc_node(THING).unwrap();
-    g.apply(vec![Op::Expect { node: c, version: 0 }, Op::put_json(c, &"new").unwrap()])
-        .unwrap();
-    assert!(g.apply(vec![Op::Expect { node: c, version: 0 }]).is_err());
+    g.apply(vec![
+        Op::Expect {
+            node: c,
+            version: 0,
+        },
+        Op::put_json(c, &"new").unwrap(),
+    ])
+    .unwrap();
+    assert!(
+        g.apply(vec![Op::Expect {
+            node: c,
+            version: 0
+        }])
+        .is_err()
+    );
 }
 
 #[test]
@@ -355,4 +388,251 @@ fn a_failed_command_puts_versions_back() {
     assert!(err.is_err());
     assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("one"));
     assert_eq!(g.version(&a).unwrap(), 1);
+}
+
+// ---- infinite-db conformance: what SES relies on from the 0.5 ledger ----
+
+#[test]
+fn ids_are_128_bit_and_print_as_space_dot_hex() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "x");
+    let text = a.to_string();
+    assert!(text.starts_with("20."));
+    assert_eq!(text.len(), 3 + 32);
+    assert_eq!(text.parse::<NodeRef>().unwrap(), a);
+}
+
+#[test]
+fn a_crash_before_commit_leaves_nothing_behind() {
+    use infinite_db::{Claim, Kind, NodeId, RevisionId, SpaceId};
+    let dir = tempfile::tempdir().unwrap();
+    let ghost = NodeRef::new(THING.id, 0xdead_beef);
+    {
+        let g = open(&dir);
+        put(&g, THING, "kept");
+        // Assert straight into the ledger and never commit, as if the
+        // process died between assert and commit.
+        let session = g.db.open_session().unwrap();
+        g.db.assert_claim(
+            &session,
+            Claim::new(
+                NodeId::from_raw(ghost.id),
+                RevisionId::ZERO,
+                SpaceId(THING.id as u64),
+                Kind::new("ses.thing"),
+            )
+            .with_payload(b"\"ghost\"".to_vec()),
+        )
+        .unwrap();
+        assert!(g.get(&ghost).unwrap().is_none(), "invisible before commit");
+        std::mem::forget(session);
+    }
+    let g = open(&dir);
+    assert!(g.get(&ghost).unwrap().is_none());
+    assert_eq!(g.list(THING).unwrap().len(), 1);
+}
+
+#[test]
+fn relationships_are_readable_right_after_every_apply() {
+    // incident() lags commit without a seal; apply seals when links change.
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let hub = put(&g, THING, "hub");
+    for i in 0..150 {
+        let s = put(&g, OTHER, "s");
+        let id = g
+            .apply(vec![Op::Link(NewEdge::new(
+                "t.r",
+                vec![Endpoint::new("s", s), Endpoint::new("hub", hub)],
+            ))])
+            .unwrap()[0];
+        assert_eq!(g.edges_at(&s, None).unwrap().len(), 1, "link {i}");
+        assert_eq!(g.edges_at(&hub, None).unwrap().len(), i + 1);
+        if i % 10 == 0 {
+            g.apply(vec![Op::Unlink(id)]).unwrap();
+            assert!(g.edges_at(&s, None).unwrap().is_empty(), "unlink {i}");
+            g.apply(vec![Op::Link(NewEdge::new(
+                "t.r",
+                vec![Endpoint::new("s", s), Endpoint::new("hub", hub)],
+            ))])
+            .unwrap();
+        }
+    }
+}
+
+#[test]
+fn everything_survives_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, gone, edge);
+    {
+        let g = open(&dir);
+        a = put(&g, THING, "a");
+        b = put(&g, OTHER, "b");
+        gone = put(&g, THING, "gone");
+        edge = g
+            .apply(vec![
+                Op::Link(
+                    NewEdge::new("t.x", vec![Endpoint::new("a", a), Endpoint::new("b", b)])
+                        .attr("k", "v"),
+                ),
+                Op::Delete { node: gone },
+            ])
+            .unwrap()[0];
+        g.apply(vec![Op::put_json(a, &"a2").unwrap()]).unwrap();
+    }
+    let g = open(&dir);
+    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("a2"));
+    assert_eq!(g.version(&a).unwrap(), 2);
+    assert!(g.get(&gone).unwrap().is_none());
+    assert_eq!(g.version(&gone).unwrap(), 0);
+    assert_eq!(g.list(THING).unwrap().len(), 1);
+    let e = g.edge(edge).unwrap().unwrap();
+    assert_eq!(e.attr("k"), Some("v"));
+    assert_eq!(g.edges_at(&b, Some("t.x")).unwrap().len(), 1);
+}
+
+#[test]
+fn delete_then_put_starts_the_version_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "one");
+    g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert_eq!(g.version(&a).unwrap(), 0);
+    assert!(g.list(THING).unwrap().is_empty());
+    g.apply(vec![
+        Op::Expect {
+            node: a,
+            version: 0,
+        },
+        Op::put_json(a, &"three").unwrap(),
+    ])
+    .unwrap();
+    assert_eq!(g.version(&a).unwrap(), 1);
+    assert_eq!(g.list(THING).unwrap().len(), 1);
+}
+
+#[test]
+fn steps_in_one_command_see_each_other() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = g.alloc_node(THING).unwrap();
+    let b = put(&g, OTHER, "b");
+    // Put then Delete in one command: the node ends deleted.
+    g.apply(vec![
+        Op::put_json(a, &"tmp").unwrap(),
+        Op::Delete { node: a },
+    ])
+    .unwrap();
+    assert!(g.get(&a).unwrap().is_none());
+    assert!(g.list(THING).unwrap().is_empty());
+    // Link then Unlink of the same new edge cannot be named (its id is
+    // returned only at the end), but Link + UpdateEdge on a stored edge can.
+    let id = g
+        .apply(vec![Op::Link(NewEdge::new(
+            "t.y",
+            vec![Endpoint::new("a", b), Endpoint::new("b", b)],
+        ))])
+        .unwrap()[0];
+    let mut e = g.edge(id).unwrap().unwrap();
+    e.attrs.insert("n".into(), "1".into());
+    let mut e2 = e.clone();
+    e2.attrs.insert("n".into(), "2".into());
+    g.apply(vec![Op::UpdateEdge(e), Op::UpdateEdge(e2), Op::Unlink(id)])
+        .unwrap();
+    assert!(g.edge(id).unwrap().is_none());
+    assert!(g.edges_at(&b, None).unwrap().is_empty());
+}
+
+#[test]
+fn an_id_belongs_to_one_space() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "a");
+    let clash = NodeRef::new(OTHER.id, a.id);
+    assert!(g.apply(vec![Op::put_json(clash, &"b").unwrap()]).is_err());
+    assert!(g.get(&clash).unwrap().is_none());
+    assert_eq!(g.version(&clash).unwrap(), 0);
+}
+
+#[test]
+fn find_follows_updates_and_deletes() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = g.alloc_node(THING).unwrap();
+    g.apply(vec![
+        Op::put_json(a, &serde_json::json!({ "code": "A", "n": 3 })).unwrap(),
+    ])
+    .unwrap();
+    assert_eq!(g.find(THING, "code", "A").unwrap(), vec![a]);
+    assert_eq!(g.find(THING, "n", "3").unwrap(), vec![a]);
+    g.apply(vec![
+        Op::put_json(a, &serde_json::json!({ "code": "B" })).unwrap(),
+    ])
+    .unwrap();
+    assert!(g.find(THING, "code", "A").unwrap().is_empty());
+    assert_eq!(g.find(THING, "code", "B").unwrap(), vec![a]);
+    assert!(g.find(THING, "n", "3").unwrap().is_empty());
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(g.find(THING, "code", "B").unwrap().is_empty());
+}
+
+#[test]
+fn session_logs_are_retired_as_commits_pile_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    for i in 0..(SESSION_COMMITS * 3 + 1) {
+        put(&g, THING, &i.to_string());
+    }
+    assert_eq!(
+        g.list(THING).unwrap().len(),
+        (SESSION_COMMITS * 3 + 1) as usize
+    );
+    let wals = std::fs::read_dir(dir.path().join(LEDGER_DIR).join("sessions"))
+        .unwrap()
+        .filter(|e| {
+            e.as_ref()
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .ends_with(".wal")
+        })
+        .count();
+    assert!(wals <= 2, "{wals} live session logs");
+    drop(g);
+    let g = open(&dir);
+    assert_eq!(
+        g.list(THING).unwrap().len(),
+        (SESSION_COMMITS * 3 + 1) as usize
+    );
+}
+
+#[test]
+fn ten_thousand_nodes_list_and_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let n = 10_000;
+    {
+        let g = open(&dir);
+        for chunk in 0..10 {
+            let ops = (0..n / 10)
+                .map(|i| {
+                    let node = g.alloc_node(THING).unwrap();
+                    Op::put_json(node, &serde_json::json!({ "i": chunk * 1000 + i })).unwrap()
+                })
+                .collect();
+            g.apply(ops).unwrap();
+        }
+        assert_eq!(g.list(THING).unwrap().len(), n);
+    }
+    let started = std::time::Instant::now();
+    let g = open(&dir);
+    let opened = started.elapsed();
+    let started = std::time::Instant::now();
+    assert_eq!(g.list(THING).unwrap().len(), n);
+    assert_eq!(g.find(THING, "i", "4321").unwrap().len(), 1);
+    eprintln!(
+        "10k nodes: reopen {opened:?}, list + first find {:?}",
+        started.elapsed()
+    );
 }

@@ -167,6 +167,17 @@ impl Method for BeamCalc {
         MethodVersion::legacy(VERSION)
     }
 
+    /// Inputs that can read the project's shared criteria values.
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const LINKS: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::new("/dead", "Dead load", "load.dead", "psf"),
+            ses_calc::LinkField::new("/live", "Live load", "load.live", "psf"),
+            ses_calc::LinkField::new("/snow", "Snow load", "load.snow", "psf"),
+            ses_calc::LinkField::new("/roof_live", "Roof live load", "load.roof_live", "psf"),
+        ];
+        LINKS
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(BeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }

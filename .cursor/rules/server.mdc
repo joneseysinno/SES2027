@@ -4,7 +4,7 @@ globs: suites/*/src/server/**/*.rs, crates/ses-server/**/*.rs, crates/ses-graph/
 alwaysApply: false
 ---
 
-See @docs/architecture/saving.md ("Rules stay on the server") and @docs/architecture/graph.md.
+See @docs/architecture/saving.md ("Rules stay on the server") and @docs/architecture/graph.md. For `crates/ses-graph`, also @docs/architecture/storage.md and @docs/infinite-db/feedback.md.
 
 - Check permissions, validate, then one `graph.apply(ops)` that starts with `expect.op(node)` (`Query<ses_ports::ExpectVersion>`); the graph answers 409 if the node moved. Return `graph.version(&node)` in the DTO.
 - After a successful save: `self.changes.changed(&crate::keys::thing(id), version)`.

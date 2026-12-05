@@ -537,8 +537,18 @@ fn criteria_auto_saves_update_in_place_but_still_check_the_revision() {
     let r2 = save_wind(&w, &eng, project, r1, 115.0).unwrap();
     let r3 = save_wind(&w, &eng, project, r2, 120.0).unwrap();
     assert_eq!((r1, r2, r3), (1, 2, 3));
-    // Same person, same sitting: no history row per save.
-    assert!(w.svc.get_criteria(&eng, project).unwrap().history.is_empty());
+    // Same person, same sitting: one node rewritten in place (no new
+    // history node), yet the ledger kept each copy and history lists them.
+    assert_eq!(w.graph.list(spaces::ANALYSIS_CRITERIA).unwrap().len(), 1);
+    let speeds: Vec<_> = w
+        .svc
+        .get_criteria(&eng, project)
+        .unwrap()
+        .history
+        .iter()
+        .map(|h| h.input["wind_site"]["wind_speed_mph"].clone())
+        .collect();
+    assert_eq!(speeds, vec![json!(115.0), json!(110.0)]);
 
     // A stale revision is still refused.
     assert!(matches!(
@@ -551,7 +561,7 @@ fn criteria_auto_saves_update_in_place_but_still_check_the_revision() {
     let dto = w.svc.get_criteria(&eng, project).unwrap();
     assert_eq!(r4, 4);
     assert_eq!(dto.criteria.wind_site.wind_speed_mph, 130.0);
-    assert_eq!(dto.history.len(), 1);
+    assert_eq!(dto.history.len(), 3);
     assert_eq!(dto.history[0].input["wind_site"]["wind_speed_mph"], json!(120.0));
 
     // A longer chain still ends (history used to loop back on the oldest row).
@@ -565,7 +575,10 @@ fn criteria_auto_saves_update_in_place_but_still_check_the_revision() {
         .iter()
         .map(|h| h.input["wind_site"]["wind_speed_mph"].clone())
         .collect();
-    assert_eq!(speeds, vec![json!(135.0), json!(130.0), json!(120.0)]);
+    assert_eq!(
+        speeds,
+        vec![json!(135.0), json!(130.0), json!(120.0), json!(115.0), json!(110.0)]
+    );
 }
 
 #[test]
@@ -600,7 +613,8 @@ fn runs_that_do_not_read_criteria_do_not_pin_them() {
     let r1 = save_wind(&w, &eng, project, 0, 110.0).unwrap();
     let run = w.svc.create_run(&eng, project, new_run("Pad A")).unwrap();
     save_wind(&w, &eng, project, r1, 120.0).unwrap();
-    assert!(w.svc.get_criteria(&eng, project).unwrap().history.is_empty());
+    // Still one criteria node: the save rewrote it in place.
+    assert_eq!(w.graph.list(spaces::ANALYSIS_CRITERIA).unwrap().len(), 1);
     let again = w.svc.get_run(&eng, run.id).unwrap();
     assert!(!again.stale);
     assert_eq!(again.criteria_revision, 0);
@@ -627,4 +641,158 @@ fn a_run_saved_from_a_stale_copy_is_refused() {
     ));
     assert_eq!(w.svc.get_run(&eng, run.id).unwrap().input["pad_length_ft"], json!(7.0));
     assert_eq!(w.svc.update_run_at(&eng, run.id, save(8.0), at(2)).unwrap().revision, 3);
+}
+
+fn service_on(dir: &std::path::Path) -> World {
+    let graph = Arc::new(GraphDb::open(dir).unwrap());
+    graph.declare(&[spaces::PERSON, spaces::PROJECT]).unwrap();
+    graph.declare(AnalysisSuite.spaces()).unwrap();
+    graph.declare(ses_calc_store::SPACES).unwrap();
+    let feed = Arc::new(Feed::default());
+    let calcs = Arc::new(
+        ses_calc_store::CalcStore::new(graph.clone(), Arc::new(ses_calcs::registry()), feed.clone())
+            .with_source(Arc::new(super::CriteriaSource::new(graph.clone()))),
+    );
+    let svc = AnalysisService::new(graph.clone(), feed.clone(), calcs);
+    World { svc, graph, feed, _dir: tempfile::tempdir().unwrap() }
+}
+
+fn roof(id: &str) -> ses_criteria::BuildingSurface {
+    ses_criteria::BuildingSurface {
+        id: id.into(),
+        name: "Roof".into(),
+        kind: ses_criteria::SurfaceKind::Roof,
+        dead_psf: 15.0,
+        occupancy: ses_criteria::LiveLoadOccupancy::OrdinaryRoof,
+        live_override_psf: None,
+        serves: None,
+        loads: Some(vec![
+            ses_criteria::SurfaceLoad::derived(ses_criteria::LoadType::Snow),
+            ses_criteria::SurfaceLoad { load: ses_criteria::LoadType::Ice, psf: Some(3.0) },
+            ses_criteria::SurfaceLoad { load: ses_criteria::LoadType::Rain, psf: Some(5.0) },
+        ]),
+    }
+}
+
+fn save_with(w: &World, p: &Principal, project: NodeRef, f: impl FnOnce(&mut ses_criteria::DesignCriteria)) -> CriteriaDto {
+    let mut c = w.svc.get_criteria(p, project).unwrap().criteria;
+    let expected = c.revision;
+    f(&mut c);
+    w.svc
+        .save_criteria(p, project, SaveCriteria { expected_revision: expected, criteria: c })
+        .unwrap()
+}
+
+#[test]
+fn criteria_loads_and_materials_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (eng, project) = {
+        let w = service_on(dir.path());
+        let eng = person(&w, &[Role::Engineer]);
+        let project = project_with(&w, &[&eng]);
+        save_with(&w, &eng, project, |c| {
+            c.site.address = "1 Main".into();
+            c.materials.concrete_fc_psi = 3000.0;
+            c.surfaces.push(roof("s1"));
+        });
+        (eng, project)
+    };
+    let w = service_on(dir.path());
+    let c = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(c.site.address, "1 Main");
+    assert_eq!(c.materials.concrete_fc_psi, 3000.0);
+    assert_eq!(c.surfaces.len(), 1);
+    let loads = c.surfaces[0].loads.clone().unwrap();
+    assert_eq!(loads.len(), 3);
+    assert_eq!(loads[1].psf, Some(3.0));
+}
+
+#[test]
+fn every_auto_save_can_be_restored_from_history() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| c.site.address = "1 Main".into());
+    // An accidental wipe in the same sitting rewrites the node in place...
+    save_with(&w, &eng, project, |c| c.site.address.clear());
+    // ...but the ledger kept the copy before it, and history lists it.
+    let dto = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(dto.criteria.site.address, "");
+    assert_eq!(dto.history.len(), 1);
+    assert_eq!(dto.history[0].input["site"]["address"], json!("1 Main"));
+    assert_eq!(dto.history[0].title, "Revision 1");
+}
+
+#[test]
+fn criteria_values_are_shared_nodes_and_only_changed_ones_move() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.wind_site.wind_speed_mph = 110.0;
+        c.surfaces.push(roof("s1"));
+    });
+    let before = w.svc.criteria_values(&eng, project).unwrap();
+    let by_key = |vs: &[CriteriaValueDto], k: &str| vs.iter().find(|v| v.key == k).cloned().unwrap();
+    let fc = by_key(&before, "material/fc");
+    assert_eq!(fc.value, 2500.0, "office default f'c");
+    assert_eq!(fc.concept.as_deref(), Some("concrete.fc"));
+    assert!(fc.symbols.iter().any(|s| s == "ACI 318-19 f′c"));
+    assert_eq!(by_key(&before, "surface/s1/ice").value, 3.0);
+    let wind = by_key(&before, "wind/v");
+
+    save_with(&w, &eng, project, |c| c.wind_site.wind_speed_mph = 120.0);
+    let after = w.svc.criteria_values(&eng, project).unwrap();
+    let wind2 = by_key(&after, "wind/v");
+    assert_eq!(wind2.id, wind.id, "same node, new revision");
+    assert_eq!(wind2.value, 120.0);
+    assert!(wind2.version > wind.version);
+    assert_eq!(by_key(&after, "material/fc").version, fc.version, "f'c untouched");
+
+    // Removing the surface removes its value nodes.
+    save_with(&w, &eng, project, |c| c.surfaces.clear());
+    let gone = w.svc.criteria_values(&eng, project).unwrap();
+    assert!(gone.iter().all(|v| !v.key.starts_with("surface/")));
+    assert!(w.graph.get(&by_key(&before, "surface/s1/ice").id).unwrap().is_none());
+}
+
+#[test]
+fn every_linkable_input_names_a_library_quantity_in_a_matching_unit() {
+    let registry = ses_calcs::registry();
+    for m in registry.iter() {
+        for f in m.links() {
+            let q = ses_codes::LIBRARY
+                .quantity(f.concept)
+                .unwrap_or_else(|| panic!("{} {}: unknown concept {}", m.id(), f.path, f.concept));
+            assert_eq!(
+                ses_calc::units::dim_of(f.unit),
+                q.dim(),
+                "{} {}: unit {} does not fit {}",
+                m.id(),
+                f.path,
+                f.unit,
+                q.id
+            );
+        }
+    }
+}
+
+#[test]
+fn a_new_retaining_wall_reads_f_c_from_the_project_criteria() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    // Never saved: the office default (2500 psi) is published on demand.
+    let run = w
+        .svc
+        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None })
+        .unwrap();
+    assert_eq!(run.input["wall"]["fc"], json!(2500.0));
+
+    save_with(&w, &eng, project, |c| c.materials.concrete_fc_psi = 3000.0);
+    let calc = w.svc.calcs.get(&eng, run.id).unwrap();
+    assert!(calc.stale, "f'c moved under it");
+    let fc = calc.links.iter().find(|l| l.field == "/wall/fc").unwrap();
+    assert!(fc.stale);
+    assert_eq!(fc.value_now, Some(3000.0));
 }

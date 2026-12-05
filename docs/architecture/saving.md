@@ -214,7 +214,7 @@ If the command changes a document that is open (an assembly), use
 * The feed tells everyone signed in which keys changed (not the content).
   If key names ever become sensitive, filter by project access in
   `api::change_routes`.
-* Version stamps are implemented in `ses-graph` on ruvector. The direct-redb
-  rewrite (branch `claude/project-thread-iyzmwk`) needs the same two pieces
-  before it lands: a version per node bumped on `Put`, and `Op::Expect`
-  checked before any write.
+* Version stamps live in `ses-graph` on infinite-db (ADR 0004): the version
+  is counted from the ledger's revisions, and `Op::Expect` is checked before
+  anything is asserted. The change feed is still in memory; Phase 2 moves
+  it onto the ledger's claim feed so a restart no longer resets clients.

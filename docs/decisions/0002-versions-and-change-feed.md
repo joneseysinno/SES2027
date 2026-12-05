@@ -42,5 +42,7 @@ but three things were left:
   suite's endpoint and rules.
 * The feed is in memory; a server restart makes clients reload what they
   have open (`reset`).
-* The storage engine must implement versions. Done for the current
-  ruvector-backed `ses-graph`; the direct-redb rewrite must add them.
+* The storage engine must implement versions. Done for the
+  ruvector-backed `ses-graph`, and kept in the infinite-db rewrite
+  (2026-12-04, [0004](0004-all-data-through-infinite-db.md)): a version is
+  the count of ledger revisions since the last delete.

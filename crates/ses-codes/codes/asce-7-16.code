@@ -1,0 +1,523 @@
+# ASCE/SEI 7-16. Numbers, paraphrased titles and our own math only.
+# `?` marks what aj should check against the printed standard.
+edition ASCE 7-16
+key asce-7-16
+title Minimum design loads and associated criteria for buildings and other structures, 2016
+scope chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only
+
+# --- symbols (var printed quantity) ---------------------------------------------
+sym Ie Ie seismic.ie
+sym Is Is snow.is
+sym fD f(D) load.factor
+sym fL f(L) load.factor
+sym fLr f(Lr) load.factor
+sym fS f(S) load.factor
+sym fR f(R) load.factor
+sym fW f(W) load.factor
+sym fEh f(Eh) load.factor
+sym fEv f(Ev) load.factor
+sym Lo Lo load.live_unreduced
+sym Lr Lr load.roof_live
+sym L L load.live
+sym KLL KLL load.kll
+sym AT AT load.area_trib
+sym R1 R1 load.r1
+sym R2 R2 load.r2
+sym pg pg snow.ground
+sym pf pf snow.flat_roof
+sym ps ps snow.sloped_roof
+sym pm pm snow.minimum
+sym Ce Ce snow.ce
+sym Ct Ct snow.ct
+sym Cs Cs snow.cs
+sym SS SS seismic.ss
+sym S1 S1 seismic.s1
+sym Fa Fa seismic.fa
+sym Fv Fv seismic.fv
+sym SMS SMS seismic.sms
+sym SM1 SM1 seismic.sm1
+sym SDS SDS seismic.sds
+sym SD1 SD1 seismic.sd1
+sym T0 T0 seismic.t0
+sym TS TS seismic.ts
+sym TL TL seismic.tl
+sym T T seismic.t
+sym Ctp Ct[12] seismic.ct
+sym x x seismic.x
+sym hn hn seismic.hn
+sym Rsys R[12] seismic.r
+sym Omega0 Ω0 seismic.omega0
+sym Cd Cd seismic.cd
+sym CsE Cs[12] seismic.cs
+sym V V[12] seismic.base_shear
+sym W W[12] seismic.weight
+sym rho ρ seismic.rho
+sym QE QE seismic.qe
+sym Eh Eh seismic.eh
+sym Ev Ev seismic.ev
+sym Emh Emh seismic.emh
+sym D D[12] load.effect
+sym Fp Fp seismic.fp
+sym Wp Wp seismic.wp
+sym ka ka seismic.ka
+sym Lf Lf seismic.lf
+sym PGA PGA seismic.pga
+sym FPGA FPGA seismic.fpga
+sym PGAM PGAM seismic.pgam
+sym SDCrank SDC seismic.sdc_rank
+sym Vw V wind.basic_speed
+sym Kz Kz wind.kz
+sym Kzt Kzt wind.kzt
+sym Kd Kd wind.kd
+sym Ke Ke wind.ke
+sym K1 K1 wind.k1
+sym K2 K2 wind.k2
+sym K3 K3 wind.k3
+sym qz qz wind.qz
+sym qh qh wind.qz
+sym qi qi wind.qz
+sym z z wind.z
+sym zg zg wind.zg
+sym alpha α wind.alpha
+sym zgr zg[26.9] wind.ground_elevation
+sym G G wind.gust
+sym Cp Cp wind.cp
+sym GCpi GCpi wind.gcpi
+sym GCp GCp wind.gcp
+sym GCpf GCpf wind.gcpf
+sym p p wind.p
+sym gamma_s EFP load.lateral_soil
+
+# --- Chapter 1 ---------------------------------------------------------------------
+ch 1 | General
+sec 1.1 | Scope
+sec 1.2 | Definitions and notation
+sec 1.3 | Basic requirements
+sec 1.3.1 | Strength and stiffness
+sec 1.3.2 | Serviceability
+sec 1.4 | General structural integrity
+sec 1.5 | Classification of buildings and other structures
+sec 1.5.1 | Risk categorization
+tab 1.5-1 | Risk category of buildings and other structures for flood, wind, snow, earthquake, and ice loads
+tab 1.5-2 | Importance factors by risk category
+  lookup risk_category -> Is Ie
+  row I | 0.80 1.00
+  row II | 1.00 1.00
+  row III | 1.10 1.25
+  row IV | 1.20 1.50
+  note the table also carries ice thickness and ice-wind factors; not encoded
+sec 1.6 | Addition and alteration to existing structures
+sec 1.7 | Load tests
+
+# --- Chapter 2 ------------------------------------------------------------------------
+ch 2 | Combinations of loads
+sec 2.1 | General
+sec 2.2 | Symbols
+sec 2.3 | Load combinations for strength design
+sec 2.3.1 | Basic combinations ?
+  lookup combo alt -> fD fL fLr fS fR fW
+  row 1 - | 1.4 0 0 0 0 0
+  row 2 Lr | 1.2 1.6 0.5 0 0 0
+  row 2 S | 1.2 1.6 0 0.5 0 0
+  row 2 R | 1.2 1.6 0 0 0.5 0
+  row 3 Lr+L | 1.2 1.0 1.6 0 0 0
+  row 3 Lr+W | 1.2 0 1.6 0 0 0.5
+  row 3 S+L | 1.2 1.0 0 1.6 0 0
+  row 3 S+W | 1.2 0 0 1.6 0 0.5
+  row 3 R+L | 1.2 1.0 0 0 1.6 0
+  row 3 R+W | 1.2 0 0 0 1.6 0.5
+  row 4 Lr | 1.2 1.0 0.5 0 0 1.0
+  row 4 S | 1.2 1.0 0 0.5 0 1.0
+  row 4 R | 1.2 1.0 0 0 0.5 1.0
+  row 5 - | 0.9 0 0 0 0 1.0
+  note L factor in 3 and 4 may be 0.5 where Lo is 100 psf or less, except garages and public assembly (exception 1)
+sec 2.3.2 | Load combinations including flood load
+sec 2.3.3 | Load combinations including atmospheric ice loads
+sec 2.3.4 | Load combinations including self-straining forces and effects
+sec 2.3.5 | Load combinations for nonspecified loads
+sec 2.3.6 | Basic combinations with seismic load effects
+  lookup combo -> fD fL fS fEh fEv
+  row 6 | 1.2 1.0 0.2 1.0 1.0
+  row 7 | 0.9 0 0 1.0 -1.0
+sec 2.4 | Load combinations for allowable stress design
+sec 2.4.1 | Basic combinations
+  lookup combo alt -> fD fL fLr fS fR fW
+  row 1 - | 1.0 0 0 0 0 0
+  row 2 - | 1.0 1.0 0 0 0 0
+  row 3 Lr | 1.0 0 1.0 0 0 0
+  row 3 S | 1.0 0 0 1.0 0 0
+  row 3 R | 1.0 0 0 0 1.0 0
+  row 4 Lr | 1.0 0.75 0.75 0 0 0
+  row 4 S | 1.0 0.75 0 0.75 0 0
+  row 4 R | 1.0 0.75 0 0 0.75 0
+  row 5 - | 1.0 0 0 0 0 0.6
+  row 6 Lr | 1.0 0.75 0.75 0 0 0.45
+  row 6 S | 1.0 0.75 0 0.75 0 0.45
+  row 6 R | 1.0 0.75 0 0 0.75 0.45
+  row 7 - | 0.6 0 0 0 0 0.6
+sec 2.4.2 | Load combinations including flood load
+sec 2.4.3 | Load combinations including atmospheric ice loads
+sec 2.4.4 | Load combinations including self-straining forces and effects
+sec 2.4.5 | Basic combinations with seismic load effects
+  lookup combo -> fD fL fS fEh fEv
+  row 8 | 1.0 0 0 0.7 0.7
+  row 9 | 1.0 0.75 0.75 0.525 0.525
+  row 10 | 0.6 0 0 0.7 -0.7
+sec 2.5 | Load combinations for extraordinary events
+
+# --- Chapter 3 -----------------------------------------------------------------------
+ch 3 | Dead loads, soil loads, and hydrostatic pressure
+sec 3.1 | Dead loads
+sec 3.2 | Soil loads and hydrostatic pressure
+sec 3.2.1 | Lateral pressures
+tab 3.2-1 | Design lateral soil load by soil classification ?
+  lookup soil_group -> gamma_s
+  row GW | 35?
+  row GP | 35?
+  row SW | 35?
+  row SP | 35?
+  row GM | 35?
+  row SM | 45?
+  row SC | 85?
+  row ML | 85?
+  row CL | 100?
+  note active pressure column for well-drained backfill; at-rest column not encoded
+sec 3.2.2 | Uplift loads on floors and foundations
+
+# --- Chapter 4 --------------------------------------------------------------------------
+ch 4 | Live loads
+sec 4.3 | Uniformly distributed live loads
+tab 4.3-1 | Minimum uniformly distributed and concentrated live loads
+  lookup occupancy -> Lo
+  row dwelling_uninhabitable_attic_no_storage | 10
+  row dwelling_uninhabitable_attic_storage | 20
+  row dwelling_habitable_attic_sleeping | 30
+  row dwelling_other | 40
+  row office | 50
+  row corridor_above_first_floor | 80
+  row stairs | 100
+  row dwelling_stairs | 40
+  row passenger_garage | 40
+  row roof_ordinary | 20
+  note balconies and decks: 1.5 times the occupancy served, not over 100 psf
+sec 4.4 | Concentrated live loads
+sec 4.5 | Loads on handrail, guardrail, grab bar and vehicle barrier systems
+sec 4.7 | Reduction in uniformly distributed live loads
+eq 4.7-1 | Reduced live load by influence area
+  expr L = Lo*(0.25 + 15/sqrt(KLL*AT))
+  golden Lo=50 KLL=2 AT=400 -> L=39.017
+tab 4.7-1 | Live load element factor KLL
+sec 4.8 | Reduction in uniformly distributed roof live loads
+sec 4.8.2 | Ordinary roofs, awnings and canopies
+eq 4.8-1 | Reduced roof live load
+  expr Lr = Lo*R1*R2
+  golden Lo=20 R1=1 R2=1 -> Lr=20
+
+# --- outline chapters -------------------------------------------------------------------
+ch 5 | Flood loads
+ch 6 | Tsunami loads and effects
+ch 7 | Snow loads
+sec 7.1 | Symbols
+sec 7.2 | Ground snow loads
+fig 7.2-1 | Ground snow loads for the conterminous United States
+sec 7.3 | Flat roof snow loads
+eq 7.3-1 | Flat roof snow load
+  expr pf = 0.7*Ce*Ct*Is*pg
+  golden Ce=1.0 Ct=1.0 Is=1.0 pg=30 -> pf=21
+sec 7.3.1 | Exposure factor
+tab 7.3-1 | Exposure factor Ce
+  lookup terrain exposure -> Ce
+  row B fully | 0.9
+  row B partially | 1.0
+  row B sheltered | 1.2
+  row C fully | 0.9
+  row C partially | 1.0
+  row C sheltered | 1.1
+  row D fully | 0.8
+  row D partially | 0.9
+  row D sheltered | 1.0
+  row above_treeline fully | 0.7
+  row above_treeline partially | 0.8
+  row alaska_no_trees fully | 0.7
+  row alaska_no_trees partially | 0.8
+sec 7.3.2 | Thermal factor
+tab 7.3-2 | Thermal factor Ct
+  lookup condition -> Ct
+  row heated | 1.0
+  row cold_ventilated_or_just_above_freezing | 1.1
+  row unheated_or_open | 1.2
+  row freezer | 1.3
+  row greenhouse_heated | 0.85
+sec 7.3.3 | Importance factor
+sec 7.3.4 | Minimum snow load for low-slope roofs
+  expr pm = if(pg <= 20, Is*pg, 20*Is)
+  golden pg=15 Is=1 -> pm=15
+  golden pg=30 Is=1.1 -> pm=22
+sec 7.4 | Sloped roof snow loads
+eq 7.4-1 | Sloped roof snow load
+  expr ps = Cs*pf
+  golden Cs=0.8 pf=21 -> ps=16.8
+sec 7.5 | Partial loading
+sec 7.6 | Unbalanced roof snow loads
+sec 7.7 | Drifts on lower roofs
+sec 7.8 | Roof projections and parapets
+sec 7.9 | Sliding snow
+sec 7.10 | Rain-on-snow surcharge load
+sec 7.11 | Ponding instability
+sec 7.12 | Existing roofs
+sec 7.13 | Snow on open-frame equipment structures
+ch 8 | Rain loads
+ch 9 | Reserved
+ch 10 | Ice loads: atmospheric icing
+
+# --- Chapter 11 -----------------------------------------------------------------------
+ch 11 | Seismic design criteria
+sec 11.4 | Seismic ground motion values
+sec 11.4.2 | Mapped acceleration parameters
+sec 11.4.3 | Site class
+sec 11.4.4 | Site coefficients and risk-targeted MCER spectral response acceleration parameters ?
+eq 11.4-1 | Site-adjusted short-period MCER acceleration
+  expr SMS = Fa*SS
+  golden Fa=1.2 SS=1.0 -> SMS=1.2
+eq 11.4-2 | Site-adjusted 1-second MCER acceleration
+  expr SM1 = Fv*S1
+  golden Fv=1.5 S1=0.4 -> SM1=0.6
+tab 11.4-1 | Short-period site coefficient Fa ?
+  lookup site_class SS -> Fa
+  row A 0.25 | 0.8
+  row A 1.25 | 0.8
+  row B 0.25 | 0.9
+  row B 1.25 | 0.9
+  row C 0.25 | 1.3
+  row C 0.50 | 1.3
+  row C 0.75 | 1.2
+  row C 1.00 | 1.2
+  row C 1.25 | 1.2
+  row C 1.50 | 1.2
+  row D 0.25 | 1.6
+  row D 0.50 | 1.4
+  row D 0.75 | 1.2
+  row D 1.00 | 1.1
+  row D 1.25 | 1.0
+  row D 1.50 | 1.0
+  row E 0.25 | 2.4
+  row E 0.50 | 1.7
+  row E 0.75 | 1.3
+  note 7-16 Supplement 1 and 11.4.8 require site-specific procedures for several D/E cells; interpolate between columns
+tab 11.4-2 | Long-period site coefficient Fv ?
+  lookup site_class S1 -> Fv
+  row A 0.1 | 0.8
+  row B 0.1 | 0.8
+  row C 0.1 | 1.5
+  row C 0.2 | 1.5
+  row C 0.3 | 1.5
+  row C 0.4 | 1.5
+  row C 0.5 | 1.5
+  row C 0.6 | 1.4
+  row D 0.1 | 2.4
+  row D 0.2 | 2.2
+  row D 0.3 | 2.0
+  row D 0.4 | 1.9
+  row D 0.5 | 1.8
+  row D 0.6 | 1.7
+  row E 0.1 | 4.2
+sec 11.4.5 | Design spectral acceleration parameters ?
+eq 11.4-3 | Design short-period spectral acceleration
+  expr SDS = 2/3*SMS
+  golden SMS=1.5 -> SDS=1.0
+eq 11.4-4 | Design 1-second spectral acceleration
+  expr SD1 = 2/3*SM1
+  golden SM1=0.9 -> SD1=0.6
+sec 11.4.6 | Design response spectrum ?
+  expr T0 = 0.2*SD1/SDS
+  golden SD1=0.6 SDS=1.0 -> T0=0.12
+  expr TS = SD1/SDS
+  golden SD1=0.6 SDS=1.0 -> TS=0.6
+sec 11.4.7 | Risk-targeted MCER response spectrum
+sec 11.4.8 | Site-specific ground motion procedures
+sec 11.5 | Importance factor and risk category
+sec 11.5.1 | Importance factor
+sec 11.6 | Seismic design category
+tab 11.6-1 | Seismic design category based on short-period response acceleration
+  lookup risk_group SDS_from -> SDCrank
+  row I-II-III 0 | 1
+  row I-II-III 0.167 | 2
+  row I-II-III 0.33 | 3
+  row I-II-III 0.50 | 4
+  row IV 0 | 1
+  row IV 0.167 | 3
+  row IV 0.33 | 4
+  row IV 0.50 | 4
+tab 11.6-2 | Seismic design category based on 1-second response acceleration
+  lookup risk_group SD1_from -> SDCrank
+  row I-II-III 0 | 1
+  row I-II-III 0.067 | 2
+  row I-II-III 0.133 | 3
+  row I-II-III 0.20 | 4
+  row IV 0 | 1
+  row IV 0.067 | 3
+  row IV 0.133 | 4
+  row IV 0.20 | 4
+sec 11.7 | Design requirements for seismic design category A
+sec 11.8 | Geologic hazards and geotechnical investigation
+sec 11.8.3 | Additional requirements for SDC D through F
+eq 11.8-1 | Site-adjusted MCEG peak ground acceleration
+  expr PGAM = FPGA*PGA
+  golden FPGA=1.1 PGA=0.5 -> PGAM=0.55
+tab 11.8-1 | Site coefficient FPGA ?
+
+# --- Chapter 12 ------------------------------------------------------------------------
+ch 12 | Seismic design requirements for building structures
+sec 12.2 | Structural system selection
+tab 12.2-1 | Design coefficients and factors for seismic force-resisting systems
+  lookup system -> Rsys Omega0 Cd
+  row A.1_special_rc_shear_wall | 5 2.5 5
+  row A.2_ordinary_rc_shear_wall | 4 2.5 4
+  row A.15_light_frame_wood_wsp | 6.5 3 4
+  row A.16_light_frame_cfs_wsp | 6.5 3 4?
+  row A.17_light_frame_other_sheathing | 2 2.5 2
+  note A.17 is light-frame walls with shear panels of all other materials; verify the row numbers
+sec 12.3 | Diaphragm flexibility, configuration irregularities, and redundancy
+sec 12.3.4 | Redundancy
+sec 12.4 | Seismic load effects and combinations
+sec 12.4.2 | Seismic load effect
+eq 12.4-3 | Horizontal seismic load effect
+  expr Eh = rho*QE
+  golden rho=1.3 QE=10 -> Eh=13
+eq 12.4-4a | Vertical seismic load effect
+  expr Ev = 0.2*SDS*D
+  golden SDS=1.0 D=50 -> Ev=10
+sec 12.4.3 | Seismic load effect including overstrength
+eq 12.4-7 | Horizontal seismic load effect with overstrength
+  expr Emh = Omega0*QE
+  golden Omega0=2.5 QE=10 -> Emh=25
+sec 12.8 | Equivalent lateral force procedure
+eq 12.8-1 | Seismic base shear
+  expr V = CsE*W
+  golden CsE=0.15 W=200 -> V=30
+eq 12.8-2 | Seismic response coefficient
+  expr CsE = SDS/(Rsys/Ie)
+  golden SDS=1.0 Rsys=6.5 Ie=1.0 -> CsE=0.153846
+eq 12.8-3 | Upper limit on Cs for T up to TL
+  expr CsE = SD1/(T*(Rsys/Ie))
+  golden SD1=0.6 T=0.3 Rsys=6.5 Ie=1 -> CsE=0.307692
+eq 12.8-4 | Upper limit on Cs for T above TL
+  expr CsE = SD1*TL/(T^2*(Rsys/Ie))
+  golden SD1=0.6 TL=8 T=10 Rsys=6.5 Ie=1 -> CsE=0.0073846
+eq 12.8-5 | Lower limit on Cs
+  expr CsE = max(0.044*SDS*Ie, 0.01)
+  golden SDS=1.0 Ie=1.0 -> CsE=0.044
+eq 12.8-6 | Lower limit on Cs where S1 is 0.6g or more
+  expr CsE = 0.5*S1/(Rsys/Ie)
+  golden S1=0.6 Rsys=6.5 Ie=1 -> CsE=0.0461538
+sec 12.8.2 | Period determination
+eq 12.8-7 | Approximate fundamental period
+  expr T = Ctp*hn^x
+  golden Ctp=0.02 hn=30 x=0.75 -> T=0.2564
+tab 12.8-2 | Values of approximate period parameters
+  lookup structure -> Ctp x
+  row steel_moment_frame | 0.028 0.8
+  row concrete_moment_frame | 0.016 0.9
+  row steel_ebf_brb | 0.03 0.75
+  row all_other | 0.02 0.75
+sec 12.10 | Diaphragms, chords, and collectors
+sec 12.10.1.1 | Diaphragm design forces
+sec 12.10.2.1 | Collector elements requiring load combinations with overstrength
+sec 12.11 | Structural walls and their anchorage
+sec 12.11.1 | Design for out-of-plane forces
+  expr Fp = max(0.4*SDS*Ie, 0.1)*Wp
+  golden SDS=1.0 Ie=1.0 Wp=10 -> Fp=4
+sec 12.11.2 | Anchorage of structural walls and transfer of design forces into diaphragms
+sec 12.11.2.1 | Wall anchorage forces
+eq 12.11-1 | Wall anchorage force
+  expr Fp = 0.4*SDS*ka*Ie*Wp
+  golden SDS=1.0 ka=1.5 Ie=1.0 Wp=10 -> Fp=6
+eq 12.11-2 | Amplification factor for diaphragm flexibility
+  expr ka = min(1.0 + Lf/100, 2.0)
+  golden Lf=50 -> ka=1.5
+  golden Lf=150 -> ka=2.0
+sec 12.12 | Drift and deformation
+sec 12.14 | Simplified alternative structural design criteria for simple bearing wall or building frame systems
+ch 13 | Seismic design requirements for nonstructural components
+ch 14 | Material-specific seismic design and detailing requirements
+ch 15 | Seismic design requirements for nonbuilding structures
+ch 16 | Nonlinear response history analysis
+ch 17 | Seismic design requirements for seismically isolated structures
+ch 18 | Seismic design requirements for structures with damping systems
+ch 19 | Soil-structure interaction for seismic design
+ch 20 | Site classification procedure for seismic design
+tab 20.3-1 | Site classification
+  note six classes A to F by vs30, N or su
+ch 21 | Site-specific ground motion procedures for seismic design
+ch 22 | Seismic ground motion long-period transition and risk coefficient maps
+ch 23 | Seismic design reference documents
+
+# --- Wind ----------------------------------------------------------------------------
+ch 26 | Wind loads: general requirements
+sec 26.5 | Wind hazard map
+fig 26.5-1A | Basic wind speeds for risk category II
+fig 26.5-1B | Basic wind speeds for risk category III
+fig 26.5-1C | Basic wind speeds for risk category IV
+fig 26.5-1D | Basic wind speeds for risk category I
+sec 26.6 | Wind directionality
+tab 26.6-1 | Wind directionality factor Kd
+  lookup structure -> Kd
+  row building_mwfrs | 0.85
+  row building_cc | 0.85
+  row arched_roof | 0.85
+  row chimney_square | 0.90
+  row chimney_round | 0.95
+  row solid_freestanding_wall_sign | 0.85
+  row open_sign_lattice | 0.85
+  row trussed_tower_triangular_square | 0.85
+sec 26.7 | Exposure
+sec 26.8 | Topographic effects
+eq 26.8-1 | Topographic factor
+  expr Kzt = (1 + K1*K2*K3)^2
+  golden K1=0 K2=0 K3=0 -> Kzt=1
+sec 26.9 | Ground elevation factor
+tab 26.9-1 | Ground elevation factor Ke
+  expr Ke = exp(-0.0000362*zgr)
+  golden zgr=0 -> Ke=1
+  golden zgr=5000 -> Ke=0.8343 ~0.002
+sec 26.10 | Velocity pressure
+sec 26.10.1 | Velocity pressure exposure coefficient
+tab 26.10-1 | Velocity pressure exposure coefficients Kh and Kz
+  expr Kz = 2.01*(max(z, 15)/zg)^(2/alpha)
+  golden z=30 zg=900 alpha=9.5 -> Kz=0.9812 ~0.002
+  note Kz formula from the table footnote; exposure constants in Table 26.11-1
+sec 26.10.2 | Velocity pressure
+eq 26.10-1 | Velocity pressure at height z
+  expr qz = 0.00256*Kz*Kzt*Kd*Ke*Vw^2
+  golden Kz=1 Kzt=1 Kd=0.85 Ke=1 Vw=115 -> qz=28.78
+sec 26.11 | Gust effects
+sec 26.11.1 | Gust-effect factor
+tab 26.11-1 | Terrain exposure constants
+  lookup exposure -> alpha zg
+  row B | 7.0 1200
+  row C | 9.5 900
+  row D | 11.5 700
+sec 26.12 | Enclosure classification
+sec 26.13 | Internal pressure coefficients
+tab 26.13-1 | Internal pressure coefficient GCpi
+  lookup enclosure -> GCpi
+  row open | 0.0
+  row partially_enclosed | 0.55
+  row partially_open | 0.18
+  row enclosed | 0.18
+  note values are plus and minus
+ch 27 | Wind loads on buildings: main wind force resisting system (directional procedure)
+sec 27.3 | Wind loads: enclosed, partially enclosed and open buildings of all heights
+eq 27.3-1 | Design wind pressure, directional procedure
+  expr p = qz*G*Cp - qi*GCpi
+  golden qz=20 G=0.85 Cp=0.8 qi=20 GCpi=0.18 -> p=10
+ch 28 | Wind loads on buildings: main wind force resisting system (envelope procedure)
+eq 28.3-1 | Design wind pressure, envelope procedure
+  expr p = qh*(GCpf - GCpi)
+  golden qh=20 GCpf=0.4 GCpi=0.18 -> p=4.4
+ch 29 | Wind loads on building appurtenances and other structures
+ch 30 | Wind loads: components and cladding
+eq 30.3-1 | Design wind pressure, components and cladding, low-rise
+  expr p = qh*(GCp - GCpi)
+  golden qh=20 GCp=-1.0 GCpi=0.18 -> p=-23.6
+ch 31 | Wind tunnel procedure

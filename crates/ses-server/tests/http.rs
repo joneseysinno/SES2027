@@ -284,6 +284,30 @@ async fn admin_creates_people_and_a_project_runs_through_the_api() {
     assert!(ids.contains(&"seismic_criteria"));
     assert!(ids.contains(&"design_criteria"));
     assert!(ids.contains(&"beam"));
+
+    // The same run is a calc node on /api/calc; issuing it freezes it for
+    // every suite that shows it.
+    let (status, node) = call(&h, Method::GET, &format!("/api/calc/nodes/{rid}"), Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{node}");
+    assert_eq!(node["method"], "crane_pad_bearing");
+    assert_eq!(node["governing"][0]["label"], "Bearing");
+    let (status, methods) = call(&h, Method::GET, "/api/calc/methods", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(methods.as_array().unwrap().len() >= 14);
+    let (status, issued) = call(&h, Method::POST, &format!("/api/calc/nodes/{rid}/issue"), Some(&token), Some(json!({ "issued": true }))).await;
+    assert_eq!(status, StatusCode::OK, "{issued}");
+    assert!(issued["issued_at"].is_number());
+    let (status, _) = call(
+        &h,
+        Method::PUT,
+        &format!("/api/analysis/runs/{rid}"),
+        Some(&token),
+        Some(json!({ "title": "Pad A", "input": { "outrigger_reaction_kips": 70.0, "pad_length_ft": 6.0, "pad_width_ft": 6.0, "allowable_pressure_psf": 2500.0 } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "issued calcs are frozen");
+    let (_, fetched) = call(&h, Method::GET, &format!("/api/analysis/runs/{rid}"), Some(&token), None).await;
+    assert!(fetched["issued_at"].is_number());
     assert_eq!(
         call(&h, Method::GET, "/api/analysis/calculators", None, None)
             .await
@@ -920,4 +944,36 @@ async fn a_stale_save_is_refused_and_every_save_is_announced() {
     assert_eq!(changes.len(), 1, "{feed}");
     assert_eq!(changes[0]["key"], json!(suite_invoice::keys::rate_schedule()));
     assert_eq!(changes[0]["revision"], json!(v2));
+}
+
+#[tokio::test]
+async fn criteria_round_trip_over_http_and_publish_shared_values() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+    call(&h, Method::POST, "/api/people", Some(&t), Some(json!({ "name": "Erin", "email": "erin@ses.test", "password": "erin password 1", "roles": ["engineer"] }))).await;
+    let erin = login(&h, "erin@ses.test", "erin password 1").await;
+    let token = erin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    let (_, project) = call(&h, Method::POST, "/api/project/projects", Some(&token), Some(json!({ "code": "2027-010", "name": "X", "description": "", "client": client["id"] }))).await;
+    let pid = project["id"].as_str().unwrap();
+    let path = format!("/api/analysis/projects/{pid}/criteria");
+    let (_, dto) = call(&h, Method::GET, &path, Some(&token), None).await;
+    let mut c = dto["criteria"].clone();
+    c["site"]["address"] = json!("1 Main St");
+    c["wind_site"]["wind_speed_mph"] = json!(120.0);
+    c["surfaces"] = json!([{ "id": "w1", "name": "Exterior wall", "kind": "wall", "dead_psf": 12.0,
+        "occupancy": "no_live", "loads": [{ "load": "wind", "psf": 25.0 }, { "load": "seismic" }] }]);
+    let (s, _) = call(&h, Method::PUT, &path, Some(&token), Some(json!({ "expected_revision": 0, "criteria": c }))).await;
+    assert_eq!(s, StatusCode::OK);
+    let (_, again) = call(&h, Method::GET, &path, Some(&token), None).await;
+    assert_eq!(again["criteria"]["site"]["address"], json!("1 Main St"));
+    assert_eq!(again["criteria"]["surfaces"][0]["loads"][0]["psf"], json!(25.0));
+
+    let (s, values) = call(&h, Method::GET, &format!("{path}/values"), Some(&token), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let keys: Vec<_> = values.as_array().unwrap().iter().map(|v| v["key"].as_str().unwrap().to_string()).collect();
+    for k in ["material/fc", "wind/v", "surface/w1/dead", "surface/w1/wind"] {
+        assert!(keys.iter().any(|x| x == k), "missing {k} in {keys:?}");
+    }
 }

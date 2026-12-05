@@ -71,7 +71,7 @@ pub struct PageSave {
     pub picked: Signal<String>,
     /// Last snapshot handed to [`PageSave::track`].
     live: Signal<Option<Value>>,
-    doc: Option<Doc<RunDraft>>,
+    pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
     action: Action,
@@ -116,6 +116,12 @@ impl PageSave {
         if let Some(doc) = self.doc {
             doc.flush();
         }
+    }
+
+    /// Whether the stored result can be trusted (stale, needs upgrade,
+    /// issued) and the action that fixes it. Put it in the page's notices.
+    pub fn calc_status(&self) -> Element {
+        rsx! { super::calc_status::CalcStatus { save: self.clone() } }
     }
 
     /// Status chip and Save button for the header.

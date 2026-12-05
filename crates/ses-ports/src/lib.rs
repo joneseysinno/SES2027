@@ -6,6 +6,7 @@
 
 pub mod auth;
 pub mod billing;
+pub mod cbor;
 pub mod changes;
 pub mod directory;
 pub mod error;

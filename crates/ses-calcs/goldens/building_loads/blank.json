@@ -3,6 +3,11 @@
   "version": "2.0.0",
   "input": {
     "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
     "revision": 0,
     "seismic": null,
     "site": {
@@ -30,6 +35,11 @@
   "bound": {
     "criteria": {
       "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
       "revision": 0,
       "seismic": null,
       "site": {
@@ -60,7 +70,10 @@
       "assumptions": [
         "Design aid only. A licensed engineer must review before relying on these values.",
         "Live-load reduction (§4.7 / §4.8.2) is not applied.",
-        "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf)."
+        "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
+        "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.",
+        "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it.",
+        "Ice, rain and wind pressures are entered by the engineer."
       ],
       "flat_roof_psf": 0.0,
       "surfaces": []

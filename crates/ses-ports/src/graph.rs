@@ -24,7 +24,7 @@ pub enum GraphError {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
-pub struct EdgeId(pub u64);
+pub struct EdgeId(pub u128);
 
 /// One participant in a relationship, with the role it plays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +115,14 @@ impl Op {
         let payload = serde_json::to_vec(value).map_err(|e| GraphError::Codec(e.to_string()))?;
         Ok(Op::Put { node, payload })
     }
+
+    /// Store `value` as compact CBOR (see [`crate::cbor`]).
+    pub fn put_cbor<T: minicbor::Encode<()>>(node: NodeRef, value: &T) -> GraphResult<Op> {
+        Ok(Op::Put {
+            node,
+            payload: crate::cbor::encode(value)?,
+        })
+    }
 }
 
 /// Marker for a held command lock; dropping it releases the lock.
@@ -140,6 +148,14 @@ pub trait Graph: Send + Sync {
     /// so a save can be refused when someone else saved first
     /// ([`Op::Expect`]). Suites need no revision field of their own.
     fn version(&self, node: &NodeRef) -> GraphResult<u64>;
+
+    /// Every payload `node` has been stored with since it was last deleted,
+    /// oldest first; the last one is what [`Graph::get`] returns. A ledger
+    /// keeps them all, so an in-place save never loses the copy it
+    /// replaced. Backends without history answer with the latest only.
+    fn history(&self, node: &NodeRef) -> GraphResult<Vec<Vec<u8>>> {
+        Ok(self.get(node)?.into_iter().collect())
+    }
 
     /// Every live node in a space. Prefer `edges_at` when a relationship
     /// narrows the set.
@@ -173,6 +189,17 @@ pub trait GraphExt: Graph {
             Some(bytes) => serde_json::from_slice(&bytes)
                 .map(Some)
                 .map_err(|e| GraphError::Codec(e.to_string())),
+        }
+    }
+
+    /// A node stored with [`Op::put_cbor`].
+    fn get_cbor<T>(&self, node: &NodeRef) -> GraphResult<Option<T>>
+    where
+        T: for<'b> minicbor::Decode<'b, ()>,
+    {
+        match self.get(node)? {
+            None => Ok(None),
+            Some(bytes) => crate::cbor::decode(&bytes).map(Some),
         }
     }
 

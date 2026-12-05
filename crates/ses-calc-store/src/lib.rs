@@ -61,6 +61,13 @@ pub mod kinds {
     /// Legacy form of [`INPUT`] for the criteria port: run (role `run`) -
     /// criteria (role `criteria`). Read, never written.
     pub const LEGACY_USED: &str = "analysis.used";
+    /// calc (role `consumer`) - shared value node (role `source`), attr
+    /// `field` (a JSON pointer the method declares in `Method::links`).
+    /// The engineer's choice: "this input *is* that value". Evaluation
+    /// copies the value in (unit-converted) and records a `calc.input`
+    /// binding `field:<path>` at the value's version, so a change to that
+    /// one value, and nothing else, marks the calc stale.
+    pub const LINK: &str = "calc.link";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

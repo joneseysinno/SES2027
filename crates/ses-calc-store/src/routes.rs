@@ -18,17 +18,36 @@ type S = State<Arc<CalcStore>>;
 pub fn router(store: Arc<CalcStore>) -> Router {
     Router::new()
         .route("/methods", get(methods))
+        .route("/methods/{id}/schema", get(schema))
+        .route("/methods/{id}/sketch", post(sketch))
         .route("/projects/{id}/nodes", get(list).post(create))
         .route("/nodes/{id}", get(get_node).put(save).delete(delete))
         .route("/nodes/{id}/history", get(history))
         .route("/nodes/{id}/upgrade", get(upgrade_preview).post(upgrade))
         .route("/nodes/{id}/issue", post(issue))
+        .route("/nodes/{id}/links", get(get_links).put(set_links))
+        .route("/nodes/{id}/links/auto", post(auto_link))
         .route("/sources/{id}/dependents", get(dependents))
         .with_state(store)
 }
 
 async fn methods(State(s): S) -> Json<Vec<MethodInfo>> {
     Json(s.methods())
+}
+
+async fn schema(
+    State(s): S,
+    Path(id): Path<String>,
+) -> Result<Json<ses_calc::Schema>, SesError> {
+    blocking(s, move |st| st.schema(&id)).await
+}
+
+async fn sketch(
+    State(s): S,
+    Path(id): Path<String>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<Json<ses_calc::Sketch>, SesError> {
+    blocking(s, move |st| st.sketch(&id, &input)).await
 }
 
 async fn list(
@@ -116,4 +135,31 @@ async fn dependents(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<DependentDto>>, SesError> {
     blocking(s, move |st| st.dependents_of(&p, id)).await
+}
+
+async fn get_links(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<LinkDto>>, SesError> {
+    blocking(s, move |st| st.get(&p, id).map(|n| n.links)).await
+}
+
+async fn set_links(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SetLinks>,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    blocking(s, move |st| st.set_links(&p, id, body, expect)).await
+}
+
+async fn auto_link(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+) -> Result<Json<CalcNodeDto>, SesError> {
+    blocking(s, move |st| st.auto_link(&p, id, expect)).await
 }

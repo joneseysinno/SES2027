@@ -4,9 +4,9 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 use ses_criteria::{
-    BuildingSurface, DesignCriteria, LiveLoadOccupancy, RiskCategory, SiteClass, SurfaceKind,
-    WindExposure, evaluate_building_loads, evaluate_seismic, evaluate_site, evaluate_snow,
-    evaluate_wind_site,
+    BuildingSurface, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory, SiteClass,
+    SurfaceKind, SurfaceLoad, WindExposure, evaluate_building_loads, evaluate_seismic,
+    evaluate_site, evaluate_snow, evaluate_wind_site,
 };
 use ses_ports::NodeRef;
 use ses_ui::{
@@ -72,9 +72,15 @@ fn use_history_restore(save: ProjectCriteriaSave, generation: Signal<u64>) {
             let Some(entry) = restore() else {
                 return;
             };
-            if let Ok(parsed) = serde_json::from_value::<DesignCriteria>(entry.input.clone()) {
-                save.set(parsed);
-                bump_generation(generation);
+            // Only a criteria revision may replace the criteria. A calc's
+            // history entry on the same page parses as DesignCriteria too
+            // (every field has a default) and would wipe the site.
+            let is_criteria = entry.input.get("site").is_some_and(|v| v.is_object());
+            if is_criteria {
+                if let Ok(parsed) = serde_json::from_value::<DesignCriteria>(entry.input.clone()) {
+                    save.set(parsed);
+                    bump_generation(generation);
+                }
             }
             restore.set(None);
         });
@@ -552,12 +558,14 @@ pub fn BuildingLoadsWorkbench() -> Element {
             Pod { title: "Building surfaces",
                 Commands {
                     Button {
+                        // Replaces the surfaces only. It used to replace the
+                        // whole criteria, which wiped site, seismic and snow.
                         onclick: move |_| {
-                            save.set(DesignCriteria::residential_preset());
+                            save.edit(|cr| cr.use_residential_surfaces());
                             bump_generation(generation);
                             save.save_now();
                         },
-                        "Residential preset"
+                        "Residential surfaces"
                     }
                     Button {
                         onclick: move |_| {
@@ -571,6 +579,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                     occupancy: LiveLoadOccupancy::DwellingOther,
                                     live_override_psf: None,
                                     serves: None,
+                                    loads: None,
                                 });
                             });
                             bump_generation(generation);
@@ -630,6 +639,28 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                 }
                             }
                         }
+                        label { class: "field",
+                            span { "Kind" }
+                            select {
+                                value: "{s.kind.id()}",
+                                onchange: move |e| {
+                                    let v = e.value();
+                                    save.edit(|cr| {
+                                        if let Some(surf) = cr.surfaces.get_mut(i) {
+                                            surf.kind = SurfaceKind::from_id(&v);
+                                            if surf.kind == SurfaceKind::Wall {
+                                                surf.occupancy = LiveLoadOccupancy::NoLive;
+                                            }
+                                        }
+                                    });
+                                    bump_generation(generation);
+                                },
+                                for k in SurfaceKind::ALL {
+                                    option { key: "{k.id()}", value: "{k.id()}", "{k.label()}" }
+                                }
+                            }
+                        }
+                        {surface_loads(save, generation, i, s.clone(), c.clone())}
                         Commands {
                             Button {
                                 onclick: move |_| {
@@ -645,6 +676,34 @@ pub fn BuildingLoadsWorkbench() -> Element {
                             }
                         }
                     }
+                }
+            }
+            Pod { title: "Materials (shared with every calculator)",
+                p { class: "muted",
+                    "Each value is its own node in the project graph. Calculators that read f′c, fy or bearing link to it, so changing one marks only those calcs stale."
+                }
+                EngineerInput {
+                    label: "Concrete f′c", unit: "psi", value: Some(c.materials.concrete_fc_psi),
+                    summary: "Office default 2500 psi for everything unless the project calls for more.",
+                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                        save.edit(|cr| cr.materials.concrete_fc_psi = v);
+                        bump_generation(generation);
+                    },
+                }
+                EngineerInput {
+                    label: "Reinforcement fy", unit: "psi", value: Some(c.materials.rebar_fy_psi),
+                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                        save.edit(|cr| cr.materials.rebar_fy_psi = v);
+                        bump_generation(generation);
+                    },
+                }
+                EngineerInput {
+                    label: "Allowable soil bearing", unit: "psf", value: Some(c.materials.soil_bearing_psf),
+                    summary: "1500 psf is IBC Table 1806.2's lowest presumptive value; use the geotechnical report when there is one.",
+                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                        save.edit(|cr| cr.materials.soil_bearing_psf = v);
+                        bump_generation(generation);
+                    },
                 }
             }
         }
@@ -664,9 +723,97 @@ pub fn BuildingLoadsWorkbench() -> Element {
                                         " · governing roof {g} psf"
                                     }
                                 }
+                                for l in line.loads.iter() {
+                                    div { class: "muted", key: "{l.symbol}",
+                                        match l.psf {
+                                            Some(v) => rsx! { "{l.symbol} {l.label}: {v:.1} psf ({l.source})" },
+                                            None => rsx! { "{l.symbol} {l.label}: — ({l.source})" },
+                                        }
+                                    }
+                                }
                             }
                         }
                     },
+                }
+            }
+        }
+    }
+}
+
+/// The extra loads on one surface (snow, ice, rain on a roof; wind and
+/// seismic on a wall...): add, remove, enter a value or leave it derived.
+fn surface_loads(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    i: usize,
+    surface: BuildingSurface,
+    c: DesignCriteria,
+) -> Element {
+    let loads = surface.extra_loads();
+    let missing: Vec<LoadType> = LoadType::EXTRA
+        .into_iter()
+        .filter(|t| !loads.iter().any(|l| l.load == *t))
+        .collect();
+    // Edit the surface's own list (the kind's defaults become explicit on
+    // the first change).
+    let change = move |f: Box<dyn FnOnce(&mut Vec<SurfaceLoad>)>| {
+        save.edit(|cr| {
+            if let Some(surf) = cr.surfaces.get_mut(i) {
+                let mut list = surf.extra_loads();
+                f(&mut list);
+                surf.loads = Some(list);
+            }
+        });
+        bump_generation(generation);
+    };
+    rsx! {
+        div { style: "margin:6px 0 4px;",
+            span { class: "muted", "Other loads" }
+            for (j, l) in loads.iter().cloned().enumerate() {
+                {
+                    let (derived, source) = ses_criteria::loads::resolve(&surface, &SurfaceLoad { psf: None, ..l.clone() }, &c);
+                    let placeholder = derived.map(|v| format!("{v:.1} (derived)")).unwrap_or_else(|| "enter".into());
+                    rsx! {
+                        div { key: "{l.load.id()}", style: "display:flex;gap:6px;align-items:end;",
+                            div { style: "flex:1;",
+                                EngineerInput {
+                                    label: format!("{} ({})", l.load.label(), l.load.symbol()),
+                                    unit: "psf",
+                                    value: l.psf,
+                                    optional: true,
+                                    placeholder,
+                                    summary: source,
+                                    on_value: move |v: Option<f64>| change(Box::new(move |list| {
+                                        if let Some(x) = list.get_mut(j) {
+                                            x.psf = v;
+                                        }
+                                    })),
+                                }
+                            }
+                            Button {
+                                onclick: move |_| change(Box::new(move |list| {
+                                    if j < list.len() {
+                                        list.remove(j);
+                                    }
+                                })),
+                                "×"
+                            }
+                        }
+                    }
+                }
+            }
+            if !missing.is_empty() {
+                select {
+                    value: "",
+                    onchange: move |e| {
+                        if let Some(t) = LoadType::from_id(&e.value()) {
+                            change(Box::new(move |list| list.push(SurfaceLoad::derived(t))));
+                        }
+                    },
+                    option { value: "", "Add load…" }
+                    for t in missing.iter() {
+                        option { key: "{t.id()}", value: "{t.id()}", "{t.label()} ({t.symbol()})" }
+                    }
                 }
             }
         }

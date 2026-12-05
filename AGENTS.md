@@ -24,8 +24,12 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 4. **In a Dioxus effect, never read a signal you also write.** Use `.peek()`.
    Capture changing plain values with `use_reactive!`.
 5. **Suites never import each other.** Share through `ses-ports` traits or
-   graph edges. Only `ses-graph` touches storage. See
-   [docs/architecture/graph.md](docs/architecture/graph.md).
+   graph edges. Only `ses-graph` touches storage (the infinite-db 0.5
+   ledger). See [docs/architecture/graph.md](docs/architecture/graph.md) and
+   [docs/architecture/storage.md](docs/architecture/storage.md). When SES has
+   to work around infinite-db or infinite-db-reader, log it in
+   [docs/infinite-db/feedback.md](docs/infinite-db/feedback.md) with what
+   would fix it and why SES gains.
 6. **Anything the server needs must not live in `ses-ui`** (it pulls Dioxus).
    Put it in `ses-ports` or the suite crate.
 7. **Space ids** are in `crates/ses-ports/src/node.rs`. Re-read it before
@@ -45,8 +49,18 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     is a port fed by a `PortSource`, recorded as a `calc.input` edge. Bump
     the method's **major** version whenever numbers or input meaning change
     (stored calcs then need a reviewed upgrade); write a `migrate` step for
-    input shape changes. See
-    [docs/architecture/calculations.md](docs/architecture/calculations.md).
+    input shape changes. Describe inputs (`Method::schema`, `sketch`)
+    so `ses-calc-ui` generates the screen; rules tying inputs together go
+    in `Method::edit`. Inputs that are really a project value (f′c, fy,
+    bearing, a surface's loads) are declared in `Method::links` with their
+    quantity concept from `ses-codes`; never copy criteria into a method by
+    hand. See
+    [docs/architecture/calculations.md](docs/architecture/calculations.md)
+    and [ADR 0005](docs/decisions/0005-shared-values-and-code-library.md).
+11. **Code clauses and coefficients come from the code library**
+    (`crates/ses-codes/codes/*.code`, [docs/codes/](docs/codes/README.md)).
+    Cite provisions that exist there (`ses-calcs` checks every citation);
+    add a missing one to the `.code` file, never code text, `?` if unsure.
 
 ## Before you finish
 

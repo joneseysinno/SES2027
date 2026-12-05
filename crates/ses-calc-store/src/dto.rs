@@ -15,6 +15,47 @@ pub struct NewNode {
     /// When omitted, the method's blank inputs.
     #[serde(default)]
     pub input: Option<Value>,
+    /// Which inputs read shared values. When omitted, every input the
+    /// method declares linkable is linked to the project's value of the
+    /// same concept, where there is exactly one.
+    #[serde(default)]
+    pub links: Option<Vec<LinkChoice>>,
+}
+
+/// Link one input to a shared value (`value: None` unlinks it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LinkChoice {
+    /// The input's JSON pointer, as `Method::links` declares it.
+    pub field: String,
+    #[serde(default)]
+    pub value: Option<NodeRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SetLinks {
+    pub links: Vec<LinkChoice>,
+}
+
+/// One linkable input of a calc, and what it is linked to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LinkDto {
+    pub field: String,
+    pub label: String,
+    /// The quantity concept the input expects (`concrete.fc`).
+    pub concept: String,
+    /// The unit the method reads it in.
+    pub unit: String,
+    /// The linked value node, if linked.
+    #[serde(default)]
+    pub value: Option<NodeRef>,
+    #[serde(default)]
+    pub value_label: Option<String>,
+    /// The linked value now, in `unit`.
+    #[serde(default)]
+    pub value_now: Option<f64>,
+    /// The linked value moved since the calc last read it.
+    #[serde(default)]
+    pub stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -73,6 +114,10 @@ pub struct CalcNodeDto {
     pub fingerprint: String,
     #[serde(default)]
     pub bindings: Vec<BindingDto>,
+    /// Inputs the method lets you link to shared values (criteria f′c,
+    /// a surface's snow load...), and their links.
+    #[serde(default)]
+    pub links: Vec<LinkDto>,
     /// Any binding is stale: the result may no longer match its inputs.
     #[serde(default)]
     pub stale: bool,

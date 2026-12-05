@@ -68,3 +68,73 @@ impl From<&Port> for PortInfo {
         }
     }
 }
+
+/// A literal input that may instead come from a shared value in the graph
+/// (the project's f′c, a surface's snow load). The method still reads it
+/// as an ordinary input; the store writes the linked value into `path`
+/// before evaluating, and draws the link as a `calc.link` edge, so the
+/// value is never copied by hand and the calc goes stale when it changes.
+///
+/// `concept` names a quantity concept in the code library (`ses-codes`):
+/// a link is accepted only when the value denotes the same concept, and is
+/// converted from the value's unit to `unit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinkField {
+    /// JSON pointer into the method's input (`/wall/fc`).
+    pub path: &'static str,
+    pub label: &'static str,
+    pub concept: &'static str,
+    /// The unit the method reads the input in.
+    pub unit: &'static str,
+    /// Linked by itself when a calc is created blank and the project has
+    /// exactly one value of this concept. `false` (see [`Self::manual`])
+    /// for inputs that usually differ from the project value, such as a
+    /// crane pad's bearing on temporary mats.
+    pub auto: bool,
+}
+
+impl LinkField {
+    pub const fn new(
+        path: &'static str,
+        label: &'static str,
+        concept: &'static str,
+        unit: &'static str,
+    ) -> Self {
+        Self {
+            path,
+            label,
+            concept,
+            unit,
+            auto: true,
+        }
+    }
+
+    /// Offer the link, but only make it when the engineer asks.
+    pub const fn manual(mut self) -> Self {
+        self.auto = false;
+        self
+    }
+}
+
+/// Wire form of a [`LinkField`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkFieldInfo {
+    pub path: String,
+    pub label: String,
+    pub concept: String,
+    pub unit: String,
+    #[serde(default)]
+    pub auto: bool,
+}
+
+impl From<&LinkField> for LinkFieldInfo {
+    fn from(f: &LinkField) -> Self {
+        Self {
+            path: f.path.to_string(),
+            label: f.label.to_string(),
+            concept: f.concept.to_string(),
+            unit: f.unit.to_string(),
+            auto: f.auto,
+        }
+    }
+}

@@ -1,0 +1,504 @@
+//! A calculator's input screen generated from its description
+//! (`ses_calc::Schema`): one widget per input chosen by its kind, groups in
+//! the method's layout, live governing ratios beside the groups that drive
+//! them, and the method's parametric sketch with click-to-focus both ways.
+//!
+//! Nothing here knows a particular calculator. The page owns the input JSON
+//! and applies each edit through the method (`Method::edit`), so rules that
+//! tie inputs together stay in the method, and the same description renders
+//! on every platform.
+
+
+
+use crate::SketchView;
+
+use dioxus::prelude::*;
+use serde_json::Value;
+use ses_calc::Governing;
+use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace};
+use ses_calc::sketch::Sketch;
+use ses_calc::units::{convert, metric as metric_unit};
+
+use ses_ui::{Citation, EngineerInput};
+
+const CSS: &str = r#"
+.cf { display: flex; flex-direction: column; gap: 14px; }
+.cf-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.cf-bar .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
+.cf-bar .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
+.cf-bar .seg button.on { background: var(--accent, #2b6cb0); color: #fff; }
+.cf-cols { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+.cf-col { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.cf-group { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; background: var(--panel, transparent); }
+.cf-group > header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.cf-group > header h4 { margin: 0; font-size: 14px; flex: 1 1 auto; }
+.cf-group > p.note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+.cf-chip { font-size: 11px; border: 1px solid var(--line, #ccc); border-radius: 10px; padding: 1px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s; }
+.cf-chip.bad { color: #c0392b; border-color: #c0392b; }
+.cf-chip.lit { background: var(--accent, #2b6cb0); color: #fff; border-color: transparent; }
+.cf-row { border-radius: 6px; padding: 2px 4px; margin: 0 -4px; transition: background .12s; }
+.cf-row.lit { background: var(--accent-tint, rgba(43,108,176,.10)); }
+.cf-row .cf-line { display: flex; align-items: center; gap: 8px; min-height: 30px; }
+.cf-row .cf-line > span.lbl { flex: 1 1 auto; font-size: 13px; }
+.cf-row .cf-line select, .cf-row .cf-line input[type=text] { max-width: 60%; }
+.cf-row .cf-help { font-size: 11px; color: var(--muted); margin: 0 0 4px; }
+.cf-row .cf-bad { font-size: 12px; color: #c0392b; margin: 0 0 4px; }
+.cf-row .cf-cites { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 4px; }
+.cf-row .cf-cites span { font-size: 11px; color: var(--muted); border-bottom: 1px dotted var(--muted); cursor: help; }
+.cf-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cf-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 2px 4px; }
+.cf-table td { padding: 2px 4px; }
+.cf-table td input, .cf-table td select { width: 100%; box-sizing: border-box; }
+.cf-more { align-self: flex-start; }
+"#;
+
+/// Element id of an input's row, so a sketch click can focus it.
+fn row_id(path: &str) -> String {
+    format!("cf{}", path.replace('/', "-"))
+}
+
+fn worst(governing: &[Governing], label: &str) -> Option<Governing> {
+    governing
+        .iter()
+        .filter(|g| g.label == label)
+        .max_by(|a, b| a.ratio.total_cmp(&b.ratio))
+        .cloned()
+}
+
+fn pct(r: f64) -> String {
+    if r.is_finite() && r < 1e98 {
+        format!("{:.0}%", r * 100.0)
+    } else {
+        "—".into()
+    }
+}
+
+fn citations(code: &[ClauseRef]) -> Vec<Citation> {
+    code.iter()
+        .map(|c| Citation::new(c.name(), format!("§{}", c.loc), c.title.clone()))
+        .collect()
+}
+
+#[component]
+pub fn CalcForm(
+    schema: Schema,
+    value: Value,
+    on_edit: EventHandler<(String, Value)>,
+    /// The live outcome's governing ratios (empty while the inputs are invalid).
+    #[props(default)]
+    governing: Vec<Governing>,
+    #[props(default)] sketch: Option<Sketch>,
+    /// A page's own arrangement, overriding the method's layout hint. Group
+    /// ids it leaves out still show, appended to the last column.
+    #[props(default)]
+    layout: Option<Layout>,
+) -> Element {
+    let mut hovered = use_signal(|| None::<String>);
+    let mut focused = use_signal(|| None::<String>);
+    let mut metric_units = use_signal(|| false);
+    let mut more = use_signal(|| false);
+
+    let lit_path = hovered().or(focused());
+    let lit_spec = lit_path.as_deref().and_then(|p| schema.input(p)).cloned();
+    let lit_checks: Vec<String> = lit_spec.as_ref().map(|s| s.drives.clone()).unwrap_or_default();
+    let problems = schema.validate(&value);
+    let hidden_advanced = schema
+        .inputs
+        .iter()
+        .filter(|i| i.advanced && i.applies(&value))
+        .count();
+
+    // Columns: the method's layout, with any group it forgot appended.
+    let layout = layout.as_ref().or(schema.layout.as_ref());
+    let mut columns: Vec<Vec<String>> = match layout {
+        Some(l) if !l.columns.is_empty() => l.columns.clone(),
+        _ => vec![schema.groups.iter().map(|g| g.id.clone()).collect()],
+    };
+    for g in &schema.groups {
+        if !columns.iter().flatten().any(|id| id == &g.id) {
+            columns.last_mut().expect("one column").push(g.id.clone());
+        }
+    }
+    let place = layout.map(|l| l.sketch).unwrap_or_default();
+
+    let pick = move |path: String| {
+        more.set(true);
+        focused.set(Some(path.clone()));
+        let id = row_id(&path);
+        // Focus the first control in the row and bring it into view.
+        let script = format!(
+            "const r = document.getElementById('{id}'); if (r) {{ r.scrollIntoView({{block: 'center', behavior: 'smooth'}}); const c = r.querySelector('input, select'); if (c) c.focus(); }}"
+        );
+        spawn(async move {
+            let _ = document::eval(&script).await;
+        });
+    };
+
+    let sketch_el = sketch.clone().map(|s| {
+        rsx! {
+            SketchView {
+                sketch: s,
+                highlight: lit_path.clone(),
+                on_pick: pick,
+            }
+        }
+    });
+
+    let render_group = |g: &Group| -> Element {
+        if !g.applies(&value) {
+            return rsx! {};
+        }
+        let rows: Vec<InputSpec> = schema
+            .in_group(&g.id)
+            .filter(|i| i.applies(&value) && (more() || !i.advanced))
+            .cloned()
+            .collect();
+        if rows.is_empty() {
+            return rsx! {};
+        }
+        let chips: Vec<(Governing, bool)> = schema
+            .drives_of_group(&g.id)
+            .iter()
+            .filter_map(|l| worst(&governing, l))
+            .map(|g| {
+                let lit = lit_checks.contains(&g.label);
+                (g, lit)
+            })
+            .collect();
+        rsx! {
+            section { class: "cf-group", key: "{g.id}",
+                header {
+                    h4 { "{g.label}" }
+                    for (c , lit) in chips {
+                        span {
+                            class: match (lit, c.ok) {
+                                (true, _) => "cf-chip lit",
+                                (false, false) => "cf-chip bad",
+                                _ => "cf-chip",
+                            },
+                            title: "Governing {c.label} ratio (demand / capacity)",
+                            "{c.label} {pct(c.ratio)}"
+                        }
+                    }
+                }
+                if let Some(note) = &g.note {
+                    p { class: "note", "{note}" }
+                }
+                for spec in rows {
+                    InputRow {
+                        key: "{spec.path}",
+                        spec: spec.clone(),
+                        value: value.pointer(&spec.path).cloned().unwrap_or(Value::Null),
+                        problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
+                        metric: metric_units(),
+                        lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                        on_hover: move |p: Option<String>| hovered.set(p),
+                        on_focus: move |p: String| focused.set(Some(p)),
+                        on_edit: move |e| on_edit.call(e),
+                    }
+                }
+            }
+        }
+    };
+
+    let groups_of = |ids: &Vec<String>| -> Vec<Group> {
+        ids.iter()
+            .filter_map(|id| schema.groups.iter().find(|g| &g.id == id))
+            .cloned()
+            .collect()
+    };
+    let last = columns.len().saturating_sub(1);
+
+    rsx! {
+        style { {CSS} }
+        div { class: "cf",
+            div { class: "cf-bar",
+                span { "Units" }
+                div { class: "seg",
+                    button { r#type: "button", class: if !metric_units() { "on" } else { "" }, onclick: move |_| metric_units.set(false), "US" }
+                    button { r#type: "button", class: if metric_units() { "on" } else { "" }, onclick: move |_| metric_units.set(true), "SI" }
+                }
+                span { "Stored in US units; SI is shown and typed, then converted." }
+            }
+            if place == SketchPlace::Top {
+                {sketch_el.clone()}
+            }
+            div { class: "cf-cols",
+                for (ix , col) in columns.iter().enumerate() {
+                    div { class: "cf-col", key: "{ix}",
+                        if place == SketchPlace::Side && ix == last {
+                            {sketch_el.clone()}
+                        }
+                        for g in groups_of(col) {
+                            {render_group(&g)}
+                        }
+                    }
+                }
+            }
+            if hidden_advanced > 0 {
+                button {
+                    class: "btn small cf-more",
+                    r#type: "button",
+                    onclick: move |_| more.toggle(),
+                    if more() { "Fewer inputs" } else { "More inputs ({hidden_advanced})" }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn InputRow(
+    spec: InputSpec,
+    value: Value,
+    problem: Option<String>,
+    metric: bool,
+    lit: bool,
+    on_hover: EventHandler<Option<String>>,
+    on_focus: EventHandler<String>,
+    on_edit: EventHandler<(String, Value)>,
+) -> Element {
+    let path = spec.path.clone();
+    let p_enter = path.clone();
+    let p_focus = path.clone();
+    let label = match &spec.symbol {
+        Some(s) => format!("{}, {s}", spec.label),
+        None => spec.label.clone(),
+    };
+    let widget = match &spec.kind {
+        Kind::Number { unit, min, max, optional, .. } => {
+            let shown_unit = if metric { metric_unit(unit).to_string() } else { unit.clone() };
+            let to_shown = |v: f64| convert(v, unit, &shown_unit).unwrap_or(v);
+            let shown = value.as_f64().map(to_shown);
+            let limits = match (min, max) {
+                (Some(a), Some(b)) => format!("Between {} and {} {shown_unit}.", nice(to_shown(*a)), nice(to_shown(*b))),
+                (Some(a), None) => format!("At least {} {shown_unit}.", nice(to_shown(*a))),
+                (None, Some(b)) => format!("At most {} {shown_unit}.", nice(to_shown(*b))),
+                (None, None) => String::new(),
+            };
+            let stored_unit = unit.clone();
+            let back_unit = shown_unit.clone();
+            let p = path.clone();
+            rsx! {
+                EngineerInput {
+                    label: label.clone(),
+                    unit: shown_unit.clone(),
+                    value: shown,
+                    optional: *optional,
+                    placeholder: if *optional { "default".to_string() } else { String::new() },
+                    summary: spec.help.clone().unwrap_or_default(),
+                    restrictions: limits,
+                    refs: citations(&spec.code),
+                    on_value: move |v: Option<f64>| {
+                        let stored = match v {
+                            Some(x) => serde_json::json!(convert(x, &back_unit, &stored_unit).unwrap_or(x)),
+                            None => Value::Null,
+                        };
+                        on_edit.call((p.clone(), stored));
+                    },
+                }
+            }
+        }
+        Kind::Choice { options } => {
+            let p = path.clone();
+            let opts = options.clone();
+            rsx! {
+                div { class: "cf-line",
+                    span { class: "lbl", "{label}" }
+                    select {
+                        onchange: move |e| {
+                            if let Ok(ix) = e.value().parse::<usize>()
+                                && let Some(o) = opts.get(ix)
+                            {
+                                on_edit.call((p.clone(), o.value.clone()));
+                            }
+                        },
+                        for (ix , o) in options.iter().enumerate() {
+                            option { value: "{ix}", selected: o.value == value, "{o.label}" }
+                        }
+                    }
+                }
+            }
+        }
+        Kind::Toggle => {
+            let p = path.clone();
+            let on = value.as_bool().unwrap_or(false);
+            rsx! {
+                label { class: "cf-line",
+                    input {
+                        r#type: "checkbox",
+                        checked: on,
+                        onchange: move |e| on_edit.call((p.clone(), Value::Bool(e.checked()))),
+                    }
+                    span { class: "lbl", "{label}" }
+                }
+            }
+        }
+        Kind::Text { .. } => {
+            let p = path.clone();
+            let text = value.as_str().unwrap_or_default().to_string();
+            rsx! {
+                div { class: "cf-line",
+                    span { class: "lbl", "{label}" }
+                    input {
+                        r#type: "text",
+                        value: "{text}",
+                        onchange: move |e| on_edit.call((p.clone(), Value::String(e.value()))),
+                    }
+                }
+            }
+        }
+        Kind::Table { columns, blank } => {
+            let rows = value.as_array().cloned().unwrap_or_default();
+            let p_add = path.clone();
+            let rows_add = rows.clone();
+            let blank = blank.clone();
+            rsx! {
+                table { class: "cf-table",
+                    tr {
+                        for c in columns.iter() {
+                            th { "{c.label}" }
+                        }
+                        th {}
+                    }
+                    for (ix , row) in rows.iter().enumerate() {
+                        tr { key: "{ix}",
+                            for c in columns.iter() {
+                                td {
+                                    TableCell {
+                                        spec: c.clone(),
+                                        value: row.pointer(&c.path).cloned().unwrap_or(Value::Null),
+                                        path: format!("{path}/{ix}{}", c.path),
+                                        on_edit: move |e| on_edit.call(e),
+                                    }
+                                }
+                            }
+                            td {
+                                button {
+                                    class: "btn small",
+                                    r#type: "button",
+                                    title: "Remove this row",
+                                    onclick: {
+                                        let p = path.clone();
+                                        let mut rows = rows.clone();
+                                        move |_| {
+                                            let mut r = std::mem::take(&mut rows);
+                                            if ix < r.len() {
+                                                r.remove(ix);
+                                            }
+                                            on_edit.call((p.clone(), Value::Array(r)));
+                                        }
+                                    },
+                                    "×"
+                                }
+                            }
+                        }
+                    }
+                }
+                button {
+                    class: "btn small",
+                    r#type: "button",
+                    onclick: move |_| {
+                        let mut r = rows_add.clone();
+                        r.push(blank.clone());
+                        on_edit.call((p_add.clone(), Value::Array(r)));
+                    },
+                    "Add {spec.label.to_lowercase()}"
+                }
+            }
+        }
+    };
+    let cites: Vec<ClauseRef> = if matches!(spec.kind, Kind::Number { .. }) {
+        Vec::new() // EngineerInput shows them in its info body
+    } else {
+        spec.code.clone()
+    };
+    rsx! {
+        div {
+            id: row_id(&path),
+            class: if lit { "cf-row lit" } else { "cf-row" },
+            onmouseenter: move |_| on_hover.call(Some(p_enter.clone())),
+            onmouseleave: move |_| on_hover.call(None),
+            onfocusin: move |_| on_focus.call(p_focus.clone()),
+            {widget}
+            if !cites.is_empty() {
+                div { class: "cf-cites",
+                    for c in cites {
+                        span { title: "{c.title} ({c.address()})", "{c.short()}" }
+                    }
+                }
+            }
+            if let (Some(h), false) = (&spec.help, matches!(spec.kind, Kind::Number { .. })) {
+                p { class: "cf-help", "{h}" }
+            }
+            if let Some(p) = problem {
+                p { class: "cf-bad", "{p}" }
+            }
+        }
+    }
+}
+
+/// One cell of a table row: a compact control without the info body.
+#[component]
+fn TableCell(
+    spec: InputSpec,
+    value: Value,
+    path: String,
+    on_edit: EventHandler<(String, Value)>,
+) -> Element {
+    match &spec.kind {
+        Kind::Choice { options } => {
+            let opts = options.clone();
+            rsx! {
+                select {
+                    onchange: move |e| {
+                        if let Ok(ix) = e.value().parse::<usize>()
+                            && let Some(o) = opts.get(ix)
+                        {
+                            on_edit.call((path.clone(), o.value.clone()));
+                        }
+                    },
+                    for (ix , o) in options.iter().enumerate() {
+                        option { value: "{ix}", selected: o.value == value, "{o.label}" }
+                    }
+                }
+            }
+        }
+        Kind::Number { .. } => {
+            let shown = value.as_f64().map(nice).unwrap_or_default();
+            rsx! {
+                input {
+                    r#type: "text",
+                    inputmode: "decimal",
+                    value: "{shown}",
+                    onchange: move |e| {
+                        if let Ok(x) = ses_ui::evaluate_expression(&e.value(), "") {
+                            on_edit.call((path.clone(), serde_json::json!(x)));
+                        }
+                    },
+                }
+            }
+        }
+        Kind::Toggle => rsx! {
+            input {
+                r#type: "checkbox",
+                checked: value.as_bool().unwrap_or(false),
+                onchange: move |e| on_edit.call((path.clone(), Value::Bool(e.checked()))),
+            }
+        },
+        _ => {
+            let text = value.as_str().unwrap_or_default().to_string();
+            rsx! {
+                input {
+                    r#type: "text",
+                    value: "{text}",
+                    onchange: move |e| on_edit.call((path.clone(), Value::String(e.value()))),
+                }
+            }
+        }
+    }
+}
+
+fn nice(v: f64) -> String {
+    ses_ui::format_number(v)
+}

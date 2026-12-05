@@ -1,0 +1,435 @@
+# ACI 318-19 (inch-pound). Numbers, paraphrased titles and our own math only.
+# `?` marks what aj should check against the printed code. Every √f′c
+# equation carries `!ip`: its constants assume psi (D-CG5).
+edition ACI 318-19
+key aci-318-19
+title Building code requirements for structural concrete, 2019
+scope every chapter outlined; chapters 5-7, 11, 13, 19-22, 24, 25 in depth for the SES calculators
+
+sym fc f′c concrete.fc
+sym fy fy rebar.fy
+sym Ec Ec concrete.ec
+sym Es Es rebar.es
+sym wc wc concrete.wc
+sym fr fr concrete.fr
+sym lambda λ concrete.lambda
+sym lambda_s λs concrete.lambda_s
+sym beta1 β1 concrete.beta1
+sym Vc Vc concrete.vc
+sym vc vc concrete.vc_stress
+sym beta_c β concrete.beta_c
+sym alpha_s αs concrete.alpha_s
+sym bo bo concrete.bo
+sym rho_w ρw rebar.rho
+sym rho_min ρ rebar.rho
+sym bw bw section.bw
+sym b b section.b
+sym d d section.d
+sym h h section.h
+sym Ag Ag section.ag
+sym As As section.as
+sym Ast Ast section.ast
+sym Ig Ig section.ig
+sym Icr Icr section.icr
+sym Ie Ie section.ie
+sym yt yt section.yt
+sym c c section.c
+sym a a section.a
+sym lw lw section.lw
+sym Nu Nu member.nu
+sym Pu Pu member.pu
+sym Po Po member.po
+sym Pnmax Pn,max member.pn
+sym Pc Pc member.pc
+sym EIeff (EI)eff member.ei
+sym beta_dns βdns member.beta_dns
+sym k k member.k
+sym lu ℓu member.lu
+sym lc ℓc member.lc_wall
+sym Mn Mn member.mn
+sym Mu Mu member.mu
+sym Mua Mua member.mua
+sym Ma Ma member.ma
+sym Mcr Mcr member.mcr
+sym delta δ member.delta
+sym phi φ strength.phi
+sym eps_t εt strain.eps_t
+sym eps_ty εty strain.eps_ty
+sym eps_cu εcu concrete.eps_cu
+sym db db rebar.db
+sym ld ℓd rebar.ld
+sym ldh ℓdh rebar.ldh
+sym lst ℓst rebar.lst
+sym cb cb rebar.cb
+sym Ktr Ktr rebar.ktr
+sym psi_t ψt rebar.psi_t
+sym psi_e ψe rebar.psi_e
+sym psi_s ψs rebar.psi_s
+sym psi_g ψg rebar.psi_g
+sym psi_r ψr rebar.psi_r
+sym psi_o ψo rebar.psi_o
+sym psi_c ψc rebar.psi_c
+sym fs fs rebar.fs
+sym s s rebar.spacing
+sym cc cc rebar.cc
+sym cover cover concrete.cover
+sym fD f(D) load.factor
+sym fL f(L) load.factor
+sym fLr f(Lr) load.factor
+sym fS f(S) load.factor
+sym fR f(R) load.factor
+sym fW f(W) load.factor
+sym fE f(E) load.factor
+sym fH f(H) load.factor
+
+ch 1 | General
+ch 2 | Notation and terminology
+ch 3 | Referenced standards
+ch 4 | Structural system requirements
+
+ch 5 | Loads
+sec 5.2 | General
+sec 5.3 | Load factors and combinations
+sec 5.3.1 | Required strength from factored load combinations
+tab 5.3.1 | Load combinations
+  lookup eq alt -> fD fL fLr fS fR fW fE
+  row 5.3.1a - | 1.4 0 0 0 0 0 0
+  row 5.3.1b Lr | 1.2 1.6 0.5 0 0 0 0
+  row 5.3.1b S | 1.2 1.6 0 0.5 0 0 0
+  row 5.3.1b R | 1.2 1.6 0 0 0.5 0 0
+  row 5.3.1c Lr+L | 1.2 1.0 1.6 0 0 0 0
+  row 5.3.1c Lr+W | 1.2 0 1.6 0 0 0.5 0
+  row 5.3.1c S+L | 1.2 1.0 0 1.6 0 0 0
+  row 5.3.1c S+W | 1.2 0 0 1.6 0 0.5 0
+  row 5.3.1c R+L | 1.2 1.0 0 0 1.6 0 0
+  row 5.3.1c R+W | 1.2 0 0 0 1.6 0.5 0
+  row 5.3.1d Lr | 1.2 1.0 0.5 0 0 1.0 0
+  row 5.3.1d S | 1.2 1.0 0 0.5 0 1.0 0
+  row 5.3.1d R | 1.2 1.0 0 0 0.5 1.0 0
+  row 5.3.1e - | 1.2 1.0 0 0.2 0 0 1.0
+  row 5.3.1f - | 0.9 0 0 0 0 1.0 0
+  row 5.3.1g - | 0.9 0 0 0 0 0 1.0
+  note W and E are strength-level; L factor may be 0.5 per 5.3.3; the general building code's combinations govern where they differ (5.3.1)
+eq 5.3.1a | Dead load only
+eq 5.3.1b | Dead and live with roof load
+eq 5.3.1c | Dead and roof load with live or wind
+eq 5.3.1d | Dead, wind, live and roof load
+eq 5.3.1e | Dead, earthquake, live and snow
+eq 5.3.1f | Minimum dead with wind
+eq 5.3.1g | Minimum dead with earthquake
+sec 5.3.3 | Live load factor reduction
+sec 5.3.8 | Lateral earth pressure H
+  lookup case -> fH
+  row adds_to_primary | 1.6
+  row counteracts_permanent | 0.9
+  row counteracts_not_permanent | 0
+sec 5.3.13 | Live and roof live loads (load factor rules)
+
+ch 6 | Structural analysis
+sec 6.2 | Modeling assumptions
+sec 6.2.5 | Slenderness effects
+sec 6.6 | Linear elastic first-order analysis
+sec 6.6.4 | Slenderness effects (moment magnification)
+sec 6.6.4.4 | Stability properties
+sec 6.6.4.4.2 | Critical buckling load
+  expr Pc = pi^2*EIeff/(k*lu)^2
+  golden EIeff=1e10 k=1 lu=120 -> Pc=6853891
+sec 6.6.4.4.4 | Effective flexural stiffness
+  expr EIeff = 0.4*Ec*Ig/(1 + beta_dns)
+  golden Ec=3605000 Ig=1728 beta_dns=0.6 -> EIeff=1557360000
+eq 6.6.4.4.4a | (EI)eff from gross section
+sec 6.6.4.5 | Moment magnification method: nonsway frames
+sec 6.6.4.6 | Moment magnification method: sway frames
+sec 6.6.4.6.2 | Sway magnifier
+  expr delta = max(1/(1 - Pu/(0.75*Pc)), 1)
+  golden Pu=100 Pc=1000 -> delta=1.153846
+
+ch 7 | One-way slabs
+sec 7.3 | Design limits
+sec 7.4 | Required strength
+sec 7.4.3 | Factored shear
+sec 7.4.3.2 | Critical section for shear at d from the face of support
+sec 7.5 | Design strength
+sec 7.6 | Reinforcement limits
+sec 7.6.1 | Minimum flexural reinforcement in nonprestressed slabs
+sec 7.6.1.1 | Minimum flexural reinforcement area
+  note As,min per 24.4.3.2 for nonprestressed one-way slabs
+sec 7.7 | Reinforcement detailing
+sec 7.7.2 | Reinforcement spacing
+sec 7.7.2.2 | Spacing nearest the tension face per 24.3
+sec 7.7.2.3 | Maximum spacing of deformed reinforcement
+  expr s = min(3*h, 18)
+  golden h=8 -> s=18
+  golden h=5 -> s=15
+
+ch 8 | Two-way slabs
+ch 9 | Beams
+ch 10 | Columns
+
+ch 11 | Walls
+sec 11.3 | Design limits
+sec 11.3.1 | Minimum wall thickness
+sec 11.3.1.1 | Minimum thickness by wall type
+tab 11.3.1.1 | Minimum wall thickness
+sec 11.4 | Required strength
+sec 11.4.1 | General
+sec 11.4.1.1 | Required strength by analysis
+sec 11.5 | Design strength
+sec 11.5.1 | General
+sec 11.5.1.1 | Design strength at least required strength
+sec 11.5.5 | Out-of-plane shear
+sec 11.5.5.1 | Out-of-plane shear per one-way slab provisions
+sec 11.6 | Reinforcement limits
+sec 11.6.1 | Minimum reinforcement for low in-plane shear
+tab 11.6.1 | Minimum reinforcement for walls with in-plane Vu not over 0.04 phi f'c Acv ?
+  lookup bar_size fy_class -> rho_min
+  row no5_or_smaller ge60000 | 0.0020
+  row larger_than_no5 any | 0.0025
+  row wwr any | 0.0020
+  note vertical (longitudinal) ratios shown; transverse ratios differ (0.0020 / 0.0025)
+sec 11.7 | Reinforcement detailing
+sec 11.7.2 | Spacing of longitudinal reinforcement
+sec 11.7.2.1 | Maximum spacing of longitudinal bars
+sec 11.7.2.3 | Two layers for walls thicker than 10 in.
+sec 11.7.3 | Spacing of transverse reinforcement
+sec 11.7.3.1 | Maximum spacing of transverse bars
+sec 11.8 | Alternative method for out-of-plane slender wall analysis
+sec 11.8.1 | General
+sec 11.8.1.1 | Conditions for use
+sec 11.8.2 | Modeling
+sec 11.8.2.1 | Wall analyzed as simply supported
+sec 11.8.3 | Factored moment
+sec 11.8.3.1 | Factored moment with deflection effects
+eq 11.8.3.1c | Cracked moment of inertia for slender walls ?
+  expr Icr = max(Es/Ec, 6)*(As + Pu/fy*h/(2*d))*(d - c)^2 + lw*c^3/3
+  golden Es=29000000 Ec=3605000 As=0.31 Pu=1000 fy=60000 h=8 d=4 c=0.6 lw=12 -> Icr=31.242 ~0.001
+eq 11.8.3.1d | Factored moment including second-order deflection ?
+  expr Mu = Mua/(1 - 5*Pu*lc^2/(0.75*48*Ec*Icr))
+  golden Mua=100000 Pu=10000 lc=240 Ec=3605000 Icr=200 -> Mu=112481
+sec 11.8.4 | Out-of-plane deflection: service loads
+tab 11.8.4.1 | Service deflection by service moment
+sec 11.8.4.2 | Service deflection limit
+sec 11.8.4.3 | Cracking moment and deflection terms
+
+ch 12 | Diaphragms
+
+ch 13 | Foundations
+sec 13.2 | General
+sec 13.2.6 | Design criteria
+sec 13.2.6.1 | Design for factored loads and induced reactions
+sec 13.2.6.2 | Size effect factor for one-way shallow foundations
+sec 13.2.7 | Critical sections for shallow foundations and pile caps
+tab 13.2.7.1 | Location of critical section for Mu
+sec 13.2.7.2 | Critical section for shear
+sec 13.3 | Shallow foundations
+sec 13.3.1 | General
+sec 13.3.1.1 | Base area from unfactored loads and permissible bearing
+sec 13.3.1.2 | Overall depth for bottom reinforcement
+sec 13.3.2 | One-way shallow foundations
+sec 13.3.2.1 | Design per one-way slab and beam chapters
+sec 13.3.7 | Walls as grade beams and retaining walls ?
+sec 13.3.7.1 | Cantilever retaining wall stem as one-way slab
+sec 13.3.7.3 | Stem reinforcement development into the footing ?
+
+ch 14 | Plain concrete
+sec 14.5 | Design strength
+sec 14.5.2 | Flexure
+sec 14.5.2.1 | Nominal flexural strength of plain concrete ?
+eq 14.5.2.1a | Flexure, tension face controls ?
+  note Mn = 5 lambda sqrt(f'c) Sm; section modulus not yet a quantity, so not encoded
+
+ch 15 | Beam-column and slab-column joints
+ch 16 | Connections between members
+ch 17 | Anchoring to concrete
+ch 18 | Earthquake-resistant structures
+
+ch 19 | Concrete: design and durability requirements
+sec 19.2 | Concrete design properties
+sec 19.2.1 | Specified compressive strength
+sec 19.2.1.1 | Limits on f'c by application
+tab 19.2.1.1 | Limits for f'c
+  note minimum 2500 psi general; 3000 psi for special moment frames and special structural walls
+sec 19.2.2 | Modulus of elasticity
+sec 19.2.2.1 | Ec by density or normalweight
+eq 19.2.2.1a | Ec for wc 90 to 160 pcf
+  expr Ec = wc^1.5*33*sqrt(fc) !ip
+  golden wc=145 fc=4000 -> Ec=3644147 ~0.001
+eq 19.2.2.1b | Ec for normalweight concrete
+  expr Ec = 57000*sqrt(fc) !ip
+  golden fc=4000 -> Ec=3604997
+  golden fc=2500 -> Ec=2850000
+sec 19.2.3 | Modulus of rupture
+sec 19.2.3.1 | Modulus of rupture
+eq 19.2.3.1 | Modulus of rupture
+  expr fr = 7.5*lambda*sqrt(fc) !ip
+  golden lambda=1 fc=4000 -> fr=474.34
+sec 19.2.4 | Lightweight concrete
+tab 19.2.4.1a | Lambda by density ?
+  expr lambda = if(wc <= 100, 0.75, min(0.0075*wc, 1.0))
+  golden wc=145 -> lambda=1.0
+  golden wc=120 -> lambda=0.9
+sec 19.3 | Concrete durability requirements
+
+ch 20 | Steel reinforcement properties, durability, and embedments
+sec 20.2 | Nonprestressed bars and wires
+sec 20.2.2 | Design properties for nonprestressed bars and wires
+sec 20.2.2.2 | Modulus of elasticity of reinforcement
+  expr Es = 29000000
+  golden -> Es=29000000
+sec 20.2.2.4 | Grades and maximum fy by usage
+tab 20.2.2.4a | Nonprestressed deformed reinforcement
+sec 20.5 | Provisions for durability of steel reinforcement
+sec 20.5.1 | Specified concrete cover
+sec 20.5.1.3 | Specified concrete cover requirements
+sec 20.5.1.3.1 | Specified cover for nonprestressed cast-in-place members
+tab 20.5.1.3.1 | Specified concrete cover for cast-in-place nonprestressed members
+  lookup exposure member bars -> cover
+  row cast_against_earth all all | 3
+  row weather_or_ground all no6_to_no18 | 2
+  row weather_or_ground all no5_and_smaller | 1.5
+  row interior slabs_joists_walls no14_no18 | 1.5
+  row interior slabs_joists_walls no11_and_smaller | 0.75
+  row interior beams_columns_ties all | 1.5
+
+ch 21 | Strength reduction factors
+sec 21.2 | Strength reduction factors for structural concrete members and connections
+tab 21.2.1 | Strength reduction factors
+  lookup action -> phi
+  row moment_axial | -
+  row shear | 0.75
+  row torsion | 0.75
+  row bearing | 0.65
+  row pt_anchorage_zone | 0.85
+  row brackets_corbels | 0.75
+  row strut_and_tie | 0.75
+  row precast_connections_yielding | 0.90
+  row plain_concrete | 0.60
+  row anchors | -
+  note moment and axial: Table 21.2.2; anchors: Chapter 17
+tab 21.2.2 | Strength reduction factor for moment, axial force, or both
+  expr phi = if(eps_t >= eps_ty + 0.003, 0.90, if(eps_t <= eps_ty, 0.65, 0.65 + 0.25*(eps_t - eps_ty)/0.003))
+  golden eps_t=0.004 eps_ty=0.00207 -> phi=0.81083
+  golden eps_t=0.006 eps_ty=0.00207 -> phi=0.90
+  golden eps_t=0.0015 eps_ty=0.00207 -> phi=0.65
+  note ties and other transverse reinforcement; spiral rows run 0.75 to 0.90
+sec 21.2.3 | Tension-controlled strain limit
+
+ch 22 | Sectional strength
+sec 22.2 | Design assumptions for moment and axial strength
+sec 22.2.1 | Equilibrium and strain compatibility
+sec 22.2.2 | Design assumptions for concrete
+sec 22.2.2.1 | Maximum concrete strain
+  expr eps_cu = 0.003
+  golden -> eps_cu=0.003
+sec 22.2.2.4 | Equivalent rectangular stress distribution
+sec 22.2.2.4.1 | Stress 0.85 f'c over depth a = beta1 c
+  expr a = beta1*c
+  golden beta1=0.85 c=4 -> a=3.4
+tab 22.2.2.4.3 | Values of beta1 for the equivalent rectangular stress distribution
+  expr beta1 = max(0.65, min(0.85, 0.85 - 0.05*(fc - 4000)/1000))
+  golden fc=2500 -> beta1=0.85
+  golden fc=5000 -> beta1=0.80
+  golden fc=9000 -> beta1=0.65
+sec 22.4 | Axial strength or combined flexural and axial strength
+sec 22.4.2 | Nonprestressed compression members
+tab 22.4.2.1 | Maximum axial strength
+  note Pn,max = 0.80 Po for ties, 0.85 Po for spirals
+  expr Pnmax = 0.80*Po
+  golden Po=1000 -> Pnmax=800
+eq 22.4.2.2 | Nominal axial strength at zero eccentricity
+  expr Po = 0.85*fc*(Ag - Ast) + fy*Ast
+  golden fc=4000 Ag=144 Ast=1.76 fy=60000 -> Po=589216
+sec 22.5 | One-way shear strength
+sec 22.5.5 | Vc for nonprestressed members
+tab 22.5.5.1 | Vc for nonprestressed members
+  expr Vc = (2*lambda*sqrt(fc) + min(Nu/(6*Ag), 0.05*fc))*bw*d !ip
+  golden lambda=1 fc=4000 Nu=0 Ag=1 bw=12 d=20 -> Vc=30357.9
+  expr Vc = (8*lambda*rho_w^(1/3)*sqrt(fc) + min(Nu/(6*Ag), 0.05*fc))*bw*d !ip
+  golden lambda=1 rho_w=0.01 fc=4000 Nu=0 Ag=1 bw=12 d=20 -> Vc=26162
+  expr Vc = (8*lambda_s*lambda*rho_w^(1/3)*sqrt(fc) + min(Nu/(6*Ag), 0.05*fc))*bw*d !ip
+  golden lambda_s=0.8165 lambda=1 rho_w=0.01 fc=4000 Nu=0 Ag=1 bw=12 d=20 -> Vc=21361
+  note rows (a) and (b) for Av at least Av,min; row (c) for Av below Av,min
+sec 22.5.5.1.1 | Upper limit on Vc
+  expr Vc = 5*lambda*sqrt(fc)*bw*d !ip
+  golden lambda=1 fc=4000 bw=12 d=20 -> Vc=75894.7
+sec 22.5.5.1.2 | Limit on Nu/6Ag
+sec 22.5.5.1.3 | Size effect modification factor
+  expr lambda_s = min(sqrt(2/(1 + d/10)), 1.0) !ip
+  golden d=20 -> lambda_s=0.816497
+  golden d=8 -> lambda_s=1.0
+sec 22.6 | Two-way shear strength
+sec 22.6.5 | Two-way shear strength provided by concrete
+tab 22.6.5.2 | vc for two-way members without shear reinforcement
+  expr vc = min(4, 2 + 4/beta_c, 2 + alpha_s*d/bo)*lambda_s*lambda*sqrt(fc) !ip
+  golden beta_c=1 alpha_s=40 d=10 bo=160 lambda_s=1 lambda=1 fc=4000 -> vc=252.98
+
+ch 23 | Strut-and-tie method
+
+ch 24 | Serviceability requirements
+sec 24.2 | Deflections due to service-level gravity loads
+sec 24.2.3 | Calculation of immediate deflections
+sec 24.2.3.5 | Effective moment of inertia
+eq 24.2.3.5a | Cracking moment ?
+  expr Mcr = fr*Ig/yt
+  golden fr=474.34 Ig=5000 yt=10 -> Mcr=237170
+tab 24.2.3.5 | Effective moment of inertia Ie
+  expr Ie = if(Ma <= 2/3*Mcr, Ig, Icr/(1 - (2/3*Mcr/Ma)^2*(1 - Icr/Ig)))
+  golden Ma=200 Mcr=100 Icr=1000 Ig=5000 -> Ie=1097.56
+  golden Ma=50 Mcr=100 Icr=1000 Ig=5000 -> Ie=5000
+  change replaced the Branson cubic with the Bischoff form
+sec 24.3 | Distribution of flexural reinforcement in one-way slabs and beams
+sec 24.3.2 | Maximum spacing for crack control
+tab 24.3.2 | Maximum spacing of bonded reinforcement
+  expr s = min(15*(40000/fs) - 2.5*cc, 12*(40000/fs)) !ip
+  golden fs=40000 cc=2 -> s=10
+  golden fs=40000 cc=1 -> s=12
+  note fs may be taken as 2/3 fy (24.3.2.1)
+sec 24.4 | Shrinkage and temperature reinforcement
+sec 24.4.3 | Nonprestressed reinforcement
+sec 24.4.3.2 | Minimum ratio of deformed shrinkage and temperature reinforcement
+tab 24.4.3.2 | Minimum ratios of deformed shrinkage and temperature reinforcement to gross area ?
+  lookup reinforcement -> rho_min
+  row deformed_bars_or_wwr | 0.0018
+  note 318-19 uses 0.0018 for all grades; verify
+
+ch 25 | Reinforcement details
+sec 25.4 | Development of reinforcement
+sec 25.4.2 | Development of deformed bars and deformed wires in tension
+tab 25.4.2.3 | Simplified development length ?
+sec 25.4.2.4 | Development length equation ?
+eq 25.4.2.4a | Development length of deformed bars in tension ?
+  expr ld = 3/40*(fy/(lambda*sqrt(fc)))*(psi_t*psi_e*psi_s*psi_g/min((cb + Ktr)/db, 2.5))*db !ip
+  golden fy=60000 lambda=1 fc=4000 psi_t=1 psi_e=1 psi_s=1 psi_g=1 cb=1.5 Ktr=0 db=0.625 -> ld=18.53
+  note result not less than 12 in. (25.4.2.1)
+tab 25.4.2.5 | Modification factors for development of deformed bars in tension ?
+  lookup factor case -> psi_g
+  row grade 40_or_60 | 1.0
+  row grade 80 | 1.15
+  row grade 100 | 1.3
+  change new grade factor psi_g for high-strength bars
+sec 25.4.3 | Development of standard hooks in tension
+sec 25.4.3.1 | Development length of a standard hook ?
+eq 25.4.3.1a | Hook development length
+  expr ldh = max(fy*psi_e*psi_r*psi_o*psi_c/(55*lambda*sqrt(fc))*db^1.5, 8*db, 6) !ip
+  golden fy=60000 psi_e=1 psi_r=1.6 psi_o=1 psi_c=0.866667 lambda=1 fc=4000 db=0.75 -> ldh=15.535
+  change db^1.5 form with psi_r and psi_o replaces the 0.02 psi_e fy / sqrt(f'c) form
+tab 25.4.3.2 | Modification factors for development of hooked bars in tension
+  expr psi_c = if(fc < 6000, fc/15000 + 0.6, 1.0)
+  golden fc=4000 -> psi_c=0.866667
+  golden fc=7000 -> psi_c=1.0
+  lookup factor case -> psi_r
+  row confining confined_per_25.4.3.2 | 1.0
+  row confining other | 1.6
+sec 25.5 | Splices
+sec 25.5.2 | Lap splice lengths of deformed bars and deformed wires in tension
+sec 25.5.2.1 | Tension lap splice classes
+tab 25.5.2.1 | Lap splice lengths of deformed bars in tension
+  expr lst = max(1.3*ld, 12)
+  golden ld=20 -> lst=26
+  note Class B 1.3 ld; Class A 1.0 ld where As provided is at least twice required and half or less is spliced
+
+ch 26 | Construction documents and inspection
+ch 27 | Strength evaluation of existing structures
+app A | Design verification using nonlinear response history analysis
+app B | Steel reinforcement information
+app C | Equivalence between SI-metric, MKS-metric, and U.S. customary units
