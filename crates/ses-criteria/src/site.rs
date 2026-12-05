@@ -273,9 +273,8 @@ impl Default for WindSiteCriteria {
     }
 }
 
-/// Building wind directional-procedure inputs (ASCE 7-22 Ch. 27). Stub for now.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct WindBuildingCriteria {}
+/// Building wind inputs live with the wind sheet.
+pub use crate::wind_building::WindBuildingCriteria;
 
 /// Ground snow and flat-roof factors (ASCE 7-22 Ch. 7).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

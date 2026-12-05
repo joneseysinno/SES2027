@@ -17,6 +17,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0009](0009-building-geometry-as-part-nodes.md) | Building geometry is part nodes joined by step hyperedges | Accepted 2026-12-05 |
 | [0010](0010-roof-snow-per-roof-and-step.md) | Roof snow is worked per roof and per roof step, from the code library | Accepted 2026-12-05 |
 | [0011](0011-seismic-building-and-combinations-from-the-library.md) | Seismic building sheet and load combinations read from the code library | Accepted 2026-12-05 |
+| [0012](0012-wind-building-sheet.md) | Wind on the building: envelope where low-rise, directional otherwise, plus C&C | Accepted 2026-12-05 |
 
 ## Template
 

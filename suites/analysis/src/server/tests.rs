@@ -985,3 +985,26 @@ fn the_seismic_building_sheet_saves_its_choices_and_publishes_base_shear() {
     assert!((v.value - 25.0 / 6.5).abs() < 1e-9);
     assert_eq!(v.cites, ["ASCE 7-22 12.14.8.1"]);
 }
+
+#[test]
+fn the_wind_building_sheet_saves_its_choices_and_publishes_cited_pressures() {
+    use ses_criteria::{Block, RoofForm};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.wind_site.wind_speed_mph = 115.0;
+        c.building.blocks = vec![Block { length: 60.0, width: 40.0, eave_ft: 12.0, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }];
+        c.wind_building.enclosure = "partially_enclosed".into();
+        c.wind_building.cc_area_ft2 = 20.0;
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(read.criteria.wind_building.enclosure, "partially_enclosed");
+    assert_eq!(read.criteria.wind_building.cc_area_ft2, 20.0);
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    let r3 = vs.iter().find(|v| v.key == "wind_building/b1/cc_r3").expect("corner uplift");
+    assert!(r3.value < 0.0);
+    assert_eq!(r3.cites, ["ASCE 7-22 Fig. 30.3-2A"]);
+    assert!(vs.iter().any(|v| v.key == "wind_building/v_ns" && v.value > 0.0));
+}

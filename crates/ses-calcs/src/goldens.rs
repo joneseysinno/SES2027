@@ -90,6 +90,18 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 out.push(Case::new(name, to(c)));
             }
         }
+        "wind_building_criteria" => {
+            // A two-story main block (low-rise: envelope) beside a tall
+            // narrow tower (directional), exposure C.
+            let mut c = DesignCriteria::default();
+            c.wind_site.wind_speed_mph = 115.0;
+            c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
+            c.building.blocks = vec![
+                ses_criteria::Block { length: 60.0, width: 40.0, eave_ft: 20.0, pitch: 6.0, ridge: ses_criteria::Axis::X, ..ses_criteria::Block::new("b1", "Main") },
+                ses_criteria::Block { x: 60.0, length: 20.0, width: 20.0, eave_ft: 40.0, roof: ses_criteria::RoofForm::Flat, pitch: 0.0, ..ses_criteria::Block::new("b2", "Tower") },
+            ];
+            out.push(Case::new("main_and_tower", to(c)));
+        }
         "seismic_building" => {
             use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};
             let surface = |id: &str, kind: SurfaceKind, dead: f64| BuildingSurface {

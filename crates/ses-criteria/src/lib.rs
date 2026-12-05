@@ -5,6 +5,7 @@ pub mod frame;
 pub mod geometry;
 pub mod roof_snow;
 pub mod seismic_building;
+pub mod wind_building;
 pub mod loads;
 pub mod sheet;
 pub mod site;
@@ -30,6 +31,7 @@ pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads
 pub use site::{ID, VERSION};
 pub use values::{CriteriaValue, criteria_values, criteria_values_in};
 pub use frame::{Adoption, Cite, Cited, Frame};
+pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
 pub use seismic_building::{SeismicBuildingCriteria, SeismicBuildingSheet, evaluate_seismic_building, seismic_building};
 pub use sheet::{
     SheetLine, SheetPod, SiteCriteriaSheet, apply_presumptive_soil, evaluate_site_sheet,

@@ -277,3 +277,10 @@ q seismic.fx | kips | Seismic force at a level
 q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
 q seismic.simplified_f | | Simplified-method story factor F
 q building.stories | | Number of stories above grade
+q wind.mean_roof_height | ft | Mean roof height for wind (eave height where the slope is 10 deg or less)
+q wind.least_dimension | ft | Least horizontal dimension of the building
+q wind.edge_distance | ft | Edge zone width a
+q wind.effective_area | ft² | Effective wind area of a component
+q wind.p_min_wall | psf | Minimum MWFRS wind load on walls
+q wind.p_min_roof | psf | Minimum MWFRS wind load on roofs
+q wind.mwfrs_shear | kips | MWFRS wind base shear in one direction

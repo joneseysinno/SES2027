@@ -17,6 +17,7 @@ mod seismic_criteria;
 mod result_views;
 mod suite;
 mod tree;
+mod wind_criteria;
 mod wood_diaphragm;
 mod wood_shearwall;
 

@@ -68,7 +68,11 @@
         "unit_weight_pcf": null
       },
       "surfaces": [],
-      "wind_building": {},
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
       "wind_site": {
         "kzt": 1.0,
         "wind_exposure": "B",
