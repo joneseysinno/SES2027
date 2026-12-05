@@ -6,7 +6,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
@@ -99,37 +99,13 @@ criteria_calc!(
     evaluate_wind_site
 );
 
-/// Building directional wind — stub until Ch. 27 inputs land.
-pub struct WindBuildingCriteriaCalc;
-
-impl Method for WindBuildingCriteriaCalc {
-    fn id(&self) -> &'static str {
-        WIND_BUILDING_ID
-    }
-
-    fn name(&self) -> &'static str {
-        "Wind (building)"
-    }
-
-    fn description(&self) -> &'static str {
-        "ASCE 7-22 directional procedure for the building (coming next)."
-    }
-
-    fn version(&self) -> MethodVersion {
-        MethodVersion::legacy(DESIGN_CRITERIA_VERSION)
-    }
-
-    fn blank(&self) -> Value {
-        blank()
-    }
-
-    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: DesignCriteria = inputs.parse()?;
-        // Stub sheet: reuse site wind echo until building procedure ships.
-        let result = evaluate_wind_site(&parsed)?;
-        Ok(Outcome::of(&result)?)
-    }
-}
+criteria_calc!(
+    WindBuildingCriteriaCalc,
+    WIND_BUILDING_ID,
+    "Wind (building)",
+    "Velocity pressure at each block's mean roof height, MWFRS wind shear by the envelope procedure (Ch. 28) for low-rise blocks and the directional procedure (Ch. 27) otherwise, and components and cladding pressures (Ch. 30), in the adopted ASCE 7 edition.",
+    evaluate_wind_building
+);
 
 criteria_calc!(
     BuildingLoadsCalc,

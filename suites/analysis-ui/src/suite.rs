@@ -16,11 +16,11 @@ use crate::groups::SheetGroup;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
-    WindBuildingCriteriaWorkbench,
 };
 use super::geometry_criteria::GeometryCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
+use super::wind_criteria::WindBuildingCriteriaWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
 use super::{calculator_path, run_path};

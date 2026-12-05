@@ -108,6 +108,33 @@ sym GCpi GCpi wind.gcpi
 sym GCp GCp wind.gcp
 sym GCpf GCpf wind.gcpf
 sym p p wind.p
+sym h h wind.mean_roof_height
+sym Lmin L[min] wind.least_dimension
+sym a a wind.edge_distance
+sym Ae A[e] wind.effective_area
+sym pminw p[min,w] wind.p_min_wall
+sym pminr p[min,r] wind.p_min_roof
+sym GCp4p GCp[4+] wind.gcp
+sym GCp4n GCp[4−] wind.gcp
+sym GCp5n GCp[5−] wind.gcp
+sym GCprp GCp[r+] wind.gcp
+sym GCp1pn GCp[1′−] wind.gcp
+sym GCp1n GCp[1−] wind.gcp
+sym GCp2n GCp[2−] wind.gcp
+sym GCp3n GCp[3−] wind.gcp
+sym Cpalt Cp[alt] wind.cp
+sym z1 GCpf[1] wind.gcpf
+sym z2 GCpf[2] wind.gcpf
+sym z3 GCpf[3] wind.gcpf
+sym z4 GCpf[4] wind.gcpf
+sym z5 GCpf[5] wind.gcpf
+sym z6 GCpf[6] wind.gcpf
+sym z1E GCpf[1E] wind.gcpf
+sym z2E GCpf[2E] wind.gcpf
+sym z3E GCpf[3E] wind.gcpf
+sym z4E GCpf[4E] wind.gcpf
+sym z5E GCpf[5E] wind.gcpf
+sym z6E GCpf[6E] wind.gcpf
 sym gamma_s EFP load.lateral_soil
 
 sym pmmax pm,max snow.minimum_max
@@ -587,22 +614,80 @@ tab 26.13-1 | Internal pressure coefficient GCpi
   row enclosed | 0.18
   note values are plus and minus
 ch 27 | Wind loads on buildings: main wind force resisting system (directional procedure)
+sec 27.1.5 | Minimum design wind loads ?
+  expr pminw = 16
+  golden -> pminw=16
+  expr pminr = 8
+  golden -> pminr=8
+  note 16 psf on walls and 8 psf on roofs, projected on a vertical plane normal to the wind; also the envelope procedure minimum (28.3.4)
 sec 27.3 | Wind loads: enclosed, partially enclosed and open buildings of all heights
 eq 27.3-1 | Design wind pressure, directional procedure
   expr p = qz*Kd*G*Cp - qi*Kd*GCpi
   golden qz=20 Kd=0.85 G=0.85 Cp=0.8 qi=20 GCpi=0.18 -> p=8.5
   change Kd applied here instead of in qz
+fig 27.3-1 | External pressure coefficients Cp, walls and roofs ?
+  lookup surface ratio -> Cp Cpalt
+  row windward_wall 0 | 0.8 0.8
+  row side_wall 0 | -0.7 -0.7
+  row leeward_wall 1 | -0.5 -0.5
+  row leeward_wall 2 | -0.3 -0.3
+  row leeward_wall 4 | -0.2 -0.2
+  row roof_0_h2 0.5 | -0.9 -0.18
+  row roof_0_h2 1.0 | -1.3 -0.18
+  row roof_h2_h 0.5 | -0.9 -0.18
+  row roof_h2_h 1.0 | -0.7 -0.18
+  row roof_h_2h 0.5 | -0.5 -0.18
+  row roof_h_2h 1.0 | -0.7 -0.18
+  row roof_2h 0.5 | -0.3 -0.18
+  row roof_2h 1.0 | -0.7 -0.18
+  note walls by L/B (leeward interpolates); roofs for slopes under 10 deg and wind parallel to the ridge, by h/L and distance from the windward edge; -1.3 may be reduced by area (not encoded); our encoding, check against the figure
 ch 28 | Wind loads on buildings: main wind force resisting system (envelope procedure)
 eq 28.3-1 | Design wind pressure, envelope procedure ?
   expr p = qh*Kd*(GCpf - GCpi)
   golden qh=20 Kd=0.85 GCpf=0.4 GCpi=0.18 -> p=3.74
   change Kd applied here instead of in qh
+fig 28.3-1 | External pressure coefficients GCpf, low-rise ?
+  lookup case theta -> z1 z2 z3 z4 z5 z6 z1E z2E z3E z4E z5E z6E
+  row A 5 | 0.40 -0.69 -0.37 -0.29 0 0 0.61 -1.07 -0.53 -0.43 0 0
+  row A 20 | 0.53 -0.69 -0.48 -0.43 0 0 0.80 -1.07 -0.69 -0.64 0 0
+  row A 30 | 0.56 0.21 -0.43 -0.37 0 0 0.69 0.27 -0.53 -0.48 0 0
+  row A 45 | 0.56 0.21 -0.43 -0.37 0 0 0.69 0.27 -0.53 -0.48 0 0
+  row A 90 | 0.56 0.56 -0.37 -0.37 0 0 0.69 0.69 -0.48 -0.48 0 0
+  row B 0 | -0.45 -0.69 -0.37 -0.45 0.40 -0.29 -0.48 -1.07 -0.53 -0.48 0.61 -0.43
+  row B 90 | -0.45 -0.69 -0.37 -0.45 0.40 -0.29 -0.48 -1.07 -0.53 -0.48 0.61 -0.43
+  expr a = max(min(0.1*Lmin, 0.4*h), 0.04*Lmin, 3)
+  golden Lmin=40 h=15 -> a=4
+  golden Lmin=20 h=15 -> a=3
+  note case A is wind across the ridge (theta interpolates; 0 to 5 deg as 5), case B along it; zones 5 and 6 in case B only; end zones E span 2a; our encoding, check against the figure
 ch 29 | Wind loads on building appurtenances and other structures
 ch 30 | Wind loads: components and cladding
 eq 30.3-1 | Design wind pressure, components and cladding, low-rise ?
   expr p = qh*Kd*(GCp - GCpi)
   golden qh=20 Kd=0.85 GCp=-1.0 GCpi=0.18 -> p=-20.06
   change Kd applied here instead of in qh
+fig 30.3-1 | External pressure coefficients GCp, walls, h up to 60 ft ?
+  expr GCp4p = max(0.7, min(1.0, 1.0 - 0.3*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=10 -> GCp4p=1
+  golden Ae=500 -> GCp4p=0.7
+  expr GCp4n = -max(0.8, min(1.1, 1.1 - 0.3*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=10 -> GCp4n=-1.1
+  golden Ae=100 -> GCp4n=-0.923422
+  expr GCp5n = -max(0.8, min(1.4, 1.4 - 0.6*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=100 -> GCp5n=-1.046845
+  note zone 4 interior, zone 5 within a of corners; positive the same in both zones; values may be cut 10 percent where the roof slope is 10 deg or less
+fig 30.3-2A | External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft ?
+  expr GCprp = max(0.2, min(0.3, 0.3 - 0.1*ln(max(Ae, 10)/10)/ln(100/10)))
+  golden Ae=10 -> GCprp=0.3
+  expr GCp1pn = -max(0.4, min(0.9, 0.9 - 0.5*ln(max(Ae, 100)/100)/ln(1000/100)))
+  golden Ae=100 -> GCp1pn=-0.9
+  golden Ae=1000 -> GCp1pn=-0.4
+  expr GCp1n = -max(1.0, min(1.7, 1.7 - 0.7*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=10 -> GCp1n=-1.7
+  expr GCp2n = -max(1.4, min(2.3, 2.3 - 0.9*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=10 -> GCp2n=-2.3
+  expr GCp3n = -max(1.4, min(3.2, 3.2 - 1.8*ln(max(Ae, 10)/10)/ln(500/10)))
+  golden Ae=10 -> GCp3n=-3.2
+  note zone 1' interior, zone 1 and 2 bands 0.6h wide, zone 3 corners 0.6h by 0.2h; our log-linear reading of the curves, check against the figure
 ch 31 | Wind tunnel procedure
 ch 32 | Tornado loads
   change new chapter; applies to risk category III and IV buildings in tornado-prone regions

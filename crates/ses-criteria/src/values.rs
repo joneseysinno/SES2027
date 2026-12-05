@@ -73,6 +73,13 @@ pub fn criteria_values_in(c: &DesignCriteria, frame: &Frame) -> Vec<CriteriaValu
     }
     out.extend(roof_snow_lines(c, frame).iter().filter_map(from_line));
     out.extend(
+        crate::wind_building::wind_building(c, frame)
+            .pods
+            .iter()
+            .flat_map(|p| &p.lines)
+            .filter_map(from_line),
+    );
+    out.extend(
         crate::seismic_building::seismic_building(c, frame)
             .pods
             .iter()

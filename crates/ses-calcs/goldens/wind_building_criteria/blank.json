@@ -58,7 +58,11 @@
       "unit_weight_pcf": null
     },
     "surfaces": [],
-    "wind_building": {},
+    "wind_building": {
+      "cc_area_ft2": 10.0,
+      "enclosure": "enclosed",
+      "method": "auto"
+    },
     "wind_site": {
       "kzt": 1.0,
       "wind_exposure": "B",
@@ -123,7 +127,11 @@
         "unit_weight_pcf": null
       },
       "surfaces": [],
-      "wind_building": {},
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
       "wind_site": {
         "kzt": 1.0,
         "wind_exposure": "B",
@@ -133,12 +141,14 @@
   },
   "outcome": {
     "result": {
-      "assumptions": [
-        "Design aid only. A licensed engineer must review before relying on these values.",
-        "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category."
+      "blocks": [],
+      "notes": [
+        "Enter the building on Building geometry to get wind pressures and forces."
       ],
-      "wind_exposure": "B",
-      "wind_speed_mph": 115.0
+      "pods": [],
+      "shear_ew": 0.0,
+      "shear_ns": 0.0,
+      "views": []
     },
     "governing": []
   }

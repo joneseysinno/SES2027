@@ -114,7 +114,8 @@ factors. Disagreeing (pinned by tests, not changed):
   (in 2.3.6) uses **0.15S**; the "(5)/(6)/(7)" numbering is the ASCE 7-10 one
   (7-16 and 7-22 list 0.9D + 1.0W as combination 5 and move seismic to 2.3.6).
   The ASD seismic combination 9 snow term also changed in 7-22 (value to verify).
-* **F3 Wind (no calculator yet).** In 7-22 Kd leaves qz (Eq. 26.10-1) and
+* **F3 Wind.** *Building wind sheet added 2026-12-05 (ADR 0012), written
+  against either edition's frame.* In 7-22 Kd leaves qz (Eq. 26.10-1) and
   enters the pressure equations (27.3-1, 28.3-1, 30.3-1), and Kz uses 2.41 with
   new terrain constants. The library holds both editions, so a wind calculator
   can be written against either frame.

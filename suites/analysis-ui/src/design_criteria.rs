@@ -621,31 +621,6 @@ pub fn SnowCriteriaWorkbench() -> Element {
 }
 
 #[component]
-pub fn WindBuildingCriteriaWorkbench() -> Element {
-    let scope = use_project_scope();
-    let save = use_project_criteria();
-    let on_commit = move |_| save.save_now();
-    rsx! {
-        Page {
-            title: "Wind (building)",
-            subtitle: Some("ASCE 7-22 directional procedure".into()),
-            commands: status_commands(save),
-            notices: rsx! {
-                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
-            },
-            on_commit,
-            {project_picker(save, scope)}
-            Pod { title: "Building wind",
-                EmptyState { message: "Directional procedure inputs will land here. Site wind (V, exposure, Kzt, Ke) is on Site criteria." }
-            }
-        }
-        Page { title: "Sheet",
-            EmptyState { message: "No building wind sheet yet." }
-        }
-    }
-}
-
-#[component]
 pub fn BuildingLoadsWorkbench() -> Element {
     let scope = use_project_scope();
     let save = use_project_criteria();
