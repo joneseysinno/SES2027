@@ -577,6 +577,7 @@ impl Linked {
                 unit: (*u).into(),
                 source: "entered".into(),
                 cites: Vec::new(),
+                from: Vec::new(),
             })
             .collect();
         let ops = ses_codes::sync_values(self.w.graph.as_ref(), project, VALUES, &self.index, &wanted)

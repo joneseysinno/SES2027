@@ -286,3 +286,10 @@ q wind.p_min_roof | psf | Minimum MWFRS wind load on roofs
 q wind.mwfrs_shear | kips | MWFRS wind base shear in one direction
 q snow.ice_dam | psf | Ice dam load on eave overhangs
 q wind.overhang_uplift | psf | Net upward pressure on a roof overhang or attached roof
+# --- topography (Fig. 26.8-1), 2026-12-05 -------------------------------------
+q wind.hill_height | ft | Height of a hill or escarpment relative to the upwind terrain
+q wind.hill_half_length | ft | Distance upwind of the crest to where the ground is half the hill height below it
+q wind.crest_distance | ft | Distance from the crest to the site
+q wind.topo_k1_ratio | | Fig. 26.8-1 coefficient K1/(H/Lh)
+q wind.topo_gamma | | Fig. 26.8-1 height attenuation factor
+q wind.topo_mu | | Fig. 26.8-1 horizontal attenuation factor

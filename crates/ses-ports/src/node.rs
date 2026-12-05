@@ -147,8 +147,16 @@ pub mod spaces {
 
     // Analysis suite: one building part (a block with its roof) of a
     // project's criteria; steps between parts are `part.adjoins` edges.
-    // Next free id: 25.
     pub const BUILDING_PART: SpaceDecl = SpaceDecl::new(24, "building_part");
+
+    // Analysis suite: data fetched for a project's site from its
+    // coordinates (ADR 0014). A survey is one fill; it found observations
+    // (one fetched number each, e.g. USGS ground elevation) and terrain
+    // grids (bare-earth elevation around the site, for Kzt).
+    // Next free id: 28.
+    pub const SITE_SURVEY: SpaceDecl = SpaceDecl::new(25, "site_survey");
+    pub const SITE_OBSERVATION: SpaceDecl = SpaceDecl::new(26, "site_observation");
+    pub const TERRAIN_GRID: SpaceDecl = SpaceDecl::new(27, "terrain_grid");
 }
 
 #[cfg(test)]

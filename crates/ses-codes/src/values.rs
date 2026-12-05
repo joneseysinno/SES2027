@@ -8,6 +8,9 @@
 //! * `code.denotes` (value → quantity): what it *is*, a quantity concept in
 //!   the code library. That is the value's type. A calculator input can be
 //!   linked to it only if the input expects the same concept.
+//! * `value.from` (value → evidence), optional: the observation the number
+//!   was accepted from (a USGS elevation, a terrain grid). Kept only while
+//!   the number still equals what the evidence proposed.
 //!
 //! The node id is stable for its key, and [`sync_values`] rewrites a value
 //! only when its number (or label, unit, source) changed. So the graph
@@ -54,6 +57,10 @@ pub struct WantedValue {
     pub source: String,
     /// Provision nodes the value cites (`value.cites` edges).
     pub cites: Vec<NodeRef>,
+    /// Evidence the number was taken from (`value.from` edges): an
+    /// observation fetched for the site, a terrain grid. Empty when the
+    /// engineer entered it.
+    pub from: Vec<NodeRef>,
 }
 
 /// A value as readers see it.
@@ -101,6 +108,18 @@ pub fn cites_of(graph: &dyn Graph, value: &NodeRef) -> GraphResult<Vec<NodeRef>>
         .into_iter()
         .filter(|e| e.role("value") == Some(*value))
         .filter_map(|e| e.role("provision"))
+        .collect();
+    out.sort_by_key(|n| (n.space, n.id));
+    Ok(out)
+}
+
+/// The evidence a value was taken from (`value.from`).
+pub fn from_of(graph: &dyn Graph, value: &NodeRef) -> GraphResult<Vec<NodeRef>> {
+    let mut out: Vec<NodeRef> = graph
+        .edges_at(value, Some(kinds::FROM))?
+        .into_iter()
+        .filter(|e| e.role("value") == Some(*value))
+        .filter_map(|e| e.role("evidence"))
         .collect();
     out.sort_by_key(|n| (n.space, n.id));
     Ok(out)
@@ -187,6 +206,13 @@ pub fn sync_values(
             }
         }
         cites.sort_by_key(|n| (n.space, n.id));
+        let mut from: Vec<NodeRef> = Vec::new();
+        for f in &w.from {
+            if !from.contains(f) && graph.get(f)?.is_some() {
+                from.push(*f);
+            }
+        }
+        from.sort_by_key(|n| (n.space, n.id));
         match have.get(&w.key) {
             Some((node, old)) => {
                 kept.insert(*node);
@@ -200,6 +226,14 @@ pub fn sync_values(
                         }
                     }
                     ops.extend(cites.iter().map(|p| Op::Link(cites_edge(*node, *p))));
+                }
+                if from_of(graph, node)? != from {
+                    for e in graph.edges_at(node, Some(kinds::FROM))? {
+                        if e.role("value") == Some(*node) {
+                            ops.push(Op::Unlink(e.id));
+                        }
+                    }
+                    ops.extend(from.iter().map(|f| Op::Link(from_edge(*node, *f))));
                 }
                 let denotes = graph.edges_at(node, Some(kinds::DENOTES))?;
                 if !(denotes.len() == 1 && denotes[0].role("quantity") == Some(quantity)) {
@@ -218,6 +252,7 @@ pub fn sync_values(
                 )));
                 ops.push(Op::Link(denotes_edge(node, quantity)));
                 ops.extend(cites.iter().map(|p| Op::Link(cites_edge(node, *p))));
+                ops.extend(from.iter().map(|f| Op::Link(from_edge(node, *f))));
             }
         }
     }
@@ -239,6 +274,13 @@ fn cites_edge(value: NodeRef, provision: NodeRef) -> NewEdge {
     NewEdge::new(
         kinds::CITES,
         vec![Endpoint::new("value", value), Endpoint::new("provision", provision)],
+    )
+}
+
+fn from_edge(value: NodeRef, evidence: NodeRef) -> NewEdge {
+    NewEdge::new(
+        kinds::FROM,
+        vec![Endpoint::new("value", value), Endpoint::new("evidence", evidence)],
     )
 }
 
@@ -267,6 +309,7 @@ mod tests {
             unit: "psi".into(),
             source: "entered".into(),
             cites: Vec::new(),
+            from: Vec::new(),
         }
     }
 

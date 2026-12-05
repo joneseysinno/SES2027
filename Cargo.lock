@@ -5290,6 +5290,7 @@ dependencies = [
  "axum",
  "calc-retaining-wall",
  "minicbor",
+ "png 0.18.1",
  "reqwest",
  "serde",
  "serde_json",

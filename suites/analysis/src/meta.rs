@@ -11,6 +11,9 @@ const SPACES: &[SpaceDecl] = &[
     spaces::CODE_LIBRARY,
     spaces::CODE_CHECK,
     spaces::BUILDING_PART,
+    spaces::SITE_SURVEY,
+    spaces::SITE_OBSERVATION,
+    spaces::TERRAIN_GRID,
 ];
 
 impl SuiteMeta for AnalysisSuite {

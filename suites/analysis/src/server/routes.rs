@@ -22,6 +22,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             get(get_criteria).put(save_criteria),
         )
         .route("/projects/{id}/criteria/values", get(criteria_values))
+        .route("/projects/{id}/site-data", get(site_data).post(fill_site_data))
         .route(
             "/runs/{id}",
             get(get_run).put(update_run).delete(delete_run),
@@ -115,6 +116,25 @@ async fn criteria_values(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<CriteriaValueDto>>, SesError> {
     blocking(s, move |svc| svc.criteria_values(&p, id)).await
+}
+
+async fn site_data(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<SiteDataQuery>,
+) -> Result<Json<SiteDataDto>, SesError> {
+    blocking(s, move |svc| svc.site_data(&p, id, q)).await
+}
+
+async fn fill_site_data(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<SiteDataQuery>,
+    Json(body): Json<SiteFillRequest>,
+) -> Result<Json<SiteDataDto>, SesError> {
+    blocking(s, move |svc| svc.fill_site_data(&p, id, body, q)).await
 }
 
 async fn seismic_lookup(

@@ -61,6 +61,21 @@ pub async fn check_code_item(
     api.post(&format!("{}/checks", code_item(node)), body).await
 }
 
+/// The project's last site-data fill, for an exposure category.
+pub fn site_data(project: impl Display, exposure: &str) -> String {
+    format!("{BASE}/projects/{project}/site-data?exposure={}", encode(exposure))
+}
+
+/// Fetch site data from the coordinates (slow: terrain images).
+pub async fn fill_site_data(
+    api: &ApiClient,
+    project: impl Display + Send,
+    exposure: &str,
+    body: &SiteFillRequest,
+) -> Result<SiteDataDto, ApiError> {
+    api.post(&site_data(project, exposure), body).await
+}
+
 pub fn seismic_lookup() -> String {
     format!("{BASE}/seismic-lookup")
 }

@@ -10,7 +10,9 @@ pub mod wind_building;
 pub mod loads;
 pub mod sheet;
 pub mod site;
+pub mod site_data;
 pub mod soil;
+pub mod topo;
 pub mod values;
 
 pub use combinations::{
@@ -44,3 +46,5 @@ pub use geometry::{
     Axis, Block, BuildingGeometry, GeometrySheet, RoofForm, Side, Step, evaluate_geometry,
     steps as building_steps,
 };
+pub use site_data::{Observation, SiteDataSheet, SiteProposal, Survey, site_data_sheet};
+pub use topo::{Compass, DirectionKzt, Shape, TerrainGrid, TopoResult};
