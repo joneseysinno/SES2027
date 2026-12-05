@@ -145,6 +145,12 @@ impl Graph for FlakyGraph {
     fn command(&self) -> Box<dyn Guard + '_> {
         self.inner.command()
     }
+    fn higraph(
+        &self,
+        spec: &ses_ports::lens::HigraphSpec,
+    ) -> GraphResult<ses_ports::lens::HigraphView> {
+        self.inner.higraph(spec)
+    }
 }
 
 // ---- world -------------------------------------------------------------

@@ -382,6 +382,12 @@ shape rules. Every other kind is an ordinary claim. The tag registry lives with 
 > IBC 2021/2024 as provision forests with formula and lookup interiors,
 > golden cases, computed supersedes diffs and adoption bundles. See
 > `docs/codes/README.md` and ADR 0006.
+>
+> **2026-12-05 (later):** the ledger is the master copy (ADR 0007):
+> content-addressed ids, lossless read-back, imports instead of re-seeding,
+> and the document reader as a real higraph (`ses_codes::higraph`, done by
+> infinite-db-reader inside `ses-graph`) with adoption and notation as
+> membership regions. Next: the verify screen over it.
 
 ### Wave C0 — vocabulary and gates
 

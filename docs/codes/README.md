@@ -24,16 +24,32 @@ AISC 360-22, NDS 2024, SDPWS 2021.
 
 ## Where it lives
 
-* Source: one file per edition in `crates/ses-codes/codes/*.code`, in a line
-  format made to be checked against a printed copy (`outline.rs` documents it).
-* Graph: `ses_codes::seed_document` writes it into space 21 at server start
-  (a stamp skips the write when nothing changed). Nodes: edition, provision,
-  formula, lookup, symbol, quantity, bundle. Edges: `code.contains` (the
-  document tree), `code.interior`, `code.uses` (typed ports), `code.supersedes`
-  (with the computed port diff), `code.withdraws`, `code.adopts`.
-* Readers: `CodeIndex`, `document::{parent, children, predecessor}`,
-  `resolve::resolve` (a calculator's citation to a provision in a frame),
-  `diff::{supersessions, withdrawn}`.
+The **database is the master copy** ([ADR 0007](../decisions/0007-code-library-database-is-master.md)).
+
+* **Stored:** space 21 of the ledger. Nodes: edition, provision, formula,
+  lookup, symbol, quantity, bundle, release stamp (compact CBOR). Edges:
+  `code.contains`, `code.interior`, `code.uses` (typed ports),
+  `code.supersedes` (with the computed port diff), `code.withdraws`,
+  `code.adopts`, `code.scope`, `code.denotes`. Every id is a content address
+  (`ses_codes::ids`): "ASCE 7-22 §7.3" has the same id on every install.
+* **Imported:** a release ships as `crates/ses-codes/codes/*.code`, built
+  into the binary. `seed_document` imports it once (the stamp skips it
+  after that) and writes only what differs, so a corrected value is a new
+  revision of the same node and the ledger keeps the old one. The built-in
+  starter library (`library.rs`) only fills gaps; it never overwrites.
+* **Read back:** `master::load_catalog` rebuilds the whole library from the
+  records and edges. A test imports the release, loads it back and checks
+  that exporting both gives identical text, so nothing is lost.
+* **Higraph:** `higraph::CodeHigraph::read` asks the graph for a higraph
+  (infinite-db-reader, inside `ses-graph`): edition ⊃ chapter ⊃ section ⊃
+  provision ⊃ formula/table as nesting, adoption bundles and notation as
+  membership regions, uses/supersedes/withdraws/denotes as links. It answers
+  "is this in force under IBC 2024", "what is in 7-22 §26", "who reads f′c",
+  "what replaced this" and checks the structure while it reads.
+* **Written out:** `export::export` writes the library as `.code` text again,
+  for review in a pull request or to package a release.
+* Other readers: `CodeIndex`, `resolve::resolve` (a calculator's citation to
+  a provision in a frame), `diff::{supersessions, withdrawn}`.
 
 ## Rules
 
@@ -45,7 +61,7 @@ AISC 360-22, NDS 2024, SDPWS 2021.
   withdrawals; which ports an equation gained or lost comes from comparing
   the two encodings.
 * **`?` means unverified.** [verify.md](verify.md) is generated from the
-  files and lists every flagged item. Check one, drop its `?`, re-record with
+  library as the database holds it and lists every flagged item. Check one, drop its `?`, re-record with
   `SES_CODES_UPDATE=1 cargo test -p ses-codes verify`.
 * **Calculator citations must resolve.** `ses-calcs` fails if a calculator
   cites a provision of a held standard that the library lacks.

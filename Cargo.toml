@@ -92,6 +92,8 @@ suite-draft-ui = { path = "suites/draft-ui" }
 # calls it. Pinned exactly: SES is the test bed for the 0.5 line, and every
 # bump is a deliberate step recorded in docs/infinite-db/feedback.md.
 infinite-db = { version = "=0.5.0", default-features = false, features = ["embedded"] }
+# Lenses over the ledger (higraph, place forest). Only ses-graph uses it.
+infinite-db-reader = { version = "=0.1.0", features = ["higraph"] }
 
 # Shared
 serde = { version = "1", features = ["derive"] }

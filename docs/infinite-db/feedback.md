@@ -16,8 +16,9 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.5.0`, infinite-db-reader 0.1.0 (not yet a
-dependency; Phase 1b adds it).
+Versions in use: infinite-db `=0.5.0`, infinite-db-reader `=0.1.0` (feature
+`higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
+2026-12-05).
 
 ## Summary
 
@@ -39,6 +40,10 @@ dependency; Phase 1b adds it).
 | R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | open |
 | R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | open |
 | R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | open |
+| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | open |
+| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | open |
+| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | open |
+| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | open |
 
 ## Core (infinite-db)
 
@@ -279,6 +284,57 @@ Change: a reader constraint "endpoint role `source` must denote concept X".
 SES works better because: the rule is data in the code graph, so other
 suites (drafting, QC) get the same check without SES code.
 
+### R-7 Role-based orientation for claims with a stored polarity (P2)
+
+Evidence: SES writes every relationship subject first (first end Tail),
+whatever it means: `code.contains` is `item → in`, so the part is the tail.
+The place forest wants the container at the tail. `Profile.role_polarity`
+only applies to `Polarity::Neutral` ends, so `ses-graph/src/lens.rs`
+rebuilds each nesting and membership claim with new ends (same id, session
+and revision) before handing them to `Higraph::read`.
+
+Change: a profile option "orient by role", where `role_polarity` wins over
+the stored polarity for the kinds the profile names.
+
+SES works better because: the lens passes the cut's claims straight
+through; no copies, and the reader's view keeps the real claim kinds.
+
+### R-8 Several containment kinds in one profile (P2)
+
+Evidence: the code library nests by two relationships (`code.contains`
+provision in section, `code.interior` formula in provision). The profile
+has one `containment_kind`, so the lens renames both to `place` (and
+`code.adopts` / `code.scope` to `member`, carrying the region as a tag).
+
+Change: `containment_kinds: Vec<String>`, and membership kinds paired with
+their region value.
+
+SES works better because: with R-7 the SES side of a higraph is only a
+profile (data), which is what D-R16 wants a domain kit to be.
+
+### R-9 Load relationships by the scope of their ends (P2)
+
+Evidence: SES keeps every relationship in one link scope (1000) with the
+end's space as an endpoint tag. `CutSource { scopes: [21, 1000] }` loads
+every relationship in the ledger to find the ~3k that touch the library.
+Today the ledger is mostly the library, so it is 4,973 claims; it grows
+with every time entry and calc link.
+
+Change: a source (or selector pushed into the core read) that keeps
+relationships whose ends are in given scopes, or per-scope link scopes as
+a documented pattern.
+
+SES works better because: reading the code higraph stays at library size
+(about 30 ms) on a ledger with years of project data.
+
+### R-10 Admitted from re-read claims (P3)
+
+Evidence: after the R-7 rebuild, `lens.rs` calls `admit(&claims, &cut)` to
+get an `Admitted`, which filters claims it already knows the cut admitted.
+
+Change: an `Admitted::from_cut_claims` for claims that came from a
+`CutSource` at that cut. Disappears with R-7.
+
 ## Measurements
 
 `cargo run -p ses-graph --release --example ledger_bench`, 4-core cloud
@@ -305,3 +361,13 @@ Notes: almost all of an `apply` is the commit's fsyncs. Writes in one
 command are cheap (8.5 µs per claim in the 5,000 case), so Phase 1b's
 "one command per user action, many claims per command" fits the engine
 well.
+
+Code library higraph (2026-12-05, `cargo test --release -p ses-codes`,
+same container): the shipped library is 4,973 claims (about 2,000 records
+and 3,000 relationships).
+
+| Operation | Time |
+| --- | --- |
+| `CodeHigraph::read` (seal, load, re-orient, `Higraph::read`, enclosure per bundle and edition) | 27-34 ms |
+| `master::load_catalog` (whole library back as a catalog, via `list` + `edges_at`) | 15 ms |
+| import of the whole release into an empty ledger | one command |

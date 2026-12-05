@@ -10,6 +10,7 @@ description = "The only crate that calls infinite-db: SES nodes and relationship
 [dependencies]
 ses-ports = { workspace = true }
 infinite-db = { workspace = true }
+infinite-db-reader = { workspace = true }
 parking_lot = "0.12"
 rand = { workspace = true }
 tracing = { workspace = true }

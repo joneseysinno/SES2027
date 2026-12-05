@@ -47,7 +47,13 @@ fn citations() -> BTreeSet<(String, String)> {
 
 #[test]
 fn every_calculator_citation_resolves_in_the_code_library() {
-    let cat = ses_codes::catalog();
+    // Resolve against the library as the database holds it.
+    let dir = tempfile::tempdir().unwrap();
+    let g = ses_graph::GraphDb::open(dir.path()).unwrap();
+    ses_ports::Graph::declare(&g, &[ses_codes::CODE_LIBRARY]).unwrap();
+    ses_codes::seed_document(&g).unwrap();
+    let stored = ses_codes::master::load_catalog(&g).unwrap();
+    let cat = &stored;
     let frame = cat.bundle("IBC 2024 adoption").unwrap();
     let all = citations();
     assert!(all.len() > 100, "found only {} citations", all.len());

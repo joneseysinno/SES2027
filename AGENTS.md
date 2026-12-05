@@ -57,10 +57,14 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     hand. See
     [docs/architecture/calculations.md](docs/architecture/calculations.md)
     and [ADR 0005](docs/decisions/0005-shared-values-and-code-library.md).
-11. **Code clauses and coefficients come from the code library**
-    (`crates/ses-codes/codes/*.code`, [docs/codes/](docs/codes/README.md)).
+11. **Code clauses and coefficients come from the code library**, whose
+    master copy is the database (ADR 0007; [docs/codes/](docs/codes/README.md)).
+    Read it through `ses_codes::master::load_catalog` or
+    `ses_codes::higraph::CodeHigraph`, not by parsing text. Library ids are
+    content addresses (`ses_codes::ids`): never `alloc_node` in space 21.
     Cite provisions that exist there (`ses-calcs` checks every citation);
-    add a missing one to the `.code` file, never code text, `?` if unsure.
+    until the library editor exists, add a missing one to the `.code` import
+    file, never code text, `?` if unsure.
 
 ## Before you finish
 

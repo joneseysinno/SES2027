@@ -2597,6 +2597,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "infinite-db-reader"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8a23970a33b945ba49c8c316d4aa4724ab17f18ac018554d9a2fe810a6bad8cd"
+dependencies = [
+ "infinite-db",
+]
+
+[[package]]
 name = "infinite-db-vkey"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4845,7 +4854,10 @@ dependencies = [
  "ses-calc",
  "ses-codes",
  "ses-criteria",
+ "ses-graph",
+ "ses-ports",
  "ses-wood",
+ "tempfile",
 ]
 
 [[package]]
@@ -4923,6 +4935,7 @@ name = "ses-graph"
 version = "0.1.0"
 dependencies = [
  "infinite-db",
+ "infinite-db-reader",
  "parking_lot",
  "rand 0.8.8",
  "serde_json",

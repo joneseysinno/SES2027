@@ -636,3 +636,95 @@ fn ten_thousand_nodes_list_and_reopen() {
         started.elapsed()
     );
 }
+
+#[test]
+fn link_as_uses_the_callers_id_and_only_rewrites_attrs() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let (a, b, c) = (put(&g, THING, "a"), put(&g, THING, "b"), put(&g, THING, "c"));
+    let edge = ses_ports::Edge {
+        id: EdgeId(0xC0DE),
+        kind: "t.x".into(),
+        endpoints: vec![Endpoint::new("s", a), Endpoint::new("o", b)],
+        attrs: attrs([("k", "1")]),
+    };
+    let made = g.apply(vec![Op::LinkAs(edge.clone())]).unwrap();
+    assert_eq!(made, vec![EdgeId(0xC0DE)]);
+    // Same edge again: nothing created, nothing written.
+    assert!(g.apply(vec![Op::LinkAs(edge.clone())]).unwrap().is_empty());
+    let mut changed = edge.clone();
+    changed.attrs = attrs([("k", "2")]);
+    g.apply(vec![Op::LinkAs(changed)]).unwrap();
+    assert_eq!(g.edge(EdgeId(0xC0DE)).unwrap().unwrap().attr("k"), Some("2"));
+    let mut moved = edge;
+    moved.endpoints[1].node = c;
+    assert!(g.apply(vec![Op::LinkAs(moved)]).is_err());
+    assert_eq!(g.edges_at(&b, None).unwrap().len(), 1);
+}
+
+#[test]
+fn a_higraph_is_read_from_flat_relationships() {
+    use ses_ports::lens::HigraphSpec;
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    // book ⊃ ch1 ⊃ s1, s2; set (blob) encloses book in region 7; s2 cites s1.
+    let book = put(&g, THING, "book");
+    let ch1 = put(&g, THING, "ch1");
+    let s1 = put(&g, THING, "s1");
+    let s2 = put(&g, THING, "s2");
+    let set = put(&g, OTHER, "set");
+    let stray = put(&g, THING, "stray");
+    let inside = |item, parent| {
+        Op::Link(NewEdge::new(
+            "t.in",
+            vec![Endpoint::new("item", item), Endpoint::new("in", parent)],
+        ))
+    };
+    g.apply(vec![
+        inside(ch1, book),
+        inside(s1, ch1),
+        inside(s2, ch1),
+        Op::Link(NewEdge::new(
+            "t.adopts",
+            vec![Endpoint::new("set", set), Endpoint::new("book", book)],
+        )),
+        Op::Link(NewEdge::new(
+            "t.cites",
+            vec![Endpoint::new("by", s2), Endpoint::new("of", s1)],
+        )),
+        Op::Link(NewEdge::new(
+            "t.ignored",
+            vec![Endpoint::new("a", stray), Endpoint::new("b", s1)],
+        )),
+    ])
+    .unwrap();
+    let spec = HigraphSpec {
+        spaces: vec![THING.id, OTHER.id],
+        ..Default::default()
+    }
+    .nest("t.in", "in", "item")
+    .member("t.adopts", "set", "book", 7)
+    .link("t.cites");
+    let v = g.higraph(&spec).unwrap();
+    assert!(v.report.is_clean(), "{:?}", v.report);
+    assert_eq!(v.parent_of(&s1), Some(ch1));
+    assert_eq!(v.ancestors(&s2), vec![ch1, book]);
+    assert_eq!(v.roots, vec![book]);
+    let mut kids = vec![s1, s2];
+    kids.sort();
+    assert_eq!(v.children_of(&ch1), kids.as_slice());
+    // Enclosure goes through nesting: the set encloses every section.
+    for n in [book, ch1, s1, s2] {
+        assert!(v.encloses(&set, &n), "{n}");
+    }
+    assert!(!v.encloses(&set, &stray));
+    assert_eq!(v.regions.get(&7), Some(&vec![book]));
+    assert_eq!(v.links.len(), 1);
+    assert_eq!(v.links_at(&s1, Some("t.cites")).count(), 1);
+
+    // A second container is reported, not repaired.
+    g.apply(vec![inside(s1, book)]).unwrap();
+    let v = g.higraph(&spec).unwrap();
+    assert_eq!(v.report.unresolved, vec![s1]);
+    assert_eq!(v.parent_of(&s1), None);
+}

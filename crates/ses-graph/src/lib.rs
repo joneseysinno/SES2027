@@ -25,6 +25,7 @@
 
 mod catalog;
 mod claims;
+mod lens;
 mod tx;
 
 #[cfg(test)]
@@ -45,7 +46,7 @@ use crate::catalog::Catalog;
 /// Folder inside the data directory that holds the ledger.
 pub const LEDGER_DIR: &str = "ledger";
 /// How long `apply` waits for the relationship index to catch up.
-const SEAL_DEADLINE: Duration = Duration::from_secs(5);
+pub(crate) const SEAL_DEADLINE: Duration = Duration::from_secs(5);
 /// Commits per write session before its log is retired and a new one opened.
 #[cfg(not(test))]
 const SESSION_COMMITS: u32 = 1024;
@@ -367,6 +368,13 @@ impl Graph for GraphDb {
 
     fn command(&self) -> Box<dyn Guard + '_> {
         Box::new(self.lock.lock())
+    }
+
+    fn higraph(
+        &self,
+        spec: &ses_ports::lens::HigraphSpec,
+    ) -> GraphResult<ses_ports::lens::HigraphView> {
+        lens::read(self, spec)
     }
 }
 

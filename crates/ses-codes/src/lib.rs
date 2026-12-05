@@ -26,13 +26,23 @@
 //!   `code.supersedes` diffs and adoption bundles. [`verify`] writes the
 //!   check list aj works through.
 //!
+//! * [`master`], [`ids`], [`higraph`], [`export`] (ADR 0007): the database
+//!   is the master copy. Ids are content addresses, the whole library reads
+//!   back from records and edges, [`higraph::CodeHigraph`] reads it as a
+//!   higraph (nesting, adoption and notation regions, links), and the
+//!   `.code` text is an import and export format.
+//!
 //! Licensing (plan §0): only identifiers, short paraphrased names and our
 //! own encoding. No code text.
 
 pub mod diff;
 pub mod document;
+pub mod export;
 pub mod expr;
+pub mod higraph;
+pub mod ids;
 pub mod library;
+pub mod master;
 pub mod outline;
 pub mod registry;
 pub mod resolve;

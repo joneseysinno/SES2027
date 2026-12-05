@@ -76,6 +76,12 @@ impl GraphDb {
                     }
                 }
                 Op::Link(new) => self.validate_endpoints(&new.kind, &new.endpoints)?,
+                Op::LinkAs(edge) => {
+                    self.validate_endpoints(&edge.kind, &edge.endpoints)?;
+                    if edge.id.0 == 0 {
+                        return Err(GraphError::Invalid("edge id 0 is reserved".into()));
+                    }
+                }
                 Op::UpdateEdge(edge) => self.validate_endpoints(&edge.kind, &edge.endpoints)?,
                 Op::Unlink(_) => {}
             }
@@ -122,6 +128,26 @@ impl GraphDb {
                     out.push(claims::link_claim(&edge));
                     edges.insert(id, Some(edge));
                     created.push(id);
+                    links_changed = true;
+                }
+                Op::LinkAs(edge) => {
+                    let prev = match edges.get(&edge.id) {
+                        Some(e) => e.clone(),
+                        None => self.edge(edge.id)?,
+                    };
+                    match prev {
+                        Some(prev) if prev == edge => continue,
+                        Some(prev) if prev.endpoints != edge.endpoints || prev.kind != edge.kind => {
+                            return Err(GraphError::Invalid(format!(
+                                "edge {:x} already links other nodes",
+                                edge.id.0
+                            )));
+                        }
+                        Some(_) => {}
+                        None => created.push(edge.id),
+                    }
+                    out.push(claims::link_claim(&edge));
+                    edges.insert(edge.id, Some(edge));
                     links_changed = true;
                 }
                 Op::UpdateEdge(edge) => {
