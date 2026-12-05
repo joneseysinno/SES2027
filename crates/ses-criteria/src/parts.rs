@@ -26,6 +26,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::geometry::{Axis, Block, RoofForm, Side, shared_edge};
 
+pub mod edit;
+pub mod starters;
+
+pub use edit::{Connection, Relation};
+
 /// Roof overhang beyond each wall face, horizontal, ft.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Overhangs {
@@ -73,12 +78,55 @@ impl Overhangs {
     }
 }
 
+/// What a foundation is built as. A label for now (the sheets read only
+/// its plan and top); foundation design reads it later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FoundationForm {
+    #[default]
+    Slab,
+    StemWall,
+    Icf,
+    Crawl,
+    Basement,
+}
+
+impl FoundationForm {
+    pub const ALL: [FoundationForm; 5] = [Self::Slab, Self::StemWall, Self::Icf, Self::Crawl, Self::Basement];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Slab => "slab",
+            Self::StemWall => "stem_wall",
+            Self::Icf => "icf",
+            Self::Crawl => "crawl",
+            Self::Basement => "basement",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        Self::ALL.into_iter().find(|f| f.id() == s).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Slab => "Slab on grade",
+            Self::StemWall => "Stem wall",
+            Self::Icf => "ICF wall",
+            Self::Crawl => "Crawl space",
+            Self::Basement => "Basement",
+        }
+    }
+}
+
 /// What a part is, and the numbers that belong to it alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PartKind {
     /// The bottom of a stack: the only part with a plan size of its own.
     Foundation {
+        #[serde(default)]
+        form: FoundationForm,
         length: f64,
         width: f64,
         /// Top above grade, ft.
@@ -88,6 +136,14 @@ pub enum PartKind {
         /// placed by a `beside` relationship, or at the origin.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<[f64; 2]>,
+    },
+    /// Continuous footing under a foundation; placed from the foundation
+    /// that sits on it.
+    Footing {
+        width_ft: f64,
+        thickness_ft: f64,
+        /// Bottom below grade, ft (frost depth or deeper).
+        bottom_ft: f64,
     },
     Floor {
         #[serde(default)]
@@ -120,7 +176,13 @@ pub enum PartKind {
         #[serde(default)]
         surface: Option<String>,
     },
-    /// A line of posts holding the free edge of an attached roof.
+    /// A beam along the free edge of an attached roof (or under another
+    /// beam's load), held up by what it is `held` by.
+    Beam {
+        #[serde(default)]
+        depth_ft: f64,
+    },
+    /// A line of posts holding the free edge of an attached roof, or a beam.
     Posts,
 }
 
@@ -128,6 +190,8 @@ impl PartKind {
     pub fn label(&self) -> &'static str {
         match self {
             Self::Foundation { .. } => "Foundation",
+            Self::Footing { .. } => "Footing",
+            Self::Beam { .. } => "Beam",
             Self::Floor { .. } => "Floor",
             Self::Wall { .. } => "Wall",
             Self::Roof { .. } => "Roof",
@@ -153,7 +217,9 @@ pub struct Part {
 #[serde(tag = "rel", rename_all = "snake_case")]
 pub enum Link {
     /// `upper` sits on every part in `lower` (a roof on its walls, walls on
-    /// a floor, a floor on walls or a foundation). Also the gravity path.
+    /// a floor, a floor on walls or a foundation, a foundation on its
+    /// footing). Also the gravity path. A foundation keeps its own plan,
+    /// so its `on` only carries load; its footing is placed under it.
     On { upper: String, lower: Vec<String> },
     /// A roof attached to a wall: its high edge `below_eave_ft` under the
     /// wall's top, projecting `depth_ft` out, starting `from_ft` along the
@@ -170,8 +236,8 @@ pub enum Link {
         #[serde(default)]
         width_ft: f64,
     },
-    /// The free edge of `part` (an attached roof) is held by `support`
-    /// (a post line).
+    /// The free edge of `part` (an attached roof, or a beam) is held by
+    /// `support` (a beam or a post line), which is placed along that edge.
     Held { part: String, support: String },
     /// Foundation `part` is against `side` of foundation `host`, shifted
     /// `offset_ft` along that side from its west or south end.
@@ -301,6 +367,9 @@ impl Structure {
         let mut placer: HashMap<&str, &Link> = HashMap::new();
         for l in &self.links {
             let id = l.placed();
+            if self.carries_only(l) {
+                continue;
+            }
             if placer.contains_key(id) {
                 out.flags.push(format!("{} is placed by two relationships; the first one is used.", self.name(id)));
                 continue;
@@ -343,9 +412,44 @@ impl Structure {
         out
     }
 
+    /// A foundation sitting on its footing: the link carries load but does
+    /// not place the foundation (it keeps its own plan).
+    fn carries_only(&self, l: &Link) -> bool {
+        matches!(l, Link::On { upper, .. } if matches!(self.part(upper).map(|p| &p.kind), Some(PartKind::Foundation { .. })))
+    }
+
+    /// The line along which `part` hands its load to what holds it: the
+    /// free (low) edge of an attached roof, or a beam's own line.
+    fn held_line(&self, part: &str, at: &Placed) -> Option<Rect> {
+        let r = at.rect;
+        match self.part(part).map(|p| &p.kind) {
+            Some(PartKind::Roof { .. }) => Some(match self.attached_side(part)? {
+                Side::South => Rect { x: r.x, y: r.y, length: r.length, width: 0.0 },
+                Side::North => Rect { x: r.x, y: r.y1(), length: r.length, width: 0.0 },
+                Side::West => Rect { x: r.x, y: r.y, length: 0.0, width: r.width },
+                Side::East => Rect { x: r.x1(), y: r.y, length: 0.0, width: r.width },
+            }),
+            Some(PartKind::Beam { .. } | PartKind::Posts) => Some(r),
+            _ => None,
+        }
+    }
+
     /// One part's box, once what it depends on is placed.
     fn place(&self, p: &Part, by: Option<&Link>, placed: &BTreeMap<String, Placed>, flags: &mut Vec<String>) -> Option<Placed> {
-        if let PartKind::Foundation { length, width, top_ft, at } = &p.kind {
+        if let PartKind::Footing { thickness_ft, bottom_ft, .. } = &p.kind {
+            // Under the foundation that sits on it.
+            let fdn = self.links.iter().find_map(|l| match l {
+                Link::On { upper, lower } if lower.iter().any(|x| x == &p.id) && self.carries_only(l) => Some(upper),
+                _ => None,
+            });
+            let Some(fdn) = fdn else {
+                flags.push(format!("{} has no foundation sitting on it.", self.name(&p.id)));
+                return None;
+            };
+            let f = placed.get(fdn)?;
+            return Some(Placed { rect: f.rect, bottom: -bottom_ft, top: thickness_ft - bottom_ft, stories: 0 });
+        }
+        if let PartKind::Foundation { length, width, top_ft, at, .. } = &p.kind {
             let rect = match (at, by) {
                 (Some([x, y]), _) => Rect { x: *x, y: *y, length: *length, width: *width },
                 (None, Some(Link::Beside { host, side, offset_ft, .. })) => {
@@ -380,8 +484,8 @@ impl Structure {
                         let eave = base + heel_ft;
                         Placed { rect, bottom: eave, top: eave, stories }
                     }
-                    PartKind::Posts => Placed { rect, bottom: base, top: base, stories },
-                    PartKind::Foundation { .. } => unreachable!(),
+                    PartKind::Posts | PartKind::Beam { .. } => Placed { rect, bottom: base, top: base, stories },
+                    PartKind::Foundation { .. } | PartKind::Footing { .. } => unreachable!(),
                 })
             }
             Link::Attached { host, below_eave_ft, depth_ft, from_ft, width_ft, .. } => {
@@ -416,16 +520,21 @@ impl Structure {
                 Some(Placed { rect, bottom: high - rise, top: high, stories: 1 })
             }
             Link::Held { part, .. } => {
-                // The post line runs along the roof's free (low) edge.
-                let roof = placed.get(part)?;
-                let (host_side, r) = (self.attached_side(part)?, roof.rect);
-                let rect = match host_side {
-                    Side::South => Rect { x: r.x, y: r.y, length: r.length, width: 0.0 },
-                    Side::North => Rect { x: r.x, y: r.y1(), length: r.length, width: 0.0 },
-                    Side::West => Rect { x: r.x, y: r.y, length: 0.0, width: r.width },
-                    Side::East => Rect { x: r.x1(), y: r.y, length: 0.0, width: r.width },
+                // Along the held part's free edge, under it.
+                let held = placed.get(part)?;
+                let Some(rect) = self.held_line(part, held) else {
+                    flags.push(format!("{} is held by {}, but only an attached roof or a beam is held.", self.name(part), self.name(&p.id)));
+                    return None;
                 };
-                Some(Placed { rect, bottom: 0.0, top: roof.bottom, stories: 0 })
+                let top = held.bottom;
+                Some(match &p.kind {
+                    PartKind::Beam { depth_ft } => Placed { rect, bottom: top - depth_ft, top, stories: 0 },
+                    PartKind::Posts => Placed { rect, bottom: 0.0, top, stories: 0 },
+                    _ => {
+                        flags.push(format!("{} holds {}, but only a beam or posts hold.", self.name(&p.id), self.name(part)));
+                        return None;
+                    }
+                })
             }
             Link::Beside { .. } => {
                 flags.push(format!("Only a foundation is placed \"beside\" another ({}).", self.name(&p.id)));
@@ -528,7 +637,7 @@ impl Structure {
             s.parts.push(Part {
                 id: id("fdn"),
                 name: format!("{} foundation", b.name),
-                kind: PartKind::Foundation { length: b.length, width: b.width, top_ft: 0.0, at },
+                kind: PartKind::Foundation { form: FoundationForm::Slab, length: b.length, width: b.width, top_ft: 0.0, at },
             });
             if let Some((a, side, offset)) = beside {
                 s.links.push(Link::Beside { part: id("fdn"), host: format!("{}/fdn", a.id), side, offset_ft: r6(offset) });
@@ -581,7 +690,9 @@ impl Structure {
         for p in &self.parts {
             let at = r.placed.get(&p.id);
             let line = match (&p.kind, at) {
-                (PartKind::Foundation { length, width, .. }, Some(a)) => format!("{} · {} × {} ft at ({}, {})", p.name, fmt(*length), fmt(*width), fmt(a.rect.x), fmt(a.rect.y)),
+                (PartKind::Foundation { form, length, width, .. }, Some(a)) => format!("{} · {}, {} × {} ft at ({}, {})", p.name, form.label(), fmt(*length), fmt(*width), fmt(a.rect.x), fmt(a.rect.y)),
+                (PartKind::Footing { width_ft, bottom_ft, .. }, Some(_)) => format!("{} · {} ft wide, bottom {} ft below grade", p.name, fmt(*width_ft), fmt(*bottom_ft)),
+                (PartKind::Beam { depth_ft }, Some(a)) => format!("{} · {} ft deep, top {} ft", p.name, fmt(*depth_ft), fmt(a.top)),
                 (PartKind::Floor { thickness_ft }, Some(a)) => format!("{} · top {} ft (thickness {} ft)", p.name, fmt(a.top), fmt(*thickness_ft)),
                 (PartKind::Wall { height_ft, parapet_ft, .. }, Some(a)) => {
                     let par = if *parapet_ft > 0.0 { format!(", parapet {} ft", fmt(*parapet_ft)) } else { String::new() };
@@ -607,7 +718,7 @@ mod tests {
 
     fn house() -> Structure {
         let mut s = Structure::default();
-        s.parts.push(Part { id: "fdn".into(), name: "Foundation".into(), kind: PartKind::Foundation { length: 40.0, width: 28.0, top_ft: 0.0, at: None } });
+        s.parts.push(Part { id: "fdn".into(), name: "Foundation".into(), kind: PartKind::Foundation { form: FoundationForm::Slab, length: 40.0, width: 28.0, top_ft: 0.0, at: None } });
         s.parts.push(Part { id: "f1".into(), name: "Floor 1".into(), kind: PartKind::Floor { thickness_ft: 0.0 } });
         s.links.push(Link::On { upper: "f1".into(), lower: vec!["fdn".into()] });
         let mut walls = Vec::new();

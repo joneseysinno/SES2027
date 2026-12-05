@@ -1,6 +1,6 @@
 # 0013 The building is connected parts; blocks are made from them
 
-Status: Accepted 2026-12-05 (phase A: model, storage, migration)
+Status: Accepted 2026-12-05 (phase A: model, storage, migration; phase B: parts editor)
 Context: Blocks (ADR 0009) are boxes placed in absolute plan coordinates.
 They are slow to enter (a porch is a whole block with its own x and y),
 have nowhere for overhangs, and do not know that a roof sits on walls that
@@ -45,11 +45,25 @@ side, offset), each with attr `order` so they read back in entered order.
 Criteria saved as `criteria.block` nodes are read as blocks and given
 parts; the next save writes parts and removes the block nodes.
 
+Phase B (the parts editor, `suites/analysis-ui/src/parts_editor.rs`):
+the geometry screen shows the parts as a graph, one row per rank up the
+load path (`Structure::ranks`: footings and posts at the bottom, roofs on
+top), lines for relationships (solid sits on, dashed attached, dotted
+held). Click a part to edit its numbers and connections, or connect it to
+another part (`Structure::connect`, which says why a pair cannot take a
+relationship). "Add" puts a part next to the selection connected the
+obvious way (four walls on a floor, a roof on that story's walls, a porch
+roof attached to a wall, a beam then posts holding it). Roof overhangs are
+set for the gable ends or the eaves in one go, or per side. Starters:
+one story, two story, and aj's house (ICF on a footing, 8:12 main roof
+with gable-end overhangs, two 5:12 porch roofs on the upper walls level
+with the eave, each held by a beam on posts). New parts: `Footing` (placed
+under the foundation that sits on it; a foundation's own `on` carries load
+only), `Beam` (held along an attached roof's free edge, holding posts), and
+`FoundationForm` (slab, stem wall, ICF, crawl, basement). The block editor
+remains, folded away, for simple boxes only.
+
 Consequences:
-* Phase B: a stack editor (quick starts, add story, add porch, add wing,
-  overhangs in one click for all four sides or per side). Until then the
-  block editor stays, and turns itself off when the parts hold something
-  blocks cannot show.
 * Phase C: checks that need parts (ice dams on eave overhangs, overhang
   and attached-canopy wind, porch sliding width, seismic weight from part
   dead loads). Overhangs and heels are stored but not yet used by loads.

@@ -319,7 +319,7 @@ struct PartRec {
     id: String,
     #[n(1)]
     name: String,
-    /// 0 foundation, 1 floor, 2 wall, 3 roof, 4 posts.
+    /// 0 foundation, 1 floor, 2 wall, 3 roof, 4 posts, 5 footing, 6 beam.
     #[n(2)]
     kind: u8,
     /// Foundation plan size, ft.
@@ -353,6 +353,9 @@ struct PartRec {
     overhang: Option<Vec<f64>>,
     #[n(14)]
     surface: Option<String>,
+    /// Footing bottom below grade, or beam depth, ft.
+    #[n(15)]
+    depth: Option<f64>,
 }
 
 const SIDES: [ses_criteria::Side; 4] = [
@@ -389,9 +392,11 @@ impl From<&ses_criteria::Part> for PartRec {
             reversed: None,
             overhang: None,
             surface: None,
+            depth: None,
         };
         match &p.kind {
-            K::Foundation { length, width, top_ft, at } => {
+            K::Foundation { form, length, width, top_ft, at } => {
+                r.form = Some(ses_criteria::FoundationForm::ALL.iter().position(|x| x == form).unwrap_or(0) as u8);
                 r.length = Some(*length);
                 r.width = Some(*width);
                 r.height = *top_ft;
@@ -419,6 +424,16 @@ impl From<&ses_criteria::Part> for PartRec {
                 r.surface = surface.clone();
             }
             K::Posts => r.kind = 4,
+            K::Footing { width_ft, thickness_ft, bottom_ft } => {
+                r.kind = 5;
+                r.width = Some(*width_ft);
+                r.height = *thickness_ft;
+                r.depth = Some(*bottom_ft);
+            }
+            K::Beam { depth_ft } => {
+                r.kind = 6;
+                r.depth = Some(*depth_ft);
+            }
         }
         r
     }
@@ -429,6 +444,7 @@ impl From<PartRec> for ses_criteria::Part {
         use ses_criteria::PartKind as K;
         let kind = match r.kind {
             0 => K::Foundation {
+                form: ses_criteria::FoundationForm::ALL.get(r.form.unwrap_or(0) as usize).copied().unwrap_or_default(),
                 length: r.length.unwrap_or(0.0),
                 width: r.width.unwrap_or(0.0),
                 top_ft: r.height,
@@ -453,6 +469,8 @@ impl From<PartRec> for ses_criteria::Part {
                     surface: r.surface,
                 }
             }
+            5 => K::Footing { width_ft: r.width.unwrap_or(0.0), thickness_ft: r.height, bottom_ft: r.depth.unwrap_or(0.0) },
+            6 => K::Beam { depth_ft: r.depth.unwrap_or(0.0) },
             _ => K::Posts,
         };
         ses_criteria::Part { id: r.id, name: r.name, kind }
