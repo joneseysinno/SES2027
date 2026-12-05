@@ -206,6 +206,35 @@ impl<'a> Frame<'a> {
         Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
     }
 
+    /// Evaluate the formula at provision `loc` (`12.8-3`, `12.14.8.1`),
+    /// for outputs several provisions share (Cs limits, V).
+    pub fn eval_at(&self, family: &str, loc: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        let ed = self.edition(family).ok_or_else(|| CalcError::Invalid(format!("no {family} in the adoption")))?;
+        let p = ed
+            .provision(loc)
+            .filter(|p| !p.formulas.is_empty())
+            .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no formula in the code library", ed.id)))?;
+        let map: HashMap<String, f64> = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
+        let value = p.formulas[0]
+            .formula
+            .expr
+            .eval(&map)
+            .map_err(|e| CalcError::Invalid(format!("{} {}: {e}", ed.id, p.loc)))?;
+        Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
+    }
+
+    /// Read `output` from the table at provision `loc` at `keys`.
+    pub fn lookup_at(&self, family: &str, loc: &str, output: &str, keys: &[&str]) -> Result<Cited, CalcError> {
+        let (cite, l) = self
+            .table(family, loc)
+            .ok_or_else(|| CalcError::Invalid(format!("{} {loc} has no table", self.edition_id(family))))?;
+        let verify = l.row(keys).is_some_and(|r| r.verify);
+        let value = l
+            .value(keys, output)
+            .ok_or_else(|| CalcError::Invalid(format!("{} {} has no {output} for {}", cite.edition, cite.loc, keys.join(" "))))?;
+        Ok(Cited { value, cite: Cite { verify: cite.verify || verify, ..cite } })
+    }
+
     /// The first lookup in the adopted edition that gives `output`.
     fn lookup_def(&self, family: &str, output: &str) -> Option<(&'a EditionDoc, &'a Provision, &'a LookupDef)> {
         let ed = self.edition(family)?;
@@ -215,6 +244,16 @@ impl<'a> Frame<'a> {
                 .find(|l| l.outputs.iter().any(|o| o == output))
                 .map(|l| (ed, p, l))
         })
+    }
+
+    /// The table at provision `loc` of the adopted edition, with its cite.
+    /// Use when several provisions tabulate the same outputs (strength and
+    /// ASD combinations both give `fD`).
+    pub fn table(&self, family: &str, loc: &str) -> Option<(Cite, &'a ses_codes::outline::LookupDef)> {
+        let ed = self.edition(family)?;
+        let p = ed.provision(loc)?;
+        let l = p.lookups.first()?;
+        Some((Self::cite_of(ed, p, false), l))
     }
 
     /// Read `output` from the adopted edition's table for it, at `keys`.

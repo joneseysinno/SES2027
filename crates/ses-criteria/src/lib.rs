@@ -4,6 +4,7 @@ pub mod combinations;
 pub mod frame;
 pub mod geometry;
 pub mod roof_snow;
+pub mod seismic_building;
 pub mod loads;
 pub mod sheet;
 pub mod site;
@@ -22,13 +23,14 @@ pub use site::{
     evaluate_design_criteria, evaluate_seismic, evaluate_site, evaluate_snow, evaluate_snow_in,
     evaluate_wind_site,
     validate_seismic, validate_site, validate_snow, validate_wind_site, BUILDING_LOADS_ID,
-    CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
+    CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
 pub use site::{ID, VERSION};
 pub use values::{CriteriaValue, criteria_values, criteria_values_in};
 pub use frame::{Adoption, Cite, Cited, Frame};
+pub use seismic_building::{SeismicBuildingCriteria, SeismicBuildingSheet, evaluate_seismic_building, seismic_building};
 pub use sheet::{
     SheetLine, SheetPod, SiteCriteriaSheet, apply_presumptive_soil, evaluate_site_sheet,
     evaluate_site_sheet_in, flat_roof,

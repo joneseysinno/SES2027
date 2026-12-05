@@ -13,6 +13,7 @@ mod page_save;
 mod print;
 mod ratios;
 mod retaining_wall;
+mod seismic_criteria;
 mod result_views;
 mod suite;
 mod tree;

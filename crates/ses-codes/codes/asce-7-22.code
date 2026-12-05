@@ -78,6 +78,10 @@ sym D D[12] load.effect
 sym Fp Fp seismic.fp
 sym Wp Wp seismic.wp
 sym ka ka seismic.ka
+sym k k seismic.k
+sym pws p[sE] seismic.snow_psf
+sym F12 F[12.14] seismic.simplified_f
+sym stories N[st] building.stories
 sym Lf Lf seismic.lf
 sym PGA PGA seismic.pga
 sym FPGA FPGA seismic.fpga
@@ -149,18 +153,19 @@ sec 2.3.1 | Basic combinations ?
   lookup combo alt -> fD fL fLr fS fR fW
   row 1 - | 1.4 0 0 0 0 0
   row 2 Lr | 1.2 1.6 0.5 0 0 0
-  row 2 S | 1.2 1.6 0 0.5 0 0
+  row 2 S | 1.2 1.6 0 0.3 0 0
   row 2 R | 1.2 1.6 0 0 0.5 0
   row 3 Lr+L | 1.2 1.0 1.6 0 0 0
   row 3 Lr+W | 1.2 0 1.6 0 0 0.5
-  row 3 S+L | 1.2 1.0 0 1.6 0 0
-  row 3 S+W | 1.2 0 0 1.6 0 0.5
+  row 3 S+L | 1.2 1.0 0 1.0 0 0
+  row 3 S+W | 1.2 0 0 1.0 0 0.5
   row 3 R+L | 1.2 1.0 0 0 1.6 0
   row 3 R+W | 1.2 0 0 0 1.6 0.5
   row 4 Lr | 1.2 1.0 0.5 0 0 1.0
-  row 4 S | 1.2 1.0 0 0.5 0 1.0
+  row 4 S | 1.2 1.0 0 0.3 0 1.0
   row 4 R | 1.2 1.0 0 0 0.5 1.0
   row 5 - | 0.9 0 0 0 0 1.0
+  change snow is strength level (risk-targeted pg): 1.0S where principal, 0.3S as companion (was 1.6S and 0.5S)
   note L factor in 3 and 4 may be 0.5 where Lo is 100 psf or less, except garages and public assembly (exception 1)
 sec 2.3.2 | Load combinations including flood load
 sec 2.3.3 | Load combinations including atmospheric ice loads
@@ -177,16 +182,17 @@ sec 2.4.1 | Basic combinations
   row 1 - | 1.0 0 0 0 0 0
   row 2 - | 1.0 1.0 0 0 0 0
   row 3 Lr | 1.0 0 1.0 0 0 0
-  row 3 S | 1.0 0 0 1.0 0 0
+  row 3 S | 1.0 0 0 0.7 0 0
   row 3 R | 1.0 0 0 0 1.0 0
   row 4 Lr | 1.0 0.75 0.75 0 0 0
-  row 4 S | 1.0 0.75 0 0.75 0 0
+  row 4 S | 1.0 0.75 0 0.525 0 0
   row 4 R | 1.0 0.75 0 0 0.75 0
   row 5 - | 1.0 0 0 0 0 0.6
   row 6 Lr | 1.0 0.75 0.75 0 0 0.45
-  row 6 S | 1.0 0.75 0 0.75 0 0.45
+  row 6 S | 1.0 0.75 0 0.525 0 0.45
   row 6 R | 1.0 0.75 0 0 0.75 0.45
   row 7 - | 0.6 0 0 0 0 0.6
+  change snow enters as 0.7S (strength-level snow converted to allowable)
 sec 2.4.2 | Load combinations including flood load
 sec 2.4.3 | Load combinations including atmospheric ice loads
 sec 2.4.4 | Load combinations including self-straining forces and effects
@@ -436,6 +442,12 @@ sec 12.4.3 | Seismic load effect including overstrength
 eq 12.4-7 | Horizontal seismic load effect with overstrength
   expr Emh = Omega0*QE
   golden Omega0=2.5 QE=10 -> Emh=25
+sec 12.7.2 | Effective seismic weight ?
+  expr pws = if(pf > 45, 0.15*pf, 0)
+  golden pf=60 -> pws=9
+  golden pf=40 -> pws=0
+  change 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level ?
+  note snow part of W per square foot of roof; also 25 percent of storage live, partitions at least 10 psf, permanent equipment
 sec 12.8 | Equivalent lateral force procedure
 eq 12.8-1 | Seismic base shear
   expr V = CsE*W
@@ -465,6 +477,12 @@ tab 12.8-2 | Values of approximate period parameters
   row concrete_moment_frame | 0.016 0.9
   row steel_ebf_brb | 0.03 0.75
   row all_other | 0.02 0.75
+sec 12.8.3 | Vertical distribution of seismic forces
+  expr k = min(2, max(1, 0.75 + 0.5*T))
+  golden T=0.3 -> k=1
+  golden T=1.5 -> k=1.5
+  golden T=3 -> k=2
+  note Fx = Cvx V with Cvx = wx hx^k over the sum of wi hi^k; k interpolates from 1 at 0.5 s to 2 at 2.5 s
 sec 12.10 | Diaphragms, chords, and collectors
 sec 12.10.1.1 | Diaphragm design forces
 sec 12.10.2.1 | Collector elements requiring load combinations with overstrength
@@ -483,6 +501,18 @@ eq 12.11-2 | Amplification factor for diaphragm flexibility
   golden Lf=150 -> ka=2.0
 sec 12.12 | Drift and deformation
 sec 12.14 | Simplified alternative structural design criteria for simple bearing wall or building frame systems
+sec 12.14.1.1 | Simplified design procedure limitations ?
+  note Risk Category I or II; Site Class not E or F; at most three stories above grade; bearing wall or building frame system; plus the regularity and diaphragm limits the engineer confirms
+sec 12.14.8.1 | Seismic base shear ?
+  expr V = F12*SDS*W/Rsys
+  golden F12=1.1 SDS=1.0 W=100 Rsys=6.5 -> V=16.923077
+  lookup stories -> F12
+  row 1 | 1.0
+  row 2 | 1.1
+  row 3 | 1.2
+  note SDS here from SS taken no greater than 1.5
+sec 12.14.8.2 | Vertical distribution ?
+  note Fx = wx/W V
 ch 13 | Seismic design requirements for nonstructural components
 ch 14 | Material-specific seismic design and detailing requirements
 ch 15 | Seismic design requirements for nonbuilding structures
