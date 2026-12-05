@@ -130,6 +130,13 @@ pub struct Block {
     /// east side of its house).
     #[serde(default, skip_serializing_if = "is_false")]
     pub reversed: bool,
+    /// Roof overhang beyond the walls on each side, horizontal, ft.
+    #[serde(default, skip_serializing_if = "crate::parts::Overhangs::is_zero")]
+    pub overhang: crate::parts::Overhangs,
+    /// An attached (porch) roof: no walls of its own; its high edge is on
+    /// the wall of its house.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub porch: bool,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -157,7 +164,29 @@ impl Block {
             stories: 1,
             roof_surface: Some("roof".into()),
             reversed: false,
+            overhang: Default::default(),
+            porch: false,
         }
+    }
+
+    /// True when `side` is an eave (snow and water leave the roof over it):
+    /// across the ridge of a gable, every side of a hip, the low side of a
+    /// mono, any side of a flat roof.
+    pub fn is_eave(&self, side: Side) -> bool {
+        match self.roof {
+            RoofForm::Flat | RoofForm::Hip => true,
+            RoofForm::Gable => side.axis() != self.ridge,
+            RoofForm::Mono => side != self.mono_high_side() && side.axis() != self.ridge,
+        }
+    }
+
+    /// The largest overhang on an eave side, ft.
+    pub fn eave_overhang(&self) -> f64 {
+        [Side::North, Side::South, Side::East, Side::West]
+            .into_iter()
+            .filter(|s| self.is_eave(*s))
+            .map(|s| self.overhang.get(s))
+            .fold(0.0, f64::max)
     }
 
     /// The high edge of a mono roof.
@@ -548,6 +577,19 @@ pub fn elevation_view(g: &BuildingGeometry, across: Axis) -> View {
             }
         }
         items.push(Item::Region { id: format!("elev-{}", b.id), points: pts, fill: Fill::Structure });
+        // Overhangs past the walls at the page ends: at the eave on an eave
+        // side, along the top at a gable end.
+        let (left, right) = match across {
+            Axis::X => (Side::West, Side::East),
+            Axis::Y => (Side::South, Side::North),
+        };
+        for (side, at, dir) in [(left, s0, -1.0), (right, s1, 1.0)] {
+            let oh = b.overhang.get(side);
+            if oh > 0.0 {
+                let y = if b.is_eave(side) || b.roof == RoofForm::Flat { e } else { r };
+                items.push(Item::Line { a: [at, y], b: [at + dir * oh, y], stroke: Stroke::Outline });
+            }
+        }
         if b.parapet_ft > 0.0 {
             items.push(Item::Line { a: [s0, e], b: [s0, e + b.parapet_ft], stroke: Stroke::Outline });
             items.push(Item::Line { a: [s1, e], b: [s1, e + b.parapet_ft], stroke: Stroke::Outline });

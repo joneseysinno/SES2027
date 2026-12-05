@@ -284,3 +284,5 @@ q wind.effective_area | ft² | Effective wind area of a component
 q wind.p_min_wall | psf | Minimum MWFRS wind load on walls
 q wind.p_min_roof | psf | Minimum MWFRS wind load on roofs
 q wind.mwfrs_shear | kips | MWFRS wind base shear in one direction
+q snow.ice_dam | psf | Ice dam load on eave overhangs
+q wind.overhang_uplift | psf | Net upward pressure on a roof overhang or attached roof

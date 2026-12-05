@@ -105,7 +105,8 @@ fn levels(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Ve
         let n = b.stories.max(1);
         let hs = b.eave_ft / n as f64;
         let area = b.length * b.width;
-        let perim = 2.0 * (b.length + b.width);
+        // A porch roof has no walls of its own (its posts weigh little).
+        let perim = if b.porch { 0.0 } else { 2.0 * (b.length + b.width) };
         let roof_psf = surface_dead(c, b.roof_surface.as_deref(), SurfaceKind::Roof).map_or(0.0, |r| r.1);
         for i in 1..=n {
             let elev = hs * i as f64;
