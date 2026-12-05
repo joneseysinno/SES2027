@@ -3,6 +3,9 @@
   "version": "3.0.0",
   "input": {
     "adoption": "ibc2024",
+    "building": {
+      "blocks": []
+    },
     "code": "ibc",
     "materials": {
       "concrete_fc_psi": 2500.0,
@@ -57,6 +60,9 @@
   "bound": {
     "criteria": {
       "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,

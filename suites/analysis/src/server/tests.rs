@@ -876,3 +876,48 @@ fn the_code_library_reads_for_everyone_and_only_engineers_check_it() {
     // Not a library node.
     assert!(w.svc.code_item(engineer.person).is_err());
 }
+
+#[test]
+fn building_blocks_are_part_nodes_and_a_roof_step_is_an_adjoins_edge() {
+    use ses_criteria::{Block, RoofForm};
+    use ses_ports::GraphExt;
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let flat = |id: &str, x: f64, len: f64, eave: f64| Block {
+        x,
+        length: len,
+        width: 30.0,
+        eave_ft: eave,
+        roof: RoofForm::Flat,
+        ..Block::new(id, id)
+    };
+    save_with(&w, &eng, project, |c| {
+        c.building.blocks = vec![flat("b1", 0.0, 40.0, 20.0), flat("b2", 40.0, 60.0, 10.0)];
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(read.criteria.building.blocks.len(), 2);
+    assert_eq!(read.criteria.building.blocks[1].id, "b2", "entry order kept");
+
+    let parts: Vec<_> = w
+        .graph
+        .edges_at(&w.graph.follow(&project, crate::kinds::CRITERIA, "criteria").unwrap().unwrap(), Some(crate::kinds::BLOCK))
+        .unwrap();
+    assert_eq!(parts.len(), 2);
+    let upper = parts.iter().find(|e| e.attr("order") == Some("0000")).unwrap().role("part").unwrap();
+    let adj = w.graph.edges_at(&upper, Some(crate::kinds::ADJOINS)).unwrap();
+    assert_eq!(adj.len(), 1);
+    assert_eq!(adj[0].attr("height"), Some("10"));
+    assert_eq!(adj[0].attr("lu_lower"), Some("60"));
+
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    let h = vs.iter().find(|v| v.key == "step/b1-b2/height").unwrap();
+    assert_eq!(h.value, 10.0);
+
+    // Raising the low block removes the step, and the old part nodes go.
+    save_with(&w, &eng, project, |c| c.building.blocks[1].eave_ft = 20.0);
+    assert!(w.graph.get(&upper).unwrap().is_none(), "blocks are replaced on save");
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    assert!(vs.iter().all(|v| !v.key.starts_with("step/")));
+}

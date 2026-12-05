@@ -38,7 +38,7 @@ pub struct SheetLine {
 }
 
 impl SheetLine {
-    fn num(key: &str, symbol: &str, label: &str, value: f64, unit: &str, source: impl Into<String>) -> Self {
+    pub(crate) fn num(key: &str, symbol: &str, label: &str, value: f64, unit: &str, source: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             symbol: symbol.into(),
@@ -52,7 +52,7 @@ impl SheetLine {
         }
     }
 
-    fn text(key: &str, label: &str, text: impl Into<String>, source: impl Into<String>) -> Self {
+    pub(crate) fn text(key: &str, label: &str, text: impl Into<String>, source: impl Into<String>) -> Self {
         Self {
             key: key.into(),
             symbol: String::new(),
@@ -66,13 +66,13 @@ impl SheetLine {
         }
     }
 
-    fn cite(mut self, cite: Option<Cite>) -> Self {
+    pub(crate) fn cite(mut self, cite: Option<Cite>) -> Self {
         self.cite = cite;
         self
     }
 
     /// Mark as a shared value of `concept`.
-    fn value_of(mut self, concept: &str) -> Self {
+    pub(crate) fn value_of(mut self, concept: &str) -> Self {
         self.concept = Some(concept.into());
         self
     }

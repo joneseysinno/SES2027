@@ -14,6 +14,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0006](0006-design-codes-in-the-graph.md) | Design codes are a graph of editions, provisions and encodings | Accepted 2026-12-05 |
 | [0007](0007-code-library-database-is-master.md) | The database is the master copy of the code library; the higraph is read from it | Accepted 2026-12-05 |
 | [0008](0008-criteria-sheets-in-an-adopted-code-frame.md) | Criteria sheets read the code library in the project's adopted frame | Accepted 2026-12-05 |
+| [0009](0009-building-geometry-as-part-nodes.md) | Building geometry is part nodes joined by step hyperedges | Accepted 2026-12-05 |
 
 ## Template
 

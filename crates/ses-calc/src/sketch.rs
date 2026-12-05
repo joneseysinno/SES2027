@@ -16,6 +16,14 @@ pub struct Sketch {
     pub warnings: Vec<String>,
 }
 
+/// One named picture of a set (plan, an elevation, a section at a step).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct View {
+    pub id: String,
+    pub title: String,
+    pub sketch: Sketch,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Item {

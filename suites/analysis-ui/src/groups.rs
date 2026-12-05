@@ -42,6 +42,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     // Seismic and site wind are pods of the site sheet now; their old ids
     // open it.
     (ses_criteria::SEISMIC_ID, SheetGroup::DesignCriteria, false),
+    (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::SNOW_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::WIND_SITE_ID, SheetGroup::DesignCriteria, false),
     (

@@ -54,11 +54,11 @@ impl SiteHead {
     }
 }
 
-fn status_commands(save: ProjectCriteriaSave) -> Element {
+pub(super) fn status_commands(save: ProjectCriteriaSave) -> Element {
     save.status_bar()
 }
 
-fn project_picker(save: ProjectCriteriaSave, scope: Option<ReadSignal<String>>) -> Element {
+pub(super) fn project_picker(save: ProjectCriteriaSave, scope: Option<ReadSignal<String>>) -> Element {
     if scope.is_some() {
         return rsx! {};
     }
@@ -69,7 +69,7 @@ fn project_picker(save: ProjectCriteriaSave, scope: Option<ReadSignal<String>>) 
     }
 }
 
-fn use_history_restore(save: ProjectCriteriaSave, generation: Signal<u64>) {
+pub(super) fn use_history_restore(save: ProjectCriteriaSave, generation: Signal<u64>) {
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         use_effect(move || {
             let Some(entry) = restore() else {
@@ -96,7 +96,7 @@ pub fn DesignCriteriaWorkbench() -> Element {
     rsx! { SiteCriteriaWorkbench {} }
 }
 
-const SHEET_CSS: &str = r#"
+pub(super) const SHEET_CSS: &str = r#"
 .sheet-pod table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .sheet-pod td { padding: 4px 8px; border-bottom: 1px solid var(--line, #ddd); vertical-align: top; }
 .sheet-pod td.sym { width: 64px; font-style: italic; }
