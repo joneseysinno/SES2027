@@ -20,6 +20,9 @@ pub fn evaluate(src: &str, field_unit: &str) -> Result<f64, String> {
     if src.is_empty() {
         return Err("Enter a number or expression".into());
     }
+    if field_unit.trim() == SLOPE_UNIT {
+        return evaluate_slope(src);
+    }
     let mut p = Parser {
         bytes: src.as_bytes(),
         i: 0,
@@ -33,6 +36,47 @@ pub fn evaluate(src: &str, field_unit: &str) -> Result<f64, String> {
         return Err("Result is not a finite number".into());
     }
     q.in_unit(field_unit)
+}
+
+/// Field unit for a roof slope stored as rise per 12 of run. A slope is a
+/// ratio: the length units cancel, so the field takes `6:12`, `3:4`, `6`
+/// (rise in 12), or an angle such as `26.57deg`.
+pub const SLOPE_UNIT: &str = ":12";
+
+fn evaluate_slope(src: &str) -> Result<f64, String> {
+    let mut p = Parser {
+        bytes: src.as_bytes(),
+        i: 0,
+    };
+    let rise = p.parse_expr()?;
+    let q = if p.peek() == Some(b':') {
+        p.bump();
+        let run = p.parse_expr()?;
+        if rise.dims != run.dims {
+            return Err("Rise and run need the same units".into());
+        }
+        if run.si == 0.0 {
+            return Err("Run cannot be zero".into());
+        }
+        12.0 * rise.si / run.si
+    } else if rise.dims == ANGLE {
+        if !(0.0..std::f64::consts::FRAC_PI_2).contains(&rise.si) {
+            return Err("Angle must be from 0 to under 90 deg".into());
+        }
+        12.0 * rise.si.tan()
+    } else if rise.dims.is_none() {
+        rise.si
+    } else {
+        return Err("Enter a slope like 6:12, 6 (rise in 12), or an angle like 30deg".into());
+    };
+    p.skip_ws();
+    if p.i < p.bytes.len() {
+        return Err("Unexpected characters after expression".into());
+    }
+    if !q.is_finite() || q < 0.0 {
+        return Err("Slope must be zero or more".into());
+    }
+    Ok(q)
 }
 
 // ---------- dimensions and unit catalog ----------
@@ -660,7 +704,7 @@ impl<'a> Parser<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::{evaluate, format_number};
+    use super::{SLOPE_UNIT, evaluate, format_number};
 
     fn ev(src: &str) -> f64 {
         evaluate(src, "").unwrap()
@@ -735,6 +779,20 @@ mod tests {
         assert!(evaluate("12ft", "psf").is_err());
         assert!(evaluate("12ft*15psf", "ft").is_err());
         assert!(evaluate("10ft+5psf", "ft").is_err());
+    }
+
+    #[test]
+    fn slope_is_a_ratio() {
+        let ok = |s: &str| evaluate(s, SLOPE_UNIT).unwrap();
+        assert!((ok("6:12") - 6.0).abs() < 1e-9);
+        assert!((ok("6") - 6.0).abs() < 1e-9);
+        assert!((ok("3:4") - 9.0).abs() < 1e-9);
+        assert!((ok("6in:1ft") - 6.0).abs() < 1e-9);
+        assert!((ok("45deg") - 12.0).abs() < 1e-9);
+        assert!((ok("1.5 : 12") - 1.5).abs() < 1e-9);
+        assert!(evaluate("6in:12", SLOPE_UNIT).is_err());
+        assert!(evaluate("6:0", SLOPE_UNIT).is_err());
+        assert!(evaluate("6ft", SLOPE_UNIT).is_err());
     }
 
     #[test]

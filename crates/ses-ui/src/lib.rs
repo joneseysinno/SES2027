@@ -28,6 +28,7 @@ mod time;
 mod tree;
 
 pub use action::{Action, use_action};
+pub use expr::SLOPE_UNIT;
 pub use components::{
     Badge, Banner, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue, ProjectLabel,
     RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,

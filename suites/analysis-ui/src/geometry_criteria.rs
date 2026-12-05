@@ -193,7 +193,8 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                             {block_num(save, generation, i, "Parapet", b.parapet_ft, |b, v| b.parapet_ft = v)}
                             if b.roof != RoofForm::Flat {
                                 EngineerInput {
-                                    label: "Pitch", unit: "in/12", value: Some(b.pitch),
+                                    label: "Pitch", unit: ses_ui::SLOPE_UNIT.to_string(), value: Some(b.pitch),
+                                    summary: "Rise over run. Enter 6:12, 3:4, 6 (rise in 12), or an angle like 26.57deg.",
                                     on_value: move |v: Option<f64>| if let Some(v) = v {
                                         edit_block(save, generation, i, |b| b.pitch = v);
                                     },
