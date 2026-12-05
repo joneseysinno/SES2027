@@ -1,6 +1,6 @@
 # 0013 The building is connected parts; blocks are made from them
 
-Status: Accepted 2026-12-05 (phase A: model, storage, migration; phase B: parts editor)
+Status: Accepted 2026-12-05 (phase A: model, storage, migration; phase B: parts editor; phase C: overhang and porch loads)
 Context: Blocks (ADR 0009) are boxes placed in absolute plan coordinates.
 They are slow to enter (a porch is a whole block with its own x and y),
 have nowhere for overhangs, and do not know that a roof sits on walls that
@@ -64,11 +64,16 @@ only), `Beam` (held along an attached roof's free edge, holding posts), and
 remains, folded away, for simple boxes only.
 
 Consequences:
-* Phase C: checks that need parts (ice dams on eave overhangs, overhang
-  and attached-canopy wind, porch sliding width, seismic weight from part
-  dead loads). Overhangs and heels are stored but not yet used by loads.
-* An attached roof is treated by the wind sheet as an enclosed block until
-  phase C.
+* Phase C (done): blocks carry `overhang` and `porch`. Roof snow adds an
+  ice dam load of 2pf on eave overhangs (7.4.5; warm roofs only, stated on
+  the sheet). Wind adds the net uplift on a windward eave overhang (28.3.3
+  GCp 0.7 underneath with Fig. 28.3-1 zone 2 / 2E on top; 27.3.3 Cp 0.8
+  underneath when directional). A porch roof gives no story shear (no
+  walls) and is loaded as a roof overhang: 30.11 attached canopies are
+  flat canopies only. Seismic leaves porch walls out of the weight. The
+  elevations draw overhangs. New library entries are marked `?`.
+* Still open: C&C on overhangs and porch roofs, seismic weight from part
+  dead loads (surfaces still give it), and the heel in drawings.
 * A roof on walls of two foundations takes their bounding box: keep L
   shapes as two roofs for now.
 * The `on` chain is the gravity load path for a later load takedown.

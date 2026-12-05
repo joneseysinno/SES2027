@@ -307,6 +307,8 @@ impl From<BlockRec> for ses_criteria::Block {
             stories: r.stories,
             roof_surface: r.roof_surface,
             reversed: false,
+            overhang: Default::default(),
+            porch: false,
         }
     }
 }

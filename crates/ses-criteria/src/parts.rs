@@ -45,6 +45,10 @@ pub struct Overhangs {
 }
 
 impl Overhangs {
+    pub fn is_zero(&self) -> bool {
+        *self == Self::default()
+    }
+
     /// The same overhang on every side.
     pub fn all(v: f64) -> Self {
         Self { north: v, south: v, east: v, west: v }
@@ -559,7 +563,7 @@ impl Structure {
         let r = self.resolve();
         let mut blocks = Vec::new();
         for p in &self.parts {
-            let PartKind::Roof { form, pitch, ridge, reversed, surface, .. } = &p.kind else { continue };
+            let PartKind::Roof { form, pitch, ridge, reversed, surface, overhang, .. } = &p.kind else { continue };
             let Some(at) = r.placed.get(&p.id) else { continue };
             let mut b = Block::new(&p.id, if p.name.is_empty() { &p.id } else { &p.name });
             b.x = r6(at.rect.x);
@@ -573,6 +577,7 @@ impl Structure {
             b.reversed = *reversed;
             b.stories = at.stories.max(1);
             b.roof_surface = surface.clone();
+            b.overhang = *overhang;
             b.parapet_ft = 0.0;
             match self.attached_side(&p.id) {
                 Some(side) => {
@@ -589,6 +594,7 @@ impl Structure {
                     };
                     b.ridge = ridge;
                     b.reversed = reversed;
+                    b.porch = true;
                 }
                 None => {
                     b.parapet_ft = self.walls_under(&p.id).iter().map(|w| match &w.kind {
@@ -671,7 +677,7 @@ impl Structure {
                     ridge: b.ridge,
                     reversed: b.reversed,
                     heel_ft: 0.0,
-                    overhang: Overhangs::default(),
+                    overhang: b.overhang,
                     surface: b.roof_surface.clone(),
                 },
             });

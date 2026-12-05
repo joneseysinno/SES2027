@@ -294,6 +294,19 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
             );
         }
         let mut pod_notes = Vec::new();
+        let oh = b.eave_overhang();
+        if oh > 0.0 {
+            let ice = frame.eval(F, "pice", &[("pf", cx.pf)]).unwrap_or_else(|_| Cited {
+                value: 2.0 * cx.pf,
+                cite: Cite { edition: frame.edition_id(F), key: String::new(), loc: "7.4.5".into(), verify: true },
+            });
+            lines.push(
+                SheetLine::num(&k("ice"), "p", "Ice dam load on the eave overhangs", ice.value, "psf", format!("2 pf, overhang {} ft", fmt(oh)))
+                    .cite(Some(ice.cite))
+                    .value_of("snow.ice_dam"),
+            );
+            pod_notes.push("Ice dam load applies to warm roofs that drain over the eave (unventilated below R-30, ventilated below R-20), with dead load only.".into());
+        }
         match &bs.unbalanced {
             Some(u) if u.narrow => {
                 lines.push(SheetLine::num(&k("pu_lee"), "pu", "Unbalanced, leeward (uniform)", u.leeward, "psf", format!("W = {} ft, narrow roof", fmt(u.run))).cite(cx.cite("7.6.1")));
@@ -562,5 +575,24 @@ mod tests {
         assert!((sur - hd * 17.9 / 2.0).abs() < 1e-6);
         assert!((step_pod(&r, "roof/b1/pu_w").value.unwrap() - 8.0 * 2.0 * hd / 3.0).abs() < 1e-6);
         assert!(r.views.iter().any(|v| v.id == "snow-b1" && v.title.contains("unbalanced")));
+    }
+
+    #[test]
+    fn eave_overhangs_carry_an_ice_dam_load_of_twice_pf() {
+        let mut c = DesignCriteria::default();
+        c.snow.ground_snow_psf = 40.0;
+        c.snow.winter_wind_w2 = Some(0.5);
+        let mut b = Block { length: 40.0, width: 30.0, eave_ft: 10.0, pitch: 6.0, ridge: Axis::X, roof: RoofForm::Gable, ..Block::new("b1", "Main") };
+        b.overhang = crate::parts::Overhangs::eave_rake(Axis::X, 2.0, 0.0);
+        c.building = BuildingGeometry { blocks: vec![b.clone()], ..Default::default() };
+        let r = roof_snow(&c, &c.frame());
+        let pf = crate::sheet::flat_roof(&c, &c.frame()).pf.value;
+        let ice = r.pods.iter().flat_map(|p| p.lines.iter()).find(|l| l.key == "roof/b1/ice").unwrap();
+        assert!((ice.value.unwrap() - 2.0 * pf).abs() < 1e-9);
+        // Rake (gable-end) overhangs alone carry no ice dam.
+        b.overhang = crate::parts::Overhangs::eave_rake(Axis::X, 0.0, 2.0);
+        c.building = BuildingGeometry { blocks: vec![b], ..Default::default() };
+        let r = roof_snow(&c, &c.frame());
+        assert!(r.pods.iter().flat_map(|p| p.lines.iter()).all(|l| l.key != "roof/b1/ice"));
     }
 }

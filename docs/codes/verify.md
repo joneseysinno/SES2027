@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 10 editions, 1019 provisions, 201 equations (each with golden cases), 490 table rows.
+Library: 10 editions, 1025 provisions, 207 equations (each with golden cases), 490 table rows.
 
 ## ASCE 7-16
 
@@ -16,6 +16,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **2.3.1** Basic combinations: number or title
 - **Table 3.2-1** Design lateral soil load by soil classification: number or title; row `GW` → gamma_s = 35; row `GP` → gamma_s = 35; row `SW` → gamma_s = 35; row `SP` → gamma_s = 35; row `GM` → gamma_s = 35; row `SM` → gamma_s = 45; row `SC` → gamma_s = 85; row `ML` → gamma_s = 85; row `CL` → gamma_s = 100
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
+- **7.4.5** Ice dams and icicles along eaves: number or title
 - **Fig. 7.6-1** Ground snow loads for drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title
 - **7.7.1** Lower roof of a structure: number or title
@@ -33,7 +34,9 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.14.8.2** Vertical distribution: number or title
 - **27.1.5** Minimum design wind loads: number or title
 - **Fig. 27.3-1** External pressure coefficients Cp, walls and roofs: number or title
+- **27.3.3** Roof overhangs: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
+- **28.3.3** Roof overhangs: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
 
@@ -50,6 +53,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Table 7.3-2** Thermal factor Ct: number or title
 - **7.3.3** Minimum snow loads for low-slope roofs: number or title; row `I` → pmmax = 25; row `II` → pmmax = 30; row `III` → pmmax = 35; row `IV` → pmmax = 40
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
+- **7.4.5** Ice dams and icicles along eaves: number or title
 - **Eq. 7.6-1** Drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title; change: drift height includes winter wind parameter W2; lu taken as W
 - **7.7.1** Lower roof of a structure: number or title; change: windward drift width 8 times its height (6hd), was 4 times
@@ -73,8 +77,10 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Table 26.11-1** Terrain exposure constants: number or title; row `B` → alpha, zg = 7.5, 3280; row `C` → alpha, zg = 9.8, 2460; row `D` → alpha, zg = 11.5, 1935
 - **27.1.5** Minimum design wind loads: number or title
 - **Fig. 27.3-1** External pressure coefficients Cp, walls and roofs: number or title
+- **27.3.3** Roof overhangs: number or title
 - **Eq. 28.3-1** Design wind pressure, envelope procedure: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
+- **28.3.3** Roof overhangs: number or title
 - **Eq. 30.3-1** Design wind pressure, components and cladding, low-rise: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
