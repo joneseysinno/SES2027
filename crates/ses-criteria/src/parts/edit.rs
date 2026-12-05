@@ -24,17 +24,21 @@ pub enum Relation {
     SitsOn,
     AttachedTo,
     HeldBy,
+    /// The reverse of `HeldBy`, so a beam or post line can be connected
+    /// from its own panel.
+    Holds,
     Beside,
 }
 
 impl Relation {
-    pub const ALL: [Relation; 4] = [Self::SitsOn, Self::AttachedTo, Self::HeldBy, Self::Beside];
+    pub const ALL: [Relation; 5] = [Self::SitsOn, Self::AttachedTo, Self::HeldBy, Self::Holds, Self::Beside];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::SitsOn => "on",
             Self::AttachedTo => "attached",
             Self::HeldBy => "held",
+            Self::Holds => "holds",
             Self::Beside => "beside",
         }
     }
@@ -48,6 +52,7 @@ impl Relation {
             Self::SitsOn => "sits on",
             Self::AttachedTo => "is attached to",
             Self::HeldBy => "is held by",
+            Self::Holds => "holds up",
             Self::Beside => "is beside",
         }
     }
@@ -68,7 +73,7 @@ impl Structure {
             PartKind::Wall { .. } => "wall",
             PartKind::Roof { .. } => "roof",
             PartKind::Beam { .. } => "beam",
-            PartKind::Posts => "posts",
+            PartKind::Posts { .. } => "posts",
         };
         let id = self.next_id(prefix);
         self.parts.push(Part { id: id.clone(), name: name.to_string(), kind });
@@ -117,12 +122,39 @@ impl Structure {
             return Err("A part cannot connect to itself.".into());
         }
         let (ka, kb) = (&pa.kind, &pb.kind);
+        let holder = |k: &PartKind| matches!(k, PartKind::Beam { .. } | PartKind::Posts { .. });
+        let held = |k: &PartKind| matches!(k, PartKind::Roof { .. } | PartKind::Beam { .. });
+        // Say it either way round: "the beam sits on the posts", "the posts
+        // hold the beam", "the beam is held by the posts" are one thing.
+        let rel = match rel {
+            Relation::SitsOn if held(ka) && holder(kb) => Relation::HeldBy,
+            Relation::HeldBy if holder(ka) && held(kb) && !holder(kb) => Relation::Holds,
+            Relation::HeldBy if holder(ka) && holder(kb) && matches!(ka, PartKind::Posts { .. }) => Relation::Holds,
+            r => r,
+        };
+        if rel == Relation::Holds {
+            if !holder(ka) {
+                return Err("Only a beam or posts hold something up.".into());
+            }
+            if !held(kb) {
+                return Err("Posts and beams hold a porch roof or a beam.".into());
+            }
+            let (a, b) = (b.to_string(), a.to_string());
+            return self.connect(&a, Relation::HeldBy, &b);
+        }
         let link = match rel {
             Relation::SitsOn => {
                 if matches!(ka, PartKind::Footing { .. }) {
                     return Err("A footing is the bottom; things sit on it.".into());
                 }
-                self.unplace(a, true);
+                if matches!(ka, PartKind::Posts { .. }) && !matches!(kb, PartKind::Footing { .. } | PartKind::Floor { .. } | PartKind::Foundation { .. }) {
+                    return Err("Posts stand on a footing, a floor or deck, or a foundation.".into());
+                }
+                // Posts are placed by what they hold; standing them on a
+                // footing or deck must not drop that.
+                if !matches!(ka, PartKind::Posts { .. }) {
+                    self.unplace(a, true);
+                }
                 self.sit_on(a, b);
                 return Ok(());
             }
@@ -133,14 +165,18 @@ impl Structure {
                 Link::Attached { part: a.into(), host: b.into(), below_eave_ft: 0.0, depth_ft: 8.0, from_ft: 0.0, width_ft: 0.0 }
             }
             Relation::HeldBy => {
-                if !matches!(kb, PartKind::Beam { .. } | PartKind::Posts) {
+                if !holder(kb) {
                     return Err("Only a beam or posts hold something up.".into());
+                }
+                if !held(ka) {
+                    return Err("Posts and beams hold a porch roof or a beam.".into());
                 }
                 // The held part keeps its own placement; the holder is placed by it.
                 self.unplace(b, false);
                 self.links.push(Link::Held { part: a.into(), support: b.into() });
                 return Ok(());
             }
+            Relation::Holds => unreachable!(),
             Relation::Beside => {
                 if !matches!(ka, PartKind::Foundation { .. }) || !matches!(kb, PartKind::Foundation { .. }) {
                     return Err("Only a foundation is placed beside another foundation.".into());
@@ -274,6 +310,74 @@ impl Structure {
         rank
     }
 
+    /// A whole porch in one go: a roof attached to `wall` at the eave (its
+    /// top at the roof surface over the wall), projecting `p.depth_ft` to a
+    /// beam line, the roof running `p.past_beam_ft` past the beam, the beam
+    /// held by a post line, and the posts on a footing when `p.footing`.
+    /// Returns (roof, beam, posts).
+    pub fn add_porch(&mut self, wall: &str, p: &Porch) -> Result<(String, String, String), String> {
+        let Some(PartKind::Wall { side, .. }) = self.part(wall).map(|x| x.kind.clone()) else {
+            return Err("Select the wall the porch roof hangs from.".into());
+        };
+        let name = if p.name.is_empty() {
+            let l = side.label();
+            format!("{}{} porch", l[..1].to_uppercase(), &l[1..])
+        } else {
+            p.name.clone()
+        };
+        let ridge = side.axis().other();
+        let roof = self.add(
+            &format!("{name} roof"),
+            PartKind::Roof { form: crate::geometry::RoofForm::Mono, pitch: p.pitch, ridge, reversed: false, heel_ft: p.heel_ft, overhang: Default::default(), surface: Some("roof".into()) },
+        );
+        self.links.push(Link::Attached { part: roof.clone(), host: wall.into(), below_eave_ft: 0.0, depth_ft: p.depth_ft, from_ft: 0.0, width_ft: 0.0 });
+        self.set_past_beam(&roof, p.past_beam_ft);
+        self.set_porch_ends(&roof, p.ends_ft);
+        let beam = self.add(&format!("{name} beam"), PartKind::Beam { depth_ft: p.beam_depth_ft });
+        self.links.push(Link::Held { part: roof.clone(), support: beam.clone() });
+        let posts = self.add(&format!("{name} posts"), PartKind::Posts { count: p.posts, bays_ft: Vec::new(), base_ft: p.base_ft });
+        self.links.push(Link::Held { part: beam.clone(), support: posts.clone() });
+        if p.footing {
+            let ftg = self.add(&format!("{name} post footings"), PartKind::Footing { width_ft: 1.5, thickness_ft: 0.67, bottom_ft: 2.5 });
+            self.sit_on(&posts, &ftg);
+        }
+        Ok((roof, beam, posts))
+    }
+
+    /// The side of an attached roof that faces away from its wall: where
+    /// its beam is and where it overhangs past the beam.
+    pub fn free_side(&self, roof: &str) -> Option<Side> {
+        self.attached_side(roof)
+    }
+
+    /// How far an attached roof runs past its beam line, ft.
+    pub fn past_beam(&self, roof: &str) -> f64 {
+        match (self.free_side(roof), self.part(roof).map(|p| &p.kind)) {
+            (Some(side), Some(PartKind::Roof { overhang, .. })) => overhang.get(side),
+            _ => 0.0,
+        }
+    }
+
+    /// Set how far an attached roof runs past its beam line.
+    pub fn set_past_beam(&mut self, roof: &str, v: f64) {
+        let Some(side) = self.free_side(roof) else { return };
+        if let Some(PartKind::Roof { overhang, .. }) = self.parts.iter_mut().find(|p| p.id == roof).map(|p| &mut p.kind) {
+            overhang.set(side, v.max(0.0));
+        }
+    }
+
+    /// Set an attached roof's overhang at its two ends (along its wall).
+    pub fn set_porch_ends(&mut self, roof: &str, v: f64) {
+        let Some(side) = self.free_side(roof) else { return };
+        if let Some(PartKind::Roof { overhang, .. }) = self.parts.iter_mut().find(|p| p.id == roof).map(|p| &mut p.kind) {
+            for s in [Side::North, Side::South, Side::East, Side::West] {
+                if s.axis() != side.axis() {
+                    overhang.set(s, v.max(0.0));
+                }
+            }
+        }
+    }
+
     /// Set a roof's overhang on its gable ends (or, for a hip or flat
     /// roof, the sides along the ridge) to `v`.
     pub fn set_rake(&mut self, roof: &str, v: f64) {
@@ -295,6 +399,36 @@ impl Structure {
                 }
             }
         }
+    }
+}
+
+/// The numbers of a porch made in one go by [`Structure::add_porch`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct Porch {
+    /// "South porch" when empty.
+    pub name: String,
+    /// Rise in 12.
+    pub pitch: f64,
+    /// Plate to roof at the wall line and at the beam, ft (match the main
+    /// roof's heel so the porch meets its eave).
+    pub heel_ft: f64,
+    /// Wall face to the beam line, ft.
+    pub depth_ft: f64,
+    /// Roof past the beam line, ft.
+    pub past_beam_ft: f64,
+    /// Roof past the ends of the beam, ft.
+    pub ends_ft: f64,
+    pub beam_depth_ft: f64,
+    pub posts: u32,
+    /// Post base above grade (deck top), ft.
+    pub base_ft: f64,
+    /// Put a footing under the posts.
+    pub footing: bool,
+}
+
+impl Default for Porch {
+    fn default() -> Self {
+        Self { name: String::new(), pitch: 4.0, heel_ft: 0.0, depth_ft: 8.0, past_beam_ft: 1.0, ends_ft: 0.0, beam_depth_ft: 1.0, posts: 3, base_ft: 0.0, footing: true }
     }
 }
 

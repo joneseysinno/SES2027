@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 use ses_criteria::parts::starters;
-use ses_criteria::{Axis, FoundationForm, Link, Overhangs, PartKind, Relation, RoofForm, Side, Structure};
+use ses_criteria::{Axis, FoundationForm, Link, Overhangs, PartKind, Porch, Relation, RoofForm, Side, Structure};
 use ses_ui::{Banner, Button, Commands, ConfirmButton, EngineerInput, Pod, Tone, bump_generation};
 
 
@@ -54,7 +54,7 @@ fn kind_class(k: &PartKind) -> &'static str {
         PartKind::Wall { .. } => "wall",
         PartKind::Roof { .. } => "roof",
         PartKind::Beam { .. } => "beam",
-        PartKind::Posts => "posts",
+        PartKind::Posts { .. } => "posts",
     }
 }
 
@@ -107,6 +107,22 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
     let floors = s.parts.iter().filter(|p| matches!(p.kind, PartKind::Floor { .. })).count();
     let roofs = s.parts.iter().filter(|p| matches!(p.kind, PartKind::Roof { .. })).count();
     let new = match what {
+        "porch_set" => {
+            let wall = sel.filter(|_| matches!(sel_kind, Some(PartKind::Wall { .. })))?;
+            // Meet the roof over this wall: same heel.
+            let heel = s
+                .links
+                .iter()
+                .find_map(|l| match l {
+                    Link::On { upper, lower } if lower.iter().any(|x| x == wall) => match s.part(upper).map(|p| &p.kind) {
+                        Some(PartKind::Roof { heel_ft, .. }) => Some(*heel_ft),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            return s.add_porch(wall, &Porch { heel_ft: heel, ..Porch::default() }).ok().map(|(roof, _, _)| roof);
+        }
         "walls4" => {
             let on = sel.filter(|_| matches!(sel_kind, Some(PartKind::Floor { .. } | PartKind::Foundation { .. })))?;
             let label = format!("Wall {}", floors.max(1));
@@ -119,7 +135,7 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
         "roof" => s.add(if roofs == 0 { "Roof" } else { "Roof 2" }, PartKind::Roof { form: RoofForm::Gable, pitch: 6.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) }),
         "porch" => s.add("Porch roof", PartKind::Roof { form: RoofForm::Mono, pitch: 4.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) }),
         "beam" => s.add("Beam", PartKind::Beam { depth_ft: 1.0 }),
-        "posts" => s.add("Posts", PartKind::Posts),
+        "posts" => s.add("Posts", PartKind::posts(2)),
         _ => return None,
     };
     if let (Some(sel), Some(k)) = (sel, sel_kind) {
@@ -135,8 +151,10 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
             }
             (Some(PartKind::Wall { .. } | PartKind::Floor { .. }), PartKind::Floor { .. } | PartKind::Foundation { .. }) => s.sit_on(&new, sel),
             (Some(PartKind::Foundation { .. }), PartKind::Footing { .. }) => s.sit_on(&new, sel),
-            (Some(PartKind::Footing { .. }), PartKind::Foundation { .. }) => s.sit_on(sel, &new),
-            (Some(PartKind::Beam { .. } | PartKind::Posts), PartKind::Roof { .. } | PartKind::Beam { .. }) => {
+            (Some(PartKind::Footing { .. }), PartKind::Foundation { .. } | PartKind::Posts { .. }) => {
+                let _ = s.connect(sel, Relation::SitsOn, &new);
+            }
+            (Some(PartKind::Beam { .. } | PartKind::Posts { .. }), PartKind::Roof { .. } | PartKind::Beam { .. }) => {
                 let _ = s.connect(sel, Relation::HeldBy, &new);
             }
             _ => {}
@@ -256,7 +274,8 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                     option { value: "wall", "One wall" }
                     option { value: "floor", "Floor" }
                     option { value: "roof", "Roof" }
-                    option { value: "porch", "Porch roof (attached to the selected wall)" }
+                    option { value: "porch_set", "Porch: roof, beam and posts (on the selected wall)" }
+                    option { value: "porch", "Porch roof only (attached to the selected wall)" }
                     option { value: "beam", "Beam" }
                     option { value: "posts", "Posts" }
                     option { value: "foundation", "Foundation" }
@@ -267,6 +286,10 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                         let what = adding();
                         let at = sel();
                         let mut made = None;
+                        if what == "porch_set" && !at.as_deref().is_some_and(|id| matches!(save.criteria().building.parts.part(id).map(|p| &p.kind), Some(PartKind::Wall { .. }))) {
+                            error.set(Some("Select the wall the porch hangs from first (an upper wall for a porch at the eave).".into()));
+                            return;
+                        }
                         if what == "walls4" && !at.as_deref().is_some_and(|id| matches!(save.criteria().building.parts.part(id).map(|p| &p.kind), Some(PartKind::Floor { .. } | PartKind::Foundation { .. }))) {
                             error.set(Some("Select the floor the walls sit on first.".into()));
                             return;
@@ -281,7 +304,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                     "Add"
                 }
             }
-            p { class: "pe-legend", "Solid line: sits on. Dashed: attached to. Dotted: held by. Click a part to edit it." }
+            p { class: "pe-legend", "Solid line: sits on. Dashed: attached to. Dotted: held by. Click a part to edit it. A beam \"sits on\" posts and posts \"hold up\" a beam mean the same; say it either way." }
             if let Some(e) = error() {
                 Banner { tone: Tone::Warn, message: e }
             }
@@ -548,7 +571,58 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
         PartKind::Beam { depth_ft } => rsx! {
             {field("Depth", "ft", depth_ft, |k, v| if let PartKind::Beam { depth_ft } = k { *depth_ft = v.max(0.0) })}
         },
-        PartKind::Posts => rsx! { p { class: "muted", "Posts run from the ground to what they hold." } },
+        PartKind::Posts { count, bays_ft, base_ft } => {
+            let spacing = bays_ft.iter().map(|v| format!("{}", (v * 10000.0).round() / 10000.0)).collect::<Vec<_>>().join(", ");
+            let id2 = id.clone();
+            rsx! {
+                div { class: "pod-grid3",
+                    label { class: "field",
+                        span { "Number of posts" }
+                        input {
+                            r#type: "number", min: "1", step: "1",
+                            value: "{count}",
+                            disabled: !bays_ft.is_empty(),
+                            onchange: {
+                                let id = id.clone();
+                                move |e: FormEvent| {
+                                    let n = e.value().trim().parse::<u32>().unwrap_or(2).max(1);
+                                    set_kind(save, generation, id.clone(), move |k| if let PartKind::Posts { count, .. } = k { *count = n });
+                                }
+                            },
+                        }
+                    }
+                    {field("Base above grade (deck top)", "ft", base_ft, |k, v| if let PartKind::Posts { base_ft, .. } = k { *base_ft = v })}
+                }
+                label { class: "field",
+                    span { "Spacing, post to post (ft, comma separated; blank = equal)" }
+                    input {
+                        value: "{spacing}",
+                        placeholder: "e.g. 10.94, 15.27, 10.94",
+                        onchange: move |e: FormEvent| {
+                            let bays: Vec<f64> = e.value().split([',', ' ', ';']).filter_map(|t| t.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).collect();
+                            set_kind(save, generation, id2.clone(), move |k| if let PartKind::Posts { count, bays_ft, .. } = k {
+                                if !bays.is_empty() {
+                                    *count = bays.len() as u32 + 1;
+                                }
+                                *bays_ft = bays;
+                            });
+                        },
+                    }
+                }
+                p { class: "muted", "Posts are placed under what they hold. Stand them on a floor or deck part to take its height as their base, or on a footing for pads or screws under each post." }
+            }
+        }
+    }
+}
+
+/// An attached roof's overhang at its ends.
+fn porch_ends(s: &Structure, roof: &str) -> f64 {
+    match (s.free_side(roof), s.part(roof).map(|p| &p.kind)) {
+        (Some(side), Some(PartKind::Roof { overhang, .. })) => {
+            let end = if side.axis() == Axis::X { Side::North } else { Side::East };
+            overhang.get(end)
+        }
+        _ => 0.0,
     }
 }
 
@@ -564,7 +638,16 @@ fn link_fields(save: ProjectCriteriaSave, generation: Signal<u64>, s: &Structure
                 {num("Projects out", "ft", *depth_ft, edit(|l, v| if let Link::Attached { depth_ft, .. } = l { *depth_ft = v.max(0.0) }))}
                 {num("Starts along wall", "ft", *from_ft, edit(|l, v| if let Link::Attached { from_ft, .. } = l { *from_ft = v.max(0.0) }))}
                 {num("Width (0 = rest of wall)", "ft", *width_ft, edit(|l, v| if let Link::Attached { width_ft, .. } = l { *width_ft = v.max(0.0) }))}
+                {num("Roof past the beam", "ft", s.past_beam(id), {
+                    let id = id.to_string();
+                    move |v| { let id = id.clone(); edit_parts(save, generation, move |s| s.set_past_beam(&id, v)) }
+                })}
+                {num("Roof past the ends", "ft", porch_ends(s, id), {
+                    let id = id.to_string();
+                    move |v| { let id = id.clone(); edit_parts(save, generation, move |s| s.set_porch_ends(&id, v)) }
+                })}
             }
+            p { class: "muted", "Projects out = wall face to the beam line. The roof surface at the wall is the wall top plus the roof's heel, so give the porch the main roof's heel to meet its eave." }
         },
         Some(Link::Beside { part, side, offset_ft, .. }) if part == id => {
             let side = *side;
@@ -616,6 +699,14 @@ mod tests {
         assert!(s.connections(&p).iter().any(|c| c.label == "held by" && c.other == b));
         add_part(&mut s, "posts", Some(&b)).unwrap();
         assert!(s.resolve().flags.is_empty(), "{:?}", s.resolve().flags);
+        // A whole porch in one click on a wall, meeting the roof's heel.
+        let mut s2 = starters::rickert();
+        let wall = s2.parts.iter().find(|p| p.name == "Knee wall east").unwrap().id.clone();
+        let roof = add_part(&mut s2, "porch_set", Some(&wall)).unwrap();
+        assert!(s2.resolve().flags.is_empty(), "{:?}", s2.resolve().flags);
+        assert!(matches!(s2.part(&roof).unwrap().kind, PartKind::Roof { heel_ft, .. } if heel_ft == 0.5));
+        assert_eq!(s2.parts.iter().filter(|p| p.name.starts_with("East porch")).count(), 4);
+        assert!(add_part(&mut s2, "porch_set", Some(&roof)).is_none(), "needs a wall");
         // Four walls need a floor.
         assert!(add_part(&mut s, "walls4", Some("wall1")).is_none());
         assert_eq!(add_part(&mut s, "walls4", Some("floor1")).as_deref(), Some("wall5"));
@@ -631,7 +722,7 @@ mod preview {
     #[test]
     fn preview_svg() {
         let Ok(path) = std::env::var("SES_PARTS_SVG") else { return };
-        let s = starters::two_story_with_porches();
+        let s = starters::rickert();
         let (pos, w, h) = layout(&s);
         let fill = |k: &PartKind| match kind_class(k) {
             "foundation" | "footing" => "#e2dccf",

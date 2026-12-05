@@ -394,13 +394,28 @@ fn section_view(b: &Block, bs: &BlockSnow, gamma: f64) -> Option<View> {
             _ => e + (r - e) * (1.0 - (2.0 * x / span - 1.0).abs()),
         }
     };
-    let mut items = vec![Item::Line { a: [-4.0, 0.0], b: [span + 4.0, 0.0], stroke: Stroke::Ground }];
-    let mut wall = vec![[0.0, 0.0], [span, 0.0]];
+    // Eave overhangs run on at the roof's slope past the walls at x = 0
+    // (south or west) and x = span (north or east).
+    let (o0, o1) = match (b.roof, b.ridge) {
+        (RoofForm::Flat, _) => (0.0, 0.0),
+        (_, Axis::X) => (b.overhang.south, b.overhang.north),
+        (_, Axis::Y) => (b.overhang.west, b.overhang.east),
+    };
+    let mut items = vec![Item::Line { a: [-4.0 - o0, 0.0], b: [span + 4.0 + o1, 0.0], stroke: Stroke::Ground }];
+    let mut wall = vec![[0.0, 0.0], [span, 0.0], [span, roof_at(span)]];
     let n = 24;
-    let xs: Vec<f64> = (0..=n).map(|i| span * i as f64 / n as f64).collect();
+    let mut xs: Vec<f64> = (0..=n).map(|i| span * i as f64 / n as f64).collect();
+    if o0 > 0.0 {
+        xs.insert(0, -o0);
+    }
+    if o1 > 0.0 {
+        xs.push(span + o1);
+    }
     for x in xs.iter().rev() {
         wall.push([*x, roof_at(*x)]);
     }
+    wall.push([0.0, roof_at(0.0)]);
+    wall.dedup();
     items.push(Item::Region { id: format!("sec-{}", b.id), points: wall, fill: Fill::Structure });
     // Balanced snow, or windward / leeward when unbalanced.
     let depth = |x: f64| -> f64 {

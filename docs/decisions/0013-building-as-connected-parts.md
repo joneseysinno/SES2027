@@ -72,8 +72,32 @@ Consequences:
   walls) and is loaded as a roof overhang: 30.11 attached canopies are
   flat canopies only. Seismic leaves porch walls out of the weight. The
   elevations draw overhangs. New library entries are marked `?`.
+* Porches made easy (2026-12-05, from the Rickert set): beams and posts
+  were hard to enter because `held by` only worked from the roof's side,
+  standing posts on a footing silently dropped what placed them, and a
+  porch took five steps. Now: `Relation::Holds` ("holds up") is the
+  reverse of `held by`, and "beam sits on posts" is read as held by;
+  posts' `on` (footing, deck floor, foundation) only sets their base and
+  takes load (`carries_only`), never placement; a footing is placed under
+  a post line as well as under a foundation. `Structure::add_porch`
+  (editor: "Porch: roof, beam and posts") makes roof + beam + posts +
+  footing on the selected wall in one go, with the main roof's heel.
+  `PartKind::Posts { count, bays_ft, base_ft }`: posts centred on the line
+  at the given spacings (`post_stations`), so `beam_spans` gives the
+  beam's spans; stored in `PartRec` fields 16/17, base in `height`. An
+  attached roof's high edge is wall top + its heel (like a roof on walls),
+  and a beam or posts under a roof sit below its heel. The roof running
+  past the beam is the roof's overhang on its free side
+  (`set_past_beam`), its ends `set_porch_ends`. Starter `rickert` (38 x
+  28 basement, 9 ft + 6 ft knee walls, 8:12, front/back 5:12 decks on 4
+  posts each, post screws) is tested against the drawings (ridge 27'-10",
+  post height within 3 in of 11'-5 1/2") and rebuilt by hand in a test.
+* Overhangs now draw in the plan (dashed roof edge), in the elevations
+  (the roof runs past the wall at its own slope on an eave, level at a
+  gable end) and in the roof snow sections.
 * Still open: C&C on overhangs and porch roofs, seismic weight from part
-  dead loads (surfaces still give it), and the heel in drawings.
+  dead loads (surfaces still give it), beam design from `beam_spans`,
+  stairs and landings past the porch.
 * A roof on walls of two foundations takes their bounding box: keep L
   shapes as two roofs for now.
 * The `on` chain is the gravity load path for a later load takedown.
