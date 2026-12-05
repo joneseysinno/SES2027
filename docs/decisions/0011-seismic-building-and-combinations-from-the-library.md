@@ -24,6 +24,11 @@ Decision:
   `Frame::lookup_at`, Table 12.2-1, 12.8-2). The engineer's choices
   (system, period structure, ρ, procedure, weight surfaces) are stored on
   the criteria record.
+* The weight table lists every building part as pounds per square foot
+  times its area (floors, each wall half, roofs, snow, and foundations /
+  footings / beams / posts left out of W), and engineer-added components
+  (`SeismicBuildingCriteria.components`: name, psf, area, level) that join
+  that level's `wx` and `W`.
 
 Consequences:
 * F2 is fixed: combinations follow the project's edition.

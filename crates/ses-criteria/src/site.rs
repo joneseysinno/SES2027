@@ -8,8 +8,8 @@ use ses_check::CalcError;
 
 /// Legacy single-sheet id; routes redirect to [`SITE_ID`].
 pub const ID: &str = "design_criteria";
-/// 3 (2026-12-05): site sheet in pods, values in the adopted code frame (snow Is only under ASCE 7-16).
-pub const VERSION: u32 = 3;
+/// 4 (2026-12-05): seismic weight table as psf × area per part, with engineer-added components.
+pub const VERSION: u32 = 4;
 
 pub const SITE_ID: &str = "site_criteria";
 pub const SEISMIC_ID: &str = "seismic_criteria";

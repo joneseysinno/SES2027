@@ -1,6 +1,6 @@
 {
   "method": "design_criteria",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -20,6 +20,7 @@
     "revision": 0,
     "seismic": null,
     "seismic_building": {
+      "components": [],
       "floor_surface": null,
       "period_structure": "all_other",
       "rho": null,
@@ -89,6 +90,7 @@
       "revision": 0,
       "seismic": null,
       "seismic_building": {
+        "components": [],
         "floor_surface": null,
         "period_structure": "all_other",
         "rho": null,

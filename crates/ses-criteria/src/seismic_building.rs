@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Item, Sketch, View};
 
 use crate::frame::Frame;
-use crate::geometry::{Axis, Block};
+use crate::geometry::{Axis, Block, Side};
+use crate::parts::{PartKind, Structure};
 use crate::sheet::{SheetLine, SheetPod};
 use crate::site::{DesignCriteria, RiskCategory, SiteClass, SurfaceKind};
 
@@ -34,6 +35,9 @@ pub struct SeismicBuildingCriteria {
     pub floor_surface: Option<String>,
     #[serde(default)]
     pub wall_surface: Option<String>,
+    /// Extra weight the engineer adds (psf × area at a level).
+    #[serde(default)]
+    pub components: Vec<WeightComponent>,
 }
 
 impl Default for SeismicBuildingCriteria {
@@ -45,7 +49,52 @@ impl Default for SeismicBuildingCriteria {
             use_simplified: false,
             floor_surface: None,
             wall_surface: None,
+            components: Vec::new(),
         }
+    }
+}
+
+/// A weight row the engineer typed: name, psf, area, and the level it sits on.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeightComponent {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub psf: Option<f64>,
+    #[serde(default)]
+    pub area_ft2: Option<f64>,
+    /// Level elevation, ft. `None` until chosen.
+    #[serde(default)]
+    pub elevation_ft: Option<f64>,
+}
+
+/// One row of the seismic weight table: psf × area.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WeightPiece {
+    pub id: String,
+    pub name: String,
+    /// `floor`, `wall`, `roof`, `snow`, `foundation`, `footing`, `beam`, `posts`, or `added`.
+    pub kind: String,
+    /// Level elevation, ft. `None` is grade (or not a seismic level).
+    pub elevation_ft: Option<f64>,
+    pub psf: f64,
+    pub area_ft2: f64,
+    /// True when this row is in the effective seismic weight W.
+    pub in_w: bool,
+    /// Surface name, "12.7.2", "entered", …
+    pub source: String,
+    #[serde(default)]
+    pub added: bool,
+}
+
+impl WeightPiece {
+    pub fn weight_lb(&self) -> f64 {
+        self.psf * self.area_ft2
+    }
+
+    pub fn weight_kips(&self) -> f64 {
+        self.weight_lb() / 1000.0
     }
 }
 
@@ -63,6 +112,9 @@ pub struct SeismicBuildingSheet {
     pub pods: Vec<SheetPod>,
     pub views: Vec<View>,
     pub levels: Vec<Level>,
+    /// Every building part and added component as psf × area.
+    #[serde(default)]
+    pub pieces: Vec<WeightPiece>,
     /// Design base shear, kips (12.14 when chosen and allowed, else 12.8).
     pub base_shear_kips: Option<f64>,
     pub procedure: String,
@@ -70,7 +122,13 @@ pub struct SeismicBuildingSheet {
 }
 
 fn fmt(v: f64) -> String {
-    if (v - v.round()).abs() < 1e-9 { format!("{v:.0}") } else if v.abs() >= 10.0 { format!("{v:.1}") } else { format!("{v:.3}") }
+    if (v - v.round()).abs() < 1e-9 {
+        format!("{v:.0}")
+    } else if v.abs() >= 10.0 {
+        format!("{v:.1}")
+    } else {
+        format!("{v:.3}")
+    }
 }
 
 fn surface_dead(c: &DesignCriteria, id: Option<&str>, kind: SurfaceKind) -> Option<(String, f64)> {
@@ -81,10 +139,24 @@ fn surface_dead(c: &DesignCriteria, id: Option<&str>, kind: SurfaceKind) -> Opti
     Some((s.name.clone(), s.dead_psf))
 }
 
-/// Levels of the building, merged across blocks by elevation, with their
-/// weight in lb. Each block's stories split its eave height evenly; walls
-/// are split half to the level above and half below.
-fn levels(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Vec<(f64, f64)> {
+fn structure_of(c: &DesignCriteria) -> Structure {
+    if c.building.parts.is_empty() {
+        Structure::from_blocks(&c.building.blocks)
+    } else {
+        c.building.parts.clone()
+    }
+}
+
+fn same_elev(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.01
+}
+
+fn push_piece(pieces: &mut Vec<WeightPiece>, p: WeightPiece) {
+    pieces.push(p);
+}
+
+/// Every weight row from the building and the engineer's components.
+fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Vec<WeightPiece> {
     let sb = &c.seismic_building;
     let floor = surface_dead(c, sb.floor_surface.as_deref(), SurfaceKind::Floor);
     let wall = surface_dead(c, sb.wall_surface.as_deref(), SurfaceKind::Wall);
@@ -94,28 +166,287 @@ fn levels(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Ve
     if wall.is_none() {
         notes.push("No wall surface on Building loads: walls weigh nothing here.".into());
     }
-    let wall_psf = wall.map_or(0.0, |w| w.1);
-    let floor_psf = floor.map_or(0.0, |f| f.1);
-    let mut out: Vec<(f64, f64)> = Vec::new();
-    let mut add = |elev: f64, w: f64| match out.iter_mut().find(|l| (l.0 - elev).abs() < 0.01) {
-        Some(l) => l.1 += w,
-        None => out.push((elev, w)),
-    };
+    let (floor_name, floor_psf) = floor.unwrap_or_else(|| ("(no floor surface)".into(), 0.0));
+    let (wall_name, wall_psf) = wall.unwrap_or_else(|| ("(no wall surface)".into(), 0.0));
+
+    let mut pieces = Vec::new();
+    let structure = structure_of(c);
+    let resolved = structure.resolve();
+
+    // Foundations, footings, beams and posts: listed, left out of W.
+    for p in &structure.parts {
+        let Some(at) = resolved.placed.get(&p.id) else { continue };
+        let name = if p.name.is_empty() { p.id.clone() } else { p.name.clone() };
+        match &p.kind {
+            PartKind::Foundation { .. } => {
+                let area = at.rect.length * at.rect.width;
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("part/{}", p.id),
+                        name,
+                        kind: "foundation".into(),
+                        elevation_ft: None,
+                        psf: 0.0,
+                        area_ft2: area,
+                        in_w: false,
+                        source: "not in W; add a component to include it".into(),
+                        added: false,
+                    },
+                );
+            }
+            PartKind::Footing { width_ft, .. } => {
+                // Footing plan follows the foundation; show width × length of the line.
+                let along = at.rect.length.max(at.rect.width);
+                let area = along * width_ft;
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("part/{}", p.id),
+                        name,
+                        kind: "footing".into(),
+                        elevation_ft: None,
+                        psf: 0.0,
+                        area_ft2: area,
+                        in_w: false,
+                        source: "not in W; add a component to include it".into(),
+                        added: false,
+                    },
+                );
+            }
+            PartKind::Beam { .. } => {
+                let along = at.rect.length.max(at.rect.width);
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("part/{}", p.id),
+                        name,
+                        kind: "beam".into(),
+                        elevation_ft: None,
+                        psf: 0.0,
+                        area_ft2: along,
+                        in_w: false,
+                        source: "not in W; add a component to include it".into(),
+                        added: false,
+                    },
+                );
+            }
+            PartKind::Posts { .. } => {
+                let along = at.rect.length.max(at.rect.width);
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("part/{}", p.id),
+                        name,
+                        kind: "posts".into(),
+                        elevation_ft: None,
+                        psf: 0.0,
+                        area_ft2: along,
+                        in_w: false,
+                        source: "not in W; add a component to include it".into(),
+                        added: false,
+                    },
+                );
+            }
+            _ => {}
+        }
+    }
+
+    // Floors, walls, roofs and snow from the blocks (same arithmetic as before).
     for b in &c.building.blocks {
         let n = b.stories.max(1);
         let hs = b.eave_ft / n as f64;
         let area = b.length * b.width;
-        // A porch roof has no walls of its own (its posts weigh little).
-        let perim = if b.porch { 0.0 } else { 2.0 * (b.length + b.width) };
-        let roof_psf = surface_dead(c, b.roof_surface.as_deref(), SurfaceKind::Roof).map_or(0.0, |r| r.1);
+        let walls = [
+            (Side::South, b.length),
+            (Side::East, b.width),
+            (Side::North, b.length),
+            (Side::West, b.width),
+        ];
+        let roof = surface_dead(c, b.roof_surface.as_deref(), SurfaceKind::Roof);
+        let (roof_name, roof_psf) = roof.unwrap_or_else(|| ("(no roof surface)".into(), 0.0));
+
+        // Grade floor (story 1 on the foundation): listed, not in W.
+        push_piece(
+            &mut pieces,
+            WeightPiece {
+                id: format!("block/{}/floor/0", b.id),
+                name: format!("{} grade floor", b.name),
+                kind: "floor".into(),
+                elevation_ft: None,
+                psf: floor_psf,
+                area_ft2: area,
+                in_w: false,
+                source: floor_name.clone(),
+                added: false,
+            },
+        );
+
         for i in 1..=n {
             let elev = hs * i as f64;
-            let w = if i == n {
-                (roof_psf + roof_snow_psf) * area + wall_psf * perim * (hs / 2.0 + b.parapet_ft.max(0.0))
+            let below = hs * (i - 1) as f64;
+            let is_roof = i == n;
+
+            if !is_roof {
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("block/{}/floor/{i}", b.id),
+                        name: format!("{} floor {i}", b.name),
+                        kind: "floor".into(),
+                        elevation_ft: Some(elev),
+                        psf: floor_psf,
+                        area_ft2: area,
+                        in_w: true,
+                        source: floor_name.clone(),
+                        added: false,
+                    },
+                );
             } else {
-                floor_psf * area + wall_psf * perim * hs
-            };
-            add(elev, w);
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("block/{}/roof", b.id),
+                        name: format!("{} roof", b.name),
+                        kind: "roof".into(),
+                        elevation_ft: Some(elev),
+                        psf: roof_psf,
+                        area_ft2: area,
+                        in_w: true,
+                        source: roof_name.clone(),
+                        added: false,
+                    },
+                );
+                // Always show the snow row so the 12.7.2 value is visible.
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("block/{}/snow", b.id),
+                        name: format!("{} roof snow", b.name),
+                        kind: "snow".into(),
+                        elevation_ft: Some(elev),
+                        psf: roof_snow_psf,
+                        area_ft2: area,
+                        in_w: true,
+                        source: "12.7.2".into(),
+                        added: false,
+                    },
+                );
+            }
+
+            // Walls: half the story to the level above, half below. A porch
+            // has no walls of its own. Parapet area sits on the roof level.
+            for (side, len) in walls {
+                let half_h = hs / 2.0;
+                let half_area = len * half_h;
+                let wall_label = format!("{} {} wall {i}", b.name, side.label());
+                let wall_src = wall_name.clone();
+                if b.porch {
+                    push_piece(
+                        &mut pieces,
+                        WeightPiece {
+                            id: format!("block/{}/wall/{i}/{}/porch", b.id, side.label()),
+                            name: wall_label,
+                            kind: "wall".into(),
+                            elevation_ft: Some(elev),
+                            psf: wall_psf,
+                            area_ft2: len * hs,
+                            in_w: false,
+                            source: "porch roof, walls left out".into(),
+                            added: false,
+                        },
+                    );
+                    continue;
+                }
+                // Lower half.
+                let (low_elev, low_in) = if below < 0.01 {
+                    (None, false)
+                } else {
+                    (Some(below), true)
+                };
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("block/{}/wall/{i}/{}/low", b.id, side.label()),
+                        name: format!("{wall_label}, lower half"),
+                        kind: "wall".into(),
+                        elevation_ft: low_elev,
+                        psf: wall_psf,
+                        area_ft2: half_area,
+                        in_w: low_in,
+                        source: wall_src.clone(),
+                        added: false,
+                    },
+                );
+                // Upper half.
+                push_piece(
+                    &mut pieces,
+                    WeightPiece {
+                        id: format!("block/{}/wall/{i}/{}/high", b.id, side.label()),
+                        name: format!("{wall_label}, upper half"),
+                        kind: "wall".into(),
+                        elevation_ft: Some(elev),
+                        psf: wall_psf,
+                        area_ft2: half_area,
+                        in_w: true,
+                        source: wall_src.clone(),
+                        added: false,
+                    },
+                );
+                if is_roof && b.parapet_ft > 0.0 {
+                    push_piece(
+                        &mut pieces,
+                        WeightPiece {
+                            id: format!("block/{}/wall/{i}/{}/parapet", b.id, side.label()),
+                            name: format!("{wall_label}, parapet"),
+                            kind: "wall".into(),
+                            elevation_ft: Some(elev),
+                            psf: wall_psf,
+                            area_ft2: len * b.parapet_ft,
+                            in_w: true,
+                            source: wall_src,
+                            added: false,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    // Engineer-added components that have psf, area and a level.
+    for comp in &sb.components {
+        let psf = comp.psf.unwrap_or(0.0);
+        let area = comp.area_ft2.unwrap_or(0.0);
+        let elev = comp.elevation_ft;
+        let ready = comp.psf.is_some() && area > 0.0 && elev.is_some();
+        let name = if comp.name.is_empty() { "Component".into() } else { comp.name.clone() };
+        push_piece(
+            &mut pieces,
+            WeightPiece {
+                id: format!("added/{}", comp.id),
+                name,
+                kind: "added".into(),
+                elevation_ft: elev,
+                psf,
+                area_ft2: area,
+                in_w: ready,
+                source: if ready { "entered".into() } else { "incomplete".into() },
+                added: true,
+            },
+        );
+    }
+
+    pieces
+}
+
+/// Levels of the building from the weight pieces that are in W, lb.
+fn levels_from_pieces(pieces: &[WeightPiece]) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for p in pieces.iter().filter(|p| p.in_w) {
+        let Some(elev) = p.elevation_ft else { continue };
+        match out.iter_mut().find(|l| same_elev(l.0, elev)) {
+            Some(l) => l.1 += p.weight_lb(),
+            None => out.push((elev, p.weight_lb())),
         }
     }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -124,7 +455,11 @@ fn levels(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Ve
 
 /// The SDC letter's ρ default: 1.0 in A, B and C (12.3.4.1), else 1.3.
 fn rho_default(sdc: &str) -> f64 {
-    if matches!(sdc.trim(), "A" | "B" | "C" | "") { 1.0 } else { 1.3 }
+    if matches!(sdc.trim(), "A" | "B" | "C" | "") {
+        1.0
+    } else {
+        1.3
+    }
 }
 
 fn simplified_limits(c: &DesignCriteria, stories: u32) -> Vec<String> {
@@ -192,7 +527,8 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let pf = crate::sheet::flat_roof(c, frame).governing;
     let pws = frame.eval(F, "pws", &[("pf", pf)]).ok();
     let snow_psf = pws.as_ref().map_or(0.0, |p| p.value);
-    let lv = levels(c, snow_psf, &mut notes);
+    let pieces = weight_pieces(c, snow_psf, &mut notes);
+    let lv = levels_from_pieces(&pieces);
     let w_lb: f64 = lv.iter().map(|l| l.1).sum();
     let w = w_lb / 1000.0;
     let mut wl = Vec::new();
@@ -200,15 +536,21 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         wl.push(SheetLine::num("seismic_building/snow", "", "Roof snow in W", p.value, "psf", format!("pf {} psf", fmt(pf))).cite(Some(p.cite.clone())));
     }
     for (i, (e, wx)) in lv.iter().enumerate() {
-        wl.push(SheetLine::num(&format!("seismic_building/level/{}/w", i + 1), "wx", &format!("Level {} at {} ft", i + 1, fmt(*e)), wx / 1000.0, "kips", "roof or floor, walls, snow").cite(cite("12.7.2")));
+        wl.push(
+            SheetLine::num(&format!("seismic_building/level/{}/w", i + 1), "wx", &format!("Level {} at {} ft", i + 1, fmt(*e)), wx / 1000.0, "kips", "sum of pieces in W")
+                .cite(cite("12.7.2")),
+        );
     }
     wl.push(SheetLine::num("seismic_building/w", "W", "Effective seismic weight", w, "kips", "sum of levels").cite(cite("12.7.2")).value_of("seismic.weight"));
     out.pods.push(SheetPod {
         id: "weight".into(),
         title: "Seismic weight".into(),
         lines: wl,
-        notes: vec!["Each block's stories split its eave height evenly; half of each story's walls go to the level above and half below. Walls shared by two blocks count twice.".into()],
+        notes: vec![
+            "Each row is pounds per square foot times its area. Plan area only (no slope, no overhangs). Half of each story's walls go to the level above and half below; the lower half of the first story is listed and left out of W. Walls shared by two blocks count twice. Foundations, footings, beams and posts are listed; add a component to put them in W.".into(),
+        ],
     });
+    out.pieces = pieces;
 
     // 12.8 ELF.
     let hn = lv.last().map_or(0.0, |l| l.0);
@@ -378,13 +720,36 @@ mod tests {
     use crate::site::{BuildingSurface, LiveLoadOccupancy, SeismicSnapshot};
 
     fn surface(id: &str, kind: SurfaceKind, dead: f64) -> BuildingSurface {
-        BuildingSurface { id: id.into(), name: id.into(), kind, dead_psf: dead, occupancy: LiveLoadOccupancy::NoLive, live_override_psf: None, serves: None, loads: Some(vec![]) }
+        BuildingSurface {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            dead_psf: dead,
+            occupancy: LiveLoadOccupancy::NoLive,
+            live_override_psf: None,
+            serves: None,
+            loads: Some(vec![]),
+        }
     }
 
     fn two_story(adoption: Adoption) -> DesignCriteria {
         let mut c = DesignCriteria::default();
         c.adoption = adoption;
-        c.seismic = Some(SeismicSnapshot { ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9, sdc: "D".into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12, request_url: String::new(), response_date: String::new() });
+        c.seismic = Some(SeismicSnapshot {
+            ss: 1.5,
+            s1: 0.6,
+            sds: 1.0,
+            sd1: 0.6,
+            sms: 1.5,
+            sm1: 0.9,
+            sdc: "D".into(),
+            pgam: 0.6,
+            tl: 8.0,
+            ts: 0.6,
+            t0: 0.12,
+            request_url: String::new(),
+            response_date: String::new(),
+        });
         c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("floor", SurfaceKind::Floor, 12.0), surface("wall", SurfaceKind::Wall, 10.0)];
         c.building = BuildingGeometry {
             blocks: vec![Block { length: 40.0, width: 30.0, eave_ft: 20.0, stories: 2, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }],
@@ -415,6 +780,67 @@ mod tests {
         assert!((vs - 1.1 * w / 6.5).abs() < 1e-9);
         assert_eq!(s.procedure, "Equivalent lateral force (12.8)");
         assert!(s.views[0].sketch.items.iter().any(|i| i.id() == Some("v")));
+    }
+
+    #[test]
+    fn weight_pieces_match_level_totals_and_show_what_w_leaves_out() {
+        let c = two_story(Adoption::Ibc2024);
+        let s = seismic_building(&c, &c.frame());
+        for p in &s.pieces {
+            assert!((p.weight_kips() - p.psf * p.area_ft2 / 1000.0).abs() < 1e-12);
+        }
+        let in_w: f64 = s.pieces.iter().filter(|p| p.in_w).map(|p| p.weight_kips()).sum();
+        assert!((in_w - 53.4).abs() < 1e-9);
+        let at_10: f64 = s.pieces.iter().filter(|p| p.in_w && p.elevation_ft == Some(10.0)).map(|p| p.weight_kips()).sum();
+        let at_20: f64 = s.pieces.iter().filter(|p| p.in_w && p.elevation_ft == Some(20.0)).map(|p| p.weight_kips()).sum();
+        assert!((at_10 - 28.4).abs() < 1e-9);
+        assert!((at_20 - 25.0).abs() < 1e-9);
+        // Floor at 10 ft: 12 psf × 1200 = 14.4; walls to that level: 14.0.
+        let floor = s.pieces.iter().find(|p| p.id == "block/b1/floor/1").unwrap();
+        assert!((floor.psf - 12.0).abs() < 1e-9 && (floor.area_ft2 - 1200.0).abs() < 1e-9);
+        let roof = s.pieces.iter().find(|p| p.id == "block/b1/roof").unwrap();
+        assert!((roof.psf - 15.0).abs() < 1e-9 && (roof.area_ft2 - 1200.0).abs() < 1e-9);
+        assert!(s.pieces.iter().any(|p| p.id == "block/b1/floor/0" && !p.in_w));
+        assert!(s.pieces.iter().any(|p| p.id.contains("/low") && !p.in_w && p.elevation_ft.is_none()));
+        assert!(s.pieces.iter().any(|p| p.kind == "foundation" && !p.in_w));
+    }
+
+    #[test]
+    fn an_added_component_joins_w_at_its_level() {
+        let mut c = two_story(Adoption::Ibc2024);
+        c.seismic_building.components.push(WeightComponent {
+            id: "c1".into(),
+            name: "Mechanical".into(),
+            psf: Some(10.0),
+            area_ft2: Some(100.0),
+            elevation_ft: Some(20.0),
+        });
+        let s = seismic_building(&c, &c.frame());
+        assert!((s.levels[1].weight_kips - 26.0).abs() < 1e-9);
+        assert!((line(&s, "seismic_building/w").unwrap().value.unwrap() - 54.4).abs() < 1e-9);
+        let added = s.pieces.iter().find(|p| p.id == "added/c1").unwrap();
+        assert!(added.in_w && (added.weight_kips() - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_porch_roof_is_in_w_and_its_walls_are_not() {
+        let mut c = two_story(Adoption::Ibc2024);
+        c.building.blocks.push(Block {
+            x: 0.0,
+            y: -10.0,
+            length: 20.0,
+            width: 10.0,
+            eave_ft: 10.0,
+            stories: 1,
+            porch: true,
+            roof: RoofForm::Flat,
+            pitch: 0.0,
+            ..Block::new("porch", "Porch")
+        });
+        let s = seismic_building(&c, &c.frame());
+        let roof = s.pieces.iter().find(|p| p.id == "block/porch/roof").unwrap();
+        assert!(roof.in_w && (roof.area_ft2 - 200.0).abs() < 1e-9);
+        assert!(s.pieces.iter().any(|p| p.id.starts_with("block/porch/wall/") && !p.in_w && p.source.contains("porch")));
     }
 
     #[test]

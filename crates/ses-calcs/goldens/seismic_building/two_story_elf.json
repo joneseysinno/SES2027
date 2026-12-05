@@ -1,6 +1,6 @@
 {
   "method": "seismic_building",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -50,6 +50,7 @@
       "ts": 0.6
     },
     "seismic_building": {
+      "components": [],
       "floor_surface": null,
       "period_structure": "all_other",
       "rho": null,
@@ -147,6 +148,239 @@
         }
       ],
       "notes": [],
+      "pieces": [
+        {
+          "added": false,
+          "area_ft2": 1200.0,
+          "elevation_ft": null,
+          "id": "part/b1/fdn",
+          "in_w": false,
+          "kind": "foundation",
+          "name": "Main foundation",
+          "psf": 0.0,
+          "source": "not in W; add a component to include it"
+        },
+        {
+          "added": false,
+          "area_ft2": 1200.0,
+          "elevation_ft": null,
+          "id": "block/b1/floor/0",
+          "in_w": false,
+          "kind": "floor",
+          "name": "Main grade floor",
+          "psf": 12.0,
+          "source": "floor"
+        },
+        {
+          "added": false,
+          "area_ft2": 1200.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/floor/1",
+          "in_w": true,
+          "kind": "floor",
+          "name": "Main floor 1",
+          "psf": 12.0,
+          "source": "floor"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": null,
+          "id": "block/b1/wall/1/south/low",
+          "in_w": false,
+          "kind": "wall",
+          "name": "Main south wall 1, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/1/south/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main south wall 1, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": null,
+          "id": "block/b1/wall/1/east/low",
+          "in_w": false,
+          "kind": "wall",
+          "name": "Main east wall 1, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/1/east/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main east wall 1, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": null,
+          "id": "block/b1/wall/1/north/low",
+          "in_w": false,
+          "kind": "wall",
+          "name": "Main north wall 1, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/1/north/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main north wall 1, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": null,
+          "id": "block/b1/wall/1/west/low",
+          "in_w": false,
+          "kind": "wall",
+          "name": "Main west wall 1, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/1/west/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main west wall 1, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 1200.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/roof",
+          "in_w": true,
+          "kind": "roof",
+          "name": "Main roof",
+          "psf": 15.0,
+          "source": "roof"
+        },
+        {
+          "added": false,
+          "area_ft2": 1200.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/snow",
+          "in_w": true,
+          "kind": "snow",
+          "name": "Main roof snow",
+          "psf": 0.0,
+          "source": "12.7.2"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/2/south/low",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main south wall 2, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/wall/2/south/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main south wall 2, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/2/east/low",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main east wall 2, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/wall/2/east/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main east wall 2, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/2/north/low",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main north wall 2, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 200.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/wall/2/north/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main north wall 2, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 10.0,
+          "id": "block/b1/wall/2/west/low",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main west wall 2, lower half",
+          "psf": 10.0,
+          "source": "wall"
+        },
+        {
+          "added": false,
+          "area_ft2": 150.0,
+          "elevation_ft": 20.0,
+          "id": "block/b1/wall/2/west/high",
+          "in_w": true,
+          "kind": "wall",
+          "name": "Main west wall 2, upper half",
+          "psf": 10.0,
+          "source": "wall"
+        }
+      ],
       "pods": [
         {
           "id": "design",
@@ -363,7 +597,7 @@
               "concept": null,
               "key": "seismic_building/level/1/w",
               "label": "Level 1 at 10 ft",
-              "source": "roof or floor, walls, snow",
+              "source": "sum of pieces in W",
               "symbol": "wx",
               "text": null,
               "unit": "kips",
@@ -379,7 +613,7 @@
               "concept": null,
               "key": "seismic_building/level/2/w",
               "label": "Level 2 at 20 ft",
-              "source": "roof or floor, walls, snow",
+              "source": "sum of pieces in W",
               "symbol": "wx",
               "text": null,
               "unit": "kips",
@@ -403,7 +637,7 @@
             }
           ],
           "notes": [
-            "Each block's stories split its eave height evenly; half of each story's walls go to the level above and half below. Walls shared by two blocks count twice."
+            "Each row is pounds per square foot times its area. Plan area only (no slope, no overhangs). Half of each story's walls go to the level above and half below; the lower half of the first story is listed and left out of W. Walls shared by two blocks count twice. Foundations, footings, beams and posts are listed; add a component to put them in W."
           ],
           "title": "Seismic weight"
         },
