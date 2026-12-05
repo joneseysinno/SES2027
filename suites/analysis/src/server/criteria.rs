@@ -358,6 +358,12 @@ struct PartRec {
     /// Footing bottom below grade, or beam depth, ft.
     #[n(15)]
     depth: Option<f64>,
+    /// Posts on a post line.
+    #[n(16)]
+    count: Option<u32>,
+    /// Post spacings, ft.
+    #[n(17)]
+    bays: Option<Vec<f64>>,
 }
 
 const SIDES: [ses_criteria::Side; 4] = [
@@ -395,6 +401,8 @@ impl From<&ses_criteria::Part> for PartRec {
             overhang: None,
             surface: None,
             depth: None,
+            count: None,
+            bays: None,
         };
         match &p.kind {
             K::Foundation { form, length, width, top_ft, at } => {
@@ -425,7 +433,12 @@ impl From<&ses_criteria::Part> for PartRec {
                 r.overhang = o.iter().any(|v| *v != 0.0).then(|| o.to_vec());
                 r.surface = surface.clone();
             }
-            K::Posts => r.kind = 4,
+            K::Posts { count, bays_ft, base_ft } => {
+                r.kind = 4;
+                r.height = *base_ft;
+                r.count = (*count != 0).then_some(*count);
+                r.bays = (!bays_ft.is_empty()).then(|| bays_ft.clone());
+            }
             K::Footing { width_ft, thickness_ft, bottom_ft } => {
                 r.kind = 5;
                 r.width = Some(*width_ft);
@@ -473,7 +486,7 @@ impl From<PartRec> for ses_criteria::Part {
             }
             5 => K::Footing { width_ft: r.width.unwrap_or(0.0), thickness_ft: r.height, bottom_ft: r.depth.unwrap_or(0.0) },
             6 => K::Beam { depth_ft: r.depth.unwrap_or(0.0) },
-            _ => K::Posts,
+            _ => K::Posts { count: r.count.unwrap_or(0), bays_ft: r.bays.unwrap_or_default(), base_ft: r.height },
         };
         ses_criteria::Part { id: r.id, name: r.name, kind }
     }

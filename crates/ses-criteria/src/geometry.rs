@@ -67,6 +67,16 @@ pub enum Axis {
     Y,
 }
 
+impl Axis {
+    /// The other plan axis.
+    pub fn other(self) -> Axis {
+        match self {
+            Self::X => Self::Y,
+            Self::Y => Self::X,
+        }
+    }
+}
+
 /// Plan side of a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -454,6 +464,14 @@ pub fn plan_view(g: &BuildingGeometry) -> View {
     for (i, b) in g.blocks.iter().enumerate() {
         let pts = vec![[b.x, b.y], [b.x1(), b.y], [b.x1(), b.y1()], [b.x, b.y1()]];
         items.push(Item::Region { id: format!("block-{}", b.id), points: pts, fill: Fill::Structure });
+        if !b.overhang.is_zero() {
+            // Roof edge past the walls, dashed.
+            let o = &b.overhang;
+            let (x0, y0, x1, y1) = (b.x - o.west, b.y - o.south, b.x1() + o.east, b.y1() + o.north);
+            for (a, c) in [([x0, y0], [x1, y0]), ([x1, y0], [x1, y1]), ([x1, y1], [x0, y1]), ([x0, y1], [x0, y0])] {
+                items.push(Item::Line { a, b: c, stroke: Stroke::Hidden });
+            }
+        }
         if b.roof != RoofForm::Flat {
             let (a, c) = match (b.roof, b.ridge) {
                 (RoofForm::Mono, _) => (None, None),
@@ -542,54 +560,55 @@ pub fn elevation_view(g: &BuildingGeometry, across: Axis) -> View {
         let mid = (s0 + s1) / 2.0;
         // Ridge seen end-on (gable end, hip end) or along its length.
         let ridge_across_page = b.ridge == across;
-        let mut pts = vec![[s0, 0.0], [s1, 0.0], [s1, e]];
-        match b.roof {
-            RoofForm::Flat => pts.push([s0, e]),
-            RoofForm::Mono => {
-                if ridge_across_page {
-                    pts.push([s1, r]);
-                    pts.push([s0, r]);
-                    pts.push([s0, e]);
-                } else if b.reversed {
-                    // High edge toward -x / -y: the left of the page.
-                    pts.push([s0, r]);
-                } else {
-                    pts.push([s1, r]);
-                    pts.push([s0, e]);
-                }
-            }
-            RoofForm::Gable if ridge_across_page => {
-                pts.push([s1, r]);
-                pts.push([s0, r]);
-                pts.push([s0, e]);
-            }
-            RoofForm::Gable => {
-                pts.push([mid, r]);
-                pts.push([s0, e]);
-            }
-            RoofForm::Hip => {
-                let inset = if ridge_across_page { b.run_ft().min((s1 - s0) / 2.0) } else { (s1 - s0) / 2.0 };
-                pts.push([s1 - inset, r]);
-                if inset < (s1 - s0) / 2.0 {
-                    pts.push([s0 + inset, r]);
-                }
-                pts.push([s0, e]);
-            }
-        }
-        items.push(Item::Region { id: format!("elev-{}", b.id), points: pts, fill: Fill::Structure });
-        // Overhangs past the walls at the page ends: at the eave on an eave
-        // side, along the top at a gable end.
+        // Overhangs past the walls at the page ends: the roof runs on past
+        // the wall at its own slope on an eave side, level at a gable end.
         let (left, right) = match across {
             Axis::X => (Side::West, Side::East),
             Axis::Y => (Side::South, Side::North),
         };
-        for (side, at, dir) in [(left, s0, -1.0), (right, s1, 1.0)] {
-            let oh = b.overhang.get(side);
-            if oh > 0.0 {
-                let y = if b.is_eave(side) || b.roof == RoofForm::Flat { e } else { r };
-                items.push(Item::Line { a: [at, y], b: [at + dir * oh, y], stroke: Stroke::Outline });
+        let (ol, or) = (b.overhang.get(left), b.overhang.get(right));
+        let p = if b.roof == RoofForm::Flat { 0.0 } else { b.pitch / 12.0 };
+        let band = |pts: &mut Vec<[f64; 2]>, lo: f64, hi: f64| {
+            pts.extend([[s1 + or, lo], [s1 + or, hi], [s0 - ol, hi], [s0 - ol, lo]]);
+        };
+        // Wall tops at the right and left of the page, then the roof line
+        // from right to left.
+        let (hr, hl) = match b.roof {
+            RoofForm::Mono if !ridge_across_page && !b.reversed => (r, e),
+            RoofForm::Mono if !ridge_across_page => (e, r),
+            _ => (e, e),
+        };
+        let mut pts = vec![[s0, 0.0], [s1, 0.0], [s1, hr]];
+        match b.roof {
+            RoofForm::Flat if ol > 0.0 || or > 0.0 => band(&mut pts, e, e + 0.5),
+            RoofForm::Flat => {}
+            RoofForm::Mono | RoofForm::Gable if ridge_across_page => band(&mut pts, e, r),
+            RoofForm::Mono if b.reversed => {
+                pts.push([s1 + or, e - or * p]);
+                pts.push([s0 - ol, r + ol * p]);
+            }
+            RoofForm::Mono => {
+                pts.push([s1 + or, r + or * p]);
+                pts.push([s0 - ol, e - ol * p]);
+            }
+            RoofForm::Gable => {
+                pts.push([s1 + or, e - or * p]);
+                pts.push([mid, r]);
+                pts.push([s0 - ol, e - ol * p]);
+            }
+            RoofForm::Hip => {
+                let inset = if ridge_across_page { b.run_ft().min((s1 - s0) / 2.0) } else { (s1 - s0) / 2.0 };
+                pts.push([s1 + or, e - or * p]);
+                pts.push([s1 - inset, r]);
+                if inset < (s1 - s0) / 2.0 {
+                    pts.push([s0 + inset, r]);
+                }
+                pts.push([s0 - ol, e - ol * p]);
             }
         }
+        pts.push([s0, hl]);
+        pts.dedup();
+        items.push(Item::Region { id: format!("elev-{}", b.id), points: pts, fill: Fill::Structure });
         if b.parapet_ft > 0.0 {
             items.push(Item::Line { a: [s0, e], b: [s0, e + b.parapet_ft], stroke: Stroke::Outline });
             items.push(Item::Line { a: [s1, e], b: [s1, e + b.parapet_ft], stroke: Stroke::Outline });
@@ -799,6 +818,34 @@ mod tests {
         let g = BuildingGeometry { blocks: vec![flat("b1", 0.0, 0.0, 10.0, 10.0, 20.0), flat("b2", 10.0, 10.0, 10.0, 10.0, 10.0), flat("b3", 5.0, 5.0, 10.0, 10.0, 10.0)], ..Default::default() };
         assert!(steps(&g).iter().all(|s| s.lower != "b2" || s.upper != "b1"));
         assert!(problems(&g).iter().any(|p| p.contains("overlap")));
+    }
+
+    #[test]
+    fn overhangs_show_in_the_plan_and_elevations() {
+        let b = Block {
+            length: 40.0,
+            width: 28.0,
+            eave_ft: 18.0,
+            pitch: 8.0,
+            ridge: Axis::X,
+            roof: RoofForm::Gable,
+            overhang: crate::parts::Overhangs::eave_rake(Axis::X, 2.0, 1.0),
+            ..Block::new("b1", "House")
+        };
+        let g = BuildingGeometry { blocks: vec![b], ..Default::default() };
+        let plan = plan_view(&g);
+        assert!(plan.sketch.items.iter().any(|i| matches!(i, Item::Line { a, stroke: Stroke::Hidden, .. } if a == &[-1.0, -2.0])), "dashed roof edge");
+        // Looking west the eaves are at the page ends: the roof runs 2 ft
+        // past each wall and drops 2 x 8/12 below the eave.
+        let east = elevation_view(&g, Axis::Y);
+        let Some(Item::Region { points, .. }) = east.sketch.items.iter().find(|i| matches!(i, Item::Region { .. })) else { panic!() };
+        assert!(points.iter().any(|p| (p[0] - 30.0).abs() < 1e-9 && (p[1] - (18.0 - 16.0 / 12.0)).abs() < 1e-9), "{points:?}");
+        assert!(points.iter().any(|p| (p[0] + 2.0).abs() < 1e-9));
+        // Looking north the gable ends run 1 ft past the walls.
+        let south = elevation_view(&g, Axis::X);
+        let Some(Item::Region { points, .. }) = south.sketch.items.iter().find(|i| matches!(i, Item::Region { .. })) else { panic!() };
+        assert!(points.iter().any(|p| p[0] == -1.0) && points.iter().any(|p| p[0] == 41.0), "{points:?}");
+        assert!(south.sketch.bounds().unwrap()[0] < 0.0);
     }
 
     #[test]

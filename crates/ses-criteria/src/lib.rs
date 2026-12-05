@@ -41,7 +41,7 @@ pub use sheet::{
     evaluate_site_sheet_in, flat_roof,
 };
 pub use soil::{RainIceCriteria, SoilCriteria, SoilSource, soil_class_label};
-pub use parts::{Connection, FoundationForm, Link, Overhangs, Part, PartKind, Relation, Structure};
+pub use parts::{Connection, FoundationForm, Link, Overhangs, Part, PartKind, Porch, Relation, Structure};
 pub use geometry::{
     Axis, Block, BuildingGeometry, GeometrySheet, RoofForm, Side, Step, evaluate_geometry,
     steps as building_steps,

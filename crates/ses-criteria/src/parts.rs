@@ -29,7 +29,7 @@ use crate::geometry::{Axis, Block, RoofForm, Side, shared_edge};
 pub mod edit;
 pub mod starters;
 
-pub use edit::{Connection, Relation};
+pub use edit::{Connection, Porch, Relation};
 
 /// Roof overhang beyond each wall face, horizontal, ft.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
@@ -186,8 +186,25 @@ pub enum PartKind {
         #[serde(default)]
         depth_ft: f64,
     },
-    /// A line of posts holding the free edge of an attached roof, or a beam.
-    Posts,
+    /// A line of posts holding the free edge of an attached roof, or a
+    /// beam. Placed by what it holds; it may also sit on a footing (pads
+    /// or screws under each post) or on a floor or deck, which then sets
+    /// its base.
+    Posts {
+        /// Number of posts on the line (0 = not given; read as one at each
+        /// end).
+        #[serde(default)]
+        count: u32,
+        /// Centre-to-centre spacing, first post to last, ft. Empty = equal
+        /// spacing over the line. When given, the posts are centred on the
+        /// line and the count is one more than the spacings.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        bays_ft: Vec<f64>,
+        /// Bottom of the posts above grade, ft (a deck or pier top), when
+        /// they do not sit on a floor or deck part.
+        #[serde(default)]
+        base_ft: f64,
+    },
 }
 
 impl PartKind {
@@ -199,8 +216,33 @@ impl PartKind {
             Self::Floor { .. } => "Floor",
             Self::Wall { .. } => "Wall",
             Self::Roof { .. } => "Roof",
-            Self::Posts => "Posts",
+            Self::Posts { .. } => "Posts",
         }
+    }
+
+    /// A post line of `count` equally spaced posts standing at grade.
+    pub fn posts(count: u32) -> Self {
+        Self::Posts { count, bays_ft: Vec::new(), base_ft: 0.0 }
+    }
+}
+
+/// Where the posts stand along a line `len` ft long, measured from its
+/// west or south end.
+pub fn post_stations(count: u32, bays_ft: &[f64], len: f64) -> Vec<f64> {
+    if !bays_ft.is_empty() {
+        let total: f64 = bays_ft.iter().sum();
+        let mut at = (len - total) / 2.0;
+        let mut out = vec![r6(at)];
+        for b in bays_ft {
+            at += b;
+            out.push(r6(at));
+        }
+        return out;
+    }
+    match count {
+        0 | 2 => vec![0.0, r6(len)],
+        1 => vec![r6(len / 2.0)],
+        n => (0..n).map(|i| r6(len * i as f64 / (n - 1) as f64)).collect(),
     }
 }
 
@@ -406,6 +448,10 @@ impl Structure {
             }
         }
         for p in &self.parts {
+            if !out.placed.contains_key(&p.id) && matches!(p.kind, PartKind::Posts { .. }) && !self.links.iter().any(|l| matches!(l, Link::Held { support, .. } if support == &p.id)) {
+                out.flags.push(format!("{} hold nothing up yet: connect them to the beam or porch roof they hold (\"holds\").", self.name(&p.id)));
+                continue;
+            }
             if !out.placed.contains_key(&p.id) {
                 out.flags.push(format!(
                     "{} could not be placed: it rests on a part that is not placed, or its relationships go in a loop.",
@@ -418,8 +464,11 @@ impl Structure {
 
     /// A foundation sitting on its footing: the link carries load but does
     /// not place the foundation (it keeps its own plan).
+    ///
+    /// Posts are placed by what they hold; what they sit on (a footing, a
+    /// deck, a floor) only sets their base and takes their load.
     fn carries_only(&self, l: &Link) -> bool {
-        matches!(l, Link::On { upper, .. } if matches!(self.part(upper).map(|p| &p.kind), Some(PartKind::Foundation { .. })))
+        matches!(l, Link::On { upper, .. } if matches!(self.part(upper).map(|p| &p.kind), Some(PartKind::Foundation { .. } | PartKind::Posts { .. })))
     }
 
     /// The line along which `part` hands its load to what holds it: the
@@ -433,7 +482,7 @@ impl Structure {
                 Side::West => Rect { x: r.x, y: r.y, length: 0.0, width: r.width },
                 Side::East => Rect { x: r.x1(), y: r.y, length: 0.0, width: r.width },
             }),
-            Some(PartKind::Beam { .. } | PartKind::Posts) => Some(r),
+            Some(PartKind::Beam { .. } | PartKind::Posts { .. }) => Some(r),
             _ => None,
         }
     }
@@ -441,13 +490,13 @@ impl Structure {
     /// One part's box, once what it depends on is placed.
     fn place(&self, p: &Part, by: Option<&Link>, placed: &BTreeMap<String, Placed>, flags: &mut Vec<String>) -> Option<Placed> {
         if let PartKind::Footing { thickness_ft, bottom_ft, .. } = &p.kind {
-            // Under the foundation that sits on it.
+            // Under the foundation (or post line) that sits on it.
             let fdn = self.links.iter().find_map(|l| match l {
                 Link::On { upper, lower } if lower.iter().any(|x| x == &p.id) && self.carries_only(l) => Some(upper),
                 _ => None,
             });
             let Some(fdn) = fdn else {
-                flags.push(format!("{} has no foundation sitting on it.", self.name(&p.id)));
+                flags.push(format!("{} has nothing sitting on it (a foundation or posts).", self.name(&p.id)));
                 return None;
             };
             let f = placed.get(fdn)?;
@@ -488,7 +537,7 @@ impl Structure {
                         let eave = base + heel_ft;
                         Placed { rect, bottom: eave, top: eave, stories }
                     }
-                    PartKind::Posts | PartKind::Beam { .. } => Placed { rect, bottom: base, top: base, stories },
+                    PartKind::Posts { .. } | PartKind::Beam { .. } => Placed { rect, bottom: base, top: base, stories },
                     PartKind::Foundation { .. } | PartKind::Footing { .. } => unreachable!(),
                 })
             }
@@ -519,7 +568,10 @@ impl Structure {
                     Side::East => Rect { x: w.x1(), y: w.y + from_ft, length: d, width: span },
                 };
                 let rect = Rect { x: r6(rect.x), y: r6(rect.y), length: r6(rect.length), width: r6(rect.width) };
-                let high = h.top - below_eave_ft;
+                let PartKind::Roof { heel_ft, .. } = &p.kind else { unreachable!() };
+                // The roof surface at the wall line, like a roof sitting on
+                // walls: plate plus heel.
+                let high = h.top - below_eave_ft + heel_ft;
                 let rise = if *form == RoofForm::Flat { 0.0 } else { pitch.max(0.0) / 12.0 * d };
                 Some(Placed { rect, bottom: high - rise, top: high, stories: 1 })
             }
@@ -530,10 +582,21 @@ impl Structure {
                     flags.push(format!("{} is held by {}, but only an attached roof or a beam is held.", self.name(part), self.name(&p.id)));
                     return None;
                 };
-                let top = held.bottom;
+                // Under the roof's framing (its heel) at the held line.
+                let heel = match self.part(part).map(|x| &x.kind) {
+                    Some(PartKind::Roof { heel_ft, .. }) => *heel_ft,
+                    _ => 0.0,
+                };
+                let top = held.bottom - heel;
                 Some(match &p.kind {
                     PartKind::Beam { depth_ft } => Placed { rect, bottom: top - depth_ft, top, stories: 0 },
-                    PartKind::Posts => Placed { rect, bottom: 0.0, top, stories: 0 },
+                    PartKind::Posts { base_ft, .. } => {
+                        let bottom = match self.posts_stand_on(&p.id) {
+                            Some(on) => placed.get(on)?.top,
+                            None => *base_ft,
+                        };
+                        Placed { rect, bottom, top, stories: 0 }
+                    }
                     _ => {
                         flags.push(format!("{} holds {}, but only a beam or posts hold.", self.name(&p.id), self.name(part)));
                         return None;
@@ -547,8 +610,39 @@ impl Structure {
         }
     }
 
+    /// The floor, deck or foundation a post line stands on (a footing under
+    /// it does not set its base).
+    fn posts_stand_on(&self, posts: &str) -> Option<&str> {
+        self.links.iter().find_map(|l| match l {
+            Link::On { upper, lower } if upper == posts => lower
+                .iter()
+                .find(|x| matches!(self.part(x).map(|p| &p.kind), Some(PartKind::Floor { .. } | PartKind::Foundation { .. })))
+                .map(String::as_str),
+            _ => None,
+        })
+    }
+
+    /// Where each post of a post line stands, ft along its line from the
+    /// west or south end, once placed.
+    pub fn stations(&self, posts: &str, r: &Resolved) -> Vec<f64> {
+        let (Some(PartKind::Posts { count, bays_ft, .. }), Some(at)) = (self.part(posts).map(|p| &p.kind), r.placed.get(posts)) else {
+            return Vec::new();
+        };
+        post_stations(*count, bays_ft, at.rect.length.max(at.rect.width))
+    }
+
+    /// The spans of a beam between the posts that hold it, ft.
+    pub fn beam_spans(&self, beam: &str, r: &Resolved) -> Vec<f64> {
+        let posts = self.links.iter().find_map(|l| match l {
+            Link::Held { part, support } if part == beam && matches!(self.part(support).map(|p| &p.kind), Some(PartKind::Posts { .. })) => Some(support),
+            _ => None,
+        });
+        let Some(posts) = posts else { return Vec::new() };
+        self.stations(posts, r).windows(2).map(|w| r6(w[1] - w[0])).collect()
+    }
+
     /// The wall side an attached roof hangs from.
-    fn attached_side(&self, roof: &str) -> Option<Side> {
+    pub fn attached_side(&self, roof: &str) -> Option<Side> {
         self.links.iter().find_map(|l| match l {
             Link::Attached { part, host, .. } if part == roof => match self.part(host).map(|h| &h.kind) {
                 Some(PartKind::Wall { side, .. }) => Some(*side),
@@ -698,7 +792,11 @@ impl Structure {
             let line = match (&p.kind, at) {
                 (PartKind::Foundation { form, length, width, .. }, Some(a)) => format!("{} · {}, {} × {} ft at ({}, {})", p.name, form.label(), fmt(*length), fmt(*width), fmt(a.rect.x), fmt(a.rect.y)),
                 (PartKind::Footing { width_ft, bottom_ft, .. }, Some(_)) => format!("{} · {} ft wide, bottom {} ft below grade", p.name, fmt(*width_ft), fmt(*bottom_ft)),
-                (PartKind::Beam { depth_ft }, Some(a)) => format!("{} · {} ft deep, top {} ft", p.name, fmt(*depth_ft), fmt(a.top)),
+                (PartKind::Beam { depth_ft }, Some(a)) => {
+                    let spans = self.beam_spans(&p.id, &r);
+                    let spans = if spans.is_empty() { String::new() } else { format!(", spans {} ft", spans.iter().map(|v| fmt(*v)).collect::<Vec<_>>().join(" / ")) };
+                    format!("{} · {} ft deep, top {} ft{spans}", p.name, fmt(*depth_ft), fmt(a.top))
+                }
                 (PartKind::Floor { thickness_ft }, Some(a)) => format!("{} · top {} ft (thickness {} ft)", p.name, fmt(a.top), fmt(*thickness_ft)),
                 (PartKind::Wall { height_ft, parapet_ft, .. }, Some(a)) => {
                     let par = if *parapet_ft > 0.0 { format!(", parapet {} ft", fmt(*parapet_ft)) } else { String::new() };
@@ -708,7 +806,10 @@ impl Structure {
                     let how = self.links.iter().find(|l| l.placed() == p.id).map(|l| l.label()).unwrap_or("");
                     format!("{} · {} {} · eave {} ft · {how}", p.name, form.label(), if *form == RoofForm::Flat { String::new() } else { format!("{}:12", fmt(*pitch)) }, fmt(a.bottom))
                 }
-                (PartKind::Posts, Some(a)) => format!("{} · {} ft high", p.name, fmt(a.top)),
+                (PartKind::Posts { .. }, Some(a)) => {
+                    let n = self.stations(&p.id, &r).len();
+                    format!("{} · {n} posts, {} ft high (from {} to {} ft)", p.name, fmt(a.top - a.bottom), fmt(a.bottom), fmt(a.top))
+                }
                 (k, None) => format!("{} · {} (not placed)", p.name, k.label()),
             };
             out.push(line);
@@ -759,7 +860,7 @@ mod tests {
             kind: PartKind::Roof { form: RoofForm::Gable, pitch: 3.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: None },
         });
         s.links.push(Link::Attached { part: "p1".into(), host: wall.into(), below_eave_ft: 1.0, depth_ft: 8.0, from_ft: 10.0, width_ft: 20.0 });
-        s.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::Posts });
+        s.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::posts(2) });
         s.links.push(Link::Held { part: "p1".into(), support: "posts".into() });
     }
 

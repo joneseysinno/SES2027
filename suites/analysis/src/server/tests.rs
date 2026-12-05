@@ -946,7 +946,7 @@ fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
         name: "Porch".into(),
         kind: PartKind::Roof { form: RoofForm::Mono, pitch: 3.0, ridge: ses_criteria::Axis::X, reversed: false, heel_ft: 0.0, overhang: Default::default(), surface: None },
     });
-    parts.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::Posts });
+    parts.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::posts(2) });
     parts.links.push(Link::Attached { part: "p1".into(), host: "b1/w1s".into(), below_eave_ft: 1.0, depth_ft: 8.0, from_ft: 10.0, width_ft: 20.0 });
     parts.links.push(Link::Held { part: "p1".into(), support: "posts".into() });
     if let PartKind::Roof { overhang, .. } = &mut parts.parts.iter_mut().find(|p| p.id == "b1").unwrap().kind {
@@ -1002,6 +1002,23 @@ fn ajs_house_with_footing_beams_and_posts_saves_and_reads_back() {
     assert_eq!(read.parts, house);
     assert_eq!(read.blocks.len(), 3);
     assert!(!read.block_editable());
+}
+
+#[test]
+fn rickert_with_post_spacing_and_screws_saves_and_reads_back() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let house = ses_criteria::parts::starters::rickert();
+    let sent = house.clone();
+    save_with(&w, &eng, project, move |c| {
+        c.building.parts = sent;
+        c.building.parts_edited();
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    assert_eq!(read.parts, house);
+    assert_eq!(read.blocks.len(), 3);
 }
 
 #[test]
