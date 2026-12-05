@@ -95,6 +95,10 @@ pub mod kinds {
     /// shared value (role `value`) → the provision it comes from or is
     /// bounded by (role `provision`), in the owner's adopted frame.
     pub const CITES: &str = "value.cites";
+    /// shared value (role `value`) → the evidence it was accepted from
+    /// (role `evidence`): a site observation or terrain grid. Dropped when
+    /// the number no longer equals what the evidence proposed.
+    pub const FROM: &str = "value.from";
     /// project (role `project`) → the adoption bundle it is designed
     /// under (role `bundle`): the frame its criteria resolve in.
     pub const PROJECT_ADOPTS: &str = "project.adopts";
@@ -118,6 +122,7 @@ pub const KINDS: &[Entry] = &[
     e(kinds::ADOPTS, Reader::Composition, "adoption bundle → an edition it adopts", true),
     e(kinds::CHECKS, Reader::Check, "check record → the library item it verified, and who", true),
     e(kinds::CITES, Reader::Values, "shared value → the provision it comes from, in the owner's frame", true),
+    e(kinds::FROM, Reader::Values, "shared value → the fetched evidence it was accepted from", true),
     e(kinds::PROJECT_ADOPTS, Reader::Composition, "project → the adoption bundle it is designed under", true),
     e("bundle", Reader::Composition, "a model code's set of adopted editions", true),
     e("implements", Reader::Dataflow, "edition provision → the concept it realises", false),

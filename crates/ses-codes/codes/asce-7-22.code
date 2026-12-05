@@ -95,6 +95,14 @@ sym Ke Ke wind.ke
 sym K1 K1 wind.k1
 sym K2 K2 wind.k2
 sym K3 K3 wind.k3
+sym H H wind.hill_height
+sym Lh L[h] wind.hill_half_length
+sym xt x[crest] wind.crest_distance
+sym K1r K1/(H/Lh) wind.topo_k1_ratio
+sym gt γ[topo] wind.topo_gamma
+sym mut μ wind.topo_mu
+sym muup μ[upwind] wind.topo_mu
+sym mudown μ[downwind] wind.topo_mu
 sym qz qz wind.qz
 sym qh qh wind.qz
 sym qi qi wind.qz
@@ -580,6 +588,27 @@ sec 26.8 | Topographic effects
 eq 26.8-1 | Topographic factor
   expr Kzt = (1 + K1*K2*K3)^2
   golden K1=0 K2=0 K3=0 -> Kzt=1
+fig 26.8-1 | Topographic factor Kzt: speed-up over hills, ridges and escarpments ?
+  lookup shape exposure -> K1r gt muup mudown
+  row ridge_2d B | 1.30 3 1.5 1.5
+  row ridge_2d C | 1.45 3 1.5 1.5
+  row ridge_2d D | 1.55 3 1.5 1.5
+  row escarpment_2d B | 0.75 2.5 1.5 4
+  row escarpment_2d C | 0.85 2.5 1.5 4
+  row escarpment_2d D | 0.95 2.5 1.5 4
+  row hill_3d B | 0.95 4 1.5 1.5
+  row hill_3d C | 1.05 4 1.5 1.5
+  row hill_3d D | 1.15 4 1.5 1.5
+  expr K1 = K1r*min(H/Lh, 0.5)
+  golden K1r=0.85 H=100 Lh=200 -> K1=0.425
+  golden K1r=1.45 H=100 Lh=100 -> K1=0.725
+  expr K2 = max(1 - abs(xt)/(mut*max(Lh, 2*H)), 0)
+  golden xt=200 mut=4 H=100 Lh=200 -> K2=0.75
+  golden xt=900 mut=4 H=100 Lh=200 -> K2=0
+  expr K3 = exp(-gt*z/max(Lh, 2*H))
+  golden gt=2.5 z=0 H=100 Lh=200 -> K3=1
+  golden gt=3 z=50 H=100 Lh=300 -> K3=0.6065 ~0.001
+  note where H/Lh > 0.5, H/Lh = 0.5 in K1 and Lh = 2H in K2 and K3; mu is the upwind or downwind value for the side of the crest the site is on
 sec 26.9 | Ground elevation factor
 tab 26.9-1 | Ground elevation factor Ke
   expr Ke = exp(-0.0000362*zgr)

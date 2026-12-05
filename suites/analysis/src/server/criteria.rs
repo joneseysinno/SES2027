@@ -673,42 +673,68 @@ pub(crate) fn value_ops(
     project: NodeRef,
     criteria: &DesignCriteria,
 ) -> SesResult<Vec<Op>> {
-    let master = ses_codes::master::load_catalog(graph)
-        .ok()
-        .filter(|c| c.bundle(criteria.adoption.bundle()).is_some());
-    let frame = match &master {
-        Some(cat) => ses_criteria::Frame::new(cat, criteria.adoption)
-            .map_err(|e| SesError::Invalid(e.to_string()))?,
-        None => criteria.frame(),
-    };
-    // A concept only the document library defines is skipped (not an
-    // error) until that library is seeded, so a save never fails on it.
-    let wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values_in(criteria, &frame)
-        .into_iter()
-        .filter(|v| {
-            let known = index.quantity(&v.concept).is_some();
-            if !known {
-                tracing::debug!("value {} skipped: quantity {} not seeded", v.key, v.concept);
+    let mut ops = with_frame(graph, criteria.adoption, |frame| -> SesResult<Vec<Op>> {
+        // A concept only the document library defines is skipped (not an
+        // error) until that library is seeded, so a save never fails on it.
+        let mut wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values_in(criteria, frame)
+            .into_iter()
+            .filter(|v| {
+                let known = index.quantity(&v.concept).is_some();
+                if !known {
+                    tracing::debug!("value {} skipped: quantity {} not seeded", v.key, v.concept);
+                }
+                known
+            })
+            .map(|v| ses_codes::WantedValue {
+                cites: v
+                    .cite
+                    .iter()
+                    .map(|c| ses_codes::ids::provision(&c.edition, &c.loc))
+                    .collect(),
+                key: v.key,
+                label: v.label,
+                concept: v.concept,
+                value: v.value,
+                unit: v.unit,
+                source: v.source,
+                from: Vec::new(),
+            })
+            .collect();
+        // A value that still equals what the site survey proposed names
+        // that source and links to the evidence (`value.from`).
+        if let Some((survey, nodes)) = super::site_data::load(graph, &project)? {
+            let topo = ses_criteria::site_data::topo(criteria, &survey, frame);
+            let proposals = ses_criteria::site_data::proposals(criteria, &survey, topo.as_ref());
+            for w in &mut wanted {
+                if let Some(p) = proposals.iter().find(|p| p.key == w.key && p.accepted) {
+                    w.from = super::site_data::evidence(&p.key, &nodes);
+                    w.source = p.source.clone();
+                }
             }
-            known
-        })
-        .map(|v| ses_codes::WantedValue {
-            cites: v
-                .cite
-                .iter()
-                .map(|c| ses_codes::ids::provision(&c.edition, &c.loc))
-                .collect(),
-            key: v.key,
-            label: v.label,
-            concept: v.concept,
-            value: v.value,
-            unit: v.unit,
-            source: v.source,
-        })
-        .collect();
-    let mut ops = ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?;
+        }
+        Ok(ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?)
+    })??;
     ops.extend(ses_codes::adopt_ops(graph, project, criteria.adoption.bundle())?);
     Ok(ops)
+}
+
+/// Run `f` in the adopted frame over the database's copy of the code
+/// library (ADR 0007), so a table row corrected on the verify screen is the
+/// row used; the shipped release is the fallback while the library is not
+/// seeded.
+pub(crate) fn with_frame<R>(
+    graph: &dyn Graph,
+    adoption: ses_criteria::Adoption,
+    f: impl FnOnce(&ses_criteria::Frame) -> R,
+) -> SesResult<R> {
+    let master = ses_codes::master::load_catalog(graph)
+        .ok()
+        .filter(|c| c.bundle(adoption.bundle()).is_some());
+    let frame = match &master {
+        Some(cat) => ses_criteria::Frame::new(cat, adoption).map_err(|e| SesError::Invalid(e.to_string()))?,
+        None => ses_criteria::Frame::release(adoption),
+    };
+    Ok(f(&frame))
 }
 
 /// Numbers that must be finite and not negative when entered.

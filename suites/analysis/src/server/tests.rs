@@ -1090,3 +1090,126 @@ fn the_wind_building_sheet_saves_its_choices_and_publishes_cited_pressures() {
     assert_eq!(r3.cites, ["ASCE 7-22 Fig. 30.3-2A"]);
     assert!(vs.iter().any(|v| v.key == "wind_building/v_ns" && v.value > 0.0));
 }
+
+/// The outside services, faked: a geocoder, the USGS elevation point
+/// service, and a 3DEP terrain image of an escarpment 100 ft high that faces
+/// west, its crest running north-south through the site.
+struct FakeUsgs;
+
+const SITE: (f64, f64) = (40.5, -111.5);
+
+impl super::HttpGet for FakeUsgs {
+    fn get(&self, url: &str) -> SesResult<String> {
+        if url.contains("geocoding.geo.census.gov") {
+            return Ok(format!(
+                r#"{{"result":{{"addressMatches":[{{"matchedAddress":"1 CREST RD, TOWN, UT","coordinates":{{"x":{},"y":{}}}}}]}}}}"#,
+                SITE.1, SITE.0
+            ));
+        }
+        if url.contains("epqs.nationalmap.gov") {
+            return Ok(r#"{"location":{"x":-111.5,"y":40.5},"locationId":0,"value":4428.4,"rasterId":1,"resolution":1}"#.into());
+        }
+        Err(SesError::Internal(format!("no fake for {url}")))
+    }
+
+    fn get_bytes(&self, url: &str) -> SesResult<Vec<u8>> {
+        // Tiles are down: the coarse grid falls back to the 3DEP image.
+        if url.contains("elevation-tiles-prod") {
+            return Err(SesError::Internal("Lookup returned HTTP 503".into()));
+        }
+        let bbox = url.split("bbox=").nth(1).unwrap().split('&').next().unwrap();
+        let b: Vec<f64> = bbox.split(',').map(|v| v.parse().unwrap()).collect();
+        let (w, s, e, n) = (b[0], b[1], b[2], b[3]);
+        let size = 201;
+        // Metres: 1350 m on the plateau east of the site, falling 100 ft
+        // (30.48 m) over the 400 ft west of it.
+        let ft_per_deg_lon = 111_319.488 * SITE.0.to_radians().cos() * 3.280_839_895;
+        let mut data = Vec::new();
+        for row in 0..size {
+            let _ = row;
+            for col in 0..size {
+                let lon = w + (col as f64 + 0.5) / size as f64 * (e - w);
+                let east_ft = (lon - SITE.1) * ft_per_deg_lon;
+                let up = ((east_ft + 400.0) / 400.0).clamp(0.0, 1.0);
+                data.push((1350.0 - 30.48 + 30.48 * up) as f32);
+            }
+        }
+        Ok(super::site_data::tiff::write_f32(size, size, &data, (w, s, e, n)))
+    }
+}
+
+#[test]
+fn site_data_is_proposed_from_the_address_and_accepted_values_link_to_it() {
+    let w = world();
+    let svc = AnalysisService::new(
+        w.graph.clone(),
+        w.feed.clone(),
+        Arc::new(ses_calc_store::CalcStore::new(w.graph.clone(), Arc::new(ses_calcs::registry()), w.feed.clone())),
+    )
+    .with_http(Arc::new(FakeUsgs));
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    assert!(svc.site_data(&eng, project, SiteDataQuery::default()).unwrap().sheet.is_none());
+
+    let q = SiteDataQuery { exposure: Some("C".into()) };
+    let body = SiteFillRequest { address: "1 Crest Rd, Town, UT".into(), latitude: None, longitude: None };
+    let sheet = svc.fill_site_data(&eng, project, body, q.clone()).unwrap().sheet.unwrap();
+    assert!(sheet.problems.is_empty(), "{:?}", sheet.problems);
+    assert_eq!(sheet.matched_address, "1 CREST RD, TOWN, UT");
+    let elev = sheet.proposals.iter().find(|p| p.key == "site/elevation").unwrap();
+    assert_eq!(elev.value, 4428.0);
+    assert!(elev.source.starts_with("USGS 3DEP (EPQS)"));
+    let topo = sheet.topo.as_ref().unwrap();
+    assert_eq!(topo.governing, Some(ses_criteria::Compass::W), "{:#?}", topo.directions.iter().map(|d| &d.note).collect::<Vec<_>>());
+    let kzt = sheet.proposals.iter().find(|p| p.key == "wind/kzt").unwrap();
+    assert!(kzt.value > 1.3 && !kzt.accepted, "{kzt:?}");
+    assert_eq!(sheet.views.len(), 8);
+
+    // Exposure B needs a 60 ft hill: this one is 100 ft, so still a speed-up,
+    // but with B's smaller K1.
+    let b = svc.site_data(&eng, project, SiteDataQuery { exposure: Some("B".into()) }).unwrap().sheet.unwrap();
+    let kzt_b = b.proposals.iter().find(|p| p.key == "wind/kzt").unwrap().value;
+    assert!(kzt_b > 1.0 && kzt_b < kzt.value);
+
+    // Accept everything and save: the value nodes say where the numbers
+    // came from and link to the evidence.
+    let mut c = svc.get_criteria(&eng, project).unwrap().criteria;
+    c.wind_site.wind_exposure = ses_criteria::WindExposure::C;
+    for p in &sheet.proposals {
+        assert!(ses_criteria::site_data::accept(&mut c, &p.key, p.value));
+    }
+    svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c.clone() }).unwrap();
+    let values = ses_codes::values_of(w.graph.as_ref(), &project).unwrap();
+    let elev_v = values.iter().find(|v| v.key == "site/elevation").unwrap_or_else(|| panic!("{:?}", values.iter().map(|v| &v.key).collect::<Vec<_>>()));
+    assert!(elev_v.source.starts_with("USGS 3DEP (EPQS)"), "{}", elev_v.source);
+    let from = ses_codes::from_of(w.graph.as_ref(), &elev_v.node).unwrap();
+    assert_eq!(from.len(), 1);
+    assert_eq!(from[0].space, spaces::SITE_OBSERVATION.id);
+    let kzt_v = values.iter().find(|v| v.key == "wind/kzt").unwrap();
+    let from = ses_codes::from_of(w.graph.as_ref(), &kzt_v.node).unwrap();
+    assert_eq!(from.len(), 2, "both terrain grids");
+    assert!(from.iter().all(|n| n.space == spaces::TERRAIN_GRID.id));
+
+    // The engineer types a different elevation: the link goes, the source
+    // says entered.
+    let mut c = svc.get_criteria(&eng, project).unwrap().criteria;
+    c.site.elevation_ft = Some(4500.0);
+    svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c }).unwrap();
+    let values = ses_codes::values_of(w.graph.as_ref(), &project).unwrap();
+    let elev_v = values.iter().find(|v| v.key == "site/elevation").unwrap();
+    assert!(ses_codes::from_of(w.graph.as_ref(), &elev_v.node).unwrap().is_empty());
+    assert!(elev_v.source.starts_with("entered"), "{}", elev_v.source);
+
+    // A second fill replaces the first survey (one survey per project).
+    let body = SiteFillRequest { address: String::new(), latitude: Some(SITE.0), longitude: Some(SITE.1) };
+    svc.fill_site_data(&eng, project, body, q).unwrap();
+    let surveys = w.graph.edges_at(&project, Some(crate::kinds::SITE_SURVEY)).unwrap();
+    assert_eq!(surveys.len(), 1);
+
+    // Only engineers fetch.
+    let viewer = person(&w, &[]);
+    let project2 = project_with(&w, &[&viewer]);
+    let body = SiteFillRequest { address: "x".into(), latitude: None, longitude: None };
+    assert!(matches!(svc.fill_site_data(&viewer, project2, body, SiteDataQuery::default()), Err(SesError::Forbidden(_))));
+}

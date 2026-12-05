@@ -14,7 +14,7 @@ use super::seismic::{self, HttpGet, ReqwestGet};
 pub struct AnalysisService {
     pub(crate) graph: Arc<dyn Graph>,
     pub(crate) activity: Arc<dyn ActivityLog>,
-    http: Arc<dyn HttpGet>,
+    pub(crate) http: Arc<dyn HttpGet>,
     pub(crate) changes: Arc<dyn ses_ports::ChangeLog>,
     pub(crate) calcs: Arc<CalcStore>,
     /// Code library ids (quantities), seeded into the graph on first use.
@@ -41,6 +41,13 @@ impl AnalysisService {
     /// process (idempotent: unchanged definitions write nothing).
     pub(crate) fn library(&self) -> SesResult<Arc<ses_codes::LibraryIndex>> {
         Ok(self.library.get(self.graph.as_ref())?)
+    }
+
+    /// Talk to the outside services (geocoder, USGS) through `http`.
+    /// Tests pass a stub.
+    pub fn with_http(mut self, http: Arc<dyn HttpGet>) -> Self {
+        self.http = http;
+        self
     }
 
     /// Announce saves on the server's change feed (see `ses_ports::changes`).

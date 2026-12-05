@@ -32,6 +32,11 @@ pub mod keys {
         format!("analysis/criteria/{project}")
     }
 
+    /// The last fill of site data from the coordinates.
+    pub fn site_data(project: impl Display) -> String {
+        format!("analysis/site-data/{project}")
+    }
+
     /// A run is a calc node; its key belongs to the calc store.
     pub fn run(id: impl Display) -> String {
         ses_calc_store::keys::node(id)
@@ -67,6 +72,12 @@ pub mod kinds {
     /// Attrs `side`, `length`, `height`, `lu_upper`, `lu_lower` (ft). Derived
     /// from the parts on every save; drifts and sliding snow read it.
     pub const ADJOINS: &str = "part.adjoins";
+    /// project (role `project`) - site survey (role `survey`): the last
+    /// fill of site data from the coordinates (ADR 0014).
+    pub const SITE_SURVEY: &str = "site.survey";
+    /// survey (role `survey`) - everything it found (role `item`, many):
+    /// site observations and terrain grids. One hyperedge per fill.
+    pub const SURVEY_FOUND: &str = "survey.found";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

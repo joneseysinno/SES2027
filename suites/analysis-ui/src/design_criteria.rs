@@ -190,8 +190,29 @@ pub fn SiteCriteriaWorkbench() -> Element {
 
     use_history_restore(save, generation);
 
+    // The last fill of site data from the coordinates, for the exposure
+    // being edited (K1 depends on it).
+    // A memo, so typing elsewhere on the sheet does not fetch again.
+    let exposure = use_memo(move || save.criteria().wind_site.wind_exposure.id());
+    let site_data = use_get_when::<SiteDataDto>(move || {
+        let id = project_id();
+        (!id.is_empty()).then(|| client::site_data(id, exposure()))
+    });
+    let data_sheet: Option<ses_criteria::SiteDataSheet> = match &*site_data.read() {
+        Some(Ok(Some(d))) => d.sheet.clone(),
+        _ => None,
+    };
+
     let preview = use_sheet(generation, move || evaluate_site_sheet(&save.criteria()));
-    let sheet = preview().ok();
+    let c_now = save.criteria();
+    let proposals = data_sheet
+        .as_ref()
+        .map(|d| super::site_data_view::live_proposals(d, &c_now))
+        .unwrap_or_default();
+    let sheet = preview().ok().map(|mut s| {
+        ses_criteria::site_data::mark_sources(&mut s, &proposals);
+        s
+    });
     let err = preview().err().map(|e| e.to_string());
     let c = save.criteria();
     let frame = c.frame();
@@ -231,6 +252,43 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 }
             });
         }
+    };
+
+    let do_fill = {
+        let api = api.clone();
+        move |_| {
+            let project = save.project_id();
+            if project.parse::<NodeRef>().is_err() {
+                return action.fail("Choose the project these criteria belong to.");
+            }
+            let c = save.criteria();
+            let body = SiteFillRequest {
+                address: c.site.address.clone(),
+                latitude: c.site.latitude,
+                longitude: c.site.longitude,
+            };
+            if body.address.trim().is_empty() && (body.latitude.is_none() || body.longitude.is_none()) {
+                return action.fail("Enter an address, or latitude and longitude.");
+            }
+            let exposure = c.wind_site.wind_exposure.id().to_string();
+            action.run({
+                let api = api.clone();
+                async move {
+                    client::fill_site_data(&api, &project, &exposure, &body).await?;
+                    ses_ui::reload(site_data);
+                    Ok(())
+                }
+            });
+        }
+    };
+    let on_accept = move |picked: Vec<(String, f64)>| {
+        save.edit(|cr| {
+            for (key, value) in &picked {
+                ses_criteria::site_data::accept(cr, key, *value);
+            }
+        });
+        bump_generation(generation);
+        save.save_now();
     };
 
     let num = move |f: fn(&mut DesignCriteria, f64)| {
@@ -340,6 +398,15 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
+            Pod { title: "From the site coordinates",
+                p { class: "muted", "Ground elevation (USGS) and the topographic factor Kzt from the terrain around the site (USGS 3DEP), as proposals to accept. Uses latitude and longitude when entered, otherwise the address. Takes up to half a minute." }
+                Commands {
+                    Button { busy: action.busy(), onclick: do_fill, "Fill from coordinates" }
+                }
+                if let Some(d) = data_sheet.clone() {
+                    super::site_data_view::SiteDataPanel { sheet: d, proposals: proposals.clone(), on_accept }
+                }
+            }
             Pod { title: "Snow",
                 div { class: "pod-grid",
                     EngineerInput { label: "Ground snow pg", unit: "psf", value: Some(c.snow.ground_snow_psf),
@@ -371,7 +438,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         }
                     }
                     EngineerInput { label: "Topographic factor Kzt", value: Some(c.wind_site.kzt),
-                        summary: "1.0 unless the site is on a hill, ridge or escarpment.",
+                        summary: "1.0 unless the site is on a hill, ridge or escarpment. Fill from coordinates proposes it from the terrain.",
                         on_value: num(|cr, v| cr.wind_site.kzt = v) }
                 }
             }

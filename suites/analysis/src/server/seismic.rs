@@ -13,6 +13,11 @@ const USGS_URL: &str = "https://earthquake.usgs.gov/ws/building-codes/asce7-22/c
 /// HTTP GET that returns response body text. Tests inject a stub.
 pub trait HttpGet: Send + Sync {
     fn get(&self, url: &str) -> SesResult<String>;
+
+    /// The body as bytes (an image). Text services need not override it.
+    fn get_bytes(&self, url: &str) -> SesResult<Vec<u8>> {
+        self.get(url).map(String::into_bytes)
+    }
 }
 
 pub struct ReqwestGet;
@@ -31,6 +36,24 @@ impl HttpGet for ReqwestGet {
         }
         response
             .text()
+            .map_err(|e| SesError::Internal(format!("Lookup body unreadable: {e}")))
+    }
+
+    fn get_bytes(&self, url: &str) -> SesResult<Vec<u8>> {
+        // Terrain images take 5 to 20 s to render on the USGS side.
+        let response = reqwest::blocking::Client::builder()
+            .timeout(std::time::Duration::from_secs(90))
+            .build()
+            .map_err(|e| SesError::Internal(format!("Lookup failed: {e}")))?
+            .get(url)
+            .send()
+            .map_err(|e| SesError::Internal(format!("Lookup failed: {e}")))?;
+        if !response.status().is_success() {
+            return Err(SesError::Internal(format!("Lookup returned HTTP {}", response.status())));
+        }
+        response
+            .bytes()
+            .map(|b| b.to_vec())
             .map_err(|e| SesError::Internal(format!("Lookup body unreadable: {e}")))
     }
 }
@@ -157,7 +180,7 @@ pub fn lookup(http: &dyn HttpGet, req: &SeismicLookupRequest) -> SesResult<Seism
     })
 }
 
-fn geocode(http: &dyn HttpGet, address: &str) -> SesResult<(f64, f64, String)> {
+pub(crate) fn geocode(http: &dyn HttpGet, address: &str) -> SesResult<(f64, f64, String)> {
     let trimmed = address.trim();
     if trimmed.is_empty() {
         return Err(SesError::Invalid(

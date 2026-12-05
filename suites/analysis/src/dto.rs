@@ -193,6 +193,31 @@ pub struct SeismicLookupResponse {
     pub seismic: SeismicSnapshot,
 }
 
+/// Fetch site data for a project from its coordinates (or its address).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SiteFillRequest {
+    #[serde(default)]
+    pub address: String,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
+}
+
+/// The project's last site-data fill, evaluated for an exposure category
+/// (the screen passes the one being edited; Kzt's K1 depends on it).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SiteDataQuery {
+    #[serde(default)]
+    pub exposure: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SiteDataDto {
+    /// None until the first fill.
+    pub sheet: Option<ses_criteria::SiteDataSheet>,
+}
+
 /// Shown wherever a result appears.
 pub const REVIEW_NOTICE: &str = "Design aid only. A licensed engineer must review and take responsibility for any result before it is relied on.";
 

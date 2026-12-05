@@ -57,7 +57,7 @@ pub use library::{Edition, LIBRARY, Library, Quantity, Report, Symbol};
 pub use outline::catalog;
 pub use store::{LibraryCache, LibraryIndex, seed};
 pub use values::{
-    SharedValue, WantedValue, adopt_ops, adoption_of, cites_of, owner_of, read_value, sync_values,
+    SharedValue, WantedValue, adopt_ops, adoption_of, cites_of, from_of, owner_of, read_value, sync_values,
     values_of,
 };
 
