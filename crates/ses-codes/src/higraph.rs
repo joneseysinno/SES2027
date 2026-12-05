@@ -85,6 +85,14 @@ impl CodeHigraph {
         self.node(&format!("e:{id}"))
     }
 
+    /// An edition by its file key (`asce-7-22`).
+    pub fn edition_by_key(&self, key: &str) -> Option<NodeRef> {
+        self.recs.iter().find_map(|(n, r)| match r {
+            LibRec::Edition { key: Some(k), .. } if k == key => Some(*n),
+            _ => None,
+        })
+    }
+
     pub fn provision(&self, edition: &str, loc: &str) -> Option<NodeRef> {
         self.node(&format!("p:{edition}/{loc}"))
     }

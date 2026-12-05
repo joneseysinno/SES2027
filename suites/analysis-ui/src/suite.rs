@@ -150,6 +150,9 @@ fn AnalysisSuite(selection: Selection) -> Element {
         Suite {
             ribbon: rsx! {
                 Ribbon {
+                    RibbonGroup { label: "Codes".to_string(),
+                        RibbonLink { to: "/analysis/codes".to_string(), label: "Code library".to_string(), active: false }
+                    }
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {
                             let sheets: Vec<_> = list.iter().filter(|c| crate::groups::has_screen(&c.id)).cloned().collect();

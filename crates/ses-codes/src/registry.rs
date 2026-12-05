@@ -89,6 +89,9 @@ pub mod kinds {
     pub const WITHDRAWS: &str = "code.withdraws";
     /// adoption bundle (role `bundle`) → an edition it adopts (role `edition`).
     pub const ADOPTS: &str = "code.adopts";
+    /// One check against a printed copy: the check record (role `check`),
+    /// the library item it covers (role `item`), the person (role `by`).
+    pub const CHECKS: &str = "code.checks";
 }
 
 /// Every kind of plan §3.1 and the Appendix registry, plus SES's own.
@@ -107,6 +110,7 @@ pub const KINDS: &[Entry] = &[
     e(kinds::SUPERSEDES, Reader::Dataflow, "provision or edition → its predecessor, with the port diff", true),
     e(kinds::WITHDRAWS, Reader::Dataflow, "predecessor provision → the edition that dropped it", true),
     e(kinds::ADOPTS, Reader::Composition, "adoption bundle → an edition it adopts", true),
+    e(kinds::CHECKS, Reader::Check, "check record → the library item it verified, and who", true),
     e("bundle", Reader::Composition, "a model code's set of adopted editions", true),
     e("implements", Reader::Dataflow, "edition provision → the concept it realises", false),
     e("equation", Reader::Dataflow, "interior equation node of a provision", true),
@@ -181,6 +185,7 @@ mod tests {
             kinds::SUPERSEDES,
             kinds::WITHDRAWS,
             kinds::ADOPTS,
+            kinds::CHECKS,
         ] {
             assert!(lookup(k).is_some_and(|e| e.written), "{k}");
         }

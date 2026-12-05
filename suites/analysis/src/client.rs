@@ -28,6 +28,39 @@ pub fn project_criteria(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/criteria")
 }
 
+/// The code library (verify screen).
+pub fn code_library() -> String {
+    format!("{BASE}/codes")
+}
+
+pub fn code_flagged(edition: Option<&str>) -> String {
+    match edition {
+        Some(e) => format!("{BASE}/codes/flagged?edition={}", encode(e)),
+        None => format!("{BASE}/codes/flagged"),
+    }
+}
+
+pub fn code_outline(edition: &str) -> String {
+    format!("{BASE}/codes/editions/{}/outline", encode(edition))
+}
+
+pub fn code_item(node: impl Display) -> String {
+    format!("{BASE}/codes/items/{node}")
+}
+
+/// Edition ids have spaces (`ASCE 7-22`); nothing else in them needs escaping.
+fn encode(s: &str) -> String {
+    s.replace('%', "%25").replace(' ', "%20").replace('/', "%2F").replace('&', "%26")
+}
+
+pub async fn check_code_item(
+    api: &ApiClient,
+    node: impl Display + Send,
+    body: &CheckInput,
+) -> Result<CheckRec, ApiError> {
+    api.post(&format!("{}/checks", code_item(node)), body).await
+}
+
 pub fn seismic_lookup() -> String {
     format!("{BASE}/seismic-lookup")
 }

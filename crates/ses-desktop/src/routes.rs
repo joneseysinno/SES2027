@@ -9,7 +9,7 @@ use ses_ui::{
     use_route_path,
 };
 use suite_analysis_ui::{
-    AnalysisPage, CalculatorPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
+    AnalysisPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
 };
@@ -110,6 +110,13 @@ pub enum Route {
         // --- analysis suite ---
         #[route("/analysis")]
         AnalysisPage {},
+        // The code library's verify screen (fixed `codes` before `:calculator`).
+        #[route("/analysis/codes")]
+        CodeLibraryPage {},
+        #[route("/analysis/codes/:edition")]
+        CodeEditionPage { edition: String },
+        #[route("/analysis/codes/:edition/:item")]
+        CodeItemPage { edition: String, item: String },
         #[route("/analysis/runs/:id")]
         RunPage { id: String },
         #[route("/analysis/:calculator")]
@@ -251,6 +258,26 @@ mod tests {
     use std::str::FromStr;
 
     use super::Route;
+
+    #[test]
+    fn code_library_paths_parse_before_the_calculator_route() {
+        assert!(matches!(
+            Route::from_str("/analysis/codes"),
+            Ok(Route::CodeLibraryPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/codes/asce-7-22"),
+            Ok(Route::CodeEditionPage { edition }) if edition == "asce-7-22"
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/codes/asce-7-22/21.00ff"),
+            Ok(Route::CodeItemPage { item, .. }) if item == "21.00ff"
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/crane-pad"),
+            Ok(Route::CalculatorPage { .. })
+        ));
+    }
 
     #[test]
     fn project_paths_parse_to_their_pages() {

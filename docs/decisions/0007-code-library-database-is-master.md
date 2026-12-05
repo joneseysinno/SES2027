@@ -48,6 +48,10 @@ Consequences:
   loads every relationship claim to find the library's; logged as R-7 to
   R-10 in `docs/infinite-db/feedback.md`. Read cost today: about 30 ms for
   the 4,973-claim library (release build).
+* Verify screen (step 3, same day): `ses_codes::{browse, checks}`, the
+  analysis suite's `/codes` routes and `/analysis/codes` in the desktop.
+  Checks are records in space 23 joined to the item and the person by a
+  `code.checks` hyperedge; checked items are kept on a release import.
 * Not done: shipping a prebuilt sealed library file with a user overlay
-  (needs layered ledgers in infinite-db), the commentary region, the
-  editor and the verify screen.
+  (needs layered ledgers in infinite-db), the commentary region, editing
+  equations and adding provisions from the screen.

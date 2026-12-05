@@ -144,6 +144,7 @@ pub fn seed_catalog(
         drop(_lock);
         return Ok((n, CodeIndex::load(graph)?));
     }
+    w.keep = crate::checks::checked_items(graph)?;
     import(&mut w, cat)?;
     w.ensure(LibRec::Stamp { hash })?;
     let ops = std::mem::take(&mut w.ops);
