@@ -92,6 +92,12 @@ pub mod kinds {
     /// One check against a printed copy: the check record (role `check`),
     /// the library item it covers (role `item`), the person (role `by`).
     pub const CHECKS: &str = "code.checks";
+    /// shared value (role `value`) → the provision it comes from or is
+    /// bounded by (role `provision`), in the owner's adopted frame.
+    pub const CITES: &str = "value.cites";
+    /// project (role `project`) → the adoption bundle it is designed
+    /// under (role `bundle`): the frame its criteria resolve in.
+    pub const PROJECT_ADOPTS: &str = "project.adopts";
 }
 
 /// Every kind of plan §3.1 and the Appendix registry, plus SES's own.
@@ -111,6 +117,8 @@ pub const KINDS: &[Entry] = &[
     e(kinds::WITHDRAWS, Reader::Dataflow, "predecessor provision → the edition that dropped it", true),
     e(kinds::ADOPTS, Reader::Composition, "adoption bundle → an edition it adopts", true),
     e(kinds::CHECKS, Reader::Check, "check record → the library item it verified, and who", true),
+    e(kinds::CITES, Reader::Values, "shared value → the provision it comes from, in the owner's frame", true),
+    e(kinds::PROJECT_ADOPTS, Reader::Composition, "project → the adoption bundle it is designed under", true),
     e("bundle", Reader::Composition, "a model code's set of adopted editions", true),
     e("implements", Reader::Dataflow, "edition provision → the concept it realises", false),
     e("equation", Reader::Dataflow, "interior equation node of a provision", true),
@@ -186,6 +194,8 @@ mod tests {
             kinds::WITHDRAWS,
             kinds::ADOPTS,
             kinds::CHECKS,
+            kinds::CITES,
+            kinds::PROJECT_ADOPTS,
         ] {
             assert!(lookup(k).is_some_and(|e| e.written), "{k}");
         }

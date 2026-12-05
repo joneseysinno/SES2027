@@ -99,7 +99,9 @@ calculators' own tables with the library. Agreeing: Table 1.5-2 Ie (both
 editions), Table 4.3-1 residential live loads, NDS Table 2.3.2 load duration
 factors. Disagreeing (pinned by tests, not changed):
 
-* **F1 Snow is 7-16 under a 7-22 label.** `ses-criteria` computes
+* **F1 Snow is 7-16 under a 7-22 label.** *Fixed 2026-12-05 (ADR 0008):
+  snow now evaluates the adopted edition's own Eq. 7.3-1 and minimum from
+  this library; pm is still folded into pf with `max`.* `ses-criteria` computed
   pf = 0.7 Ce Ct **Is** pg and the minimum as Is·pg up to 20 psf, then 20 Is,
   folded into pf with `max`. ASCE 7-22 removed Is (risk-targeted ground snow),
   and its minimum (7.3.3, was 7.3.4) is pm = pg up to pm,max by risk category

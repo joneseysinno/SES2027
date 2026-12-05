@@ -23,16 +23,23 @@
   },
   "bound": {
     "criteria": {
+      "adoption": "ibc2024",
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,
         "rebar_fy_psi": 60000.0,
         "soil_bearing_psf": 1500.0
       },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
       "revision": 0,
       "seismic": null,
       "site": {
         "address": "",
+        "elevation_ft": null,
         "latitude": null,
         "longitude": null,
         "matched_address": "",
@@ -44,11 +51,26 @@
         "ground_snow_psf": 0.0,
         "snow_ce": 1.0,
         "snow_ct": 1.0,
-        "snow_is": 1.0
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
       },
       "surfaces": [],
       "wind_building": {},
       "wind_site": {
+        "kzt": 1.0,
         "wind_exposure": "B",
         "wind_speed_mph": 115.0
       }

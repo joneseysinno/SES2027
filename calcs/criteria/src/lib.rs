@@ -8,7 +8,7 @@ use ses_check::CalcError;
 use ses_criteria::{
     DesignCriteria, BUILDING_LOADS_ID, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
-    evaluate_seismic, evaluate_site, evaluate_snow, evaluate_wind_site,
+    evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
 
 use ses_calc::{Inputs, Method, MethodVersion, Outcome};
@@ -54,32 +54,32 @@ macro_rules! criteria_calc {
 criteria_calc!(
     SiteCriteriaCalc,
     SITE_ID,
-    "Site",
-    "Project address, Risk Category, and site class.",
-    evaluate_site
+    "Site criteria",
+    "One sheet of site values in pods: location and adopted code, snow, wind, seismic, soil, rain and ice, materials. Each line cites the adopted edition in the code library.",
+    evaluate_site_sheet
 );
 
 criteria_calc!(
     SeismicCriteriaCalc,
     SEISMIC_ID,
-    "Seismic",
-    "USGS ASCE 7-22 seismic design values for the project site.",
+    "Seismic (legacy)",
+    "Seismic design values; now the Seismic pod of Site criteria.",
     evaluate_seismic
 );
 
 criteria_calc!(
     SnowCriteriaCalc,
     SNOW_ID,
-    "Snow",
-    "ASCE 7-22 ground and flat-roof snow for the project.",
+    "Roof snow",
+    "Flat-roof snow in the adopted ASCE 7 edition (pf, minimum pm), from the site's ground snow.",
     evaluate_snow
 );
 
 criteria_calc!(
     WindSiteCriteriaCalc,
     WIND_SITE_ID,
-    "Wind (site)",
-    "Basic wind speed and exposure for the project site.",
+    "Wind site (legacy)",
+    "Basic wind speed and exposure; now the Wind pod of Site criteria.",
     evaluate_wind_site
 );
 

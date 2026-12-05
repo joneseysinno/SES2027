@@ -1,8 +1,11 @@
 //! IBC / IRC / ASCE 7 design criteria and load combinations.
 
 pub mod combinations;
+pub mod frame;
 pub mod loads;
+pub mod sheet;
 pub mod site;
+pub mod soil;
 pub mod values;
 
 pub use combinations::{
@@ -14,11 +17,18 @@ pub use site::{
     DesignCriteriaResult, LiveLoadOccupancy, RiskCategory, SeismicSheet, SeismicSnapshot,
     SiteClass, SiteCriteria, SiteSheet, SnowCriteria, SnowSheet, SurfaceKind, SurfaceLine,
     WindBuildingCriteria, WindExposure, WindSiteCriteria, WindSiteSheet, evaluate_building_loads,
-    evaluate_design_criteria, evaluate_seismic, evaluate_site, evaluate_snow, evaluate_wind_site,
+    evaluate_design_criteria, evaluate_seismic, evaluate_site, evaluate_snow, evaluate_snow_in,
+    evaluate_wind_site,
     validate_seismic, validate_site, validate_snow, validate_wind_site, BUILDING_LOADS_ID,
     CRITERIA_SHEET_IDS, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
 pub use site::{ID, VERSION};
-pub use values::{CriteriaValue, criteria_values};
+pub use values::{CriteriaValue, criteria_values, criteria_values_in};
+pub use frame::{Adoption, Cite, Cited, Frame};
+pub use sheet::{
+    SheetLine, SheetPod, SiteCriteriaSheet, apply_presumptive_soil, evaluate_site_sheet,
+    evaluate_site_sheet_in, flat_roof,
+};
+pub use soil::{RainIceCriteria, SoilCriteria, SoilSource, soil_class_label};

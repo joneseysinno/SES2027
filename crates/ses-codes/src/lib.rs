@@ -56,7 +56,10 @@ pub use document::{CodeIndex, seed_document};
 pub use library::{Edition, LIBRARY, Library, Quantity, Report, Symbol};
 pub use outline::catalog;
 pub use store::{LibraryCache, LibraryIndex, seed};
-pub use values::{SharedValue, WantedValue, owner_of, read_value, sync_values, values_of};
+pub use values::{
+    SharedValue, WantedValue, adopt_ops, adoption_of, cites_of, owner_of, read_value, sync_values,
+    values_of,
+};
 
 /// The shared code library (editions, quantities, symbols).
 pub const CODE_LIBRARY: ses_ports::SpaceDecl = ses_ports::spaces::CODE_LIBRARY;

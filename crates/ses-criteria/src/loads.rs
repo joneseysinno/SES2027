@@ -152,11 +152,11 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
             }
             _ => {
                 let source = if c.snow.flat_roof_snow_psf.is_some() {
-                    "flat roof snow pf (entered on Snow)"
+                    "flat roof snow pf (entered on Roof snow)".to_string()
                 } else {
-                    "flat roof snow pf, ASCE 7-22 §7.3"
+                    format!("flat roof snow pf, {}", crate::sheet::flat_roof(c, &c.frame()).pf.cite.label())
                 };
-                (Some(c.snow.flat_roof_psf()), source.into())
+                (Some(c.flat_roof_psf()), source)
             }
         },
         LoadType::Seismic => match (&c.seismic, surface.kind) {
@@ -273,7 +273,7 @@ mod tests {
         let roof = &c.surfaces[0];
         let lines = load_lines(roof, &c);
         let snow = lines.iter().find(|l| l.load == LoadType::Snow).unwrap();
-        assert_eq!(snow.psf, Some(c.snow.flat_roof_psf()));
+        assert_eq!(snow.psf, Some(c.flat_roof_psf()));
         assert!((snow.psf.unwrap() - 30.1).abs() < 1e-9, "0.7 × 43");
         let lr = lines.iter().find(|l| l.load == LoadType::RoofLive).unwrap();
         assert_eq!(lr.psf, Some(20.0));

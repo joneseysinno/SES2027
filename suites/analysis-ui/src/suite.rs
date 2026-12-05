@@ -15,8 +15,8 @@ use crate::groups::SheetGroup;
 
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
-    BuildingLoadsWorkbench, SeismicCriteriaWorkbench, SiteCriteriaWorkbench,
-    SnowCriteriaWorkbench, WindBuildingCriteriaWorkbench, WindSiteCriteriaWorkbench,
+    BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
+    WindBuildingCriteriaWorkbench,
 };
 use super::retaining_wall::RetainingWallWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
@@ -264,17 +264,14 @@ fn PodProjectPicker(picked: Signal<String>) -> Element {
 
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
-        ses_criteria::ID | ses_criteria::SITE_ID => {
+        ses_criteria::ID
+        | ses_criteria::SITE_ID
+        | ses_criteria::SEISMIC_ID
+        | ses_criteria::WIND_SITE_ID => {
             rsx! { SiteCriteriaWorkbench {} }
-        }
-        ses_criteria::SEISMIC_ID => {
-            rsx! { SeismicCriteriaWorkbench {} }
         }
         ses_criteria::SNOW_ID => {
             rsx! { SnowCriteriaWorkbench {} }
-        }
-        ses_criteria::WIND_SITE_ID => {
-            rsx! { WindSiteCriteriaWorkbench {} }
         }
         ses_criteria::WIND_BUILDING_ID => {
             rsx! { WindBuildingCriteriaWorkbench {} }

@@ -52,6 +52,8 @@ pub struct WantedValue {
     pub value: f64,
     pub unit: String,
     pub source: String,
+    /// Provision nodes the value cites (`value.cites` edges).
+    pub cites: Vec<NodeRef>,
 }
 
 /// A value as readers see it.
@@ -64,6 +66,8 @@ pub struct SharedValue {
     pub value: f64,
     pub unit: String,
     pub source: String,
+    /// Provisions it cites.
+    pub cites: Vec<NodeRef>,
     /// Graph version: moves when the value is rewritten.
     pub version: u64,
 }
@@ -85,8 +89,45 @@ pub fn read_value(graph: &dyn Graph, node: &NodeRef) -> GraphResult<Option<Share
         value: rec.value,
         unit: rec.unit,
         source: rec.source,
+        cites: cites_of(graph, node)?,
         version: graph.version(node)?,
     }))
+}
+
+/// The provisions a value cites.
+pub fn cites_of(graph: &dyn Graph, value: &NodeRef) -> GraphResult<Vec<NodeRef>> {
+    let mut out: Vec<NodeRef> = graph
+        .edges_at(value, Some(kinds::CITES))?
+        .into_iter()
+        .filter(|e| e.role("value") == Some(*value))
+        .filter_map(|e| e.role("provision"))
+        .collect();
+    out.sort_by_key(|n| (n.space, n.id));
+    Ok(out)
+}
+
+/// Ops that make `project` adopt `bundle` (one `project.adopts` edge).
+/// None when it already does, or when the bundle is not in the graph.
+pub fn adopt_ops(graph: &dyn Graph, project: NodeRef, bundle: &str) -> GraphResult<Vec<Op>> {
+    let node = crate::ids::bundle(bundle);
+    if graph.get(&node)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let have = graph.edges_at(&project, Some(kinds::PROJECT_ADOPTS))?;
+    if have.len() == 1 && have[0].role("bundle") == Some(node) {
+        return Ok(Vec::new());
+    }
+    let mut ops: Vec<Op> = have.into_iter().map(|e| Op::Unlink(e.id)).collect();
+    ops.push(Op::Link(NewEdge::new(
+        kinds::PROJECT_ADOPTS,
+        vec![Endpoint::new("project", project), Endpoint::new("bundle", node)],
+    )));
+    Ok(ops)
+}
+
+/// The adoption bundle a project is designed under, if recorded.
+pub fn adoption_of(graph: &dyn Graph, project: &NodeRef) -> GraphResult<Option<NodeRef>> {
+    graph.follow(project, kinds::PROJECT_ADOPTS, "bundle")
 }
 
 /// The owner of a value node, if it has one.
@@ -137,11 +178,28 @@ pub fn sync_values(
             unit: w.unit.clone(),
             source: w.source.clone(),
         };
+        // Cite only provisions the graph holds (a library not seeded yet,
+        // or a locator the database copy dropped, is skipped).
+        let mut cites: Vec<NodeRef> = Vec::new();
+        for c in &w.cites {
+            if !cites.contains(c) && graph.get(c)?.is_some() {
+                cites.push(*c);
+            }
+        }
+        cites.sort_by_key(|n| (n.space, n.id));
         match have.get(&w.key) {
             Some((node, old)) => {
                 kept.insert(*node);
                 if *old != rec {
                     ops.push(Op::put_cbor(*node, &rec)?);
+                }
+                if cites_of(graph, node)? != cites {
+                    for e in graph.edges_at(node, Some(kinds::CITES))? {
+                        if e.role("value") == Some(*node) {
+                            ops.push(Op::Unlink(e.id));
+                        }
+                    }
+                    ops.extend(cites.iter().map(|p| Op::Link(cites_edge(*node, *p))));
                 }
                 let denotes = graph.edges_at(node, Some(kinds::DENOTES))?;
                 if !(denotes.len() == 1 && denotes[0].role("quantity") == Some(quantity)) {
@@ -159,6 +217,7 @@ pub fn sync_values(
                     vec![Endpoint::new("owner", owner), Endpoint::new("value", node)],
                 )));
                 ops.push(Op::Link(denotes_edge(node, quantity)));
+                ops.extend(cites.iter().map(|p| Op::Link(cites_edge(node, *p))));
             }
         }
     }
@@ -174,6 +233,13 @@ pub fn sync_values(
         ops.push(Op::Delete { node: *node });
     }
     Ok(ops)
+}
+
+fn cites_edge(value: NodeRef, provision: NodeRef) -> NewEdge {
+    NewEdge::new(
+        kinds::CITES,
+        vec![Endpoint::new("value", value), Endpoint::new("provision", provision)],
+    )
 }
 
 fn denotes_edge(value: NodeRef, quantity: NodeRef) -> NewEdge {
@@ -200,6 +266,7 @@ mod tests {
             value,
             unit: "psi".into(),
             source: "entered".into(),
+            cites: Vec::new(),
         }
     }
 

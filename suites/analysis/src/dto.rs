@@ -162,6 +162,9 @@ pub struct CriteriaValueDto {
     pub unit: String,
     /// Where the value came from (`entered`, `office default`, `ASCE 7-22 §7.3`).
     pub source: String,
+    /// Provisions it cites through `value.cites` (`ASCE 7-22 Eq. 7.3-1`).
+    #[serde(default)]
+    pub cites: Vec<String>,
     /// Graph version; moves when the value changes.
     pub version: u64,
 }

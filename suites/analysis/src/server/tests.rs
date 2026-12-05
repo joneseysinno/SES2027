@@ -757,6 +757,51 @@ fn criteria_values_are_shared_nodes_and_only_changed_ones_move() {
 }
 
 #[test]
+fn values_cite_the_adopted_edition_and_the_project_adopts_it() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.adoption = ses_criteria::Adoption::Ibc2021;
+        c.site.risk_category = ses_criteria::RiskCategory::III;
+        c.snow.ground_snow_psf = 40.0;
+        c.snow.snow_is = 1.1;
+    });
+    let by_key = |vs: &[CriteriaValueDto], k: &str| vs.iter().find(|v| v.key == k).cloned();
+    let v16 = w.svc.criteria_values(&eng, project).unwrap();
+    assert_eq!(by_key(&v16, "snow/pg").unwrap().cites, ["ASCE 7-16 7.2"]);
+    assert_eq!(by_key(&v16, "snow/is").unwrap().value, 1.1);
+    let pf16 = by_key(&v16, "snow/pf").unwrap();
+    assert!((pf16.value - 0.7 * 1.1 * 40.0).abs() < 1e-9);
+    assert_eq!(pf16.cites, ["ASCE 7-16 Eq. 7.3-1"]);
+    assert_eq!(by_key(&v16, "soil/qlat").unwrap().cites, ["IBC 2021 Table 1806.2"]);
+    assert_eq!(
+        ses_codes::adoption_of(w.graph.as_ref(), &project).unwrap(),
+        Some(ses_codes::ids::bundle("IBC 2021 adoption"))
+    );
+
+    // IBC 2024: same pg node, now citing 7-22; Is is gone; pf has no Is.
+    save_with(&w, &eng, project, |c| c.adoption = ses_criteria::Adoption::Ibc2024);
+    let v22 = w.svc.criteria_values(&eng, project).unwrap();
+    let pg = by_key(&v22, "snow/pg").unwrap();
+    assert_eq!(pg.id, by_key(&v16, "snow/pg").unwrap().id);
+    assert_eq!(pg.cites, ["ASCE 7-22 7.2"]);
+    assert!(by_key(&v22, "snow/is").is_none());
+    // 0.7 pg = 28 psf; the 7-22 minimum min(pg, pm,max = 35 for RC III) governs.
+    assert_eq!(by_key(&v22, "snow/pf").unwrap().value, 35.0);
+    assert_eq!(by_key(&v22, "snow/pm").unwrap().cites, ["ASCE 7-22 7.3.3"]);
+    assert_eq!(
+        ses_codes::adoption_of(w.graph.as_ref(), &project).unwrap(),
+        Some(ses_codes::ids::bundle("IBC 2024 adoption"))
+    );
+    assert_eq!(
+        w.graph.edges_at(&project, Some(ses_codes::registry::kinds::PROJECT_ADOPTS)).unwrap().len(),
+        1
+    );
+}
+
+#[test]
 fn every_linkable_input_names_a_library_quantity_in_a_matching_unit() {
     let registry = ses_calcs::registry();
     for m in registry.iter() {

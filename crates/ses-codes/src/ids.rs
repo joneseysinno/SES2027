@@ -39,6 +39,16 @@ pub fn node(key: &str) -> NodeRef {
     )
 }
 
+/// The node of provision `loc` of edition `edition` (`ASCE 7-22`, `Eq. 7.3-1`).
+pub fn provision(edition: &str, loc: &str) -> NodeRef {
+    node(&format!("p:{edition}/{loc}"))
+}
+
+/// The node of an adoption bundle (`IBC 2024 adoption`).
+pub fn bundle(id: &str) -> NodeRef {
+    node(&format!("b:{id}"))
+}
+
 /// A relationship with its content-addressed id. Identity is the kind, each
 /// end's role and node, and the attributes named in `identity` (for
 /// example `var` and `dir` on `code.uses`); other attributes are data that
