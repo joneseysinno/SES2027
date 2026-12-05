@@ -2,18 +2,24 @@
 //!
 //! A project adopts one model building code edition ([`Adoption`]); the
 //! code library's adoption bundle for it names the standard editions that
-//! apply (IBC 2024 adopts ASCE 7-22, IBC 2021 adopts ASCE 7-16). Criteria
-//! sheets never hard-code which edition they follow: they ask the frame for
-//! "the formula that gives pf" or "the table that gives Ie" and the frame
-//! answers from the adopted edition, with a [`Cite`] for the sheet line.
+//! apply (IBC 2024 adopts ASCE 7-22, IBC 2021 adopts ASCE 7-16). When the
+//! site is in Utah, the frame appends the Utah Chapter 16 amendment edition
+//! so state provisions override the model standard for the same output
+//! (snow in W). Utah is a location flag, not a separate code choice.
+//!
+//! Criteria sheets never hard-code which edition they follow: they ask the
+//! frame for "the formula that gives pf" or "the table that gives Ie" and
+//! the frame answers from the adopted editions, with a [`Cite`] for the
+//! sheet line.
 //!
 //! Asking by output symbol, not by clause number, is deliberate: ASCE 7-16
 //! puts the low-slope minimum at §7.3.4 and 7-22 at §7.3.3, and the 7-22
 //! flat-roof formula has no `Is`. The sheet code is the same for both.
 //!
 //! The frame reads a [`Catalog`]. Screens use the shipped release
-//! ([`Frame::release`]); the server may pass the database master copy so a
-//! row aj corrected on the verify screen is the row that is used.
+//! ([`Frame::release`] / [`Frame::for_site`]); the server may pass the
+//! database master copy so a row aj corrected on the verify screen is the
+//! row that is used.
 
 use std::collections::HashMap;
 
@@ -21,7 +27,12 @@ use serde::{Deserialize, Serialize};
 use ses_check::CalcError;
 use ses_codes::outline::{Bundle, Catalog, EditionDoc, LookupDef, Provision, catalog};
 
+use crate::site::SiteCriteria;
+
 /// The model building code edition a project is designed under.
+///
+/// Only the IBC year is stored and shown in the picker. Utah amendments
+/// attach from the site address when the frame is built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Adoption {
@@ -29,39 +40,99 @@ pub enum Adoption {
     /// Criteria saved before adoption was a choice were labelled ASCE 7-22.
     #[default]
     Ibc2024,
+    /// Legacy: saved when Utah was a separate adoption. Read as [`Self::Ibc2021`].
+    #[serde(alias = "utah_ibc_2021")]
+    #[doc(hidden)]
+    UtahIbc2021,
+    /// Legacy: saved when Utah was a separate adoption. Read as [`Self::Ibc2024`].
+    #[serde(alias = "utah_ibc_2024")]
+    #[doc(hidden)]
+    UtahIbc2024,
 }
 
 impl Adoption {
+    /// Choices shown in the Adopted code picker.
     pub const ALL: [Adoption; 2] = [Adoption::Ibc2024, Adoption::Ibc2021];
 
     pub fn id(self) -> &'static str {
-        match self {
+        match self.base() {
             Self::Ibc2021 => "ibc_2021",
             Self::Ibc2024 => "ibc_2024",
+            Self::UtahIbc2021 | Self::UtahIbc2024 => unreachable!(),
         }
     }
 
     pub fn from_id(s: &str) -> Self {
         match s.trim() {
-            "ibc_2021" => Self::Ibc2021,
+            "ibc_2021" | "utah_ibc_2021" => Self::Ibc2021,
+            "utah_ibc_2024" => Self::Ibc2024,
             _ => Self::Ibc2024,
         }
     }
 
-    /// The code library's adoption bundle id.
-    pub fn bundle(self) -> &'static str {
+    /// Strip a legacy Utah adoption id to the IBC year.
+    pub fn base(self) -> Self {
         match self {
+            Self::Ibc2021 | Self::UtahIbc2021 => Self::Ibc2021,
+            Self::Ibc2024 | Self::UtahIbc2024 => Self::Ibc2024,
+        }
+    }
+
+    /// The code library's adoption bundle id (plain IBC, never a Utah bundle).
+    pub fn bundle(self) -> &'static str {
+        match self.base() {
             Self::Ibc2021 => "IBC 2021 adoption",
             Self::Ibc2024 => "IBC 2024 adoption",
+            Self::UtahIbc2021 | Self::UtahIbc2024 => unreachable!(),
         }
     }
 
     pub fn label(self) -> &'static str {
-        match self {
+        match self.base() {
             Self::Ibc2021 => "IBC 2021 (ASCE 7-16)",
             Self::Ibc2024 => "IBC 2024 (ASCE 7-22)",
+            Self::UtahIbc2021 | Self::UtahIbc2024 => unreachable!(),
         }
     }
+
+    /// Utah amendment edition id for this IBC year (`Utah IBC 2024`).
+    pub fn utah_amendment(self) -> &'static str {
+        match self.base() {
+            Self::Ibc2021 => "Utah IBC 2021",
+            Self::Ibc2024 => "Utah IBC 2024",
+            Self::UtahIbc2021 | Self::UtahIbc2024 => unreachable!(),
+        }
+    }
+}
+
+/// True when the project state or the site address places the building in Utah.
+pub fn site_is_utah(address: &str, matched_address: &str, project_state: Option<&str>) -> bool {
+    state_is_utah(project_state.unwrap_or("")) || address_looks_utah(address) || address_looks_utah(matched_address)
+}
+
+/// True when this site's address / matched address is in Utah.
+pub fn criteria_site_is_utah(site: &SiteCriteria) -> bool {
+    site_is_utah(&site.address, &site.matched_address, None)
+}
+
+fn state_is_utah(state: &str) -> bool {
+    matches!(state.trim().to_ascii_uppercase().as_str(), "UT" | "UTAH")
+}
+
+fn address_looks_utah(s: &str) -> bool {
+    let t = s.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let upper = t.to_ascii_uppercase();
+    if upper.ends_with(", UT") || upper.ends_with(", UTAH") {
+        return true;
+    }
+    upper
+        .rsplit(',')
+        .next()
+        .map(|p| matches!(p.trim(), "UT" | "UTAH"))
+        .unwrap_or(false)
 }
 
 /// Where a sheet line comes from in the code library.
@@ -97,33 +168,64 @@ pub struct Cited {
     pub cite: Cite,
 }
 
-/// An adopted code frame over a catalog.
-#[derive(Clone, Copy)]
+/// An adopted code frame over a catalog. Owns its bundle so a Utah
+/// amendment can be appended without changing the stored adoption.
+#[derive(Clone)]
 pub struct Frame<'a> {
     cat: &'a Catalog,
-    bundle: &'a Bundle,
+    bundle: Bundle,
     pub adoption: Adoption,
+    /// True when the Utah Chapter 16 amendment is on this frame.
+    pub utah: bool,
 }
 
 impl std::fmt::Debug for Frame<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Frame").field("adoption", &self.adoption).finish()
+        f.debug_struct("Frame")
+            .field("adoption", &self.adoption)
+            .field("utah", &self.utah)
+            .finish()
     }
 }
 
 impl Frame<'static> {
-    /// The frame over the code library shipped with this build.
+    /// The frame over the code library shipped with this build (no Utah overlay).
     pub fn release(adoption: Adoption) -> Self {
         Frame::new(catalog(), adoption).expect("the shipped library has every adoption bundle")
+    }
+
+    /// Frame for this adoption and site: Utah address appends the Utah amendment.
+    pub fn for_site(adoption: Adoption, site: &SiteCriteria) -> Self {
+        Frame::new_for_site(catalog(), adoption, site).expect("the shipped library has every adoption bundle")
     }
 }
 
 impl<'a> Frame<'a> {
+    /// Base IBC bundle only (no Utah overlay).
     pub fn new(cat: &'a Catalog, adoption: Adoption) -> Result<Self, CalcError> {
-        let bundle = cat.bundle(adoption.bundle()).ok_or_else(|| {
+        Self::build(cat, adoption.base(), false)
+    }
+
+    /// Base IBC bundle, with the Utah amendment when the site is in Utah.
+    pub fn new_for_site(cat: &'a Catalog, adoption: Adoption, site: &SiteCriteria) -> Result<Self, CalcError> {
+        Self::build(cat, adoption.base(), criteria_site_is_utah(site))
+    }
+
+    fn build(cat: &'a Catalog, adoption: Adoption, utah: bool) -> Result<Self, CalcError> {
+        let adoption = adoption.base();
+        let mut bundle = cat.bundle(adoption.bundle()).ok_or_else(|| {
             CalcError::Invalid(format!("code library has no '{}'", adoption.bundle()))
-        })?;
-        Ok(Self { cat, bundle, adoption })
+        })?.clone();
+        if utah {
+            let amend = adoption.utah_amendment();
+            if cat.edition(amend).is_none() {
+                return Err(CalcError::Invalid(format!("code library has no '{amend}'")));
+            }
+            if !bundle.editions.iter().any(|e| e == amend) {
+                bundle.editions.push(amend.into());
+            }
+        }
+        Ok(Self { cat, bundle, adoption, utah })
     }
 
     /// The adopted edition of a family (`ASCE 7`, `IBC`).
@@ -169,7 +271,8 @@ impl<'a> Frame<'a> {
         Some(Self::cite_of(ed, p, false))
     }
 
-    /// The first formula in the adopted edition whose output is `output`.
+    /// The first formula in the adopted edition of `family` whose output is
+    /// `output`.
     fn formula(&self, family: &str, output: &str) -> Option<(&'a EditionDoc, &'a Provision, usize)> {
         let ed = self.edition(family)?;
         ed.provisions.iter().find_map(|p| {
@@ -180,6 +283,27 @@ impl<'a> Frame<'a> {
         })
     }
 
+    /// Like [`Self::formula`], but every edition in the adoption bundle is
+    /// searched and the **last** definition wins. Used for outputs a state
+    /// amendment may override (Utah `pws` after ASCE). Unrelated companions
+    /// (ACI, AISC, …) that reuse a short name like `a` must not go through
+    /// this path — use [`Self::eval`] with a family instead.
+    fn formula_in_bundle(&self, output: &str) -> Option<(&'a EditionDoc, &'a Provision, usize)> {
+        let mut found = None;
+        for id in &self.bundle.editions {
+            let Some(ed) = self.cat.edition(id) else { continue };
+            if let Some((p, i)) = ed.provisions.iter().find_map(|p| {
+                p.formulas
+                    .iter()
+                    .position(|f| f.formula.output == output)
+                    .map(|i| (p, i))
+            }) {
+                found = Some((ed, p, i));
+            }
+        }
+        found
+    }
+
     /// The input variables of the formula for `output`, if the edition has
     /// one (`Is` is an input of pf under 7-16 only).
     pub fn inputs_of(&self, family: &str, output: &str) -> Vec<String> {
@@ -188,15 +312,13 @@ impl<'a> Frame<'a> {
             .unwrap_or_default()
     }
 
-    /// Evaluate the adopted edition's formula for `output`. Extra variables
-    /// are ignored, so a sheet may pass `Is` to an edition that dropped it.
-    pub fn eval(&self, family: &str, output: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
-        let (ed, p, i) = self.formula(family, output).ok_or_else(|| {
-            CalcError::Invalid(format!(
-                "{} has no formula for {output} in the code library",
-                self.edition_id(family)
-            ))
-        })?;
+    fn eval_formula(
+        &self,
+        found: Option<(&'a EditionDoc, &'a Provision, usize)>,
+        vars: &[(&str, f64)],
+        missing: impl FnOnce() -> String,
+    ) -> Result<Cited, CalcError> {
+        let (ed, p, i) = found.ok_or_else(|| CalcError::Invalid(missing()))?;
         let map: HashMap<String, f64> = vars.iter().map(|(k, v)| (k.to_string(), *v)).collect();
         let value = p.formulas[i]
             .formula
@@ -204,6 +326,23 @@ impl<'a> Frame<'a> {
             .eval(&map)
             .map_err(|e| CalcError::Invalid(format!("{} {}: {e}", ed.id, p.loc)))?;
         Ok(Cited { value, cite: Self::cite_of(ed, p, false) })
+    }
+
+    /// Evaluate the adopted edition's formula for `output`. Extra variables
+    /// are ignored, so a sheet may pass `Is` to an edition that dropped it.
+    pub fn eval(&self, family: &str, output: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        let label = self.edition_id(family);
+        self.eval_formula(self.formula(family, output), vars, || {
+            format!("{label} has no formula for {output} in the code library")
+        })
+    }
+
+    /// Evaluate `output` across the whole adoption bundle; the last edition
+    /// that defines it wins (state amendments over the model standard).
+    pub fn eval_output(&self, output: &str, vars: &[(&str, f64)]) -> Result<Cited, CalcError> {
+        self.eval_formula(self.formula_in_bundle(output), vars, || {
+            format!("{} has no formula for {output} in the code library", self.adoption.label())
+        })
     }
 
     /// Evaluate the formula at provision `loc` (`12.8-3`, `12.14.8.1`),
@@ -286,11 +425,66 @@ impl<'a> Frame<'a> {
 mod tests {
     use super::*;
 
+    fn utah_site() -> SiteCriteria {
+        SiteCriteria {
+            address: "1 Main, Logan, UT".into(),
+            ..Default::default()
+        }
+    }
+
+    fn idaho_site() -> SiteCriteria {
+        SiteCriteria {
+            address: "1 Main, Boise, ID".into(),
+            ..Default::default()
+        }
+    }
+
     #[test]
     fn each_adoption_picks_its_asce_edition() {
         assert_eq!(Frame::release(Adoption::Ibc2024).edition_id("ASCE 7"), "ASCE 7-22");
         assert_eq!(Frame::release(Adoption::Ibc2021).edition_id("ASCE 7"), "ASCE 7-16");
         assert_eq!(Frame::release(Adoption::Ibc2024).edition_id("IBC"), "IBC 2024");
+    }
+
+    #[test]
+    fn utah_site_overlays_amendment_on_ibc_adoption() {
+        let plain = Frame::for_site(Adoption::Ibc2024, &idaho_site())
+            .eval_output("pws", &[("pf", 60.0), ("A", 7.0)])
+            .unwrap();
+        assert!((plain.value - 9.0).abs() < 1e-9);
+        assert_eq!(plain.cite.loc, "12.7.2");
+        assert!(!Frame::for_site(Adoption::Ibc2024, &idaho_site()).utah);
+
+        let utah = Frame::for_site(Adoption::Ibc2024, &utah_site())
+            .eval_output("pws", &[("pf", 60.0), ("A", 7.0)])
+            .unwrap();
+        assert!(Frame::for_site(Adoption::Ibc2024, &utah_site()).utah);
+        assert!((utah.value - 10.92).abs() < 1e-9);
+        assert_eq!(utah.cite.edition, "Utah IBC 2024");
+        assert_eq!(utah.cite.loc, "1613.1.1");
+        let at5 = Frame::for_site(Adoption::Ibc2024, &utah_site())
+            .eval_output("pws", &[("pf", 60.0), ("A", 5.0)])
+            .unwrap();
+        assert!((at5.value - 9.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn utah_2021_site_uses_the_prior_snow_in_w_rule() {
+        let u = Frame::for_site(Adoption::Ibc2021, &utah_site())
+            .eval_output("pws", &[("pf", 40.0), ("A", 7.0)])
+            .unwrap();
+        assert!((u.value - 10.0).abs() < 1e-9);
+        assert_eq!(u.cite.edition, "Utah IBC 2021");
+    }
+
+    #[test]
+    fn site_in_utah_is_detected_from_address_or_state() {
+        assert!(site_is_utah("1 Main, Logan, UT", "", None));
+        assert!(site_is_utah("", "", Some("UT")));
+        assert!(!site_is_utah("1 Main, Boise, ID", "", None));
+        assert_eq!(Adoption::from_id("utah_ibc_2024"), Adoption::Ibc2024);
+        assert_eq!(Adoption::from_id("utah_ibc_2021"), Adoption::Ibc2021);
+        assert_eq!(Adoption::UtahIbc2024.base(), Adoption::Ibc2024);
     }
 
     #[test]

@@ -168,7 +168,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         snow,
         surfaces,
         materials: rec.materials,
-        adoption: rec.adoption,
+        adoption: rec.adoption.base(),
         soil: rec.soil,
         rain_ice: rec.rain_ice,
         building: Default::default(),
@@ -688,7 +688,7 @@ pub(crate) fn value_ops(
     project: NodeRef,
     criteria: &DesignCriteria,
 ) -> SesResult<Vec<Op>> {
-    let mut ops = with_frame(graph, criteria.adoption, |frame| -> SesResult<Vec<Op>> {
+    let mut ops = with_frame(graph, criteria, |frame| -> SesResult<Vec<Op>> {
         // A concept only the document library defines is skipped (not an
         // error) until that library is seeded, so a save never fails on it.
         let mut wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values_in(criteria, frame)
@@ -736,18 +736,20 @@ pub(crate) fn value_ops(
 /// Run `f` in the adopted frame over the database's copy of the code
 /// library (ADR 0007), so a table row corrected on the verify screen is the
 /// row used; the shipped release is the fallback while the library is not
-/// seeded.
+/// seeded. Utah sites overlay the Chapter 16 amendment on the IBC bundle.
 pub(crate) fn with_frame<R>(
     graph: &dyn Graph,
-    adoption: ses_criteria::Adoption,
+    criteria: &DesignCriteria,
     f: impl FnOnce(&ses_criteria::Frame) -> R,
 ) -> SesResult<R> {
+    let adoption = criteria.adoption.base();
     let master = ses_codes::master::load_catalog(graph)
         .ok()
         .filter(|c| c.bundle(adoption.bundle()).is_some());
     let frame = match &master {
-        Some(cat) => ses_criteria::Frame::new(cat, adoption).map_err(|e| SesError::Invalid(e.to_string()))?,
-        None => ses_criteria::Frame::release(adoption),
+        Some(cat) => ses_criteria::Frame::new_for_site(cat, adoption, &criteria.site)
+            .map_err(|e| SesError::Invalid(e.to_string()))?,
+        None => ses_criteria::Frame::for_site(adoption, &criteria.site),
     };
     Ok(f(&frame))
 }
@@ -875,6 +877,8 @@ impl AnalysisService {
         // that only sends blocks, parts from the blocks).
         let mut body = body;
         body.criteria.building.sync();
+        // Stored adoption is the IBC year only; Utah overlays from the site.
+        body.criteria.adoption = body.criteria.adoption.base();
 
         let _lock = self.graph.command();
         let current = self.load_criteria(project)?;

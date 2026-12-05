@@ -12,6 +12,7 @@ editions are loaded today:
 | AWC NDS | 2018, 2024 | Ch. 2-4, Supplement Table 4A |
 | AWC SDPWS | 2021 | 4.1-4.3 (diaphragms, shear walls) |
 | IBC | 2021, 2024 | 1605, 1806.2, 1807.2.3 (what SES cites) |
+| Utah IBC amendments | 2021, 2024 | 1613.1.1 snow in effective seismic weight |
 
 Every other chapter is outlined (number and short title), so a calc can cite
 it and a later pass can fill it in.
@@ -20,7 +21,10 @@ There is no NDS 2021. IBC 2021 adopts **NDS 2018** with SDPWS 2021, so NDS
 2018 is the edition NDS 2024 supersedes here. The adoption bundles say which
 editions go together (`codes/adoptions.code`): IBC 2021 = ASCE 7-16, ACI
 318-19, AISC 360-16, NDS 2018, SDPWS 2021; IBC 2024 = ASCE 7-22, ACI 318-19,
-AISC 360-22, NDS 2024, SDPWS 2021.
+AISC 360-22, NDS 2024, SDPWS 2021. Utah IBC amendment editions stay in the
+library for browse; the live frame overlays the matching Utah Chapter 16
+amendment onto the plain IBC adoption when the site is in Utah, so
+§1613.1.1 overrides ASCE snow in W without a separate code pick.
 
 ## Where it lives
 

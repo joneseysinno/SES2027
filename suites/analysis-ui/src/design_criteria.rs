@@ -181,9 +181,12 @@ pub fn SiteCriteriaWorkbench() -> Element {
     use_effect(move || {
         let address_empty = save.criteria().site.address.trim().is_empty();
         if let Some(Ok(Some(head))) = &*site_head.read() {
-            let line = head.project.site.one_line();
-            if address_empty && !line.is_empty() && save.loaded() {
-                save.edit(|c| c.site.address = line);
+            let site = &head.project.site;
+            let line = site.one_line();
+            if save.loaded() && address_empty && !line.is_empty() {
+                save.edit(|c| {
+                    c.site.address = line.clone();
+                });
             }
         }
     });
@@ -306,11 +309,26 @@ pub fn SiteCriteriaWorkbench() -> Element {
         }
     };
 
+    let project_state = match &*site_head.read() {
+        Some(Ok(Some(head))) => Some(head.project.site.state.clone()),
+        _ => None,
+    };
+    let utah = ses_criteria::site_is_utah(
+        &c.site.address,
+        &c.site.matched_address,
+        project_state.as_deref(),
+    );
+    let site_subtitle = if utah {
+        format!("Values for the building site · {} · Utah amendments", c.adoption.base().label())
+    } else {
+        format!("Values for the building site · {}", c.adoption.base().label())
+    };
+
     rsx! {
         style { {SHEET_CSS} }
         Page {
             title: "Site criteria",
-            subtitle: Some(format!("Values for the building site · {}", c.adoption.label())),
+            subtitle: Some(site_subtitle),
             commands: status_commands(save),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
@@ -323,7 +341,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 label { class: "field",
                     span { "Adopted code" }
                     select {
-                        value: "{c.adoption.id()}",
+                        value: "{c.adoption.base().id()}",
                         onchange: move |e| {
                             let v = e.value();
                             save.edit(|cr| {
@@ -337,12 +355,20 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         }
                     }
                 }
+                if utah {
+                    p { class: "muted",
+                        "Utah Chapter 16 amendments apply (site in Utah)."
+                    }
+                }
                 label { class: "field",
                     span { "Address" }
                     input {
                         value: "{c.site.address}",
                         oninput: move |e| {
-                            save.edit(|cr| cr.site.address = e.value());
+                            let v = e.value();
+                            save.edit(|cr| {
+                                cr.site.address = v;
+                            });
                             bump_generation(generation);
                         },
                     }

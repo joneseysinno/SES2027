@@ -607,7 +607,10 @@ mod tests {
         let prev = view.previous.unwrap();
         assert_eq!(prev.edition, "ASCE 7-16");
         assert!(prev.detail.iter().any(|(k, v)| k == "removed" && v == "Kd"));
-        assert_eq!(view.in_force, vec!["IBC 2024 adoption".to_string()]);
+        assert_eq!(
+            view.in_force,
+            vec!["IBC 2024 adoption".to_string(), "Utah IBC 2024 adoption".to_string()]
+        );
     }
 
     #[test]

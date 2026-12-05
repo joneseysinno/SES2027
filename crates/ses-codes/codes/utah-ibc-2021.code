@@ -1,0 +1,19 @@
+# Utah amendments to IBC 2021 Chapter 16 (prior 15A-3-107 form, before the
+# 2026 ASCE 7-22 update). Numbers and paraphrased titles only; `?` until checked.
+edition Utah IBC 2021
+key utah-ibc-2021
+title Utah amendments to the International Building Code, 2021
+scope section 1613.1.1 effective seismic weight snow; other Utah amendments outline later
+
+sym pf pf snow.flat_roof
+sym A A seismic.site_elevation_kft
+sym pws p[sE] seismic.snow_psf
+
+ch 16 | Structural design
+sec 1613 | Earthquake loads
+sec 1613.1.1 | Effective seismic weight ?
+  expr pws = if(pf > 30, max(0.20 + 0.025*(A - 5), 0.20)*pf, 0)
+  golden pf=40 A=5 -> pws=8
+  golden pf=40 A=7 -> pws=10
+  golden pf=25 A=7 -> pws=0
+  note where pf exceeds 30 psf, snow in W is (0.20 + 0.025(A-5)) pf, at least 0.20 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding ?

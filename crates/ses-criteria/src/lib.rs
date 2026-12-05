@@ -33,7 +33,7 @@ pub use site::{
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
 pub use site::{ID, VERSION};
 pub use values::{CriteriaValue, criteria_values, criteria_values_in};
-pub use frame::{Adoption, Cite, Cited, Frame};
+pub use frame::{Adoption, Cite, Cited, Frame, criteria_site_is_utah, site_is_utah};
 pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
 pub use seismic_building::{
     SeismicBuildingCriteria, SeismicBuildingSheet, WeightComponent, WeightPiece, evaluate_seismic_building,

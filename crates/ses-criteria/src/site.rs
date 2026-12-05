@@ -573,7 +573,7 @@ impl Default for DesignCriteria {
 impl DesignCriteria {
     /// The adopted code frame over the shipped library.
     pub fn frame(&self) -> crate::frame::Frame<'static> {
-        crate::frame::Frame::release(self.adoption)
+        crate::frame::Frame::for_site(self.adoption.base(), &self.site)
     }
 
     /// Flat-roof snow in the adopted edition (see [`crate::sheet::flat_roof`]).

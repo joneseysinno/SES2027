@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 10 editions, 1027 provisions, 213 equations (each with golden cases), 508 table rows.
+Library: 12 editions, 1033 provisions, 215 equations (each with golden cases), 508 table rows.
 
 ## ASCE 7-16
 
@@ -203,4 +203,16 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+
+## Utah IBC 2021
+
+Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
+
+- **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 30 psf, snow in W is (0.20 + 0.025(A-5)) pf, at least 0.20 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding
+
+## Utah IBC 2024
+
+Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
+
+- **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula
 

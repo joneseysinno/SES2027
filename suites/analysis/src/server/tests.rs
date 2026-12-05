@@ -1051,6 +1051,36 @@ fn a_roof_step_publishes_its_drift_as_a_cited_value() {
 }
 
 #[test]
+fn a_utah_address_keeps_ibc_adoption_and_overlays_amendments() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.adoption = ses_criteria::Adoption::Ibc2024;
+        c.site.address = "100 Main St, Logan, UT".into();
+        c.site.elevation_ft = Some(7000.0);
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(read.criteria.adoption, ses_criteria::Adoption::Ibc2024);
+    assert!(read.criteria.frame().utah);
+    let pws = read
+        .criteria
+        .frame()
+        .eval_output("pws", &[("pf", 70.0), ("A", 7.0)])
+        .unwrap();
+    assert!((pws.value - 12.74).abs() < 1e-9);
+    assert_eq!(pws.cite.edition, "Utah IBC 2024");
+    save_with(&w, &eng, project, |c| {
+        c.adoption = ses_criteria::Adoption::Ibc2021;
+        c.site.address = "100 Main St, Boise, ID".into();
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(read.criteria.adoption, ses_criteria::Adoption::Ibc2021);
+    assert!(!read.criteria.frame().utah);
+}
+
+#[test]
 fn the_seismic_building_sheet_saves_its_choices_and_publishes_base_shear() {
     use ses_criteria::{Block, BuildingSurface, LiveLoadOccupancy, RoofForm, SurfaceKind};
     let w = world();

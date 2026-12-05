@@ -156,7 +156,7 @@ fn push_piece(pieces: &mut Vec<WeightPiece>, p: WeightPiece) {
 }
 
 /// Every weight row from the building and the engineer's components.
-fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>) -> Vec<WeightPiece> {
+fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, utah: bool, notes: &mut Vec<String>) -> Vec<WeightPiece> {
     let sb = &c.seismic_building;
     let floor = surface_dead(c, sb.floor_surface.as_deref(), SurfaceKind::Floor);
     let wall = surface_dead(c, sb.wall_surface.as_deref(), SurfaceKind::Wall);
@@ -328,7 +328,7 @@ fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, notes: &mut Vec<String>
                         psf: roof_snow_psf,
                         area_ft2: area,
                         in_w: true,
-                        source: "12.7.2".into(),
+                        source: if utah { "Utah 1613.1.1".into() } else { "12.7.2".into() },
                         added: false,
                     },
                 );
@@ -525,15 +525,25 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
 
     // Weight.
     let pf = crate::sheet::flat_roof(c, frame).governing;
-    let pws = frame.eval(F, "pws", &[("pf", pf)]).ok();
+    let a = c.site.elevation_ft.unwrap_or(0.0) / 1000.0;
+    // Bundle-wide so Utah §1613.1.1 overrides ASCE 12.7.2 for pws.
+    let pws = frame.eval_output("pws", &[("pf", pf), ("A", a)]).ok();
     let snow_psf = pws.as_ref().map_or(0.0, |p| p.value);
-    let pieces = weight_pieces(c, snow_psf, &mut notes);
+    if frame.utah && c.site.elevation_ft.is_none() {
+        notes.push("Utah snow in W uses site elevation; none entered, so A is 0 (the 0.15 pf floor when pf is over 45 psf). Fill ground elevation on Site criteria.".into());
+    }
+    let pieces = weight_pieces(c, snow_psf, frame.utah, &mut notes);
     let lv = levels_from_pieces(&pieces);
     let w_lb: f64 = lv.iter().map(|l| l.1).sum();
     let w = w_lb / 1000.0;
     let mut wl = Vec::new();
     if let Some(p) = &pws {
-        wl.push(SheetLine::num("seismic_building/snow", "", "Roof snow in W", p.value, "psf", format!("pf {} psf", fmt(pf))).cite(Some(p.cite.clone())));
+        let snow_src = if p.cite.edition.starts_with("Utah") {
+            format!("pf {} psf, A {} (elev {} ft)", fmt(pf), fmt(a), fmt(c.site.elevation_ft.unwrap_or(0.0)))
+        } else {
+            format!("pf {} psf", fmt(pf))
+        };
+        wl.push(SheetLine::num("seismic_building/snow", "", "Roof snow in W", p.value, "psf", snow_src).cite(Some(p.cite.clone())));
     }
     for (i, (e, wx)) in lv.iter().enumerate() {
         wl.push(
@@ -865,5 +875,25 @@ mod tests {
         c.adoption = Adoption::Ibc2024;
         let s = seismic_building(&c, &c.frame());
         assert_eq!(line(&s, "seismic_building/snow").unwrap().value, Some(0.0), "7-22: pf 42 is under 45");
+    }
+
+    #[test]
+    fn utah_snow_in_w_rises_with_site_elevation() {
+        let mut c = two_story(Adoption::Ibc2024);
+        c.site.address = "1 Main, Logan, UT".into();
+        c.snow.ground_snow_psf = 100.0; // pf = 0.7*100 = 70 psf
+        c.site.elevation_ft = Some(7000.0);
+        let s = seismic_building(&c, &c.frame());
+        // Ws = (0.15 + 0.016*2)*70 = 0.182*70 = 12.74 psf
+        let snow = line(&s, "seismic_building/snow").unwrap();
+        assert!((snow.value.unwrap() - 12.74).abs() < 1e-9);
+        assert!(snow.cite.as_ref().unwrap().edition.starts_with("Utah"));
+        let snow_piece = s.pieces.iter().find(|p| p.kind == "snow").unwrap();
+        assert!((snow_piece.psf - 12.74).abs() < 1e-9);
+        // Plain ASCE would be 0.15*70 = 10.5; Utah adds 2.24 psf × 1200 ft² = 2.688 kips over ASCE.
+        assert!((s.levels[1].weight_kips - (25.0 + 12.74 * 1.2)).abs() < 1e-6);
+        c.site.elevation_ft = None;
+        let s = seismic_building(&c, &c.frame());
+        assert!(s.notes.iter().any(|n| n.contains("elevation")));
     }
 }

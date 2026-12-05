@@ -29,11 +29,20 @@ Decision:
   footings / beams / posts left out of W), and engineer-added components
   (`SeismicBuildingCriteria.components`: name, psf, area, level) that join
   that level's `wx` and `W`.
+* Utah IBC §1613.1.1 (15A-3-107) for snow in W lives in the code library
+  (`utah-ibc-2024` / `utah-ibc-2021`). The stored adoption is the IBC year
+  only; when the site is in Utah, `Frame::for_site` appends the Utah
+  amendment edition to the IBC bundle. `Frame::eval_output("pws")` takes
+  the last definition so Utah overrides ASCE 12.7.2. `A` is site elevation
+  in thousands of feet. Site criteria flags that Utah amendments apply;
+  Utah is not a separate code pick. Utah load-combination snow factors
+  (`f2`) are not in this change.
 
 Consequences:
 * F2 is fixed: combinations follow the project's edition.
 * New `?` encodings: 7-22 combination snow factors, 12.7.2 snow in W
-  (7-22: 15 percent over 45 psf), k, 12.14.8.1 V and F.
+  (7-22: 15 percent over 45 psf), k, 12.14.8.1 V and F, Utah 1613.1.1.
 * Not covered yet: Cu Ta, 12.14 limits the sheet cannot see (regularity,
   diaphragms), story drift, torsion, and per-direction systems; walls
-  shared by two blocks count twice.
+  shared by two blocks count twice; Utah seismic/snow load-combination
+  factors.

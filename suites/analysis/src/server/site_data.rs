@@ -710,7 +710,7 @@ impl super::AnalysisService {
         let Some((survey, _)) = load(self.graph.as_ref(), &project)? else {
             return Ok(SiteDataDto { sheet: None });
         };
-        let sheet = super::criteria::with_frame(self.graph.as_ref(), c.adoption, |f| site_data::site_data_sheet(&c, &survey, f))?;
+        let sheet = super::criteria::with_frame(self.graph.as_ref(), &c, |f| site_data::site_data_sheet(&c, &survey, f))?;
         Ok(SiteDataDto { sheet: Some(sheet) })
     }
 

@@ -275,6 +275,7 @@ q snow.sliding | plf | Sliding snow load per foot of eave
 q seismic.k | | Vertical distribution exponent
 q seismic.fx | kips | Seismic force at a level
 q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
+q seismic.site_elevation_kft | | Site elevation above sea level in thousands of feet
 q seismic.simplified_f | | Simplified-method story factor F
 q building.stories | | Number of stories above grade
 q wind.mean_roof_height | ft | Mean roof height for wind (eave height where the slope is 10 deg or less)
