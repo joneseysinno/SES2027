@@ -27,6 +27,11 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             get(get_run).put(update_run).delete(delete_run),
         )
         .route("/runs/{id}/history", get(list_run_history))
+        .route("/codes", get(code_library))
+        .route("/codes/flagged", get(code_flagged))
+        .route("/codes/editions/{id}/outline", get(code_outline))
+        .route("/codes/items/{node}", get(code_item))
+        .route("/codes/items/{node}/checks", post(check_code_item))
         .with_state(service)
 }
 
@@ -118,4 +123,41 @@ async fn seismic_lookup(
     Json(body): Json<SeismicLookupRequest>,
 ) -> Result<Json<SeismicLookupResponse>, SesError> {
     blocking(s, move |svc| svc.seismic_lookup(&p, body)).await
+}
+
+async fn code_library(State(s): S) -> Result<Json<LibrarySummary>, SesError> {
+    blocking(s, move |svc| svc.code_library()).await
+}
+
+#[derive(serde::Deserialize)]
+struct EditionQuery {
+    edition: Option<String>,
+}
+
+async fn code_flagged(
+    State(s): S,
+    Query(q): Query<EditionQuery>,
+) -> Result<Json<Vec<FlaggedItem>>, SesError> {
+    blocking(s, move |svc| svc.code_flagged(q.edition.as_deref())).await
+}
+
+async fn code_outline(
+    State(s): S,
+    Path(id): Path<String>,
+) -> Result<Json<Vec<OutlineRow>>, SesError> {
+    blocking(s, move |svc| svc.code_outline(&id)).await
+}
+
+async fn code_item(State(s): S, Path(node): Path<NodeRef>) -> Result<Json<ItemView>, SesError> {
+    blocking(s, move |svc| svc.code_item(node)).await
+}
+
+async fn check_code_item(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(node): Path<NodeRef>,
+    Json(body): Json<CheckInput>,
+) -> Result<(StatusCode, Json<CheckRec>), SesError> {
+    let rec = blocking_raw(s, move |svc| svc.check_code_item(&p, node, body)).await?;
+    Ok((StatusCode::CREATED, Json(rec)))
 }

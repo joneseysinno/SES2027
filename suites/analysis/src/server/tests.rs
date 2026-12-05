@@ -796,3 +796,38 @@ fn a_new_retaining_wall_reads_f_c_from_the_project_criteria() {
     assert!(fc.stale);
     assert_eq!(fc.value_now, Some(3000.0));
 }
+
+#[test]
+fn the_code_library_reads_for_everyone_and_only_engineers_check_it() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let viewer = person(&w, &[Role::Accountant]);
+    let engineer = person(&w, &[Role::Engineer]);
+
+    let lib = w.svc.code_library().unwrap();
+    assert!(lib.problems.is_empty());
+    let nds = lib.editions.iter().find(|e| e.id == "NDS 2018").unwrap();
+    let flagged = w.svc.code_flagged(Some(&nds.key)).unwrap();
+    let first = flagged.first().expect("NDS 2018 has items to check");
+    let view = w.svc.code_item(first.node).unwrap();
+    assert_eq!(view.edition, "NDS 2018");
+
+    let input = CheckInput {
+        target: CheckTarget::Title,
+        note: "printed copy".into(),
+        title: None,
+        values: None,
+        version: Some(view.version),
+    };
+    assert!(matches!(
+        w.svc.check_code_item(&viewer, first.node, input.clone()),
+        Err(SesError::Forbidden(_))
+    ));
+    let rec = w.svc.check_code_item(&engineer, first.node, input.clone()).unwrap();
+    assert_eq!(rec.by, "n");
+    // A second check from the same stale view is refused, not lost.
+    assert!(w.svc.check_code_item(&engineer, first.node, input).is_err());
+    assert_eq!(w.svc.code_item(first.node).unwrap().checks.len(), 1);
+    // Not a library node.
+    assert!(w.svc.code_item(engineer.person).is_err());
+}

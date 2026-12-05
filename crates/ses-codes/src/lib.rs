@@ -35,6 +35,8 @@
 //! Licensing (plan §0): only identifiers, short paraphrased names and our
 //! own encoding. No code text.
 
+pub mod browse;
+pub mod checks;
 pub mod diff;
 pub mod document;
 pub mod export;

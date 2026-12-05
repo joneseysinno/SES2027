@@ -322,6 +322,10 @@ pub(crate) struct Writer<'g> {
     /// Nodes written in this command; they have no edges yet.
     pub(crate) fresh: std::collections::HashSet<NodeRef>,
     pub(crate) ops: Vec<Op>,
+    /// Items checked in the office: [`Writer::ensure`] leaves them as they
+    /// are, and lists their keys in `kept`.
+    pub(crate) keep: std::collections::HashSet<NodeRef>,
+    pub(crate) kept: Vec<String>,
 }
 
 impl<'g> Writer<'g> {
@@ -337,6 +341,8 @@ impl<'g> Writer<'g> {
             existing,
             fresh: Default::default(),
             ops: Vec::new(),
+            keep: Default::default(),
+            kept: Vec::new(),
         })
     }
 
@@ -372,7 +378,9 @@ impl<'g> Writer<'g> {
         match self.existing.get(&key) {
             Some((node, old)) => {
                 let node = *node;
-                if *old != rec {
+                if *old != rec && self.keep.contains(&node) {
+                    self.kept.push(key);
+                } else if *old != rec {
                     self.ops.push(Op::put_cbor(node, &rec)?);
                     self.existing.insert(key, (node, rec));
                 }

@@ -2,6 +2,7 @@
 //! asks `ses_ui::use_project_scope` whether it is shown inside a project.
 
 mod calc_status;
+mod codes;
 mod crane_pad;
 mod criteria_save;
 mod design_criteria;
@@ -17,6 +18,7 @@ mod tree;
 mod wood_diaphragm;
 mod wood_shearwall;
 
+pub use codes::{CodeEditionPage, CodeItemPage, CodeLibraryPage};
 pub use history::{
     HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,
 };

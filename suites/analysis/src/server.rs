@@ -1,3 +1,4 @@
+mod codes;
 mod criteria;
 mod routes;
 mod seismic;

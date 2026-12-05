@@ -138,8 +138,12 @@ pub mod spaces {
     pub const CODE_LIBRARY: SpaceDecl = SpaceDecl::new(21, "code_library");
 
     // Analysis suite: one shared value (f'c, V, a surface's snow load...) per node.
-    // Calculators link to these instead of copying them. Next free id: 23.
+    // Calculators link to these instead of copying them.
     pub const CRITERIA_VALUE: SpaceDecl = SpaceDecl::new(22, "criteria_value");
+
+    // Owned by ses-codes: one check of a code-library item against a printed
+    // copy (who, when, what, before/after). Next free id: 24.
+    pub const CODE_CHECK: SpaceDecl = SpaceDecl::new(23, "code_check");
 }
 
 #[cfg(test)]

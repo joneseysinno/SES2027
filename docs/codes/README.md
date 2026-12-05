@@ -51,6 +51,32 @@ The **database is the master copy** ([ADR 0007](../decisions/0007-code-library-d
 * Other readers: `CodeIndex`, `resolve::resolve` (a calculator's citation to
   a provision in a frame), `diff::{supersessions, withdrawn}`.
 
+## The verify screen
+
+Desktop: **Analysis › Codes › Code library** (`/analysis/codes`). Everything
+on it is read from the database (`ses_codes::browse`, served by the analysis
+suite at `/api/analysis/codes`).
+
+* **All editions:** provisions, how many still carry a `?`, how many have been
+  checked, and the adoption bundles.
+* **An edition:** its contents as the higraph nests them (chapter, section,
+  provision), each row marked `?` or *checked*; a filter shows only what is
+  left to check.
+* **A provision:** number and title, the "what changed" line, the provision it
+  replaces and what replaced it (with the computed port diff), the adoptions
+  it is in force under, every equation with its symbols and worked examples
+  (evaluated live, pass or fail), and every table row.
+* **Checking:** type which copy you compared with once ("ASCE 7-22 printed,
+  errata to 2024"), then press *Matches* on a row, *Number and title match my
+  copy*, or *Confirmed* on a change line; or *Correct* a row's values or the
+  title. Engineers only; everyone else can read.
+
+A check is a record in space 23 (`code_check`) joined to the item and the
+person by one `code.checks` hyperedge, with when, the copy, and the before and
+after of a correction. The item itself gets a new revision without its `?`
+(the ledger keeps the old one), so `verify.md` and the export follow. A
+checked item belongs to the office: a later release import leaves it alone.
+
 ## Rules
 
 * **No code text.** Numbers, short paraphrased titles, and our own encoding of

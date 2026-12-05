@@ -553,3 +553,28 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .check-row .inline-check { flex: 1; min-width: 0; }
 .check-time { font-size: 12px; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
 .small { font-size: 12px; }
+
+/* Code library verify screen (suite-analysis-ui codes.rs). */
+.code-toc { display: flex; flex-direction: column; }
+.code-toc-summary { margin-bottom: 8px; }
+.code-toc-row {
+  display: flex; gap: 8px; align-items: baseline; padding: 3px 8px; border-radius: 4px;
+  color: var(--text); text-decoration: none; font-size: 13px;
+}
+.code-toc-row:hover { background: var(--btn-hover); text-decoration: none; }
+.code-toc-row.active { background: var(--accent); color: #fff; }
+.code-toc-loc { flex: none; min-width: 90px; font-variant-numeric: tabular-nums; }
+.code-toc-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.code-toc-tag { flex: none; font-size: 11px; color: var(--muted); }
+.code-toc-row.active .code-toc-tag { color: #fff; }
+.code-check-row { display: flex; gap: 8px; align-items: flex-end; margin-top: 8px; }
+.code-expr { padding: 6px 0; font-size: 14px; }
+.code-ports { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.code-port { padding: 2px 8px; border: 1px solid var(--line); border-radius: 999px; font-size: 12px; }
+.code-port-q { color: var(--muted); }
+.code-related { font-size: 13px; padding: 2px 0; }
+.code-row-flagged td { background: #fff8e6; }
+.code-row-actions { white-space: nowrap; text-align: right; }
+.code-hint { font-size: 11px; color: var(--muted); }
+.code-checks { margin-top: 10px; }
+.code-checks-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 4px; }
