@@ -1,0 +1,1516 @@
+{
+  "method": "snow_criteria",
+  "version": "3.0.0",
+  "input": {
+    "adoption": "ibc2021",
+    "building": {
+      "blocks": [
+        {
+          "eave_ft": 20.0,
+          "id": "b1",
+          "length": 40.0,
+          "name": "Main",
+          "parapet_ft": 0.0,
+          "pitch": 4.0,
+          "ridge": "y",
+          "roof": "gable",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 60.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "eave_ft": 10.0,
+          "id": "b2",
+          "length": 50.0,
+          "name": "Wing",
+          "parapet_ft": 3.0,
+          "pitch": 0.0,
+          "ridge": "x",
+          "roof": "flat",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 60.0,
+          "x": 40.0,
+          "y": 0.0
+        }
+      ]
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 40.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": 0.5
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Design aid only. A licensed engineer must review before relying on these values.",
+        "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.",
+        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.",
+        "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
+        "Drawings show snow at its depth (load ÷ γ) on a section of the building.",
+        "ASCE 7-16: Is from Table 1.5-2 for the Risk Category unless changed."
+      ],
+      "flat_roof_psf": 28.0,
+      "flat_roof_source": "ASCE 7-16 Eq. 7.3-1",
+      "ground_snow_psf": 40.0,
+      "lines": [
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "Table 7.3-1",
+            "verify": false
+          },
+          "concept": null,
+          "key": "snow/ce",
+          "label": "Exposure factor",
+          "source": "entered",
+          "symbol": "Ce",
+          "text": null,
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "Table 7.3-2",
+            "verify": false
+          },
+          "concept": null,
+          "key": "snow/ct",
+          "label": "Thermal factor",
+          "source": "entered",
+          "symbol": "Ct",
+          "text": null,
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "Table 1.5-2",
+            "verify": false
+          },
+          "concept": "snow.is",
+          "key": "snow/is",
+          "label": "Snow importance factor",
+          "source": "Risk Category II",
+          "symbol": "Is",
+          "text": null,
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "Eq. 7.3-1",
+            "verify": false
+          },
+          "concept": null,
+          "key": "snow/pf_formula",
+          "label": "Flat roof snow by formula",
+          "source": "ASCE 7-16 formula of Ce, Ct, Is, pg",
+          "symbol": "pf",
+          "text": null,
+          "unit": "psf",
+          "value": 28.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "7.3.4",
+            "verify": false
+          },
+          "concept": "snow.minimum",
+          "key": "snow/pm",
+          "label": "Minimum snow, low-slope roofs",
+          "source": "minimum load case",
+          "symbol": "pm",
+          "text": null,
+          "unit": "psf",
+          "value": 20.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-16",
+            "key": "asce-7-16",
+            "loc": "Eq. 7.3-1",
+            "verify": false
+          },
+          "concept": "snow.flat_roof",
+          "key": "snow/pf",
+          "label": "Flat roof snow used",
+          "source": "larger of pf and pm",
+          "symbol": "pf",
+          "text": null,
+          "unit": "psf",
+          "value": 28.0
+        }
+      ],
+      "pods": [
+        {
+          "id": "roof-b1",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Eq. 7.7-1",
+                "verify": false
+              },
+              "concept": "snow.density",
+              "key": "snow/gamma",
+              "label": "Snow density",
+              "source": "from pg 40 psf",
+              "symbol": "γ",
+              "text": null,
+              "unit": "pcf",
+              "value": 19.2
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "roof/b1/theta",
+              "label": "Roof slope",
+              "source": "Building geometry",
+              "symbol": "θ",
+              "text": null,
+              "unit": "deg",
+              "value": 18.43494882292201
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Fig. 7.4-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/cs",
+              "label": "Slope factor",
+              "source": "θ, Ct 1",
+              "symbol": "Cs",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Eq. 7.4-1",
+                "verify": false
+              },
+              "concept": "snow.sloped_roof",
+              "key": "roof/b1/ps",
+              "label": "Balanced roof snow",
+              "source": "Cs pf",
+              "symbol": "ps",
+              "text": null,
+              "unit": "psf",
+              "value": 28.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/pu_lee",
+              "label": "Unbalanced, leeward (uniform)",
+              "source": "W = 20 ft, narrow roof",
+              "symbol": "pu",
+              "text": null,
+              "unit": "psf",
+              "value": 40.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b1/pu_wind",
+              "label": "Unbalanced, windward",
+              "source": "narrow roof",
+              "symbol": "pu",
+              "text": null,
+              "unit": "psf",
+              "value": 0.0
+            }
+          ],
+          "notes": [],
+          "title": "Main roof"
+        },
+        {
+          "id": "roof-b2",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "roof/b2/theta",
+              "label": "Roof slope",
+              "source": "Building geometry",
+              "symbol": "θ",
+              "text": null,
+              "unit": "deg",
+              "value": 0.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Fig. 7.4-1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b2/cs",
+              "label": "Slope factor",
+              "source": "θ, Ct 1",
+              "symbol": "Cs",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Eq. 7.4-1",
+                "verify": false
+              },
+              "concept": "snow.sloped_roof",
+              "key": "roof/b2/ps",
+              "label": "Balanced roof snow",
+              "source": "Cs pf",
+              "symbol": "ps",
+              "text": null,
+              "unit": "psf",
+              "value": 28.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.3.3",
+                "verify": false
+              },
+              "concept": null,
+              "key": "roof/b2/pm",
+              "label": "Minimum snow (separate uniform case)",
+              "source": "slope under 15°",
+              "symbol": "pm",
+              "text": null,
+              "unit": "psf",
+              "value": 20.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.8",
+                "verify": false
+              },
+              "concept": "snow.drift_load",
+              "key": "roof/b2/parapet_pd",
+              "label": "Parapet drift surcharge (windward)",
+              "source": "hd 1.5 ft, lu 60 ft",
+              "symbol": "pd",
+              "text": null,
+              "unit": "psf",
+              "value": 29.599999999999994
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "roof/b2/parapet_w",
+              "label": "Parapet drift width",
+              "source": "windward rule",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 12.333333333333332
+            }
+          ],
+          "notes": [],
+          "title": "Wing roof"
+        },
+        {
+          "id": "step-b1-b2",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/hb",
+              "label": "Balanced snow depth on the lower roof",
+              "source": "ps / γ",
+              "symbol": "hb",
+              "text": null,
+              "unit": "ft",
+              "value": 1.4583333333333335
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/hc",
+              "label": "Clear height above the balanced snow",
+              "source": "step 7 ft − hb",
+              "symbol": "hc",
+              "text": null,
+              "unit": "ft",
+              "value": 5.541666666666666
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/leeward_hd",
+              "label": "Drift height, leeward",
+              "source": "lu 40 ft (upper roof)",
+              "symbol": "hd",
+              "text": null,
+              "unit": "ft",
+              "value": 2.4104879662666785
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/leeward_w",
+              "label": "Drift width, leeward",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 9.641951865066714
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/windward_hd",
+              "label": "Drift height, windward",
+              "source": "lu 50 ft (lower roof)",
+              "symbol": "hd",
+              "text": null,
+              "unit": "ft",
+              "value": 2.034334098553936
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/windward_w",
+              "label": "Drift width, windward",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 8.137336394215744
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": "snow.drift_load",
+              "key": "step/b1-b2/pd",
+              "label": "Drift surcharge at the step (leeward governs)",
+              "source": "γ hd, triangular",
+              "symbol": "pd",
+              "text": null,
+              "unit": "psf",
+              "value": 46.28136895232023
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.7.1",
+                "verify": true
+              },
+              "concept": "snow.drift_width",
+              "key": "step/b1-b2/w",
+              "label": "Drift width",
+              "source": "",
+              "symbol": "w",
+              "text": null,
+              "unit": "ft",
+              "value": 9.641951865066714
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.9",
+                "verify": true
+              },
+              "concept": "snow.sliding",
+              "key": "step/b1-b2/sliding",
+              "label": "Sliding snow onto the lower roof",
+              "source": "0.4 pf W, W = 20 ft",
+              "symbol": "",
+              "text": null,
+              "unit": "plf",
+              "value": 224.00000000000003
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "7.9",
+                "verify": true
+              },
+              "concept": null,
+              "key": "step/b1-b2/sliding_psf",
+              "label": "Sliding snow, spread",
+              "source": "over 15 ft from the step",
+              "symbol": "",
+              "text": null,
+              "unit": "psf",
+              "value": 14.933333333333335
+            }
+          ],
+          "notes": [],
+          "title": "Main over Wing"
+        }
+      ],
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "views": [
+        {
+          "id": "snow-b1",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -4.0,
+                  0.0
+                ],
+                "b": [
+                  44.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "sec-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    20.0
+                  ],
+                  [
+                    38.333333333333336,
+                    20.555555555555554
+                  ],
+                  [
+                    36.666666666666664,
+                    21.11111111111111
+                  ],
+                  [
+                    35.0,
+                    21.666666666666664
+                  ],
+                  [
+                    33.333333333333336,
+                    22.22222222222222
+                  ],
+                  [
+                    31.666666666666668,
+                    22.777777777777775
+                  ],
+                  [
+                    30.0,
+                    23.333333333333332
+                  ],
+                  [
+                    28.333333333333332,
+                    23.88888888888889
+                  ],
+                  [
+                    26.666666666666668,
+                    24.444444444444443
+                  ],
+                  [
+                    25.0,
+                    25.0
+                  ],
+                  [
+                    23.333333333333332,
+                    25.555555555555554
+                  ],
+                  [
+                    21.666666666666668,
+                    26.111111111111107
+                  ],
+                  [
+                    20.0,
+                    26.666666666666664
+                  ],
+                  [
+                    18.333333333333332,
+                    26.111111111111107
+                  ],
+                  [
+                    16.666666666666668,
+                    25.555555555555554
+                  ],
+                  [
+                    15.0,
+                    25.0
+                  ],
+                  [
+                    13.333333333333334,
+                    24.444444444444443
+                  ],
+                  [
+                    11.666666666666666,
+                    23.888888888888886
+                  ],
+                  [
+                    10.0,
+                    23.333333333333332
+                  ],
+                  [
+                    8.333333333333334,
+                    22.77777777777778
+                  ],
+                  [
+                    6.666666666666667,
+                    22.22222222222222
+                  ],
+                  [
+                    5.0,
+                    21.666666666666664
+                  ],
+                  [
+                    3.3333333333333335,
+                    21.11111111111111
+                  ],
+                  [
+                    1.6666666666666667,
+                    20.555555555555557
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "fill": "snow",
+                "id": "snow-b1",
+                "points": [
+                  [
+                    0.0,
+                    20.0
+                  ],
+                  [
+                    1.6666666666666667,
+                    20.555555555555557
+                  ],
+                  [
+                    3.3333333333333335,
+                    21.11111111111111
+                  ],
+                  [
+                    5.0,
+                    21.666666666666664
+                  ],
+                  [
+                    6.666666666666667,
+                    22.22222222222222
+                  ],
+                  [
+                    8.333333333333334,
+                    22.77777777777778
+                  ],
+                  [
+                    10.0,
+                    23.333333333333332
+                  ],
+                  [
+                    11.666666666666666,
+                    23.888888888888886
+                  ],
+                  [
+                    13.333333333333334,
+                    24.444444444444443
+                  ],
+                  [
+                    15.0,
+                    25.0
+                  ],
+                  [
+                    16.666666666666668,
+                    25.555555555555554
+                  ],
+                  [
+                    18.333333333333332,
+                    26.111111111111107
+                  ],
+                  [
+                    20.0,
+                    26.666666666666664
+                  ],
+                  [
+                    21.666666666666668,
+                    26.111111111111107
+                  ],
+                  [
+                    23.333333333333332,
+                    25.555555555555554
+                  ],
+                  [
+                    25.0,
+                    25.0
+                  ],
+                  [
+                    26.666666666666668,
+                    24.444444444444443
+                  ],
+                  [
+                    28.333333333333332,
+                    23.88888888888889
+                  ],
+                  [
+                    30.0,
+                    23.333333333333332
+                  ],
+                  [
+                    31.666666666666668,
+                    22.777777777777775
+                  ],
+                  [
+                    33.333333333333336,
+                    22.22222222222222
+                  ],
+                  [
+                    35.0,
+                    21.666666666666664
+                  ],
+                  [
+                    36.666666666666664,
+                    21.11111111111111
+                  ],
+                  [
+                    38.333333333333336,
+                    20.555555555555554
+                  ],
+                  [
+                    40.0,
+                    20.0
+                  ],
+                  [
+                    40.0,
+                    22.083333333333332
+                  ],
+                  [
+                    38.333333333333336,
+                    22.638888888888886
+                  ],
+                  [
+                    36.666666666666664,
+                    23.194444444444443
+                  ],
+                  [
+                    35.0,
+                    23.749999999999996
+                  ],
+                  [
+                    33.333333333333336,
+                    24.305555555555554
+                  ],
+                  [
+                    31.666666666666668,
+                    24.861111111111107
+                  ],
+                  [
+                    30.0,
+                    25.416666666666664
+                  ],
+                  [
+                    28.333333333333332,
+                    25.97222222222222
+                  ],
+                  [
+                    26.666666666666668,
+                    26.527777777777775
+                  ],
+                  [
+                    25.0,
+                    27.083333333333332
+                  ],
+                  [
+                    23.333333333333332,
+                    27.638888888888886
+                  ],
+                  [
+                    21.666666666666668,
+                    28.19444444444444
+                  ],
+                  [
+                    20.0,
+                    28.749999999999996
+                  ],
+                  [
+                    20.0,
+                    26.666666666666664
+                  ],
+                  [
+                    18.333333333333332,
+                    26.111111111111107
+                  ],
+                  [
+                    16.666666666666668,
+                    25.555555555555554
+                  ],
+                  [
+                    15.0,
+                    25.0
+                  ],
+                  [
+                    13.333333333333334,
+                    24.444444444444443
+                  ],
+                  [
+                    11.666666666666666,
+                    23.888888888888886
+                  ],
+                  [
+                    10.0,
+                    23.333333333333332
+                  ],
+                  [
+                    8.333333333333334,
+                    22.77777777777778
+                  ],
+                  [
+                    6.666666666666667,
+                    22.22222222222222
+                  ],
+                  [
+                    5.0,
+                    21.666666666666664
+                  ],
+                  [
+                    3.3333333333333335,
+                    21.11111111111111
+                  ],
+                  [
+                    1.6666666666666667,
+                    20.555555555555557
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  20.0,
+                  30.749999999999996
+                ],
+                "id": "snowlabel-b1",
+                "text": "leeward 40 psf, windward 0",
+                "type": "label"
+              }
+            ]
+          },
+          "title": "Main: unbalanced (narrow roof) snow, section across the ridge"
+        },
+        {
+          "id": "snow-b2",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -4.0,
+                  0.0
+                ],
+                "b": [
+                  64.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "sec-b2",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    10.0
+                  ],
+                  [
+                    57.5,
+                    10.0
+                  ],
+                  [
+                    55.0,
+                    10.0
+                  ],
+                  [
+                    52.5,
+                    10.0
+                  ],
+                  [
+                    50.0,
+                    10.0
+                  ],
+                  [
+                    47.5,
+                    10.0
+                  ],
+                  [
+                    45.0,
+                    10.0
+                  ],
+                  [
+                    42.5,
+                    10.0
+                  ],
+                  [
+                    40.0,
+                    10.0
+                  ],
+                  [
+                    37.5,
+                    10.0
+                  ],
+                  [
+                    35.0,
+                    10.0
+                  ],
+                  [
+                    32.5,
+                    10.0
+                  ],
+                  [
+                    30.0,
+                    10.0
+                  ],
+                  [
+                    27.5,
+                    10.0
+                  ],
+                  [
+                    25.0,
+                    10.0
+                  ],
+                  [
+                    22.5,
+                    10.0
+                  ],
+                  [
+                    20.0,
+                    10.0
+                  ],
+                  [
+                    17.5,
+                    10.0
+                  ],
+                  [
+                    15.0,
+                    10.0
+                  ],
+                  [
+                    12.5,
+                    10.0
+                  ],
+                  [
+                    10.0,
+                    10.0
+                  ],
+                  [
+                    7.5,
+                    10.0
+                  ],
+                  [
+                    5.0,
+                    10.0
+                  ],
+                  [
+                    2.5,
+                    10.0
+                  ],
+                  [
+                    0.0,
+                    10.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "fill": "snow",
+                "id": "snow-b2",
+                "points": [
+                  [
+                    0.0,
+                    10.0
+                  ],
+                  [
+                    2.5,
+                    10.0
+                  ],
+                  [
+                    5.0,
+                    10.0
+                  ],
+                  [
+                    7.5,
+                    10.0
+                  ],
+                  [
+                    10.0,
+                    10.0
+                  ],
+                  [
+                    12.5,
+                    10.0
+                  ],
+                  [
+                    15.0,
+                    10.0
+                  ],
+                  [
+                    17.5,
+                    10.0
+                  ],
+                  [
+                    20.0,
+                    10.0
+                  ],
+                  [
+                    22.5,
+                    10.0
+                  ],
+                  [
+                    25.0,
+                    10.0
+                  ],
+                  [
+                    27.5,
+                    10.0
+                  ],
+                  [
+                    30.0,
+                    10.0
+                  ],
+                  [
+                    32.5,
+                    10.0
+                  ],
+                  [
+                    35.0,
+                    10.0
+                  ],
+                  [
+                    37.5,
+                    10.0
+                  ],
+                  [
+                    40.0,
+                    10.0
+                  ],
+                  [
+                    42.5,
+                    10.0
+                  ],
+                  [
+                    45.0,
+                    10.0
+                  ],
+                  [
+                    47.5,
+                    10.0
+                  ],
+                  [
+                    50.0,
+                    10.0
+                  ],
+                  [
+                    52.5,
+                    10.0
+                  ],
+                  [
+                    55.0,
+                    10.0
+                  ],
+                  [
+                    57.5,
+                    10.0
+                  ],
+                  [
+                    60.0,
+                    10.0
+                  ],
+                  [
+                    60.0,
+                    11.458333333333334
+                  ],
+                  [
+                    57.5,
+                    11.458333333333334
+                  ],
+                  [
+                    55.0,
+                    11.458333333333334
+                  ],
+                  [
+                    52.5,
+                    11.458333333333334
+                  ],
+                  [
+                    50.0,
+                    11.458333333333334
+                  ],
+                  [
+                    47.5,
+                    11.458333333333334
+                  ],
+                  [
+                    45.0,
+                    11.458333333333334
+                  ],
+                  [
+                    42.5,
+                    11.458333333333334
+                  ],
+                  [
+                    40.0,
+                    11.458333333333334
+                  ],
+                  [
+                    37.5,
+                    11.458333333333334
+                  ],
+                  [
+                    35.0,
+                    11.458333333333334
+                  ],
+                  [
+                    32.5,
+                    11.458333333333334
+                  ],
+                  [
+                    30.0,
+                    11.458333333333334
+                  ],
+                  [
+                    27.5,
+                    11.458333333333334
+                  ],
+                  [
+                    25.0,
+                    11.458333333333334
+                  ],
+                  [
+                    22.5,
+                    11.458333333333334
+                  ],
+                  [
+                    20.0,
+                    11.458333333333334
+                  ],
+                  [
+                    17.5,
+                    11.458333333333334
+                  ],
+                  [
+                    15.0,
+                    11.458333333333334
+                  ],
+                  [
+                    12.5,
+                    11.458333333333334
+                  ],
+                  [
+                    10.0,
+                    11.458333333333334
+                  ],
+                  [
+                    7.5,
+                    11.458333333333334
+                  ],
+                  [
+                    5.0,
+                    11.458333333333334
+                  ],
+                  [
+                    2.5,
+                    11.458333333333334
+                  ],
+                  [
+                    0.0,
+                    11.458333333333334
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  30.0,
+                  13.458333333333334
+                ],
+                "id": "snowlabel-b2",
+                "text": "ps 28 psf",
+                "type": "label"
+              }
+            ]
+          },
+          "title": "Wing: balanced snow, section across the ridge"
+        },
+        {
+          "id": "drift-b1-b2",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -44.0,
+                  0.0
+                ],
+                "b": [
+                  54.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "up-b1-b2",
+                "points": [
+                  [
+                    -40.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ],
+                  [
+                    -40.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "fill": "structure",
+                "id": "lo-b1-b2",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    50.0,
+                    0.0
+                  ],
+                  [
+                    50.0,
+                    13.0
+                  ],
+                  [
+                    0.0,
+                    13.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  13.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "hr-b1-b2",
+                "offset": -2.5,
+                "text": "step 7 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  -40.0,
+                  20.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "lu-b1-b2",
+                "offset": 2.0,
+                "text": "upper roof 40 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  0.0,
+                  13.0
+                ],
+                "b": [
+                  50.0,
+                  13.0
+                ],
+                "id": "ll-b1-b2",
+                "offset": 2.0,
+                "text": "lower roof 50 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  -20.0,
+                  10.0
+                ],
+                "id": "un-b1-b2",
+                "text": "Main",
+                "type": "label"
+              },
+              {
+                "at": [
+                  25.0,
+                  6.5
+                ],
+                "id": "ln-b1-b2",
+                "text": "Wing",
+                "type": "label"
+              },
+              {
+                "fill": "snow",
+                "id": "bal-b1-b2",
+                "points": [
+                  [
+                    0.0,
+                    13.0
+                  ],
+                  [
+                    50.0,
+                    13.0
+                  ],
+                  [
+                    50.0,
+                    14.458333333333334
+                  ],
+                  [
+                    0.0,
+                    14.458333333333334
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "fill": "snow",
+                "id": "drift-b1-b2",
+                "points": [
+                  [
+                    0.0,
+                    14.458333333333334
+                  ],
+                  [
+                    0.0,
+                    16.86882129960001
+                  ],
+                  [
+                    9.641951865066714,
+                    14.458333333333334
+                  ],
+                  [
+                    9.641951865066714,
+                    14.458333333333334
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  16.86882129960001
+                ],
+                "b": [
+                  9.641951865066714,
+                  14.458333333333334
+                ],
+                "id": "dw-b1-b2",
+                "offset": 1.5,
+                "text": "w 9.6 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  6.820975932533357,
+                  19.36882129960001
+                ],
+                "id": "dl-b1-b2",
+                "text": "leeward drift pd 46.3 psf",
+                "type": "label"
+              },
+              {
+                "fill": "snow",
+                "id": "slide-b1-b2",
+                "points": [
+                  [
+                    0.0,
+                    14.458333333333334
+                  ],
+                  [
+                    15.0,
+                    14.458333333333334
+                  ],
+                  [
+                    15.0,
+                    15.236111111111112
+                  ],
+                  [
+                    0.0,
+                    15.236111111111112
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  7.5,
+                  15.236111111111112
+                ],
+                "dir": [
+                  0.0,
+                  -1.0
+                ],
+                "id": "sa-b1-b2",
+                "text": "sliding 14.9 psf",
+                "type": "arrow"
+              }
+            ],
+            "warnings": [
+              "Snow drawn at its depth; lower roof shown flat at its edge height."
+            ]
+          },
+          "title": "Drift at Main over Wing"
+        }
+      ]
+    },
+    "governing": []
+  }
+}

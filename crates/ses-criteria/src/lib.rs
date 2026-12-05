@@ -3,6 +3,7 @@
 pub mod combinations;
 pub mod frame;
 pub mod geometry;
+pub mod roof_snow;
 pub mod loads;
 pub mod sheet;
 pub mod site;

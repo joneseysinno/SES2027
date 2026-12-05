@@ -111,6 +111,8 @@ pub enum Fill {
     Concrete,
     Soil,
     Structure,
+    /// Snow on a roof (balanced, drift, sliding), drawn at its depth.
+    Snow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -11,6 +11,7 @@ use ses_criteria::{
     apply_presumptive_soil, evaluate_building_loads, evaluate_site_sheet, evaluate_snow,
     soil_class_label,
 };
+use ses_calc_ui::SketchView;
 use ses_ports::NodeRef;
 use ses_ui::{
     Banner, Button, Commands, EmptyState, EngineerInput, Page, Pod, ProjectSelect, Tone,
@@ -107,6 +108,9 @@ pub(super) const SHEET_CSS: &str = r#"
 .sheet-pod .notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #666); font-size: 12px; }
 .pod-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .pod-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.snow-views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.snow-views figure { margin: 0; }
+.snow-views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
 "#;
 
 /// One sheet pod: symbol, what it is, value, where it came from and the
@@ -507,7 +511,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
 }
 
 /// Roof snow (a building sheet): factors and the flat-roof snow in the
-/// adopted edition. Drift, unbalanced and sliding snow come with geometry.
+/// adopted edition, then per roof and per step (from Building geometry)
+/// balanced, unbalanced, drift and sliding snow, with sections.
 #[component]
 pub fn SnowCriteriaWorkbench() -> Element {
     let scope = use_project_scope();
@@ -527,7 +532,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
         style { {SHEET_CSS} }
         Page {
             title: "Roof snow",
-            subtitle: Some(format!("{asce} flat-roof snow from the site's pg {} psf", c.snow.ground_snow_psf)),
+            subtitle: Some(format!("{asce} roof snow from the site's pg {} psf and the building geometry", c.snow.ground_snow_psf)),
             commands: status_commands(save),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
@@ -584,6 +589,23 @@ pub fn SnowCriteriaWorkbench() -> Element {
                 Some(s) => rsx! {
                     Pod { title: "Roof snow",
                         SheetPodView { pod: SheetPod { id: "roof_snow".into(), title: "Roof snow".into(), lines: s.lines.clone(), notes: vec![] } }
+                    }
+                    if !s.views.is_empty() {
+                        Pod { title: "Snow on the building",
+                            div { class: "snow-views",
+                                for v in s.views.iter() {
+                                    figure { key: "{v.id}",
+                                        figcaption { "{v.title}" }
+                                        SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for pod in s.pods.iter() {
+                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                            SheetPodView { pod: pod.clone() }
+                        }
                     }
                     Pod { title: "Assumptions",
                         ul { class: "muted assumptions",

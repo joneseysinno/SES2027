@@ -921,3 +921,32 @@ fn building_blocks_are_part_nodes_and_a_roof_step_is_an_adjoins_edge() {
     let vs = w.svc.criteria_values(&eng, project).unwrap();
     assert!(vs.iter().all(|v| !v.key.starts_with("step/")));
 }
+
+#[test]
+fn a_roof_step_publishes_its_drift_as_a_cited_value() {
+    use ses_criteria::{Block, RoofForm};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let flat = |id: &str, x: f64, len: f64, eave: f64| Block {
+        x,
+        length: len,
+        width: 30.0,
+        eave_ft: eave,
+        roof: RoofForm::Flat,
+        pitch: 0.0,
+        ..Block::new(id, id)
+    };
+    save_with(&w, &eng, project, |c| {
+        c.adoption = ses_criteria::Adoption::Ibc2021;
+        c.snow.ground_snow_psf = 30.0;
+        c.building.blocks = vec![flat("b1", 0.0, 100.0, 20.0), flat("b2", 100.0, 50.0, 10.0)];
+    });
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    let pd = vs.iter().find(|v| v.key == "step/b1-b2/pd").expect("drift value");
+    let hd = 0.43 * 100f64.powf(1.0 / 3.0) * 40f64.powf(0.25) - 1.5;
+    assert!((pd.value - 17.9 * hd).abs() < 1e-6);
+    assert_eq!(pd.cites, ["ASCE 7-16 7.7.1"]);
+    assert!(vs.iter().any(|v| v.key == "snow/gamma" && v.cites == ["ASCE 7-16 Eq. 7.7-1"]));
+}

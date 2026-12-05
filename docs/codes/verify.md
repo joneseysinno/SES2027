@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 10 editions, 990 provisions, 145 equations (each with golden cases), 444 table rows.
+Library: 10 editions, 999 provisions, 173 equations (each with golden cases), 444 table rows.
 
 ## ASCE 7-16
 
@@ -15,6 +15,11 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 
 - **2.3.1** Basic combinations: number or title
 - **Table 3.2-1** Design lateral soil load by soil classification: number or title; row `GW` → gamma_s = 35; row `GP` → gamma_s = 35; row `SW` → gamma_s = 35; row `SP` → gamma_s = 35; row `GM` → gamma_s = 35; row `SM` → gamma_s = 45; row `SC` → gamma_s = 85; row `ML` → gamma_s = 85; row `CL` → gamma_s = 100
+- **Fig. 7.4-1** Roof slope factor Cs: number or title
+- **Fig. 7.6-1** Ground snow loads for drift height: number or title
+- **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title
+- **7.7.1** Lower roof of a structure: number or title
+- **7.9** Sliding snow: number or title
 - **11.4.4** Site coefficients and risk-targeted MCER spectral response acceleration parameters: number or title
 - **Table 11.4-1** Short-period site coefficient Fa: number or title
 - **Table 11.4-2** Long-period site coefficient Fv: number or title
@@ -36,8 +41,10 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Table 7.3-2** Thermal factor Ct: number or title
 - **7.3.3** Minimum snow loads for low-slope roofs: number or title; row `I` → pmmax = 25; row `II` → pmmax = 30; row `III` → pmmax = 35; row `IV` → pmmax = 40
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
-- **7.6** Unbalanced roof snow loads: change: drift height includes winter wind parameter W2; lu taken as W
-- **7.7** Drifts on lower roofs: change: windward drift width 6hd
+- **Eq. 7.6-1** Drift height: number or title
+- **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title; change: drift height includes winter wind parameter W2; lu taken as W
+- **7.7.1** Lower roof of a structure: number or title; change: windward drift width 8 times its height (6hd), was 4 times
+- **7.9** Sliding snow: number or title
 - **7.10** Rain-on-snow surcharge load: change: applies where pg is at most pm,max; surcharge 8 psf (was 5 psf where pg under 20 psf)
 - **9** Reserved: number or title
 - **11.4.2** Mapped acceleration parameters: number or title
@@ -65,6 +72,10 @@ Computed differences from ASCE 7-16:
 
 - Eq. 7.3-1: no longer reads Is
 - 7.3.3: was 7.3.4; reads pmmax now; no longer reads Is
+- Fig. 7.4-1: Cs reshaped
+- Eq. 7.6-1: was Fig. 7.6-1; reads W2, gamma now
+- 7.6.1: no longer reads Is
+- 7.7.1: wdw reshaped
 - Table 26.10-1: Kz reshaped
 - Eq. 26.10-1: no longer reads Kd
 - Eq. 27.3-1: reads Kd now

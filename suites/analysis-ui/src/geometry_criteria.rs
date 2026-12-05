@@ -171,7 +171,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                             }
                             if b.roof != RoofForm::Flat {
                                 label { class: "field",
-                                    span { if b.roof == RoofForm::Mono { "Slopes along" } else { "Ridge along" } }
+                                    span { if b.roof == RoofForm::Mono { "High edge along" } else { "Ridge along" } }
                                     select {
                                         value: if b.ridge == Axis::X { "x" } else { "y" },
                                         onchange: move |e| {

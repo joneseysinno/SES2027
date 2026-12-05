@@ -31,6 +31,25 @@ sym pm pm snow.minimum
 sym Ce Ce snow.ce
 sym Ct Ct snow.ct
 sym Cs Cs snow.cs
+sym theta θ building.roof_slope
+sym gamma γ snow.density
+sym hd hd snow.drift_height
+sym hdw hd[w] snow.drift_height_windward
+sym hdc hd[c] snow.drift_height_capped
+sym lu lu snow.upwind_length
+sym hb hb snow.balanced_height
+sym hc hc snow.clear_height
+sym wd w snow.drift_width
+sym wdw w[w] snow.drift_width_windward
+sym pd pd snow.drift_load
+sym Wr W[r] snow.eave_to_ridge
+sym Sr S[r] snow.slope_run
+sym pwu pu[w] snow.unbalanced_windward
+sym pun pu[n] snow.unbalanced_narrow
+sym pus pu[s] snow.unbalanced_surcharge
+sym wus wu snow.unbalanced_width
+sym psl S[sl] snow.sliding
+sym W2 W2 snow.w2
 sym SS SS seismic.ss
 sym S1 S1 seismic.s1
 sym SMS SMS seismic.sms
@@ -276,14 +295,56 @@ eq 7.4-1 | Sloped roof snow load
   expr ps = Cs*pf
   golden Cs=0.8 pf=21 -> ps=16.8
 fig 7.4-1 | Roof slope factor Cs ?
+  expr Cs = max(0, min(1, (70 - theta)/(70 - if(Ct <= 1.1, 30, if(Ct < 1.2, 37.5, 45)))))
+  golden theta=20 Ct=1.0 -> Cs=1
+  golden theta=45 Ct=1.0 -> Cs=0.625
+  golden theta=50 Ct=1.2 -> Cs=0.8
+  note our encoding of the unobstructed non-slippery curves only: Cs = 1 up to a knee angle set by Ct, then straight to 0 at 70 deg; slippery curves not encoded
   change slope factor curves revised
 sec 7.5 | Partial loading
 sec 7.6 | Unbalanced roof snow loads
+eq 7.6-1 | Drift height ?
+  expr hd = 1.5*sqrt(pg^0.74*lu^0.70*W2^1.7/gamma)
+  was fig 7.6-1
+  golden pg=60 lu=80 W2=0.45 gamma=21.8 -> hd=3.4363
+  change winter wind parameter W2 and snow density enter; Is gone
+sec 7.6.1 | Unbalanced snow loads for hip and gable roofs ?
+  expr pwu = 0.3*ps
+  golden ps=20 -> pwu=6
+  expr pun = pg
+  golden pg=30 -> pun=30
+  expr pus = hd*gamma/sqrt(Sr)
+  golden hd=2 gamma=17.25 Sr=2 -> pus=24.395184
+  expr wus = 8*sqrt(Sr)*hd/3
+  golden hd=2 Sr=2 -> wus=7.542472
+  note applies for slopes from 1/2 on 12 to 7 on 12; W up to 20 ft with simple members ridge to eave uses the narrow-roof case; lu = W
   change drift height includes winter wind parameter W2; lu taken as W ?
 sec 7.7 | Drifts on lower roofs
-  change windward drift width 6hd ?
+eq 7.7-1 | Snow density
+  expr gamma = min(0.13*pg + 14, 30)
+  golden pg=25 -> gamma=17.25
+  golden pg=150 -> gamma=30
+sec 7.7.1 | Lower roof of a structure ?
+  expr hb = ps/gamma
+  golden ps=21 gamma=17.25 -> hb=1.217391
+  expr hdc = min(hd, hc)
+  golden hd=3 hc=2 -> hdc=2
+  expr wd = min(max(4*hd, 4*hd^2/hc), 8*hc)
+  golden hd=2 hc=3 -> wd=8
+  golden hd=3 hc=2 -> wd=16
+  expr pd = gamma*hdc
+  golden gamma=17.25 hdc=2 -> pd=34.5
+  expr hdw = 0.75*hd
+  golden hd=4 -> hdw=3
+  expr wdw = max(8*hdw, 8*hdw^2/hc)
+  golden hdw=2 hc=3 -> wdw=16
+  change windward drift width 8 times its height (6hd), was 4 times ?
+  note drifts need not be considered where hc/hb < 0.2; leeward lu = upper roof length, windward lu = lower roof length; larger drift governs
 sec 7.8 | Roof projections and parapets
-sec 7.9 | Sliding snow
+sec 7.9 | Sliding snow ?
+  expr psl = 0.4*pf*Wr
+  golden pf=21 Wr=20 -> psl=168
+  note applies where the upper roof slopes onto the lower roof steeper than 1/4 on 12 (slippery) or 2 on 12 (non-slippery); spread uniformly over 15 ft from the upper eave, or the lower roof width if less
 sec 7.10 | Rain-on-snow surcharge load
   change applies where pg is at most pm,max; surcharge 8 psf (was 5 psf where pg under 20 psf) ?
 sec 7.11 | Ponding instability

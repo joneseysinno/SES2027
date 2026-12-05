@@ -101,7 +101,9 @@ factors. Disagreeing (pinned by tests, not changed):
 
 * **F1 Snow is 7-16 under a 7-22 label.** *Fixed 2026-12-05 (ADR 0008):
   snow now evaluates the adopted edition's own Eq. 7.3-1 and minimum from
-  this library; pm is still folded into pf with `max`.* `ses-criteria` computed
+  this library. Since ADR 0010 the roof snow sheet treats pm per roof as its
+  own uniform case (drifts are added to ps, not pm); the single value used
+  for Building loads surfaces is still max(pf, pm).* `ses-criteria` computed
   pf = 0.7 Ce Ct **Is** pg and the minimum as Is·pg up to 20 psf, then 20 Is,
   folded into pf with `max`. ASCE 7-22 removed Is (risk-targeted ground snow),
   and its minimum (7.3.3, was 7.3.4) is pm = pg up to pm,max by risk category
