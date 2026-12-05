@@ -306,11 +306,161 @@ impl From<BlockRec> for ses_criteria::Block {
             parapet_ft: r.parapet_ft,
             stories: r.stories,
             roof_surface: r.roof_surface,
+            reversed: false,
         }
     }
 }
 
-fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::BuildingGeometry> {
+/// Stored payload of one building part (ADR 0013): compact CBOR. Where the
+/// part is lives in its relationship edges, not here.
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct PartRec {
+    #[n(0)]
+    id: String,
+    #[n(1)]
+    name: String,
+    /// 0 foundation, 1 floor, 2 wall, 3 roof, 4 posts.
+    #[n(2)]
+    kind: u8,
+    /// Foundation plan size, ft.
+    #[n(3)]
+    length: Option<f64>,
+    #[n(4)]
+    width: Option<f64>,
+    /// Foundation top, floor thickness, wall height or roof heel, ft.
+    #[n(5)]
+    height: f64,
+    /// Locked foundation corner (x, y), ft.
+    #[n(6)]
+    at: Option<Vec<f64>>,
+    /// Wall side: 0 north, 1 south, 2 east, 3 west.
+    #[n(7)]
+    side: Option<u8>,
+    #[n(8)]
+    parapet: Option<f64>,
+    /// Roof form index in `RoofForm::ALL`.
+    #[n(9)]
+    form: Option<u8>,
+    #[n(10)]
+    pitch: Option<f64>,
+    /// 0 x, 1 y.
+    #[n(11)]
+    ridge: Option<u8>,
+    #[n(12)]
+    reversed: Option<bool>,
+    /// Roof overhangs north, south, east, west, ft.
+    #[n(13)]
+    overhang: Option<Vec<f64>>,
+    #[n(14)]
+    surface: Option<String>,
+}
+
+const SIDES: [ses_criteria::Side; 4] = [
+    ses_criteria::Side::North,
+    ses_criteria::Side::South,
+    ses_criteria::Side::East,
+    ses_criteria::Side::West,
+];
+
+fn side_ix(s: ses_criteria::Side) -> u8 {
+    SIDES.iter().position(|x| *x == s).unwrap_or(0) as u8
+}
+
+fn side_from(s: &str) -> Option<ses_criteria::Side> {
+    SIDES.iter().copied().find(|x| x.label() == s)
+}
+
+impl From<&ses_criteria::Part> for PartRec {
+    fn from(p: &ses_criteria::Part) -> Self {
+        use ses_criteria::PartKind as K;
+        let mut r = PartRec {
+            id: p.id.clone(),
+            name: p.name.clone(),
+            kind: 0,
+            length: None,
+            width: None,
+            height: 0.0,
+            at: None,
+            side: None,
+            parapet: None,
+            form: None,
+            pitch: None,
+            ridge: None,
+            reversed: None,
+            overhang: None,
+            surface: None,
+        };
+        match &p.kind {
+            K::Foundation { length, width, top_ft, at } => {
+                r.length = Some(*length);
+                r.width = Some(*width);
+                r.height = *top_ft;
+                r.at = at.map(|a| a.to_vec());
+            }
+            K::Floor { thickness_ft } => {
+                r.kind = 1;
+                r.height = *thickness_ft;
+            }
+            K::Wall { side, height_ft, parapet_ft } => {
+                r.kind = 2;
+                r.side = Some(side_ix(*side));
+                r.height = *height_ft;
+                r.parapet = (*parapet_ft != 0.0).then_some(*parapet_ft);
+            }
+            K::Roof { form, pitch, ridge, reversed, heel_ft, overhang, surface } => {
+                r.kind = 3;
+                r.form = Some(ROOFS.iter().position(|x| x == form).unwrap_or(0) as u8);
+                r.pitch = Some(*pitch);
+                r.ridge = Some((*ridge == ses_criteria::Axis::Y) as u8);
+                r.reversed = reversed.then_some(true);
+                r.height = *heel_ft;
+                let o = [overhang.north, overhang.south, overhang.east, overhang.west];
+                r.overhang = o.iter().any(|v| *v != 0.0).then(|| o.to_vec());
+                r.surface = surface.clone();
+            }
+            K::Posts => r.kind = 4,
+        }
+        r
+    }
+}
+
+impl From<PartRec> for ses_criteria::Part {
+    fn from(r: PartRec) -> Self {
+        use ses_criteria::PartKind as K;
+        let kind = match r.kind {
+            0 => K::Foundation {
+                length: r.length.unwrap_or(0.0),
+                width: r.width.unwrap_or(0.0),
+                top_ft: r.height,
+                at: r.at.as_deref().and_then(|a| (a.len() == 2).then(|| [a[0], a[1]])),
+            },
+            1 => K::Floor { thickness_ft: r.height },
+            2 => K::Wall {
+                side: SIDES[r.side.unwrap_or(0).min(3) as usize],
+                height_ft: r.height,
+                parapet_ft: r.parapet.unwrap_or(0.0),
+            },
+            3 => {
+                let o = r.overhang.unwrap_or_default();
+                let at = |i: usize| o.get(i).copied().unwrap_or(0.0);
+                K::Roof {
+                    form: ROOFS.get(r.form.unwrap_or(0) as usize).copied().unwrap_or_default(),
+                    pitch: r.pitch.unwrap_or(0.0),
+                    ridge: if r.ridge == Some(1) { ses_criteria::Axis::Y } else { ses_criteria::Axis::X },
+                    reversed: r.reversed.unwrap_or(false),
+                    heel_ft: r.height,
+                    overhang: ses_criteria::Overhangs { north: at(0), south: at(1), east: at(2), west: at(3) },
+                    surface: r.surface,
+                }
+            }
+            _ => K::Posts,
+        };
+        ses_criteria::Part { id: r.id, name: r.name, kind }
+    }
+}
+
+/// Blocks saved before parts existed (`criteria.block` nodes).
+fn load_legacy_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<ses_criteria::Block>> {
     let mut blocks: Vec<(String, ses_criteria::Block)> = Vec::new();
     for edge in graph.edges_at(node, Some(kinds::BLOCK))? {
         let Some(part) = edge.role("part") else { continue };
@@ -321,12 +471,79 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
     }
     // Keep the order the engineer entered them in.
     blocks.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(ses_criteria::BuildingGeometry { blocks: blocks.into_iter().map(|(_, b)| b).collect() })
+    Ok(blocks.into_iter().map(|(_, b)| b).collect())
 }
 
-/// Ops that store `building` under criteria node `node`: one part node per
-/// block (`criteria.block`, attr `order`) and one `part.adjoins` hyperedge
-/// per roof step, with the step's numbers as attributes.
+/// The building of criteria node `node`: its part nodes and relationship
+/// edges, with blocks made from them. Criteria saved as blocks only are
+/// read as blocks and given parts.
+fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::BuildingGeometry> {
+    let mut parts: Vec<(String, NodeRef, ses_criteria::Part)> = Vec::new();
+    for edge in graph.edges_at(node, Some(kinds::PART))? {
+        let Some(n) = edge.role("part") else { continue };
+        if let Some(rec) = graph.get_cbor::<PartRec>(&n)? {
+            parts.push((edge.attr("order").unwrap_or("").to_string(), n, rec.into()));
+        }
+    }
+    if parts.is_empty() {
+        let mut g = ses_criteria::BuildingGeometry { blocks: load_legacy_blocks(graph, node)?, ..Default::default() };
+        g.sync();
+        return Ok(g);
+    }
+    parts.sort_by(|a, b| a.0.cmp(&b.0));
+    let id_of: std::collections::HashMap<NodeRef, String> = parts.iter().map(|(_, n, p)| (*n, p.id.clone())).collect();
+    let id = |e: &ses_ports::Edge, role: &str| e.role(role).and_then(|n| id_of.get(&n).cloned());
+    let num = |e: &ses_ports::Edge, k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let mut seen = std::collections::HashSet::new();
+    let mut links = Vec::new();
+    // Each relationship once, in part order (edges read from the part they place).
+    for (_, n, _) in &parts {
+        for edge in graph.edges_at(n, None)? {
+            if !seen.insert(edge.id) {
+                continue;
+            }
+            let link = match edge.kind.as_str() {
+                kinds::ON => {
+                    let lower: Vec<String> = edge.endpoints.iter().filter(|e| e.role == "lower").filter_map(|e| id_of.get(&e.node).cloned()).collect();
+                    id(&edge, "upper").map(|upper| ses_criteria::Link::On { upper, lower })
+                }
+                kinds::ATTACHES => match (id(&edge, "part"), id(&edge, "host")) {
+                    (Some(part), Some(host)) => Some(ses_criteria::Link::Attached {
+                        part,
+                        host,
+                        below_eave_ft: num(&edge, "below_eave"),
+                        depth_ft: num(&edge, "depth"),
+                        from_ft: num(&edge, "from"),
+                        width_ft: num(&edge, "width"),
+                    }),
+                    _ => None,
+                },
+                kinds::HELD => match (id(&edge, "part"), id(&edge, "support")) {
+                    (Some(part), Some(support)) => Some(ses_criteria::Link::Held { part, support }),
+                    _ => None,
+                },
+                kinds::BESIDE => match (id(&edge, "part"), id(&edge, "host"), edge.attr("side").and_then(side_from)) {
+                    (Some(part), Some(host), Some(side)) => Some(ses_criteria::Link::Beside { part, host, side, offset_ft: num(&edge, "offset") }),
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(link) = link {
+                links.push((edge.attr("order").unwrap_or("").to_string(), link));
+            }
+        }
+    }
+    links.sort_by(|a, b| a.0.cmp(&b.0));
+    let links = links.into_iter().map(|(_, l)| l).collect();
+    let structure = ses_criteria::Structure { parts: parts.into_iter().map(|(_, _, p)| p).collect(), links };
+    Ok(ses_criteria::BuildingGeometry::from_parts(structure))
+}
+
+/// Ops that store `building` under criteria node `node`: one node per part
+/// (`criteria.part`, attr `order`), one edge per relationship (`part.on`,
+/// `part.attaches`, `part.held`, `part.beside`), and one `part.adjoins`
+/// hyperedge per roof step between roof parts, with the step's numbers as
+/// attributes.
 fn block_ops(
     graph: &dyn Graph,
     node: NodeRef,
@@ -334,18 +551,48 @@ fn block_ops(
     ops: &mut Vec<Op>,
 ) -> SesResult<()> {
     let mut part_of = std::collections::HashMap::new();
-    for (i, b) in building.blocks.iter().enumerate() {
-        let part = graph.alloc_node(spaces::BUILDING_PART)?;
-        ops.push(Op::put_cbor(part, &BlockRec::from(b))?);
+    for (i, p) in building.parts.parts.iter().enumerate() {
+        let n = graph.alloc_node(spaces::BUILDING_PART)?;
+        ops.push(Op::put_cbor(n, &PartRec::from(p))?);
         ops.push(Op::Link(
-            NewEdge::new(
-                kinds::BLOCK,
-                vec![Endpoint::new("criteria", node), Endpoint::new("part", part)],
-            )
-            .attr("order", format!("{i:04}")),
+            NewEdge::new(kinds::PART, vec![Endpoint::new("criteria", node), Endpoint::new("part", n)])
+                .attr("order", format!("{i:04}")),
         ));
-        part_of.insert(b.id.clone(), part);
+        part_of.insert(p.id.clone(), n);
     }
+    let at = |id: &String| part_of.get(id).copied();
+    for (i, link) in building.parts.links.iter().enumerate() {
+        use ses_criteria::Link as L;
+        let edge = match link {
+            L::On { upper, lower } => {
+                let Some(u) = at(upper) else { continue };
+                let mut ends = vec![Endpoint::new("upper", u)];
+                ends.extend(lower.iter().filter_map(|l| at(l)).map(|l| Endpoint::new("lower", l)));
+                NewEdge::new(kinds::ON, ends)
+            }
+            L::Attached { part, host, below_eave_ft, depth_ft, from_ft, width_ft } => {
+                let (Some(a), Some(h)) = (at(part), at(host)) else { continue };
+                NewEdge::new(kinds::ATTACHES, vec![Endpoint::new("part", a), Endpoint::new("host", h)])
+                    .attr("below_eave", format!("{below_eave_ft}"))
+                    .attr("depth", format!("{depth_ft}"))
+                    .attr("from", format!("{from_ft}"))
+                    .attr("width", format!("{width_ft}"))
+            }
+            L::Held { part, support } => {
+                let (Some(a), Some(s)) = (at(part), at(support)) else { continue };
+                NewEdge::new(kinds::HELD, vec![Endpoint::new("part", a), Endpoint::new("support", s)])
+            }
+            L::Beside { part, host, side, offset_ft } => {
+                let (Some(a), Some(h)) = (at(part), at(host)) else { continue };
+                NewEdge::new(kinds::BESIDE, vec![Endpoint::new("part", a), Endpoint::new("host", h)])
+                    .attr("side", side.label())
+                    .attr("offset", format!("{offset_ft}"))
+            }
+        };
+        // Edges come back in no particular order; keep the entered one.
+        ops.push(Op::Link(edge.attr("order", format!("{i:04}"))));
+    }
+    // Block ids are roof part ids.
     for s in ses_criteria::building_steps(building) {
         let (Some(u), Some(l)) = (part_of.get(&s.upper), part_of.get(&s.lower)) else {
             continue;
@@ -362,18 +609,20 @@ fn block_ops(
     Ok(())
 }
 
-/// Ops that remove the block nodes of criteria node `node` and every edge
-/// at them (their `criteria.block` and `part.adjoins` edges).
+/// Ops that remove the building part nodes of criteria node `node` (parts,
+/// and blocks saved before parts) and every edge at them.
 fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesResult<()> {
     let mut seen = std::collections::HashSet::new();
-    for edge in graph.edges_at(node, Some(kinds::BLOCK))? {
-        let Some(part) = edge.role("part") else { continue };
-        for e in graph.edges_at(&part, None)? {
-            if seen.insert(e.id) {
-                ops.push(Op::Unlink(e.id));
+    for kind in [kinds::BLOCK, kinds::PART] {
+        for edge in graph.edges_at(node, Some(kind))? {
+            let Some(part) = edge.role("part") else { continue };
+            for e in graph.edges_at(&part, None)? {
+                if seen.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
             }
+            ops.push(Op::Delete { node: part });
         }
-        ops.push(Op::Delete { node: part });
     }
     Ok(())
 }
@@ -563,6 +812,10 @@ impl AnalysisService {
             ));
         }
         self.check_project_access(p, project, true)?;
+        // Parts are the source; blocks are made from them (or, from a client
+        // that only sends blocks, parts from the blocks).
+        let mut body = body;
+        body.criteria.building.sync();
 
         let _lock = self.graph.command();
         let current = self.load_criteria(project)?;

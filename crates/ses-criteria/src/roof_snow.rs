@@ -230,10 +230,8 @@ fn slides_onto(b: &Block, side: Side) -> bool {
         RoofForm::Hip => true,
         // `side.axis()` is the side's normal; eaves face across the ridge.
         RoofForm::Gable => side.axis() != b.ridge,
-        RoofForm::Mono => match b.ridge {
-            Axis::Y => side == Side::West,
-            Axis::X => side == Side::South,
-        },
+        // The low edge is opposite the high one.
+        RoofForm::Mono => side != b.mono_high_side() && side.axis() != b.ridge,
     }
 }
 
@@ -378,6 +376,7 @@ fn section_view(b: &Block, bs: &BlockSnow, gamma: f64) -> Option<View> {
     let roof_at = |x: f64| -> f64 {
         match b.roof {
             RoofForm::Flat => e,
+            RoofForm::Mono if b.reversed => r - (r - e) * x / span,
             RoofForm::Mono => e + (r - e) * x / span,
             _ => e + (r - e) * (1.0 - (2.0 * x / span - 1.0).abs()),
         }
@@ -441,7 +440,7 @@ fn section_view(b: &Block, bs: &BlockSnow, gamma: f64) -> Option<View> {
 /// Section through a step with the balanced snow, the governing drift and
 /// any sliding snow on the lower roof.
 fn drift_view(s: &Step, u: &Block, l: &Block, ss: &StepSnow, gamma: f64) -> Option<View> {
-    let base = crate::geometry::step_view(&crate::geometry::BuildingGeometry { blocks: vec![u.clone(), l.clone()] }, s)?;
+    let base = crate::geometry::step_view(&crate::geometry::BuildingGeometry { blocks: vec![u.clone(), l.clone()], ..Default::default() }, s)?;
     let mut items = base.sketch.items;
     let hl = items
         .iter()
@@ -495,7 +494,7 @@ mod tests {
         c.snow.snow_ct = 1.0;
         c.snow.snow_is = 1.0;
         c.snow.winter_wind_w2 = Some(0.5);
-        c.building = BuildingGeometry { blocks };
+        c.building = BuildingGeometry { blocks, ..Default::default() };
         c
     }
 

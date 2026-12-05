@@ -1,6 +1,6 @@
 # 0009 Building geometry is part nodes joined by step hyperedges
 
-Status: Accepted 2026-12-05
+Status: Accepted 2026-12-05; storage superseded by 0013 (blocks are now made from parts)
 Context: The building sheets (roof snow drift and sliding, seismic, wind)
 need the building's shape: heights, roof forms, and where a high roof meets
 a lower one. Engineers enter it on the criteria screens, so it has to be

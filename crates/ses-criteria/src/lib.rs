@@ -3,6 +3,7 @@
 pub mod combinations;
 pub mod frame;
 pub mod geometry;
+pub mod parts;
 pub mod roof_snow;
 pub mod seismic_building;
 pub mod wind_building;
@@ -38,6 +39,7 @@ pub use sheet::{
     evaluate_site_sheet_in, flat_roof,
 };
 pub use soil::{RainIceCriteria, SoilCriteria, SoilSource, soil_class_label};
+pub use parts::{Link, Overhangs, Part, PartKind, Structure};
 pub use geometry::{
     Axis, Block, BuildingGeometry, GeometrySheet, RoofForm, Side, Step, evaluate_geometry,
     steps as building_steps,

@@ -902,10 +902,15 @@ fn building_blocks_are_part_nodes_and_a_roof_step_is_an_adjoins_edge() {
 
     let parts: Vec<_> = w
         .graph
-        .edges_at(&w.graph.follow(&project, crate::kinds::CRITERIA, "criteria").unwrap().unwrap(), Some(crate::kinds::BLOCK))
+        .edges_at(&w.graph.follow(&project, crate::kinds::CRITERIA, "criteria").unwrap().unwrap(), Some(crate::kinds::PART))
         .unwrap();
-    assert_eq!(parts.len(), 2);
-    let upper = parts.iter().find(|e| e.attr("order") == Some("0000")).unwrap().role("part").unwrap();
+    // Each block: foundation, floor, four walls, roof (ADR 0013).
+    assert_eq!(parts.len(), 14);
+    let upper = parts
+        .iter()
+        .filter_map(|e| e.role("part"))
+        .find(|n| w.graph.edges_at(n, Some(crate::kinds::ADJOINS)).unwrap().iter().any(|e| e.role("upper") == Some(*n)))
+        .unwrap();
     let adj = w.graph.edges_at(&upper, Some(crate::kinds::ADJOINS)).unwrap();
     assert_eq!(adj.len(), 1);
     assert_eq!(adj[0].attr("height"), Some("10"));
@@ -915,11 +920,70 @@ fn building_blocks_are_part_nodes_and_a_roof_step_is_an_adjoins_edge() {
     let h = vs.iter().find(|v| v.key == "step/b1-b2/height").unwrap();
     assert_eq!(h.value, 10.0);
 
+    let b = &read.criteria.building;
+    assert_eq!(ses_criteria::Structure::from_blocks(&b.parts.blocks().0), b.parts);
+    assert!(b.block_editable());
     // Raising the low block removes the step, and the old part nodes go.
     save_with(&w, &eng, project, |c| c.building.blocks[1].eave_ft = 20.0);
     assert!(w.graph.get(&upper).unwrap().is_none(), "blocks are replaced on save");
     let vs = w.svc.criteria_values(&eng, project).unwrap();
     assert!(vs.iter().all(|v| !v.key.starts_with("step/")));
+}
+
+#[test]
+fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
+    use ses_criteria::{Block, Link, Part, PartKind, RoofForm, Side, Structure};
+    use ses_ports::GraphExt;
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    // A house from a block, then a porch roof on its south wall.
+    let house = Block { length: 40.0, width: 28.0, eave_ft: 9.0, pitch: 6.0, ..Block::new("b1", "House") };
+    let mut parts = Structure::from_blocks(&[house]);
+    parts.parts.push(Part {
+        id: "p1".into(),
+        name: "Porch".into(),
+        kind: PartKind::Roof { form: RoofForm::Mono, pitch: 3.0, ridge: ses_criteria::Axis::X, reversed: false, heel_ft: 0.0, overhang: Default::default(), surface: None },
+    });
+    parts.parts.push(Part { id: "posts".into(), name: "Porch posts".into(), kind: PartKind::Posts });
+    parts.links.push(Link::Attached { part: "p1".into(), host: "b1/w1s".into(), below_eave_ft: 1.0, depth_ft: 8.0, from_ft: 10.0, width_ft: 20.0 });
+    parts.links.push(Link::Held { part: "p1".into(), support: "posts".into() });
+    if let PartKind::Roof { overhang, .. } = &mut parts.parts.iter_mut().find(|p| p.id == "b1").unwrap().kind {
+        overhang.set(Side::South, 2.0);
+    }
+    let sent = parts.clone();
+    save_with(&w, &eng, project, move |c| {
+        c.building.parts = sent;
+        c.building.parts_edited();
+    });
+
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    assert_eq!(read.parts, parts, "parts and relationships come back as saved");
+    assert_eq!(read.blocks.len(), 2);
+    let porch = &read.blocks[1];
+    assert_eq!((porch.id.as_str(), porch.y, porch.width, porch.eave_ft), ("p1", -8.0, 8.0, 6.0));
+
+    // Parts are nodes; relationships are edges; the porch step is derived.
+    let node = w.graph.follow(&project, crate::kinds::CRITERIA, "criteria").unwrap().unwrap();
+    let part_edges = w.graph.edges_at(&node, Some(crate::kinds::PART)).unwrap();
+    assert_eq!(part_edges.len(), parts.parts.len());
+    assert!(w.graph.edges_at(&node, Some(crate::kinds::BLOCK)).unwrap().is_empty());
+    let roof = part_edges.iter().filter_map(|e| e.role("part")).find(|n| {
+        w.graph.edges_at(n, Some(crate::kinds::ATTACHES)).unwrap().iter().any(|e| e.role("part") == Some(*n))
+    }).unwrap();
+    let att = &w.graph.edges_at(&roof, Some(crate::kinds::ATTACHES)).unwrap()[0];
+    assert_eq!(att.attr("depth"), Some("8"));
+    let adj = w.graph.edges_at(&roof, Some(crate::kinds::ADJOINS)).unwrap();
+    assert_eq!(adj.len(), 1, "the house wall above the porch is a roof step");
+    assert_eq!(adj[0].attr("height"), Some("1"));
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    assert!(vs.iter().any(|v| v.key == "step/b1-p1/height" && v.value == 1.0));
+
+    // A client that only edits blocks cannot drop the porch.
+    save_with(&w, &eng, project, |c| c.building.blocks.truncate(1));
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    assert_eq!(read.blocks.len(), 2);
 }
 
 #[test]
