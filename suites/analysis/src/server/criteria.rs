@@ -41,6 +41,8 @@ struct CriteriaRec {
     soil: ses_criteria::SoilCriteria,
     #[serde(default)]
     rain_ice: ses_criteria::RainIceCriteria,
+    #[serde(default)]
+    seismic_building: ses_criteria::SeismicBuildingCriteria,
     author: NodeRef,
     updated_at: i64,
 }
@@ -170,6 +172,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         soil: rec.soil,
         rain_ice: rec.rain_ice,
         building: Default::default(),
+        seismic_building: rec.seismic_building,
     }
 }
 
@@ -664,6 +667,7 @@ impl AnalysisService {
                         adoption: body.criteria.adoption,
                         soil: body.criteria.soil.clone(),
                         rain_ice: body.criteria.rain_ice.clone(),
+            seismic_building: body.criteria.seismic_building.clone(),
                         author: p.person,
                         updated_at: now,
                     };
@@ -699,6 +703,7 @@ impl AnalysisService {
             adoption: body.criteria.adoption,
             soil: body.criteria.soil.clone(),
             rain_ice: body.criteria.rain_ice.clone(),
+            seismic_building: body.criteria.seismic_building.clone(),
             author: p.person,
             updated_at: now,
         };

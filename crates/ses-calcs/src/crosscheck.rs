@@ -130,16 +130,15 @@ fn tension_size_factors_differ_from_table_4a() {
 }
 
 #[test]
-fn seismic_strength_combination_uses_the_7_16_snow_factor() {
-    // ses-criteria's "1.2D + 1.0E + f1 L + 0.2S" (cited 2.3.1 (5)) is the
-    // ASCE 7-16 snow factor; 7-22 combination 6 (2.3.6) uses 0.15S (F2).
+fn seismic_strength_combination_reads_the_adopted_snow_factor() {
+    // Finding F2 (fixed 2026-12-05): ses-criteria had 0.2S (7-16) under a
+    // 7-22 label. Combinations now come from the library's 2.3.6 table.
     let combos = ses_criteria::combinations::strength_combinations(Default::default());
     let e = combos
         .iter()
         .find(|c| c.seismic > 0.0 && c.dead > 1.0)
         .unwrap();
     let t22 = lookup("ASCE 7-22", "2.3.6");
-    let t16 = lookup("ASCE 7-16", "2.3.6");
-    assert_eq!(Some(e.snow), t16.value(&["6"], "fS"));
-    assert_ne!(Some(e.snow), t22.value(&["6"], "fS"));
+    assert_eq!(Some(e.snow), t22.value(&["6"], "fS"));
+    assert_eq!(e.loc, "2.3.6 (6)");
 }

@@ -950,3 +950,38 @@ fn a_roof_step_publishes_its_drift_as_a_cited_value() {
     assert_eq!(pd.cites, ["ASCE 7-16 7.7.1"]);
     assert!(vs.iter().any(|v| v.key == "snow/gamma" && v.cites == ["ASCE 7-16 Eq. 7.7-1"]));
 }
+
+#[test]
+fn the_seismic_building_sheet_saves_its_choices_and_publishes_base_shear() {
+    use ses_criteria::{Block, BuildingSurface, LiveLoadOccupancy, RoofForm, SurfaceKind};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let surface = |id: &str, kind: SurfaceKind, dead: f64| BuildingSurface {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        dead_psf: dead,
+        occupancy: LiveLoadOccupancy::NoLive,
+        live_override_psf: None,
+        serves: None,
+        loads: Some(vec![]),
+    };
+    save_with(&w, &eng, project, |c| {
+        c.seismic = Some(ses_criteria::SeismicSnapshot {
+            ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9, sdc: "D".into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12,
+            request_url: String::new(), response_date: String::new(),
+        });
+        c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("wall", SurfaceKind::Wall, 10.0)];
+        c.building.blocks = vec![Block { length: 40.0, width: 30.0, eave_ft: 10.0, roof: RoofForm::Flat, pitch: 0.0, ..Block::new("b1", "Main") }];
+        c.seismic_building.use_simplified = true;
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap();
+    assert!(read.criteria.seismic_building.use_simplified);
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    let v = vs.iter().find(|v| v.key == "seismic_building/v").expect("base shear");
+    // One story: W = 15 x 1200 + 10 x 140 x 5 = 25 kips; V = 1.0 x 1.0 x 25 / 6.5.
+    assert!((v.value - 25.0 / 6.5).abs() < 1e-9);
+    assert_eq!(v.cites, ["ASCE 7-22 12.14.8.1"]);
+}

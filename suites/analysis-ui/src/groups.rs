@@ -44,6 +44,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     (ses_criteria::SEISMIC_ID, SheetGroup::DesignCriteria, false),
     (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::SNOW_ID, SheetGroup::DesignCriteria, true),
+    (ses_criteria::SEISMIC_BUILDING_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::WIND_SITE_ID, SheetGroup::DesignCriteria, false),
     (
         ses_criteria::WIND_BUILDING_ID,

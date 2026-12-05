@@ -19,6 +19,8 @@ pub const WIND_BUILDING_ID: &str = "wind_building_criteria";
 pub const BUILDING_LOADS_ID: &str = "building_loads";
 /// Building geometry (blocks and roofs) the building sheets draw from.
 pub const GEOMETRY_ID: &str = "building_geometry";
+/// Seismic forces on the building (ELF 12.8, simplified 12.14).
+pub const SEISMIC_BUILDING_ID: &str = "seismic_building";
 
 /// Every design-criteria calculator id (ribbon / tree leaves).
 pub const CRITERIA_SHEET_IDS: &[&str] = &[
@@ -29,6 +31,7 @@ pub const CRITERIA_SHEET_IDS: &[&str] = &[
     WIND_BUILDING_ID,
     BUILDING_LOADS_ID,
     GEOMETRY_ID,
+    SEISMIC_BUILDING_ID,
 ];
 
 /// True when `id` is a project criteria sheet (not an analysis run).
@@ -542,6 +545,9 @@ pub struct DesignCriteria {
     /// Blocks and roofs (stored as part nodes, like surfaces).
     #[serde(default)]
     pub building: crate::geometry::BuildingGeometry,
+    /// System, procedure and weight sources for the seismic building sheet.
+    #[serde(default)]
+    pub seismic_building: crate::seismic_building::SeismicBuildingCriteria,
 }
 
 impl Default for DesignCriteria {
@@ -560,6 +566,7 @@ impl Default for DesignCriteria {
             soil: crate::soil::SoilCriteria::default(),
             rain_ice: crate::soil::RainIceCriteria::default(),
             building: crate::geometry::BuildingGeometry::default(),
+            seismic_building: Default::default(),
         }
     }
 }

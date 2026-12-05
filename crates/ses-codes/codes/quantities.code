@@ -272,3 +272,8 @@ q snow.unbalanced_narrow | psf | Unbalanced leeward load on a narrow roof
 q snow.unbalanced_surcharge | psf | Unbalanced leeward surcharge
 q snow.unbalanced_width | ft | Width of the unbalanced leeward surcharge
 q snow.sliding | plf | Sliding snow load per foot of eave
+q seismic.k | | Vertical distribution exponent
+q seismic.fx | kips | Seismic force at a level
+q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
+q seismic.simplified_f | | Simplified-method story factor F
+q building.stories | | Number of stories above grade

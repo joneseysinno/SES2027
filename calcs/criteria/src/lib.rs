@@ -6,7 +6,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
@@ -65,6 +65,14 @@ criteria_calc!(
     "Building geometry",
     "The building as plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
     evaluate_geometry
+);
+
+criteria_calc!(
+    SeismicBuildingCalc,
+    SEISMIC_BUILDING_ID,
+    "Seismic (building)",
+    "Seismic weight by level from the blocks and surface dead loads, then base shear and level forces by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), in the adopted ASCE 7 edition.",
+    evaluate_seismic_building
 );
 
 criteria_calc!(

@@ -108,7 +108,8 @@ factors. Disagreeing (pinned by tests, not changed):
   folded into pf with `max`. ASCE 7-22 removed Is (risk-targeted ground snow),
   and its minimum (7.3.3, was 7.3.4) is pm = pg up to pm,max by risk category
   (25/30/35/40 psf, to verify), as a separate load case.
-* **F2 Seismic combination snow factor.** The strength set has
+* **F2 Seismic combination snow factor.** *Fixed 2026-12-05 (ADR 0011):
+  combinations are read from the adopted edition's 2.3/2.4 tables.* The strength set had
   1.2D + 1.0E + f1 L + **0.2S** cited as 2.3.1 (5). ASCE 7-22 combination 6
   (in 2.3.6) uses **0.15S**; the "(5)/(6)/(7)" numbering is the ASCE 7-10 one
   (7-16 and 7-22 list 0.9D + 1.0W as combination 5 and move seismic to 2.3.6).

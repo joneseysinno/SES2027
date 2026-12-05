@@ -90,6 +90,34 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 out.push(Case::new(name, to(c)));
             }
         }
+        "seismic_building" => {
+            use ses_criteria::{BuildingSurface, LiveLoadOccupancy, SurfaceKind};
+            let surface = |id: &str, kind: SurfaceKind, dead: f64| BuildingSurface {
+                id: id.into(),
+                name: id.into(),
+                kind,
+                dead_psf: dead,
+                occupancy: LiveLoadOccupancy::NoLive,
+                live_override_psf: None,
+                serves: None,
+                loads: Some(vec![]),
+            };
+            for (name, simplified) in [("two_story_elf", false), ("two_story_simplified", true)] {
+                let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();
+                c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("floor", SurfaceKind::Floor, 12.0), surface("wall", SurfaceKind::Wall, 10.0)];
+                c.building.blocks = vec![ses_criteria::Block {
+                    length: 40.0,
+                    width: 30.0,
+                    eave_ft: 20.0,
+                    stories: 2,
+                    roof: ses_criteria::RoofForm::Flat,
+                    pitch: 0.0,
+                    ..ses_criteria::Block::new("b1", "Main")
+                }];
+                c.seismic_building.use_simplified = simplified;
+                out.push(Case::new(name, to(c)));
+            }
+        }
         "building_geometry" => {
             let mut c = DesignCriteria::default();
             let flat = |id: &str, x: f64, len: f64, eave: f64| ses_criteria::Block {

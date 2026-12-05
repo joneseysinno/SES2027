@@ -20,6 +20,7 @@ use super::design_criteria::{
 };
 use super::geometry_criteria::GeometryCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
+use super::seismic_criteria::SeismicBuildingWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
 use super::{calculator_path, run_path};
@@ -276,6 +277,9 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         }
         ses_criteria::SNOW_ID => {
             rsx! { SnowCriteriaWorkbench {} }
+        }
+        ses_criteria::SEISMIC_BUILDING_ID => {
+            rsx! { SeismicBuildingWorkbench {} }
         }
         ses_criteria::WIND_BUILDING_ID => {
             rsx! { WindBuildingCriteriaWorkbench {} }

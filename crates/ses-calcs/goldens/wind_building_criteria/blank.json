@@ -19,6 +19,14 @@
     },
     "revision": 0,
     "seismic": null,
+    "seismic_building": {
+      "floor_surface": null,
+      "period_structure": "all_other",
+      "rho": null,
+      "system": "A.15_light_frame_wood_wsp",
+      "use_simplified": false,
+      "wall_surface": null
+    },
     "site": {
       "address": "",
       "elevation_ft": null,
@@ -76,6 +84,14 @@
       },
       "revision": 0,
       "seismic": null,
+      "seismic_building": {
+        "floor_surface": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null
+      },
       "site": {
         "address": "",
         "elevation_ft": null,
