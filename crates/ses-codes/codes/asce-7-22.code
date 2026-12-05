@@ -131,6 +131,9 @@ sym GCp1n GCp[1−] wind.gcp
 sym GCp2n GCp[2−] wind.gcp
 sym GCp3n GCp[3−] wind.gcp
 sym Cpalt Cp[alt] wind.cp
+sym pice p[ice] snow.ice_dam
+sym Cpoh Cp[oh] wind.cp
+sym GCpoh GCp[oh] wind.gcpf
 sym z1 GCpf[1] wind.gcpf
 sym z2 GCpf[2] wind.gcpf
 sym z3 GCpf[3] wind.gcpf
@@ -342,6 +345,10 @@ fig 7.4-1 | Roof slope factor Cs ?
   golden theta=50 Ct=1.2 -> Cs=0.8
   note our encoding of the unobstructed non-slippery curves only: Cs = 1 up to a knee angle set by Ct, then straight to 0 at 70 deg; slippery curves not encoded
   change slope factor curves revised
+sec 7.4.5 | Ice dams and icicles along eaves ?
+  expr pice = 2*pf
+  golden pf=30 -> pice=60
+  note warm roofs that drain over their eaves (unventilated with R under 30, ventilated with R under 20, ft2 h F/Btu) carry 2pf on all overhanging portions, pf being that of the heated roof upslope of the wall; no other load but dead with it
 sec 7.5 | Partial loading
 sec 7.6 | Unbalanced roof snow loads
 eq 7.6-1 | Drift height ?
@@ -670,6 +677,10 @@ fig 27.3-1 | External pressure coefficients Cp, walls and roofs ?
   row roof_2h 0.5 | -0.3 -0.18
   row roof_2h 1.0 | -0.7 -0.18
   note walls by L/B (leeward interpolates); roofs for slopes under 10 deg and wind parallel to the ridge, by h/L and distance from the windward edge; -1.3 may be reduced by area (not encoded); our encoding, check against the figure
+sec 27.3.3 | Roof overhangs ?
+  expr Cpoh = 0.8
+  golden -> Cpoh=0.8
+  note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures
 ch 28 | Wind loads on buildings: main wind force resisting system (envelope procedure)
 eq 28.3-1 | Design wind pressure, envelope procedure ?
   expr p = qh*Kd*(GCpf - GCpi)
@@ -688,6 +699,10 @@ fig 28.3-1 | External pressure coefficients GCpf, low-rise ?
   golden Lmin=40 h=15 -> a=4
   golden Lmin=20 h=15 -> a=3
   note case A is wind across the ridge (theta interpolates; 0 to 5 deg as 5), case B along it; zones 5 and 6 in case B only; end zones E span 2a; our encoding, check against the figure
+sec 28.3.3 | Roof overhangs ?
+  expr GCpoh = 0.7
+  golden -> GCpoh=0.7
+  note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures from Fig. 28.3-1 (net upward: Eq. 28.3-1 with GCpoh minus the top GCpf)
 ch 29 | Wind loads on building appurtenances and other structures
 ch 30 | Wind loads: components and cladding
 eq 30.3-1 | Design wind pressure, components and cladding, low-rise ?

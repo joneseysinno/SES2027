@@ -204,10 +204,20 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     out.pods.push(SheetPod { id: "common".into(), title: "Wind on the building".into(), lines: common, notes: vec![] });
 
     let pminw = frame.eval_at(F, "27.1.5", &[]).map_or(16.0, |p| p.value);
+    let gcpoh = frame.eval(F, "GCpoh", &[]).ok();
+    let cpoh = frame.eval(F, "Cpoh", &[]).ok();
+    let z = |case: &str, th: f64, zone: &str| interp(frame, "Fig. 28.3-1", case, zone, th).unwrap_or(0.0);
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_building/{}/{f}", b.id);
         let h = wind_height(b);
         let Some((qh, kz, qc)) = cx.qz(h, cx.kd) else { continue };
+        if b.porch {
+            // A porch roof has no walls of its own: no story shear here;
+            // its roof is loaded like a roof overhang, bottom and top.
+            out.pods.push(porch_pod(&cx, b, h, qh, &kz, &qc, gcpoh.as_ref(), &z, &cite));
+            out.blocks.push(BlockWind { id: b.id.clone(), h, qh, envelope: true, shear_ns: 0.0, shear_ew: 0.0 });
+            continue;
+        }
         let lmin = b.length.min(b.width);
         let low_rise = h <= 60.0 && h <= lmin;
         let envelope = low_rise && wb.method == WindMethod::Auto;
@@ -251,7 +261,6 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             // Envelope: case A across the ridge, B along it; flat roofs take both.
             let ridge_across = b.roof == RoofForm::Flat || (b.ridge != *wind_axis);
             let ridge_along = b.roof == RoofForm::Flat || b.ridge == *wind_axis;
-            let z = |case: &str, th: f64, zone: &str| interp(frame, "Fig. 28.3-1", case, zone, th).unwrap_or(0.0);
             let mut f_env: f64 = 0.0;
             let mut env_desc = String::new();
             if ridge_across {
@@ -284,6 +293,33 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
             let f = if envelope { f_env } else { f_dir };
             shears[di] = f;
             lines.push(SheetLine::num(&k(&format!("v_{dk}")), "V", &format!("MWFRS wind shear, wind {dname}"), f, "kips", if envelope { "envelope" } else { "directional" }).cite(cite("27.1.5")).value_of("wind.mwfrs_shear"));
+        }
+        let oh = b.eave_overhang();
+        if oh > 0.0 {
+            // Windward eave overhang: positive pressure on its underside
+            // with the top-surface pressure of the windward roof (zone 2).
+            let th = if b.roof == RoofForm::Flat { 0.0 } else { theta };
+            if envelope {
+                if let Some(g) = &gcpoh {
+                    for (key, label, zone) in [("oh", "Eave overhang, net uplift", "z2"), ("ohE", "Eave overhang in end zones (2a), net uplift", "z2E")] {
+                        let top = z("A", th, zone);
+                        if let Some(p) = cx.p_env(qh, g.value - top) {
+                            lines.push(
+                                SheetLine::num(&k(key), "p", label, p, "psf", format!("GCp {} underneath, GCpf {} on top; overhang {} ft", fmt(g.value), fmt(top), fmt(oh)))
+                                    .cite(Some(g.cite.clone()))
+                                    .value_of("wind.overhang_uplift"),
+                            );
+                        }
+                    }
+                }
+            } else if let Some(cp) = &cpoh {
+                if let Some(p) = cx.p_dir(qh, cp.value) {
+                    lines.push(
+                        SheetLine::num(&k("oh"), "p", "Eave overhang, pressure on the underside (add the roof top pressure)", p, "psf", format!("Cp {}; overhang {} ft", fmt(cp.value), fmt(oh)))
+                            .cite(Some(cp.cite.clone())),
+                    );
+                }
+            }
         }
         out.pods.push(SheetPod {
             id: format!("mwfrs-{}", b.id),
@@ -341,6 +377,51 @@ pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     );
     out.views.push(shear_view(c, &out.blocks));
     out
+}
+
+/// Wind on a porch (attached) roof. Attached-canopy coefficients (30.11)
+/// are for flat canopies only, so a sloped porch roof is loaded as a roof
+/// overhang: the underside pressure of 28.3.3 with the windward roof's top
+/// pressure (Fig. 28.3-1 zone 2, 2E in the end zones).
+#[allow(clippy::too_many_arguments)]
+fn porch_pod(
+    cx: &Ctx,
+    b: &Block,
+    h: f64,
+    qh: f64,
+    kz: &Cited,
+    qc: &Cited,
+    gcpoh: Option<&Cited>,
+    z: &dyn Fn(&str, f64, &str) -> f64,
+    cite: &dyn Fn(&str) -> Option<crate::frame::Cite>,
+) -> SheetPod {
+    let k = |f: &str| format!("wind_building/{}/{f}", b.id);
+    let mut lines = vec![
+        SheetLine::num(&k("h"), "h", "Height for wind (porch eave)", h, "ft", "porch roof").cite(cite("26.2")),
+        SheetLine::num(&k("kz"), "Kh", "Exposure coefficient at h", kz.value, "", "").cite(Some(kz.cite.clone())),
+        SheetLine::num(&k("qh"), "qh", "Velocity pressure at h", qh, "psf", "").cite(Some(qc.cite.clone())).value_of("wind.qz"),
+    ];
+    let mut notes = vec![
+        "A porch roof has no walls of its own: it adds no story shear here; its posts and beam take its own wind.".to_string(),
+        "Attached-canopy coefficients (30.11) are for flat canopies; a sloped porch roof is loaded as a roof overhang.".to_string(),
+    ];
+    match gcpoh {
+        Some(g) => {
+            let th = b.slope_deg();
+            for (key, label, zone) in [("up", "Porch roof, net uplift (wind toward the porch)", "z2"), ("upE", "Porch roof in end zones (2a), net uplift", "z2E")] {
+                let top = z("A", th, zone);
+                if let Some(p) = cx.p_env(qh, g.value - top) {
+                    lines.push(
+                        SheetLine::num(&k(key), "p", label, p, "psf", format!("GCp {} underneath, GCpf {} on top", fmt(g.value), fmt(top)))
+                            .cite(Some(g.cite.clone()))
+                            .value_of("wind.overhang_uplift"),
+                    );
+                }
+            }
+        }
+        None => notes.push("The adopted edition has no roof-overhang coefficient in the library.".into()),
+    }
+    SheetPod { id: format!("porch-{}", b.id), title: format!("{}: wind on the porch roof", b.name), lines, notes }
 }
 
 /// The plan with each block's wind shear in both directions.
@@ -428,5 +509,44 @@ mod tests {
         assert!((r3 - qh * 0.85 * (-3.2 - 0.18)).abs() < 1e-9);
         let wp = line(&s, "wind_building/b1/cc_w4p").unwrap().value.unwrap();
         assert!((wp - qh * 0.85 * (1.0 + 0.18)).abs() < 1e-9);
+    }
+
+    fn ajs_house(adoption: Adoption) -> DesignCriteria {
+        let mut c = box_building(adoption, 10.0);
+        c.building = BuildingGeometry::from_parts(crate::parts::starters::two_story_with_porches());
+        c
+    }
+
+    #[test]
+    fn a_porch_roof_adds_no_shear_and_is_loaded_like_an_overhang() {
+        for adoption in [Adoption::Ibc2021, Adoption::Ibc2024] {
+            let c = ajs_house(adoption);
+            let s = wind_building(&c, &c.frame());
+            let porch = c.building.blocks.iter().find(|b| b.porch).unwrap();
+            let w = s.blocks.iter().find(|w| w.id == porch.id).unwrap();
+            assert_eq!((w.shear_ns, w.shear_ew), (0.0, 0.0));
+            let up = line(&s, &format!("wind_building/{}/up", porch.id)).unwrap().value.unwrap();
+            // 5:12 is 22.6 deg: zone 2 on top runs from -0.69 at 20 deg to
+            // +0.21 at 30 deg; +0.7 underneath.
+            let th = (5.0f64 / 12.0).atan().to_degrees();
+            let z2 = -0.69 + (th - 20.0) / 10.0 * 0.9;
+            let kd = if adoption == Adoption::Ibc2024 { 0.85 } else { 1.0 };
+            let qh = line(&s, &format!("wind_building/{}/qh", porch.id)).unwrap().value.unwrap();
+            assert!((up - qh * kd * (0.7 - z2)).abs() < 1e-6, "{up} vs {}", qh * kd * (0.7 - z2));
+            // The main roof has gable-end overhangs only: no eave overhang line.
+            assert!(line(&s, "wind_building/roof1/oh").is_none());
+        }
+    }
+
+    #[test]
+    fn an_eave_overhang_gets_a_net_uplift_line() {
+        let mut c = box_building(Adoption::Ibc2021, 12.0);
+        c.building.blocks[0].overhang = crate::parts::Overhangs::all(2.0);
+        let s = wind_building(&c, &c.frame());
+        let qh = line(&s, "wind_building/b1/qh").unwrap().value.unwrap();
+        // Flat roof: zone 2 top -0.69 (case A at 0 deg read as 5 deg).
+        let p = line(&s, "wind_building/b1/oh").unwrap().value.unwrap();
+        assert!((p - qh * (0.7 + 0.69)).abs() < 1e-6, "{p}");
+        assert!(line(&s, "wind_building/b1/ohE").unwrap().value.unwrap() > p);
     }
 }
