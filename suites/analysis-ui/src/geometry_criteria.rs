@@ -12,6 +12,7 @@ use ses_ui::{
 use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::{use_project_criteria, ProjectCriteriaSave};
+use super::parts_editor::PartsEditor;
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
@@ -22,6 +23,8 @@ const GEOMETRY_CSS: &str = r#"
 .views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
 .views figure { margin: 0; }
 .views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
+.parts-list { margin: 8px 0; }
+.parts-list > summary { cursor: pointer; color: var(--muted, #666); }
 .parts-outline { font-size: 12px; margin: 4px 0 0 16px; padding: 0; columns: 2 320px; }
 "#;
 
@@ -112,7 +115,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
         style { {GEOMETRY_CSS} }
         Page {
             title: "Building geometry",
-            subtitle: Some("Plan blocks, roof forms and the steps between them".into()),
+            subtitle: Some("The building as connected parts, the roof steps they make, and drawings".into()),
             commands: status_commands(save),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
@@ -121,14 +124,10 @@ pub fn GeometryCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            if !simple {
-                Banner { tone: Tone::Warn, message: "This building has parts that blocks cannot show (an attached roof, overhangs or a heel). The block editor is off so they are not lost; the parts editor comes next.".to_string() }
-            }
+            PartsEditor { save, generation, problems: sheet.as_ref().map(|s| s.problems.clone()).unwrap_or_default() }
             if !outline.is_empty() {
-                Pod { title: "Parts",
-                    p { class: "muted",
-                        "The building as connected parts: each block is a foundation, floors, one wall per side per story, and a roof, each placed by what it sits on or is beside. Load sheets read the blocks made from these parts."
-                    }
+                details { class: "parts-list",
+                    summary { "Parts as a list (with heights)" }
                     ul { class: "parts-outline",
                         for (k, line) in outline.iter().enumerate() {
                             li { key: "{k}", "{line}" }
@@ -136,7 +135,9 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            if simple { Pod { title: "Blocks",
+            if simple { details { class: "parts-list",
+                summary { "Or enter simple boxes as blocks" }
+                Pod { title: "Blocks",
                 p { class: "muted",
                     "Enter the building as rectangles in plan (x east, y north, from the south-west corner). "
                     "Where a block sits against a taller one the step is found for you; roof snow drifts read it."
@@ -263,7 +264,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                         }
                     }
                 }
-            } }
+            } } }
         }
         Page { title: "Sheet",
             match sheet {

@@ -987,6 +987,24 @@ fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
 }
 
 #[test]
+fn ajs_house_with_footing_beams_and_posts_saves_and_reads_back() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let house = ses_criteria::parts::starters::two_story_with_porches();
+    let sent = house.clone();
+    save_with(&w, &eng, project, move |c| {
+        c.building.parts = sent;
+        c.building.parts_edited();
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    assert_eq!(read.parts, house);
+    assert_eq!(read.blocks.len(), 3);
+    assert!(!read.block_editable());
+}
+
+#[test]
 fn a_roof_step_publishes_its_drift_as_a_cited_value() {
     use ses_criteria::{Block, RoofForm};
     let w = world();

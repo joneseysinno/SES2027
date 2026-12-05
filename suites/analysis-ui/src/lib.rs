@@ -7,6 +7,7 @@ mod crane_pad;
 mod criteria_save;
 mod design_criteria;
 mod geometry_criteria;
+mod parts_editor;
 mod groups;
 mod history;
 mod page_save;
