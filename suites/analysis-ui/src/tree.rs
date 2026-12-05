@@ -41,6 +41,7 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
     let here = current();
     let criteria_leaves = [
         (ses_criteria::SITE_ID, "Site criteria"),
+        (ses_criteria::GEOMETRY_ID, "Building geometry"),
         (ses_criteria::SNOW_ID, "Roof snow"),
         (ses_criteria::WIND_BUILDING_ID, "Wind (building)"),
         (ses_criteria::BUILDING_LOADS_ID, "Building loads"),

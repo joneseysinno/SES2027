@@ -169,6 +169,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         adoption: rec.adoption,
         soil: rec.soil,
         rain_ice: rec.rain_ice,
+        building: Default::default(),
     }
 }
 
@@ -230,6 +231,150 @@ fn load_surfaces(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<BuildingSur
     Ok(surfaces)
 }
 
+/// Stored payload of a building part (one block): compact CBOR, no names
+/// of relationships (those are edges).
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct BlockRec {
+    #[n(0)]
+    id: String,
+    #[n(1)]
+    name: String,
+    #[n(2)]
+    x: f64,
+    #[n(3)]
+    y: f64,
+    #[n(4)]
+    length: f64,
+    #[n(5)]
+    width: f64,
+    #[n(6)]
+    eave_ft: f64,
+    /// 0 flat, 1 gable, 2 hip, 3 mono.
+    #[n(7)]
+    roof: u8,
+    #[n(8)]
+    pitch: f64,
+    /// 0 x, 1 y.
+    #[n(9)]
+    ridge: u8,
+    #[n(10)]
+    parapet_ft: f64,
+    #[n(11)]
+    stories: u32,
+    #[n(12)]
+    roof_surface: Option<String>,
+}
+
+const ROOFS: [ses_criteria::RoofForm; 4] = ses_criteria::RoofForm::ALL;
+
+impl From<&ses_criteria::Block> for BlockRec {
+    fn from(b: &ses_criteria::Block) -> Self {
+        Self {
+            id: b.id.clone(),
+            name: b.name.clone(),
+            x: b.x,
+            y: b.y,
+            length: b.length,
+            width: b.width,
+            eave_ft: b.eave_ft,
+            roof: ROOFS.iter().position(|r| *r == b.roof).unwrap_or(0) as u8,
+            pitch: b.pitch,
+            ridge: (b.ridge == ses_criteria::Axis::Y) as u8,
+            parapet_ft: b.parapet_ft,
+            stories: b.stories,
+            roof_surface: b.roof_surface.clone(),
+        }
+    }
+}
+
+impl From<BlockRec> for ses_criteria::Block {
+    fn from(r: BlockRec) -> Self {
+        Self {
+            id: r.id,
+            name: r.name,
+            x: r.x,
+            y: r.y,
+            length: r.length,
+            width: r.width,
+            eave_ft: r.eave_ft,
+            roof: ROOFS.get(r.roof as usize).copied().unwrap_or_default(),
+            pitch: r.pitch,
+            ridge: if r.ridge == 1 { ses_criteria::Axis::Y } else { ses_criteria::Axis::X },
+            parapet_ft: r.parapet_ft,
+            stories: r.stories,
+            roof_surface: r.roof_surface,
+        }
+    }
+}
+
+fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::BuildingGeometry> {
+    let mut blocks: Vec<(String, ses_criteria::Block)> = Vec::new();
+    for edge in graph.edges_at(node, Some(kinds::BLOCK))? {
+        let Some(part) = edge.role("part") else { continue };
+        if let Some(rec) = graph.get_cbor::<BlockRec>(&part)? {
+            let order = edge.attr("order").unwrap_or("").to_string();
+            blocks.push((order, rec.into()));
+        }
+    }
+    // Keep the order the engineer entered them in.
+    blocks.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(ses_criteria::BuildingGeometry { blocks: blocks.into_iter().map(|(_, b)| b).collect() })
+}
+
+/// Ops that store `building` under criteria node `node`: one part node per
+/// block (`criteria.block`, attr `order`) and one `part.adjoins` hyperedge
+/// per roof step, with the step's numbers as attributes.
+fn block_ops(
+    graph: &dyn Graph,
+    node: NodeRef,
+    building: &ses_criteria::BuildingGeometry,
+    ops: &mut Vec<Op>,
+) -> SesResult<()> {
+    let mut part_of = std::collections::HashMap::new();
+    for (i, b) in building.blocks.iter().enumerate() {
+        let part = graph.alloc_node(spaces::BUILDING_PART)?;
+        ops.push(Op::put_cbor(part, &BlockRec::from(b))?);
+        ops.push(Op::Link(
+            NewEdge::new(
+                kinds::BLOCK,
+                vec![Endpoint::new("criteria", node), Endpoint::new("part", part)],
+            )
+            .attr("order", format!("{i:04}")),
+        ));
+        part_of.insert(b.id.clone(), part);
+    }
+    for s in ses_criteria::building_steps(building) {
+        let (Some(u), Some(l)) = (part_of.get(&s.upper), part_of.get(&s.lower)) else {
+            continue;
+        };
+        ops.push(Op::Link(
+            NewEdge::new(kinds::ADJOINS, vec![Endpoint::new("upper", *u), Endpoint::new("lower", *l)])
+                .attr("side", s.side.label())
+                .attr("length", format!("{}", s.length))
+                .attr("height", format!("{}", s.height))
+                .attr("lu_upper", format!("{}", s.lu_upper))
+                .attr("lu_lower", format!("{}", s.lu_lower)),
+        ));
+    }
+    Ok(())
+}
+
+/// Ops that remove the block nodes of criteria node `node` and every edge
+/// at them (their `criteria.block` and `part.adjoins` edges).
+fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesResult<()> {
+    let mut seen = std::collections::HashSet::new();
+    for edge in graph.edges_at(node, Some(kinds::BLOCK))? {
+        let Some(part) = edge.role("part") else { continue };
+        for e in graph.edges_at(&part, None)? {
+            if seen.insert(e.id) {
+                ops.push(Op::Unlink(e.id));
+            }
+        }
+        ops.push(Op::Delete { node: part });
+    }
+    Ok(())
+}
+
 /// The current criteria of a project, or the defaults when none were saved.
 pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<DesignCriteria> {
     let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
@@ -239,7 +384,9 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
         .get_json(&node)?
         .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
     let surfaces = load_surfaces(graph, &node)?;
-    Ok(criteria_from_rec(rec, surfaces))
+    let mut criteria = criteria_from_rec(rec, surfaces);
+    criteria.building = load_blocks(graph, &node)?;
+    Ok(criteria)
 }
 
 /// Ops that make the project's shared value nodes match `criteria`, each
@@ -528,6 +675,8 @@ impl AnalysisService {
                         }
                     }
                     self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
+                    drop_block_ops(self.graph.as_ref(), &old, &mut ops)?;
+                    block_ops(self.graph.as_ref(), old, &body.criteria.building, &mut ops)?;
                     ops.extend(self.value_ops(project, &body.criteria)?);
                     self.graph.apply(ops)?;
                     self.changes
@@ -576,6 +725,7 @@ impl AnalysisService {
         )));
 
         self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
+        block_ops(self.graph.as_ref(), node, &body.criteria.building, &mut ops)?;
         ops.extend(self.value_ops(project, &body.criteria)?);
 
         self.graph.apply(ops)?;
@@ -601,9 +751,10 @@ impl AnalysisService {
         skip_latest: bool,
         out: &mut Vec<crate::dto::HistoryEntryDto>,
     ) -> SesResult<()> {
-        // Surfaces are separate nodes that a save replaces, so an older
-        // copy is shown with the surfaces the node has now.
+        // Surfaces and blocks are separate nodes that a save replaces, so an
+        // older copy is shown with the surfaces and blocks the node has now.
         let surfaces = load_surfaces(self.graph.as_ref(), node)?;
+        let blocks = load_blocks(self.graph.as_ref(), node)?;
         let mut copies: Vec<CriteriaRec> = self
             .graph
             .history(node)?
@@ -617,7 +768,8 @@ impl AnalysisService {
         for rec in copies.into_iter().rev() {
             let updated_at = rec.updated_at;
             let revision = rec.revision;
-            let criteria = criteria_from_rec(rec, surfaces.clone());
+            let mut criteria = criteria_from_rec(rec, surfaces.clone());
+            criteria.building = blocks.clone();
             let mut input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
             let mut same = input.clone();
             if let Some(o) = same.as_object_mut() {

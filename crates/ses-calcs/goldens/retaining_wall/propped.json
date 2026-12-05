@@ -109,6 +109,9 @@
   "bound": {
     "criteria": {
       "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,

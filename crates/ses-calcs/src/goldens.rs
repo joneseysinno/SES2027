@@ -59,6 +59,19 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             "simple",
             to(calc_wood_lateral::WoodDiaphragmInput::simple_example()),
         )),
+        "building_geometry" => {
+            let mut c = DesignCriteria::default();
+            let flat = |id: &str, x: f64, len: f64, eave: f64| ses_criteria::Block {
+                x,
+                length: len,
+                width: 30.0,
+                eave_ft: eave,
+                roof: ses_criteria::RoofForm::Flat,
+                ..ses_criteria::Block::new(id, id)
+            };
+            c.building.blocks = vec![flat("b1", 0.0, 40.0, 20.0), flat("b2", 40.0, 60.0, 10.0)];
+            out.push(Case::new("two_story_beside_one", to(c)));
+        }
         _ => {}
     }
     out

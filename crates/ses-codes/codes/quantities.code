@@ -251,3 +251,7 @@ q soil.efp_at_rest | pcf | At-rest lateral earth pressure as an equivalent fluid
 q soil.efp_passive | pcf | Passive lateral earth pressure as an equivalent fluid
 q soil.unit_weight | pcf | Unit weight of soil
 q soil.frost_depth | in | Frost depth
+# --- building geometry (2026-12-05) ----------------------------------------------
+q building.mean_roof_height | ft | Mean roof height of a building block
+q building.roof_slope | deg | Roof slope angle from horizontal
+q building.step_height | ft | Height of a roof step above the lower roof

@@ -10,6 +10,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::CRITERIA_VALUE,
     spaces::CODE_LIBRARY,
     spaces::CODE_CHECK,
+    spaces::BUILDING_PART,
 ];
 
 impl SuiteMeta for AnalysisSuite {

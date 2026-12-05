@@ -1,0 +1,140 @@
+{
+  "method": "building_geometry",
+  "version": "3.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": []
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "seismic": null,
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {},
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Blocks are rectangles in plan; x is east, y is north.",
+        "A step's height is from the lower roof's edge to the top of the upper wall at that edge (ridge on a gable end, plus any parapet).",
+        "Drift, sliding and unbalanced snow at the steps come on the roof snow sheet."
+      ],
+      "pods": [
+        {
+          "id": "steps",
+          "lines": [],
+          "notes": [
+            "No steps: no block sits against a taller one."
+          ],
+          "title": "Roof steps"
+        }
+      ],
+      "problems": [],
+      "views": []
+    },
+    "governing": []
+  }
+}

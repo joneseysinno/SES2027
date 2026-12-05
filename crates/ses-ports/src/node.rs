@@ -142,8 +142,13 @@ pub mod spaces {
     pub const CRITERIA_VALUE: SpaceDecl = SpaceDecl::new(22, "criteria_value");
 
     // Owned by ses-codes: one check of a code-library item against a printed
-    // copy (who, when, what, before/after). Next free id: 24.
+    // copy (who, when, what, before/after).
     pub const CODE_CHECK: SpaceDecl = SpaceDecl::new(23, "code_check");
+
+    // Analysis suite: one building part (a block with its roof) of a
+    // project's criteria; steps between parts are `part.adjoins` edges.
+    // Next free id: 25.
+    pub const BUILDING_PART: SpaceDecl = SpaceDecl::new(24, "building_part");
 }
 
 #[cfg(test)]

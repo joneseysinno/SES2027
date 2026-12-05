@@ -72,6 +72,12 @@ pub fn criteria_values_in(c: &DesignCriteria, frame: &Frame) -> Vec<CriteriaValu
         out.extend(sheet.pods.iter().flat_map(|p| &p.lines).filter_map(from_line));
     }
     out.extend(roof_snow_lines(c, frame).iter().filter_map(from_line));
+    out.extend(
+        crate::geometry::geometry_lines(&c.building)
+            .iter()
+            .flat_map(|p| &p.lines)
+            .filter_map(from_line),
+    );
     for s in &c.surfaces {
         let key = |t: LoadType| format!("surface/{}/{}", s.id, t.id());
         let label = |t: LoadType| format!("{} · {} ({})", s.name, t.label(), t.symbol());

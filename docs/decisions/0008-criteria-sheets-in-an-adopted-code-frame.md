@@ -20,7 +20,7 @@ a `Cite`; a line with a quantity concept is also a shared value node.
   Table 1806.2 presumptive or geotech report), rain and ice, materials.
   The old Seismic and Wind (site) ids open it.
 * Roof snow is the first building sheet. Drift, unbalanced and sliding snow
-  follow when the building geometry (phase 2) exists.
+  follow; building geometry is in [ADR 0009](0009-building-geometry-as-part-nodes.md).
 * Graph: `project.adopts` (project, bundle) and `value.cites` (value,
   provision) edges, both content-addressed targets (`ses_codes::ids::bundle`,
   `ses_codes::ids::provision`). The server evaluates values in the frame of

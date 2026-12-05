@@ -14,6 +14,7 @@ pub fn registry() -> Registry {
     use calc_criteria::*;
     Registry::new()
         .with(SiteCriteriaCalc)
+        .with(GeometryCriteriaCalc)
         .with(SeismicCriteriaCalc)
         .with(SnowCriteriaCalc)
         .with(WindSiteCriteriaCalc)

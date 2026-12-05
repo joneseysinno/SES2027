@@ -1,0 +1,838 @@
+{
+  "method": "building_geometry",
+  "version": "3.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": [
+        {
+          "eave_ft": 20.0,
+          "id": "b1",
+          "length": 40.0,
+          "name": "b1",
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "flat",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 30.0,
+          "x": 0.0,
+          "y": 0.0
+        },
+        {
+          "eave_ft": 10.0,
+          "id": "b2",
+          "length": 60.0,
+          "name": "b2",
+          "parapet_ft": 0.0,
+          "pitch": 6.0,
+          "ridge": "x",
+          "roof": "flat",
+          "roof_surface": "roof",
+          "stories": 1,
+          "width": 30.0,
+          "x": 40.0,
+          "y": 0.0
+        }
+      ]
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "seismic": null,
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {},
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Blocks are rectangles in plan; x is east, y is north.",
+        "A step's height is from the lower roof's edge to the top of the upper wall at that edge (ridge on a gable end, plus any parapet).",
+        "Drift, sliding and unbalanced snow at the steps come on the roof snow sheet."
+      ],
+      "pods": [
+        {
+          "id": "block-b1",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b1/plan",
+              "label": "Plan size",
+              "source": "entered",
+              "symbol": "",
+              "text": "40 × 30 ft at (0, 0)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b1/roof",
+              "label": "Roof",
+              "source": "entered",
+              "symbol": "",
+              "text": "Flat",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b1/eave",
+              "label": "Eave height",
+              "source": "entered",
+              "symbol": "",
+              "text": null,
+              "unit": "ft",
+              "value": 20.0
+            },
+            {
+              "cite": null,
+              "concept": "building.mean_roof_height",
+              "key": "block/b1/h",
+              "label": "Mean roof height",
+              "source": "eave + half the rise",
+              "symbol": "h",
+              "text": null,
+              "unit": "ft",
+              "value": 20.0
+            },
+            {
+              "cite": null,
+              "concept": "building.roof_slope",
+              "key": "block/b1/slope",
+              "label": "Roof slope",
+              "source": "from pitch",
+              "symbol": "θ",
+              "text": null,
+              "unit": "deg",
+              "value": 0.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b1/stories",
+              "label": "Stories",
+              "source": "entered",
+              "symbol": "",
+              "text": "1",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b1/surface",
+              "label": "Roof surface",
+              "source": "Building loads surface",
+              "symbol": "",
+              "text": "roof",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "b1"
+        },
+        {
+          "id": "block-b2",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b2/plan",
+              "label": "Plan size",
+              "source": "entered",
+              "symbol": "",
+              "text": "60 × 30 ft at (40, 0)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b2/roof",
+              "label": "Roof",
+              "source": "entered",
+              "symbol": "",
+              "text": "Flat",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b2/eave",
+              "label": "Eave height",
+              "source": "entered",
+              "symbol": "",
+              "text": null,
+              "unit": "ft",
+              "value": 10.0
+            },
+            {
+              "cite": null,
+              "concept": "building.mean_roof_height",
+              "key": "block/b2/h",
+              "label": "Mean roof height",
+              "source": "eave + half the rise",
+              "symbol": "h",
+              "text": null,
+              "unit": "ft",
+              "value": 10.0
+            },
+            {
+              "cite": null,
+              "concept": "building.roof_slope",
+              "key": "block/b2/slope",
+              "label": "Roof slope",
+              "source": "from pitch",
+              "symbol": "θ",
+              "text": null,
+              "unit": "deg",
+              "value": 0.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b2/stories",
+              "label": "Stories",
+              "source": "entered",
+              "symbol": "",
+              "text": "1",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "block/b2/surface",
+              "label": "Roof surface",
+              "source": "Building loads surface",
+              "symbol": "",
+              "text": "roof",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "b2"
+        },
+        {
+          "id": "steps",
+          "lines": [
+            {
+              "cite": null,
+              "concept": "building.step_height",
+              "key": "step/b1-b2/height",
+              "label": "Step height, b1 over b2 (east side)",
+              "source": "upper edge − lower edge",
+              "symbol": "",
+              "text": null,
+              "unit": "ft",
+              "value": 10.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "step/b1-b2/length",
+              "label": "Shared edge length",
+              "source": "plan",
+              "symbol": "",
+              "text": null,
+              "unit": "ft",
+              "value": 30.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "step/b1-b2/lu_upper",
+              "label": "Upper roof length upwind (leeward drift)",
+              "source": "plan",
+              "symbol": "lu",
+              "text": null,
+              "unit": "ft",
+              "value": 40.0
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "step/b1-b2/lu_lower",
+              "label": "Lower roof length upwind (windward drift)",
+              "source": "plan",
+              "symbol": "lu",
+              "text": null,
+              "unit": "ft",
+              "value": 60.0
+            }
+          ],
+          "notes": [],
+          "title": "Roof steps"
+        }
+      ],
+      "problems": [],
+      "views": [
+        {
+          "id": "plan",
+          "sketch": {
+            "items": [
+              {
+                "fill": "structure",
+                "id": "block-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    30.0
+                  ],
+                  [
+                    0.0,
+                    30.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  20.0,
+                  15.0
+                ],
+                "id": "name-b1",
+                "input": "/building/blocks/0/name",
+                "text": "b1 · Flat ",
+                "type": "label"
+              },
+              {
+                "a": [
+                  0.0,
+                  0.0
+                ],
+                "b": [
+                  40.0,
+                  0.0
+                ],
+                "id": "len-b1",
+                "input": "/building/blocks/0/length",
+                "offset": -3.0,
+                "text": "40 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  40.0,
+                  0.0
+                ],
+                "b": [
+                  40.0,
+                  30.0
+                ],
+                "id": "wid-b1",
+                "input": "/building/blocks/0/width",
+                "offset": -3.0,
+                "text": "30 ft",
+                "type": "dim"
+              },
+              {
+                "fill": "structure",
+                "id": "block-b2",
+                "points": [
+                  [
+                    40.0,
+                    0.0
+                  ],
+                  [
+                    100.0,
+                    0.0
+                  ],
+                  [
+                    100.0,
+                    30.0
+                  ],
+                  [
+                    40.0,
+                    30.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "at": [
+                  70.0,
+                  15.0
+                ],
+                "id": "name-b2",
+                "input": "/building/blocks/1/name",
+                "text": "b2 · Flat ",
+                "type": "label"
+              },
+              {
+                "a": [
+                  40.0,
+                  0.0
+                ],
+                "b": [
+                  100.0,
+                  0.0
+                ],
+                "id": "len-b2",
+                "input": "/building/blocks/1/length",
+                "offset": -3.0,
+                "text": "60 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  100.0,
+                  0.0
+                ],
+                "b": [
+                  100.0,
+                  30.0
+                ],
+                "id": "wid-b2",
+                "input": "/building/blocks/1/width",
+                "offset": -3.0,
+                "text": "30 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  40.0,
+                  0.0
+                ],
+                "b": [
+                  40.0,
+                  30.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              }
+            ],
+            "warnings": [
+              "Heavy lines are roof steps (drift and sliding snow locations)."
+            ]
+          },
+          "title": "Plan"
+        },
+        {
+          "id": "elev-south",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -4.0,
+                  0.0
+                ],
+                "b": [
+                  104.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "elev-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    0.0
+                  ],
+                  [
+                    40.0,
+                    20.0
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  0.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "eave-b1-x",
+                "input": "/building/blocks/0/eave_ft",
+                "offset": 2.5,
+                "text": "eave 20 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  20.0,
+                  10.0
+                ],
+                "id": "ename-b1-x",
+                "text": "b1",
+                "type": "label"
+              },
+              {
+                "fill": "structure",
+                "id": "elev-b2",
+                "points": [
+                  [
+                    40.0,
+                    0.0
+                  ],
+                  [
+                    100.0,
+                    0.0
+                  ],
+                  [
+                    100.0,
+                    10.0
+                  ],
+                  [
+                    40.0,
+                    10.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  40.0,
+                  0.0
+                ],
+                "b": [
+                  40.0,
+                  10.0
+                ],
+                "id": "eave-b2-x",
+                "input": "/building/blocks/1/eave_ft",
+                "offset": 2.5,
+                "text": "eave 10 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  70.0,
+                  5.0
+                ],
+                "id": "ename-b2-x",
+                "text": "b2",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Blocks behind one another are drawn as overlapping outlines."
+            ]
+          },
+          "title": "South elevation"
+        },
+        {
+          "id": "elev-east",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -4.0,
+                  0.0
+                ],
+                "b": [
+                  34.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "elev-b1",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    30.0,
+                    0.0
+                  ],
+                  [
+                    30.0,
+                    20.0
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  0.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "eave-b1-y",
+                "input": "/building/blocks/0/eave_ft",
+                "offset": 2.5,
+                "text": "eave 20 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  15.0,
+                  10.0
+                ],
+                "id": "ename-b1-y",
+                "text": "b1",
+                "type": "label"
+              },
+              {
+                "fill": "structure",
+                "id": "elev-b2",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    30.0,
+                    0.0
+                  ],
+                  [
+                    30.0,
+                    10.0
+                  ],
+                  [
+                    0.0,
+                    10.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  0.0
+                ],
+                "b": [
+                  0.0,
+                  10.0
+                ],
+                "id": "eave-b2-y",
+                "input": "/building/blocks/1/eave_ft",
+                "offset": 2.5,
+                "text": "eave 10 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  15.0,
+                  5.0
+                ],
+                "id": "ename-b2-y",
+                "text": "b2",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Blocks behind one another are drawn as overlapping outlines."
+            ]
+          },
+          "title": "East elevation"
+        },
+        {
+          "id": "step-b1-b2",
+          "sketch": {
+            "items": [
+              {
+                "a": [
+                  -44.0,
+                  0.0
+                ],
+                "b": [
+                  64.0,
+                  0.0
+                ],
+                "stroke": "ground",
+                "type": "line"
+              },
+              {
+                "fill": "structure",
+                "id": "up-b1-b2",
+                "points": [
+                  [
+                    -40.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    0.0,
+                    20.0
+                  ],
+                  [
+                    -40.0,
+                    20.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "fill": "structure",
+                "id": "lo-b1-b2",
+                "points": [
+                  [
+                    0.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    0.0
+                  ],
+                  [
+                    60.0,
+                    10.0
+                  ],
+                  [
+                    0.0,
+                    10.0
+                  ]
+                ],
+                "type": "region"
+              },
+              {
+                "a": [
+                  0.0,
+                  10.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "hr-b1-b2",
+                "offset": -2.5,
+                "text": "step 10 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  -40.0,
+                  20.0
+                ],
+                "b": [
+                  0.0,
+                  20.0
+                ],
+                "id": "lu-b1-b2",
+                "offset": 2.0,
+                "text": "upper roof 40 ft",
+                "type": "dim"
+              },
+              {
+                "a": [
+                  0.0,
+                  10.0
+                ],
+                "b": [
+                  60.0,
+                  10.0
+                ],
+                "id": "ll-b1-b2",
+                "offset": 2.0,
+                "text": "lower roof 60 ft",
+                "type": "dim"
+              },
+              {
+                "at": [
+                  -20.0,
+                  10.0
+                ],
+                "id": "un-b1-b2",
+                "text": "b1",
+                "type": "label"
+              },
+              {
+                "at": [
+                  30.0,
+                  5.0
+                ],
+                "id": "ln-b1-b2",
+                "text": "b2",
+                "type": "label"
+              }
+            ],
+            "warnings": [
+              "Section through the step; roofs shown flat at their edge heights."
+            ]
+          },
+          "title": "Step b1 over b2 (east side, 30 ft long)"
+        }
+      ]
+    },
+    "governing": []
+  }
+}

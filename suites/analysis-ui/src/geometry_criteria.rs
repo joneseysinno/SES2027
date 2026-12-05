@@ -1,0 +1,306 @@
+//! Building geometry (a building criteria sheet): the building as plan
+//! blocks, the roof steps found between them, and drawings (plan, two
+//! elevations, a section at each step) that follow the numbers.
+
+use dioxus::prelude::*;
+use ses_calc_ui::SketchView;
+use ses_criteria::{Axis, Block, DesignCriteria, RoofForm, evaluate_geometry};
+use ses_ui::{
+    Banner, Button, Commands, EmptyState, EngineerInput, Page, Pod, Tone, bump_generation,
+    use_action, use_page_generation, use_project_scope, use_sheet,
+};
+use suite_analysis::dto::REVIEW_NOTICE;
+
+use super::criteria_save::{use_project_criteria, ProjectCriteriaSave};
+use super::design_criteria::{
+    SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
+};
+
+const GEOMETRY_CSS: &str = r#"
+.block-card { border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
+.block-card.picked { border-color: var(--accent, #36c); }
+.views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.views figure { margin: 0; }
+.views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
+"#;
+
+/// The next free block id (`b1`, `b2`...).
+fn next_id(c: &DesignCriteria) -> String {
+    (1..)
+        .map(|n| format!("b{n}"))
+        .find(|id| c.building.blocks.iter().all(|b| &b.id != id))
+        .unwrap_or_default()
+}
+
+/// A new block east of the last one, so a second block makes a step at once.
+fn new_block(c: &DesignCriteria) -> Block {
+    let id = next_id(c);
+    let n = c.building.blocks.len() + 1;
+    let mut b = Block::new(&id, &format!("Block {n}"));
+    if let Some(last) = c.building.blocks.last() {
+        b.x = last.x + last.length;
+        b.y = last.y;
+        b.width = last.width;
+        b.eave_ft = (last.eave_ft - 10.0).max(8.0);
+        b.roof = RoofForm::Flat;
+    }
+    b
+}
+
+fn edit_block(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    i: usize,
+    f: impl FnOnce(&mut Block),
+) {
+    save.edit(|cr| {
+        if let Some(b) = cr.building.blocks.get_mut(i) {
+            f(b);
+        }
+    });
+    bump_generation(generation);
+}
+
+/// One number input of block `i`.
+fn block_num(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    i: usize,
+    label: &'static str,
+    value: f64,
+    set: fn(&mut Block, f64),
+) -> Element {
+    rsx! {
+        EngineerInput {
+            label: label, unit: "ft", value: Some(value),
+            on_value: move |v: Option<f64>| if let Some(v) = v {
+                edit_block(save, generation, i, |b| set(b, v));
+            },
+        }
+    }
+}
+
+/// `/building/blocks/3/length` -> 3.
+fn picked_block(path: &str) -> Option<usize> {
+    path.strip_prefix("/building/blocks/")?.split('/').next()?.parse().ok()
+}
+
+#[component]
+pub fn GeometryCriteriaWorkbench() -> Element {
+    let scope = use_project_scope();
+    let save = use_project_criteria();
+    let action = use_action();
+    let generation = use_page_generation();
+    use_history_restore(save, generation);
+    let mut picked = use_signal(|| None::<String>);
+    let preview = use_sheet(generation, move || evaluate_geometry(&save.criteria()));
+    let sheet = preview().ok();
+    let c = save.criteria();
+    let on_commit = move |_| save.save_now();
+    let picked_i = picked().as_deref().and_then(picked_block);
+    let surfaces: Vec<(String, String)> =
+        c.surfaces.iter().filter(|s| s.kind == ses_criteria::SurfaceKind::Roof).map(|s| (s.id.clone(), s.name.clone())).collect();
+
+    rsx! {
+        style { {SHEET_CSS} }
+        style { {GEOMETRY_CSS} }
+        Page {
+            title: "Building geometry",
+            subtitle: Some("Plan blocks, roof forms and the steps between them".into()),
+            commands: status_commands(save),
+            notices: rsx! {
+                Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }
+                {action.error()}
+            },
+            on_commit,
+            generation,
+            {project_picker(save, scope)}
+            Pod { title: "Blocks",
+                p { class: "muted",
+                    "Enter the building as rectangles in plan (x east, y north, from the south-west corner). "
+                    "Where a block sits against a taller one the step is found for you; roof snow drifts read it."
+                }
+                Commands {
+                    Button {
+                        onclick: move |_| {
+                            save.edit(|cr| {
+                                let b = new_block(cr);
+                                cr.building.blocks.push(b);
+                            });
+                            bump_generation(generation);
+                            save.save_now();
+                        },
+                        "Add block"
+                    }
+                }
+                if c.building.blocks.is_empty() {
+                    EmptyState { message: "No blocks yet. Add one for each part of the building with its own roof height." }
+                }
+                for (i, b) in c.building.blocks.iter().enumerate() {
+                    div {
+                        key: "{b.id}",
+                        class: if picked_i == Some(i) { "block-card picked" } else { "block-card" },
+                        div { class: "pod-grid3",
+                            label { class: "field",
+                                span { "Name ({b.id})" }
+                                input {
+                                    value: "{b.name}",
+                                    oninput: move |e| {
+                                        let v = e.value();
+                                        edit_block(save, generation, i, |b| b.name = v);
+                                    },
+                                }
+                            }
+                            label { class: "field",
+                                span { "Roof" }
+                                select {
+                                    value: "{b.roof.id()}",
+                                    onchange: move |e| {
+                                        let v = e.value();
+                                        edit_block(save, generation, i, |b| {
+                                            b.roof = RoofForm::from_id(&v);
+                                            if b.roof != RoofForm::Flat && b.pitch <= 0.0 {
+                                                b.pitch = 4.0;
+                                            }
+                                        });
+                                    },
+                                    for r in RoofForm::ALL {
+                                        option { key: "{r.id()}", value: "{r.id()}", "{r.label()}" }
+                                    }
+                                }
+                            }
+                            if b.roof != RoofForm::Flat {
+                                label { class: "field",
+                                    span { if b.roof == RoofForm::Mono { "Slopes along" } else { "Ridge along" } }
+                                    select {
+                                        value: if b.ridge == Axis::X { "x" } else { "y" },
+                                        onchange: move |e| {
+                                            let v = e.value();
+                                            edit_block(save, generation, i, |b| b.ridge = if v == "y" { Axis::Y } else { Axis::X });
+                                        },
+                                        option { value: "x", "x (east-west)" }
+                                        option { value: "y", "y (north-south)" }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "pod-grid3",
+                            {block_num(save, generation, i, "x (west edge)", b.x, |b, v| b.x = v)}
+                            {block_num(save, generation, i, "y (south edge)", b.y, |b, v| b.y = v)}
+                            {block_num(save, generation, i, "Eave height", b.eave_ft, |b, v| b.eave_ft = v)}
+                            {block_num(save, generation, i, "Length (along x)", b.length, |b, v| b.length = v)}
+                            {block_num(save, generation, i, "Width (along y)", b.width, |b, v| b.width = v)}
+                            {block_num(save, generation, i, "Parapet", b.parapet_ft, |b, v| b.parapet_ft = v)}
+                            if b.roof != RoofForm::Flat {
+                                EngineerInput {
+                                    label: "Pitch", unit: "in/12", value: Some(b.pitch),
+                                    on_value: move |v: Option<f64>| if let Some(v) = v {
+                                        edit_block(save, generation, i, |b| b.pitch = v);
+                                    },
+                                }
+                            }
+                            EngineerInput {
+                                label: "Stories", value: Some(b.stories as f64),
+                                on_value: move |v: Option<f64>| if let Some(v) = v {
+                                    edit_block(save, generation, i, |b| b.stories = v.max(1.0).round() as u32);
+                                },
+                            }
+                            label { class: "field",
+                                span { "Roof surface (Building loads)" }
+                                select {
+                                    value: b.roof_surface.clone().unwrap_or_default(),
+                                    onchange: move |e| {
+                                        let v = e.value();
+                                        edit_block(save, generation, i, |b| b.roof_surface = (!v.is_empty()).then_some(v));
+                                    },
+                                    option { value: "", "None" }
+                                    for (id, name) in surfaces.iter() {
+                                        option { key: "{id}", value: "{id}", "{name}" }
+                                    }
+                                    if let Some(sf) = b.roof_surface.as_ref().filter(|sf| !surfaces.iter().any(|(id, _)| id == *sf)) {
+                                        option { value: "{sf}", "{sf} (not on Building loads)" }
+                                    }
+                                }
+                            }
+                        }
+                        Commands {
+                            Button {
+                                onclick: move |_| {
+                                    save.edit(|cr| {
+                                        if i < cr.building.blocks.len() {
+                                            cr.building.blocks.remove(i);
+                                        }
+                                    });
+                                    bump_generation(generation);
+                                    save.save_now();
+                                },
+                                "Remove"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Page { title: "Sheet",
+            match sheet {
+                None => rsx! { EmptyState { message: "Add blocks to see the building." } },
+                Some(s) => rsx! {
+                    if !s.problems.is_empty() {
+                        Banner { tone: Tone::Bad, message: s.problems.join(" ") }
+                    }
+                    if !s.views.is_empty() {
+                        Pod { title: "Drawings",
+                            div { class: "views",
+                                for v in s.views.iter() {
+                                    figure { key: "{v.id}",
+                                        figcaption { "{v.title}" }
+                                        SketchView {
+                                            sketch: v.sketch.clone(),
+                                            highlight: picked(),
+                                            on_pick: move |path: String| picked.set(Some(path)),
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    for pod in s.pods.iter() {
+                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                            SheetPodView { pod: pod.clone() }
+                        }
+                    }
+                    Pod { title: "Assumptions",
+                        ul { class: "muted assumptions",
+                            for a in s.assumptions.iter() {
+                                li { "{a}" }
+                            }
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_picked_dimension_names_its_block() {
+        assert_eq!(picked_block("/building/blocks/3/length"), Some(3));
+        assert_eq!(picked_block("/wall/fc"), None);
+    }
+
+    #[test]
+    fn a_new_block_lands_east_of_the_last_and_lower() {
+        let mut c = DesignCriteria::default();
+        c.building.blocks.push(Block::new("b1", "Main"));
+        let b = new_block(&c);
+        assert_eq!(b.id, "b2");
+        assert_eq!(b.x, 40.0);
+        assert_eq!(ses_criteria::building_steps(&c.building).len(), 0);
+        c.building.blocks.push(b);
+        assert_eq!(ses_criteria::building_steps(&c.building).len(), 1);
+    }
+}

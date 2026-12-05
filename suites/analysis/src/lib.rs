@@ -45,6 +45,13 @@ pub mod kinds {
     pub const SUPERSEDES: &str = "criteria.supersedes";
     /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
+    /// criteria (role `criteria`) - building part (role `part`): a block of
+    /// the building geometry.
+    pub const BLOCK: &str = "criteria.block";
+    /// upper part (role `upper`) - lower part (role `lower`): a roof step.
+    /// Attrs `side`, `length`, `height`, `lu_upper`, `lu_lower` (ft). Derived
+    /// from the blocks on every save; drifts and sliding snow read it.
+    pub const ADJOINS: &str = "part.adjoins";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

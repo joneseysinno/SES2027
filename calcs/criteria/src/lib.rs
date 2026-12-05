@@ -6,7 +6,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    DesignCriteria, BUILDING_LOADS_ID, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
@@ -57,6 +57,14 @@ criteria_calc!(
     "Site criteria",
     "One sheet of site values in pods: location and adopted code, snow, wind, seismic, soil, rain and ice, materials. Each line cites the adopted edition in the code library.",
     evaluate_site_sheet
+);
+
+criteria_calc!(
+    GeometryCriteriaCalc,
+    GEOMETRY_ID,
+    "Building geometry",
+    "The building as plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
+    evaluate_geometry
 );
 
 criteria_calc!(

@@ -17,6 +17,8 @@ pub const SNOW_ID: &str = "snow_criteria";
 pub const WIND_SITE_ID: &str = "wind_site_criteria";
 pub const WIND_BUILDING_ID: &str = "wind_building_criteria";
 pub const BUILDING_LOADS_ID: &str = "building_loads";
+/// Building geometry (blocks and roofs) the building sheets draw from.
+pub const GEOMETRY_ID: &str = "building_geometry";
 
 /// Every design-criteria calculator id (ribbon / tree leaves).
 pub const CRITERIA_SHEET_IDS: &[&str] = &[
@@ -26,6 +28,7 @@ pub const CRITERIA_SHEET_IDS: &[&str] = &[
     WIND_SITE_ID,
     WIND_BUILDING_ID,
     BUILDING_LOADS_ID,
+    GEOMETRY_ID,
 ];
 
 /// True when `id` is a project criteria sheet (not an analysis run).
@@ -536,6 +539,9 @@ pub struct DesignCriteria {
     pub soil: crate::soil::SoilCriteria,
     #[serde(default)]
     pub rain_ice: crate::soil::RainIceCriteria,
+    /// Blocks and roofs (stored as part nodes, like surfaces).
+    #[serde(default)]
+    pub building: crate::geometry::BuildingGeometry,
 }
 
 impl Default for DesignCriteria {
@@ -553,6 +559,7 @@ impl Default for DesignCriteria {
             adoption: crate::frame::Adoption::default(),
             soil: crate::soil::SoilCriteria::default(),
             rain_ice: crate::soil::RainIceCriteria::default(),
+            building: crate::geometry::BuildingGeometry::default(),
         }
     }
 }
