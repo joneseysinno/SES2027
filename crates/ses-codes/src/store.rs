@@ -235,8 +235,11 @@ impl LibraryCache {
         if let Some(index) = slot.as_ref() {
             return Ok(index.clone());
         }
-        let (_, index) = seed(graph, &crate::LIBRARY)?;
-        let index = std::sync::Arc::new(index);
+        seed(graph, &crate::LIBRARY)?;
+        // Read back everything stored, so quantities the document library
+        // added (`quantities.code`: wind.kzt, soil.lateral_bearing...) are
+        // known too, not only the Rust seed's.
+        let index = std::sync::Arc::new(LibraryIndex::load(graph)?);
         *slot = Some(index.clone());
         Ok(index)
     }

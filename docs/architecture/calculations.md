@@ -103,8 +103,11 @@ fn links(&self) -> &'static [LinkField] {
 * `concept` is a quantity in `ses_codes::LIBRARY`; the unit must have the
   quantity's dimension (a test in the analysis suite checks every method).
 * Saving criteria writes one value node per number (space 22), with
-  `value.of` from the project and `code.denotes` to the quantity. Only
-  changed values are rewritten.
+  `value.of` from the project, `code.denotes` to the quantity and
+  `value.cites` to the provision it comes from in the project's adopted
+  frame (`project.adopts` → IBC 2021 or 2024 bundle; ADR 0008). The values
+  are the criteria sheets' lines that carry a concept, so sheet and values
+  are one list. Only changed values (or changed citations) are rewritten.
 * A `calc.link` edge (consumer calc, source value, attr `field`) is the
   link. Evaluation copies the value into the input, converted to the
   field's unit, and records binding `field:<pointer>` at the value's

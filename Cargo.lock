@@ -4904,6 +4904,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-check",
+ "ses-codes",
 ]
 
 [[package]]

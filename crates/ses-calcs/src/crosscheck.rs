@@ -6,7 +6,7 @@
 
 use ses_codes::catalog;
 use ses_codes::outline::LookupDef;
-use ses_criteria::{LiveLoadOccupancy, RiskCategory, SnowCriteria, TransientCase};
+use ses_criteria::{LiveLoadOccupancy, RiskCategory, TransientCase};
 
 fn lookup(edition: &str, loc: &str) -> &'static LookupDef {
     &catalog()
@@ -82,37 +82,27 @@ fn wood_load_duration_factors_match_nds_table_2_3_2() {
 }
 
 #[test]
-fn flat_roof_snow_follows_7_16_not_7_22() {
-    // ses-criteria labels its snow ASCE 7-22 but computes 0.7 Ce Ct Is pg
-    // with the 7-16 minimum (Is pg up to 20 psf, then 20 Is). Pinned until
-    // aj rules; see docs/codes/verify.md (finding F1).
-    let f16 = &catalog()
-        .edition("ASCE 7-16")
-        .unwrap()
-        .provision("Eq. 7.3-1")
-        .unwrap()
-        .formulas[0];
-    let snow = SnowCriteria {
-        ground_snow_psf: 40.0,
-        snow_ce: 1.0,
-        snow_ct: 1.1,
-        snow_is: 1.1,
-        flat_roof_snow_psf: None,
-    };
-    let vars = [("Ce", 1.0), ("Ct", 1.1), ("Is", 1.1), ("pg", 40.0)]
-        .map(|(k, v)| (k.to_string(), v))
-        .into();
-    let pf16 = f16.formula.expr.eval(&vars).unwrap();
-    assert!((snow.computed_flat_roof_psf() - pf16).abs() < 1e-9);
-    // Under 7-22 (no Is) the same site gives a different pf.
-    let f22 = &catalog()
-        .edition("ASCE 7-22")
-        .unwrap()
-        .provision("Eq. 7.3-1")
-        .unwrap()
-        .formulas[0];
-    let pf22 = f22.formula.expr.eval(&vars).unwrap();
-    assert!((pf16 - pf22).abs() > 1.0);
+fn flat_roof_snow_follows_the_adopted_edition() {
+    // Finding F1 (fixed 2026-12-05): ses-criteria used 7-16 math (Is) under
+    // a 7-22 label. It now evaluates the adopted edition's Eq. 7.3-1 from
+    // the library, so each frame matches its own formula.
+    use ses_criteria::{Adoption, DesignCriteria};
+    for (adoption, edition) in [(Adoption::Ibc2021, "ASCE 7-16"), (Adoption::Ibc2024, "ASCE 7-22")] {
+        let mut c = DesignCriteria::default();
+        c.adoption = adoption;
+        c.snow.ground_snow_psf = 40.0;
+        c.snow.snow_ce = 1.0;
+        c.snow.snow_ct = 1.1;
+        c.snow.snow_is = 1.1;
+        let f = &catalog().edition(edition).unwrap().provision("Eq. 7.3-1").unwrap().formulas[0];
+        let vars = [("Ce", 1.0), ("Ct", 1.1), ("Is", 1.1), ("pg", 40.0)]
+            .map(|(k, v)| (k.to_string(), v))
+            .into();
+        let lib = f.formula.expr.eval(&vars).unwrap();
+        let sheet = ses_criteria::flat_roof(&c, &c.frame());
+        assert!((sheet.pf.value - lib).abs() < 1e-9, "{edition}");
+        assert_eq!(sheet.pf.cite.edition, edition);
+    }
 }
 
 #[test]

@@ -35,6 +35,12 @@ struct CriteriaRec {
     snow: Option<SnowCriteria>,
     #[serde(default)]
     materials: MaterialCriteria,
+    #[serde(default)]
+    adoption: ses_criteria::Adoption,
+    #[serde(default)]
+    soil: ses_criteria::SoilCriteria,
+    #[serde(default)]
+    rain_ice: ses_criteria::RainIceCriteria,
     author: NodeRef,
     updated_at: i64,
 }
@@ -54,6 +60,8 @@ struct StoredSite {
     risk_category: ses_criteria::RiskCategory,
     #[serde(default)]
     site_class: ses_criteria::SiteClass,
+    #[serde(default)]
+    elevation_ft: Option<f64>,
     /// Legacy: seismic lived on the site blob.
     #[serde(default)]
     seismic: Option<SeismicSnapshot>,
@@ -82,6 +90,7 @@ impl StoredSite {
             longitude: self.longitude,
             risk_category: self.risk_category,
             site_class: self.site_class,
+            elevation_ft: self.elevation_ft,
         }
     }
 
@@ -89,6 +98,7 @@ impl StoredSite {
         WindSiteCriteria {
             wind_speed_mph: self.wind_speed_mph.unwrap_or(115.0),
             wind_exposure: self.wind_exposure.unwrap_or_default(),
+            kzt: 1.0,
         }
     }
 
@@ -101,6 +111,7 @@ impl StoredSite {
                 .snow_is
                 .unwrap_or_else(|| self.risk_category.snow_importance()),
             flat_roof_snow_psf: self.flat_roof_snow_psf,
+            winter_wind_w2: None,
         }
     }
 }
@@ -114,6 +125,7 @@ impl From<&DesignCriteria> for StoredSite {
             longitude: c.site.longitude,
             risk_category: c.site.risk_category,
             site_class: c.site.site_class,
+            elevation_ft: c.site.elevation_ft,
             seismic: None,
             wind_speed_mph: None,
             wind_exposure: None,
@@ -154,6 +166,9 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         snow,
         surfaces,
         materials: rec.materials,
+        adoption: rec.adoption,
+        soil: rec.soil,
+        rain_ice: rec.rain_ice,
     }
 }
 
@@ -185,8 +200,8 @@ fn soft_sheet(criteria: &DesignCriteria) -> ses_criteria::DesignCriteriaResult {
         snow_ce: soft.snow.snow_ce,
         snow_ct: soft.snow.snow_ct,
         snow_is: soft.snow.snow_is,
-        flat_roof_psf: soft.snow.flat_roof_psf(),
-        flat_roof_source: "ASCE 7-22 §7.3".into(),
+        flat_roof_psf: soft.flat_roof_psf(),
+        flat_roof_source: ses_criteria::flat_roof(&soft, &soft.frame()).pf.cite.label(),
         surfaces: Vec::new(),
         assumptions: Vec::new(),
     })
@@ -227,25 +242,66 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     Ok(criteria_from_rec(rec, surfaces))
 }
 
-/// Ops that make the project's shared value nodes match `criteria`.
+/// Ops that make the project's shared value nodes match `criteria`, each
+/// with `value.cites` edges to the provisions it comes from, and the
+/// project's `project.adopts` edge to its adoption bundle.
+///
+/// Values are evaluated in the frame of the database's copy of the code
+/// library (ADR 0007), so a table row corrected on the verify screen is the
+/// row used; the shipped release is the fallback while the library is not
+/// seeded.
 pub(crate) fn value_ops(
     graph: &dyn Graph,
     index: &ses_codes::LibraryIndex,
     project: NodeRef,
     criteria: &DesignCriteria,
 ) -> SesResult<Vec<Op>> {
-    let wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values(criteria)
+    let master = ses_codes::master::load_catalog(graph)
+        .ok()
+        .filter(|c| c.bundle(criteria.adoption.bundle()).is_some());
+    let frame = match &master {
+        Some(cat) => ses_criteria::Frame::new(cat, criteria.adoption)
+            .map_err(|e| SesError::Invalid(e.to_string()))?,
+        None => criteria.frame(),
+    };
+    // A concept only the document library defines is skipped (not an
+    // error) until that library is seeded, so a save never fails on it.
+    let wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values_in(criteria, &frame)
         .into_iter()
+        .filter(|v| {
+            let known = index.quantity(&v.concept).is_some();
+            if !known {
+                tracing::debug!("value {} skipped: quantity {} not seeded", v.key, v.concept);
+            }
+            known
+        })
         .map(|v| ses_codes::WantedValue {
+            cites: v
+                .cite
+                .iter()
+                .map(|c| ses_codes::ids::provision(&c.edition, &c.loc))
+                .collect(),
             key: v.key,
             label: v.label,
-            concept: v.concept.to_string(),
+            concept: v.concept,
             value: v.value,
-            unit: v.unit.to_string(),
+            unit: v.unit,
             source: v.source,
         })
         .collect();
-    Ok(ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?)
+    let mut ops = ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?;
+    ops.extend(ses_codes::adopt_ops(graph, project, criteria.adoption.bundle())?);
+    Ok(ops)
+}
+
+/// Numbers that must be finite and not negative when entered.
+fn check_entered(label: &str, v: Option<f64>) -> SesResult<()> {
+    match v {
+        Some(v) if !(v.is_finite() && v >= 0.0) => {
+            Err(SesError::Invalid(format!("{label} must be zero or more")))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// Feeds the `criteria` port of every method from the project's current
@@ -400,6 +456,25 @@ impl AnalysisService {
                 return Err(SesError::Invalid(format!("{label} must be greater than zero")));
             }
         }
+        let soil = &body.criteria.soil;
+        let rain = &body.criteria.rain_ice;
+        for (label, v) in [
+            ("Ground elevation", body.criteria.site.elevation_ft.map(f64::abs)),
+            ("Topographic factor Kzt", Some(body.criteria.wind_site.kzt)),
+            ("Winter wind parameter W2", body.criteria.snow.winter_wind_w2),
+            ("Lateral bearing", soil.lateral_bearing_pcf),
+            ("Friction coefficient", soil.friction),
+            ("Active pressure", soil.active_efp_pcf),
+            ("At-rest pressure", soil.at_rest_efp_pcf),
+            ("Passive pressure", soil.passive_efp_pcf),
+            ("Soil unit weight", soil.unit_weight_pcf),
+            ("Frost depth", soil.frost_depth_in),
+            ("Rainfall intensity", rain.rain_intensity_in_hr),
+            ("Ice thickness", rain.ice_thickness_in),
+            ("Wind with ice", rain.ice_wind_mph),
+        ] {
+            check_entered(label, v)?;
+        }
         for surface in &body.criteria.surfaces {
             for load in surface.loads.iter().flatten() {
                 if load.psf.is_some_and(|v| !v.is_finite()) {
@@ -439,6 +514,9 @@ impl AnalysisService {
                         wind_building: body.criteria.wind_building.clone(),
                         snow: Some(body.criteria.snow.clone()),
                         materials: body.criteria.materials.clone(),
+                        adoption: body.criteria.adoption,
+                        soil: body.criteria.soil.clone(),
+                        rain_ice: body.criteria.rain_ice.clone(),
                         author: p.person,
                         updated_at: now,
                     };
@@ -469,6 +547,9 @@ impl AnalysisService {
             wind_building: body.criteria.wind_building.clone(),
             snow: Some(body.criteria.snow.clone()),
             materials: body.criteria.materials.clone(),
+            adoption: body.criteria.adoption,
+            soil: body.criteria.soil.clone(),
+            rain_ice: body.criteria.rain_ice.clone(),
             author: p.person,
             updated_at: now,
         };
@@ -582,7 +663,10 @@ impl AnalysisService {
             }
             values = ses_codes::values_of(self.graph.as_ref(), &project)?;
         }
-        Ok(values.into_iter().map(value_dto).collect())
+        Ok(values
+            .into_iter()
+            .map(|v| value_dto(self.graph.as_ref(), v))
+            .collect())
     }
 
     /// Store each surface and link it to `node`.
@@ -623,7 +707,7 @@ impl AnalysisService {
 
 /// A shared value as the screens see it, with the concept's name and the
 /// symbols each code edition uses for it.
-pub(crate) fn value_dto(v: ses_codes::SharedValue) -> crate::dto::CriteriaValueDto {
+pub(crate) fn value_dto(graph: &dyn Graph, v: ses_codes::SharedValue) -> crate::dto::CriteriaValueDto {
     let lib = &ses_codes::LIBRARY;
     let concept_name = v
         .concept
@@ -640,6 +724,12 @@ pub(crate) fn value_dto(v: ses_codes::SharedValue) -> crate::dto::CriteriaValueD
                 .collect()
         })
         .unwrap_or_default();
+    let cites = v
+        .cites
+        .iter()
+        .filter_map(|n| ses_codes::document::read_provision(graph, n).ok().flatten())
+        .map(|p| format!("{} {}", p.edition, p.loc))
+        .collect();
     crate::dto::CriteriaValueDto {
         id: v.node,
         key: v.key,
@@ -650,6 +740,7 @@ pub(crate) fn value_dto(v: ses_codes::SharedValue) -> crate::dto::CriteriaValueD
         value: v.value,
         unit: v.unit,
         source: v.source,
+        cites,
         version: v.version,
     }
 }

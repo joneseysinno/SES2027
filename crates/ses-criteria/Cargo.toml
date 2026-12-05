@@ -9,5 +9,6 @@ description = "IBC / IRC / ASCE 7 design criteria and load combinations"
 
 [dependencies]
 ses-check = { workspace = true }
+ses-codes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

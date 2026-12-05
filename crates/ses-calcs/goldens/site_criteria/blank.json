@@ -1,17 +1,24 @@
 {
   "method": "site_criteria",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
+    "adoption": "ibc2024",
     "code": "ibc",
     "materials": {
       "concrete_fc_psi": 2500.0,
       "rebar_fy_psi": 60000.0,
       "soil_bearing_psf": 1500.0
     },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
     "revision": 0,
     "seismic": null,
     "site": {
       "address": "",
+      "elevation_ft": null,
       "latitude": null,
       "longitude": null,
       "matched_address": "",
@@ -23,27 +30,49 @@
       "ground_snow_psf": 0.0,
       "snow_ce": 1.0,
       "snow_ct": 1.0,
-      "snow_is": 1.0
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
     },
     "surfaces": [],
     "wind_building": {},
     "wind_site": {
+      "kzt": 1.0,
       "wind_exposure": "B",
       "wind_speed_mph": 115.0
     }
   },
   "bound": {
     "criteria": {
+      "adoption": "ibc2024",
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,
         "rebar_fy_psi": 60000.0,
         "soil_bearing_psf": 1500.0
       },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
       "revision": 0,
       "seismic": null,
       "site": {
         "address": "",
+        "elevation_ft": null,
         "latitude": null,
         "longitude": null,
         "matched_address": "",
@@ -55,11 +84,26 @@
         "ground_snow_psf": 0.0,
         "snow_ce": 1.0,
         "snow_ct": 1.0,
-        "snow_is": 1.0
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
       },
       "surfaces": [],
       "wind_building": {},
       "wind_site": {
+        "kzt": 1.0,
         "wind_exposure": "B",
         "wind_speed_mph": 115.0
       }
@@ -67,17 +111,308 @@
   },
   "outcome": {
     "result": {
-      "address": "",
+      "adoption": "IBC 2024 (ASCE 7-22)",
       "assumptions": [
         "Design aid only. A licensed engineer must review before relying on these values.",
-        "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
-        "Risk Category drives snow importance and seismic/wind map selection."
+        "Equations and tables are read from the code library under IBC 2024 (ASCE 7-22) (ASCE 7-22); a line marked verify cites an item still to be checked against the printed code.",
+        "Site Class Default is the envelope of C, CD, and D, not class D."
       ],
-      "latitude": null,
-      "longitude": null,
-      "matched_address": "",
-      "risk_category": "II",
-      "site_class": "Default"
+      "pods": [
+        {
+          "id": "location",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "code/adoption",
+              "label": "Adopted code",
+              "source": "project",
+              "symbol": "",
+              "text": "IBC 2024 (ASCE 7-22)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "1604.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "site/risk_category",
+              "label": "Risk Category",
+              "source": "entered",
+              "symbol": "",
+              "text": "II",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "site/address",
+              "label": "Address",
+              "source": "entered",
+              "symbol": "",
+              "text": "",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Location and code"
+        },
+        {
+          "id": "snow",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "7.2",
+                "verify": false
+              },
+              "concept": "snow.ground",
+              "key": "snow/pg",
+              "label": "Ground snow load",
+              "source": "entered",
+              "symbol": "pg",
+              "text": null,
+              "unit": "psf",
+              "value": 0.0
+            }
+          ],
+          "notes": [
+            "ASCE 7-22: pg is risk-targeted. Read it for Risk Category II from the ASCE Hazard Tool.",
+            "W2 is needed for drift heights (roof snow sheet)."
+          ],
+          "title": "Snow"
+        },
+        {
+          "id": "wind",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.5",
+                "verify": false
+              },
+              "concept": "wind.basic_speed",
+              "key": "wind/v",
+              "label": "Basic wind speed",
+              "source": "Risk Category II map",
+              "symbol": "V",
+              "text": null,
+              "unit": "mph",
+              "value": 115.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.7",
+                "verify": false
+              },
+              "concept": null,
+              "key": "wind/exposure",
+              "label": "Exposure category",
+              "source": "entered",
+              "symbol": "",
+              "text": "B",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Eq. 26.8-1",
+                "verify": false
+              },
+              "concept": "wind.kzt",
+              "key": "wind/kzt",
+              "label": "Topographic factor",
+              "source": "flat site",
+              "symbol": "Kzt",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 26.9-1",
+                "verify": false
+              },
+              "concept": "wind.ke",
+              "key": "wind/ke",
+              "label": "Ground elevation factor",
+              "source": "sea level (no elevation entered)",
+              "symbol": "Ke",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [],
+          "title": "Wind"
+        },
+        {
+          "id": "seismic",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "11.4.3",
+                "verify": true
+              },
+              "concept": null,
+              "key": "seismic/site_class",
+              "label": "Site class",
+              "source": "entered",
+              "symbol": "",
+              "text": "Default",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 1.5-2",
+                "verify": false
+              },
+              "concept": "seismic.ie",
+              "key": "seismic/ie",
+              "label": "Seismic importance factor",
+              "source": "Risk Category II",
+              "symbol": "Ie",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            }
+          ],
+          "notes": [
+            "Look up the USGS design values to fill this pod."
+          ],
+          "title": "Seismic"
+        },
+        {
+          "id": "soil",
+          "lines": [
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "Table 1806.2",
+                "verify": false
+              },
+              "concept": null,
+              "key": "soil/source",
+              "label": "Soil values from",
+              "source": "entered",
+              "symbol": "",
+              "text": "presumptive: Clay, sandy/silty clay, silt (CL, ML, MH, CH)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "Table 1806.2",
+                "verify": false
+              },
+              "concept": "soil.bearing_allowable",
+              "key": "material/q_allow",
+              "label": "Allowable bearing",
+              "source": "presumptive",
+              "symbol": "qa",
+              "text": null,
+              "unit": "psf",
+              "value": 1500.0
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "Table 1806.2",
+                "verify": false
+              },
+              "concept": "soil.lateral_bearing",
+              "key": "soil/qlat",
+              "label": "Lateral bearing per foot of depth",
+              "source": "presumptive",
+              "symbol": "qlat",
+              "text": null,
+              "unit": "pcf",
+              "value": 100.0
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "1803",
+                "verify": false
+              },
+              "concept": null,
+              "key": "soil/expansive",
+              "label": "Expansive soil",
+              "source": "entered",
+              "symbol": "",
+              "text": "no",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [
+            "Table 1806.2 gives clay and silt a lateral sliding cohesion, not a friction coefficient; enter μ if a report gives one.",
+            "Lateral earth pressures come from the geotech report (IBC 1610 table values are not in the library yet)."
+          ],
+          "title": "Soil"
+        },
+        {
+          "id": "rain_ice",
+          "lines": [],
+          "notes": [
+            "Enter rain and ice from the ASCE Hazard Tool where they apply."
+          ],
+          "title": "Rain and ice"
+        },
+        {
+          "id": "materials",
+          "lines": [
+            {
+              "cite": null,
+              "concept": "concrete.fc",
+              "key": "material/fc",
+              "label": "Concrete strength",
+              "source": "office default",
+              "symbol": "f′c",
+              "text": null,
+              "unit": "psi",
+              "value": 2500.0
+            },
+            {
+              "cite": null,
+              "concept": "rebar.fy",
+              "key": "material/fy",
+              "label": "Reinforcement yield strength",
+              "source": "office default (Grade 60)",
+              "symbol": "fy",
+              "text": null,
+              "unit": "psi",
+              "value": 60000.0
+            }
+          ],
+          "notes": [],
+          "title": "Materials"
+        }
+      ]
     },
     "governing": []
   }

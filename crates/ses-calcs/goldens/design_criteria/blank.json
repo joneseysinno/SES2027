@@ -1,17 +1,24 @@
 {
   "method": "design_criteria",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
+    "adoption": "ibc2024",
     "code": "ibc",
     "materials": {
       "concrete_fc_psi": 2500.0,
       "rebar_fy_psi": 60000.0,
       "soil_bearing_psf": 1500.0
     },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
     "revision": 0,
     "seismic": null,
     "site": {
       "address": "",
+      "elevation_ft": null,
       "latitude": null,
       "longitude": null,
       "matched_address": "",
@@ -23,27 +30,49 @@
       "ground_snow_psf": 0.0,
       "snow_ce": 1.0,
       "snow_ct": 1.0,
-      "snow_is": 1.0
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
     },
     "surfaces": [],
     "wind_building": {},
     "wind_site": {
+      "kzt": 1.0,
       "wind_exposure": "B",
       "wind_speed_mph": 115.0
     }
   },
   "bound": {
     "criteria": {
+      "adoption": "ibc2024",
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,
         "rebar_fy_psi": 60000.0,
         "soil_bearing_psf": 1500.0
       },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
       "revision": 0,
       "seismic": null,
       "site": {
         "address": "",
+        "elevation_ft": null,
         "latitude": null,
         "longitude": null,
         "matched_address": "",
@@ -55,11 +84,26 @@
         "ground_snow_psf": 0.0,
         "snow_ce": 1.0,
         "snow_ct": 1.0,
-        "snow_is": 1.0
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
       },
       "surfaces": [],
       "wind_building": {},
       "wind_site": {
+        "kzt": 1.0,
         "wind_exposure": "B",
         "wind_speed_mph": 115.0
       }
@@ -69,22 +113,23 @@
     "result": {
       "address": "",
       "assumptions": [
+        "ASCE 7-22: no snow importance factor; ground snow is risk-targeted.",
         "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.",
         "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
         "Design aid only. A licensed engineer must review before relying on these values.",
         "Ice, rain and wind pressures are entered by the engineer.",
-        "Is defaults from Risk Category (Table 1.5-2) when not overridden.",
         "Live-load reduction (§4.7 / §4.8.2) is not applied.",
         "Risk Category drives snow importance and seismic/wind map selection.",
         "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.",
         "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.",
         "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
         "Site Class F is excluded from the USGS lookup.",
-        "Snow drift, unbalanced snow, and sliding snow are not included.",
+        "Snow drift, unbalanced snow, and sliding snow are not included yet.",
+        "The low-slope minimum pm is used as a floor on pf for every roof surface (conservative for sloped roofs).",
         "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it."
       ],
       "flat_roof_psf": 0.0,
-      "flat_roof_source": "ASCE 7-22 §7.3",
+      "flat_roof_source": "ASCE 7-22 Eq. 7.3-1",
       "ground_snow_psf": 0.0,
       "latitude": null,
       "longitude": null,

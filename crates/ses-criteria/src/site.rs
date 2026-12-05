@@ -8,7 +8,8 @@ use ses_check::CalcError;
 
 /// Legacy single-sheet id; routes redirect to [`SITE_ID`].
 pub const ID: &str = "design_criteria";
-pub const VERSION: u32 = 2;
+/// 3 (2026-12-05): site sheet in pods, values in the adopted code frame (snow Is only under ASCE 7-16).
+pub const VERSION: u32 = 3;
 
 pub const SITE_ID: &str = "site_criteria";
 pub const SEISMIC_ID: &str = "seismic_criteria";
@@ -223,6 +224,9 @@ pub struct SiteCriteria {
     pub longitude: Option<f64>,
     pub risk_category: RiskCategory,
     pub site_class: SiteClass,
+    /// Ground elevation above sea level, ft (wind Ke, ASCE 26.9).
+    #[serde(default)]
+    pub elevation_ft: Option<f64>,
 }
 
 impl Default for SiteCriteria {
@@ -234,6 +238,7 @@ impl Default for SiteCriteria {
             longitude: None,
             risk_category: RiskCategory::II,
             site_class: SiteClass::Default,
+            elevation_ft: None,
         }
     }
 }
@@ -243,6 +248,13 @@ impl Default for SiteCriteria {
 pub struct WindSiteCriteria {
     pub wind_speed_mph: f64,
     pub wind_exposure: WindExposure,
+    /// Topographic factor Kzt (Eq. 26.8-1); 1.0 on flat sites.
+    #[serde(default = "one")]
+    pub kzt: f64,
+}
+
+fn one() -> f64 {
+    1.0
 }
 
 impl Default for WindSiteCriteria {
@@ -250,6 +262,7 @@ impl Default for WindSiteCriteria {
         Self {
             wind_speed_mph: 115.0,
             wind_exposure: WindExposure::B,
+            kzt: 1.0,
         }
     }
 }
@@ -264,9 +277,13 @@ pub struct SnowCriteria {
     pub ground_snow_psf: f64,
     pub snow_ce: f64,
     pub snow_ct: f64,
+    /// Snow importance Is. Only ASCE 7-16 has it; 7-22 ignores it.
     pub snow_is: f64,
     /// Override for flat-roof snow; when set, marked entered on the sheet.
     pub flat_roof_snow_psf: Option<f64>,
+    /// Winter wind parameter W2 (ASCE 7-22 Fig. 7.6-1), for drifts.
+    #[serde(default)]
+    pub winter_wind_w2: Option<f64>,
 }
 
 impl Default for SnowCriteria {
@@ -277,27 +294,11 @@ impl Default for SnowCriteria {
             snow_ct: 1.0,
             snow_is: RiskCategory::II.snow_importance(),
             flat_roof_snow_psf: None,
+            winter_wind_w2: None,
         }
     }
 }
 
-impl SnowCriteria {
-    /// Flat-roof snow before the engineer override: 0.7 Ce Ct Is pg, then §7.3 minimum.
-    pub fn computed_flat_roof_psf(&self) -> f64 {
-        let formula = 0.7 * self.snow_ce * self.snow_ct * self.snow_is * self.ground_snow_psf;
-        let minimum = if self.ground_snow_psf <= 20.0 {
-            self.snow_is * self.ground_snow_psf
-        } else {
-            self.snow_is * 20.0
-        };
-        formula.max(minimum)
-    }
-
-    pub fn flat_roof_psf(&self) -> f64 {
-        self.flat_roof_snow_psf
-            .unwrap_or_else(|| self.computed_flat_roof_psf())
-    }
-}
 
 /// Occupancy row from ASCE 7-22 Table 4.3-1 used by this office.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -528,6 +529,13 @@ pub struct DesignCriteria {
     /// Office material defaults every calculator can link to.
     #[serde(default)]
     pub materials: crate::loads::MaterialCriteria,
+    /// The code edition the project is designed under.
+    #[serde(default)]
+    pub adoption: crate::frame::Adoption,
+    #[serde(default)]
+    pub soil: crate::soil::SoilCriteria,
+    #[serde(default)]
+    pub rain_ice: crate::soil::RainIceCriteria,
 }
 
 impl Default for DesignCriteria {
@@ -542,11 +550,24 @@ impl Default for DesignCriteria {
             snow: SnowCriteria::default(),
             surfaces: Vec::new(),
             materials: crate::loads::MaterialCriteria::default(),
+            adoption: crate::frame::Adoption::default(),
+            soil: crate::soil::SoilCriteria::default(),
+            rain_ice: crate::soil::RainIceCriteria::default(),
         }
     }
 }
 
 impl DesignCriteria {
+    /// The adopted code frame over the shipped library.
+    pub fn frame(&self) -> crate::frame::Frame<'static> {
+        crate::frame::Frame::release(self.adoption)
+    }
+
+    /// Flat-roof snow in the adopted edition (see [`crate::sheet::flat_roof`]).
+    pub fn flat_roof_psf(&self) -> f64 {
+        crate::sheet::flat_roof(self, &self.frame()).governing
+    }
+
     /// Defaults with the residential surfaces. Only for a brand-new
     /// project: on an existing one use [`Self::use_residential_surfaces`],
     /// which leaves site, seismic, wind and snow alone.
@@ -624,6 +645,9 @@ pub struct SnowSheet {
     pub snow_is: f64,
     pub flat_roof_psf: f64,
     pub flat_roof_source: String,
+    /// The sheet's cited lines.
+    #[serde(default)]
+    pub lines: Vec<crate::sheet::SheetLine>,
     pub assumptions: Vec<String>,
 }
 
@@ -740,26 +764,35 @@ pub fn evaluate_seismic(input: &DesignCriteria) -> Result<SeismicSheet, CalcErro
 }
 
 pub fn evaluate_snow(input: &DesignCriteria) -> Result<SnowSheet, CalcError> {
+    evaluate_snow_in(input, &input.frame())
+}
+
+/// Roof snow in `frame`: the adopted edition decides whether Is applies and
+/// where the low-slope minimum comes from (finding F1 fixed 2026-12-05).
+pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> Result<SnowSheet, CalcError> {
     validate_snow(&input.snow)?;
     let snow = &input.snow;
-    let flat = snow.flat_roof_psf();
-    let flat_source = if snow.flat_roof_snow_psf.is_some() {
-        "entered"
+    let f = crate::sheet::flat_roof(input, frame);
+    let asce = frame.edition_id("ASCE 7");
+    let mut assumptions = vec![
+        "Design aid only. A licensed engineer must review before relying on these values.".into(),
+        "Snow drift, unbalanced snow, and sliding snow are not included yet.".into(),
+        "The low-slope minimum pm is used as a floor on pf for every roof surface (conservative for sloped roofs).".into(),
+    ];
+    if f.is.is_some() {
+        assumptions.push(format!("{asce}: Is from Table 1.5-2 for the Risk Category unless changed."));
     } else {
-        "ASCE 7-22 §7.3"
-    };
+        assumptions.push(format!("{asce}: no snow importance factor; ground snow is risk-targeted."));
+    }
     Ok(SnowSheet {
         ground_snow_psf: snow.ground_snow_psf,
         snow_ce: snow.snow_ce,
         snow_ct: snow.snow_ct,
-        snow_is: snow.snow_is,
-        flat_roof_psf: flat,
-        flat_roof_source: flat_source.to_string(),
-        assumptions: vec![
-            "Design aid only. A licensed engineer must review before relying on these values.".into(),
-            "Snow drift, unbalanced snow, and sliding snow are not included.".into(),
-            "Is defaults from Risk Category (Table 1.5-2) when not overridden.".into(),
-        ],
+        snow_is: f.is.unwrap_or(1.0),
+        flat_roof_psf: f.governing,
+        flat_roof_source: if f.entered { "entered".to_string() } else { f.pf.cite.label() },
+        lines: crate::sheet::roof_snow_lines(input, frame),
+        assumptions,
     })
 }
 
@@ -777,7 +810,7 @@ pub fn evaluate_wind_site(input: &DesignCriteria) -> Result<WindSiteSheet, CalcE
 
 pub fn evaluate_building_loads(input: &DesignCriteria) -> Result<BuildingLoadsSheet, CalcError> {
     let _ = validate_snow(&input.snow);
-    let flat = input.snow.flat_roof_psf();
+    let flat = input.flat_roof_psf();
     let mut surfaces = Vec::new();
     for s in &input.surfaces {
         let live = s.resolved_live_psf(&input.surfaces);
@@ -860,13 +893,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn flat_roof_applies_section_7_3_minimum() {
+    fn flat_roof_applies_the_low_slope_minimum() {
+        // ASCE 7-22 §7.3.3 (library, still '?'): pm = min(pg, pm,max),
+        // pm,max = 30 psf for Risk Category II. It governs over 0.7 pg.
         let mut c = DesignCriteria::default();
         c.snow.ground_snow_psf = 30.0;
-        c.snow.snow_is = 1.0;
-        assert!((c.snow.flat_roof_psf() - 21.0).abs() < 1e-9);
+        assert!((c.flat_roof_psf() - 30.0).abs() < 1e-9);
+        c.snow.ground_snow_psf = 50.0;
+        assert!((c.flat_roof_psf() - 35.0).abs() < 1e-9, "0.7 x 50 over pm 30");
+        // ASCE 7-16 §7.3.4: pm = Is pg up to 20 psf, then 20 Is.
+        c.adoption = crate::frame::Adoption::Ibc2021;
+        c.snow.ground_snow_psf = 30.0;
+        assert!((c.flat_roof_psf() - 21.0).abs() < 1e-9);
         c.snow.ground_snow_psf = 10.0;
-        assert!((c.snow.flat_roof_psf() - 10.0).abs() < 1e-9);
+        assert!((c.flat_roof_psf() - 10.0).abs() < 1e-9);
     }
 
     #[test]

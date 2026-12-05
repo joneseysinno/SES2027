@@ -1,17 +1,24 @@
 {
   "method": "snow_criteria",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
+    "adoption": "ibc2024",
     "code": "ibc",
     "materials": {
       "concrete_fc_psi": 2500.0,
       "rebar_fy_psi": 60000.0,
       "soil_bearing_psf": 1500.0
     },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
     "revision": 0,
     "seismic": null,
     "site": {
       "address": "",
+      "elevation_ft": null,
       "latitude": null,
       "longitude": null,
       "matched_address": "",
@@ -23,27 +30,49 @@
       "ground_snow_psf": 0.0,
       "snow_ce": 1.0,
       "snow_ct": 1.0,
-      "snow_is": 1.0
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
     },
     "surfaces": [],
     "wind_building": {},
     "wind_site": {
+      "kzt": 1.0,
       "wind_exposure": "B",
       "wind_speed_mph": 115.0
     }
   },
   "bound": {
     "criteria": {
+      "adoption": "ibc2024",
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,
         "rebar_fy_psi": 60000.0,
         "soil_bearing_psf": 1500.0
       },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
       "revision": 0,
       "seismic": null,
       "site": {
         "address": "",
+        "elevation_ft": null,
         "latitude": null,
         "longitude": null,
         "matched_address": "",
@@ -55,11 +84,26 @@
         "ground_snow_psf": 0.0,
         "snow_ce": 1.0,
         "snow_ct": 1.0,
-        "snow_is": 1.0
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
       },
       "surfaces": [],
       "wind_building": {},
       "wind_site": {
+        "kzt": 1.0,
         "wind_exposure": "B",
         "wind_speed_mph": 115.0
       }
@@ -69,12 +113,111 @@
     "result": {
       "assumptions": [
         "Design aid only. A licensed engineer must review before relying on these values.",
-        "Snow drift, unbalanced snow, and sliding snow are not included.",
-        "Is defaults from Risk Category (Table 1.5-2) when not overridden."
+        "Snow drift, unbalanced snow, and sliding snow are not included yet.",
+        "The low-slope minimum pm is used as a floor on pf for every roof surface (conservative for sloped roofs).",
+        "ASCE 7-22: no snow importance factor; ground snow is risk-targeted."
       ],
       "flat_roof_psf": 0.0,
-      "flat_roof_source": "ASCE 7-22 §7.3",
+      "flat_roof_source": "ASCE 7-22 Eq. 7.3-1",
       "ground_snow_psf": 0.0,
+      "lines": [
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "Table 7.3-1",
+            "verify": true
+          },
+          "concept": null,
+          "key": "snow/ce",
+          "label": "Exposure factor",
+          "source": "entered",
+          "symbol": "Ce",
+          "text": null,
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "Table 7.3-2",
+            "verify": true
+          },
+          "concept": null,
+          "key": "snow/ct",
+          "label": "Thermal factor",
+          "source": "entered",
+          "symbol": "Ct",
+          "text": null,
+          "unit": "",
+          "value": 1.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "Eq. 7.3-1",
+            "verify": false
+          },
+          "concept": null,
+          "key": "snow/pf_formula",
+          "label": "Flat roof snow by formula",
+          "source": "ASCE 7-22 formula of Ce, Ct, pg",
+          "symbol": "pf",
+          "text": null,
+          "unit": "psf",
+          "value": 0.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "7.3.3",
+            "verify": true
+          },
+          "concept": null,
+          "key": "snow/pm_max",
+          "label": "Upper limit of minimum snow",
+          "source": "Risk Category II",
+          "symbol": "pm,max",
+          "text": null,
+          "unit": "psf",
+          "value": 30.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "7.3.3",
+            "verify": true
+          },
+          "concept": "snow.minimum",
+          "key": "snow/pm",
+          "label": "Minimum snow, low-slope roofs",
+          "source": "minimum load case",
+          "symbol": "pm",
+          "text": null,
+          "unit": "psf",
+          "value": 0.0
+        },
+        {
+          "cite": {
+            "edition": "ASCE 7-22",
+            "key": "asce-7-22",
+            "loc": "Eq. 7.3-1",
+            "verify": false
+          },
+          "concept": "snow.flat_roof",
+          "key": "snow/pf",
+          "label": "Flat roof snow used",
+          "source": "larger of pf and pm",
+          "symbol": "pf",
+          "text": null,
+          "unit": "psf",
+          "value": 0.0
+        }
+      ],
       "snow_ce": 1.0,
       "snow_ct": 1.0,
       "snow_is": 1.0
