@@ -655,6 +655,13 @@ pub struct SnowSheet {
     /// The sheet's cited lines.
     #[serde(default)]
     pub lines: Vec<crate::sheet::SheetLine>,
+    /// One pod per roof (balanced, unbalanced, parapet drift) and per
+    /// roof step (drifts, sliding snow).
+    #[serde(default)]
+    pub pods: Vec<crate::sheet::SheetPod>,
+    /// Sections with the snow drawn at its depth.
+    #[serde(default)]
+    pub views: Vec<ses_calc::sketch::View>,
     pub assumptions: Vec<String>,
 }
 
@@ -783,9 +790,12 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
     let asce = frame.edition_id("ASCE 7");
     let mut assumptions = vec![
         "Design aid only. A licensed engineer must review before relying on these values.".into(),
-        "Snow drift, unbalanced snow, and sliding snow are not included yet.".into(),
-        "The low-slope minimum pm is used as a floor on pf for every roof surface (conservative for sloped roofs).".into(),
+        "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.".into(),
+        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.".into(),
+        "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.".into(),
     ];
+    let rs = crate::roof_snow::roof_snow(input, frame);
+    assumptions.extend(rs.notes.iter().cloned());
     if f.is.is_some() {
         assumptions.push(format!("{asce}: Is from Table 1.5-2 for the Risk Category unless changed."));
     } else {
@@ -799,6 +809,8 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
         flat_roof_psf: f.governing,
         flat_roof_source: if f.entered { "entered".to_string() } else { f.pf.cite.label() },
         lines: crate::sheet::roof_snow_lines(input, frame),
+        pods: rs.pods,
+        views: rs.views,
         assumptions,
     })
 }

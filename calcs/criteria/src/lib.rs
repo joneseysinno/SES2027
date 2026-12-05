@@ -79,7 +79,7 @@ criteria_calc!(
     SnowCriteriaCalc,
     SNOW_ID,
     "Roof snow",
-    "Flat-roof snow in the adopted ASCE 7 edition (pf, minimum pm), from the site's ground snow.",
+    "Roof snow in the adopted ASCE 7 edition: flat-roof pf and minimum pm from the site's ground snow, then per roof and roof step balanced, unbalanced, drift and sliding snow from the building geometry, drawn on sections.",
     evaluate_snow
 );
 

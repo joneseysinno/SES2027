@@ -255,3 +255,20 @@ q soil.frost_depth | in | Frost depth
 q building.mean_roof_height | ft | Mean roof height of a building block
 q building.roof_slope | deg | Roof slope angle from horizontal
 q building.step_height | ft | Height of a roof step above the lower roof
+q snow.density | pcf | Snow density for drifts
+q snow.drift_height | ft | Drift height
+q snow.drift_height_windward | ft | Windward drift height
+q snow.drift_height_capped | ft | Drift height limited to the clear height
+q snow.upwind_length | ft | Upwind roof length feeding a drift
+q snow.balanced_height | ft | Height of the balanced snow
+q snow.clear_height | ft | Clear height from the balanced snow to the upper roof or parapet
+q snow.drift_width | ft | Drift width
+q snow.drift_width_windward | ft | Windward drift width
+q snow.drift_load | psf | Peak drift surcharge
+q snow.eave_to_ridge | ft | Horizontal distance from eave to ridge
+q snow.slope_run | | Roof slope as run for a rise of one
+q snow.unbalanced_windward | psf | Unbalanced load on the windward side
+q snow.unbalanced_narrow | psf | Unbalanced leeward load on a narrow roof
+q snow.unbalanced_surcharge | psf | Unbalanced leeward surcharge
+q snow.unbalanced_width | ft | Width of the unbalanced leeward surcharge
+q snow.sliding | plf | Sliding snow load per foot of eave

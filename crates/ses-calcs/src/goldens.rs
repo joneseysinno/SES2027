@@ -59,6 +59,37 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             "simple",
             to(calc_wood_lateral::WoodDiaphragmInput::simple_example()),
         )),
+        "snow_criteria" => {
+            // A two-story block with a gable roof sliding onto a flat
+            // one-story wing, in each adopted edition.
+            for (name, adoption) in [("step_7_16", ses_criteria::Adoption::Ibc2021), ("step_7_22", ses_criteria::Adoption::Ibc2024)] {
+                let mut c = DesignCriteria::default();
+                c.adoption = adoption;
+                c.snow.ground_snow_psf = 40.0;
+                c.snow.winter_wind_w2 = Some(0.5);
+                let main = ses_criteria::Block {
+                    length: 40.0,
+                    width: 60.0,
+                    eave_ft: 20.0,
+                    pitch: 4.0,
+                    ridge: ses_criteria::Axis::Y,
+                    roof: ses_criteria::RoofForm::Gable,
+                    ..ses_criteria::Block::new("b1", "Main")
+                };
+                let wing = ses_criteria::Block {
+                    x: 40.0,
+                    length: 50.0,
+                    width: 60.0,
+                    eave_ft: 10.0,
+                    parapet_ft: 3.0,
+                    roof: ses_criteria::RoofForm::Flat,
+                    pitch: 0.0,
+                    ..ses_criteria::Block::new("b2", "Wing")
+                };
+                c.building.blocks = vec![main, wing];
+                out.push(Case::new(name, to(c)));
+            }
+        }
         "building_geometry" => {
             let mut c = DesignCriteria::default();
             let flat = |id: &str, x: f64, len: f64, eave: f64| ses_criteria::Block {

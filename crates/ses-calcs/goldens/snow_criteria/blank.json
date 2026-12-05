@@ -119,8 +119,10 @@
     "result": {
       "assumptions": [
         "Design aid only. A licensed engineer must review before relying on these values.",
-        "Snow drift, unbalanced snow, and sliding snow are not included yet.",
-        "The low-slope minimum pm is used as a floor on pf for every roof surface (conservative for sloped roofs).",
+        "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.",
+        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.",
+        "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
+        "Enter the building on Building geometry to get sloped, unbalanced, drift and sliding snow.",
         "ASCE 7-22: no snow importance factor; ground snow is risk-targeted."
       ],
       "flat_roof_psf": 0.0,
@@ -224,9 +226,11 @@
           "value": 0.0
         }
       ],
+      "pods": [],
       "snow_ce": 1.0,
       "snow_ct": 1.0,
-      "snow_is": 1.0
+      "snow_is": 1.0,
+      "views": []
     },
     "governing": []
   }

@@ -86,7 +86,8 @@ impl Side {
         }
     }
 
-    fn axis(self) -> Axis {
+    /// The side's normal: north and south face along y.
+    pub fn axis(self) -> Axis {
         match self {
             Self::North | Self::South => Axis::Y,
             Self::East | Self::West => Axis::X,
@@ -211,8 +212,10 @@ impl Block {
     /// roof sees), ft: the eave on an eave side, the ridge on a gable end
     /// (conservative for a step), plus any parapet.
     fn edge_height(&self, side: Side) -> f64 {
+        // `side.axis()` is the side's normal: a gable end faces along the
+        // ridge.
         let gable_end = matches!(self.roof, RoofForm::Gable)
-            && side.axis() != self.ridge;
+            && side.axis() == self.ridge;
         let high_mono_side = self.roof == RoofForm::Mono
             && ((self.ridge == Axis::Y && side == Side::East)
                 || (self.ridge == Axis::X && side == Side::North));
@@ -676,6 +679,13 @@ mod tests {
         assert_eq!(b.ridge_ft(), 17.5);
         assert_eq!(b.mean_roof_ft(), 13.75);
         assert!((b.slope_deg() - 26.565).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_gable_end_faces_along_the_ridge() {
+        let b = Block { length: 40.0, width: 30.0, eave_ft: 10.0, pitch: 6.0, ridge: Axis::X, ..Block::new("b", "b") };
+        assert_eq!(b.edge_height(Side::North), 10.0, "eave side");
+        assert_eq!(b.edge_height(Side::East), 17.5, "gable end");
     }
 
     #[test]
