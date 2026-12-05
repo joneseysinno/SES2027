@@ -12,6 +12,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0004](0004-all-data-through-infinite-db.md) | All SES data goes through the infinite-db 0.5 ledger | Accepted 2026-12-04 |
 | [0005](0005-shared-values-and-code-library.md) | Criteria values are shared nodes; calculators link to them | Accepted 2026-12-04 |
 | [0006](0006-design-codes-in-the-graph.md) | Design codes are a graph of editions, provisions and encodings | Accepted 2026-12-05 |
+| [0007](0007-code-library-database-is-master.md) | The database is the master copy of the code library; the higraph is read from it | Accepted 2026-12-05 |
 
 ## Template
 

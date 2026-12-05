@@ -100,13 +100,23 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         tracing::info!("added {seeded} starter project templates");
     }
 
-    // The design-code library (editions, provisions, equations, tables,
-    // supersedes diffs) lives in the graph. Idempotent: a stamp skips the
-    // write when the shipped library has not changed.
+    // The design-code library lives in the database, which is its master
+    // copy (ADR 0007). The release built into this binary is imported once;
+    // the stamp skips it after that. Then read the library back as a
+    // higraph, which checks its structure on the way.
     match ses_codes::seed_document(graph.as_ref()) {
         Ok((0, _)) => {}
-        Ok((n, _)) => tracing::info!("code library: wrote {n} graph ops"),
-        Err(e) => tracing::warn!("code library not seeded: {e}"),
+        Ok((n, _)) => tracing::info!("code library: imported the built-in release ({n} graph ops)"),
+        Err(e) => tracing::warn!("code library not imported: {e}"),
+    }
+    match ses_codes::higraph::CodeHigraph::read(graph.as_ref()) {
+        Ok(h) if h.report().is_clean() => tracing::info!(
+            "code library: {} editions read as a higraph from {} claims",
+            h.editions().len(),
+            h.view.claims_read
+        ),
+        Ok(h) => tracing::warn!("code library higraph has problems: {:?}", h.report()),
+        Err(e) => tracing::warn!("code library higraph not read: {e}"),
     }
 
     // Drafting keeps each assembly's fields; relations, clouds and the

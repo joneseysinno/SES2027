@@ -25,13 +25,13 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use ses_ports::{Endpoint, Graph, GraphExt, GraphResult, NewEdge, NodeRef, Op};
+use ses_ports::{Edge, Endpoint, Graph, GraphExt, GraphResult, NewEdge, NodeRef};
 
 use crate::CODE_LIBRARY;
 use crate::diff::{self, Change};
 use crate::outline::{Catalog, SOURCES, catalog};
 use crate::registry::kinds;
-use crate::store::{GoldenRec, LibRec, LibraryIndex, RowRec, relink, seed};
+use crate::store::{GoldenRec, LibRec, LibraryIndex, RowRec, Writer, seed};
 
 /// Bump when the stored shape changes, so a restart rewrites the library.
 const SCHEMA: u64 = 1;
@@ -105,7 +105,7 @@ impl CodeIndex {
                 } => {
                     index.lookups.insert(format!("{edition}/{loc}#{i}"), node);
                 }
-                LibRec::Bundle { id } => {
+                LibRec::Bundle { id, .. } => {
                     index.bundles.insert(id.clone(), node);
                 }
                 _ => {}
@@ -115,12 +115,20 @@ impl CodeIndex {
     }
 }
 
-/// Make the stored document match the shipped catalog. Returns the number
-/// of ops applied (0 when the stamp matched) and the index.
+/// Open the library at server start: import the release built into this
+/// binary when the database has not imported it yet, otherwise read what
+/// is stored. Returns the number of ops applied and the index.
+///
+/// The database is the master copy (ADR 0007). The `.code` files are the
+/// import format a release ships in; [`crate::master::load_catalog`] reads
+/// the library back out and [`crate::export`] writes it as text again.
 pub fn seed_document(graph: &dyn Graph) -> GraphResult<(usize, CodeIndex)> {
     seed_catalog(graph, catalog(), sources_hash())
 }
 
+/// Import `cat` (one release) into the database. Writes only what differs,
+/// at content-addressed ids, and records the release in the stamp. The
+/// same path writes an edit: load, change, import.
 pub fn seed_catalog(
     graph: &dyn Graph,
     cat: &Catalog,
@@ -128,108 +136,84 @@ pub fn seed_catalog(
 ) -> GraphResult<(usize, CodeIndex)> {
     let (mut n, _) = seed(graph, &crate::LIBRARY)?;
     let _lock = graph.command();
-    let mut existing: HashMap<String, (NodeRef, LibRec)> = HashMap::new();
-    for (node, bytes) in graph.list(CODE_LIBRARY)? {
-        if let Ok(rec) = ses_ports::cbor::decode::<LibRec>(&bytes) {
-            existing.insert(rec.key(), (node, rec));
-        }
-    }
-    if let Some((_, LibRec::Stamp { hash: h })) = existing.get("stamp")
+    let mut w = Writer::open(graph)?;
+    if let Some(LibRec::Stamp { hash: h }) = w.get("stamp")
         && *h == hash
+        && w.existing["stamp"].0 == crate::ids::node("stamp")
     {
         drop(_lock);
         return Ok((n, CodeIndex::load(graph)?));
     }
+    import(&mut w, cat)?;
+    w.ensure(LibRec::Stamp { hash })?;
+    let ops = std::mem::take(&mut w.ops);
+    n += ops.len();
+    if !ops.is_empty() {
+        graph.apply(ops)?;
+    }
+    Ok((n, CodeIndex::load(graph)?))
+}
 
-    let mut w = Writer {
-        graph,
-        existing,
-        fresh: Default::default(),
-        ops: Vec::new(),
-    };
-    let mut index = CodeIndex {
-        library: LibraryIndex::load(graph)?,
-        ..Default::default()
-    };
+fn import(w: &mut Writer<'_>, cat: &Catalog) -> GraphResult<()> {
+    let mut index = CodeIndex::default();
     // subject → wanted managed edges.
-    let mut wanted: BTreeMap<NodeRef, Vec<NewEdge>> = BTreeMap::new();
-    let mut want = |subject: NodeRef, e: NewEdge| wanted.entry(subject).or_default().push(e);
+    let mut wanted: BTreeMap<NodeRef, Vec<Edge>> = BTreeMap::new();
+    let mut want = |subject: NodeRef, e: NewEdge, identity: &[&str]| {
+        wanted
+            .entry(subject)
+            .or_default()
+            .push(crate::ids::edge(e, identity))
+    };
 
-    // Quantities from quantities.code.
-    for q in &cat.quantities {
+    for (i, q) in cat.quantities.iter().enumerate() {
         let node = w.ensure(LibRec::Quantity {
             id: q.id.clone(),
             name: q.name.clone(),
             unit: q.unit.clone(),
+            seq: Some(i as u32),
         })?;
         index.library.quantities.insert(q.id.clone(), node);
     }
-    for ed in &cat.editions {
-        // An edition the Rust seed already owns keeps its record.
-        let ed_node = match index.library.editions.get(&ed.id) {
-            Some(n) if crate::LIBRARY.edition(&ed.id).is_some() => *n,
-            _ => w.ensure(LibRec::Edition {
-                id: ed.id.clone(),
-                title: ed.title.clone(),
-            })?,
-        };
+    for (ei, ed) in cat.editions.iter().enumerate() {
+        let ed_node = w.ensure(LibRec::Edition {
+            id: ed.id.clone(),
+            title: ed.title.clone(),
+            key: Some(ed.key.clone()),
+            units: Some(ed.units.clone()),
+            scope: ed.scope.clone(),
+            seq: Some(ei as u32),
+        })?;
         index.library.editions.insert(ed.id.clone(), ed_node);
-        // Symbols: reuse a seed symbol of the same printed text, else own one.
         let mut var_node: HashMap<&str, NodeRef> = HashMap::new();
-        for s in &ed.symbols {
-            let key = format!("{}/{}", ed.id, s.text);
-            let seeded = crate::LIBRARY
-                .symbols
-                .iter()
-                .any(|x| x.edition == ed.id && x.text == s.text);
-            let node = match index.library.symbols.get(&key) {
-                Some(n) if seeded => *n,
-                _ => w.ensure(LibRec::Symbol {
-                    edition: ed.id.clone(),
-                    text: s.text.clone(),
-                    note: format!("var {}", s.var),
-                })?,
+        for (si, s) in ed.symbols.iter().enumerate() {
+            // A starter-library symbol keeps its note.
+            let note = match w.get(&format!("s:{}/{}", ed.id, s.text)) {
+                Some(LibRec::Symbol { note, .. }) if !note.starts_with("var ") => note.clone(),
+                _ => String::new(),
             };
-            index.library.symbols.insert(key, node);
+            let node = w.ensure(LibRec::Symbol {
+                edition: ed.id.clone(),
+                text: s.text.clone(),
+                note,
+                var: Some(s.var.clone()),
+                seq: Some(si as u32),
+            })?;
+            index
+                .library
+                .symbols
+                .insert(format!("{}/{}", ed.id, s.text), node);
             var_node.insert(s.var.as_str(), node);
-            if !seeded && let Some(q) = index.library.quantity(&s.quantity) {
-                let edges = if w.fresh.contains(&node) {
-                    Vec::new()
-                } else {
-                    graph.edges_at(&node, None)?
-                };
-                relink(
-                    &edges,
-                    kinds::SCOPE,
-                    "edition",
-                    ed_node,
-                    || {
-                        NewEdge::new(
-                            kinds::SCOPE,
-                            vec![
-                                Endpoint::new("edition", ed_node),
-                                Endpoint::new("symbol", node),
-                            ],
-                        )
-                    },
-                    &mut w.ops,
-                );
-                relink(
-                    &edges,
-                    kinds::DENOTES,
-                    "quantity",
-                    q,
-                    || {
-                        NewEdge::new(
-                            kinds::DENOTES,
-                            vec![Endpoint::new("by", node), Endpoint::new("quantity", q)],
-                        )
-                    },
-                    &mut w.ops,
-                );
+            // A quantity from the file, else one the starter library holds.
+            let q = index.library.quantity(&s.quantity).or_else(|| {
+                w.existing
+                    .get(&format!("q:{}", s.quantity))
+                    .map(|(n, _)| *n)
+            });
+            if let Some(q) = q {
+                w.symbol_edges(node, ed_node, q)?;
             }
         }
-        for p in &ed.provisions {
+        for (pi, p) in ed.provisions.iter().enumerate() {
             let node = w.ensure(LibRec::Provision {
                 edition: ed.id.clone(),
                 loc: p.loc.clone(),
@@ -238,6 +222,8 @@ pub fn seed_catalog(
                 verify: p.verify,
                 change: p.change.clone(),
                 note: p.note.clone(),
+                num: Some(p.num.clone()),
+                seq: Some(pi as u32),
             })?;
             index
                 .provisions
@@ -252,6 +238,7 @@ pub fn seed_catalog(
                     kinds::CONTAINS,
                     vec![Endpoint::new("item", node), Endpoint::new("in", parent)],
                 ),
+                &[],
             );
             for (i, f) in p.formulas.iter().enumerate() {
                 let goldens = f
@@ -281,6 +268,7 @@ pub fn seed_catalog(
                         kinds::INTERIOR,
                         vec![Endpoint::new("interior", fnode), Endpoint::new("of", node)],
                     ),
+                    &[],
                 );
                 let mut ports: Vec<(&str, &str)> = vec![(f.formula.output.as_str(), "out")];
                 let inputs = f.formula.inputs();
@@ -295,6 +283,7 @@ pub fn seed_catalog(
                             )
                             .attr("var", var)
                             .attr("dir", dir),
+                            &["var", "dir"],
                         );
                     }
                 }
@@ -325,6 +314,7 @@ pub fn seed_catalog(
                         kinds::INTERIOR,
                         vec![Endpoint::new("interior", lnode), Endpoint::new("of", node)],
                     ),
+                    &[],
                 );
                 for var in &l.outputs {
                     if let Some(sym) = var_node.get(var.as_str()) {
@@ -336,6 +326,7 @@ pub fn seed_catalog(
                             )
                             .attr("var", var.as_str())
                             .attr("dir", "out"),
+                            &["var", "dir"],
                         );
                     }
                 }
@@ -352,6 +343,7 @@ pub fn seed_catalog(
                 kinds::SUPERSEDES,
                 vec![Endpoint::new("new", new_ed), Endpoint::new("old", old_ed)],
             ),
+            &[],
         );
         for s in diff::supersessions(cat, ed) {
             let (Some(old), true) = (s.old, s.change != Change::New) else {
@@ -379,106 +371,66 @@ pub fn seed_catalog(
                     e = e.attr(k, join(v));
                 }
             }
-            want(new_node, e);
+            want(new_node, e, &[]);
         }
-        for w in diff::withdrawn(cat, ed) {
-            let old_node = index.provisions[&format!("{pred}/{}", w.loc)];
+        for gone in diff::withdrawn(cat, ed) {
+            let old_node = index.provisions[&format!("{pred}/{}", gone.loc)];
             let mut e = NewEdge::new(
                 kinds::WITHDRAWS,
                 vec![Endpoint::new("old", old_node), Endpoint::new("by", new_ed)],
             );
-            if let Some(n) = &w.note {
+            if let Some(n) = &gone.note {
                 e = e.attr("note", n.as_str());
             }
-            want(old_node, e);
+            want(old_node, e, &[]);
         }
     }
-    for b in &cat.bundles {
-        let node = w.ensure(LibRec::Bundle { id: b.id.clone() })?;
+    for (bi, b) in cat.bundles.iter().enumerate() {
+        let node = w.ensure(LibRec::Bundle {
+            id: b.id.clone(),
+            seq: Some(bi as u32),
+        })?;
         index.bundles.insert(b.id.clone(), node);
-        for ed in &b.editions {
+        for (n, ed) in b.editions.iter().enumerate() {
             if let Some(e) = index.library.editions.get(ed) {
                 want(
                     node,
                     NewEdge::new(
                         kinds::ADOPTS,
                         vec![Endpoint::new("bundle", node), Endpoint::new("edition", *e)],
-                    ),
+                    )
+                    .attr("n", n.to_string()),
+                    &[],
                 );
             }
         }
     }
-    // Reconcile managed edges per subject: unlink what differs, link what is missing.
-    for (subject, edges) in wanted {
-        let have: Vec<_> = if w.fresh.contains(&subject) {
-            Vec::new()
-        } else {
-            graph
-                .edges_at(&subject, None)?
-                .into_iter()
-                .filter(|e| e.subject() == Some(subject) && MANAGED.contains(&e.kind.as_str()))
-                .collect()
-        };
-        let same = |h: &ses_ports::Edge, w: &NewEdge| {
-            h.kind == w.kind
-                && h.attrs == w.attrs
-                && h.endpoints.len() == w.endpoints.len()
-                && h.endpoints
-                    .iter()
-                    .zip(&w.endpoints)
-                    .all(|(a, b)| a.role == b.role && a.node == b.node)
-        };
-        let mut matched = vec![false; edges.len()];
-        for h in &have {
-            match edges
-                .iter()
-                .enumerate()
-                .position(|(i, e)| !matched[i] && same(h, e))
-            {
-                Some(i) => matched[i] = true,
-                None => w.ops.push(Op::Unlink(h.id)),
-            }
-        }
-        for (e, m) in edges.into_iter().zip(matched) {
-            if !m {
-                w.ops.push(Op::Link(e));
-            }
-        }
+    // Every record that has managed edges gets exactly the wanted ones,
+    // including records that now want none.
+    let subjects: Vec<NodeRef> = w
+        .existing
+        .values()
+        .filter(|(_, r)| {
+            matches!(
+                r,
+                LibRec::Edition { .. }
+                    | LibRec::Provision { .. }
+                    | LibRec::Formula { .. }
+                    | LibRec::Lookup { .. }
+                    | LibRec::Bundle { .. }
+            )
+        })
+        .map(|(n, _)| *n)
+        .collect();
+    for subject in subjects {
+        let edges = wanted.remove(&subject).unwrap_or_default();
+        w.reconcile(
+            subject,
+            |e| e.subject() == Some(subject) && MANAGED.contains(&e.kind.as_str()),
+            edges,
+        )?;
     }
-    w.ensure(LibRec::Stamp { hash })?;
-    n += w.ops.len();
-    if !w.ops.is_empty() {
-        graph.apply(w.ops)?;
-    }
-    Ok((n, index))
-}
-
-struct Writer<'g> {
-    graph: &'g dyn Graph,
-    existing: HashMap<String, (NodeRef, LibRec)>,
-    fresh: std::collections::HashSet<NodeRef>,
-    ops: Vec<Op>,
-}
-
-impl Writer<'_> {
-    /// The node for `rec`'s key, written when missing or different.
-    fn ensure(&mut self, rec: LibRec) -> GraphResult<NodeRef> {
-        match self.existing.get(&rec.key()) {
-            Some((node, old)) => {
-                if *old != rec {
-                    self.ops.push(Op::put_cbor(*node, &rec)?);
-                }
-                Ok(*node)
-            }
-            None => {
-                let node = self.graph.alloc_node(CODE_LIBRARY)?;
-                self.ops.push(Op::put_cbor(node, &rec)?);
-                self.fresh.insert(node);
-                self.existing.insert(rec.key(), (node, rec));
-                Ok(node)
-            }
-        }
-    }
+    Ok(())
 }
 
 /// A stored provision, read back.
@@ -556,6 +508,11 @@ mod tests {
         assert_eq!(second, 0);
         assert_eq!(index.provisions, again.provisions);
         let n: usize = catalog().editions.iter().map(|e| e.provisions.len()).sum();
+        // Content-addressed: any install names this provision the same way.
+        assert_eq!(
+            index.provision("ASCE 7-22", "7.3"),
+            Some(crate::ids::node("p:ASCE 7-22/7.3"))
+        );
         assert_eq!(index.provisions.len(), n);
     }
 

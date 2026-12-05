@@ -12,6 +12,7 @@ pub mod directory;
 pub mod error;
 pub mod fmt;
 pub mod graph;
+pub mod lens;
 pub mod node;
 pub mod roles;
 pub mod shared;

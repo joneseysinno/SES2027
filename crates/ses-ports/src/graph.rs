@@ -106,6 +106,11 @@ pub enum Op {
     Put { node: NodeRef, payload: Vec<u8> },
     Delete { node: NodeRef },
     Link(NewEdge),
+    /// Link with a caller-chosen id (a content address, so every install
+    /// names the relationship the same way). Creates the edge, or rewrites
+    /// its attributes when the id is already live with the same kind and
+    /// endpoints; different endpoints are refused.
+    LinkAs(Edge),
     UpdateEdge(Edge),
     Unlink(EdgeId),
 }
@@ -179,6 +184,11 @@ pub trait Graph: Send + Sync {
     /// Hold the command lock across a read-validate-write sequence. The lock
     /// is re-entrant, so `apply` may be called while it is held.
     fn command(&self) -> Box<dyn Guard + '_>;
+
+    /// Read a higraph (nesting + membership + links) over the nodes of some
+    /// spaces, at a sealed cut. Derived on every call; nothing is stored.
+    /// See [`crate::lens`].
+    fn higraph(&self, spec: &crate::lens::HigraphSpec) -> GraphResult<crate::lens::HigraphView>;
 }
 
 /// Typed helpers over any [`Graph`], including `dyn Graph`.

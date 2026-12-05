@@ -20,4 +20,7 @@ ses-criteria = { workspace = true }
 
 [dev-dependencies]
 ses-codes = { workspace = true }
+ses-graph = { workspace = true }
+ses-ports = { workspace = true }
+tempfile = "3"
 ses-wood = { workspace = true }
