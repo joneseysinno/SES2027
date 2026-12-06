@@ -20,6 +20,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0012](0012-wind-building-sheet.md) | Wind on the building: envelope where low-rise, directional otherwise, plus C&C | Accepted 2026-12-05 |
 | [0013](0013-building-as-connected-parts.md) | The building is connected parts; blocks are made from them | Accepted 2026-12-05 |
 | [0014](0014-site-data-from-coordinates.md) | Site values (elevation, Kzt) are proposed from the site's coordinates | Accepted 2026-12-05 |
+| [0015](0015-framing-systems.md) | Floors call out a framing template; members, checks and schedules are derived | Accepted 2026-12-06 |
 
 ## Template
 

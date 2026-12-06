@@ -1,0 +1,18 @@
+[package]
+name = "ses-framing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Framing systems: floor templates with layers, details and rules, expanded into members, checked, scheduled and drawn"
+
+[dependencies]
+ses-calc = { workspace = true }
+ses-wood = { workspace = true }
+serde = { workspace = true }
+minicbor = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+ses-codes = { workspace = true }

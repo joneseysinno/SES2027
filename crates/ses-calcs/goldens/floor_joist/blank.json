@@ -1,0 +1,207 @@
+{
+  "method": "floor_joist",
+  "version": "1.0.0",
+  "input": {
+    "demand": {
+      "dead_psf": 12.0,
+      "live_limit": 360.0,
+      "live_psf": 40.0,
+      "spacing_in": 16.0,
+      "span_ft": 14.0,
+      "total_limit": 240.0
+    },
+    "section": {
+      "grade": "No2",
+      "nominal": "N2x10",
+      "plies": 1,
+      "species": "DougFirLarch",
+      "type": "sawn"
+    }
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "seismic": null,
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null
+      },
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "dead_plf": 16.0,
+      "items": [
+        {
+          "capacity": 2029.435546875,
+          "cites": [
+            "code:nds-2024/3.3",
+            "code:nds-2024/Table 2.3.2",
+            "code:nds-2024/4.3.9",
+            "code:nds-2024/Table 4A"
+          ],
+          "demand": 1698.6666666666665,
+          "name": "Bending, dead + live",
+          "ratio": 0.8370143458275068,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 1826.4919921875,
+          "cites": [
+            "code:nds-2024/3.3",
+            "code:nds-2024/Table 2.3.2",
+            "code:nds-2024/4.3.9",
+            "code:nds-2024/Table 4A"
+          ],
+          "demand": 392.0,
+          "name": "Bending, dead only",
+          "ratio": 0.21461906303269404,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 1665.0,
+          "cites": [
+            "code:nds-2024/3.4",
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 485.3333333333333,
+          "name": "Shear, dead + live",
+          "ratio": 0.2914914914914915,
+          "unit": "lb"
+        },
+        {
+          "capacity": 1498.5,
+          "cites": [
+            "code:nds-2024/3.4",
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 112.0,
+          "name": "Shear, dead only",
+          "ratio": 0.0747414080747414,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.4666666666666667,
+          "cites": [
+            "code:nds-2024/3.5"
+          ],
+          "demand": 0.2912313979428661,
+          "name": "Deflection, live (L/360)",
+          "ratio": 0.6240672813061416,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.7,
+          "cites": [
+            "code:nds-2024/3.5"
+          ],
+          "demand": 0.37860081732572604,
+          "name": "Deflection, total (L/240)",
+          "ratio": 0.540858310465323,
+          "unit": "in"
+        }
+      ],
+      "live_plf": 53.33333333333333,
+      "notes": [
+        "Fb = 900 psi × CD × CF 1.1 × Cr 1.15; Fv = 180 psi × CD; E = 1600000 psi. Reference values are representative No.2 values (ses-wood), factors from NDS 2024."
+      ],
+      "passes": true,
+      "ratio": 0.8370143458275068,
+      "reaction_lb": 485.3333333333333,
+      "section": "2x10 DF-L No.2"
+    },
+    "governing": [
+      {
+        "label": "Bending, dead + live",
+        "ratio": 0.8370143458275068,
+        "ok": true
+      },
+      {
+        "label": "Bending, dead only",
+        "ratio": 0.21461906303269404,
+        "ok": true
+      },
+      {
+        "label": "Shear, dead + live",
+        "ratio": 0.2914914914914915,
+        "ok": true
+      },
+      {
+        "label": "Shear, dead only",
+        "ratio": 0.0747414080747414,
+        "ok": true
+      },
+      {
+        "label": "Deflection, live (L/360)",
+        "ratio": 0.6240672813061416,
+        "ok": true
+      },
+      {
+        "label": "Deflection, total (L/240)",
+        "ratio": 0.540858310465323,
+        "ok": true
+      }
+    ]
+  }
+}

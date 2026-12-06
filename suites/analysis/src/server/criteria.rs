@@ -524,6 +524,15 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
         return Ok(g);
     }
     parts.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut systems = Vec::new();
+    for (_, n, p) in &parts {
+        for edge in graph.edges_at(n, Some(kinds::SYSTEM))? {
+            let Some(sn) = edge.role("system") else { continue };
+            if let Some(rec) = graph.get_cbor::<ses_framing::rec::SystemRec>(&sn)? {
+                systems.push(ses_criteria::SystemOn { part: p.id.clone(), system: rec.into() });
+            }
+        }
+    }
     let id_of: std::collections::HashMap<NodeRef, String> = parts.iter().map(|(_, n, p)| (*n, p.id.clone())).collect();
     let id = |e: &ses_ports::Edge, role: &str| e.role(role).and_then(|n| id_of.get(&n).cloned());
     let num = |e: &ses_ports::Edge, k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
@@ -568,7 +577,7 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
     }
     links.sort_by(|a, b| a.0.cmp(&b.0));
     let links = links.into_iter().map(|(_, l)| l).collect();
-    let structure = ses_criteria::Structure { parts: parts.into_iter().map(|(_, _, p)| p).collect(), links };
+    let structure = ses_criteria::Structure { parts: parts.into_iter().map(|(_, _, p)| p).collect(), links, systems };
     Ok(ses_criteria::BuildingGeometry::from_parts(structure))
 }
 
@@ -592,6 +601,12 @@ fn block_ops(
                 .attr("order", format!("{i:04}")),
         ));
         part_of.insert(p.id.clone(), n);
+    }
+    for sys in &building.parts.systems {
+        let Some(part) = part_of.get(&sys.part).copied() else { continue };
+        let n = graph.alloc_node(spaces::FRAMING_SYSTEM)?;
+        ops.push(Op::put_cbor(n, &ses_framing::rec::SystemRec::from(&sys.system))?);
+        ops.push(Op::Link(NewEdge::new(kinds::SYSTEM, vec![Endpoint::new("part", part), Endpoint::new("system", n)])));
     }
     let at = |id: &String| part_of.get(id).copied();
     for (i, link) in building.parts.links.iter().enumerate() {
@@ -652,6 +667,12 @@ fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesRe
             for e in graph.edges_at(&part, None)? {
                 if seen.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
+                    // A framing system belongs to its part.
+                    if e.kind == kinds::SYSTEM
+                        && let Some(sys) = e.role("system")
+                    {
+                        ops.push(Op::Delete { node: sys });
+                    }
                 }
             }
             ops.push(Op::Delete { node: part });

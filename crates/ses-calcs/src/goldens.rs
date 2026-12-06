@@ -51,6 +51,16 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                     .bind("criteria", sdc_d()),
             );
         }
+        "floor_joist" => {
+            // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.
+            out.push(Case::new(
+                "tji_rickert_bay",
+                to(calc_members::joist::FloorJoistInput {
+                    demand: ses_wood::joist::JoistDemand { span_ft: 17.0 + 1.25 / 12.0, ..Default::default() },
+                    section: ses_wood::joist::JoistSection::ijoist("tji210-1178"),
+                }),
+            ));
+        }
         "wood_shearwall" => out.push(Case::new(
             "simple",
             to(calc_wood_lateral::WoodShearwallInput::simple_example()),

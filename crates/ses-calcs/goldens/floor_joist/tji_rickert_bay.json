@@ -1,0 +1,94 @@
+{
+  "method": "floor_joist",
+  "version": "1.0.0",
+  "input": {
+    "demand": {
+      "dead_psf": 12.0,
+      "live_limit": 360.0,
+      "live_psf": 40.0,
+      "spacing_in": 16.0,
+      "span_ft": 17.104166666666668,
+      "total_limit": 240.0
+    },
+    "section": {
+      "key": "tji210-1178",
+      "plies": 1,
+      "type": "i_joist"
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "dead_plf": 16.0,
+      "items": [
+        {
+          "capacity": 3795.0,
+          "cites": [
+            "code:nds-2024/7",
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 2535.455150462963,
+          "name": "Bending, dead + live",
+          "ratio": 0.6681041239691602,
+          "unit": "ft·lb"
+        },
+        {
+          "capacity": 1655.0,
+          "cites": [
+            "code:nds-2024/7",
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 592.9444444444445,
+          "name": "Shear, dead + live",
+          "ratio": 0.35827458878818397,
+          "unit": "lb"
+        },
+        {
+          "capacity": 0.5701388888888889,
+          "demand": 0.3112253651429934,
+          "name": "Deflection, live (L/360)",
+          "ratio": 0.5458764017124367,
+          "unit": "in"
+        },
+        {
+          "capacity": 0.8552083333333333,
+          "demand": 0.4045929746858916,
+          "name": "Deflection, total (L/240)",
+          "ratio": 0.473092881484112,
+          "unit": "in"
+        }
+      ],
+      "live_plf": 53.33333333333333,
+      "notes": [
+        "11 7/8\" TJI 210: maker's allowables M 3795 ft·lb, V 1655 lb, EI 330×10⁶ lb·in². Bending deflection only; the maker's equation adds a shear term.",
+        "11 7/8\" TJI 210 values are typed from maker literature and not yet checked by an engineer."
+      ],
+      "passes": true,
+      "ratio": 0.6681041239691602,
+      "reaction_lb": 592.9444444444445,
+      "section": "11 7/8\" TJI 210"
+    },
+    "governing": [
+      {
+        "label": "Bending, dead + live",
+        "ratio": 0.6681041239691602,
+        "ok": true
+      },
+      {
+        "label": "Shear, dead + live",
+        "ratio": 0.35827458878818397,
+        "ok": true
+      },
+      {
+        "label": "Deflection, live (L/360)",
+        "ratio": 0.5458764017124367,
+        "ok": true
+      },
+      {
+        "label": "Deflection, total (L/240)",
+        "ratio": 0.473092881484112,
+        "ok": true
+      }
+    ]
+  }
+}

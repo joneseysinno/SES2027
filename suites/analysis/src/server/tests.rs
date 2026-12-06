@@ -1019,6 +1019,21 @@ fn rickert_with_post_spacing_and_screws_saves_and_reads_back() {
     let read = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
     assert_eq!(read.parts, house);
     assert_eq!(read.blocks.len(), 3);
+    // The main floor's framing system came back with it (ADR 0015), and a
+    // change to it saves like any other edit.
+    assert_eq!(read.parts.systems.len(), 1);
+    let main = read.parts.systems[0].part.clone();
+    let mut edited = read.parts.clone();
+    edited.edit_system(&main, |s| s.spacing_in = Some(12.0));
+    let sent = edited.clone();
+    save_with(&w, &eng, project, move |c| {
+        c.building.parts = sent;
+        c.building.parts_edited();
+    });
+    let again = w.svc.get_criteria(&eng, project).unwrap().criteria.building;
+    assert_eq!(again.parts.systems, edited.systems);
+    let f = again.parts.framings();
+    assert_eq!(f[0].framing.spacing_in, 12.0);
 }
 
 #[test]

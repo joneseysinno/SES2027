@@ -17,6 +17,7 @@ ses-ports = { workspace = true }
 ses-calc = { workspace = true }
 ses-calc-store = { workspace = true }
 ses-criteria = { workspace = true }
+ses-framing = { workspace = true }
 ses-codes = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

@@ -27,7 +27,10 @@ use serde::{Deserialize, Serialize};
 use crate::geometry::{Axis, Block, RoofForm, Side, shared_edge};
 
 pub mod edit;
+pub mod framing;
 pub mod starters;
+
+pub use framing::{FloorFraming, SystemOn};
 
 pub use edit::{Connection, Porch, Relation};
 
@@ -369,6 +372,10 @@ pub struct Structure {
     pub parts: Vec<Part>,
     #[serde(default)]
     pub links: Vec<Link>,
+    /// Framing systems called out on parts (a floor's template and what
+    /// it changes; ADR 0015). Members are derived, never stored.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub systems: Vec<SystemOn>,
 }
 
 impl Structure {

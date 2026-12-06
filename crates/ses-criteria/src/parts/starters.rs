@@ -97,6 +97,7 @@ pub fn rickert() -> Structure {
     s.sit_on(&fdn, &ftg);
     let f1 = s.add("Main floor", PartKind::Floor { thickness_ft: 1.0 });
     s.sit_on(&f1, &fdn);
+    s.set_system(&f1, Some(rickert_main_floor())).expect("a floor");
     let w1 = s.add_walls(&f1, 9.0, "Main wall");
     let f2 = s.add("Second floor", PartKind::Floor { thickness_ft: 1.0 });
     for w in &w1 {
@@ -129,6 +130,35 @@ pub fn rickert() -> Structure {
         }
     }
     s
+}
+
+/// The Rickert main floor framing, read from sheet S-1 (main floor
+/// framing plan) and the general notes. The TJI series is not printed;
+/// the template's TJI 210 stands until an engineer picks one.
+pub fn rickert_main_floor() -> ses_framing::FloorSystem {
+    use ses_framing::{Evidence, FloorSystem, Opening, Support, SupportKind};
+    let ft = |f: f64, i: f64| f + i / 12.0;
+    let s1 = "S-1 Main floor framing plan";
+    let ev = |what: &str, sheet: &str, note: &str| Evidence { what: what.into(), sheet: sheet.into(), note: note.into() };
+    let b1 = ft(17.0, 1.25);
+    let b2 = b1 + ft(3.0, 11.5);
+    FloorSystem {
+        mark: "F1".into(),
+        supports: vec![
+            Support { at_ft: b1, kind: SupportKind::FlushBeam, mark: "B2-1".into() },
+            Support { at_ft: b2, kind: SupportKind::FlushBeam, mark: "B2-1".into() },
+        ],
+        openings: vec![Opening { name: "Stair".into(), x0: b1, y0: 6.2, x1: b2, y1: 17.2 }],
+        evidence: vec![
+            ev("joists", s1, "11 7/8\" TJI floor joists @ 16\" o.c. (series not printed)"),
+            ev("beams", s1, "B2-1 at 17'-1 1/4\" and 3'-11 1/2\" further, 16'-11 1/4\" to the east wall; drawn in the floor depth, so flush is assumed"),
+            ev("opening Stair", s1, "Scaled at 1/4\" = 1'-0\": 6'-2\" to 17'-2\" from the south wall, between the beams"),
+            ev("blocking", s1, "Provide blocking two bay 4-feet o.c.; attach blkg. to sill plate w/ A35 and floor sheathing to blkg. w/ 10d @ 4\" o.c. (per DTL. D/SD1)"),
+            ev("sheathing", "General notes, sheathing schedule", "Floor: 3/4\" T&G, 5-ply plywood or OSB; 8d at 6\" o.c. at panel edges, 8d at 12\" o.c. at intermediate supports"),
+            ev("loads", "General notes, design criteria", "Floor dead 12 psf, live 40 psf"),
+        ],
+        ..FloorSystem::new("floor-tji-1178-16")
+    }
 }
 
 /// The starters the editor offers: id, label, builder.

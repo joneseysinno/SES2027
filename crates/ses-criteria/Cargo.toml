@@ -11,5 +11,6 @@ description = "IBC / IRC / ASCE 7 design criteria and load combinations"
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
 ses-codes = { workspace = true }
+ses-framing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

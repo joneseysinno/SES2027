@@ -9,6 +9,8 @@ description = "Dioxus screens for the analysis suite"
 
 [dependencies]
 ses-criteria = { workspace = true }
+ses-framing = { workspace = true }
+ses-wood = { workspace = true }
 ses-calc = { workspace = true }
 ses-calc-store = { workspace = true, features = ["client"] }
 calc-crane-pad = { workspace = true }
