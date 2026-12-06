@@ -4907,6 +4907,7 @@ dependencies = [
  "ses-check",
  "ses-codes",
  "ses-framing",
+ "ses-plan-read",
 ]
 
 [[package]]
@@ -4957,6 +4958,14 @@ dependencies = [
  "ses-ports",
  "tempfile",
  "tracing",
+]
+
+[[package]]
+name = "ses-plan-read"
+version = "0.1.0"
+dependencies = [
+ "lopdf",
+ "serde",
 ]
 
 [[package]]
@@ -5336,6 +5345,7 @@ dependencies = [
  "ses-calc-ui",
  "ses-criteria",
  "ses-framing",
+ "ses-plan-read",
  "ses-ports",
  "ses-ui",
  "ses-wood",

@@ -16,6 +16,7 @@ members = [
     "calcs/wood-lateral",
     "crates/ses-criteria",
     "crates/ses-framing",
+    "crates/ses-plan-read",
     "crates/ses-concrete",
     "crates/ses-soil",
     "crates/ses-wood",
@@ -73,6 +74,7 @@ calc-retaining-wall = { path = "calcs/retaining-wall" }
 calc-wood-lateral = { path = "calcs/wood-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
 ses-framing = { path = "crates/ses-framing" }
+ses-plan-read = { path = "crates/ses-plan-read" }
 ses-concrete = { path = "crates/ses-concrete" }
 ses-soil = { path = "crates/ses-soil" }
 ses-wood = { path = "crates/ses-wood" }
@@ -119,4 +121,5 @@ base64 = "0.22"
 sha2 = "0.10"
 subtle = "2"
 printpdf = { version = "0.7", default-features = false }
+lopdf = { version = "0.31", default-features = false, features = ["pom_parser"] }
 

@@ -7,7 +7,7 @@ use serde::Serialize;
 use ses_wood::joist::{JoistCheck, JoistDemand, JoistSection, check_joist};
 
 use crate::detail::{Capacity, Connection, Repeat, detail};
-use crate::spec::{Axis, Evidence, FloorSystem, SupportKind};
+use crate::spec::{Axis, Evidence, FloorSystem, SupportKind, WallAbove};
 use crate::template::{FloorTemplate, Rule, template};
 
 /// The floor's plan rectangle, ft (x east, y north).
@@ -138,6 +138,9 @@ pub struct Framing {
     pub findings: Vec<Finding>,
     pub cites: Vec<String>,
     pub evidence: Vec<Evidence>,
+    /// Walls standing on the floor, floor-relative, for the plan.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub walls_above: Vec<WallAbove>,
 }
 
 impl Framing {
@@ -294,6 +297,11 @@ pub fn frame(spec: &FloorSystem, outline: Outline) -> Framing {
         for wa in &spec.walls_above {
             let (a, b) = (f.uv(wa.a), f.uv(wa.b));
             if (b[1] - a[1]).abs() > (b[0] - a[0]).abs() {
+                // On a beam or bearing line it bears there, not on joists.
+                let u = (a[0] + b[0]) / 2.0;
+                if stations.iter().any(|(x, _)| (x - u).abs() < 0.5) {
+                    continue;
+                }
                 findings.push(Finding { level: Level::Warn, text: format!("Wall {} above crosses the joists: check its line load on them and block under it.", wa.name) });
                 continue;
             }
@@ -566,6 +574,7 @@ pub fn frame(spec: &FloorSystem, outline: Outline) -> Framing {
         findings,
         cites: t.cites.iter().map(|c| c.to_string()).collect(),
         evidence: spec.evidence.clone(),
+        walls_above: spec.walls_above.clone(),
     }
 }
 
@@ -600,6 +609,7 @@ fn empty(spec: &FloorSystem, outline: Outline, why: String) -> Framing {
         findings: vec![Finding { level: Level::Problem, text: why }],
         cites: vec![],
         evidence: spec.evidence.clone(),
+        walls_above: spec.walls_above.clone(),
     }
 }
 

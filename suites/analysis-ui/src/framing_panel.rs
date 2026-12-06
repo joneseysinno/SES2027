@@ -5,7 +5,9 @@
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
-use ses_criteria::Structure;
+use ses_calc::sketch::{Fill, Item, Sketch, Stroke};
+use ses_criteria::{PlanProposal, Structure};
+use ses_plan_read::PlanView;
 use ses_framing::rec::{joist_code, parse_joist};
 use ses_framing::{Connection, Level, OFFICE, details_for, fasteners, framing_plan, library, lumber, template};
 use ses_ui::{Banner, Button, Commands, EngineerInput, Pod, Tone, bump_generation};
@@ -206,6 +208,7 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                 }
             }
         }
+        PlanReader { save, generation, part: part.clone() }
         if let Some(f) = framing {
             if !f.findings.is_empty() {
                 for (i, x) in f.findings.iter().enumerate() {
@@ -323,6 +326,159 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// Views read from a plan set: (sheet, view).
+#[derive(Clone, PartialEq)]
+struct ReadSet {
+    file: String,
+    views: Vec<(String, PlanView)>,
+}
+
+/// The plan as read: walls by their centerlines (exterior heavy), stairs
+/// shaded, over the floor's outline.
+fn plan_sketch(v: &PlanView) -> Sketch {
+    let mut items = Vec::new();
+    for w in &v.walls {
+        let (dx, dy) = (w.b[0] - w.a[0], w.b[1] - w.a[1]);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-9);
+        let h = w.thickness_in / 24.0;
+        let (nx, ny) = (-dy / len * h, dx / len * h);
+        items.push(Item::Region {
+            id: w.id.clone(),
+            points: vec![[w.a[0] + nx, w.a[1] + ny], [w.b[0] + nx, w.b[1] + ny], [w.b[0] - nx, w.b[1] - ny], [w.a[0] - nx, w.a[1] - ny]],
+            fill: Fill::Structure,
+        });
+        items.push(Item::Label { id: format!("{}-l", w.id), at: [(w.a[0] + w.b[0]) / 2.0 + nx * 3.0, (w.a[1] + w.b[1]) / 2.0 + ny * 3.0], text: w.id.clone(), input: None });
+    }
+    for (i, st) in v.stairs.iter().enumerate() {
+        items.push(Item::Region { id: format!("stair{i}"), points: vec![[st.x0, st.y0], [st.x1, st.y0], [st.x1, st.y1], [st.x0, st.y1]], fill: Fill::Soil });
+        items.push(Item::Label { id: format!("stair{i}-l"), at: [(st.x0 + st.x1) / 2.0, (st.y0 + st.y1) / 2.0], text: "Stair".into(), input: None });
+    }
+    let o = &v.outline;
+    for (a, b) in [([o.x0, o.y0], [o.x1, o.y0]), ([o.x1, o.y0], [o.x1, o.y1]), ([o.x1, o.y1], [o.x0, o.y1]), ([o.x0, o.y1], [o.x0, o.y0])] {
+        items.push(Item::Line { a, b, stroke: Stroke::Hidden });
+    }
+    Sketch { items, warnings: vec![] }
+}
+
+/// Read a plan PDF and put its interior walls and stairs into the floor's
+/// framing, after a look.
+#[component]
+fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) -> Element {
+    let mut set = use_signal(|| None::<ReadSet>);
+    let mut pick = use_signal(|| 0usize);
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    let s = save.criteria().building.parts.clone();
+
+    let mut read_files = {
+        let part = part.clone();
+        move |list: Vec<dioxus::html::FileData>| {
+            let Some(file) = list.into_iter().next() else { return };
+            let part = part.clone();
+            busy.set(true);
+            spawn(async move {
+                let name = file.name();
+                let read = match file.read_bytes().await {
+                    Ok(bytes) => ses_plan_read::read_all(&bytes),
+                    Err(e) => Err(format!("Could not read {name}: {e}")),
+                };
+                busy.set(false);
+                match read {
+                    Ok(sheets) => {
+                        let views: Vec<(String, PlanView)> = sheets
+                            .iter()
+                            .flat_map(|sh| {
+                                let label = sh.number().unwrap_or_else(|| format!("Page {}", sh.page));
+                                ses_plan_read::plans(sh, &Default::default()).into_iter().map(move |v| (label.clone(), v))
+                            })
+                            .collect();
+                        if views.is_empty() {
+                            error.set(Some(format!("No plans with wall layers found in {name}. Walls are read from vector PDFs exported from CAD (layers like A-WALL); scans are not read yet.")));
+                            set.set(None);
+                            return;
+                        }
+                        let only: Vec<PlanView> = views.iter().map(|(_, v)| v.clone()).collect();
+                        let best = save.criteria().building.parts.plan_for(&part, &only).and_then(|b| views.iter().position(|(_, v)| v == b)).unwrap_or(0);
+                        pick.set(best);
+                        error.set(None);
+                        set.set(Some(ReadSet { file: name, views }));
+                    }
+                    Err(e) => {
+                        error.set(Some(e));
+                        set.set(None);
+                    }
+                }
+            });
+        }
+    };
+
+    let chosen = set().and_then(|r| r.views.get(pick()).cloned());
+    let proposal: Option<Result<PlanProposal, String>> = chosen.as_ref().map(|(sheet, v)| s.propose_from_plan(&part, v, sheet));
+
+    rsx! {
+        Pod { title: "Read walls and stairs from a plan",
+            p { class: "muted", "A plan PDF exported from CAD keeps its layers and lines. Its interior walls become the walls standing on this floor (joists double under walls running with them) and its stair becomes the stair opening. Nothing changes until you accept." }
+            Commands {
+                input { r#type: "file", accept: ".pdf", onchange: move |e| read_files(e.files()) }
+                if busy() { span { class: "muted", "Reading..." } }
+            }
+            if let Some(e) = error() {
+                Banner { tone: Tone::Warn, message: e }
+            }
+            if let Some(r) = set() {
+                label { class: "field",
+                    span { "Plan ({r.file})" }
+                    select {
+                        value: "{pick}",
+                        onchange: move |e: FormEvent| pick.set(e.value().parse().unwrap_or(0)),
+                        for (i, (sheet, v)) in r.views.iter().enumerate() {
+                            option { key: "{i}", value: "{i}", "{sheet} {v.title} ({v.outline.width():.2} x {v.outline.height():.2} ft)" }
+                        }
+                    }
+                }
+            }
+            if let Some((_, v)) = chosen.clone() {
+                SketchView { sketch: plan_sketch(&v), on_pick: move |_: String| {} }
+                p { class: "pe-legend",
+                    "{v.exterior().count()} exterior walls, {v.interior().count()} interior walls, {v.stairs.len()} stair(s), read at {v.scale_text}. "
+                    "Interior: "
+                    {v.interior().map(|w| format!("{} {}", w.id, w.stud())).collect::<Vec<_>>().join(", ")}
+                }
+            }
+            match proposal {
+                Some(Ok(p)) => rsx! {
+                    for (i, n) in p.notes.iter().enumerate() {
+                        Banner { key: "{i}", tone: Tone::Warn, message: n.clone() }
+                    }
+                    Commands {
+                        Button {
+                            onclick: {
+                                let p = p.clone();
+                                move |_| {
+                                    let p = p.clone();
+                                    let mut result = Ok(());
+                                    edit(save, generation, |s| result = s.accept_plan(&p));
+                                    match result {
+                                        Ok(()) => {
+                                            set.set(None);
+                                            error.set(None);
+                                        }
+                                        Err(e) => error.set(Some(e)),
+                                    }
+                                }
+                            },
+                            "Accept {p.walls_above.len()} walls and {p.openings.len()} stair opening(s)"
+                        }
+                        Button { ghost: true, onclick: move |_| set.set(None), "Discard" }
+                    }
+                },
+                Some(Err(e)) => rsx! { Banner { tone: Tone::Bad, message: e } },
+                None => rsx! {},
             }
         }
     }
