@@ -15,6 +15,7 @@ members = [
     "calcs/retaining-wall",
     "calcs/wood-lateral",
     "crates/ses-criteria",
+    "crates/ses-framing",
     "crates/ses-concrete",
     "crates/ses-soil",
     "crates/ses-wood",
@@ -71,6 +72,7 @@ calc-members = { path = "calcs/members" }
 calc-retaining-wall = { path = "calcs/retaining-wall" }
 calc-wood-lateral = { path = "calcs/wood-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
+ses-framing = { path = "crates/ses-framing" }
 ses-concrete = { path = "crates/ses-concrete" }
 ses-soil = { path = "crates/ses-soil" }
 ses-wood = { path = "crates/ses-wood" }

@@ -72,6 +72,9 @@ pub mod kinds {
     /// Attrs `side`, `length`, `height`, `lu_upper`, `lu_lower` (ft). Derived
     /// from the parts on every save; drifts and sliding snow read it.
     pub const ADJOINS: &str = "part.adjoins";
+    /// floor part (role `part`) - framing system (role `system`): the
+    /// template the floor calls out and what it changes (ADR 0015).
+    pub const SYSTEM: &str = "part.system";
     /// project (role `project`) - site survey (role `survey`): the last
     /// fill of site data from the coordinates (ADR 0014).
     pub const SITE_SURVEY: &str = "site.survey";

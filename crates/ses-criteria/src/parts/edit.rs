@@ -223,6 +223,7 @@ impl Structure {
     /// Remove a part and every relationship that names it.
     pub fn remove(&mut self, id: &str) {
         self.parts.retain(|p| p.id != id);
+        self.systems.retain(|s| s.part != id);
         for l in &mut self.links {
             if let Link::On { lower, .. } = l {
                 lower.retain(|x| x != id);

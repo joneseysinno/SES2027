@@ -216,6 +216,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
         }
     }
     let selected = sel_id.as_deref().and_then(|id| s.part(id)).cloned();
+    let framed_floor = selected.as_ref().filter(|p| matches!(p.kind, PartKind::Floor { .. })).map(|p| p.id.clone());
     let others: Vec<(String, String)> = s
         .parts
         .iter()
@@ -442,6 +443,9 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                         }
                     }
                 }
+            }
+            if let Some(part) = framed_floor {
+                super::framing_panel::FloorFramingPanel { key: "{part}", save, generation, part: part.clone() }
             }
         }
     }

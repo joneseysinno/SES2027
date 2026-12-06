@@ -153,10 +153,14 @@ pub mod spaces {
     // coordinates (ADR 0014). A survey is one fill; it found observations
     // (one fetched number each, e.g. USGS ground elevation) and terrain
     // grids (bare-earth elevation around the site, for Kzt).
-    // Next free id: 28.
     pub const SITE_SURVEY: SpaceDecl = SpaceDecl::new(25, "site_survey");
     pub const SITE_OBSERVATION: SpaceDecl = SpaceDecl::new(26, "site_observation");
     pub const TERRAIN_GRID: SpaceDecl = SpaceDecl::new(27, "terrain_grid");
+
+    // Framing (ADR 0015): the framing system a floor part calls out (its
+    // template and what this floor changes), linked by `part.system`.
+    // Members are derived, never stored. Next free id: 29.
+    pub const FRAMING_SYSTEM: SpaceDecl = SpaceDecl::new(28, "framing_system");
 }
 
 #[cfg(test)]

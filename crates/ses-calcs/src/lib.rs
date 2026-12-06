@@ -27,6 +27,7 @@ pub fn registry() -> Registry {
         .with(calc_members::BeamCalc)
         .with(calc_members::ColumnCalc)
         .with(calc_members::FoundationCalc)
+        .with(calc_members::FloorJoistCalc)
         .with(calc_wood_lateral::WoodDiaphragm)
         .with(calc_wood_lateral::WoodShearwall)
 }
