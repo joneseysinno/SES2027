@@ -7,11 +7,15 @@
 //! a query over the fields, so it is always in step with the model.
 
 mod drafting;
+mod drawings;
 mod ledger;
+mod library;
 mod sections;
 mod tree;
 
 pub use drafting::ProjectDraftingPage;
+pub use drawings::DrawingsHome;
+pub use library::LibraryEditor;
 pub use tree::DraftTree;
 
 /// The WebGL field view and the section painter, loaded once per window.

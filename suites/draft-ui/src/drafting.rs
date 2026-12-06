@@ -19,8 +19,30 @@ use crate::ledger::{Ledger, Picked, PickedDetail};
 use crate::sections::Sections;
 use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 
+/// The Drafting department: drawings (building parts placed from the
+/// library and seen as plans, elevations and 3D), the company library, and
+/// the field assemblies (fabricated pieces as distance fields).
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
+    let mut mode = use_signal(|| 0u8);
+    let modes = [(0u8, "Drawings"), (1, "Library"), (2, "Field assemblies")];
+    rsx! {
+        style { {crate::drawings::CSS} }
+        div { class: "dw-mode",
+            for (m, label) in modes {
+                button { key: "{m}", class: if mode() == m { "dw-chip on" } else { "dw-chip" }, onclick: move |_| mode.set(m), "{label}" }
+            }
+        }
+        match mode() {
+            0 => rsx! { crate::drawings::DrawingsHome { project: id() } },
+            1 => rsx! { crate::library::LibraryEditor {} },
+            _ => rsx! { FieldAssemblies { id } },
+        }
+    }
+}
+
+#[component]
+fn FieldAssemblies(id: ReadSignal<String>) -> Element {
     let mut version = use_signal(|| 0u32);
     let list = use_get::<Vec<AssemblySummary>>(move || {
         let _ = version();
@@ -131,7 +153,9 @@ pub(crate) fn stored(a: AssemblyDto) -> Stored<AssemblyDto> {
 
 #[component]
 fn AssemblyScreen(id: NodeRef, on_saved: EventHandler<()>) -> Element {
-    let doc = use_doc(Some(suite_draft::keys::assembly(id)), move || assembly_spec(id));
+    let doc = use_doc(Some(suite_draft::keys::assembly(id)), move || {
+        assembly_spec(id)
+    });
     let Some(doc) = doc else { return rsx! {} };
     // The list's counts follow each new revision.
     let revision = doc.revision();

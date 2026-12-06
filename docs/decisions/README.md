@@ -22,6 +22,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0014](0014-site-data-from-coordinates.md) | Site values (elevation, Kzt) are proposed from the site's coordinates | Accepted 2026-12-05 |
 | [0015](0015-framing-systems.md) | Floors call out a framing template; members, checks and schedules are derived | Accepted 2026-12-06 |
 | [0016](0016-plans-read-from-pdf.md) | Plans are read from the PDF's lines and proposed to the parts | Accepted 2026-12-06 |
+| [0017](0017-building-drafting-library-and-views.md) | Building drafting: a company library, 3D items, views as SVG | Accepted 2026-12-06 |
 
 ## Template
 

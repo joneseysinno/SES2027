@@ -159,8 +159,16 @@ pub mod spaces {
 
     // Framing (ADR 0015): the framing system a floor part calls out (its
     // template and what this floor changes), linked by `part.system`.
-    // Members are derived, never stored. Next free id: 29.
+    // Members are derived, never stored.
     pub const FRAMING_SYSTEM: SpaceDecl = SpaceDecl::new(28, "framing_system");
+
+    // Building drafting (ADR 0017): the company library of assemblies,
+    // elements and parts (no project: the whole company uses it), project
+    // drawings, and the items placed in them. "Sits on" is an edge
+    // (`draft.sits_on`), never a field. Next free id: 32.
+    pub const DRAFT_LIBRARY: SpaceDecl = SpaceDecl::new(29, "draft_library");
+    pub const DRAWING: SpaceDecl = SpaceDecl::new(30, "drawing");
+    pub const DRAWING_ITEM: SpaceDecl = SpaceDecl::new(31, "drawing_item");
 }
 
 #[cfg(test)]
