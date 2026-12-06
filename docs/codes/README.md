@@ -10,7 +10,7 @@ editions are loaded today:
 | ACI 318 | 318-19 | Ch. 5-7, 11, 13, 19-22, 24, 25 (all the retaining wall / foundation / beam clauses) |
 | AISC 360 | 360-16, 360-22 | B3, B4, D2, E3, F2, G2, H1, J2, J3 |
 | AWC NDS | 2018, 2024 | Ch. 2-4, Supplement Table 4A |
-| AWC SDPWS | 2021 | 4.1-4.3 (diaphragms, shear walls) |
+| AWC SDPWS | 2021 | 4.1-4.3 (diaphragms, shear walls); unit-shear and Co tables are the calculator subset, still flagged |
 | IBC | 2021, 2024 | 1605, 1806.2, 1807.2.3 (what SES cites) |
 | Utah IBC amendments | 2021, 2024 | 1613.1.1 snow in effective seismic weight |
 

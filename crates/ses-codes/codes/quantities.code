@@ -229,6 +229,7 @@ q lateral.aspect_factor | | Shear wall aspect ratio adjustment factor
 q lateral.co | | Shear capacity adjustment factor for perforated walls
 q lateral.sheathing_ratio | | Ratio of full-height sheathing to wall length
 q lateral.wind_ratio | | Ratio of wind to seismic nominal unit shear
+q lateral.wind_only | | Tabulated capacity applies to wind only (1 = yes)
 q steel.lambda_p | | Limiting width-to-thickness ratio for compact elements
 q steel.lambda_r | | Limiting width-to-thickness ratio for noncompact elements
 q steel.lc | in | Effective length for flexural buckling

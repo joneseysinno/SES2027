@@ -142,3 +142,306 @@ fn seismic_strength_combination_reads_the_adopted_snow_factor() {
     assert_eq!(Some(e.snow), t22.value(&["6"], "fS"));
     assert_eq!(e.loc, "2.3.6 (6)");
 }
+
+fn lookups(edition: &str, loc: &str) -> &'static [LookupDef] {
+    &catalog()
+        .edition(edition)
+        .unwrap()
+        .provision(loc)
+        .unwrap()
+        .lookups
+}
+
+fn eq(a: f64, b: f64) -> bool {
+    (a - b).abs() < 1e-9
+}
+
+#[test]
+fn sdpws_diaphragm_tables_match_ses_wood() {
+    use ses_wood::diaphragm::{
+        CommonNail, FramingFace, LookupKey, NailSpacing, PanelCase, PanelGrade, PanelMaterial,
+        PanelThickness, lookup as dia_lookup,
+    };
+
+    let thickness = |s: &str| match s {
+        "3/8" => PanelThickness::T3_8,
+        "7/16" => PanelThickness::T7_16,
+        "15/32" => PanelThickness::T15_32,
+        "19/32" => PanelThickness::T19_32,
+        other => panic!("thickness {other}"),
+    };
+    let nail = |s: &str| match s {
+        "6d" => CommonNail::N6d,
+        "8d" => CommonNail::N8d,
+        "10d" => CommonNail::N10d,
+        other => panic!("nail {other}"),
+    };
+    let face = |s: &str| match s {
+        "2in" => FramingFace::TwoInch,
+        "3in" => FramingFace::ThreeInch,
+        other => panic!("face {other}"),
+    };
+    let spacing = |s: &str| match s {
+        "6in" => NailSpacing::S6,
+        "4in" => NailSpacing::S4,
+        "2.5in" => NailSpacing::S2_5,
+        "2in" => NailSpacing::S2,
+        other => panic!("spacing {other}"),
+    };
+
+    let tabs = lookups("SDPWS 2021", "Table 4.2A");
+    assert_eq!(tabs.len(), 2);
+    for row in &tabs[0].rows {
+        let [t, n, f, s] = row.keys.as_slice() else {
+            panic!("blocked row keys {:?}", row.keys);
+        };
+        let key = LookupKey {
+            grade: PanelGrade::RatedSheathing,
+            material: PanelMaterial::Osb,
+            thickness: thickness(t),
+            nail: nail(n),
+            blocked: true,
+            case: PanelCase::Case1,
+            face: face(f),
+            spacing: spacing(s),
+            high_load: false,
+        };
+        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
+        let ply = LookupKey {
+            material: PanelMaterial::Plywood,
+            ..key
+        };
+        let e = dia_lookup(ply).unwrap();
+        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+    }
+    for row in &tabs[1].rows {
+        let [t, n, g] = row.keys.as_slice() else {
+            panic!("unblocked row keys {:?}", row.keys);
+        };
+        let case = match g.as_str() {
+            "case1" => PanelCase::Case1,
+            "cases2-6" => PanelCase::Case3,
+            other => panic!("case_group {other}"),
+        };
+        let key = LookupKey {
+            grade: PanelGrade::RatedSheathing,
+            material: PanelMaterial::Osb,
+            thickness: thickness(t),
+            nail: nail(n),
+            blocked: false,
+            case,
+            face: FramingFace::TwoInch,
+            spacing: NailSpacing::S6,
+            high_load: false,
+        };
+        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
+        let ply = LookupKey {
+            material: PanelMaterial::Plywood,
+            ..key
+        };
+        let e = dia_lookup(ply).unwrap();
+        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+    }
+
+    let high = &lookups("SDPWS 2021", "Table 4.2C")[0];
+    for row in &high.rows {
+        let [t, n, s] = row.keys.as_slice() else {
+            panic!("high-load row keys {:?}", row.keys);
+        };
+        let key = LookupKey {
+            grade: PanelGrade::RatedSheathing,
+            material: PanelMaterial::Osb,
+            thickness: thickness(t),
+            nail: nail(n),
+            blocked: true,
+            case: PanelCase::Case1,
+            face: FramingFace::ThreeInch,
+            spacing: spacing(s),
+            high_load: true,
+        };
+        let e = dia_lookup(key).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
+        let ply = LookupKey {
+            material: PanelMaterial::Plywood,
+            ..key
+        };
+        let e = dia_lookup(ply).unwrap();
+        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+    }
+}
+
+#[test]
+fn sdpws_shearwall_tables_match_ses_wood() {
+    use ses_wood::diaphragm::{CommonNail, FramingFace, PanelGrade, PanelMaterial, PanelThickness};
+    use ses_wood::shearwall::{
+        EdgeSpacing, FiberboardSpacing, FiberboardThickness, GypsumEdgeSpacing, GypsumFastener,
+        GypsumOrientation, GypsumThickness, LumberLayout, PlasterFastener, PlasterSpacing,
+        SheathingFace, lookup_face, perforated_co,
+    };
+
+    let thickness = |s: &str| match s {
+        "3/8" => PanelThickness::T3_8,
+        "7/16" => PanelThickness::T7_16,
+        "15/32" => PanelThickness::T15_32,
+        "19/32" => PanelThickness::T19_32,
+        other => panic!("thickness {other}"),
+    };
+    let nail = |s: &str| match s {
+        "6d" => CommonNail::N6d,
+        "8d" => CommonNail::N8d,
+        "10d" => CommonNail::N10d,
+        other => panic!("nail {other}"),
+    };
+    let edge = |s: &str| match s {
+        "6in" => EdgeSpacing::S6,
+        "4in" => EdgeSpacing::S4,
+        "3in" => EdgeSpacing::S3,
+        "2in" => EdgeSpacing::S2,
+        other => panic!("edge {other}"),
+    };
+    let grade = |s: &str| match s {
+        "rated" => PanelGrade::RatedSheathing,
+        "struct_I" => PanelGrade::StructuralI,
+        other => panic!("grade {other}"),
+    };
+
+    let tabs = lookups("SDPWS 2021", "Table 4.3A");
+    assert_eq!(tabs.len(), 2);
+    for row in &tabs[0].rows {
+        let [g, t, n, s, b] = row.keys.as_slice() else {
+            panic!("wsp row keys {:?}", row.keys);
+        };
+        let blocked = b == "blocked";
+        let spacing = edge(s);
+        let framing = if matches!(spacing, EdgeSpacing::S3 | EdgeSpacing::S2) {
+            FramingFace::ThreeInch
+        } else {
+            FramingFace::TwoInch
+        };
+        let make = |material| SheathingFace::WoodStructuralPanel {
+            grade: grade(g),
+            material,
+            thickness: thickness(t),
+            nail: nail(n),
+            spacing,
+            face: framing,
+            blocked,
+            inside_face_holdown: false,
+        };
+        let e = lookup_face(&make(PanelMaterial::Osb)).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(e.ga, row.values[1].unwrap()), "Ga_osb {:?}", row.keys);
+        let e = lookup_face(&make(PanelMaterial::Plywood)).unwrap();
+        assert!(eq(e.ga, row.values[2].unwrap()), "Ga_ply {:?}", row.keys);
+    }
+    for row in &tabs[1].rows {
+        let [t, s] = row.keys.as_slice() else {
+            panic!("fiberboard row keys {:?}", row.keys);
+        };
+        let thickness = match t.as_str() {
+            "1/2" => FiberboardThickness::Half,
+            "25/32" => FiberboardThickness::TwentyFiveThirtySeconds,
+            other => panic!("fb thickness {other}"),
+        };
+        let spacing = match s.as_str() {
+            "4in" => FiberboardSpacing::S4,
+            "3in" => FiberboardSpacing::S3,
+            "2in" => FiberboardSpacing::S2,
+            other => panic!("fb spacing {other}"),
+        };
+        let face = SheathingFace::Fiberboard { thickness, spacing };
+        let e = lookup_face(&face).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(e.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(e.ga, row.values[1].unwrap()), "Ga {:?}", row.keys);
+        let wind_only = row.values[2].unwrap() > 0.5;
+        assert_eq!(e.wind_only, wind_only, "wind_only {:?}", row.keys);
+    }
+
+    let tabs = lookups("SDPWS 2021", "Table 4.3C");
+    assert_eq!(tabs.len(), 2);
+    for row in &tabs[0].rows {
+        let [t, f, e, b] = row.keys.as_slice() else {
+            panic!("gypsum row keys {:?}", row.keys);
+        };
+        let thickness = match t.as_str() {
+            "1/2" => GypsumThickness::Half,
+            "5/8" => GypsumThickness::FiveEighths,
+            other => panic!("gyp thickness {other}"),
+        };
+        let fastener = match f.as_str() {
+            "nail" => GypsumFastener::Nail,
+            "screw" => GypsumFastener::Screw,
+            other => panic!("gyp fastener {other}"),
+        };
+        let edge = match e.as_str() {
+            "7in" => GypsumEdgeSpacing::S7,
+            "4in" => GypsumEdgeSpacing::S4,
+            other => panic!("gyp edge {other}"),
+        };
+        let face = SheathingFace::Gypsum {
+            thickness,
+            fastener,
+            edge_spacing: edge,
+            blocked: b == "blocked",
+            orientation: GypsumOrientation::Parallel,
+        };
+        let cap = lookup_face(&face).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(cap.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(cap.ga, row.values[1].unwrap()), "Ga {:?}", row.keys);
+    }
+    for row in &tabs[1].rows {
+        let [f, s] = row.keys.as_slice() else {
+            panic!("plaster row keys {:?}", row.keys);
+        };
+        let fastener = match f.as_str() {
+            "no11" => PlasterFastener::NailNo11,
+            "no12" => PlasterFastener::NailNo12,
+            other => panic!("plaster fastener {other}"),
+        };
+        let spacing = match s.as_str() {
+            "6in" => PlasterSpacing::S6,
+            "4in" => PlasterSpacing::S4,
+            other => panic!("plaster spacing {other}"),
+        };
+        let face = SheathingFace::Plaster { fastener, spacing };
+        let cap = lookup_face(&face).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(cap.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(cap.ga, row.values[1].unwrap()), "Ga {:?}", row.keys);
+    }
+
+    let lumber = &lookups("SDPWS 2021", "Table 4.3D")[0];
+    for row in &lumber.rows {
+        let [layout] = row.keys.as_slice() else {
+            panic!("lumber row keys {:?}", row.keys);
+        };
+        let layout = match layout.as_str() {
+            "horizontal" => LumberLayout::Horizontal,
+            "single_diagonal" => LumberLayout::SingleDiagonal,
+            "double_diagonal" => LumberLayout::DoubleDiagonal,
+            other => panic!("layout {other}"),
+        };
+        let face = SheathingFace::Lumber { layout };
+        let cap = lookup_face(&face).unwrap_or_else(|err| panic!("{row:?}: {err}"));
+        assert!(eq(cap.vn, row.values[0].unwrap()), "vn {:?}", row.keys);
+        assert!(eq(cap.ga, row.values[1].unwrap()), "Ga {:?}", row.keys);
+    }
+
+    let co = &lookups("SDPWS 2021", "Table 4.3.5.6")[0];
+    let opening_ratios = [1.0 / 3.0, 0.5, 2.0 / 3.0, 5.0 / 6.0, 1.0];
+    for row in &co.rows {
+        let pct: f64 = row.keys[0].parse().unwrap();
+        for (i, &ratio) in opening_ratios.iter().enumerate() {
+            let got = perforated_co(pct / 100.0, ratio).unwrap();
+            let want = row.values[i].unwrap();
+            assert!(
+                eq(got, want),
+                "Co at {pct}% opening {ratio}: wood {got} library {want}"
+            );
+        }
+    }
+}
