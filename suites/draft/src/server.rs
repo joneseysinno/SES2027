@@ -1,6 +1,6 @@
 //! Server side of the drafting suite.
 
-mod drawings;
+mod building;
 mod routes;
 mod service;
 

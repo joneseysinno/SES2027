@@ -85,6 +85,7 @@ pub struct DraftService {
     indexed: Mutex<HashMap<NodeRef, (u32, Vec<String>)>>,
     options: Options,
     pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
+    pub(super) building: Arc<dyn ses_ports::BuildingSource>,
 }
 
 /// Point spacing for the field view when the caller does not ask.
@@ -107,7 +108,14 @@ impl DraftService {
             indexed: Mutex::new(HashMap::new()),
             options: Options::default(),
             changes: Arc::new(ses_ports::NoChanges),
+            building: Arc::new(ses_ports::NoBuilding),
         }
+    }
+
+    /// Where the project's building (the criteria's assemblies) is read.
+    pub fn with_building(mut self, building: Arc<dyn ses_ports::BuildingSource>) -> Self {
+        self.building = building;
+        self
     }
 
     /// Announce saves on the server's change feed (see `ses_ports::changes`).

@@ -8,6 +8,7 @@ mod routes;
 mod settings;
 mod shell;
 mod vault;
+mod windows;
 
 use std::time::Duration;
 
@@ -148,7 +149,9 @@ fn SignedIn(principal: Principal) -> Element {
     // One store for every document screens edit. It sits above the router, so
     // leaving a page never cancels a save (see docs/architecture/saving.md).
     let docs = ses_ui::provide_doc_store();
-    save_before_closing(docs);
+    // Screens in windows of their own (the node editor), closed with this one.
+    let opened = windows::provide(principal.clone());
+    save_before_closing(docs, Some(opened));
     // One timer for the whole app (the server keeps it; see suite-plan-ui).
     suite_plan_ui::provide_timer();
     rsx! { Router::<Route> {} }
@@ -158,7 +161,8 @@ fn SignedIn(principal: Principal) -> Element {
 /// While signed in, the close button hides the window instead; the open
 /// documents are sent, then the window really closes (after at most
 /// `SAVE_BEFORE_LEAVING`, so a dead server cannot keep the app alive).
-fn save_before_closing(docs: ses_ui::DocStore) {
+/// The main window passes the windows it opened, which close with it.
+pub(crate) fn save_before_closing(docs: ses_ui::DocStore, opened: Option<windows::Opened>) {
     let window = dioxus::desktop::use_window();
     use_hook({
         let window = window.clone();
@@ -182,7 +186,11 @@ fn save_before_closing(docs: ses_ui::DocStore) {
             closing.set(true);
             let docs = docs.clone();
             let window = window.clone();
+            let opened = opened.clone();
             spawn(async move {
+                if let Some(o) = &opened {
+                    o.close_all();
+                }
                 if !docs.flush_and_wait(SAVE_BEFORE_LEAVING).await {
                     eprintln!("closing with unsaved edits: the server could not be reached");
                 }

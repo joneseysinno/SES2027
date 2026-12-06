@@ -1,6 +1,7 @@
 # 0017 Building drafting: a company library, 3D items, views as SVG
 
-Status: Accepted 2026-12-06 (round 1)
+Status: Accepted 2026-12-06 (round 1). Superseded by 0018 (no stored
+coordinates; one relational tree; 2D sheets only).
 Context: aj wants a drafting suite like a drafting program: add
 assemblies, elements and parts from a library into a drawing window, see
 them as 2D views, and use SVG now for the pictures and later for the

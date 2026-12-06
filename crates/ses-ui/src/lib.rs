@@ -26,27 +26,23 @@ mod layout;
 mod scope;
 mod time;
 mod tree;
+mod windows;
 
 pub use action::{Action, use_action};
-pub use expr::SLOPE_UNIT;
 pub use components::{
     Badge, Banner, ClickableRow, ConfirmButton, EmptyState, InputButton, KeyValue, ProjectLabel,
     RequireRole, Stat, Stats, Status, Tone, TotalLine, status_badge,
 };
-pub use layout::{
-    Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
-    Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
-};
-pub use doc::{
-    Doc, DocForm, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store,
-    rebase, use_doc, use_doc_form, use_doc_store,
-};
-pub use time::sleep;
 pub use data::{
     Directory, PersonName, person_name, provide_directory, use_directory, use_get, use_get_when,
     use_projects,
 };
 use dioxus::prelude::*;
+pub use doc::{
+    Doc, DocForm, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store,
+    rebase, use_doc, use_doc_form, use_doc_store,
+};
+pub use expr::SLOPE_UNIT;
 pub use expr::{evaluate as evaluate_expression, format_number};
 pub use fields::{
     Checkbox, Citation, EngineerInput, EngineerOutput, Field, NumberField, ProjectSelect, TextArea,
@@ -54,6 +50,10 @@ pub use fields::{
 };
 pub use gallery::UiGallery;
 pub use icons::Icon;
+pub use layout::{
+    Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
+    Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
+};
 pub use scope::{
     is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,
     use_route_path,
@@ -61,7 +61,11 @@ pub use scope::{
 use ses_ports::Principal;
 pub use ses_ports::client::{ApiClient, ApiError};
 pub use ses_ports::fmt::{fmt_money, hours_minutes, parse_duration, parse_money, stamp, today};
+pub use time::sleep;
 pub use tree::{TreeEmpty, TreeGroup, TreeLeaf};
+pub use windows::{
+    WindowRequest, Windows, provide_windows, share_pick, shared_pick, use_shared_pick, use_windows,
+};
 
 /// The application stylesheet. The shell injects it once.
 pub const CSS: &str = include_str!("../assets/ses.css");
