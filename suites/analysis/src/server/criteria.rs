@@ -799,6 +799,19 @@ impl CriteriaSource {
     }
 }
 
+/// Drafting reads the building through this (ADR 0018).
+impl ses_ports::BuildingSource for CriteriaSource {
+    fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        if self.graph.follow(&project, kinds::CRITERIA, "criteria")?.is_none() {
+            return Ok(None);
+        }
+        let criteria = load_criteria(self.graph.as_ref(), project)?;
+        let value = serde_json::to_value(&criteria.building.parts)
+            .map_err(|e| SesError::Internal(format!("building did not serialize: {e}")))?;
+        Ok(Some(value))
+    }
+}
+
 impl PortSource for CriteriaSource {
     fn kind(&self) -> PortKind {
         PortKind::Criteria

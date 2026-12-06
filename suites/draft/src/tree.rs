@@ -1,0 +1,617 @@
+//! The building as one node tree, placed by relationships (ADR 0018).
+//!
+//! The top of the tree is the building of ADR 0013 (`ses_criteria::parts`):
+//! foundations, floors, walls, roofs, beams and post lines, placed by `on`,
+//! `attached`, `held` and `beside`. Under each of those assemblies hang its
+//! elements (rims, joists, beams, headers, studs, plates, trusses, rafters),
+//! layers (sheathing) and parts (one piece: a ply).
+//!
+//! No node stores where it is. A node has a parent (what it belongs to) and
+//! sizes; **relationships** between named faces place it:
+//!
+//! * `between` two parallel faces sets its two ends (it runs between them);
+//! * `along` a face, flush on one side, sets where it is across;
+//! * `offset_from` a face sets where it is across, at a distance;
+//! * `repeats` from a face, at a spacing, up to a face, makes it a pattern
+//!   (one record, many stations);
+//! * `sits_on` faces sets its bottom; `flush` sets its top or bottom to a
+//!   face; `in` hosts an opening.
+//!
+//! [`Tree::solve`] works the geometry out (in memory, never stored) and
+//! flags what it cannot place instead of guessing. Lengths in formulas are
+//! inches; solved geometry is feet, like `ses_criteria::parts`.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use ses_criteria::parts::Structure;
+
+pub mod library;
+pub mod rickert;
+pub mod sheet;
+mod solve;
+pub mod svg;
+#[cfg(test)]
+mod tests;
+
+pub use library::{AppliesTo, Template, builtins, frame_building};
+pub use solve::{Flag, Member, Plane, Solved};
+
+/// A named face of a node. Relationships attach to faces, never to points.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Face {
+    Top,
+    Bottom,
+    North,
+    East,
+    South,
+    West,
+    /// The side toward the middle of the assembly it belongs to.
+    Inside,
+    /// The side away from the middle of its assembly (a wall's outside).
+    Outside,
+    /// The end where it starts along its run (west or south).
+    Start,
+    /// The end where it finishes along its run (east or north).
+    End,
+    /// Its centre line.
+    Axis,
+}
+
+impl Face {
+    pub const ALL: [Face; 11] = [
+        Face::Top,
+        Face::Bottom,
+        Face::North,
+        Face::East,
+        Face::South,
+        Face::West,
+        Face::Inside,
+        Face::Outside,
+        Face::Start,
+        Face::End,
+        Face::Axis,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Face::Top => "top",
+            Face::Bottom => "bottom",
+            Face::North => "north face",
+            Face::East => "east face",
+            Face::South => "south face",
+            Face::West => "west face",
+            Face::Inside => "inside",
+            Face::Outside => "outside",
+            Face::Start => "start end",
+            Face::End => "finish end",
+            Face::Axis => "centre line",
+        }
+    }
+}
+
+/// A face of a node: `node` is an element id or an assembly (part) id.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct FaceRef {
+    pub node: String,
+    pub face: Face,
+}
+
+pub fn face(node: &str, face: Face) -> FaceRef {
+    FaceRef {
+        node: node.to_string(),
+        face,
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Level {
+    /// A joist, rim, stud, plate, beam, truss, rafter, header, blocking.
+    #[default]
+    Element,
+    /// A layer laid over its assembly: sheathing, flooring, ceiling.
+    Layer,
+    /// One piece of an element: a ply, a flange.
+    Part,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Rim,
+    Joist,
+    Beam,
+    Header,
+    Blocking,
+    Plate,
+    Stud,
+    Truss,
+    Rafter,
+    Post,
+    Sheathing,
+    Finish,
+    Ply,
+    /// A hole in its assembly (a stair): patterns of the same assembly stop
+    /// at it.
+    Opening,
+}
+
+impl Kind {
+    pub const ALL: [Kind; 14] = [
+        Kind::Rim,
+        Kind::Joist,
+        Kind::Beam,
+        Kind::Header,
+        Kind::Blocking,
+        Kind::Plate,
+        Kind::Stud,
+        Kind::Truss,
+        Kind::Rafter,
+        Kind::Post,
+        Kind::Sheathing,
+        Kind::Finish,
+        Kind::Ply,
+        Kind::Opening,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Kind::Rim => "Rim",
+            Kind::Joist => "Joists",
+            Kind::Beam => "Beam",
+            Kind::Header => "Header",
+            Kind::Blocking => "Blocking",
+            Kind::Plate => "Plate",
+            Kind::Stud => "Studs",
+            Kind::Truss => "Trusses",
+            Kind::Rafter => "Rafters",
+            Kind::Post => "Post",
+            Kind::Sheathing => "Sheathing",
+            Kind::Finish => "Finish",
+            Kind::Ply => "Ply",
+            Kind::Opening => "Opening",
+        }
+    }
+
+    /// Covers its assembly's plan rather than running along a line.
+    pub fn layer(self) -> bool {
+        matches!(self, Kind::Sheathing | Kind::Finish)
+    }
+
+    /// Its height comes from the roof it belongs to (it slopes).
+    pub fn sloped(self) -> bool {
+        matches!(self, Kind::Truss | Kind::Rafter)
+    }
+
+    pub fn level(self) -> Level {
+        match self {
+            Kind::Sheathing | Kind::Finish => Level::Layer,
+            Kind::Ply => Level::Part,
+            _ => Level::Element,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// In the structure: sets heights, carries load, drawn on S sheets.
+    #[default]
+    Structural,
+    /// Flooring, ceilings: drawn on A sheets, never in the building height.
+    Architectural,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Node {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// What it belongs to: an assembly (part) id or another node id.
+    pub parent: String,
+    pub kind: Kind,
+    /// Tag drawn on the sheets ("B2-1").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mark: String,
+    /// What it is, as called out ("11 7/8\" TJI 210").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub spec: String,
+    /// Width across its run, inches (a formula).
+    #[serde(default)]
+    pub b: String,
+    /// Depth, inches (a formula).
+    #[serde(default)]
+    pub d: String,
+    /// More numbers its formulas may use (`spacing`, `bottom_pitch`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub params: BTreeMap<String, String>,
+    #[serde(default)]
+    pub role: Role,
+}
+
+impl Node {
+    pub fn new(id: &str, name: &str, parent: &str, kind: Kind) -> Self {
+        Node {
+            id: id.into(),
+            name: name.into(),
+            parent: parent.into(),
+            kind,
+            mark: String::new(),
+            spec: String::new(),
+            b: String::new(),
+            d: String::new(),
+            params: BTreeMap::new(),
+            role: Role::Structural,
+        }
+    }
+    pub fn size(mut self, b: &str, d: &str) -> Self {
+        self.b = b.into();
+        self.d = d.into();
+        self
+    }
+    pub fn mark(mut self, m: &str) -> Self {
+        self.mark = m.into();
+        self
+    }
+    pub fn spec(mut self, s: &str) -> Self {
+        self.spec = s.into();
+        self
+    }
+    pub fn param(mut self, k: &str, v: &str) -> Self {
+        self.params.insert(k.into(), v.into());
+        self
+    }
+    pub fn label(&self) -> &str {
+        if self.name.is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    #[default]
+    Drafter,
+    Template,
+    Engineer,
+    /// Read from a drawing set (ADR 0016).
+    Pdf,
+    Ai,
+}
+
+impl Source {
+    pub const ALL: [Source; 5] = [
+        Source::Drafter,
+        Source::Template,
+        Source::Engineer,
+        Source::Pdf,
+        Source::Ai,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            Source::Drafter => "drafter",
+            Source::Template => "template",
+            Source::Engineer => "engineer",
+            Source::Pdf => "read from PDF",
+            Source::Ai => "AI",
+        }
+    }
+}
+
+/// What every relationship carries besides its own numbers.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Default)]
+pub struct Props {
+    /// AI may not change it.
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub source: Source,
+    /// Touches only: not on the load path (a reference wall).
+    #[serde(default)]
+    pub touches_only: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "rel", rename_all = "snake_case")]
+pub enum Rel {
+    /// Runs between two parallel faces; `past_a`/`past_b` run on past them
+    /// (an overhang), inches.
+    Between {
+        a: FaceRef,
+        b: FaceRef,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        past_a: String,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        past_b: String,
+    },
+    /// Runs along a face; its `flush` side (inside, outside or axis) lies on
+    /// the face, moved `offset` inches toward the middle of its assembly.
+    Along {
+        face: FaceRef,
+        #[serde(default = "outside")]
+        flush: Face,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        offset: String,
+    },
+    /// Its `own` face (centre line by default) is `offset` inches from a
+    /// face: into the assembly from an assembly's face, away from an
+    /// element's face.
+    OffsetFrom {
+        face: FaceRef,
+        offset: String,
+        #[serde(default = "axis")]
+        own: Face,
+    },
+    /// A pattern: the first one `first` inches (default one spacing) from
+    /// `from`, then every `spacing` inches, short of `up_to`.
+    Repeats {
+        from: FaceRef,
+        spacing: String,
+        up_to: FaceRef,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        first: String,
+        /// Spacing allowed, inches (a flag when outside).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        range: Option<[f64; 2]>,
+    },
+    /// Its bottom bears on the highest of these faces.
+    SitsOn { on: Vec<FaceRef> },
+    /// Its `own` top or bottom is level with a face (plus `offset` inches).
+    Flush {
+        own: Face,
+        with: FaceRef,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        offset: String,
+    },
+}
+
+fn outside() -> Face {
+    Face::Outside
+}
+fn axis() -> Face {
+    Face::Axis
+}
+
+impl Rel {
+    pub fn label(&self) -> &'static str {
+        match self {
+            Rel::Between { .. } => "runs between",
+            Rel::Along { .. } => "runs along",
+            Rel::OffsetFrom { .. } => "is offset from",
+            Rel::Repeats { .. } => "repeats",
+            Rel::SitsOn { .. } => "sits on",
+            Rel::Flush { .. } => "is flush with",
+        }
+    }
+
+    /// Every face it names.
+    pub fn faces(&self) -> Vec<&FaceRef> {
+        match self {
+            Rel::Between { a, b, .. } => vec![a, b],
+            Rel::Along { face, .. } | Rel::OffsetFrom { face, .. } => vec![face],
+            Rel::Repeats { from, up_to, .. } => vec![from, up_to],
+            Rel::SitsOn { on } => on.iter().collect(),
+            Rel::Flush { with, .. } => vec![with],
+        }
+    }
+
+    pub fn faces_mut(&mut self) -> Vec<&mut FaceRef> {
+        match self {
+            Rel::Between { a, b, .. } => vec![a, b],
+            Rel::Along { face, .. } | Rel::OffsetFrom { face, .. } => vec![face],
+            Rel::Repeats { from, up_to, .. } => vec![from, up_to],
+            Rel::SitsOn { on } => on.iter_mut().collect(),
+            Rel::Flush { with, .. } => vec![with],
+        }
+    }
+
+    /// Which of the three things it fixes: run (ends), across, vertical.
+    pub fn fixes(&self) -> &'static str {
+        match self {
+            Rel::Between { .. } => "run",
+            Rel::Along { .. } | Rel::OffsetFrom { .. } | Rel::Repeats { .. } => "across",
+            Rel::SitsOn { .. } | Rel::Flush { .. } => "vertical",
+        }
+    }
+
+    /// The relationships a drafter can add, in the editor's words.
+    pub const KINDS: [(&'static str, &'static str); 6] = [
+        ("between", "runs between"),
+        ("along", "runs along"),
+        ("offset_from", "is offset from"),
+        ("repeats", "repeats"),
+        ("sits_on", "sits on"),
+        ("flush", "is flush with"),
+    ];
+
+    /// A fresh relationship of a kind, aimed at `target`.
+    pub fn blank(kind: &str, target: &str) -> Option<Rel> {
+        let f = |x| face(target, x);
+        Some(match kind {
+            "between" => Rel::Between {
+                a: f(Face::Inside),
+                b: f(Face::Inside),
+                past_a: String::new(),
+                past_b: String::new(),
+            },
+            "along" => Rel::Along {
+                face: f(Face::Outside),
+                flush: Face::Outside,
+                offset: String::new(),
+            },
+            "offset_from" => Rel::OffsetFrom {
+                face: f(Face::West),
+                offset: "0".into(),
+                own: Face::Axis,
+            },
+            "repeats" => Rel::Repeats {
+                from: f(Face::Inside),
+                spacing: "16".into(),
+                up_to: f(Face::Inside),
+                first: String::new(),
+                range: None,
+            },
+            "sits_on" => Rel::SitsOn {
+                on: vec![f(Face::Top)],
+            },
+            "flush" => Rel::Flush {
+                own: Face::Top,
+                with: f(Face::Top),
+                offset: String::new(),
+            },
+            _ => return None,
+        })
+    }
+}
+
+/// One relationship as stored: the node it places, what it says, and its
+/// properties. Stored as an edge from the node to the faces' nodes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Link {
+    pub node: String,
+    #[serde(flatten)]
+    pub rel: Rel,
+    #[serde(default)]
+    pub props: Props,
+}
+
+/// The elements, layers and parts under a building's assemblies, and the
+/// relationships that place them. Together with the `Structure` they are
+/// the whole building.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Tree {
+    #[serde(default)]
+    pub nodes: Vec<Node>,
+    #[serde(default)]
+    pub links: Vec<Link>,
+    /// Numbers on assemblies the parts do not hold yet: a wall's or a
+    /// foundation wall's thickness `t` (inches).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub assembly: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+impl Tree {
+    pub fn node(&self, id: &str) -> Option<&Node> {
+        self.nodes.iter().find(|n| n.id == id)
+    }
+
+    pub fn node_mut(&mut self, id: &str) -> Option<&mut Node> {
+        self.nodes.iter_mut().find(|n| n.id == id)
+    }
+
+    pub fn add(&mut self, n: Node) -> String {
+        let id = n.id.clone();
+        self.nodes.push(n);
+        id
+    }
+
+    pub fn link(&mut self, node: &str, rel: Rel) {
+        self.links.push(Link {
+            node: node.into(),
+            rel,
+            props: Props::default(),
+        });
+    }
+
+    /// The relationships that place `node`, with their index.
+    pub fn links_of(&self, node: &str) -> Vec<(usize, &Link)> {
+        self.links
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.node == node)
+            .collect()
+    }
+
+    /// The relationships that name a face of `node` ("used by").
+    pub fn used_by(&self, node: &str) -> Vec<(usize, &Link)> {
+        self.links
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.node != node && l.rel.faces().iter().any(|f| f.node == node))
+            .collect()
+    }
+
+    pub fn children(&self, parent: &str) -> Vec<&Node> {
+        self.nodes.iter().filter(|n| n.parent == parent).collect()
+    }
+
+    /// The assembly (part id) a node belongs to.
+    pub fn assembly_of<'a>(&'a self, id: &'a str) -> &'a str {
+        let mut at = id;
+        for _ in 0..64 {
+            match self.node(at) {
+                Some(n) => at = &n.parent,
+                None => return at,
+            }
+        }
+        at
+    }
+
+    /// A fresh node id `{prefix}{n}`.
+    pub fn next_id(&self, prefix: &str, s: &Structure) -> String {
+        (1..)
+            .map(|n| format!("{prefix}{n}"))
+            .find(|id| self.node(id).is_none() && s.part(id).is_none())
+            .unwrap_or_default()
+    }
+
+    /// Remove a node, its children and every relationship that names them.
+    pub fn remove(&mut self, id: &str) {
+        let mut gone = vec![id.to_string()];
+        let mut i = 0;
+        while i < gone.len() {
+            let kids: Vec<String> = self
+                .nodes
+                .iter()
+                .filter(|n| n.parent == gone[i])
+                .map(|n| n.id.clone())
+                .collect();
+            gone.extend(kids);
+            i += 1;
+        }
+        self.nodes.retain(|n| !gone.contains(&n.id));
+        self.links.retain(|l| {
+            !gone.contains(&l.node) && !l.rel.faces().iter().any(|f| gone.contains(&f.node))
+        });
+    }
+
+    /// Copy a node (and its children) with its own relationships; faces it
+    /// names stay the same. Returns the new id.
+    pub fn duplicate(&mut self, id: &str, s: &Structure) -> Option<String> {
+        let n = self.node(id)?.clone();
+        let new = self.next_id(
+            &id.trim_end_matches(|c: char| c.is_ascii_digit())
+                .to_string(),
+            s,
+        );
+        let mut copy = n.clone();
+        copy.id = new.clone();
+        copy.name = format!("{} copy", n.label());
+        self.nodes.push(copy);
+        let rels: Vec<Link> = self
+            .links
+            .iter()
+            .filter(|l| l.node == id)
+            .cloned()
+            .collect();
+        for mut l in rels {
+            l.node = new.clone();
+            self.links.push(l);
+        }
+        Some(new)
+    }
+
+    /// A number set on an assembly (inches), or `default`.
+    pub fn assembly_num(&self, part: &str, key: &str, default: f64) -> f64 {
+        self.assembly
+            .get(part)
+            .and_then(|m| m.get(key))
+            .and_then(|v| crate::expr::eval(v, &Default::default()).ok())
+            .unwrap_or(default)
+    }
+}

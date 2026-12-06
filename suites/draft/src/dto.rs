@@ -193,67 +193,58 @@ pub struct SimilarHit {
     pub score: f32,
 }
 
-// --- building drafting ----------------------------------------------------
+// --- building tree (ADR 0018) ---------------------------------------------
 
-use crate::drawing::{Drawing, Item};
+use crate::tree::{Template, Tree};
 
-/// One item of the library: built in (ships with SES) or the company's own.
+/// One template of the library: built in (ships with SES) or the company's
+/// own. A template is a relational subtree an assembly calls out.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LibraryEntry {
     /// None for a built-in.
     pub id: Option<NodeRef>,
     pub builtin: bool,
-    pub item: Item,
+    pub template: Template,
     pub revision: u32,
     pub updated_at: i64,
     pub can_edit: bool,
 }
 
 impl LibraryEntry {
-    /// What a placed item records as its source.
+    /// What a node made from it records as its source.
     pub fn source(&self) -> String {
         match self.id {
             Some(id) => format!("library:{id}"),
-            None => format!("builtin:{}", self.item.key),
+            None => format!("builtin:{}", self.template.key),
         }
     }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SaveLibraryItem {
-    /// 0 for a new item; otherwise the revision this edit is based on.
+    /// 0 for a new template; otherwise the revision this edit is based on.
     pub revision: u32,
-    pub item: Item,
+    pub template: Template,
 }
 
+/// A project's building: the assemblies (owned by the criteria, read
+/// only here) and the tree of elements hung under them.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct DrawingSummary {
-    pub id: NodeRef,
+pub struct TreeDto {
     pub project: NodeRef,
-    pub name: String,
-    pub items: usize,
+    /// `ses_criteria::parts::Structure` JSON; null when the criteria have
+    /// no building yet.
+    pub building: Option<serde_json::Value>,
+    pub tree: Tree,
+    /// 0 until the tree is first saved.
     pub revision: u32,
     pub updated_at: i64,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct DrawingDto {
-    #[serde(flatten)]
-    pub summary: DrawingSummary,
-    pub drawing: Drawing,
     pub can_edit: bool,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
-pub struct NewDrawing {
-    pub name: String,
-    /// Start from the two-storey starter instead of an empty window.
-    #[serde(default)]
-    pub starter: bool,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct SaveDrawing {
+pub struct SaveTree {
+    /// The revision this edit is based on (0 for the first save).
     pub revision: u32,
-    pub drawing: Drawing,
+    pub tree: Tree,
 }

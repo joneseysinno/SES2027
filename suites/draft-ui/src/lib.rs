@@ -3,19 +3,20 @@
 //! relations found from them (findings, joints, parts, bores, zones), and
 //! sections cut through them.
 //!
-//! This is not a drawing window. Nothing here draws lines; every picture is
-//! a query over the fields, so it is always in step with the model.
+//! The building side (ADR 0018) is one relational node tree: the sheets
+//! ([`BuildingSheets`]) are drawn from it, and it is edited in the node
+//! editor ([`NodeEditorWindow`]), which opens in its own window.
 
+mod building;
 mod drafting;
-mod drawings;
 mod ledger;
-mod library;
+mod node_editor;
 mod sections;
 mod tree;
 
+pub use building::BuildingSheets;
 pub use drafting::ProjectDraftingPage;
-pub use drawings::DrawingsHome;
-pub use library::LibraryEditor;
+pub use node_editor::{NodeEditor, NodeEditorWindow};
 pub use tree::DraftTree;
 
 /// The WebGL field view and the section painter, loaded once per window.
@@ -38,4 +39,52 @@ pub(crate) const CSS: &str = r#"
 .draft-ledger tr.picked td { background: var(--info-tint); }
 .draft-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .draft-nudge { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+"#;
+
+/// The building sheets and the node editor.
+pub(crate) const BUILDING_CSS: &str = r#"
+.dw-mode { display: flex; gap: 6px; margin-bottom: 10px; }
+.dw-chip { border: 1px solid var(--line, #d0d5dc); background: var(--panel, #fff); border-radius: 999px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.dw-chip.on { background: #2b6cb0; border-color: #2b6cb0; color: #fff; }
+.bd-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.bd-grow { flex: 1; }
+.bd-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.bd-sheet { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; padding: 6px; }
+.bd-sheet svg { width: 100%; height: auto; display: block; }
+.bd-sheet [data-node] { cursor: pointer; }
+.bd-sheet [data-node]:hover path { stroke: #2b6cb0; }
+.bd-picked { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: var(--info-tint, #eaf2fb); font-size: 13px; }
+.bd-flag { color: #9c4221; font-size: 12px; margin-top: 4px; }
+.bd-empty { padding: 24px; border: 1px dashed var(--line, #d0d5dc); border-radius: 8px; }
+.ne-window { padding: 12px; height: 100vh; box-sizing: border-box; display: flex; flex-direction: column; }
+.ne-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.ne-grid { display: grid; grid-template-columns: 300px minmax(360px, 1fr) minmax(320px, 1fr); gap: 12px; align-items: start; flex: 1; min-height: 0; }
+@media (max-width: 1100px) { .ne-grid { grid-template-columns: 260px 1fr; } .ne-preview { grid-column: 1 / -1; } }
+.ne-tree { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: var(--panel, #fff); max-height: 82vh; overflow: auto; padding: 6px; }
+.ne-outline { font-size: 13px; }
+.ne-row { display: flex; gap: 6px; align-items: center; padding: 2px 4px; border-radius: 4px; cursor: pointer; white-space: nowrap; }
+.ne-row:hover { background: #f1f5fa; }
+.ne-row.on { background: #dbe8f7; }
+.ne-asm { font-weight: 600; margin-top: 6px; }
+.ne-kind { font-size: 11px; color: var(--muted, #6b7480); }
+.ne-flagcount { font-size: 11px; color: #9c4221; margin-left: auto; }
+.ne-card { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: var(--panel, #fff); padding: 10px; max-height: 82vh; overflow: auto; }
+.ne-card h3 { margin: 0 0 8px; font-size: 15px; }
+.ne-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 10px; margin-bottom: 8px; }
+.ne-fields input, .ne-fields select { width: 100%; }
+.ne-inline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.ne-tpl { border: 1px solid var(--line, #eceff3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; font-size: 13px; }
+.ne-rel { border: 1px solid var(--line, #eceff3); border-left: 3px solid #2b6cb0; border-radius: 6px; margin-bottom: 8px; }
+.ne-rel-head { display: flex; gap: 8px; align-items: center; padding: 4px 8px; background: #f7f9fc; font-size: 13px; }
+.ne-rel-body { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+.ne-num { width: 90px; }
+.ne-face { display: inline-flex; gap: 4px; align-items: center; }
+.ne-face select { max-width: 200px; }
+.ne-mini { font-size: 11px; padding: 1px 6px; }
+.ne-used { font-size: 12px; color: var(--muted, #6b7480); margin-top: 8px; }
+.ne-actions { margin-top: 10px; }
+.ne-solved { font-size: 12px; color: var(--muted, #6b7480); margin: 6px 0; }
+.ne-preview { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: #fff; padding: 6px; }
+.ne-svg svg { width: 100%; height: 60vh; display: block; }
+.ne-svg [data-node] { cursor: pointer; }
 "#;

@@ -19,23 +19,22 @@ use crate::ledger::{Ledger, Picked, PickedDetail};
 use crate::sections::Sections;
 use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 
-/// The Drafting department: drawings (building parts placed from the
-/// library and seen as plans, elevations and 3D), the company library, and
-/// the field assemblies (fabricated pieces as distance fields).
+/// The Drafting department: the building's sheets (drawn from its one
+/// relational node tree, edited in the node editor window) and the field
+/// assemblies (fabricated pieces as distance fields).
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
     let mut mode = use_signal(|| 0u8);
-    let modes = [(0u8, "Drawings"), (1, "Library"), (2, "Field assemblies")];
+    let modes = [(0u8, "Sheets"), (1, "Field assemblies")];
     rsx! {
-        style { {crate::drawings::CSS} }
+        style { {crate::BUILDING_CSS} }
         div { class: "dw-mode",
             for (m, label) in modes {
                 button { key: "{m}", class: if mode() == m { "dw-chip on" } else { "dw-chip" }, onclick: move |_| mode.set(m), "{label}" }
             }
         }
         match mode() {
-            0 => rsx! { crate::drawings::DrawingsHome { project: id() } },
-            1 => rsx! { crate::library::LibraryEditor {} },
+            0 => rsx! { crate::building::BuildingSheets { project: id() } },
             _ => rsx! { FieldAssemblies { id } },
         }
     }

@@ -35,15 +35,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
             "/library/{id}",
             axum::routing::put(save_library_item).delete(delete_library_item),
         )
-        .route(
-            "/projects/{id}/drawings",
-            get(drawings).post(create_drawing),
-        )
-        .route(
-            "/drawings/{id}",
-            get(get_drawing).put(save_drawing).delete(delete_drawing),
-        )
-        .route("/drawings/{id}/svg", post(drawing_svg))
+        .route("/projects/{id}/tree", get(get_tree).put(save_tree))
+        .route("/projects/{id}/sheets/{number}", get(sheet_svg))
         .with_state(service)
 }
 
@@ -187,57 +180,30 @@ async fn delete_library_item(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn drawings(
+async fn get_tree(
     State(s): S,
     Extension(p): Who,
     Path(project): Path<NodeRef>,
-) -> Result<Json<Vec<DrawingSummary>>, SesError> {
-    blocking(s, move |svc| svc.drawings(&p, project)).await
+) -> Result<Json<TreeDto>, SesError> {
+    blocking(s, move |svc| svc.get_tree(&p, project)).await
 }
 
-async fn create_drawing(
+async fn save_tree(
     State(s): S,
     Extension(p): Who,
     Path(project): Path<NodeRef>,
-    Json(body): Json<NewDrawing>,
-) -> Result<(StatusCode, Json<DrawingDto>), SesError> {
-    let out = blocking_raw(s, move |svc| svc.create_drawing(&p, project, body)).await?;
-    Ok((StatusCode::CREATED, Json(out)))
+    Json(body): Json<SaveTree>,
+) -> Result<Json<TreeDto>, SesError> {
+    blocking(s, move |svc| svc.save_tree(&p, project, body)).await
 }
 
-async fn get_drawing(
+/// One sheet of the project's set ("S-1") as an SVG document, for
+/// documents and printing.
+async fn sheet_svg(
     State(s): S,
     Extension(p): Who,
-    Path(id): Path<NodeRef>,
-) -> Result<Json<DrawingDto>, SesError> {
-    blocking(s, move |svc| svc.get_drawing(&p, id)).await
-}
-
-async fn save_drawing(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-    Json(body): Json<SaveDrawing>,
-) -> Result<Json<DrawingDto>, SesError> {
-    blocking(s, move |svc| svc.save_drawing(&p, id, body)).await
-}
-
-async fn delete_drawing(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-) -> Result<StatusCode, SesError> {
-    blocking_raw(s, move |svc| svc.delete_drawing(&p, id)).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// One view as an SVG document (for sheets, documents and export).
-async fn drawing_svg(
-    State(s): S,
-    Extension(p): Who,
-    Path(id): Path<NodeRef>,
-    Json(spec): Json<crate::drawing::ViewSpec>,
+    Path((project, number)): Path<(NodeRef, String)>,
 ) -> Result<([(axum::http::header::HeaderName, &'static str); 1], String), SesError> {
-    let svg = blocking_raw(s, move |svc| svc.drawing_svg(&p, id, spec)).await?;
+    let svg = blocking_raw(s, move |svc| svc.sheet_svg(&p, project, &number)).await?;
     Ok(([(axum::http::header::CONTENT_TYPE, "image/svg+xml")], svg))
 }
