@@ -14,6 +14,8 @@ pub struct DrawingSpec {
     pub built_up: Stroke,
     pub rim: Stroke,
     pub blocking: Stroke,
+    /// Walls standing on the floor.
+    pub wall_above: Stroke,
     /// Draw each ply of a built-up member as its own line.
     pub show_plies: bool,
 }
@@ -24,6 +26,7 @@ pub const OFFICE: DrawingSpec = DrawingSpec {
     built_up: Stroke::Outline,
     rim: Stroke::Outline,
     blocking: Stroke::Outline,
+    wall_above: Stroke::Ground,
     show_plies: true,
 };
 
@@ -75,6 +78,18 @@ pub fn framing_plan(f: &Framing, spec: &DrawingSpec) -> View {
             }
         } else {
             items.push(Item::Line { a: m.a, b: m.b, stroke });
+        }
+    }
+    // Walls standing on the floor: both faces, thin, so the joists under
+    // them read through.
+    for w in &f.walls_above {
+        let (a, b) = ([o.x + w.a[0], o.y + w.a[1]], [o.x + w.b[0], o.y + w.b[1]]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let len = (dx * dx + dy * dy).sqrt().max(1e-9);
+        let h = 1.75 / 12.0;
+        let (nx, ny) = (-dy / len * h, dx / len * h);
+        for s in [1.0, -1.0] {
+            items.push(Item::Line { a: [a[0] + nx * s, a[1] + ny * s], b: [b[0] + nx * s, b[1] + ny * s], stroke: spec.wall_above });
         }
     }
     // The callout across the floor, like a hand-drafted framing plan.

@@ -103,6 +103,45 @@ impl Structure {
     }
 }
 
+/// A framing plan as a still SVG (tests and previews only).
+#[cfg(test)]
+pub(crate) fn svg(f: &ses_framing::Framing) -> String {
+    use ses_calc::sketch::{Item, Stroke};
+    let sk = ses_framing::framing_plan(f, &ses_framing::OFFICE).sketch;
+    let b = sk.bounds().unwrap();
+    let (k, pad) = (24.0, 60.0);
+    let (w, h) = ((b[2] - b[0]) * k + 2.0 * pad, (b[3] - b[1]) * k + 2.0 * pad);
+    let p = |q: [f64; 2]| ((q[0] - b[0]) * k + pad, (b[3] - q[1]) * k + pad);
+    let mut out = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' style='background:#fff;font-family:sans-serif'>");
+    for it in &sk.items {
+        match it {
+            Item::Region { points, .. } => {
+                let pts: Vec<String> = points.iter().map(|q| { let (x, y) = p(*q); format!("{x},{y}") }).collect();
+                out += &format!("<polygon points='{}' fill='#d9d2c3' stroke='#555'/>", pts.join(" "));
+            }
+            Item::Line { a, b, stroke } => {
+                let ((x1, y1), (x2, y2)) = (p(*a), p(*b));
+                let st = match stroke { Stroke::Hidden => "stroke='#333' stroke-dasharray='8 5'", Stroke::Ground => "stroke='#2a7' stroke-width='1.5'", _ => "stroke='#000' stroke-width='2'" };
+                out += &format!("<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' {st}/>");
+            }
+            Item::Dim { a, b, offset, text, .. } => {
+                let (nx, ny) = ses_calc::sketch::normal(*a, *b);
+                let (a2, b2) = ([a[0] + nx * offset, a[1] + ny * offset], [b[0] + nx * offset, b[1] + ny * offset]);
+                let ((x1, y1), (x2, y2)) = (p(a2), p(b2));
+                out += &format!("<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' stroke='#36c'/>");
+                out += &format!("<text x='{}' y='{}' font-size='13' fill='#36c' text-anchor='middle'>{text}</text>", (x1 + x2) / 2.0, (y1 + y2) / 2.0 - 4.0);
+            }
+            Item::Label { at, text, .. } => {
+                let (x, y) = p(*at);
+                out += &format!("<text x='{x}' y='{y}' font-size='14' text-anchor='middle'>{}</text>", text.replace('"', "&quot;"));
+            }
+            Item::Arrow { .. } => {}
+        }
+    }
+    out += "</svg>";
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use crate::parts::starters::rickert;
@@ -167,43 +206,11 @@ mod tests {
     /// `SES_FRAMING_SVG=path cargo test -p ses-criteria framing_svg`.
     #[test]
     fn framing_svg() {
-        use ses_calc::sketch::{Item, Stroke};
         let Ok(path) = std::env::var("SES_FRAMING_SVG") else { return };
         let s = rickert();
         let main = s.parts.iter().find(|p| p.name == "Main floor").unwrap().id.clone();
         let f = s.frame_floor(&main, &s.resolve()).unwrap().framing;
-        let sk = ses_framing::framing_plan(&f, &ses_framing::OFFICE).sketch;
-        let b = sk.bounds().unwrap();
-        let (k, pad) = (24.0, 60.0);
-        let (w, h) = ((b[2] - b[0]) * k + 2.0 * pad, (b[3] - b[1]) * k + 2.0 * pad);
-        let p = |q: [f64; 2]| ((q[0] - b[0]) * k + pad, (b[3] - q[1]) * k + pad);
-        let mut out = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{w}' style='background:#fff;font-family:sans-serif'>");
-        for it in &sk.items {
-            match it {
-                Item::Region { points, .. } => {
-                    let pts: Vec<String> = points.iter().map(|q| { let (x, y) = p(*q); format!("{x},{y}") }).collect();
-                    out += &format!("<polygon points='{}' fill='#d9d2c3' stroke='#555'/>", pts.join(" "));
-                }
-                Item::Line { a, b, stroke } => {
-                    let ((x1, y1), (x2, y2)) = (p(*a), p(*b));
-                    let st = match stroke { Stroke::Hidden => "stroke='#333' stroke-dasharray='8 5'", _ => "stroke='#000' stroke-width='2'" };
-                    out += &format!("<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' {st}/>");
-                }
-                Item::Dim { a, b, offset, text, .. } => {
-                    let (nx, ny) = ses_calc::sketch::normal(*a, *b);
-                    let (a2, b2) = ([a[0] + nx * offset, a[1] + ny * offset], [b[0] + nx * offset, b[1] + ny * offset]);
-                    let ((x1, y1), (x2, y2)) = (p(a2), p(b2));
-                    out += &format!("<line x1='{x1}' y1='{y1}' x2='{x2}' y2='{y2}' stroke='#36c'/>");
-                    out += &format!("<text x='{}' y='{}' font-size='13' fill='#36c' text-anchor='middle'>{text}</text>", (x1 + x2) / 2.0, (y1 + y2) / 2.0 - 4.0);
-                }
-                Item::Label { at, text, .. } => {
-                    let (x, y) = p(*at);
-                    out += &format!("<text x='{x}' y='{y}' font-size='14' text-anchor='middle'>{}</text>", text.replace('"', "&quot;"));
-                }
-                Item::Arrow { .. } => {}
-            }
-        }
-        out += "</svg>";
-        std::fs::write(path, out).unwrap();
+        std::fs::write(path, super::svg(&f)).unwrap();
     }
 }
+

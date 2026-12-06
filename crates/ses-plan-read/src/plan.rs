@@ -1,0 +1,725 @@
+//! Plan views read off a sheet: where each plan is, its title and scale,
+//! and its walls (paired wall lines become one wall with a centerline and
+//! a thickness), stairs, doors and windows. Coordinates are ft from the
+//! south-west corner of the plan's main outline, north up.
+
+use serde::Serialize;
+
+use crate::pdf::Sheet;
+
+/// Which layers mean what. CAD offices name layers their own way (one set
+/// here has A-WALL on one sheet, `wall` on the next and an xref's
+/// `flrpln 3 bsmt|wall` on a third), so names match without case, after any
+/// xref prefix, with or without a `-SUFFIX`, except the suffixes in `skip`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layers {
+    pub wall: Vec<&'static str>,
+    pub door: Vec<&'static str>,
+    pub window: Vec<&'static str>,
+    pub stair: Vec<&'static str>,
+    /// Hatching and planned-but-not-built work are not walls.
+    pub skip: Vec<&'static str>,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self {
+            wall: vec!["A-WALL", "WALL", "WALLS", "FOUNDATION", "S-FNDN", "A-WALL-CONC"],
+            door: vec!["A-DOOR", "DOOR", "DOORS"],
+            window: vec!["A-GLAZ", "A-WIND", "WINDOW", "WINDOWS", "GLAZ"],
+            stair: vec!["A-FLOR-STAR", "A-STAIR", "A-FLOR-STRS", "STAIR", "STAIRS"],
+            skip: vec!["HATCH", "PATT", "FUTURE", "DEMO"],
+        }
+    }
+}
+
+impl Layers {
+    pub fn is(&self, layer: &str, names: &[&str]) -> bool {
+        let l = layer.rsplit('|').next().unwrap_or(layer).trim().to_ascii_uppercase();
+        names.iter().any(|n| {
+            l == *n || l.strip_prefix(n).and_then(|r| r.strip_prefix('-')).is_some_and(|suffix| !self.skip.iter().any(|x| suffix.contains(x)))
+        })
+    }
+}
+
+/// Office limits for reading walls, ft.
+pub const MIN_WALL_THK: f64 = 2.5 / 12.0;
+pub const MAX_WALL_THK: f64 = 14.0 / 12.0;
+/// Wider gaps in a wall line are not one opening (garage doors run to
+/// 18 ft).
+pub const MAX_OPENING: f64 = 20.0;
+/// Shorter wall pieces are symbols (posts, hold-downs), not walls.
+pub const MIN_WALL_LEN: f64 = 1.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OpeningKind {
+    Door,
+    Window,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WallOpening {
+    pub kind: OpeningKind,
+    /// From the wall's `a` end along the wall, ft.
+    pub at_ft: f64,
+    pub width_ft: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanWall {
+    pub id: String,
+    /// Centerline ends, ft.
+    pub a: [f64; 2],
+    pub b: [f64; 2],
+    /// As drawn, in.
+    pub thickness_in: f64,
+    /// On the outline of the plan.
+    pub exterior: bool,
+    pub openings: Vec<WallOpening>,
+}
+
+impl PlanWall {
+    pub fn length(&self) -> f64 {
+        dist(self.a, self.b)
+    }
+
+    /// Runs east-west (within 1 degree).
+    pub fn is_x(&self) -> bool {
+        (self.b[1] - self.a[1]).abs() < 0.0175 * self.length()
+    }
+
+    pub fn is_y(&self) -> bool {
+        (self.b[0] - self.a[0]).abs() < 0.0175 * self.length()
+    }
+
+    /// The stud the drawn thickness suggests (drawn walls are stud depth,
+    /// sometimes with the finishes).
+    pub fn stud(&self) -> &'static str {
+        if self.thickness_in >= 5.0 { "2x6" } else { "2x4" }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Rect {
+    pub x0: f64,
+    pub y0: f64,
+    pub x1: f64,
+    pub y1: f64,
+}
+
+impl Rect {
+    pub fn width(&self) -> f64 {
+        self.x1 - self.x0
+    }
+    pub fn height(&self) -> f64 {
+        self.y1 - self.y0
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanView {
+    pub title: String,
+    pub scale_text: String,
+    /// Feet of building per point of paper.
+    pub ft_per_pt: f64,
+    /// Main outline (outer faces of the long exterior walls), ft, with the
+    /// south-west corner at 0, 0.
+    pub outline: Rect,
+    /// Where the outline's south-west corner is on the sheet, pt.
+    pub origin_pt: [f64; 2],
+    pub walls: Vec<PlanWall>,
+    pub stairs: Vec<Rect>,
+    pub notes: Vec<String>,
+}
+
+impl PlanView {
+    pub fn interior(&self) -> impl Iterator<Item = &PlanWall> {
+        self.walls.iter().filter(|w| !w.exterior)
+    }
+
+    pub fn exterior(&self) -> impl Iterator<Item = &PlanWall> {
+        self.walls.iter().filter(|w| w.exterior)
+    }
+}
+
+/// `SCALE: 1/4" = 1'-0"` → ft of building per pt of paper.
+pub fn parse_scale(text: &str) -> Option<f64> {
+    let t = text.to_ascii_uppercase();
+    let rest = t.split("SCALE").nth(1)?.trim_start_matches([':', ' ']);
+    let (paper, real) = rest.split_once('=')?;
+    let paper_in = inches(paper.trim().trim_end_matches('"'))?;
+    let real_ft = feet(real.trim())?;
+    (paper_in > 0.0).then(|| real_ft / (paper_in * 72.0))
+}
+
+/// `1/4`, `1 1/2`, `3/16`, `1` → in.
+fn inches(s: &str) -> Option<f64> {
+    let mut total = 0.0;
+    for part in s.split_whitespace() {
+        total += match part.split_once('/') {
+            Some((n, d)) => n.trim().parse::<f64>().ok()? / d.trim().parse::<f64>().ok()?,
+            None => part.parse::<f64>().ok()?,
+        };
+    }
+    Some(total)
+}
+
+/// `1'-0"`, `8'`, `1'-6"` → ft.
+fn feet(s: &str) -> Option<f64> {
+    let s = s.trim().trim_end_matches('"');
+    let (f, i) = match s.split_once('\'') {
+        Some((f, i)) => (f, i.trim_start_matches('-')),
+        None => ("0", s),
+    };
+    let i = if i.trim().is_empty() { 0.0 } else { inches(i)? };
+    Some(f.trim().parse::<f64>().ok()? + i / 12.0)
+}
+
+fn dist(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()
+}
+
+#[derive(Debug, Clone, Copy)]
+struct Seg {
+    a: [f64; 2],
+    b: [f64; 2],
+}
+
+impl Seg {
+    fn len(&self) -> f64 {
+        dist(self.a, self.b)
+    }
+    fn dir(&self) -> [f64; 2] {
+        let l = self.len().max(1e-12);
+        [(self.b[0] - self.a[0]) / l, (self.b[1] - self.a[1]) / l]
+    }
+    fn bbox(&self) -> [f64; 4] {
+        [self.a[0].min(self.b[0]), self.a[1].min(self.b[1]), self.a[0].max(self.b[0]), self.a[1].max(self.b[1])]
+    }
+}
+
+/// Read every plan view on the sheet.
+pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
+    let walls: Vec<Seg> = sheet.segments(|l| layers.is(l, &layers.wall)).map(|(a, b, _)| Seg { a, b }).filter(|s| s.len() > 0.5).collect();
+    // Plans are clusters of wall lines; a sheet often holds several.
+    // Wall lines break at doors and windows, so the reach is wide (8 ft at
+    // 1/4" = 1'-0"); separate views on a sheet sit farther apart.
+    let mut groups = clusters(&walls, 144.0);
+    groups.retain(|g| {
+        let bb = bbox_of(g.iter().map(|i| walls[*i]));
+        bb[2] - bb[0] > 72.0 && bb[3] - bb[1] > 72.0
+    });
+    // A view's title is a "... PLAN" text with its scale right under it.
+    let scale_under = |t: &crate::pdf::Text| {
+        sheet
+            .texts
+            .iter()
+            .filter(|s| s.text.to_ascii_uppercase().contains("SCALE") && (s.at[0] - t.at[0]).abs() < 50.0 && s.at[1] < t.at[1] && t.at[1] - s.at[1] < 4.0 * t.size)
+            .find_map(|s| parse_scale(&s.text).map(|k| (s.text.clone(), k)))
+    };
+    let titles: Vec<(&crate::pdf::Text, Option<(String, f64)>)> =
+        sheet.texts.iter().filter(|t| t.text.to_ascii_uppercase().contains("PLAN") && t.size >= 12.0).map(|t| (t, scale_under(t))).collect();
+    let scaled = titles.iter().any(|(_, s)| s.is_some());
+    let mut out = Vec::new();
+    for g in groups {
+        let segs: Vec<Seg> = g.iter().map(|i| walls[*i]).collect();
+        let bb = bbox_of(segs.iter().copied());
+        // The title under the plan, nearest to it.
+        let found = titles
+            .iter()
+            .filter(|(t, s)| t.at[1] < bb[1] && (s.is_some() || !scaled))
+            .min_by(|(a, _), (b, _)| {
+                let score = |t: &crate::pdf::Text| (bb[0] - t.at[0]).max(t.at[0] - bb[2]).max(0.0) + (bb[1] - t.at[1]);
+                score(a).total_cmp(&score(b))
+            });
+        let title = found.map(|(t, _)| *t);
+        let scale = found.and_then(|(_, s)| s.clone());
+        let mut notes = Vec::new();
+        let (scale_text, k) = scale.unwrap_or_else(|| {
+            notes.push("No scale found under the plan's title; read at 1/4\" = 1'-0\".".into());
+            (String::new(), 1.0 / 18.0)
+        });
+        let in_ft: Vec<Seg> = segs.iter().map(|s| Seg { a: [s.a[0] * k, s.a[1] * k], b: [s.b[0] * k, s.b[1] * k] }).collect();
+        let pad = 2.0 / k;
+        let near = |p: [f64; 2]| p[0] > bb[0] - pad && p[0] < bb[2] + pad && p[1] > bb[1] - pad && p[1] < bb[3] + pad;
+        let marks: Vec<(OpeningKind, Seg)> = sheet
+            .segments(|l| layers.is(l, &layers.door) || layers.is(l, &layers.window))
+            .filter(|(a, b, _)| near(*a) && near(*b))
+            .map(|(a, b, s)| (if layers.is(&s.layer, &layers.door) { OpeningKind::Door } else { OpeningKind::Window }, Seg { a: [a[0] * k, a[1] * k], b: [b[0] * k, b[1] * k] }))
+            .collect();
+        let mut found = find_walls(&in_ft, &marks);
+        let (outline, origin) = main_outline(&found);
+        for w in &mut found {
+            w.a = [w.a[0] - origin[0], w.a[1] - origin[1]];
+            w.b = [w.b[0] - origin[0], w.b[1] - origin[1]];
+        }
+        let stair_segs: Vec<Seg> = sheet
+            .segments(|l| layers.is(l, &layers.stair))
+            .filter(|(a, b, _)| near(*a) && near(*b))
+            .map(|(a, b, _)| Seg { a: [a[0] * k - origin[0], a[1] * k - origin[1]], b: [b[0] * k - origin[0], b[1] * k - origin[1]] })
+            .collect();
+        let size = [outline[2] - outline[0], outline[3] - outline[1]];
+        let stairs = join_runs(stairs(&stair_segs, size));
+        out.push(PlanView {
+            title: title.map(|t| t.text.trim().to_string()).unwrap_or_else(|| "Plan".into()),
+            scale_text,
+            ft_per_pt: k,
+            outline: Rect { x0: 0.0, y0: 0.0, x1: outline[2] - outline[0], y1: outline[3] - outline[1] },
+            origin_pt: [origin[0] / k, origin[1] / k],
+            walls: found,
+            stairs,
+            notes,
+        });
+    }
+    out.sort_by(|a, b| a.origin_pt[0].total_cmp(&b.origin_pt[0]));
+    out
+}
+
+/// Stairs inside the outline: runs of four or more treads, parallel lines
+/// of the same length side by side at a tread's spacing (6 to 14 in).
+fn stairs(segs: &[Seg], size: [f64; 2]) -> Vec<Rect> {
+    let inside = |p: [f64; 2]| p[0] > -0.1 && p[1] > -0.1 && p[0] < size[0] + 0.1 && p[1] < size[1] + 0.1;
+    let mut out = Vec::new();
+    for x_treads in [true, false] {
+        // Treads running in x step along y, and the other way.
+        let mut t: Vec<(f64, f64, f64)> = segs
+            .iter()
+            .filter(|s| inside(s.a) && inside(s.b) && s.len() > 2.0)
+            .filter(|s| if x_treads { (s.a[1] - s.b[1]).abs() < 0.02 } else { (s.a[0] - s.b[0]).abs() < 0.02 })
+            .map(|s| if x_treads { (s.a[1], s.a[0].min(s.b[0]), s.a[0].max(s.b[0])) } else { (s.a[0], s.a[1].min(s.b[1]), s.a[1].max(s.b[1])) })
+            .collect();
+        t.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut used = vec![false; t.len()];
+        for i in 0..t.len() {
+            if used[i] {
+                continue;
+            }
+            let mut run = vec![i];
+            let mut last = i;
+            for j in i + 1..t.len() {
+                let step = t[j].0 - t[last].0;
+                if step > 14.0 / 12.0 {
+                    break;
+                }
+                if step >= 6.0 / 12.0 && (t[j].1 - t[i].1).abs() < 0.25 && (t[j].2 - t[i].2).abs() < 0.25 {
+                    run.push(j);
+                    last = j;
+                }
+            }
+            if run.len() >= 4 {
+                for r in &run {
+                    used[*r] = true;
+                }
+                let (lo, hi) = (t[run[0]].0, t[*run.last().unwrap()].0);
+                let (a, b) = (t[i].1, t[i].2);
+                out.push(if x_treads { Rect { x0: a, y0: lo, x1: b, y1: hi } } else { Rect { x0: lo, y0: a, x1: hi, y1: b } });
+            }
+        }
+    }
+    out
+}
+
+/// One flight drawn with a break line reads as two runs: join runs that
+/// share their width and sit within 2 ft of each other.
+fn join_runs(mut r: Vec<Rect>) -> Vec<Rect> {
+    let mut i = 0;
+    while i < r.len() {
+        let mut j = i + 1;
+        let mut merged = false;
+        while j < r.len() {
+            let (a, b) = (&r[i], &r[j]);
+            let same_x = (a.x0 - b.x0).abs() < 0.25 && (a.x1 - b.x1).abs() < 0.25 && (a.y0.max(b.y0) - a.y1.min(b.y1)) < 2.0;
+            let same_y = (a.y0 - b.y0).abs() < 0.25 && (a.y1 - b.y1).abs() < 0.25 && (a.x0.max(b.x0) - a.x1.min(b.x1)) < 2.0;
+            if same_x || same_y {
+                let b = r.remove(j);
+                let a = &mut r[i];
+                *a = Rect { x0: a.x0.min(b.x0), y0: a.y0.min(b.y0), x1: a.x1.max(b.x1), y1: a.y1.max(b.y1) };
+                merged = true;
+            } else {
+                j += 1;
+            }
+        }
+        if !merged {
+            i += 1;
+        }
+    }
+    r
+}
+
+fn bbox_of(segs: impl Iterator<Item = Seg>) -> [f64; 4] {
+    segs.fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, s| {
+        let c = s.bbox();
+        [b[0].min(c[0]), b[1].min(c[1]), b[2].max(c[2]), b[3].max(c[3])]
+    })
+}
+
+/// Groups of segments whose boxes come within `gap` of each other.
+fn clusters(segs: &[Seg], gap: f64) -> Vec<Vec<usize>> {
+    let n = segs.len();
+    let mut parent: Vec<usize> = (0..n).collect();
+    fn find(p: &mut [usize], i: usize) -> usize {
+        let mut r = i;
+        while p[r] != r {
+            p[r] = p[p[r]];
+            r = p[r];
+        }
+        r
+    }
+    let boxes: Vec<[f64; 4]> = segs.iter().map(Seg::bbox).collect();
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by(|a, b| boxes[*a][0].total_cmp(&boxes[*b][0]));
+    for (ii, &i) in order.iter().enumerate() {
+        for &j in &order[ii + 1..] {
+            if boxes[j][0] > boxes[i][2] + gap {
+                break;
+            }
+            let (a, b) = (boxes[i], boxes[j]);
+            if a[1] <= b[3] + gap && b[1] <= a[3] + gap {
+                let (ri, rj) = (find(&mut parent, i), find(&mut parent, j));
+                if ri != rj {
+                    parent[ri] = rj;
+                }
+            }
+        }
+    }
+    let mut map: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for i in 0..n {
+        let r = find(&mut parent, i);
+        map.entry(r).or_default().push(i);
+    }
+    map.into_values().collect()
+}
+
+/// A wall piece: where two parallel wall lines face each other.
+#[derive(Debug, Clone, Copy)]
+struct Piece {
+    /// Unit direction (canonical: x ≥ 0, and y > 0 when x = 0).
+    d: [f64; 2],
+    /// Offset of the centerline along the normal.
+    off: f64,
+    s0: f64,
+    s1: f64,
+    thk: f64,
+}
+
+fn canonical(d: [f64; 2]) -> [f64; 2] {
+    if d[0] < -1e-3 || (d[0].abs() <= 1e-3 && d[1] < 0.0) { [-d[0], -d[1]] } else { d }
+}
+
+/// A wall's two centerline ends.
+type Ends = ([f64; 2], [f64; 2]);
+
+fn find_walls(segs: &[Seg], marks: &[(OpeningKind, Seg)]) -> Vec<PlanWall> {
+    // 1. Pair facing parallel lines.
+    let mut pieces: Vec<Piece> = Vec::new();
+    for (i, s) in segs.iter().enumerate() {
+        let d = canonical(s.dir());
+        let n = [-d[1], d[0]];
+        let (sa, sb) = (s.a[0] * d[0] + s.a[1] * d[1], s.b[0] * d[0] + s.b[1] * d[1]);
+        let os = s.a[0] * n[0] + s.a[1] * n[1];
+        for t in &segs[i + 1..] {
+            let e = canonical(t.dir());
+            if (d[0] * e[1] - d[1] * e[0]).abs() > 0.02 {
+                continue;
+            }
+            let ot = t.a[0] * n[0] + t.a[1] * n[1];
+            let gap = (ot - os).abs();
+            if !(MIN_WALL_THK..=MAX_WALL_THK).contains(&gap) {
+                continue;
+            }
+            let (ta, tb) = (t.a[0] * d[0] + t.a[1] * d[1], t.b[0] * d[0] + t.b[1] * d[1]);
+            let lo = sa.min(sb).max(ta.min(tb));
+            let hi = sa.max(sb).min(ta.max(tb));
+            if hi - lo < 0.2 {
+                continue;
+            }
+            pieces.push(Piece { d, off: (os + ot) / 2.0, s0: lo, s1: hi, thk: gap });
+        }
+    }
+    // A line with partners on both sides pairs with the nearer one: drop a
+    // piece that has a thinner piece inside it over the same stretch.
+    let keep: Vec<bool> = pieces
+        .iter()
+        .map(|p| {
+            !pieces.iter().any(|q| {
+                q.thk < p.thk - 1e-6
+                    && (p.d[0] * q.d[1] - p.d[1] * q.d[0]).abs() < 0.02
+                    && (q.off - p.off).abs() + q.thk / 2.0 <= p.thk / 2.0 + 1e-6
+                    && q.s1.min(p.s1) - q.s0.max(p.s0) > 0.5 * (p.s1 - p.s0)
+            })
+        })
+        .collect();
+    let pieces: Vec<Piece> = pieces.into_iter().zip(keep).filter(|(_, k)| *k).map(|(p, _)| p).collect();
+
+    // 2. Join pieces along the same centerline; bridge doors, windows and
+    // the gaps where a crossing wall breaks one face.
+    let mut lines: Vec<Vec<Piece>> = Vec::new();
+    for p in pieces {
+        match lines.iter_mut().find(|l| {
+            let q = l[0];
+            (p.d[0] * q.d[1] - p.d[1] * q.d[0]).abs() < 0.02 && (p.off - q.off).abs() < 1.5 / 12.0 && (p.thk - q.thk).abs() < 1.5 / 12.0
+        }) {
+            Some(l) => l.push(p),
+            None => lines.push(vec![p]),
+        }
+    }
+    let mut walls: Vec<(Piece, Vec<WallOpening>)> = Vec::new();
+    for mut l in lines {
+        l.sort_by(|a, b| a.s0.total_cmp(&b.s0));
+        let mut cur = l[0];
+        let mut openings = Vec::new();
+        let mut wsum = cur.thk * (cur.s1 - cur.s0);
+        let mut osum = cur.off * (cur.s1 - cur.s0);
+        let mut lsum = cur.s1 - cur.s0;
+        let flush = |cur: &Piece, openings: &mut Vec<WallOpening>, wsum: f64, osum: f64, len: f64, walls: &mut Vec<(Piece, Vec<WallOpening>)>| {
+            let mut p = *cur;
+            p.thk = wsum / len.max(1e-9);
+            p.off = osum / len.max(1e-9);
+            walls.push((p, std::mem::take(openings)));
+        };
+        for p in &l[1..] {
+            let gap = p.s0 - cur.s1;
+            let bridged = if gap <= MAX_WALL_THK + 0.1 {
+                Some(None)
+            } else if gap > MAX_OPENING {
+                None
+            } else {
+                opening_in(marks, &cur, cur.s1, p.s0).map(Some)
+            };
+            match bridged {
+                Some(kind) => {
+                    if let Some(kind) = kind {
+                        openings.push(WallOpening { kind, at_ft: cur.s1, width_ft: gap });
+                    }
+                    let len = p.s1 - p.s0;
+                    wsum += p.thk * len;
+                    osum += p.off * len;
+                    lsum += len;
+                    cur.s1 = cur.s1.max(p.s1);
+                }
+                None => {
+                    flush(&cur, &mut openings, wsum, osum, lsum, &mut walls);
+                    cur = *p;
+                    wsum = p.thk * (p.s1 - p.s0);
+                    osum = p.off * (p.s1 - p.s0);
+                    lsum = p.s1 - p.s0;
+                }
+            }
+        }
+        flush(&cur, &mut openings, wsum, osum, lsum, &mut walls);
+    }
+    // An opening at a wall's end (a door at a corner) is still an opening:
+    // the wall runs on to the next wall.
+    let ends = |p: &Piece| {
+        let n = [-p.d[1], p.d[0]];
+        let pt = |s: f64| [p.d[0] * s + n[0] * p.off, p.d[1] * s + n[1] * p.off];
+        (pt(p.s0), pt(p.s1))
+    };
+    // 3. Run each end to the centerline of the wall it meets.
+    let snapshot: Vec<(Piece, Ends)> = walls.iter().map(|(p, _)| (*p, ends(p))).collect();
+    for (w, _) in walls.iter_mut() {
+        let n = [-w.d[1], w.d[0]];
+        let mut best0: Option<f64> = None;
+        let mut best1: Option<f64> = None;
+        for (o, (oa, ob)) in &snapshot {
+            let cross = w.d[0] * o.d[1] - w.d[1] * o.d[0];
+            if cross.abs() < 0.5 {
+                continue;
+            }
+            // Where w's line meets o's centerline, in w's s.
+            let on = [-o.d[1], o.d[0]];
+            let s = (o.off - n[0] * w.off * on[0] - n[1] * w.off * on[1]) / (w.d[0] * on[0] + w.d[1] * on[1]);
+            let p = [w.d[0] * s + n[0] * w.off, w.d[1] * s + n[1] * w.off];
+            // That point must be on o (within its thickness past its ends).
+            let so = p[0] * o.d[0] + p[1] * o.d[1];
+            let (lo, hi) = ((oa[0] * o.d[0] + oa[1] * o.d[1]).min(ob[0] * o.d[0] + ob[1] * o.d[1]), (oa[0] * o.d[0] + oa[1] * o.d[1]).max(ob[0] * o.d[0] + ob[1] * o.d[1]));
+            if so < lo - w.thk || so > hi + w.thk {
+                continue;
+            }
+            let reach = o.thk / 2.0 + w.thk + 0.1;
+            if s < w.s0 && w.s0 - s <= reach && best0.is_none_or(|b| s > b) {
+                best0 = Some(s);
+            }
+            if s > w.s1 && s - w.s1 <= reach && best1.is_none_or(|b| s < b) {
+                best1 = Some(s);
+            }
+        }
+        if let Some(s) = best0 {
+            w.s0 = s;
+        }
+        if let Some(s) = best1 {
+            w.s1 = s;
+        }
+    }
+    let mut out: Vec<PlanWall> = Vec::new();
+    for (p, mut ops) in walls {
+        if p.s1 - p.s0 < MIN_WALL_LEN {
+            continue;
+        }
+        let (a, b) = ends(&p);
+        // Openings were measured along the line; now from the wall's end.
+        for o in &mut ops {
+            o.at_ft = (o.at_ft - p.s0).max(0.0);
+        }
+        out.push(PlanWall { id: String::new(), a, b, thickness_in: (p.thk * 12.0 * 8.0).round() / 8.0, exterior: false, openings: ops });
+    }
+    // 4. Exterior walls see nothing on one side.
+    let n = out.len();
+    for i in 0..n {
+        let w = &out[i];
+        let mid = [(w.a[0] + w.b[0]) / 2.0, (w.a[1] + w.b[1]) / 2.0];
+        let d = [(w.b[0] - w.a[0]) / w.length(), (w.b[1] - w.a[1]) / w.length()];
+        let nrm = [-d[1], d[0]];
+        let blocked = |sign: f64| {
+            let r = [nrm[0] * sign, nrm[1] * sign];
+            out.iter().enumerate().any(|(j, o)| j != i && ray_hits(mid, r, o.a, o.b, w.thickness_in / 24.0 + 0.05))
+        };
+        let ext = !blocked(1.0) || !blocked(-1.0);
+        out[i].exterior = ext;
+    }
+    out.sort_by(|a, b| (b.exterior, b.length()).partial_cmp(&(a.exterior, a.length())).unwrap_or(std::cmp::Ordering::Equal));
+    for (i, w) in out.iter_mut().enumerate() {
+        w.id = format!("W{}", i + 1);
+    }
+    out
+}
+
+/// Does a door or window drawing sit in the band of wall `p` between `s0`
+/// and `s1`?
+fn opening_in(marks: &[(OpeningKind, Seg)], p: &Piece, s0: f64, s1: f64) -> Option<OpeningKind> {
+    let n = [-p.d[1], p.d[0]];
+    let mut door = false;
+    let mut window = false;
+    for (k, m) in marks {
+        for q in [m.a, m.b, [(m.a[0] + m.b[0]) / 2.0, (m.a[1] + m.b[1]) / 2.0]] {
+            let s = q[0] * p.d[0] + q[1] * p.d[1];
+            let o = q[0] * n[0] + q[1] * n[1];
+            if s > s0 - 0.05 && s < s1 + 0.05 && (o - p.off).abs() <= p.thk / 2.0 + 0.1 {
+                match k {
+                    OpeningKind::Door => door = true,
+                    OpeningKind::Window => window = true,
+                }
+            }
+        }
+    }
+    if window {
+        Some(OpeningKind::Window)
+    } else if door {
+        Some(OpeningKind::Door)
+    } else {
+        None
+    }
+}
+
+/// Does the ray from `o` along `r` (starting `skip` out) cross segment a-b?
+fn ray_hits(o: [f64; 2], r: [f64; 2], a: [f64; 2], b: [f64; 2], skip: f64) -> bool {
+    let e = [b[0] - a[0], b[1] - a[1]];
+    let den = r[0] * e[1] - r[1] * e[0];
+    if den.abs() < 1e-12 {
+        return false;
+    }
+    let w = [a[0] - o[0], a[1] - o[1]];
+    let t = (w[0] * e[1] - w[1] * e[0]) / den;
+    let u = (w[0] * r[1] - w[1] * r[0]) / den;
+    t > skip && (-1e-6..=1.0 + 1e-6).contains(&u)
+}
+
+/// The outline of the long exterior walls, outer faces: bump-outs (a
+/// fireplace, a bay) are left out. Returns the box and its south-west
+/// corner.
+fn main_outline(walls: &[PlanWall]) -> ([f64; 4], [f64; 2]) {
+    let ext: Vec<&PlanWall> = walls.iter().filter(|w| w.exterior).collect();
+    let all = if ext.is_empty() { walls.iter().collect() } else { ext };
+    let span = |ws: &[&PlanWall]| {
+        ws.iter().fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, w| {
+            let t = w.thickness_in / 24.0;
+            [b[0].min(w.a[0].min(w.b[0]) - t), b[1].min(w.a[1].min(w.b[1]) - t), b[2].max(w.a[0].max(w.b[0]) + t), b[3].max(w.a[1].max(w.b[1]) + t)]
+        })
+    };
+    let bb = span(&all);
+    // Each side is the face carrying the most wall among the faces in the
+    // outer part of the plan on that side; a bump-out (a fireplace, an
+    // areaway) carries less.
+    let side = |x: bool, low: bool| -> f64 {
+        let (lo, hi) = if x { (bb[0], bb[2]) } else { (bb[1], bb[3]) };
+        let band = 0.3 * (hi - lo);
+        let mut faces: Vec<(f64, f64)> = Vec::new();
+        for w in all.iter().filter(|w| if x { w.is_y() } else { w.is_x() }) {
+            let c = if x { (w.a[0] + w.b[0]) / 2.0 } else { (w.a[1] + w.b[1]) / 2.0 };
+            let t = w.thickness_in / 24.0;
+            let f = if low { c - t } else { c + t };
+            if (low && f > lo + band) || (!low && f < hi - band) {
+                continue;
+            }
+            match faces.iter_mut().find(|(x, _)| (x - f).abs() < 0.1) {
+                Some(e) => e.1 += w.length(),
+                None => faces.push((f, w.length())),
+            }
+        }
+        faces.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|(f, _)| f).unwrap_or(if low { lo } else { hi })
+    };
+    let b = [side(true, true), side(false, true), side(true, false), side(false, false)];
+    (b, [b[0], b[1]])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn layer_names_match_loosely() {
+        let l = Layers::default();
+        for yes in ["A-WALL", "wall", "flrpln 3 bsmt|wall", "A-WALL-INTR", "WALL"] {
+            assert!(l.is(yes, &l.wall), "{yes}");
+        }
+        for no in ["WALL-HATCH", "wall-future", "A-WALL-PATT", "WINDOW WELL", "ELEC"] {
+            assert!(!l.is(no, &l.wall), "{no}");
+        }
+        assert!(!l.is("WINDOW WELL", &l.window));
+    }
+
+    #[test]
+    fn scales_read_from_titles() {
+        assert!((parse_scale("SCALE: 1/4\" = 1'-0\"").unwrap() - 1.0 / 18.0).abs() < 1e-12);
+        assert!((parse_scale("SCALE: 1/8\" = 1'-0\"").unwrap() - 1.0 / 9.0).abs() < 1e-12);
+        assert!((parse_scale("Scale: 1 1/2\" = 1'-0\"").unwrap() - 1.0 / 108.0).abs() < 1e-12);
+        assert!(parse_scale("NOT TO SCALE").is_none());
+    }
+
+    /// Two rooms side by side, 2x6 outside and a 2x4 between, a door in
+    /// the partition.
+    #[test]
+    fn paired_lines_become_walls() {
+        let t6 = 5.5 / 12.0;
+        let t4 = 3.5 / 12.0;
+        let mut s = Vec::new();
+        let mut line = |a: [f64; 2], b: [f64; 2]| s.push(Seg { a, b });
+        // Outer faces 0..20 x 0..10, inner faces offset t6.
+        line([0.0, 0.0], [20.0, 0.0]);
+        line([20.0, 0.0], [20.0, 10.0]);
+        line([20.0, 10.0], [0.0, 10.0]);
+        line([0.0, 10.0], [0.0, 0.0]);
+        line([t6, t6], [20.0 - t6, t6]);
+        line([20.0 - t6, t6], [20.0 - t6, 10.0 - t6]);
+        line([20.0 - t6, 10.0 - t6], [t6, 10.0 - t6]);
+        line([t6, 10.0 - t6], [t6, t6]);
+        // Partition at x = 12 with a 3 ft door from y = 2 to 5.
+        for (y0, y1) in [(t6, 2.0), (5.0, 10.0 - t6)] {
+            line([12.0, y0], [12.0, y1]);
+            line([12.0 + t4, y0], [12.0 + t4, y1]);
+        }
+        let door = [(OpeningKind::Door, Seg { a: [12.0, 2.0], b: [15.0, 5.0] })];
+        let w = find_walls(&s, &door);
+        assert_eq!(w.iter().filter(|w| w.exterior).count(), 4, "{w:#?}");
+        let part: Vec<&PlanWall> = w.iter().filter(|w| !w.exterior).collect();
+        assert_eq!(part.len(), 1, "{w:#?}");
+        assert_eq!(part[0].stud(), "2x4");
+        assert_eq!(part[0].openings.len(), 1);
+        assert_eq!(part[0].openings[0].kind, OpeningKind::Door);
+        // The partition runs centerline to centerline of the long walls.
+        assert!((part[0].length() - (10.0 - t6)).abs() < 0.05, "{}", part[0].length());
+        let (o, _) = main_outline(&w);
+        assert!((o[2] - o[0] - 20.0).abs() < 0.02 && (o[3] - o[1] - 10.0).abs() < 0.02, "{o:?}");
+    }
+}

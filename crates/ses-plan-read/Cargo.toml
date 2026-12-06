@@ -1,0 +1,12 @@
+[package]
+name = "ses-plan-read"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Read drawings from PDF plan sheets: strokes by layer and text, then walls, stairs and the view's scale"
+
+[dependencies]
+lopdf = { workspace = true }
+serde = { workspace = true }

@@ -12,5 +12,6 @@ ses-calc = { workspace = true }
 ses-check = { workspace = true }
 ses-codes = { workspace = true }
 ses-framing = { workspace = true }
+ses-plan-read = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

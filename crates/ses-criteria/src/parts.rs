@@ -28,9 +28,11 @@ use crate::geometry::{Axis, Block, RoofForm, Side, shared_edge};
 
 pub mod edit;
 pub mod framing;
+pub mod plan_import;
 pub mod starters;
 
 pub use framing::{FloorFraming, SystemOn};
+pub use plan_import::PlanProposal;
 
 pub use edit::{Connection, Porch, Relation};
 
