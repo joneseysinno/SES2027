@@ -369,3 +369,244 @@ fn similar_joints_are_found_across_assemblies() {
         Err(SesError::NotFound(_))
     ));
 }
+
+// --- building drafting ----------------------------------------------------
+
+#[test]
+fn a_drawing_is_nodes_and_sits_on_edges_and_reads_back_the_same() {
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let d = w
+        .draft
+        .create_drawing(
+            &dft,
+            project,
+            NewDrawing {
+                name: "House".into(),
+                starter: true,
+            },
+        )
+        .unwrap();
+    assert_eq!(d.drawing.name, "House");
+    let starter = crate::drawing::builtins::sample_drawing();
+    assert_eq!(d.drawing.items.len(), starter.items.len());
+    // "Sits on" is stored as edges, and comes back as it went in.
+    for (a, b) in d.drawing.items.iter().zip(&starter.items) {
+        let mut x = a.on.clone();
+        let mut y = b.on.clone();
+        x.sort();
+        y.sort();
+        assert_eq!(x, y, "{}", a.name);
+    }
+    let first = w
+        .graph
+        .find(spaces::DRAWING_ITEM, "drawing", &d.summary.id.to_string())
+        .unwrap();
+    let edges: usize = first
+        .iter()
+        .map(|n| {
+            w.graph
+                .edges_at(n, Some(crate::kinds::SITS_ON))
+                .unwrap()
+                .iter()
+                .filter(|e| e.subject() == Some(*n))
+                .count()
+        })
+        .sum();
+    assert_eq!(
+        edges,
+        starter.items.iter().filter(|p| !p.on.is_empty()).count()
+    );
+
+    // Change a joist depth and drop an item: heights move, nodes go.
+    let mut drawing = d.drawing.clone();
+    drawing.items[0].set.insert("joist_d".into(), "14".into());
+    let gone = drawing
+        .items
+        .iter()
+        .find(|p| p.name == "Deck")
+        .unwrap()
+        .id
+        .clone();
+    drawing.remove(&gone);
+    let saved = w
+        .draft
+        .save_drawing(
+            &eng,
+            d.summary.id,
+            SaveDrawing {
+                revision: 1,
+                drawing,
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.summary.revision, 2);
+    assert!(saved.drawing.item(&gone).is_none());
+    let left = w
+        .graph
+        .find(spaces::DRAWING_ITEM, "drawing", &d.summary.id.to_string())
+        .unwrap();
+    assert_eq!(left.len(), starter.items.len() - 1);
+    let m = saved.drawing.resolve();
+    let roof = m.items.iter().find(|r| r.name == "Main roof").unwrap();
+    let m0 = starter.resolve();
+    let roof0 = m0.items.iter().find(|r| r.name == "Main roof").unwrap();
+    assert!((roof.top - roof0.top - 2.125).abs() < 1e-6);
+
+    // A stale save is refused.
+    let e = w
+        .draft
+        .save_drawing(
+            &eng,
+            d.summary.id,
+            SaveDrawing {
+                revision: 1,
+                drawing: saved.drawing.clone(),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(e, SesError::Conflict(_)));
+    let svg = w
+        .draft
+        .drawing_svg(&eng, d.summary.id, crate::drawing::ViewSpec::Iso)
+        .unwrap();
+    assert!(svg.contains("data-node"));
+    assert_eq!(w.draft.drawings(&eng, project).unwrap().len(), 1);
+    w.draft.delete_drawing(&eng, d.summary.id).unwrap();
+    assert!(w.draft.drawings(&eng, project).unwrap().is_empty());
+    assert!(
+        w.graph
+            .find(spaces::DRAWING_ITEM, "drawing", &d.summary.id.to_string())
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn the_company_library_is_shared_and_guarded() {
+    let w = world();
+    let (eng, _dft, project) = job(&w);
+    let outsider = person(&w, "Olive", &[Role::Accountant]);
+    let lib = w.draft.library(&outsider).unwrap();
+    assert!(lib.iter().all(|e| e.builtin) && lib.len() >= 6);
+    let mut item = crate::drawing::builtins::wall();
+    item.key = "wall-2x4-8".into();
+    item.name = "Wall: 2x4 @ 16\", 8' plate".into();
+    let e = w
+        .draft
+        .add_library_item(
+            &outsider,
+            SaveLibraryItem {
+                revision: 0,
+                item: item.clone(),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(e, SesError::Forbidden(_)));
+    let added = w
+        .draft
+        .add_library_item(
+            &eng,
+            SaveLibraryItem {
+                revision: 0,
+                item: item.clone(),
+            },
+        )
+        .unwrap();
+    // A built-in key or a second copy of a key is refused.
+    let e = w
+        .draft
+        .add_library_item(
+            &eng,
+            SaveLibraryItem {
+                revision: 0,
+                item: item.clone(),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(e, SesError::Conflict(_)));
+    let e = w
+        .draft
+        .add_library_item(
+            &eng,
+            SaveLibraryItem {
+                revision: 0,
+                item: crate::drawing::builtins::wall(),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(e, SesError::Invalid(_)));
+    // Everyone sees it, in any project.
+    assert!(
+        w.draft
+            .library(&outsider)
+            .unwrap()
+            .iter()
+            .any(|e| e.item.key == "wall-2x4-8")
+    );
+    // Placed from the library: the item links back to it.
+    let d = w
+        .draft
+        .create_drawing(
+            &eng,
+            project,
+            NewDrawing {
+                name: "Shed".into(),
+                starter: false,
+            },
+        )
+        .unwrap();
+    let mut drawing = d.drawing.clone();
+    let mut p = crate::drawing::Placed::new("a1", added.item.clone());
+    p.source = added.source();
+    drawing.items.push(p);
+    let saved = w
+        .draft
+        .save_drawing(
+            &eng,
+            d.summary.id,
+            SaveDrawing {
+                revision: 1,
+                drawing,
+            },
+        )
+        .unwrap();
+    let id = added.id.unwrap();
+    assert_eq!(
+        w.graph
+            .edges_at(&id, Some(crate::kinds::PLACED_FROM))
+            .unwrap()
+            .len(),
+        1
+    );
+    let mut changed = added.item.clone();
+    changed.name = "Wall: 2x4 @ 16\", 8'-1 1/8\" plate".into();
+    let up = w
+        .draft
+        .save_library_item(
+            &eng,
+            id,
+            SaveLibraryItem {
+                revision: 1,
+                item: changed,
+            },
+        )
+        .unwrap();
+    assert_eq!(up.revision, 2);
+    // The drawing keeps its own copy.
+    let again = w.draft.get_drawing(&eng, d.summary.id).unwrap();
+    assert_eq!(
+        again.drawing.items[0].item.name,
+        saved.drawing.items[0].item.name
+    );
+    w.draft.delete_library_item(&eng, id).unwrap();
+    assert!(
+        w.draft
+            .get_drawing(&eng, d.summary.id)
+            .unwrap()
+            .drawing
+            .items
+            .len()
+            == 1
+    );
+}

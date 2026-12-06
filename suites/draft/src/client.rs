@@ -113,3 +113,64 @@ pub async fn edit_part(
 ) -> Result<AssemblyDto, ApiError> {
     api.patch(&part(id, mark), body).await
 }
+
+// --- building drafting ----------------------------------------------------
+
+pub fn library_path() -> String {
+    format!("{BASE}/library")
+}
+
+pub fn drawings_path(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawings")
+}
+
+pub fn drawing_path(id: impl Display) -> String {
+    format!("{BASE}/drawings/{id}")
+}
+
+pub async fn library(api: &ApiClient) -> Result<Vec<LibraryEntry>, ApiError> {
+    api.get(&library_path()).await
+}
+
+pub async fn add_library_item(
+    api: &ApiClient,
+    body: &SaveLibraryItem,
+) -> Result<LibraryEntry, ApiError> {
+    api.post(&library_path(), body).await
+}
+
+pub async fn save_library_item(
+    api: &ApiClient,
+    id: NodeRef,
+    body: &SaveLibraryItem,
+) -> Result<LibraryEntry, ApiError> {
+    api.put(&format!("{}/{id}", library_path()), body).await
+}
+
+pub async fn delete_library_item(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&format!("{}/{id}", library_path())).await
+}
+
+pub async fn create_drawing(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &NewDrawing,
+) -> Result<DrawingDto, ApiError> {
+    api.post(&drawings_path(project), body).await
+}
+
+pub async fn get_drawing(api: &ApiClient, id: NodeRef) -> Result<DrawingDto, ApiError> {
+    api.get(&drawing_path(id)).await
+}
+
+pub async fn save_drawing(
+    api: &ApiClient,
+    id: NodeRef,
+    body: &SaveDrawing,
+) -> Result<DrawingDto, ApiError> {
+    api.put(&drawing_path(id), body).await
+}
+
+pub async fn delete_drawing(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&drawing_path(id)).await
+}

@@ -2,7 +2,12 @@ use ses_ports::{NavItem, Principal, ProjectSection, Role, SpaceDecl, SuiteMeta, 
 
 pub struct DraftSuite;
 
-const SPACES: &[SpaceDecl] = &[spaces::DRAFT_ASSEMBLY];
+const SPACES: &[SpaceDecl] = &[
+    spaces::DRAFT_ASSEMBLY,
+    spaces::DRAFT_LIBRARY,
+    spaces::DRAWING,
+    spaces::DRAWING_ITEM,
+];
 
 /// The people who draft: they get the Drafting department on a project.
 pub fn drafts(p: &Principal) -> bool {

@@ -125,7 +125,7 @@ impl DraftService {
 
     // --- access -----------------------------------------------------------
 
-    fn access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+    pub(super) fn access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
         let a = self.work.access(p, project)?;
         if a.read {
             Ok(a)
@@ -134,11 +134,11 @@ impl DraftService {
         }
     }
 
-    fn can_edit(p: &Principal, a: ProjectAccess) -> bool {
+    pub(super) fn can_edit(p: &Principal, a: ProjectAccess) -> bool {
         a.work && crate::drafts(p)
     }
 
-    fn edit_access(&self, p: &Principal, project: NodeRef) -> SesResult<()> {
+    pub(super) fn edit_access(&self, p: &Principal, project: NodeRef) -> SesResult<()> {
         let a = self.access(p, project)?;
         if Self::can_edit(p, a) {
             Ok(())
@@ -176,7 +176,7 @@ impl DraftService {
         }
     }
 
-    fn note(&self, project: NodeRef, actor: &Principal, summary: &str) {
+    pub(super) fn note(&self, project: NodeRef, actor: &Principal, summary: &str) {
         if let Err(e) = self.activity.record(project, actor.person, summary) {
             tracing::warn!("activity entry not recorded: {e}");
         }
