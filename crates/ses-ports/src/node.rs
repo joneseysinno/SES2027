@@ -162,13 +162,21 @@ pub mod spaces {
     // Members are derived, never stored.
     pub const FRAMING_SYSTEM: SpaceDecl = SpaceDecl::new(28, "framing_system");
 
-    // Building drafting (ADR 0017): the company library of assemblies,
-    // elements and parts (no project: the whole company uses it), project
-    // drawings, and the items placed in them. "Sits on" is an edge
-    // (`draft.sits_on`), never a field. Next free id: 32.
+    // Building drafting: the company library of templates (relational
+    // subtrees an assembly calls out; no project, the whole company uses
+    // it). ADR 0017 stored it as coordinate items; ADR 0018 as templates.
     pub const DRAFT_LIBRARY: SpaceDecl = SpaceDecl::new(29, "draft_library");
+    // Retired with ADR 0018 (round 1 drawings placed items by
+    // coordinates). Kept declared so the ids are never reused.
     pub const DRAWING: SpaceDecl = SpaceDecl::new(30, "drawing");
     pub const DRAWING_ITEM: SpaceDecl = SpaceDecl::new(31, "drawing_item");
+
+    // Building tree (ADR 0018): one tree per project (its assemblies'
+    // numbers) and one node per element, layer or part under the building's
+    // assemblies. Nodes hold no position: `draft.rel` edges between faces
+    // place them. Next free id: 34.
+    pub const BUILDING_TREE: SpaceDecl = SpaceDecl::new(32, "building_tree");
+    pub const TREE_NODE: SpaceDecl = SpaceDecl::new(33, "tree_node");
 }
 
 #[cfg(test)]

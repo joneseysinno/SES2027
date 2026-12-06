@@ -120,12 +120,25 @@ pub fn library_path() -> String {
     format!("{BASE}/library")
 }
 
-pub fn drawings_path(project: impl Display) -> String {
-    format!("{BASE}/projects/{project}/drawings")
+pub fn tree_path(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/tree")
 }
 
-pub fn drawing_path(id: impl Display) -> String {
-    format!("{BASE}/drawings/{id}")
+/// Where one sheet of a project's set is served as SVG.
+pub fn sheet_path(project: impl Display, number: &str) -> String {
+    format!("{BASE}/projects/{project}/sheets/{number}")
+}
+
+pub async fn get_tree(api: &ApiClient, project: NodeRef) -> Result<TreeDto, ApiError> {
+    api.get(&tree_path(project)).await
+}
+
+pub async fn save_tree(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &SaveTree,
+) -> Result<TreeDto, ApiError> {
+    api.put(&tree_path(project), body).await
 }
 
 pub async fn library(api: &ApiClient) -> Result<Vec<LibraryEntry>, ApiError> {
@@ -149,28 +162,4 @@ pub async fn save_library_item(
 
 pub async fn delete_library_item(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
     api.delete(&format!("{}/{id}", library_path())).await
-}
-
-pub async fn create_drawing(
-    api: &ApiClient,
-    project: NodeRef,
-    body: &NewDrawing,
-) -> Result<DrawingDto, ApiError> {
-    api.post(&drawings_path(project), body).await
-}
-
-pub async fn get_drawing(api: &ApiClient, id: NodeRef) -> Result<DrawingDto, ApiError> {
-    api.get(&drawing_path(id)).await
-}
-
-pub async fn save_drawing(
-    api: &ApiClient,
-    id: NodeRef,
-    body: &SaveDrawing,
-) -> Result<DrawingDto, ApiError> {
-    api.put(&drawing_path(id), body).await
-}
-
-pub async fn delete_drawing(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
-    api.delete(&drawing_path(id)).await
 }

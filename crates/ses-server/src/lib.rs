@@ -123,7 +123,8 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     // similarity index are derived on demand. Access follows the project.
     let draft = Arc::new(
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
-            .with_changes(changes.clone()),
+            .with_changes(changes.clone())
+            .with_building(Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone()))),
     );
 
     let protected = Router::new()

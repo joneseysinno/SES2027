@@ -1,0 +1,668 @@
+//! Building tree records (ADR 0018) and the company template library.
+//!
+//! A project has one building tree node (space `building_tree`: the
+//! numbers set on its assemblies) linked to the project by
+//! `draft.tree_of`. Each element, layer or part is its own node (space
+//! `tree_node`), linked to the tree by `draft.node_in` and, when its parent
+//! is another node, by `draft.child_of`. No node holds a position. Each
+//! relationship is one `draft.rel` edge from the node it places to the
+//! tree nodes whose faces it names; faces of the building's assemblies
+//! (owned by the criteria) are named in the edge's attributes by part id.
+//!
+//! The building itself (the assemblies) is read through
+//! `ses_ports::BuildingSource`; drafting never writes it.
+//!
+//! The library has no project: every signed-in person reads it, the people
+//! who draft (admins, engineers, drafters) add and change templates, and
+//! built-ins ship with SES and are copied to change them.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use serde::{Deserialize, Serialize};
+use ses_ports::{
+    Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+};
+
+use super::DraftService;
+use crate::dto::*;
+use crate::kinds;
+use crate::tree::{Face, FaceRef, Link, Node, Props, Rel, Source, Template, Tree, builtins};
+
+#[derive(Serialize, Deserialize, Clone)]
+struct LibraryRec {
+    /// Records from ADR 0017 (coordinate items) have none and are skipped.
+    #[serde(default)]
+    template: Option<Template>,
+    revision: u32,
+    #[serde(default)]
+    created_by: Option<NodeRef>,
+    #[serde(default)]
+    updated_by: Option<NodeRef>,
+    #[serde(default)]
+    updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct TreeRec {
+    /// Indexed: one tree per project.
+    project: NodeRef,
+    revision: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    assembly: BTreeMap<String, BTreeMap<String, String>>,
+    #[serde(default)]
+    updated_by: Option<NodeRef>,
+    #[serde(default)]
+    updated_at: i64,
+}
+
+/// One node. Its parent is here as a name (it may be an assembly, which
+/// lives in another suite); `draft.child_of` links it when the parent is
+/// a tree node.
+#[derive(Serialize, Deserialize, Clone)]
+struct NodeRec {
+    /// Indexed: nodes are found by tree.
+    tree: NodeRef,
+    #[serde(flatten)]
+    node: Node,
+    #[serde(default)]
+    order: u32,
+}
+
+fn bad(e: String) -> SesError {
+    SesError::Invalid(e)
+}
+
+fn face_name(f: Face) -> String {
+    serde_json::to_value(f)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+fn face_of(s: &str) -> Option<Face> {
+    serde_json::from_value(serde_json::Value::String(s.into())).ok()
+}
+
+fn source_name(s: Source) -> String {
+    serde_json::to_value(s)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_default()
+}
+
+/// A relationship as an edge: endpoint roles for tree nodes (and the tree
+/// when it names no other node), `role` attrs
+/// as `node@face` for every face (so part faces survive), numbers as attrs.
+fn rel_edge(
+    l: &Link,
+    order: usize,
+    node_of: &BTreeMap<String, NodeRef>,
+    tree: NodeRef,
+) -> Option<NewEdge> {
+    let placed = *node_of.get(&l.node)?;
+    let mut ends = vec![Endpoint::new("placed", placed)];
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    let face =
+        |role: &str, f: &FaceRef, attrs: &mut Vec<(String, String)>, ends: &mut Vec<Endpoint>| {
+            if let Some(n) = node_of.get(&f.node) {
+                ends.push(Endpoint::new(role, *n));
+            }
+            attrs.push((
+                role.to_string(),
+                format!("{}@{}", f.node, face_name(f.face)),
+            ));
+        };
+    let kind = match &l.rel {
+        Rel::Between {
+            a,
+            b,
+            past_a,
+            past_b,
+        } => {
+            face("a", a, &mut attrs, &mut ends);
+            face("b", b, &mut attrs, &mut ends);
+            attrs.push(("past_a".into(), past_a.clone()));
+            attrs.push(("past_b".into(), past_b.clone()));
+            "between"
+        }
+        Rel::Along {
+            face: f,
+            flush,
+            offset,
+        } => {
+            face("face", f, &mut attrs, &mut ends);
+            attrs.push(("flush".into(), face_name(*flush)));
+            attrs.push(("offset".into(), offset.clone()));
+            "along"
+        }
+        Rel::OffsetFrom {
+            face: f,
+            offset,
+            own,
+        } => {
+            face("face", f, &mut attrs, &mut ends);
+            attrs.push(("offset".into(), offset.clone()));
+            attrs.push(("own".into(), face_name(*own)));
+            "offset_from"
+        }
+        Rel::Repeats {
+            from,
+            spacing,
+            up_to,
+            first,
+            range,
+        } => {
+            face("from", from, &mut attrs, &mut ends);
+            face("up_to", up_to, &mut attrs, &mut ends);
+            attrs.push(("spacing".into(), spacing.clone()));
+            attrs.push(("first".into(), first.clone()));
+            if let Some([lo, hi]) = range {
+                attrs.push(("range".into(), format!("{lo}..{hi}")));
+            }
+            "repeats"
+        }
+        Rel::SitsOn { on } => {
+            let joined: Vec<String> = on
+                .iter()
+                .map(|f| format!("{}@{}", f.node, face_name(f.face)))
+                .collect();
+            for f in on {
+                if let Some(n) = node_of.get(&f.node) {
+                    ends.push(Endpoint::new("on", *n));
+                }
+            }
+            attrs.push(("on".into(), joined.join(" ")));
+            "sits_on"
+        }
+        Rel::Flush { own, with, offset } => {
+            face("with", with, &mut attrs, &mut ends);
+            attrs.push(("own".into(), face_name(*own)));
+            attrs.push(("offset".into(), offset.clone()));
+            "flush"
+        }
+    };
+    // Faces of the building's assemblies are not nodes here: such an edge
+    // also ends at the tree, so it always joins two nodes.
+    if ends.len() < 2 {
+        ends.push(Endpoint::new("tree", tree));
+    }
+    let mut e = NewEdge::new(kinds::REL, ends)
+        .attr("rel", kind)
+        .attr("order", format!("{order:05}"));
+    for (k, v) in attrs {
+        if !v.is_empty() {
+            e = e.attr(&k, v);
+        }
+    }
+    if l.props.locked {
+        e = e.attr("locked", "1");
+    }
+    if l.props.touches_only {
+        e = e.attr("touches_only", "1");
+    }
+    if l.props.source != Source::default() {
+        e = e.attr("source", source_name(l.props.source));
+    }
+    Some(e)
+}
+
+fn rel_of(e: &Edge, name_of: &BTreeMap<NodeRef, String>) -> Option<Link> {
+    let placed = name_of.get(&e.role("placed")?)?.clone();
+    let a = |k: &str| e.attr(k).unwrap_or("").to_string();
+    let f = |k: &str| -> Option<FaceRef> {
+        let v = e.attr(k)?;
+        let (node, face) = v.rsplit_once('@')?;
+        Some(FaceRef {
+            node: node.to_string(),
+            face: face_of(face)?,
+        })
+    };
+    let rel = match e.attr("rel")? {
+        "between" => Rel::Between {
+            a: f("a")?,
+            b: f("b")?,
+            past_a: a("past_a"),
+            past_b: a("past_b"),
+        },
+        "along" => Rel::Along {
+            face: f("face")?,
+            flush: face_of(&a("flush")).unwrap_or(Face::Outside),
+            offset: a("offset"),
+        },
+        "offset_from" => Rel::OffsetFrom {
+            face: f("face")?,
+            offset: a("offset"),
+            own: face_of(&a("own")).unwrap_or(Face::Axis),
+        },
+        "repeats" => Rel::Repeats {
+            from: f("from")?,
+            up_to: f("up_to")?,
+            spacing: a("spacing"),
+            first: a("first"),
+            range: e.attr("range").and_then(|r| {
+                let (lo, hi) = r.split_once("..")?;
+                Some([lo.parse().ok()?, hi.parse().ok()?])
+            }),
+        },
+        "sits_on" => Rel::SitsOn {
+            on: a("on")
+                .split_whitespace()
+                .filter_map(|x| {
+                    let (node, face) = x.rsplit_once('@')?;
+                    Some(FaceRef {
+                        node: node.into(),
+                        face: face_of(face)?,
+                    })
+                })
+                .collect(),
+        },
+        "flush" => Rel::Flush {
+            own: face_of(&a("own")).unwrap_or(Face::Top),
+            with: f("with")?,
+            offset: a("offset"),
+        },
+        _ => return None,
+    };
+    let source = e
+        .attr("source")
+        .and_then(|s| serde_json::from_value(serde_json::Value::String(s.into())).ok())
+        .unwrap_or_default();
+    Some(Link {
+        node: placed,
+        rel,
+        props: Props {
+            locked: e.attr("locked") == Some("1"),
+            source,
+            touches_only: e.attr("touches_only") == Some("1"),
+        },
+    })
+}
+
+impl DraftService {
+    // --- library ----------------------------------------------------------
+
+    pub fn library(&self, p: &Principal) -> SesResult<Vec<LibraryEntry>> {
+        let can = crate::drafts(p);
+        let mut out: Vec<LibraryEntry> = builtins()
+            .into_iter()
+            .map(|template| LibraryEntry {
+                id: None,
+                builtin: true,
+                template,
+                revision: 0,
+                updated_at: 0,
+                can_edit: false,
+            })
+            .collect();
+        let mut own: Vec<LibraryEntry> = self
+            .graph
+            .list_json::<LibraryRec>(spaces::DRAFT_LIBRARY)?
+            .into_iter()
+            .filter_map(|(id, r)| {
+                Some(LibraryEntry {
+                    id: Some(id),
+                    builtin: false,
+                    template: r.template?,
+                    revision: r.revision,
+                    updated_at: r.updated_at,
+                    can_edit: can,
+                })
+            })
+            .collect();
+        own.sort_by(|a, b| {
+            (a.template.applies_to as u8)
+                .cmp(&(b.template.applies_to as u8))
+                .then(a.template.name.cmp(&b.template.name))
+        });
+        out.extend(own);
+        Ok(out)
+    }
+
+    fn library_edit(p: &Principal) -> SesResult<()> {
+        if crate::drafts(p) {
+            Ok(())
+        } else {
+            Err(SesError::Forbidden(
+                "Only admins, engineers and drafters change the company library".into(),
+            ))
+        }
+    }
+
+    fn clean_template(&self, t: &mut Template, except: Option<NodeRef>) -> SesResult<()> {
+        t.key = t.key.trim().to_lowercase().replace(' ', "-");
+        t.name = t.name.trim().to_string();
+        t.check().map_err(bad)?;
+        if crate::tree::library::builtin(&t.key).is_some() {
+            return Err(SesError::Invalid(format!(
+                "{} is a built-in key; give the company template its own key",
+                t.key
+            )));
+        }
+        for (id, r) in self.graph.list_json::<LibraryRec>(spaces::DRAFT_LIBRARY)? {
+            if Some(id) != except && r.template.is_some_and(|x| x.key == t.key) {
+                return Err(SesError::Conflict(format!(
+                    "The library already has a template with key {}",
+                    t.key
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn add_library_item(
+        &self,
+        p: &Principal,
+        body: SaveLibraryItem,
+    ) -> SesResult<LibraryEntry> {
+        Self::library_edit(p)?;
+        let _guard = self.graph.command();
+        let mut template = body.template;
+        self.clean_template(&mut template, None)?;
+        let now = now_ms();
+        let rec = LibraryRec {
+            template: Some(template.clone()),
+            revision: 1,
+            created_by: Some(p.person),
+            updated_by: Some(p.person),
+            updated_at: now,
+        };
+        let id = self.graph.alloc_node(spaces::DRAFT_LIBRARY)?;
+        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.changes.changed(crate::keys::LIBRARY, now as u64);
+        Ok(LibraryEntry {
+            id: Some(id),
+            builtin: false,
+            template,
+            revision: 1,
+            updated_at: now,
+            can_edit: true,
+        })
+    }
+
+    fn load_library(&self, id: NodeRef) -> SesResult<LibraryRec> {
+        if id.space != spaces::DRAFT_LIBRARY.id {
+            return Err(SesError::Invalid("That is not a library template".into()));
+        }
+        self.graph
+            .get_json(&id)?
+            .ok_or_else(|| SesError::NotFound("Library template not found".into()))
+    }
+
+    pub fn save_library_item(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        body: SaveLibraryItem,
+    ) -> SesResult<LibraryEntry> {
+        Self::library_edit(p)?;
+        let _guard = self.graph.command();
+        let mut rec = self.load_library(id)?;
+        if body.revision != rec.revision {
+            return Err(SesError::Conflict(format!(
+                "Someone saved this template since you opened it (revision {} is newer than {}). Reload to see their changes.",
+                rec.revision, body.revision
+            )));
+        }
+        let mut template = body.template;
+        self.clean_template(&mut template, Some(id))?;
+        rec.template = Some(template.clone());
+        rec.revision += 1;
+        rec.updated_by = Some(p.person);
+        rec.updated_at = now_ms();
+        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.changes
+            .changed(crate::keys::LIBRARY, rec.updated_at as u64);
+        Ok(LibraryEntry {
+            id: Some(id),
+            builtin: false,
+            template,
+            revision: rec.revision,
+            updated_at: rec.updated_at,
+            can_edit: true,
+        })
+    }
+
+    /// Remove a company template. Trees keep what was made from it; only
+    /// the "placed from" links go.
+    pub fn delete_library_item(&self, p: &Principal, id: NodeRef) -> SesResult<()> {
+        Self::library_edit(p)?;
+        let _guard = self.graph.command();
+        self.load_library(id)?;
+        let mut ops: Vec<Op> = self
+            .graph
+            .edges_at(&id, Some(kinds::PLACED_FROM))?
+            .into_iter()
+            .map(|e| Op::Unlink(e.id))
+            .collect();
+        ops.push(Op::Delete { node: id });
+        self.graph.apply(ops)?;
+        self.changes.changed(crate::keys::LIBRARY, now_ms() as u64);
+        Ok(())
+    }
+
+    // --- building tree ----------------------------------------------------
+
+    fn tree_node(&self, project: NodeRef) -> SesResult<Option<(NodeRef, TreeRec)>> {
+        for id in self
+            .graph
+            .find(spaces::BUILDING_TREE, "project", &project.to_string())?
+        {
+            if let Some(r) = self.graph.get_json::<TreeRec>(&id)?
+                && r.project == project
+            {
+                return Ok(Some((id, r)));
+            }
+        }
+        Ok(None)
+    }
+
+    fn node_recs(&self, tree: NodeRef) -> SesResult<Vec<(NodeRef, NodeRec)>> {
+        let mut v = Vec::new();
+        for n in self
+            .graph
+            .find(spaces::TREE_NODE, "tree", &tree.to_string())?
+        {
+            if let Some(r) = self.graph.get_json::<NodeRec>(&n)?
+                && r.tree == tree
+            {
+                v.push((n, r));
+            }
+        }
+        v.sort_by(|a, b| {
+            a.1.order
+                .cmp(&b.1.order)
+                .then(a.1.node.id.cmp(&b.1.node.id))
+        });
+        Ok(v)
+    }
+
+    /// Read a tree back from its nodes and edges.
+    fn read_tree(&self, id: NodeRef, rec: &TreeRec) -> SesResult<(Tree, Vec<(NodeRef, NodeRec)>)> {
+        let nodes = self.node_recs(id)?;
+        let name_of: BTreeMap<NodeRef, String> =
+            nodes.iter().map(|(n, r)| (*n, r.node.id.clone())).collect();
+        let mut seen = BTreeSet::new();
+        let mut links: Vec<(String, Link)> = Vec::new();
+        for (n, _) in &nodes {
+            for e in self.graph.edges_at(n, Some(kinds::REL))? {
+                if e.role("placed") != Some(*n) || !seen.insert(e.id) {
+                    continue;
+                }
+                if let Some(l) = rel_of(&e, &name_of) {
+                    links.push((e.attr("order").unwrap_or("").to_string(), l));
+                }
+            }
+        }
+        links.sort_by(|a, b| a.0.cmp(&b.0));
+        let tree = Tree {
+            nodes: nodes.iter().map(|(_, r)| r.node.clone()).collect(),
+            links: links.into_iter().map(|(_, l)| l).collect(),
+            assembly: rec.assembly.clone(),
+        };
+        Ok((tree, nodes))
+    }
+
+    pub fn get_tree(&self, p: &Principal, project: NodeRef) -> SesResult<TreeDto> {
+        let a = self.access(p, project)?;
+        let building = self.building.building(project)?;
+        let (tree, revision, updated_at) = match self.tree_node(project)? {
+            Some((id, rec)) => (self.read_tree(id, &rec)?.0, rec.revision, rec.updated_at),
+            None => (Tree::default(), 0, 0),
+        };
+        Ok(TreeDto {
+            project,
+            building,
+            tree,
+            revision,
+            updated_at,
+            can_edit: Self::can_edit(p, a),
+        })
+    }
+
+    /// The ops that make the stored nodes and edges match `t`.
+    fn write_tree(
+        &self,
+        tree: NodeRef,
+        t: &Tree,
+        old: &[(NodeRef, NodeRec)],
+    ) -> SesResult<Vec<Op>> {
+        let mut ops = Vec::new();
+        let old_by_id: BTreeMap<&str, NodeRef> =
+            old.iter().map(|(n, r)| (r.node.id.as_str(), *n)).collect();
+        let mut unlinked = BTreeSet::new();
+        for (n, _) in old {
+            for kind in [kinds::REL, kinds::NODE_IN, kinds::CHILD_OF] {
+                for e in self.graph.edges_at(n, Some(kind))? {
+                    if unlinked.insert(e.id) {
+                        ops.push(Op::Unlink(e.id));
+                    }
+                }
+            }
+        }
+        let mut node_of: BTreeMap<String, NodeRef> = BTreeMap::new();
+        for n in &t.nodes {
+            let r = match old_by_id.get(n.id.as_str()) {
+                Some(r) => *r,
+                None => self.graph.alloc_node(spaces::TREE_NODE)?,
+            };
+            node_of.insert(n.id.clone(), r);
+        }
+        for (k, n) in t.nodes.iter().enumerate() {
+            let r = node_of[&n.id];
+            ops.push(Op::put_json(
+                r,
+                &NodeRec {
+                    tree,
+                    node: n.clone(),
+                    order: k as u32,
+                },
+            )?);
+            ops.push(Op::Link(NewEdge::new(
+                kinds::NODE_IN,
+                vec![Endpoint::new("node", r), Endpoint::new("tree", tree)],
+            )));
+            if let Some(parent) = node_of.get(&n.parent) {
+                ops.push(Op::Link(NewEdge::new(
+                    kinds::CHILD_OF,
+                    vec![Endpoint::new("child", r), Endpoint::new("parent", *parent)],
+                )));
+            }
+        }
+        for (i, l) in t.links.iter().enumerate() {
+            if let Some(e) = rel_edge(l, i, &node_of, tree) {
+                ops.push(Op::Link(e));
+            }
+        }
+        for (n, r) in old {
+            if !node_of.contains_key(&r.node.id) {
+                ops.push(Op::Delete { node: *n });
+            }
+        }
+        Ok(ops)
+    }
+
+    pub fn save_tree(&self, p: &Principal, project: NodeRef, body: SaveTree) -> SesResult<TreeDto> {
+        self.edit_access(p, project)?;
+        let _guard = self.graph.command();
+        let mut t = body.tree;
+        let mut ids = BTreeSet::new();
+        for n in &mut t.nodes {
+            n.id = n.id.trim().to_string();
+            if n.id.is_empty() || n.id.contains(char::is_whitespace) || n.id.contains('@') {
+                return Err(bad(format!(
+                    "\"{}\" cannot be a node id (no spaces or @)",
+                    n.id
+                )));
+            }
+            if !ids.insert(n.id.clone()) {
+                return Err(bad(format!("Node id {} is used twice", n.id)));
+            }
+        }
+        // Incomplete trees save: what cannot be placed is flagged on read.
+        let now = now_ms();
+        let (id, mut rec, old, mut ops) = match self.tree_node(project)? {
+            Some((id, rec)) => {
+                if body.revision != rec.revision {
+                    return Err(SesError::Conflict(format!(
+                        "Someone saved this building since you opened it (revision {} is newer than {}). Reload to see their changes.",
+                        rec.revision, body.revision
+                    )));
+                }
+                let old = self.node_recs(id)?;
+                (id, rec, old, Vec::new())
+            }
+            None => {
+                let id = self.graph.alloc_node(spaces::BUILDING_TREE)?;
+                let rec = TreeRec {
+                    project,
+                    revision: 0,
+                    assembly: BTreeMap::new(),
+                    updated_by: None,
+                    updated_at: now,
+                };
+                let link = Op::Link(NewEdge::new(
+                    kinds::TREE_OF,
+                    vec![Endpoint::new("tree", id), Endpoint::new("project", project)],
+                ));
+                (id, rec, Vec::new(), vec![link])
+            }
+        };
+        ops.extend(self.write_tree(id, &t, &old)?);
+        rec.assembly = t.assembly.clone();
+        rec.revision += 1;
+        rec.updated_by = Some(p.person);
+        rec.updated_at = now;
+        ops.push(Op::put_json(id, &rec)?);
+        self.graph.apply(ops)?;
+        self.changes
+            .changed(&crate::keys::tree(project), rec.revision as u64);
+        if rec.revision == 1 {
+            self.note(project, p, "Started the building tree");
+        }
+        self.get_tree(p, project)
+    }
+
+    /// One sheet of the project's set as SVG.
+    pub fn sheet_svg(&self, p: &Principal, project: NodeRef, number: &str) -> SesResult<String> {
+        let dto = self.get_tree(p, project)?;
+        let Some(b) = dto.building else {
+            return Err(SesError::NotFound(
+                "This project has no building yet: add it on the criteria geometry screen".into(),
+            ));
+        };
+        let s: ses_criteria::parts::Structure = serde_json::from_value(b)
+            .map_err(|e| SesError::Internal(format!("building did not read: {e}")))?;
+        let solved = dto.tree.solve(&s);
+        let name = self
+            .work
+            .summary(project)
+            .map(|x| x.name)
+            .unwrap_or_default();
+        let pages = crate::tree::sheet::sheet_set(&dto.tree, &solved, &name);
+        let page = pages
+            .iter()
+            .find(|x| x.number.eq_ignore_ascii_case(number))
+            .ok_or_else(|| SesError::NotFound(format!("No sheet {number}")))?;
+        Ok(crate::tree::svg::page_svg(page, None))
+    }
+}

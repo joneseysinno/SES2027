@@ -9,9 +9,9 @@ use ses_ui::{
     use_route_path,
 };
 use suite_analysis_ui::{
-    AnalysisPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
-    ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
-    provide_history_restore,
+    AnalysisPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage, EngineeringTree,
+    ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage, RunPage,
+    provide_analysis_tree_tick, provide_history_open, provide_history_restore,
 };
 use suite_draft_ui::{DraftTree, ProjectDraftingPage};
 use suite_invoice_ui::{
