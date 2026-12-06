@@ -8,6 +8,7 @@
 //! editor ([`NodeEditorWindow`]), which opens in its own window.
 
 mod building;
+mod canvas_view;
 mod drafting;
 mod ledger;
 mod node_editor;
@@ -87,4 +88,21 @@ pub(crate) const BUILDING_CSS: &str = r#"
 .ne-preview { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: #fff; padding: 6px; }
 .ne-svg svg { width: 100%; height: 60vh; display: block; }
 .ne-svg [data-node] { cursor: pointer; }
+.ne-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.ne-crumb { border: none; background: none; padding: 2px 6px; border-radius: 4px; cursor: pointer; font-size: 13px; color: #2b6cb0; }
+.ne-crumb.on { background: #dbe8f7; color: inherit; font-weight: 600; }
+.ne-crumb-sep { color: var(--muted, #6b7480); font-size: 11px; }
+.ne-grid2 { display: grid; grid-template-columns: 240px minmax(0, 1fr) 380px; gap: 10px; align-items: stretch; flex: 1; min-height: 0; }
+@media (max-width: 1200px) { .ne-grid2 { grid-template-columns: minmax(0, 1fr) 340px; } .ne-grid2 .ne-tree { display: none; } }
+#ne-host { position: relative; height: 80vh; overflow: hidden; background: #1d1d1d; border-radius: 8px; outline: none; user-select: none; touch-action: none; }
+#ne-host:focus { box-shadow: 0 0 0 2px #2b6cb0; }
+#ne-host svg { width: 100%; height: 100%; display: block; }
+#ne-host .ne-node { cursor: grab; }
+#ne-host .sock { cursor: crosshair; }
+#ne-host .ne-region text { cursor: pointer; }
+.hide-val .ne-val, .hide-rel .ne-rel, .hide-region .ne-region { display: none; }
+.ne-previewbox { margin-top: 10px; }
+.ne-previewbox summary { cursor: pointer; font-size: 13px; }
+.ne-addbar { border-bottom: 1px solid var(--line, #eceff3); padding-bottom: 6px; margin-bottom: 8px; }
+.ne-wire { border: 1px solid #ffd23f; border-radius: 6px; padding: 8px; margin-bottom: 10px; background: #fffbea; }
 "#;

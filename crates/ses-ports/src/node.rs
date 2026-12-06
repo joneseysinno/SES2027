@@ -174,9 +174,16 @@ pub mod spaces {
     // Building tree (ADR 0018): one tree per project (its assemblies'
     // numbers) and one node per element, layer or part under the building's
     // assemblies. Nodes hold no position: `draft.rel` edges between faces
-    // place them. Next free id: 34.
+    // place them.
     pub const BUILDING_TREE: SpaceDecl = SpaceDecl::new(32, "building_tree");
     pub const TREE_NODE: SpaceDecl = SpaceDecl::new(33, "tree_node");
+    // Node editor (ADR 0019): higraph regions of a tree (members joined by
+    // a `draft.region` hyperedge), function nodes (a named formula), and the
+    // editor's view (where nodes were dragged on the canvas; never on a
+    // building node). Next free id: 37.
+    pub const TREE_REGION: SpaceDecl = SpaceDecl::new(34, "tree_region");
+    pub const TREE_VALUE: SpaceDecl = SpaceDecl::new(35, "tree_value");
+    pub const EDITOR_VIEW: SpaceDecl = SpaceDecl::new(36, "editor_view");
 }
 
 #[cfg(test)]

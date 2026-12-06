@@ -24,6 +24,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0016](0016-plans-read-from-pdf.md) | Plans are read from the PDF's lines and proposed to the parts | Accepted 2026-12-06 |
 | [0017](0017-building-drafting-library-and-views.md) | Building drafting: a company library, 3D items, views as SVG | Accepted 2026-12-06; superseded by 0018 |
 | [0018](0018-building-tree-relational-sheets.md) | The building is one relational node tree; sheets are 2D, Rickert style | Accepted 2026-12-06 |
+| [0019](0019-node-editor-canvas.md) | The node editor is a Blender-style canvas over the place graph | Accepted 2026-12-06 (testing) |
 
 ## Template
 

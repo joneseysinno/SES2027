@@ -2,7 +2,8 @@
 //! sizes and positions ("joist_d + sheathing_t", "ceil((L - b) / spacing)").
 //!
 //! Lengths are inches. Names are the item's parameters plus `i` (the index
-//! inside a repeat) and `pi`. Functions: min, max, floor, ceil, round, abs,
+//! inside a repeat) and `pi`; a dotted name (`floor1.sheathing.d`) reads a
+//! value of another node, which is how values are linked by edges. Functions: min, max, floor, ceil, round, abs,
 //! sqrt, sin, cos, tan, atan (radians), deg (radians to degrees), rad.
 
 use std::collections::BTreeMap;
@@ -46,7 +47,14 @@ fn lex(s: &str) -> Result<Vec<Tok>, String> {
             ));
         } else if ch.is_alphabetic() || ch == '_' {
             let st = i;
-            while i < c.len() && (c[i].is_alphanumeric() || c[i] == '_') {
+            // A dot inside a name reaches into another node: `floor1.sheathing.d`.
+            while i < c.len()
+                && (c[i].is_alphanumeric()
+                    || c[i] == '_'
+                    || (c[i] == '.'
+                        && i + 1 < c.len()
+                        && (c[i + 1].is_alphanumeric() || c[i + 1] == '_')))
+            {
                 i += 1;
             }
             out.push(Tok::Name(c[st..i].iter().collect()));

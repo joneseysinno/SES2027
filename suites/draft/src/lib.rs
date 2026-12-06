@@ -66,6 +66,15 @@ pub mod kinds {
     pub const REL: &str = "draft.rel";
     /// tree node (tail) - the company template it came from.
     pub const PLACED_FROM: &str = "draft.placed_from";
+    /// A higraph region (tail, role `region`) and its members that are tree
+    /// nodes (role `member`). Attr `members`: every member id, assemblies
+    /// (part ids) included.
+    pub const REGION: &str = "draft.region";
+    /// A value link: the node or function node whose formula reads a value
+    /// (`reader`, tail) and the node or function node it reads (`source`).
+    /// Attrs `key` (the reader's field) and `name`. Written from the
+    /// formulas on every save; the formulas are the record.
+    pub const READS: &str = "draft.reads";
 }
 
 #[cfg(test)]
