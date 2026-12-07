@@ -7,9 +7,11 @@ use std::fmt::Write;
 
 use crate::calc::Results;
 use crate::detail::{detail_svg, loads_svg};
+use crate::fbd::{fbd_svg, fbd_table_html};
 use crate::inputs::Inputs;
 use crate::math::{MATH_CSS, step_html, text_html};
 use crate::refs::Source;
+use crate::schedule::schedule_html;
 
 const REPORT_CSS: &str = r#"
 @page{size:letter;margin:.55in .6in}
@@ -48,6 +50,14 @@ td.r{text-align:right;white-space:nowrap}
 .fig{break-before:page;break-inside:avoid;margin-top:10px}
 .fig svg{width:100%;height:auto;border:1px solid #999}
 .sources{font-size:11.5px}
+.fbd svg{width:100%;height:auto;border:1px solid #999}
+.fbd-table,.fbd-sums,.rebar-schedule{font-size:10.5px;margin-top:4px}
+.fbd-table td,.fbd-table th,.rebar-schedule td,.rebar-schedule th{padding:2px 4px}
+.fbd-sums{width:auto}
+.fbd-sums th{text-align:left;font-weight:600}
+.rebar-schedule tr.fixed td{background:#fff6d6}
+.rebar-schedule tfoot th{background:#f4f4f4}
+h2.tight{margin-top:12px}
 @media screen{body{background:#e9e9e9}.page{background:#fff;margin:16px auto;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:.55in .6in}}
 "#;
 
@@ -93,8 +103,22 @@ pub fn one_page_html(inp: &Inputs, r: &Results, summary: &str, ratios: &[(String
         }
         h.push_str("</ul>");
     }
+    if !r.steps.is_empty() {
+        free_body_and_schedule(&mut h, inp, r);
+    }
     close_doc(&mut h);
     h
+}
+
+/// Free body diagram with its force table, then the reinforcement schedule.
+fn free_body_and_schedule(h: &mut String, inp: &Inputs, r: &Results) {
+    let _ = write!(
+        h,
+        r#"<h2 class="tight">Free body diagram</h2><div class="fbd">{}</div>{}<h2 class="tight">Reinforcement schedule</h2>{}"#,
+        fbd_svg(inp, r),
+        fbd_table_html(inp, r),
+        schedule_html(inp)
+    );
 }
 
 /// Detail summary: check table and each step's formula, result, and pass/fail.
@@ -129,6 +153,9 @@ pub fn detail_results_html(inp: &Inputs, r: &Results, summary: &str) -> String {
         h.push_str("</ul>");
     }
     check_table(&mut h, r);
+    if !r.steps.is_empty() {
+        free_body_and_schedule(&mut h, inp, r);
+    }
     steps_html(&mut h, r, true);
     if !r.steps.is_empty() {
         let _ = write!(
@@ -349,12 +376,24 @@ mod tests {
         for s in &r.steps {
             assert!(h.contains(&esc(&s.title)), "{}", s.title);
         }
-        assert_eq!(h.matches("<svg").count(), 2);
+        // Section detail, loads, and the free body.
+        assert_eq!(h.matches("<svg").count(), 3);
         assert!(h.contains("A &amp; B &lt;test&gt;"));
         assert!(
             !h.contains("q_max") && !h.contains("M_u"),
             "symbols are typeset"
         );
         assert!(h.contains("ASCE/SEI 7") && h.contains("International Building Code"));
+    }
+
+    #[test]
+    fn one_page_shows_the_free_body_and_the_schedule() {
+        for i in [Inputs::default(), Inputs::cantilever_example()] {
+            let d = solve(&i).inputs;
+            let r = analyze(&d);
+            let h = one_page_html(&d, &r, &design_summary(&d), &[]);
+            assert!(h.contains("Free body diagram") && h.contains("fbd-svg"));
+            assert!(h.contains("Reinforcement schedule") && h.contains("Total reinforcing steel"));
+        }
     }
 }

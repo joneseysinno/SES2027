@@ -11,7 +11,8 @@ use crate::calc::{
 };
 use crate::cantilever::{self, Eval, MIN_STEM_THICKNESS, Model, exposed_cover};
 use crate::inputs::{
-    BaseFixity, Footing, Inputs, LateralMode, LoadKind, LoadPlace, WallType,
+    BarOverrides, BaseFixity, Footing, Inputs, LateralMode, LayerOverride, LoadKind, LoadPlace,
+    WallType,
 };
 use crate::rebar::{Bar, Layer, trim};
 
@@ -54,20 +55,126 @@ pub struct Solved {
 }
 
 /// Redesigns the wall for the current criteria. Used on every input change.
+///
+/// Reinforcement the engineer fixed in `inp.design.overrides` is held: the
+/// designer sizes everything else around it. When nothing passes with it, the
+/// result is a what-if: the wall the designer would choose, with the fixed
+/// bars put in, so that the sheet shows which checks fail and by how much.
 pub fn solve(inp: &Inputs) -> Solved {
     let (d, verdict) = search(inp);
+    let ov = &inp.design.overrides;
     match verdict {
-        Ok(()) => Solved {
+        Ok(()) if ov.is_empty() => Solved {
             message: design_summary(&d),
             inputs: d,
             ok: true,
         },
-        Err(message) => Solved {
+        Ok(()) => Solved {
+            message: format!(
+                "What-if with your reinforcement ({}): every check passes. {}",
+                ov.describe(inp.kind),
+                design_summary(&d)
+            ),
+            inputs: d,
+            ok: true,
+        },
+        Err(message) if ov.is_empty() => Solved {
             inputs: d,
             ok: false,
             message,
         },
+        Err(why) => what_if(inp, d, why),
     }
+}
+
+/// No design passes with the fixed bars: put them into the design the
+/// designer would choose without them, and say what fails.
+fn what_if(inp: &Inputs, tried: Inputs, why: String) -> Solved {
+    let ov = &inp.design.overrides;
+    let mut free = inp.clone();
+    free.design.overrides = BarOverrides::default();
+    let (mut d, verdict) = search(&free);
+    if verdict.is_err() {
+        // Nothing passes even without the overrides: keep the sizes tried with them.
+        return Solved {
+            inputs: tried,
+            ok: false,
+            message: why,
+        };
+    }
+    let designer = bar_list(&d);
+    apply_overrides(&mut d, ov);
+    let r = analyze(&d);
+    if r.all_ok {
+        return Solved {
+            message: format!(
+                "What-if with your reinforcement ({}): every check passes. {}",
+                ov.describe(inp.kind),
+                design_summary(&d)
+            ),
+            inputs: d,
+            ok: true,
+        };
+    }
+    let mut fails: Vec<String> = vec![];
+    for f in failing(&r, r.groups()) {
+        if !fails.contains(&f) {
+            fails.push(f);
+        }
+    }
+    Solved {
+        message: format!(
+            "What-if: no wall passes with your reinforcement ({}). Shown is the wall the designer would choose, with your bars in place. Failing: {}. Without the overrides the designer uses {}.",
+            ov.describe(inp.kind),
+            fails.join(", "),
+            designer.trim_end_matches('.')
+        ),
+        inputs: d,
+        ok: false,
+    }
+}
+
+/// The fixed parts of each layer written into a design.
+pub fn apply_overrides(d: &mut Inputs, ov: &BarOverrides) {
+    fn put(l: &mut Layer, o: &LayerOverride) {
+        if let Some(b) = o.bar {
+            l.bar = b;
+        }
+        if let Some(s) = o.spacing {
+            l.spacing = s;
+        }
+    }
+    put(&mut d.wall.vert_outside, &ov.stem_soil);
+    put(&mut d.wall.vert_inside, &ov.stem_front);
+    put(&mut d.wall.horiz, &ov.horiz);
+    put(&mut d.footing.bars, &ov.footing_bottom);
+    put(&mut d.footing.top_bars, &ov.footing_top);
+    if let Some(b) = ov.long_bar {
+        d.footing.long_bar = b;
+    }
+    if let Some(n) = ov.long_count {
+        d.footing.long_count = n;
+    }
+}
+
+/// The bars of a design in a few words, for the what-if message.
+fn bar_list(d: &Inputs) -> String {
+    let (w, f) = (&d.wall, &d.footing);
+    let front = match d.kind {
+        WallType::Propped => "interior face",
+        WallType::Cantilever => "exposed face",
+    };
+    let mut s = format!(
+        "soil face {}, {front} {}, horizontal {}, footing bottom {}",
+        w.vert_outside.label(),
+        w.vert_inside.label(),
+        w.horiz.label(),
+        f.bars.label()
+    );
+    if d.kind == WallType::Cantilever {
+        s.push_str(&format!(", footing top {}", f.top_bars.label()));
+    }
+    s
 }
 
 fn validate(inp: &Inputs) -> Result<Vec<f64>, String> {
@@ -350,12 +457,51 @@ fn layers(bars: &[Bar], spacings: &[f64], s_max: f64) -> Vec<Layer> {
     v
 }
 
+/// Candidate layers with the fixed parts of `ov` applied. A fixed size is
+/// used even above the largest bar allowed and a fixed spacing even past the
+/// spacing limits: the checks, not the search, say whether it works.
+fn with_override(
+    ov: &LayerOverride,
+    bars: &[Bar],
+    spacings: &[f64],
+    s_max: f64,
+    max_bar: Bar,
+) -> Vec<Layer> {
+    let bars = match ov.bar {
+        Some(b) => vec![b],
+        None => allowed(bars, max_bar),
+    };
+    match ov.spacing {
+        Some(s) => layers(&bars, &[s], f64::INFINITY),
+        None => layers(&bars, spacings, s_max),
+    }
+}
+
 /// Wider spacings first; 4 in. only once every wider layer has been tried.
-fn vertical_layers(s_max: f64, max_bar: Bar) -> Vec<Layer> {
-    let bars = allowed(&VERTICAL_BARS, max_bar);
-    let mut v = layers(&bars, &SPACINGS, s_max);
-    v.extend(layers(&bars, &CLOSE_SPACING, s_max));
+fn vertical_layers(s_max: f64, max_bar: Bar, ov: &LayerOverride) -> Vec<Layer> {
+    let mut v = with_override(ov, &VERTICAL_BARS, &SPACINGS, s_max, max_bar);
+    if ov.spacing.is_none() {
+        v.extend(with_override(
+            ov,
+            &VERTICAL_BARS,
+            &CLOSE_SPACING,
+            s_max,
+            max_bar,
+        ));
+    }
     v
+}
+
+/// Longitudinal footing bars: 0.0018 of the gross section (ACI 318-19
+/// 7.6.1.1), at least three, unless the engineer fixed the size or count.
+fn long_bars(d: &mut Inputs, width_in: f64, t: f64) {
+    let ov = &d.design.overrides;
+    let bar = ov.long_bar.unwrap_or(LONG_BAR);
+    let count = ov
+        .long_count
+        .unwrap_or_else(|| ((0.0018 * width_in * t / bar.area()).ceil() as u32).max(MIN_LONG_BARS));
+    d.footing.long_bar = bar;
+    d.footing.long_count = count;
 }
 
 fn passes(r: &Results, groups: &[Group]) -> bool {
@@ -371,7 +517,9 @@ fn failing(r: &Results, groups: &[Group]) -> Vec<String> {
 }
 
 /// Lightest horizontal layer meeting ACI 318-19 Table 11.6.1, bars each face.
+/// A layer the engineer fixed is kept even when it falls short; the sheet says so.
 fn horizontal(d: &Inputs, max_bar: Bar) -> Option<Layer> {
+    let ov = &d.design.overrides.horiz;
     let h = d.wall.thickness;
     let s_max = (3.0 * h).min(18.0);
     let rho_min = |bar: Bar| {
@@ -383,9 +531,16 @@ fn horizontal(d: &Inputs, max_bar: Bar) -> Option<Layer> {
     };
     let mut spacings = SPACINGS.to_vec();
     spacings.extend(CLOSE_SPACING);
-    layers(&allowed(&HORIZONTAL_BARS, max_bar), &spacings, s_max)
-        .into_iter()
-        .find(|l| 2.0 * l.as_per_ft() >= rho_min(l.bar) * 12.0 * h)
+    let cands = with_override(ov, &HORIZONTAL_BARS, &spacings, s_max, max_bar);
+    let fit = cands
+        .iter()
+        .copied()
+        .find(|l| 2.0 * l.as_per_ft() >= rho_min(l.bar) * 12.0 * h);
+    if ov.is_empty() {
+        fit
+    } else {
+        fit.or_else(|| cands.last().copied())
+    }
 }
 
 /// Bars for the wall at its current thickness. Footing checks are ignored here.
@@ -394,10 +549,12 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
     let s_max = (3.0 * d.wall.thickness).min(18.0);
     d.wall.horiz =
         horizontal(d, max_bar).ok_or_else(|| "minimum horizontal reinforcement".to_string())?;
-    let cands = vertical_layers(s_max, max_bar);
+    let ov = d.design.overrides.clone();
+    let cands = vertical_layers(s_max, max_bar, &ov.stem_front);
+    let soil = vertical_layers(s_max, max_bar, &ov.stem_soil);
     // The heaviest allowed soil-face layer, so that span and shear failures can
     // only come from the interior bars or the thickness.
-    let heaviest = *cands
+    let heaviest = *soil
         .iter()
         .max_by(|a, b| a.as_per_ft().total_cmp(&b.as_per_ft()))
         .ok_or_else(|| "no bars allowed".to_string())?;
@@ -413,7 +570,7 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
             );
             continue;
         }
-        for outside in &cands {
+        for outside in &soil {
             d.wall.vert_outside = *outside;
             let r = analyze(d);
             if passes(
@@ -439,7 +596,13 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
     let r = analyze(d);
     let (fixed, m_base) = (r.fixed, r.m_base);
     let h = d.wall.thickness;
-    let bars = layers(&allowed(&FOOTING_BARS, max_bar), &SPACINGS, 18.0);
+    let bars = with_override(
+        &d.design.overrides.footing_bottom,
+        &FOOTING_BARS,
+        &SPACINGS,
+        18.0,
+        max_bar,
+    );
     let t_min =
         MIN_FOOTING_THICKNESS.max((6.0 + d.footing.cover + FOOTING_BARS[0].dia() / 2.0).ceil());
     let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
@@ -462,9 +625,7 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
     for (width, t) in sizes {
         d.footing.width = width / 12.0;
         d.footing.thickness = t;
-        d.footing.long_bar = LONG_BAR;
-        d.footing.long_count =
-            ((0.0018 * width * t / LONG_BAR.area()).ceil() as u32).max(MIN_LONG_BARS);
+        long_bars(d, width, t);
         let max_heel = width - h - MIN_FOOTING_PROJECTION;
         // 6 in. steps, plus the projection that centres the wall and the largest one.
         let mut heel_cands: Vec<f64> = vec![];
@@ -573,9 +734,13 @@ mod tests {
         }
         // No lighter interior layer passes the span at the chosen thickness.
         let chosen = d.wall.vert_inside.as_per_ft();
-        for l in vertical_layers((3.0 * d.wall.thickness).min(18.0), Bar::N9)
-            .into_iter()
-            .filter(|l| l.as_per_ft() < chosen - 1e-9)
+        for l in vertical_layers(
+            (3.0 * d.wall.thickness).min(18.0),
+            Bar::N9,
+            &LayerOverride::default(),
+        )
+        .into_iter()
+        .filter(|l| l.as_per_ft() < chosen - 1e-9)
         {
             let mut light = d.clone();
             light.wall.vert_inside = l;
@@ -899,6 +1064,85 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_bar_size_is_kept_and_the_spacing_designed() {
+        let mut i = Inputs::cantilever_example();
+        i.design.overrides.stem_soil.bar = Some(Bar::N6);
+        let s = solve(&i);
+        assert!(s.ok, "{}", s.message);
+        assert_eq!(s.inputs.wall.vert_outside.bar, Bar::N6);
+        assert!(s.message.starts_with("What-if"), "{}", s.message);
+        assert!(analyze(&s.inputs).all_ok);
+    }
+
+    #[test]
+    fn a_fixed_layer_above_the_largest_bar_is_still_used() {
+        let mut i = Inputs::cantilever_example();
+        i.design.max_bar = Bar::N5;
+        i.design.overrides.footing_top = LayerOverride {
+            bar: Some(Bar::N7),
+            spacing: Some(12.0),
+        };
+        let s = solve(&i);
+        assert_eq!(
+            s.inputs.footing.top_bars,
+            Layer {
+                bar: Bar::N7,
+                spacing: 12.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_failing_override_shows_the_designed_wall_with_those_bars() {
+        let mut i = Inputs::cantilever_example();
+        let free = solve(&i).inputs;
+        let light = Layer {
+            bar: Bar::N4,
+            spacing: 18.0,
+        };
+        i.design.overrides.stem_soil = LayerOverride {
+            bar: Some(light.bar),
+            spacing: Some(light.spacing),
+        };
+        let s = solve(&i);
+        assert!(!s.ok);
+        assert_eq!(s.inputs.wall.vert_outside, light);
+        // Everything else is the free design.
+        assert_eq!(s.inputs.wall.thickness, free.wall.thickness);
+        assert_eq!(s.inputs.footing.width, free.footing.width);
+        assert!(!analyze(&s.inputs).all_ok);
+        assert!(s.message.contains("Failing:"), "{}", s.message);
+        assert!(
+            s.message.contains("design flexural strength"),
+            "{}",
+            s.message
+        );
+    }
+
+    #[test]
+    fn propped_wall_keeps_fixed_footing_and_horizontal_bars() {
+        let mut i = Inputs::default();
+        i.design.overrides.footing_bottom = LayerOverride {
+            bar: Some(Bar::N6),
+            spacing: Some(12.0),
+        };
+        i.design.overrides.horiz.bar = Some(Bar::N5);
+        i.design.overrides.long_count = Some(4);
+        let s = solve(&i);
+        assert!(s.ok, "{}", s.message);
+        assert_eq!(s.inputs.footing.bars.bar, Bar::N6);
+        assert_eq!(s.inputs.footing.bars.spacing, 12.0);
+        assert_eq!(s.inputs.wall.horiz.bar, Bar::N5);
+        assert_eq!(s.inputs.footing.long_count, 4);
+    }
+
+    #[test]
+    fn overrides_are_left_out_of_saved_designs_until_set() {
+        let v = serde_json::to_value(Inputs::default()).unwrap();
+        assert!(v.pointer("/design/overrides").is_none());
+    }
+
+    #[test]
     fn saved_designs_without_options_load() {
         let mut v = serde_json::to_value(Inputs::default()).unwrap();
         v.as_object_mut().unwrap().remove("design").unwrap();
@@ -971,15 +1215,26 @@ fn size_stem(d: &mut Inputs, max_bar: Bar) -> Result<Vec<Layer>, String> {
         horizontal(d, max_bar).ok_or_else(|| "minimum horizontal reinforcement".to_string())?;
     // Exposed face: lightest layer allowed, with cover for that bar, that
     // carries any moment from the load at the top pushing toward the backfill.
+    let ov = d.design.overrides.clone();
     let mut cover_ok = false;
-    let front = vertical_layers(s_max, max_bar).into_iter().find(|l| {
-        if d.wall.cover_inside < exposed_cover(l.bar) - 1e-9 {
-            return false;
-        }
-        cover_ok = true;
-        d.wall.vert_inside = *l;
-        cantilever::front_passes(d)
-    });
+    let front_cands = vertical_layers(s_max, max_bar, &ov.stem_front);
+    let front = front_cands
+        .iter()
+        .copied()
+        .find(|l| {
+            if d.wall.cover_inside < exposed_cover(l.bar) - 1e-9 {
+                return false;
+            }
+            cover_ok = true;
+            d.wall.vert_inside = *l;
+            cantilever::front_passes(d)
+        })
+        // Fixed by the engineer: keep it and let the sheet show what fails.
+        .or_else(|| {
+            (!ov.stem_front.is_empty())
+                .then(|| front_cands.first().copied())
+                .flatten()
+        });
     d.wall.vert_inside = front.ok_or_else(|| {
         if cover_ok {
             "exposed-face flexure from the load at the top".to_string()
@@ -990,9 +1245,24 @@ fn size_stem(d: &mut Inputs, max_bar: Bar) -> Result<Vec<Layer>, String> {
     let mut why = String::new();
     let mut found: Vec<Layer> = vec![];
     // 4 in. spacing only when no wider spacing works with any bar.
-    let bars = allowed(&VERTICAL_BARS, max_bar);
-    for spacings in [&SPACINGS[..], &CLOSE_SPACING[..]] {
-        for l in layers(&bars, spacings, s_max) {
+    let mut tiers = vec![with_override(
+        &ov.stem_soil,
+        &VERTICAL_BARS,
+        &SPACINGS,
+        s_max,
+        max_bar,
+    )];
+    if ov.stem_soil.spacing.is_none() {
+        tiers.push(with_override(
+            &ov.stem_soil,
+            &VERTICAL_BARS,
+            &CLOSE_SPACING,
+            s_max,
+            max_bar,
+        ));
+    }
+    for tier in tiers {
+        for l in tier {
             if found.iter().any(|f| f.bar == l.bar) {
                 continue;
             }
@@ -1055,7 +1325,14 @@ fn toe_candidates(width: f64, h: f64) -> Vec<f64> {
 /// stable and passes every footing check, then the lightest bars.
 fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
     let h = d.wall.thickness;
-    let bars = layers(&allowed(&FOOTING_BARS, max_bar), &SPACINGS, 18.0);
+    let ov = d.design.overrides.clone();
+    let bars = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, 18.0, max_bar);
+    let tops: Vec<Layer> = with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, 18.0, max_bar)
+        .into_iter()
+        .filter(|l| {
+            !ov.footing_top.is_empty() || d.footing.top_cover >= exposed_cover(l.bar) - 1e-9
+        })
+        .collect();
     let t_min =
         MIN_FOOTING_THICKNESS.max((6.0 + d.footing.cover + FOOTING_BARS[0].dia() / 2.0).ceil());
     let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
@@ -1079,9 +1356,7 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
     for (width, t) in sizes {
         d.footing.width = width / 12.0;
         d.footing.thickness = t;
-        d.footing.long_bar = LONG_BAR;
-        d.footing.long_count =
-            ((0.0018 * width * t / LONG_BAR.area()).ceil() as u32).max(MIN_LONG_BARS);
+        long_bars(d, width, t);
         // The hook needs room: skip thicknesses that cannot develop the stem bars.
         if cantilever::hook(d).ldh > t - d.footing.cover - FOOTING_BARS[0].dia() + 1e-9 {
             continue;
@@ -1097,10 +1372,7 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
             let mut found = false;
             for bot in &bars {
                 d.footing.bars = *bot;
-                for top in bars
-                    .iter()
-                    .filter(|l| d.footing.top_cover >= exposed_cover(l.bar) - 1e-9)
-                {
+                for top in &tops {
                     d.footing.top_bars = *top;
                     let f = cantilever::footing(d, &m);
                     if cantilever::footing_ok(d, &m, &f) {

@@ -1767,7 +1767,7 @@ pub(crate) fn stem_passes(inp: &Inputs) -> bool {
     st.flexure_ok() && st.shear_ok() && stem_detailing_ok(inp) && st.d > 0.0
 }
 
-fn what_label(inp: &Inputs, w: What) -> String {
+pub(crate) fn what_label(inp: &Inputs, w: What) -> String {
     let title = |i: usize| {
         let t = inp.loads.lines[i].title.trim();
         if t.is_empty() {
