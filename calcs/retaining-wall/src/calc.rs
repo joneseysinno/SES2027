@@ -153,6 +153,16 @@ pub struct Results {
     pub delta_pah: f64,
     #[serde(default)]
     pub delta_arm: f64,
+    /// Propped wall: factored span moment after P–Δ, lb-ft/ft, and the
+    /// magnifier 1/[1 − 5P_uℓc²/(0.75·48E_cI_cr)] of the governing combination.
+    #[serde(default)]
+    pub mu_span: f64,
+    #[serde(default)]
+    pub magnifier: f64,
+    /// Fixed-base propped wall: height above the top of footing at which the
+    /// extra soil-face base bars stop, ft (0 when there are none).
+    #[serde(default)]
+    pub base_bar_top: f64,
 }
 
 impl Results {
@@ -1476,7 +1486,14 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     let cover_ok_in = w.cover_inside >= 0.75;
     let d = h - w.cover_inside - w.vert_inside.bar.dia() / 2.0;
     let as_in = w.vert_inside.as_per_ft();
-    let as_out = w.vert_outside.as_per_ft();
+    // Soil face: the full-height layer, plus extra bars at a fixed base.
+    let as_cont = w.vert_outside.as_per_ft();
+    let base_bars = if fixed { w.base_bars } else { None };
+    let as_out = as_cont + base_bars.map(|l| l.as_per_ft()).unwrap_or(0.0);
+    let db_out = base_bars
+        .map(|l| l.bar.dia())
+        .unwrap_or(0.0)
+        .max(w.vert_outside.bar.dia());
     let ag = 12.0 * h;
     let ig = 12.0 * h.powi(3) / 12.0;
     let ec = 57000.0 * sqrt_fc;
@@ -1793,7 +1810,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     );
 
     // Base section (fixed base only): tension on the soil face.
-    let d_out = h - w.cover_outside - w.vert_outside.bar.dia() / 2.0;
+    let d_out = h - w.cover_outside - db_out / 2.0;
+    let mut base_bar_top = 0.0;
     if fixed {
         let w_wall_full = w.gamma_c * h / 12.0 * lc;
         let bflex: Vec<Flex> = combos
@@ -1807,11 +1825,17 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             Group::WallFlexure,
             "Effective depth and steel area, soil face (base section)",
             vec![aci("Table 20.5.1.3.1", "Specified cover: exposed to weather or in contact with ground"), aci("22.2.1", "Flexural strength: design assumptions")],
-            "d_b = h − cover − d_b,bar/2 ;  A_s = A_b × 12 / s",
-            format!("d_b = {} − {} − {}/2 ;  A_s = {} × 12 / {}", f2(h), f2(w.cover_outside), f3(w.vert_outside.bar.dia()), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing)),
-            format!("d_b = {} in. ;  A_s = {} in²/ft  ({})", f2(d_out), f3(as_out), w.vert_outside.label()),
+            "d_b = h − cover − d_b,bar/2 ;  A_s = Σ A_b × 12 / s  (full-height bars + base bars)",
+            match base_bars {
+                Some(bb) => format!("d_b = {} − {} − {}/2 ;  A_s = {} × 12 / {} + {} × 12 / {}", f2(h), f2(w.cover_outside), f3(db_out), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing), f2(bb.bar.area()), f2(bb.spacing)),
+                None => format!("d_b = {} − {} − {}/2 ;  A_s = {} × 12 / {}", f2(h), f2(w.cover_outside), f3(db_out), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing)),
+            },
+            match base_bars {
+                Some(bb) => format!("d_b = {} in. ;  A_s = {} in²/ft  ({} full height + {} at the base)", f2(d_out), f3(as_out), w.vert_outside.label(), bb.label()),
+                None => format!("d_b = {} in. ;  A_s = {} in²/ft  ({})", f2(d_out), f3(as_out), w.vert_outside.label()),
+            },
             check_bool(d_out > 0.0, "effective depth is positive".into()),
-            "With the base fixed the soil face is in tension at the top of footing. These bars (or dowels of the same size and spacing) must be developed into the footing and extend up the wall past the point where the moment changes sign, plus the development length. Development and cutoff lengths are not calculated here.",
+            "With the base fixed the soil face is in tension at the top of footing. The bars in tension there are hooked into the footing and extend up the wall until the full-height soil-face bars alone carry the moment, plus the extension of 7.7.3.3; see the cutoff step under detailing. d_b is taken to the larger bar.",
         );
         b.add(
             Group::WallFlexure,
@@ -1839,6 +1863,118 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             format!("M_n = {} kip-ft/ft ;  ε_t = {} ;  φ = {} ;  φM_n = {} kip-ft/ft", f2(bg.mn / 12000.0), f4(bg.et), f2(bg.phi), f2(bg.phi * bg.mn / 12000.0)),
             check_le(bg.mu, bg.phi * bg.mn, format!("M_u = {} ≤ φM_n = {} kip-ft/ft", f2(bg.mu / 12000.0), f2(bg.phi * bg.mn / 12000.0))),
             "Soil-face vertical bars at the top of footing. If this fails, increase the soil-face bars or add soil-face dowels at the base.",
+        );
+
+        // Where the extra base bars can stop: past the height at which the
+        // full-height soil-face bars alone carry the factored moment.
+        let mag = if bg.denom > 0.0 {
+            1.0 / bg.denom
+        } else {
+            f64::INFINITY
+        };
+        let mu_neg = |y: f64| -> f64 {
+            combos
+                .iter()
+                .map(|c| {
+                    let m = c.fh * (-beam.moment(y))
+                        + if has_e {
+                            c.fe.abs() * (-e_moment(y))
+                        } else {
+                            0.0
+                        };
+                    m.max(0.0) * mag * 12.0
+                })
+                .fold(0.0f64, f64::max)
+        };
+        let d_cont = h - w.cover_outside - w.vert_outside.bar.dia() / 2.0;
+        let a_c = as_cont * fy / (0.85 * fc * 12.0);
+        let phi_mn_cont = 0.9 * as_cont * fy * (d_cont - a_c / 2.0);
+        // Highest section where the full-height bars are not enough, and the inflection point.
+        let n_scan = 800;
+        let mut y_req = 0.0f64;
+        let mut y_inf = lc;
+        let mut inf_found = false;
+        for i in 0..=n_scan {
+            let y = lc * i as f64 / n_scan as f64;
+            if mu_neg(y) > phi_mn_cont {
+                y_req = y;
+            }
+            if !inf_found && i > 0 && beam.moment(y) >= 0.0 {
+                y_inf = y;
+                inf_found = true;
+            }
+        }
+        if let Some(bb) = base_bars {
+            let db = bb.bar.dia();
+            let ext = d_out.max(12.0 * db);
+            // Straight development of the base bars, 25.4.2.4 (ψ_t = ψ_e = ψ_g = 1, K_tr = 0).
+            let psi_s = if bb.bar.number() <= 6 { 0.8 } else { 1.0 };
+            let cb = (w.cover_outside + db / 2.0).min(bb.spacing / 2.0);
+            let conf = (cb / db).min(2.5);
+            let ld_b = (3.0 / 40.0 * fy / sqrt_fc * psi_s / conf * db).max(12.0);
+            let mut y_t = (y_req * 12.0 + ext).max(ld_b);
+            // Stopping in the tension zone (below the inflection point) needs
+            // V_u ≤ ⅔φV_n at the cutoff (7.7.3.5(a)); otherwise run past the inflection point.
+            let y_tf = y_t / 12.0;
+            let in_tension = y_tf < y_inf;
+            let d_c = d_cont.max(0.1);
+            let lam_c = (2.0 / (1.0 + d_c / 10.0)).sqrt().min(1.0);
+            let rho_c = as_cont / (12.0 * d_c);
+            let vc_c =
+                (8.0 * lam_c * rho_c.powf(1.0 / 3.0) * sqrt_fc).min(5.0 * sqrt_fc) * 12.0 * d_c;
+            let vu_cut = combos
+                .iter()
+                .map(|c| {
+                    c.fh * beam.shear(y_tf.min(lc)).abs()
+                        + if has_e {
+                            c.fe.abs() * e_shear(y_tf.min(lc)).abs()
+                        } else {
+                            0.0
+                        }
+                })
+                .fold(0.0f64, f64::max);
+            let shear_ok = vu_cut <= 2.0 / 3.0 * 0.75 * vc_c;
+            let extended = in_tension && !shear_ok;
+            if extended {
+                y_t = y_t.max(y_inf * 12.0 + ext);
+            }
+            let full = y_t >= lc * 12.0 - 2.0;
+            base_bar_top = if full { lc } else { y_t / 12.0 };
+            b.add(
+                Group::WallDetailing,
+                "Cutoff of the soil-face base bars",
+                vec![
+                    aci("7.7.3.3", "Reinforcement extends d or 12d_b past the point where it is no longer required"),
+                    aci("7.7.3.4", "Continuing reinforcement has embedment ℓ_d past the point where bars are cut off"),
+                    aci("7.7.3.5", "Cutoff in a tension zone only if V_u ≤ ⅔φV_n at the cutoff (or other conditions)"),
+                    aci("25.4.2.4", "ℓ_d = (3/40)(f_y/(λ√f′c))(ψ_t ψ_e ψ_s ψ_g / ((c_b + K_tr)/d_b)) d_b"),
+                ],
+                "φM_n,cont = 0.9 A_s,cont f_y (d − a/2) ;  y_req = highest y with M_u(y) > φM_n,cont ;  y_cut = max(y_req + max(d, 12d_b), ℓ_d)",
+                format!(
+                    "full-height {} : A_s = {} in²/ft, d = {} in. → φM_n,cont = {} kip-ft/ft ;  y_req = {} ft ;  extension = max({}, 12 × {}) = {} in. ;  ℓ_d = {} in. (ψ_s = {}, (c_b+K_tr)/d_b = {}) ;  inflection at {} ft ;  V_u at cutoff = {} lb/ft vs ⅔φV_c = {} lb/ft",
+                    w.vert_outside.label(), f3(as_cont), f2(d_cont), f2(phi_mn_cont / 12000.0), f2(y_req), f2(d_out), f3(db), f1(ext), f1(ld_b), if psi_s < 0.9 { "0.8" } else { "1.0" }, f2(conf), f2(y_inf), f0(vu_cut), f0(2.0 / 3.0 * 0.75 * vc_c)
+                ),
+                if full {
+                    format!("{} base bars run the full height (the full-height bars alone are never enough below the top)", bb.label())
+                } else {
+                    format!("{} base bars stop {} ft ({} in.) above the top of footing{}", bb.label(), f2(base_bar_top), f1(y_t), if extended { ", past the inflection point because V_u at the first cutoff exceeds ⅔φV_n" } else if in_tension { ", in the tension zone with V_u ≤ ⅔φV_n" } else { "" })
+                },
+                None,
+                "M_u(y) is the factored soil-face moment envelope with the base magnifier (upper bound), so the cutoff is conservative. A_s,cont is taken without axial load (conservative). The base bars are hooked into the footing; the full-height bars carry the soil face above the cutoff.",
+            );
+        }
+        // The bars in tension at the base are hooked into the footing.
+        let hooked = base_bars.unwrap_or(w.vert_outside);
+        let hk = crate::cantilever::hook_for(inp, hooked);
+        b.add(
+            Group::Footing,
+            "Development of the soil-face base bars into the footing (standard hook)",
+            vec![aci("25.4.3.1", "ℓ_dh = (f_y ψ_e ψ_r ψ_o ψ_c / (55 λ √f′c)) d_b^1.5 ≥ 8d_b, 6 in."), aci("Table 25.4.3.2", "Modification factors for hooked bars")],
+            "ℓ_dh = f_y ψ_e ψ_r ψ_o ψ_c d_b^1.5 / (55 √f′c) ;  available = h_f − bottom cover − d_b,footing",
+            format!("{} : s = {} in. → ψ_r = {} ;  ψ_c = {} ;  available = {} − {} − {}", hooked.label(), f2(hk.s), f1(hk.psi_r), f3(hk.psi_c), f2(ft.thickness), f2(ft.cover), f3(ft.bars.bar.dia())),
+            format!("ℓ_dh = {} in. ;  available = {} in.", f2(hk.ldh), f2(hk.avail)),
+            check_le(hk.ldh, hk.avail, format!("ℓ_dh = {} ≤ {} in. available", f2(hk.ldh), f2(hk.avail))),
+            "The fixing moment is real only if the bars in tension at the base are anchored in the footing. Hooks rest on the bottom mat and turn toward the interior.",
         );
     }
 
@@ -2379,6 +2515,18 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         })
         .collect();
 
+    // On a gross basis the soil over the soil-side projection is footing
+    // load. If that overburden alone reaches q_a, extending the projection
+    // only adds pressure, and the search can only centre the load by
+    // widening the interior side and thickening the footing.
+    let overburden = s.gamma * hs + ld.service(LoadPlace::Backfill);
+    if ft.gross_bearing && overburden >= s.q_allow {
+        warnings.push(format!(
+            "Gross bearing basis: the soil and surcharge over the soil-side projection alone press γHₛ + q = {} psf, at or above qₐ = {} psf, so the footing can only spread the wall load toward the interior and grows wide and thick to keep the resultant in the middle third. qₐ from a geotechnical report is usually net of the overburden: use a net bearing basis unless the report says the value is gross.",
+            f0(overburden),
+            f0(s.q_allow)
+        ));
+    }
     let all_ok = geometry_ok
         && b.steps
             .iter()
@@ -2404,6 +2552,13 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         cant: None,
         delta_pah,
         delta_arm,
+        mu_span: g.mu / 12.0,
+        magnifier: if g.denom > 0.0 {
+            1.0 / g.denom
+        } else {
+            f64::INFINITY
+        },
+        base_bar_top,
     }
 }
 

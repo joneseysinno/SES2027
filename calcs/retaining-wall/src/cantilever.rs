@@ -1417,8 +1417,13 @@ pub(crate) struct Hook {
 }
 
 pub(crate) fn hook(inp: &Inputs) -> Hook {
+    hook_for(inp, inp.wall.vert_outside)
+}
+
+/// Hooked development into the footing of the layer `l` (any wall type).
+pub(crate) fn hook_for(inp: &Inputs, l: crate::rebar::Layer) -> Hook {
     let (w, ft) = (&inp.wall, &inp.footing);
-    let db = w.vert_outside.bar.dia();
+    let db = l.bar.dia();
     let psi_c = if w.fc < 6000.0 {
         w.fc / 15000.0 + 0.6
     } else {
@@ -1427,8 +1432,8 @@ pub(crate) fn hook(inp: &Inputs) -> Hook {
     // ψe = 1.0 (uncoated); ψo = 1.0 (side cover along the wall is large).
     // ψr = 1.0 for No. 11 and smaller bars spaced at least 6d_b apart; closer
     // hooks without confining ties take 1.6 (Table 25.4.3.2). No ties are assumed.
-    let s = w.vert_outside.spacing;
-    let psi_r = psi_r(w.vert_outside.bar.number(), db, s);
+    let s = l.spacing;
+    let psi_r = psi_r(l.bar.number(), db, s);
     let ldh_eq = w.fy * 1.0 * psi_r * 1.0 * psi_c / (55.0 * w.fc.sqrt()) * db.powf(1.5);
     let ldh = ldh_eq.max(8.0 * db).max(6.0);
     let avail = ft.thickness - ft.cover - ft.bars.bar.dia();
@@ -2978,6 +2983,9 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         cant: Some(summary),
         delta_pah: m.delta_pah,
         delta_arm: m.delta_arm,
+        mu_span: 0.0,
+        magnifier: 0.0,
+        base_bar_top: 0.0,
     }
 }
 

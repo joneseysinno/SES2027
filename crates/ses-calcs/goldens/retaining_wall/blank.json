@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "cant": {
       "friction": null,
@@ -171,6 +171,7 @@
       "message": "Designed a 12 in. cantilever stem: soil face #5 @ 6 in. o.c., exposed face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 11 ft wide × 11 in. thick, toe 18 in., heel 102 in.; bottom #4 @ 8 in. o.c., top #5 @ 6 in. o.c., 9 #5 longitudinal. Overturning FS 5.53, sliding FS 1.54, service q_max 1,960 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
       "sheet": {
         "all_ok": true,
+        "base_bar_top": 0.0,
         "cant": {
           "defl_top": 0.4745626165807274,
           "delta_arm": 7.749999999999999,
@@ -814,6 +815,8 @@
         "kind": "Cantilever",
         "m_base": 13920.000000000007,
         "m_max": 13920.000000000007,
+        "magnifier": 0.0,
+        "mu_span": 0.0,
         "p_soil": 480.00000000000017,
         "p_sur": 33.33333333333334,
         "q_heel": 1087.7492730333638,

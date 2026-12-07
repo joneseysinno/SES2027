@@ -395,6 +395,11 @@ pub struct Wall {
     pub cover_outside: f64,
     /// Horizontal bars, each face.
     pub horiz: Layer,
+    /// Fixed-base propped wall: extra soil-face bars at the base, added to
+    /// `vert_outside` (which runs full height) and cut off one development
+    /// extension past where `vert_outside` alone is enough. None: no extra bars.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_bars: Option<Layer>,
     /// Rotational restraint at the base. Defaults to pinned so designs saved
     /// before this option existed load unchanged.
     #[serde(default)]
@@ -862,6 +867,7 @@ impl Default for Inputs {
                     bar: Bar::N5,
                     spacing: 12.0,
                 },
+                base_bars: None,
                 base: BaseFixity::Pinned,
             },
             soil: Soil {
@@ -903,6 +909,23 @@ impl Default for Inputs {
 }
 
 impl Inputs {
+    /// Switch the wall type and the defaults that go with it: a propped wall
+    /// cannot yield (at-rest pressure) and is checked on a net bearing basis
+    /// (q_a from a report is net; the soil over the projection is overburden);
+    /// a cantilever yields (active) and counts the soil on its heel (gross).
+    pub fn set_kind(&mut self, kind: WallType) {
+        if self.kind == kind {
+            return;
+        }
+        self.kind = kind;
+        match (kind, self.soil.lateral) {
+            (WallType::Cantilever, LateralMode::AtRest) => self.soil.lateral = LateralMode::Active,
+            (WallType::Propped, LateralMode::Active) => self.soil.lateral = LateralMode::AtRest,
+            _ => {}
+        }
+        self.footing.gross_bearing = kind == WallType::Cantilever;
+    }
+
     /// A 12 ft cantilever retaining wall in silty sand with level backfill and
     /// a 100 psf live surcharge: the starting point when the wall type is switched.
     pub fn cantilever_example() -> Inputs {

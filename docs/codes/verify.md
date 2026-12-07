@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1033 provisions, 215 equations (each with golden cases), 635 table rows.
+Library: 12 editions, 1037 provisions, 215 equations (each with golden cases), 635 table rows.
 
 ## ASCE 7-16
 
@@ -113,6 +113,9 @@ Computed differences from ASCE 7-16:
 
 Scope: every chapter outlined; chapters 5-7, 11, 13, 19-22, 24, 25 in depth for the SES calculators.
 
+- **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
+- **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
+- **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
 - **Table 11.6.1** Minimum reinforcement for walls with in-plane Vu not over 0.04 phi f'c Acv: number or title
 - **Eq. 11.8.3.1c** Cracked moment of inertia for slender walls: number or title
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title

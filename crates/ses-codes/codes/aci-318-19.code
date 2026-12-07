@@ -161,6 +161,11 @@ sec 7.7.2.3 | Maximum spacing of deformed reinforcement
   expr s = min(3*h, 18)
   golden h=8 -> s=18
   golden h=5 -> s=15
+sec 7.7.3 | Development of flexural reinforcement
+sec 7.7.3.3 | Extension of d or 12db past the point where reinforcement is no longer required ?
+sec 7.7.3.4 | Continuing reinforcement embedded ld past the point where bars are terminated ?
+sec 7.7.3.5 | Termination of flexural tension reinforcement in a tension zone ?
+  note one of: Vu at the cutoff not more than 2/3 phi Vn; excess stirrups; continuing bars twice the area required and Vu not more than 3/4 phi Vn
 
 ch 8 | Two-way slabs
 ch 9 | Beams

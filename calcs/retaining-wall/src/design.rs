@@ -232,6 +232,14 @@ fn search(inp: &Inputs) -> (Inputs, Result<(), String>) {
             continue;
         }
         wall_found = true;
+        if d.wall.base_bars.is_some() {
+            // Fixed base: the base bars' hook sets the footing thickness, so
+            // try the lightest passing base layer of each bar size and keep
+            // the cheapest wall and footing together.
+            if let Some(best) = best_base_bars(&d, max_bar) {
+                return (best, Ok(()));
+            }
+        }
         if size_footing(&mut d, max_bar) && analyze(&d).all_ok {
             return (d, Ok(()));
         }
@@ -408,6 +416,7 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
 /// Keeps every criterion; resets only the footing sizes and bars the search chooses.
 fn with_assumptions(inp: &Inputs) -> Inputs {
     let mut d = inp.clone();
+    d.wall.base_bars = None;
     d.footing = Footing {
         width: 3.0,
         thickness: 12.0,
@@ -559,9 +568,18 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
         .max_by(|a, b| a.as_per_ft().total_cmp(&b.as_per_ft()))
         .ok_or_else(|| "no bars allowed".to_string())?;
     let mut why = Vec::new();
+    let fixed = d.wall.base == BaseFixity::Fixed;
+    // Extra soil-face bars at a fixed base, lightest first (no override applies to them).
+    let base_cands = if fixed {
+        vertical_layers(s_max, max_bar, &LayerOverride::default())
+    } else {
+        vec![]
+    };
+    let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
     for inside in &cands {
         d.wall.vert_inside = *inside;
         d.wall.vert_outside = heaviest;
+        d.wall.base_bars = None;
         let r = analyze(d);
         if !passes(&r, &[Group::WallFlexure, Group::WallShear]) {
             why = failing(
@@ -570,22 +588,64 @@ fn size_wall(d: &mut Inputs, max_bar: Bar) -> Result<(), String> {
             );
             continue;
         }
+        // Soil face, lightest full-height layer first. At a fixed base the
+        // base moment is then taken by extra base bars that are cut off up
+        // the wall, so the full-height layer stays the minimum one.
         for outside in &soil {
             d.wall.vert_outside = *outside;
+            d.wall.base_bars = None;
             let r = analyze(d);
-            if passes(
-                &r,
-                &[Group::WallFlexure, Group::WallShear, Group::WallDetailing],
-            ) {
+            if passes(&r, &groups) {
                 return Ok(());
             }
-            why = failing(
-                &r,
-                &[Group::WallFlexure, Group::WallShear, Group::WallDetailing],
-            );
+            why = failing(&r, &groups);
+            for bb in &base_cands {
+                d.wall.base_bars = Some(*bb);
+                let r = analyze(d);
+                if passes(&r, &groups) {
+                    return Ok(());
+                }
+            }
+            d.wall.base_bars = None;
         }
     }
     Err(why.join(", "))
+}
+
+/// Relative cost of one foot of propped wall: concrete ft³ plus weighted steel ft³.
+fn propped_cost(d: &Inputs) -> f64 {
+    let (w, f) = (&d.wall, &d.footing);
+    let conc = w.thickness / 12.0 * w.height + f.width * f.thickness / 12.0;
+    // Steel weight lb/ft over 490 pcf gives ft³ per ft of wall.
+    conc + STEEL_COST_RATIO * crate::schedule::steel_weight(d) / 490.0
+}
+
+/// For a fixed base: one candidate base-bar layer per bar size (the lightest
+/// that passes the wall checks with the chosen full-height bars), each with
+/// its own footing; the cheapest passing design.
+fn best_base_bars(d: &Inputs, max_bar: Bar) -> Option<Inputs> {
+    let s_max = (3.0 * d.wall.thickness).min(18.0);
+    let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
+    let mut best: Option<(f64, Inputs)> = None;
+    let mut seen: Vec<Bar> = vec![];
+    for l in vertical_layers(s_max, max_bar, &LayerOverride::default()) {
+        if seen.contains(&l.bar) {
+            continue;
+        }
+        let mut t = d.clone();
+        t.wall.base_bars = Some(l);
+        if !passes(&analyze(&t), &groups) {
+            continue;
+        }
+        seen.push(l.bar);
+        if size_footing(&mut t, max_bar) && analyze(&t).all_ok {
+            let c = propped_cost(&t);
+            if best.as_ref().is_none_or(|(bc, _)| c < *bc - 1e-9) {
+                best = Some((c, t));
+            }
+        }
+    }
+    best.map(|(_, t)| t)
 }
 
 /// Least concrete (width × thickness) from the practical minimums up, narrower
@@ -622,10 +682,18 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
             .then(a.0.total_cmp(&b.0))
     });
 
+    let hooked = d.wall.base_bars.unwrap_or(d.wall.vert_outside);
     for (width, t) in sizes {
         d.footing.width = width / 12.0;
         d.footing.thickness = t;
         long_bars(d, width, t);
+        // A fixed base needs room for the hooked soil-face bars.
+        if fixed
+            && cantilever::hook_for(d, hooked).ldh
+                > t - d.footing.cover - FOOTING_BARS[0].dia() + 1e-9
+        {
+            continue;
+        }
         let max_heel = width - h - MIN_FOOTING_PROJECTION;
         // 6 in. steps, plus the projection that centres the wall and the largest one.
         let mut heel_cands: Vec<f64> = vec![];
@@ -1134,6 +1202,75 @@ mod tests {
         assert_eq!(s.inputs.footing.bars.spacing, 12.0);
         assert_eq!(s.inputs.wall.horiz.bar, Bar::N5);
         assert_eq!(s.inputs.footing.long_count, 4);
+    }
+
+    #[test]
+    fn fixed_base_cuts_off_the_soil_face_base_bars() {
+        let mut i = Inputs::default();
+        i.wall.base = BaseFixity::Fixed;
+        let s = solve(&i);
+        assert!(s.ok, "{}", s.message);
+        let d = s.inputs;
+        let r = analyze(&d);
+        let bb = d.wall.base_bars.expect("base bars at a fixed base");
+        // The full-height soil-face layer is the lightest that meets the limits.
+        assert_eq!(d.wall.vert_outside.bar, Bar::N4);
+        assert!(r.base_bar_top > 0.0 && r.base_bar_top < d.wall.height, "{}", r.base_bar_top);
+        // Running the base bars full height would weigh more.
+        let mut full = d.clone();
+        full.wall.vert_outside = Layer {
+            bar: bb.bar,
+            spacing: bb.spacing,
+        };
+        full.wall.base_bars = None;
+        assert!(crate::schedule::steel_weight(&d) < crate::schedule::steel_weight(&full));
+        let hk = cantilever::hook_for(&d, bb);
+        assert!(hk.ldh <= hk.avail + 1e-9);
+        assert!(crate::schedule::schedule(&d).iter().any(|row| row.mark == "V3"));
+    }
+
+    #[test]
+    fn pinned_base_has_no_base_bars() {
+        let d = solve(&Inputs::default()).inputs;
+        assert!(d.wall.base_bars.is_none());
+        assert_eq!(analyze(&d).base_bar_top, 0.0);
+    }
+
+    #[test]
+    fn p_delta_grows_with_the_load_on_top() {
+        let mut lo = Inputs::default();
+        lo.design.thickness = Some(12.0);
+        let d_lo = solve(&lo).inputs;
+        let mut hi = d_lo.clone();
+        hi.loads = Loads::legacy(8000.0, 480.0, 40.0);
+        let (r_lo, r_hi) = (analyze(&d_lo), analyze(&hi));
+        assert!(r_lo.magnifier > 1.0);
+        assert!(r_hi.magnifier > r_lo.magnifier);
+        assert!(r_hi.mu_span > r_lo.mu_span);
+        // First-order service moment is unchanged: the load is concentric.
+        assert_eq!(r_hi.m_max, r_lo.m_max);
+    }
+
+    #[test]
+    fn switching_wall_type_switches_the_bearing_basis() {
+        let mut i = Inputs::cantilever_example();
+        assert!(i.footing.gross_bearing);
+        i.set_kind(WallType::Propped);
+        assert!(!i.footing.gross_bearing);
+        assert_eq!(i.soil.lateral, LateralMode::AtRest);
+        i.set_kind(WallType::Cantilever);
+        assert!(i.footing.gross_bearing);
+    }
+
+    #[test]
+    fn gross_basis_with_overburden_above_qa_is_flagged() {
+        let mut i = Inputs::default();
+        i.footing.gross_bearing = true; // 120 pcf × 18 ft = 2,160 psf > 2,000
+        let r = analyze(&solve(&i).inputs);
+        assert!(r.warnings.iter().any(|w| w.contains("Gross bearing basis")));
+        i.footing.gross_bearing = false;
+        let r = analyze(&solve(&i).inputs);
+        assert!(!r.warnings.iter().any(|w| w.contains("Gross bearing basis")));
     }
 
     #[test]

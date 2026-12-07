@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "cant": {
       "friction": null,
@@ -183,6 +183,7 @@
       "message": "Designed a 12 in. wall, pinned base: interior face #8 @ 8 in. o.c., soil face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 2 ft wide × 10 in. thick, 6 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 2,000 psf, f′c = 4,000 psi, f_y = 60,000 psi; surcharge 40 psf; on top of wall D = 516, L = 480 plf; #9 bars or lighter; net bearing.",
       "sheet": {
         "all_ok": true,
+        "base_bar_top": 0.0,
         "cant": null,
         "d_wall": 10.0,
         "delta_arm": 10.799999999999999,
@@ -799,6 +800,8 @@
         "kind": "Propped",
         "m_base": 0.0,
         "m_max": 23238.596605413393,
+        "magnifier": 1.005230299028728,
+        "mu_span": 37376.22626346831,
         "p_soil": 1080.0,
         "p_sur": 20.0,
         "q_heel": 1973.0,
