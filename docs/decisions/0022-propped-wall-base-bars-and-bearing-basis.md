@@ -38,3 +38,14 @@ Decision:
 Consequences: fixed-base footings can be thicker (the hook governs), and the
 schedule shows V3 base bars with their length. Open: an eccentric load on top
 of a propped wall, and partial fixity from the footing's rotational stiffness.
+
+## Addendum (VERSION 6): pinned walls centred, interior dowels
+
+- A pinned propped wall now sits centred on its footing (heel = toe). The footing
+  carries no base moment, so there is no reason to offset the stem; centring gives
+  uniform bearing. A fixed base still searches heel positions.
+- The rebar schedule shows D1, hooked dowels from the footing into the interior face
+  of the wall, same size and spacing as the interior verticals, with a Class B lap
+  (1.3 ℓd, ACI 25.5.2) above the footing. The drawing note gives the lap length.
+  For a pinned base this is conservative: the dowels carry shear friction at the
+  joint, not moment.

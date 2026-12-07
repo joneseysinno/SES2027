@@ -695,19 +695,24 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
             continue;
         }
         let max_heel = width - h - MIN_FOOTING_PROJECTION;
-        // 6 in. steps, plus the projection that centres the wall and the largest one.
+        let centred = (width - h) / 2.0;
         let mut heel_cands: Vec<f64> = vec![];
-        let mut heel = MIN_FOOTING_PROJECTION;
-        while heel <= max_heel + 1e-9 {
-            heel_cands.push(heel);
-            heel += PROJECTION_STEP;
+        if !fixed {
+            // A pinned wall sits centred on its footing: the base passes no
+            // moment, so an off-centre wall would only rotate the footing.
+            if centred >= MIN_FOOTING_PROJECTION - 1e-9 {
+                heel_cands.push(centred);
+            }
+        } else {
+            // 6 in. steps, plus the projection that centres the wall and the largest one.
+            let mut heel = MIN_FOOTING_PROJECTION;
+            while heel <= max_heel + 1e-9 {
+                heel_cands.push(heel);
+                heel += PROJECTION_STEP;
+            }
+            heel_cands.push(centred.round().clamp(MIN_FOOTING_PROJECTION, max_heel));
+            heel_cands.push(max_heel);
         }
-        heel_cands.push(
-            ((width - h) / 2.0)
-                .round()
-                .clamp(MIN_FOOTING_PROJECTION, max_heel),
-        );
-        heel_cands.push(max_heel);
         let mut heels: Vec<(f64, f64)> = vec![];
         for &heel in &heel_cands {
             d.footing.heel = heel;
@@ -1227,6 +1232,21 @@ mod tests {
         let hk = cantilever::hook_for(&d, bb);
         assert!(hk.ldh <= hk.avail + 1e-9);
         assert!(crate::schedule::schedule(&d).iter().any(|row| row.mark == "V3"));
+    }
+
+    #[test]
+    fn a_pinned_wall_sits_centred_on_its_footing() {
+        for (h, dl, gross) in [(10.0, 516.0, false), (14.0, 2000.0, true), (12.0, 2000.0, true), (18.0, 516.0, false)] {
+            let mut i = Inputs::default();
+            i.wall.height = h;
+            i.wall.backfill = h;
+            i.footing.gross_bearing = gross;
+            i.loads = Loads::legacy(dl, 480.0, 40.0);
+            let s = solve(&i);
+            let d = &s.inputs;
+            let interior = d.footing.width * 12.0 - d.footing.heel - d.wall.thickness;
+            assert!((interior - d.footing.heel).abs() < 1e-9, "H={h}: {} vs {}", interior, d.footing.heel);
+        }
     }
 
     #[test]

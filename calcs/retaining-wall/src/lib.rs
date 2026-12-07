@@ -50,7 +50,8 @@ pub const ID: &str = "retaining_wall";
 /// 5: fixed-base propped walls get a minimum full-height soil-face layer plus
 ///    base bars cut off per 7.7.3, hooked into the footing (ℓ_dh checked and
 ///    the footing sized for it); P–Δ results reported.
-pub const VERSION: u32 = 5;
+/// 6: a pinned propped wall sits centred on its footing.
+pub const VERSION: u32 = 6;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
