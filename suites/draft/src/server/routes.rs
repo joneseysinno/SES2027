@@ -36,6 +36,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
             axum::routing::put(save_library_item).delete(delete_library_item),
         )
         .route("/projects/{id}/tree", get(get_tree).put(save_tree))
+        .route("/projects/{id}/building", post(edit_building))
         .route("/projects/{id}/sheets/{number}", get(sheet_svg))
         .with_state(service)
 }
@@ -186,6 +187,15 @@ async fn get_tree(
     Path(project): Path<NodeRef>,
 ) -> Result<Json<TreeDto>, SesError> {
     blocking(s, move |svc| svc.get_tree(&p, project)).await
+}
+
+async fn edit_building(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<BuildingEdit>,
+) -> Result<Json<TreeDto>, SesError> {
+    blocking(s, move |svc| svc.edit_building(&p, project, body)).await
 }
 
 async fn save_tree(

@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
 use ses_criteria::{
     BuildingCode, BuildingSurface, DesignCriteria, LiveLoadOccupancy, MaterialCriteria,
-    SeismicSnapshot, SurfaceLoad,
-    SiteCriteria, SnowCriteria, SurfaceKind, WindBuildingCriteria, WindExposure, WindSiteCriteria,
-    evaluate_design_criteria, validate_seismic, validate_site, validate_snow, validate_wind_site,
+    SeismicSnapshot, SiteCriteria, SnowCriteria, SurfaceKind, SurfaceLoad, WindBuildingCriteria,
+    WindExposure, WindSiteCriteria, evaluate_design_criteria, validate_seismic, validate_site,
+    validate_snow, validate_wind_site,
 };
 use std::sync::Arc;
 
@@ -205,7 +205,10 @@ fn soft_sheet(criteria: &DesignCriteria) -> ses_criteria::DesignCriteriaResult {
         snow_ct: soft.snow.snow_ct,
         snow_is: soft.snow.snow_is,
         flat_roof_psf: soft.flat_roof_psf(),
-        flat_roof_source: ses_criteria::flat_roof(&soft, &soft.frame()).pf.cite.label(),
+        flat_roof_source: ses_criteria::flat_roof(&soft, &soft.frame())
+            .pf
+            .cite
+            .label(),
         surfaces: Vec::new(),
         assumptions: Vec::new(),
     })
@@ -302,7 +305,11 @@ impl From<BlockRec> for ses_criteria::Block {
             eave_ft: r.eave_ft,
             roof: ROOFS.get(r.roof as usize).copied().unwrap_or_default(),
             pitch: r.pitch,
-            ridge: if r.ridge == 1 { ses_criteria::Axis::Y } else { ses_criteria::Axis::X },
+            ridge: if r.ridge == 1 {
+                ses_criteria::Axis::Y
+            } else {
+                ses_criteria::Axis::X
+            },
             parapet_ft: r.parapet_ft,
             stories: r.stories,
             roof_surface: r.roof_surface,
@@ -405,8 +412,19 @@ impl From<&ses_criteria::Part> for PartRec {
             bays: None,
         };
         match &p.kind {
-            K::Foundation { form, length, width, top_ft, at } => {
-                r.form = Some(ses_criteria::FoundationForm::ALL.iter().position(|x| x == form).unwrap_or(0) as u8);
+            K::Foundation {
+                form,
+                length,
+                width,
+                top_ft,
+                at,
+            } => {
+                r.form = Some(
+                    ses_criteria::FoundationForm::ALL
+                        .iter()
+                        .position(|x| x == form)
+                        .unwrap_or(0) as u8,
+                );
                 r.length = Some(*length);
                 r.width = Some(*width);
                 r.height = *top_ft;
@@ -416,13 +434,25 @@ impl From<&ses_criteria::Part> for PartRec {
                 r.kind = 1;
                 r.height = *thickness_ft;
             }
-            K::Wall { side, height_ft, parapet_ft } => {
+            K::Wall {
+                side,
+                height_ft,
+                parapet_ft,
+            } => {
                 r.kind = 2;
                 r.side = Some(side_ix(*side));
                 r.height = *height_ft;
                 r.parapet = (*parapet_ft != 0.0).then_some(*parapet_ft);
             }
-            K::Roof { form, pitch, ridge, reversed, heel_ft, overhang, surface } => {
+            K::Roof {
+                form,
+                pitch,
+                ridge,
+                reversed,
+                heel_ft,
+                overhang,
+                surface,
+            } => {
                 r.kind = 3;
                 r.form = Some(ROOFS.iter().position(|x| x == form).unwrap_or(0) as u8);
                 r.pitch = Some(*pitch);
@@ -433,13 +463,21 @@ impl From<&ses_criteria::Part> for PartRec {
                 r.overhang = o.iter().any(|v| *v != 0.0).then(|| o.to_vec());
                 r.surface = surface.clone();
             }
-            K::Posts { count, bays_ft, base_ft } => {
+            K::Posts {
+                count,
+                bays_ft,
+                base_ft,
+            } => {
                 r.kind = 4;
                 r.height = *base_ft;
                 r.count = (*count != 0).then_some(*count);
                 r.bays = (!bays_ft.is_empty()).then(|| bays_ft.clone());
             }
-            K::Footing { width_ft, thickness_ft, bottom_ft } => {
+            K::Footing {
+                width_ft,
+                thickness_ft,
+                bottom_ft,
+            } => {
                 r.kind = 5;
                 r.width = Some(*width_ft);
                 r.height = *thickness_ft;
@@ -459,13 +497,21 @@ impl From<PartRec> for ses_criteria::Part {
         use ses_criteria::PartKind as K;
         let kind = match r.kind {
             0 => K::Foundation {
-                form: ses_criteria::FoundationForm::ALL.get(r.form.unwrap_or(0) as usize).copied().unwrap_or_default(),
+                form: ses_criteria::FoundationForm::ALL
+                    .get(r.form.unwrap_or(0) as usize)
+                    .copied()
+                    .unwrap_or_default(),
                 length: r.length.unwrap_or(0.0),
                 width: r.width.unwrap_or(0.0),
                 top_ft: r.height,
-                at: r.at.as_deref().and_then(|a| (a.len() == 2).then(|| [a[0], a[1]])),
+                at: r
+                    .at
+                    .as_deref()
+                    .and_then(|a| (a.len() == 2).then(|| [a[0], a[1]])),
             },
-            1 => K::Floor { thickness_ft: r.height },
+            1 => K::Floor {
+                thickness_ft: r.height,
+            },
             2 => K::Wall {
                 side: SIDES[r.side.unwrap_or(0).min(3) as usize],
                 height_ft: r.height,
@@ -475,20 +521,46 @@ impl From<PartRec> for ses_criteria::Part {
                 let o = r.overhang.unwrap_or_default();
                 let at = |i: usize| o.get(i).copied().unwrap_or(0.0);
                 K::Roof {
-                    form: ROOFS.get(r.form.unwrap_or(0) as usize).copied().unwrap_or_default(),
+                    form: ROOFS
+                        .get(r.form.unwrap_or(0) as usize)
+                        .copied()
+                        .unwrap_or_default(),
                     pitch: r.pitch.unwrap_or(0.0),
-                    ridge: if r.ridge == Some(1) { ses_criteria::Axis::Y } else { ses_criteria::Axis::X },
+                    ridge: if r.ridge == Some(1) {
+                        ses_criteria::Axis::Y
+                    } else {
+                        ses_criteria::Axis::X
+                    },
                     reversed: r.reversed.unwrap_or(false),
                     heel_ft: r.height,
-                    overhang: ses_criteria::Overhangs { north: at(0), south: at(1), east: at(2), west: at(3) },
+                    overhang: ses_criteria::Overhangs {
+                        north: at(0),
+                        south: at(1),
+                        east: at(2),
+                        west: at(3),
+                    },
                     surface: r.surface,
                 }
             }
-            5 => K::Footing { width_ft: r.width.unwrap_or(0.0), thickness_ft: r.height, bottom_ft: r.depth.unwrap_or(0.0) },
-            6 => K::Beam { depth_ft: r.depth.unwrap_or(0.0) },
-            _ => K::Posts { count: r.count.unwrap_or(0), bays_ft: r.bays.unwrap_or_default(), base_ft: r.height },
+            5 => K::Footing {
+                width_ft: r.width.unwrap_or(0.0),
+                thickness_ft: r.height,
+                bottom_ft: r.depth.unwrap_or(0.0),
+            },
+            6 => K::Beam {
+                depth_ft: r.depth.unwrap_or(0.0),
+            },
+            _ => K::Posts {
+                count: r.count.unwrap_or(0),
+                bays_ft: r.bays.unwrap_or_default(),
+                base_ft: r.height,
+            },
         };
-        ses_criteria::Part { id: r.id, name: r.name, kind }
+        ses_criteria::Part {
+            id: r.id,
+            name: r.name,
+            kind,
+        }
     }
 }
 
@@ -496,7 +568,9 @@ impl From<PartRec> for ses_criteria::Part {
 fn load_legacy_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<ses_criteria::Block>> {
     let mut blocks: Vec<(String, ses_criteria::Block)> = Vec::new();
     for edge in graph.edges_at(node, Some(kinds::BLOCK))? {
-        let Some(part) = edge.role("part") else { continue };
+        let Some(part) = edge.role("part") else {
+            continue;
+        };
         if let Some(rec) = graph.get_cbor::<BlockRec>(&part)? {
             let order = edge.attr("order").unwrap_or("").to_string();
             blocks.push((order, rec.into()));
@@ -519,7 +593,10 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
         }
     }
     if parts.is_empty() {
-        let mut g = ses_criteria::BuildingGeometry { blocks: load_legacy_blocks(graph, node)?, ..Default::default() };
+        let mut g = ses_criteria::BuildingGeometry {
+            blocks: load_legacy_blocks(graph, node)?,
+            ..Default::default()
+        };
         g.sync();
         return Ok(g);
     }
@@ -527,15 +604,22 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
     let mut systems = Vec::new();
     for (_, n, p) in &parts {
         for edge in graph.edges_at(n, Some(kinds::SYSTEM))? {
-            let Some(sn) = edge.role("system") else { continue };
+            let Some(sn) = edge.role("system") else {
+                continue;
+            };
             if let Some(rec) = graph.get_cbor::<ses_framing::rec::SystemRec>(&sn)? {
-                systems.push(ses_criteria::SystemOn { part: p.id.clone(), system: rec.into() });
+                systems.push(ses_criteria::SystemOn {
+                    part: p.id.clone(),
+                    system: rec.into(),
+                });
             }
         }
     }
-    let id_of: std::collections::HashMap<NodeRef, String> = parts.iter().map(|(_, n, p)| (*n, p.id.clone())).collect();
+    let id_of: std::collections::HashMap<NodeRef, String> =
+        parts.iter().map(|(_, n, p)| (*n, p.id.clone())).collect();
     let id = |e: &ses_ports::Edge, role: &str| e.role(role).and_then(|n| id_of.get(&n).cloned());
-    let num = |e: &ses_ports::Edge, k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
+    let num =
+        |e: &ses_ports::Edge, k: &str| e.attr(k).and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.0);
     let mut seen = std::collections::HashSet::new();
     let mut links = Vec::new();
     // Each relationship once, in part order (edges read from the part they place).
@@ -546,7 +630,12 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
             }
             let link = match edge.kind.as_str() {
                 kinds::ON => {
-                    let lower: Vec<String> = edge.endpoints.iter().filter(|e| e.role == "lower").filter_map(|e| id_of.get(&e.node).cloned()).collect();
+                    let lower: Vec<String> = edge
+                        .endpoints
+                        .iter()
+                        .filter(|e| e.role == "lower")
+                        .filter_map(|e| id_of.get(&e.node).cloned())
+                        .collect();
                     id(&edge, "upper").map(|upper| ses_criteria::Link::On { upper, lower })
                 }
                 kinds::ATTACHES => match (id(&edge, "part"), id(&edge, "host")) {
@@ -564,8 +653,17 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
                     (Some(part), Some(support)) => Some(ses_criteria::Link::Held { part, support }),
                     _ => None,
                 },
-                kinds::BESIDE => match (id(&edge, "part"), id(&edge, "host"), edge.attr("side").and_then(side_from)) {
-                    (Some(part), Some(host), Some(side)) => Some(ses_criteria::Link::Beside { part, host, side, offset_ft: num(&edge, "offset") }),
+                kinds::BESIDE => match (
+                    id(&edge, "part"),
+                    id(&edge, "host"),
+                    edge.attr("side").and_then(side_from),
+                ) {
+                    (Some(part), Some(host), Some(side)) => Some(ses_criteria::Link::Beside {
+                        part,
+                        host,
+                        side,
+                        offset_ft: num(&edge, "offset"),
+                    }),
                     _ => None,
                 },
                 _ => None,
@@ -577,7 +675,11 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
     }
     links.sort_by(|a, b| a.0.cmp(&b.0));
     let links = links.into_iter().map(|(_, l)| l).collect();
-    let structure = ses_criteria::Structure { parts: parts.into_iter().map(|(_, _, p)| p).collect(), links, systems };
+    let structure = ses_criteria::Structure {
+        parts: parts.into_iter().map(|(_, _, p)| p).collect(),
+        links,
+        systems,
+    };
     Ok(ses_criteria::BuildingGeometry::from_parts(structure))
 }
 
@@ -597,16 +699,27 @@ fn block_ops(
         let n = graph.alloc_node(spaces::BUILDING_PART)?;
         ops.push(Op::put_cbor(n, &PartRec::from(p))?);
         ops.push(Op::Link(
-            NewEdge::new(kinds::PART, vec![Endpoint::new("criteria", node), Endpoint::new("part", n)])
-                .attr("order", format!("{i:04}")),
+            NewEdge::new(
+                kinds::PART,
+                vec![Endpoint::new("criteria", node), Endpoint::new("part", n)],
+            )
+            .attr("order", format!("{i:04}")),
         ));
         part_of.insert(p.id.clone(), n);
     }
     for sys in &building.parts.systems {
-        let Some(part) = part_of.get(&sys.part).copied() else { continue };
+        let Some(part) = part_of.get(&sys.part).copied() else {
+            continue;
+        };
         let n = graph.alloc_node(spaces::FRAMING_SYSTEM)?;
-        ops.push(Op::put_cbor(n, &ses_framing::rec::SystemRec::from(&sys.system))?);
-        ops.push(Op::Link(NewEdge::new(kinds::SYSTEM, vec![Endpoint::new("part", part), Endpoint::new("system", n)])));
+        ops.push(Op::put_cbor(
+            n,
+            &ses_framing::rec::SystemRec::from(&sys.system),
+        )?);
+        ops.push(Op::Link(NewEdge::new(
+            kinds::SYSTEM,
+            vec![Endpoint::new("part", part), Endpoint::new("system", n)],
+        )));
     }
     let at = |id: &String| part_of.get(id).copied();
     for (i, link) in building.parts.links.iter().enumerate() {
@@ -615,26 +728,58 @@ fn block_ops(
             L::On { upper, lower } => {
                 let Some(u) = at(upper) else { continue };
                 let mut ends = vec![Endpoint::new("upper", u)];
-                ends.extend(lower.iter().filter_map(|l| at(l)).map(|l| Endpoint::new("lower", l)));
+                ends.extend(
+                    lower
+                        .iter()
+                        .filter_map(|l| at(l))
+                        .map(|l| Endpoint::new("lower", l)),
+                );
                 NewEdge::new(kinds::ON, ends)
             }
-            L::Attached { part, host, below_eave_ft, depth_ft, from_ft, width_ft } => {
-                let (Some(a), Some(h)) = (at(part), at(host)) else { continue };
-                NewEdge::new(kinds::ATTACHES, vec![Endpoint::new("part", a), Endpoint::new("host", h)])
-                    .attr("below_eave", format!("{below_eave_ft}"))
-                    .attr("depth", format!("{depth_ft}"))
-                    .attr("from", format!("{from_ft}"))
-                    .attr("width", format!("{width_ft}"))
+            L::Attached {
+                part,
+                host,
+                below_eave_ft,
+                depth_ft,
+                from_ft,
+                width_ft,
+            } => {
+                let (Some(a), Some(h)) = (at(part), at(host)) else {
+                    continue;
+                };
+                NewEdge::new(
+                    kinds::ATTACHES,
+                    vec![Endpoint::new("part", a), Endpoint::new("host", h)],
+                )
+                .attr("below_eave", format!("{below_eave_ft}"))
+                .attr("depth", format!("{depth_ft}"))
+                .attr("from", format!("{from_ft}"))
+                .attr("width", format!("{width_ft}"))
             }
             L::Held { part, support } => {
-                let (Some(a), Some(s)) = (at(part), at(support)) else { continue };
-                NewEdge::new(kinds::HELD, vec![Endpoint::new("part", a), Endpoint::new("support", s)])
+                let (Some(a), Some(s)) = (at(part), at(support)) else {
+                    continue;
+                };
+                NewEdge::new(
+                    kinds::HELD,
+                    vec![Endpoint::new("part", a), Endpoint::new("support", s)],
+                )
             }
-            L::Beside { part, host, side, offset_ft } => {
-                let (Some(a), Some(h)) = (at(part), at(host)) else { continue };
-                NewEdge::new(kinds::BESIDE, vec![Endpoint::new("part", a), Endpoint::new("host", h)])
-                    .attr("side", side.label())
-                    .attr("offset", format!("{offset_ft}"))
+            L::Beside {
+                part,
+                host,
+                side,
+                offset_ft,
+            } => {
+                let (Some(a), Some(h)) = (at(part), at(host)) else {
+                    continue;
+                };
+                NewEdge::new(
+                    kinds::BESIDE,
+                    vec![Endpoint::new("part", a), Endpoint::new("host", h)],
+                )
+                .attr("side", side.label())
+                .attr("offset", format!("{offset_ft}"))
             }
         };
         // Edges come back in no particular order; keep the entered one.
@@ -646,12 +791,15 @@ fn block_ops(
             continue;
         };
         ops.push(Op::Link(
-            NewEdge::new(kinds::ADJOINS, vec![Endpoint::new("upper", *u), Endpoint::new("lower", *l)])
-                .attr("side", s.side.label())
-                .attr("length", format!("{}", s.length))
-                .attr("height", format!("{}", s.height))
-                .attr("lu_upper", format!("{}", s.lu_upper))
-                .attr("lu_lower", format!("{}", s.lu_lower)),
+            NewEdge::new(
+                kinds::ADJOINS,
+                vec![Endpoint::new("upper", *u), Endpoint::new("lower", *l)],
+            )
+            .attr("side", s.side.label())
+            .attr("length", format!("{}", s.length))
+            .attr("height", format!("{}", s.height))
+            .attr("lu_upper", format!("{}", s.lu_upper))
+            .attr("lu_lower", format!("{}", s.lu_lower)),
         ));
     }
     Ok(())
@@ -663,7 +811,9 @@ fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesRe
     let mut seen = std::collections::HashSet::new();
     for kind in [kinds::BLOCK, kinds::PART] {
         for edge in graph.edges_at(node, Some(kind))? {
-            let Some(part) = edge.role("part") else { continue };
+            let Some(part) = edge.role("part") else {
+                continue;
+            };
             for e in graph.edges_at(&part, None)? {
                 if seen.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
@@ -712,30 +862,35 @@ pub(crate) fn value_ops(
     let mut ops = with_frame(graph, criteria, |frame| -> SesResult<Vec<Op>> {
         // A concept only the document library defines is skipped (not an
         // error) until that library is seeded, so a save never fails on it.
-        let mut wanted: Vec<ses_codes::WantedValue> = ses_criteria::criteria_values_in(criteria, frame)
-            .into_iter()
-            .filter(|v| {
-                let known = index.quantity(&v.concept).is_some();
-                if !known {
-                    tracing::debug!("value {} skipped: quantity {} not seeded", v.key, v.concept);
-                }
-                known
-            })
-            .map(|v| ses_codes::WantedValue {
-                cites: v
-                    .cite
-                    .iter()
-                    .map(|c| ses_codes::ids::provision(&c.edition, &c.loc))
-                    .collect(),
-                key: v.key,
-                label: v.label,
-                concept: v.concept,
-                value: v.value,
-                unit: v.unit,
-                source: v.source,
-                from: Vec::new(),
-            })
-            .collect();
+        let mut wanted: Vec<ses_codes::WantedValue> =
+            ses_criteria::criteria_values_in(criteria, frame)
+                .into_iter()
+                .filter(|v| {
+                    let known = index.quantity(&v.concept).is_some();
+                    if !known {
+                        tracing::debug!(
+                            "value {} skipped: quantity {} not seeded",
+                            v.key,
+                            v.concept
+                        );
+                    }
+                    known
+                })
+                .map(|v| ses_codes::WantedValue {
+                    cites: v
+                        .cite
+                        .iter()
+                        .map(|c| ses_codes::ids::provision(&c.edition, &c.loc))
+                        .collect(),
+                    key: v.key,
+                    label: v.label,
+                    concept: v.concept,
+                    value: v.value,
+                    unit: v.unit,
+                    source: v.source,
+                    from: Vec::new(),
+                })
+                .collect();
         // A value that still equals what the site survey proposed names
         // that source and links to the evidence (`value.from`).
         if let Some((survey, nodes)) = super::site_data::load(graph, &project)? {
@@ -748,9 +903,19 @@ pub(crate) fn value_ops(
                 }
             }
         }
-        Ok(ses_codes::sync_values(graph, project, spaces::CRITERIA_VALUE, index, &wanted)?)
+        Ok(ses_codes::sync_values(
+            graph,
+            project,
+            spaces::CRITERIA_VALUE,
+            index,
+            &wanted,
+        )?)
     })??;
-    ops.extend(ses_codes::adopt_ops(graph, project, criteria.adoption.bundle())?);
+    ops.extend(ses_codes::adopt_ops(
+        graph,
+        project,
+        criteria.adoption.bundle(),
+    )?);
     Ok(ops)
 }
 
@@ -795,20 +960,58 @@ pub struct CriteriaSource {
 
 impl CriteriaSource {
     pub fn new(graph: Arc<dyn Graph>) -> Self {
-        Self { graph, library: ses_codes::LibraryCache::default() }
+        Self {
+            graph,
+            library: ses_codes::LibraryCache::default(),
+        }
     }
 }
 
 /// Drafting reads the building through this (ADR 0018).
 impl ses_ports::BuildingSource for CriteriaSource {
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
-        if self.graph.follow(&project, kinds::CRITERIA, "criteria")?.is_none() {
+        if self
+            .graph
+            .follow(&project, kinds::CRITERIA, "criteria")?
+            .is_none()
+        {
             return Ok(None);
         }
         let criteria = load_criteria(self.graph.as_ref(), project)?;
         let value = serde_json::to_value(&criteria.building.parts)
             .map_err(|e| SesError::Internal(format!("building did not serialize: {e}")))?;
         Ok(Some(value))
+    }
+}
+
+/// The drawing view changes the building through this (ADR 0020): the same
+/// save as the criteria screen, so the same rules (engineers only, a
+/// revision, the change feed).
+impl ses_ports::BuildingSource for AnalysisService {
+    fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
+        CriteriaSource::new(self.graph.clone()).building(project)
+    }
+
+    fn set_building(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        parts: serde_json::Value,
+    ) -> SesResult<()> {
+        let parts: ses_criteria::parts::Structure = serde_json::from_value(parts)
+            .map_err(|e| SesError::Invalid(format!("not a building: {e}")))?;
+        let mut criteria = self.load_criteria(project)?;
+        let expected_revision = criteria.revision;
+        criteria.building.parts = parts;
+        self.save_criteria(
+            p,
+            project,
+            crate::dto::SaveCriteria {
+                expected_revision,
+                criteria,
+            },
+        )?;
+        Ok(())
     }
 }
 
@@ -823,7 +1026,11 @@ impl PortSource for CriteriaSource {
         let revision = criteria.revision;
         let value = serde_json::to_value(&criteria)
             .map_err(|e| SesError::Internal(format!("criteria did not serialize: {e}")))?;
-        Ok(Resolved { value, node, revision })
+        Ok(Resolved {
+            value,
+            node,
+            revision,
+        })
     }
 
     fn current(&self, project: NodeRef) -> SesResult<Option<NodeRef>> {
@@ -941,9 +1148,7 @@ impl AnalysisService {
         } else if body.criteria.snow.ground_snow_psf < 0.0
             || !body.criteria.snow.ground_snow_psf.is_finite()
         {
-            return Err(SesError::Invalid(
-                "Ground snow must be zero or more".into(),
-            ));
+            return Err(SesError::Invalid("Ground snow must be zero or more".into()));
         }
 
         let m = &body.criteria.materials;
@@ -953,15 +1158,23 @@ impl AnalysisService {
             ("Allowable soil bearing", m.soil_bearing_psf),
         ] {
             if !(v.is_finite() && v > 0.0) {
-                return Err(SesError::Invalid(format!("{label} must be greater than zero")));
+                return Err(SesError::Invalid(format!(
+                    "{label} must be greater than zero"
+                )));
             }
         }
         let soil = &body.criteria.soil;
         let rain = &body.criteria.rain_ice;
         for (label, v) in [
-            ("Ground elevation", body.criteria.site.elevation_ft.map(f64::abs)),
+            (
+                "Ground elevation",
+                body.criteria.site.elevation_ft.map(f64::abs),
+            ),
             ("Topographic factor Kzt", Some(body.criteria.wind_site.kzt)),
-            ("Winter wind parameter W2", body.criteria.snow.winter_wind_w2),
+            (
+                "Winter wind parameter W2",
+                body.criteria.snow.winter_wind_w2,
+            ),
             ("Lateral bearing", soil.lateral_bearing_pcf),
             ("Friction coefficient", soil.friction),
             ("Active pressure", soil.active_efp_pcf),
@@ -987,9 +1200,7 @@ impl AnalysisService {
             }
         }
 
-        let previous = self
-            .graph
-            .follow(&project, kinds::CRITERIA, "criteria")?;
+        let previous = self.graph.follow(&project, kinds::CRITERIA, "criteria")?;
 
         let revision = current.revision.saturating_add(1);
         let now = now_ms();
@@ -1001,8 +1212,8 @@ impl AnalysisService {
         // at exactly the criteria it was designed for.
         if let Some(old) = previous {
             if let Some(prev) = self.graph.get_json::<CriteriaRec>(&old)? {
-                let same_session = prev.author == p.person
-                    && now - prev.updated_at < crate::SESSION_GAP_MS;
+                let same_session =
+                    prev.author == p.person && now - prev.updated_at < crate::SESSION_GAP_MS;
                 let used_by_a_run = ses_calc_store::used_as_input(self.graph.as_ref(), &old)?;
                 if same_session && !used_by_a_run {
                     let rec = CriteriaRec {
@@ -1017,7 +1228,7 @@ impl AnalysisService {
                         adoption: body.criteria.adoption,
                         soil: body.criteria.soil.clone(),
                         rain_ice: body.criteria.rain_ice.clone(),
-            seismic_building: body.criteria.seismic_building.clone(),
+                        seismic_building: body.criteria.seismic_building.clone(),
                         author: p.person,
                         updated_at: now,
                     };
@@ -1065,10 +1276,7 @@ impl AnalysisService {
             }
             ops.push(Op::Link(NewEdge::new(
                 kinds::SUPERSEDES,
-                vec![
-                    Endpoint::new("newer", node),
-                    Endpoint::new("older", old),
-                ],
+                vec![Endpoint::new("newer", node), Endpoint::new("older", old)],
             )));
         }
         ops.push(Op::Link(NewEdge::new(
@@ -1214,7 +1422,10 @@ impl AnalysisService {
 
 /// A shared value as the screens see it, with the concept's name and the
 /// symbols each code edition uses for it.
-pub(crate) fn value_dto(graph: &dyn Graph, v: ses_codes::SharedValue) -> crate::dto::CriteriaValueDto {
+pub(crate) fn value_dto(
+    graph: &dyn Graph,
+    v: ses_codes::SharedValue,
+) -> crate::dto::CriteriaValueDto {
     let lib = &ses_codes::LIBRARY;
     let concept_name = v
         .concept

@@ -59,6 +59,8 @@ pub enum Shape {
     Stored,
     /// Derived from the graph, read only.
     Derived,
+    /// Checked by a calc or a code clause (a hexagon).
+    Check,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +70,8 @@ pub enum Unit {
     Count,
     Ratio,
     Face,
+    /// Where members meet (a detail sits here).
+    Joint,
     Other,
 }
 
@@ -79,6 +83,7 @@ impl Unit {
             Unit::Count => "#a3a3a3",
             Unit::Ratio => "#7bd88f",
             Unit::Face => "#e8e8e8",
+            Unit::Joint => "#ff6fb5",
             Unit::Other => "#c7c7c7",
         }
     }
@@ -148,6 +153,11 @@ pub enum BoxKind {
     Exposes,
     /// A function node.
     Function,
+    /// A relationship (a verb): reads faces and numbers on the left, fills
+    /// a slot of the thing it places on the right.
+    Relationship,
+    /// A detail: how members are joined at a joint.
+    Detail,
 }
 
 impl BoxKind {
@@ -161,6 +171,8 @@ impl BoxKind {
             BoxKind::Numbers => "#7a4a28",
             BoxKind::Outside | BoxKind::Exposes => "#3d3d3d",
             BoxKind::Function => "#5a3a6e",
+            BoxKind::Relationship => "#2d4a4a",
+            BoxKind::Detail => "#6e2f45",
         }
     }
 }
@@ -198,8 +210,11 @@ pub enum EdgeKind {
     /// A formula reads a value; dashed when it is worked into a formula
     /// rather than taken as is.
     Value { dashed: bool, unit: Unit },
-    /// A relationship naming one face.
+    /// A face into a relationship, or a relationship into the slot it
+    /// fills.
     Rel { label: String, locked: bool },
+    /// A joint into the detail that sits on it.
+    Joint,
 }
 
 /// From a socket (output side) to a socket (input side).
@@ -272,7 +287,9 @@ impl Canvas {
 const W: f64 = 230.0;
 const HEAD: f64 = 28.0;
 const ROW: f64 = 22.0;
-const COL: f64 = 340.0;
+const COL: f64 = 300.0;
+/// Width of a relationship (verb) node.
+const WV: f64 = 190.0;
 const GAP: f64 = 30.0;
 
 /// A relationship's row label, its numbers worked out as `node` sees them.
@@ -429,7 +446,7 @@ impl Tree {
     fn building_canvas(&self, s: &Structure, r: &Solved) -> Canvas {
         let mut nodes = Vec::new();
         let mut edges = Vec::new();
-        let mut hubs = Vec::new();
+        let hubs = Vec::new();
         // Faces other parts sit on.
         let mut used: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         for l in &s.links {
@@ -451,24 +468,19 @@ impl Tree {
         }
         for p in &s.parts {
             let mut socks = Vec::new();
-            for (i, l) in s.links.iter().enumerate() {
-                let mine = match l {
-                    PartLink::On { upper, .. } => upper == &p.id,
-                    PartLink::Attached { part, .. } | PartLink::Beside { part, .. } => {
-                        part == &p.id
-                    }
-                    PartLink::Held { part, .. } => part == &p.id,
-                };
-                if mine {
-                    socks.push(sock(
-                        &format!("rel:{i}"),
-                        l.label(),
-                        Shape::Face,
-                        Unit::Face,
-                        Side::L,
-                    ));
-                }
+            let placed_by = s.links.iter().any(|l| l.placed() == p.id);
+            let mut so = sock(
+                "slot:place",
+                "placed by",
+                Shape::Derived,
+                Unit::Face,
+                Side::L,
+            );
+            so.linked = placed_by;
+            if !placed_by {
+                so.value = "fixed (the base)".into();
             }
+            socks.push(so);
             if let Some(nums) = self.assembly.get(&p.id) {
                 for (k, f) in nums {
                     if k == "mark" {
@@ -523,44 +535,68 @@ impl Tree {
                 h: 0.0,
             });
         }
+        // Each relationship between assemblies is a verb node.
         for (i, l) in s.links.iter().enumerate() {
-            let to = (l.placed().to_string(), format!("rel:{i}"));
-            let (to, faces): ((String, String), Vec<(String, String)>) = match l {
-                PartLink::On { upper, lower } => (
-                    (upper.clone(), to.1),
-                    lower
-                        .iter()
-                        .map(|x| (x.clone(), format!("face:{x}@top")))
-                        .collect(),
-                ),
-                PartLink::Attached { part, host, .. } | PartLink::Beside { part, host, .. } => (
-                    (part.clone(), to.1),
-                    vec![(host.clone(), format!("face:{host}@side"))],
-                ),
-                PartLink::Held { part, support } => (
-                    (part.clone(), to.1),
-                    vec![(support.clone(), format!("face:{support}@holds"))],
-                ),
+            let id = format!("plink:{i}");
+            let faces: Vec<(String, String)> = match l {
+                PartLink::On { lower, .. } => lower
+                    .iter()
+                    .map(|x| (x.clone(), format!("face:{x}@top")))
+                    .collect(),
+                PartLink::Attached { host, .. } | PartLink::Beside { host, .. } => {
+                    vec![(host.clone(), format!("face:{host}@side"))]
+                }
+                PartLink::Held { support, .. } => {
+                    vec![(support.clone(), format!("face:{support}@holds"))]
+                }
             };
-            if faces.len() == 1 {
+            let mut socks = Vec::new();
+            for (j, f) in faces.iter().enumerate() {
+                let mut so = sock(
+                    &format!("f:{j}"),
+                    self.label_of(&f.0, s),
+                    Shape::Face,
+                    Unit::Face,
+                    Side::L,
+                );
+                so.linked = true;
+                socks.push(so);
                 edges.push(CEdge {
-                    from: faces[0].clone(),
-                    to,
+                    from: f.clone(),
+                    to: (id.clone(), format!("f:{j}")),
                     kind: EdgeKind::Rel {
-                        label: l.label().into(),
+                        label: String::new(),
                         locked: false,
                     },
                 });
-            } else {
-                hubs.push(CHub {
+            }
+            let mut out = sock("out", "places", Shape::Derived, Unit::Face, Side::R);
+            out.linked = true;
+            socks.push(out);
+            edges.push(CEdge {
+                from: (id.clone(), "out".into()),
+                to: (l.placed().to_string(), "slot:place".into()),
+                kind: EdgeKind::Rel {
                     label: l.label().into(),
                     locked: false,
-                    faces,
-                    to,
-                    x: 0.0,
-                    y: 0.0,
-                });
-            }
+                },
+            });
+            nodes.push(CNode {
+                id,
+                title: l.label().into(),
+                sub: "between assemblies".into(),
+                kind: BoxKind::Relationship,
+                sockets: socks,
+                flag: None,
+                pattern: false,
+                inside: 0,
+                architectural: false,
+                pinned: false,
+                x: 0.0,
+                y: 0.0,
+                w: WV,
+                h: 0.0,
+            });
         }
         // Stored regions, and the structural storeys worked out from the
         // building: a floor or roof and what it sits on.
@@ -635,7 +671,7 @@ impl Tree {
             self.values.iter().filter(|v| v.parent == scope).collect();
         let mut nodes: Vec<CNode> = Vec::new();
         let mut edges = Vec::new();
-        let mut hubs = Vec::new();
+        let hubs = Vec::new();
         // Faces and values from outside, and what the outside reads.
         let mut outside: Vec<Socket> = Vec::new();
         let mut exposes: Vec<Socket> = Vec::new();
@@ -672,34 +708,84 @@ impl Tree {
             }
         };
 
+        // Relationships are nodes (verbs): the faces and numbers they read
+        // come in on the left; the slot they fill goes out on the right.
+        let mut verbs: Vec<(usize, String)> = Vec::new();
         for n in &kids {
             for (i, l) in self.links_of(&n.id) {
-                let to = (n.id.clone(), format!("rel:{i}"));
-                let faces: Vec<(String, String)> = l
+                let id = format!("rel:{i}");
+                let mut socks = Vec::new();
+                for (j, (f, nm)) in l
                     .rel
                     .faces()
                     .into_iter()
-                    .map(|f| face_end(f, &mut outside))
-                    .collect();
-                if faces.len() == 1 {
+                    .zip(l.rel.slot_names())
+                    .enumerate()
+                {
+                    let from = face_end(f, &mut outside);
+                    let mut so = sock(&format!("f:{j}"), nm, Shape::Face, Unit::Face, Side::L);
+                    so.value = f.face.label().to_string();
+                    so.linked = true;
+                    socks.push(so);
                     edges.push(CEdge {
-                        from: faces[0].clone(),
-                        to,
+                        from,
+                        to: (id.clone(), format!("f:{j}")),
                         kind: EdgeKind::Rel {
-                            label: short(self, &n.id, &l.rel),
-                            locked: l.props.locked,
+                            label: String::new(),
+                            locked: false,
                         },
                     });
-                } else if !faces.is_empty() {
-                    hubs.push(CHub {
-                        label: short(self, &n.id, &l.rel),
-                        locked: l.props.locked,
-                        faces,
-                        to,
-                        x: 0.0,
-                        y: 0.0,
-                    });
                 }
+                for (pname, f) in l.rel.params() {
+                    if f.trim().is_empty() {
+                        continue;
+                    }
+                    let mut so = sock(
+                        &format!("p:{pname}"),
+                        pname,
+                        Shape::Stored,
+                        Unit::Length,
+                        Side::L,
+                    );
+                    so.value = shown(self.eval_for(&n.id, f));
+                    so.linked = !Tree::names_in(f).is_empty();
+                    socks.push(so);
+                }
+                let mut out = sock("out", l.rel.fixes(), Shape::Derived, Unit::Face, Side::R);
+                out.linked = true;
+                socks.push(out);
+                if let Some(j) = l.rel.joint() {
+                    socks.push(sock("joint", j, Shape::Stored, Unit::Joint, Side::R));
+                }
+                edges.push(CEdge {
+                    from: (id.clone(), "out".into()),
+                    to: (n.id.clone(), format!("slot:{}", l.rel.fixes())),
+                    kind: EdgeKind::Rel {
+                        label: l.rel.label().into(),
+                        locked: l.props.locked,
+                    },
+                });
+                let mut sub = format!("sets {}", l.rel.fixes());
+                if l.props.touches_only {
+                    sub.push_str(" · touches only");
+                }
+                nodes.push(CNode {
+                    id,
+                    title: short(self, &n.id, &l.rel),
+                    sub,
+                    kind: BoxKind::Relationship,
+                    sockets: socks,
+                    flag: None,
+                    pattern: false,
+                    inside: 0,
+                    architectural: n.role == Role::Architectural,
+                    pinned: false,
+                    x: 0.0,
+                    y: 0.0,
+                    w: WV,
+                    h: 0.0,
+                });
+                verbs.push((i, n.id.clone()));
             }
         }
         // Faces of children that relationships outside the scope name.
@@ -805,20 +891,42 @@ impl Tree {
                 });
             }
         };
+        // The numbers relationships read.
+        for (i, placed) in &verbs {
+            let l = &self.links[*i];
+            let n = self.node(placed);
+            let own = n.map(|n| n.params.clone()).unwrap_or_default();
+            for (pname, f) in l.rel.params() {
+                if f.trim().is_empty() {
+                    continue;
+                }
+                let before = edges.len();
+                value_edge(placed, pname, f, &mut outside, &mut edges, &own);
+                for e in &mut edges[before..] {
+                    e.to = (format!("rel:{i}"), format!("p:{pname}"));
+                }
+            }
+        }
         for n in &kids {
-            let mut socks: Vec<Socket> = self
+            // Slots: what places it, filled by relationships on the left.
+            let fixed: BTreeSet<&str> = self
                 .links_of(&n.id)
+                .iter()
+                .map(|(_, l)| l.rel.fixes())
+                .collect();
+            let mut socks: Vec<Socket> = ["run", "across", "vertical"]
                 .into_iter()
-                .map(|(i, l)| {
+                .map(|slot| {
                     let mut so = sock(
-                        &format!("rel:{i}"),
-                        &short(self, &n.id, &l.rel),
-                        Shape::Face,
+                        &format!("slot:{slot}"),
+                        slot,
+                        Shape::Derived,
                         Unit::Face,
                         Side::L,
                     );
-                    if l.props.locked {
-                        so.value = "locked".into();
+                    so.linked = fixed.contains(slot);
+                    if !so.linked {
+                        so.value = "from its assembly".into();
                     }
                     so
                 })
@@ -867,7 +975,8 @@ impl Tree {
                 socks.push(sock(key, &label, Shape::Face, Unit::Face, Side::R));
             }
             let inside = self.children(&n.id).len()
-                + self.values.iter().filter(|v| v.parent == n.id).count();
+                + self.values.iter().filter(|v| v.parent == n.id).count()
+                + self.details.iter().filter(|d| d.parent == n.id).count();
             nodes.push(CNode {
                 id: n.id.clone(),
                 title: n.label().to_string(),
@@ -953,6 +1062,68 @@ impl Tree {
                 kind: BoxKind::Function,
                 sockets: socks,
                 flag: None,
+                pattern: false,
+                inside: 0,
+                architectural: false,
+                pinned: false,
+                x: 0.0,
+                y: 0.0,
+                w: W,
+                h: 0.0,
+            });
+        }
+        // Detail nodes: a joint in, a schedule line and a check out.
+        for d in self.details.iter().filter(|d| d.parent == scope) {
+            let mut socks = Vec::new();
+            let joint = self.joint_of(d);
+            let mut so = sock("joint", "joint", Shape::Stored, Unit::Joint, Side::L);
+            so.linked = joint.is_some();
+            so.value = joint
+                .and_then(|i| self.links[i].rel.joint())
+                .unwrap_or("not at a joint")
+                .to_string();
+            socks.push(so);
+            for (k, m) in d.at.iter().enumerate() {
+                let mut so = sock(
+                    &format!("at:{k}"),
+                    if k == 0 { "member" } else { "meets" },
+                    Shape::Face,
+                    Unit::Face,
+                    Side::L,
+                );
+                so.value = self.label_of(m, s).to_string();
+                so.linked = true;
+                socks.push(so);
+            }
+            let mut so = sock("schedule", "schedule", Shape::Stored, Unit::Other, Side::R);
+            so.value = trim(&d.fastener(), 18);
+            socks.push(so);
+            let mut so = sock("check", "checked by", Shape::Check, Unit::Ratio, Side::R);
+            so.value = match d.library().map(|x| &x.capacity) {
+                Some(ses_framing::detail::Capacity::NotSet) | None => "not set".into(),
+                Some(ses_framing::detail::Capacity::None) => "n/a".into(),
+                Some(ses_framing::detail::Capacity::Allowable { lb }) => format!("{lb:.0} lb"),
+                Some(ses_framing::detail::Capacity::Bearing { .. }) => "bearing (NDS 3.10)".into(),
+            };
+            socks.push(so);
+            if let Some(i) = joint
+                && visible_verb(&nodes, i)
+            {
+                edges.push(CEdge {
+                    from: (format!("rel:{i}"), "joint".into()),
+                    to: (d.id.clone(), "joint".into()),
+                    kind: EdgeKind::Joint,
+                });
+            }
+            nodes.push(CNode {
+                id: d.id.clone(),
+                title: d.label(),
+                sub: "detail".into(),
+                kind: BoxKind::Detail,
+                sockets: socks,
+                flag: joint
+                    .is_none()
+                    .then(|| "Not at a joint: pick the members it joins".to_string()),
                 pattern: false,
                 inside: 0,
                 architectural: false,
@@ -1058,6 +1229,11 @@ impl Tree {
     }
 }
 
+fn visible_verb(nodes: &[CNode], i: usize) -> bool {
+    let id = format!("rel:{i}");
+    nodes.iter().any(|n| n.id == id)
+}
+
 fn sock(key: &str, label: &str, shape: Shape, unit: Unit, side: Side) -> Socket {
     Socket {
         key: key.into(),
@@ -1145,6 +1321,27 @@ fn rank_layout(c: &mut Canvas) {
             break;
         }
     }
+    // A relationship sits just left of what it places (not as far left as
+    // it could go), so each verb is next to the thing it reads into.
+    let mut outs: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (to, from) in &deps {
+        for f in from {
+            outs.entry(f.clone()).or_default().insert(to.clone());
+        }
+    }
+    for n in &c.nodes {
+        if n.kind != BoxKind::Relationship {
+            continue;
+        }
+        if let Some(t) = outs
+            .get(&n.id)
+            .and_then(|t| t.iter().filter_map(|x| rank.get(x)).min())
+            && *t > 1
+        {
+            let lo = rank[&n.id];
+            rank.insert(n.id.clone(), (*t - 1).max(lo));
+        }
+    }
     let last = rank.values().cloned().max().unwrap_or(0) + 1;
     rank.insert("@exposes".into(), last);
     let mut cols: BTreeMap<(bool, usize), Vec<usize>> = BTreeMap::new();
@@ -1152,6 +1349,58 @@ fn rank_layout(c: &mut Canvas) {
         cols.entry((n.architectural, rank[&n.id]))
             .or_default()
             .push(i);
+    }
+    // Order each column by where its neighbours sit (barycentre sweeps),
+    // so wires cross less.
+    let mut pos: BTreeMap<String, f64> = BTreeMap::new();
+    for list in cols.values() {
+        for (k, i) in list.iter().enumerate() {
+            pos.insert(c.nodes[*i].id.clone(), k as f64);
+        }
+    }
+    let keys: Vec<(bool, usize)> = cols.keys().cloned().collect();
+    for sweep in 0..6 {
+        let order: Vec<&(bool, usize)> = if sweep % 2 == 0 {
+            keys.iter().collect()
+        } else {
+            keys.iter().rev().collect()
+        };
+        for key in order {
+            let list = cols.get_mut(key).unwrap();
+            let mut scored: Vec<(f64, usize)> = list
+                .iter()
+                .enumerate()
+                .map(|(k, i)| {
+                    let id = &c.nodes[*i].id;
+                    let near: Vec<f64> = if sweep % 2 == 0 {
+                        deps.get(id)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| pos.get(x))
+                            .cloned()
+                            .collect()
+                    } else {
+                        outs.get(id)
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|x| pos.get(x))
+                            .cloned()
+                            .collect()
+                    };
+                    let b = if near.is_empty() {
+                        k as f64
+                    } else {
+                        near.iter().sum::<f64>() / near.len() as f64
+                    };
+                    (b, *i)
+                })
+                .collect();
+            scored.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            *list = scored.iter().map(|x| x.1).collect();
+            for (k, i) in list.iter().enumerate() {
+                pos.insert(c.nodes[*i].id.clone(), k as f64);
+            }
+        }
     }
     let mut bottom: f64 = 0.0;
     for arch in [false, true] {
@@ -1290,6 +1539,20 @@ fn socket_svg(o: &mut String, x: f64, y: f64, s: &Socket, node: &str, out: bool)
             y + 6.0,
             x - 6.0
         ),
+        Shape::Check => write!(
+            o,
+            r##"<path d="M{:.1} {y:.1}L{:.1} {:.1}L{:.1} {:.1}L{:.1} {y:.1}L{:.1} {:.1}L{:.1} {:.1}Z" fill="{c}" stroke="#121212" stroke-width="1.5"/>"##,
+            x - 6.0,
+            x - 3.0,
+            y - 5.0,
+            x + 3.0,
+            y - 5.0,
+            x + 6.0,
+            x + 3.0,
+            y + 5.0,
+            x - 3.0,
+            y + 5.0
+        ),
     };
     // A wider, invisible target for the pointer.
     let _ = write!(
@@ -1426,6 +1689,14 @@ pub fn canvas_svg(c: &Canvas, picked: Option<&str>) -> String {
                     );
                     labels.push_str("</g>");
                 }
+            }
+            EdgeKind::Joint => {
+                let _ = write!(
+                    o,
+                    r##"<path class="ne-edge ne-rel" d="{}" fill="none" stroke="{}" stroke-width="2.4"/>"##,
+                    curve(a, b),
+                    Unit::Joint.colour()
+                );
             }
         }
     }
@@ -1648,8 +1919,28 @@ mod tests {
         );
         // Rims sit on the foundation, which is outside the floor.
         assert!(c.node("@outside").is_some());
-        // Joists between two supports: a hub.
-        assert!(c.hubs.iter().any(|h| h.to.0 == "floor1.joists1"));
+        // Joists run between two supports: a verb node reading two faces
+        // on its left and filling the joists' run slot on its right, so the
+        // canvas reads left to right: support, verb, joists.
+        let verb = c
+            .edges
+            .iter()
+            .find(|e| e.to == ("floor1.joists1".into(), "slot:run".into()))
+            .expect("something fills the joists' run");
+        let v = c.node(&verb.from.0).unwrap();
+        assert_eq!(v.kind, BoxKind::Relationship);
+        assert!(v.sock("f:0").is_some() && v.sock("f:1").is_some());
+        assert!(c.hubs.is_empty());
+        let x = |id: &str| c.node(id).unwrap().x;
+        assert!(x(&v.id) < x("floor1.joists1"));
+        for e in c.edges.iter().filter(|e| e.to.0 == v.id) {
+            assert!(
+                x(&e.from.0) < x(&v.id),
+                "{} feeds {} from the left",
+                e.from.0,
+                v.id
+            );
+        }
         // The pattern shows its count.
         let j = c.node("floor1.joists1").unwrap();
         assert!(j.pattern);

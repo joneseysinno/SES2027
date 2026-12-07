@@ -12,6 +12,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::TREE_REGION,
     spaces::TREE_VALUE,
     spaces::EDITOR_VIEW,
+    spaces::TREE_DETAIL,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

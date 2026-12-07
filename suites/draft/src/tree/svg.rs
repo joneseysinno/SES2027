@@ -50,17 +50,17 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-struct Place {
+pub(crate) struct Place {
     /// Paper inches of the view's world origin mapping.
-    ox: f64,
-    oy: f64,
-    bx0: f64,
-    by1: f64,
-    scale: f64,
+    pub(crate) ox: f64,
+    pub(crate) oy: f64,
+    pub(crate) bx0: f64,
+    pub(crate) by1: f64,
+    pub(crate) scale: f64,
 }
 
 impl Place {
-    fn p(&self, q: [f64; 2]) -> (f64, f64) {
+    pub(crate) fn p(&self, q: [f64; 2]) -> (f64, f64) {
         (
             self.ox + (q[0] - self.bx0) / self.scale,
             self.oy + (self.by1 - q[1]) / self.scale,
@@ -68,7 +68,7 @@ impl Place {
     }
 }
 
-fn group(out: &mut String, g: &Group, pl: &Place, picked: Option<&str>) {
+pub(crate) fn group(out: &mut String, g: &Group, pl: &Place, picked: Option<&str>) {
     let pick = if !g.node.is_empty() && Some(g.node.as_str()) == picked {
         " class=\"picked\""
     } else {

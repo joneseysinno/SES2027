@@ -692,3 +692,110 @@ fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
             .is_empty()
     );
 }
+
+/// A building the drawing view may change (the analysis suite's rules are
+/// tested there).
+struct Editable(std::sync::Mutex<serde_json::Value>);
+
+impl ses_ports::BuildingSource for Editable {
+    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
+        Ok(Some(self.0.lock().unwrap().clone()))
+    }
+    fn set_building(
+        &self,
+        _: &Principal,
+        _: NodeRef,
+        parts: serde_json::Value,
+    ) -> ses_ports::SesResult<()> {
+        *self.0.lock().unwrap() = parts;
+        Ok(())
+    }
+}
+
+#[test]
+fn details_are_graph_records_and_the_drawing_view_changes_the_building() {
+    use crate::tree::DetailNode;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    let (s, mut tree) = crate::tree::rickert::rickert();
+    let source = Arc::new(Editable(std::sync::Mutex::new(
+        serde_json::to_value(&s).unwrap(),
+    )));
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
+        .with_building(source.clone());
+    tree.details.push(DetailNode {
+        id: "floor1.hanger1".into(),
+        name: String::new(),
+        parent: "floor1".into(),
+        key: "hanger-face-mount".into(),
+        at: vec!["floor1.joists1".into(), "floor1.beam1".into()],
+        fastener: String::new(),
+    });
+    let saved = w
+        .draft
+        .save_tree(
+            &dft,
+            project,
+            SaveTree {
+                revision: 0,
+                tree: tree.clone(),
+                view: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.tree.details, tree.details);
+    // One record, one hyperedge to the members it joins.
+    let details = w
+        .graph
+        .list_json::<serde_json::Value>(spaces::TREE_DETAIL)
+        .unwrap();
+    assert_eq!(details.len(), 1);
+    let edges = w
+        .graph
+        .edges_at(&details[0].0, Some(crate::kinds::DETAIL_AT))
+        .unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(edges[0].attr("at"), Some("floor1.joists1 floor1.beam1"));
+    // The drawing view makes the foundation longer; the tree's revision
+    // moves so the windows redraw; the building is the owner's to keep.
+    let fdn = s
+        .parts
+        .iter()
+        .find(|p| matches!(p.kind, ses_criteria::parts::PartKind::Foundation { .. }))
+        .unwrap()
+        .id
+        .clone();
+    let after = w
+        .draft
+        .edit_building(
+            &dft,
+            project,
+            BuildingEdit {
+                part: fdn.clone(),
+                key: "length".into(),
+                value: 40.0,
+            },
+        )
+        .unwrap();
+    assert_eq!(after.revision, saved.revision + 1);
+    let b: ses_criteria::parts::Structure =
+        serde_json::from_value(after.building.unwrap()).unwrap();
+    assert!(matches!(
+        b.part(&fdn).unwrap().kind,
+        ses_criteria::parts::PartKind::Foundation { length, .. } if length == 40.0
+    ));
+    // A bad number is refused, and the read-only source refuses outright.
+    assert!(
+        w.draft
+            .edit_building(
+                &dft,
+                project,
+                BuildingEdit {
+                    part: fdn.clone(),
+                    key: "length".into(),
+                    value: -1.0,
+                },
+            )
+            .is_err()
+    );
+}

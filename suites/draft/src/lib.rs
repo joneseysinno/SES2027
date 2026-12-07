@@ -75,6 +75,9 @@ pub mod kinds {
     /// Attrs `key` (the reader's field) and `name`. Written from the
     /// formulas on every save; the formulas are the record.
     pub const READS: &str = "draft.reads";
+    /// A detail node (tail, role `detail`) and the members it joins that
+    /// are tree nodes (role `member`). Attr `at`: every member id.
+    pub const DETAIL_AT: &str = "draft.detail_at";
 }
 
 #[cfg(test)]

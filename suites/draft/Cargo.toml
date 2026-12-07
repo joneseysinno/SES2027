@@ -15,6 +15,7 @@ client = ["ses-ports/client"]
 [dependencies]
 ses-ports = { workspace = true }
 ses-criteria = { workspace = true }
+ses-framing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 base64 = { workspace = true }

@@ -69,7 +69,9 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             Arc::new(ses_calcs::registry()),
             project.clone(),
         )
-        .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone())))
+        .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
+            graph.clone(),
+        )))
         .with_changes(changes.clone()),
     );
 
@@ -78,15 +80,17 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             .with_changes(changes.clone()),
     );
 
-    let invoice = Arc::new(suite_invoice::server::InvoiceService::new(
-        graph.clone(),
-        project.clone(),
-        project.clone(),
-        auth.clone(),
-        project.clone(),
-        company,
-    )
-    .with_changes(changes.clone()));
+    let invoice = Arc::new(
+        suite_invoice::server::InvoiceService::new(
+            graph.clone(),
+            project.clone(),
+            project.clone(),
+            auth.clone(),
+            project.clone(),
+            company,
+        )
+        .with_changes(changes.clone()),
+    );
 
     // Planning drives projects and tasks through the project suite's rules
     // (ProjectWork) and reports to the project feed (ActivityLog).
@@ -124,7 +128,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     let draft = Arc::new(
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
             .with_changes(changes.clone())
-            .with_building(Arc::new(suite_analysis::server::CriteriaSource::new(graph.clone()))),
+            .with_building(analysis.clone()),
     );
 
     let protected = Router::new()

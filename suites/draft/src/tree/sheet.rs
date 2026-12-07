@@ -195,11 +195,11 @@ fn dim_string(stations: &[f64], off: f64, horizontal: bool, scale: f64) -> Group
     p.done()
 }
 
-fn placed<'a>(r: &'a Solved, id: &str) -> Option<&'a Placed> {
+pub(crate) fn placed<'a>(r: &'a Solved, id: &str) -> Option<&'a Placed> {
     r.parts.placed.get(id)
 }
 
-fn rect_of(p: &Placed) -> [f64; 4] {
+pub(crate) fn rect_of(p: &Placed) -> [f64; 4] {
     [
         p.rect.x,
         p.rect.y,
@@ -209,7 +209,7 @@ fn rect_of(p: &Placed) -> [f64; 4] {
 }
 
 /// The parts an assembly sits on.
-fn below(s: &Structure, id: &str) -> Vec<String> {
+pub(crate) fn below(s: &Structure, id: &str) -> Vec<String> {
     s.links
         .iter()
         .find_map(|l| match l {
@@ -220,7 +220,7 @@ fn below(s: &Structure, id: &str) -> Vec<String> {
 }
 
 /// A wall drawn in plan: its outside and inside lines.
-fn wall_plan(t: &Tree, r: &Solved, id: &str, class: &str) -> Option<Group> {
+pub(crate) fn wall_plan(t: &Tree, r: &Solved, id: &str, class: &str) -> Option<Group> {
     let part = r.structure.part(id)?;
     let PartKind::Wall { side, .. } = part.kind else {
         return None;
@@ -239,7 +239,7 @@ fn wall_plan(t: &Tree, r: &Solved, id: &str, class: &str) -> Option<Group> {
 }
 
 /// A foundation wall in plan: the outer and inner outline.
-fn foundation_plan(t: &Tree, r: &Solved, id: &str) -> Option<Group> {
+pub(crate) fn foundation_plan(t: &Tree, r: &Solved, id: &str) -> Option<Group> {
     let [x0, y0, x1, y1] = rect_of(placed(r, id)?);
     let th = t.assembly_num(id, "t", 8.0) / 12.0;
     let mut p = Pen::new(id);
@@ -262,7 +262,7 @@ fn foundation_plan(t: &Tree, r: &Solved, id: &str) -> Option<Group> {
     Some(p.done())
 }
 
-fn posts_plan(r: &Solved) -> Vec<Group> {
+pub(crate) fn posts_plan(r: &Solved) -> Vec<Group> {
     let mut out = Vec::new();
     for part in &r.structure.parts {
         if !matches!(part.kind, PartKind::Posts { .. }) {

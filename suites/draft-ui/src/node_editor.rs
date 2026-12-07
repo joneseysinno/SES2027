@@ -53,7 +53,8 @@ pub fn NodeEditor(project: NodeRef) -> Element {
     let channel = pick_channel(project);
     let mut picked = use_shared_pick(channel.clone());
     let mut scope_sig = use_signal(|| BUILDING.to_string());
-    let mut hide = use_signal(std::collections::BTreeSet::<&'static str>::new);
+    // Values show as chips on their sockets until the wires are turned on.
+    let mut hide = use_signal(|| std::collections::BTreeSet::<&'static str>::from(["val"]));
     let mut pending = use_signal(|| None::<crate::canvas_view::Wire>);
     let Some(doc) = doc else { return rsx! {} };
     let dto = match (doc.get(), doc.status()) {
@@ -171,9 +172,25 @@ pub fn NodeEditor(project: NodeRef) -> Element {
                     crate::canvas_view::WireCard { wire: w, tree: tree.clone(), building: s.clone(), edit, on_done: move |_| pending.set(None) }
                 }
                 if pick.is_empty() {
-                    p { class: "muted", "Click a node on the canvas (or in the outline). Double-click or Tab to go inside it; Shift Tab goes up. Drag a node to move it; drag from a socket on the right of a node to a socket on the left of another to link them." }
+                    p { class: "muted", "Read the canvas left to right: what a thing needs comes in on its left (its run, across and vertical slots, its sizes), what it offers goes out on its right (its faces). Relationships are the green verb nodes between them. Click a node to edit it; double-click or Tab to go inside; Shift Tab goes up. Drag a face from the right of one node onto a slot or a verb on the left of another to relate them." }
                 } else if let Some(id) = pick.strip_prefix("region:") {
                     crate::canvas_view::RegionCard { key: "{pick}", id: id.to_string(), tree: tree.clone(), building: s.clone(), can, edit, on_pick }
+                } else if let Some(i) = pick.strip_prefix("rel:").and_then(|i| i.parse::<usize>().ok()) {
+                    if let Some(link) = tree.links.get(i).cloned() {
+                        div { key: "{pick}",
+                        h3 { "{link.rel.label()}" }
+                        p { class: "muted", "Places "
+                            button { class: "ne-mini", onclick: { let n = link.node.clone(); move |_| on_pick.call(n.clone()) }, "{tree.node(&link.node).map(|n| n.label().to_string()).unwrap_or(link.node.clone())}" }
+                            " (sets its {link.rel.fixes()})." }
+                        RelRow { index: i, link: link.clone(), targets: targets.clone(), can, edit, on_pick }
+                        }
+                    } else {
+                        p { class: "muted", "That relationship is gone." }
+                    }
+                } else if pick.starts_with("plink:") {
+                    p { class: "muted", "A relationship between assemblies. Change it on the criteria geometry screen (or in the drawing view)." }
+                } else if tree.detail(&pick).is_some() {
+                    crate::canvas_view::DetailCard { key: "{pick}", id: pick.clone(), tree: tree.clone(), building: s.clone(), can, edit, on_pick }
                 } else if tree.value(&pick).is_some() {
                     crate::canvas_view::FunctionCard { key: "{pick}", id: pick.clone(), tree: tree.clone(), can, edit, on_pick }
                 } else if s.part(&pick).is_some() {
@@ -183,7 +200,7 @@ pub fn NodeEditor(project: NodeRef) -> Element {
                 } else {
                     p { class: "muted", "That node is gone." }
                 }
-                if !pick.is_empty() && !pick.starts_with("region:") && tree.value(&pick).is_none() {
+                if tree.node(&pick).is_some() || s.part(&pick).is_some() {
                     details { class: "ne-previewbox",
                         summary { "Plan / section preview" }
                         Preview { tree: tree.clone(), building: s.clone(), solved: SolvedView(solved.clone()), picked: pick.clone() }
@@ -621,7 +638,7 @@ fn split_first(t: &mut Tree, s: &Structure, id: &str, new_id: &mut String) -> bo
 }
 
 #[component]
-fn RelRow(
+pub(crate) fn RelRow(
     index: usize,
     link: Link,
     targets: Vec<(String, String)>,

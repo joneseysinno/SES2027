@@ -32,7 +32,7 @@ pub(crate) fn spec(project: NodeRef) -> DocSpec<TreeDto> {
     )
 }
 
-fn stored(d: TreeDto) -> Stored<TreeDto> {
+pub(crate) fn stored(d: TreeDto) -> Stored<TreeDto> {
     Stored {
         revision: d.revision as u64,
         doc: d,
@@ -62,6 +62,8 @@ pub fn BuildingSheets(project: String) -> Element {
     let mut page_no = use_signal(|| 1usize);
     let mut sample = use_signal(|| false);
     let mut inline_editor = use_signal(|| false);
+    // Drawing first; the sheets are a print-out of the same tree.
+    let mut sheets = use_signal(|| false);
     let channel = pick_channel(pid);
     let mut picked = use_shared_pick(channel.clone());
 
@@ -191,19 +193,29 @@ pub fn BuildingSheets(project: String) -> Element {
             if !is_sample {
                 Button { small: true, onclick: open_editor, if windows.is_some() { "Open node editor" } else { "Node editor" } }
             }
-            Button { small: true, ghost: true, onclick: save_svg, "Save SVG" }
-        }
-        div { class: "bd-tabs",
-            for (i, p) in pages.iter().enumerate() {
-                button { key: "{p.number}", class: if i == n { "dw-chip on" } else { "dw-chip" }, onclick: move |_| page_no.set(i), "{p.number} {p.title}" }
+            if !is_sample {
+                button { class: if sheets() { "dw-chip" } else { "dw-chip on" }, onclick: move |_| sheets.set(false), "Draw" }
+                button { class: if sheets() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| sheets.set(true), "Sheets" }
+            }
+            if sheets() || is_sample {
+                Button { small: true, ghost: true, onclick: save_svg, "Save SVG" }
             }
         }
         if inline_editor() && !is_sample {
             crate::node_editor::NodeEditor { project: pid }
         }
+        if !is_sample && !sheets() {
+            crate::draw_view::DrawView { project: pid }
+        } else {
+        div { class: "bd-tabs",
+            for (i, p) in pages.iter().enumerate() {
+                button { key: "{p.number}", class: if i == n { "dw-chip on" } else { "dw-chip" }, onclick: move |_| page_no.set(i), "{p.number} {p.title}" }
+            }
+        }
         div { id: "ses-sheet-host", class: "bd-sheet", dangerous_inner_html: "{svg}" }
         if !pick.is_empty() {
             PickedLine { tree: tree.clone(), solved: SolvedView(solved.clone()), node: pick.clone(), building: s.clone() }
+        }
         }
     }
 }

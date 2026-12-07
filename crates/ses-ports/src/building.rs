@@ -7,14 +7,33 @@
 //! is the seam. The building comes back as the JSON of
 //! `ses_criteria::parts::Structure`, so this crate stays free of the
 //! criteria crate.
+//!
+//! The drawing view (ADR 0020) changes the building too: a wall's length,
+//! a roof's pitch. It sends the whole changed `Structure` back through
+//! `set_building`; the owner keeps its own rules (who may change it,
+//! history, conflicts).
 
-use crate::error::SesResult;
+use crate::error::{SesError, SesResult};
 use crate::node::NodeRef;
+use crate::roles::Principal;
 
 pub trait BuildingSource: Send + Sync {
     /// The project's building as `Structure` JSON, or `None` when its
     /// criteria were never saved.
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>>;
+
+    /// Replace the building with `parts` (`Structure` JSON) for `p`. The
+    /// owner checks who may. Read only unless the owner says otherwise.
+    fn set_building(
+        &self,
+        _p: &Principal,
+        _project: NodeRef,
+        _parts: serde_json::Value,
+    ) -> SesResult<()> {
+        Err(SesError::Forbidden(
+            "The building cannot be changed from here.".into(),
+        ))
+    }
 }
 
 /// No building anywhere (tests, or a server without the analysis suite).
