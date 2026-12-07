@@ -28,7 +28,8 @@ use crate::dto::*;
 use crate::kinds;
 use crate::tree::canvas::EditorView;
 use crate::tree::{
-    Face, FaceRef, Link, Node, Props, Region, Rel, Source, Template, Tree, ValueNode, builtins,
+    DetailNode, Face, FaceRef, Link, Node, Props, Region, Rel, Source, Template, Tree, ValueNode,
+    builtins,
 };
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -93,6 +94,17 @@ struct ValueRec {
     order: u32,
 }
 
+/// A detail node of a tree.
+#[derive(Serialize, Deserialize, Clone)]
+struct DetailRec {
+    /// Indexed: detail nodes are found by tree.
+    tree: NodeRef,
+    #[serde(flatten)]
+    detail: DetailNode,
+    #[serde(default)]
+    order: u32,
+}
+
 /// The node editor's view of a tree (canvas pins only).
 #[derive(Serialize, Deserialize, Clone)]
 struct ViewRec {
@@ -111,6 +123,11 @@ impl HasTree for RegionRec {
     }
 }
 impl HasTree for ValueRec {
+    fn tree(&self) -> NodeRef {
+        self.tree
+    }
+}
+impl HasTree for DetailRec {
     fn tree(&self) -> NodeRef {
         self.tree
     }
@@ -587,12 +604,15 @@ impl DraftService {
         regions.sort_by(|a, b| a.order.cmp(&b.order));
         let mut values: Vec<ValueRec> = self.recs(spaces::TREE_VALUE, id)?;
         values.sort_by(|a, b| a.order.cmp(&b.order));
+        let mut details: Vec<DetailRec> = self.recs(spaces::TREE_DETAIL, id)?;
+        details.sort_by(|a, b| a.order.cmp(&b.order));
         let tree = Tree {
             nodes: nodes.iter().map(|(_, r)| r.node.clone()).collect(),
             links: links.into_iter().map(|(_, l)| l).collect(),
             assembly: rec.assembly.clone(),
             regions: regions.into_iter().map(|r| r.region).collect(),
             values: values.into_iter().map(|r| r.value).collect(),
+            details: details.into_iter().map(|r| r.detail).collect(),
         };
         Ok((tree, nodes))
     }
@@ -788,12 +808,88 @@ impl DraftService {
                 ops.push(Op::Delete { node: *n });
             }
         }
+        // Detail nodes: one record each, and one hyperedge to the members.
+        let old_details = self.rec_ids::<DetailRec>(spaces::TREE_DETAIL, tree)?;
+        for (n, _) in &old_details {
+            for e in self.graph.edges_at(n, Some(kinds::DETAIL_AT))? {
+                if unlinked.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
+        }
+        let mut detail_of: BTreeSet<String> = BTreeSet::new();
+        for (k, d) in t.details.iter().enumerate() {
+            let r = match old_details.iter().find(|(_, o)| o.detail.id == d.id) {
+                Some((n, _)) => *n,
+                None => self.graph.alloc_node(spaces::TREE_DETAIL)?,
+            };
+            detail_of.insert(d.id.clone());
+            ops.push(Op::put_json(
+                r,
+                &DetailRec {
+                    tree,
+                    detail: d.clone(),
+                    order: k as u32,
+                },
+            )?);
+            let mut ends = vec![Endpoint::new("detail", r)];
+            for m in &d.at {
+                if let Some(n) = node_of.get(m) {
+                    ends.push(Endpoint::new("member", *n));
+                }
+            }
+            ends.push(Endpoint::new("tree", tree));
+            ops.push(Op::Link(
+                NewEdge::new(kinds::DETAIL_AT, ends).attr("at", d.at.join(" ")),
+            ));
+        }
+        for (n, o) in &old_details {
+            if !detail_of.contains(&o.detail.id) {
+                ops.push(Op::Delete { node: *n });
+            }
+        }
         for (n, r) in old {
             if !node_of.contains_key(&r.node.id) {
                 ops.push(Op::Delete { node: *n });
             }
         }
         Ok(ops)
+    }
+
+    /// Change a number of the building from the drawing view. The building
+    /// belongs to the criteria, so the change goes through
+    /// `BuildingSource::set_building` and its rules; then the tree's
+    /// revision moves so every window redraws.
+    pub fn edit_building(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        body: BuildingEdit,
+    ) -> SesResult<TreeDto> {
+        self.edit_access(p, project)?;
+        let json = self
+            .building
+            .building(project)?
+            .ok_or_else(|| bad("This project has no building yet".into()))?;
+        let mut s: ses_criteria::parts::Structure =
+            serde_json::from_value(json).map_err(|e| bad(format!("building: {e}")))?;
+        crate::tree::draw::edit(&mut s, &body.part, &body.key, body.value).map_err(bad)?;
+        let parts = serde_json::to_value(&s)
+            .map_err(|e| SesError::Internal(format!("building did not serialize: {e}")))?;
+        self.building.set_building(p, project, parts)?;
+        let (tree, revision) = match self.tree_node(project)? {
+            Some((id, rec)) => (self.read_tree(id, &rec)?.0, rec.revision),
+            None => (Tree::default(), 0),
+        };
+        self.save_tree(
+            p,
+            project,
+            SaveTree {
+                revision,
+                tree,
+                view: None,
+            },
+        )
     }
 
     pub fn save_tree(&self, p: &Principal, project: NodeRef, body: SaveTree) -> SesResult<TreeDto> {
@@ -823,6 +919,18 @@ impl DraftService {
             }
             if !ids.insert(v.id.clone()) {
                 return Err(bad(format!("Id {} is used twice", v.id)));
+            }
+        }
+        for d in &mut t.details {
+            d.id = d.id.trim().to_string();
+            if d.id.is_empty() || d.id.contains(char::is_whitespace) || d.id.contains('@') {
+                return Err(bad(format!(
+                    "\"{}\" cannot be a detail node id (no spaces or @)",
+                    d.id
+                )));
+            }
+            if !ids.insert(d.id.clone()) {
+                return Err(bad(format!("Id {} is used twice", d.id)));
             }
         }
         let mut rids = BTreeSet::new();

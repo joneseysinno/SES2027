@@ -3,7 +3,7 @@
 //! `cargo run -p suite-draft --example canvas_svgs -- out/`.
 use suite_draft::tree::canvas::{BUILDING, EditorView, canvas_svg};
 use suite_draft::tree::rickert::rickert;
-use suite_draft::tree::{Region, RegionKind, ValueNode};
+use suite_draft::tree::{DetailNode, Region, RegionKind, Rel, ValueNode};
 
 fn main() {
     let dir = std::env::args().nth(1).unwrap_or_else(|| ".".into());
@@ -42,6 +42,22 @@ fn main() {
         parent: "floor1".into(),
         formula: "floor1.joists1.d + floor1.sheathing.d".into(),
     });
+    // A hanger where the first joist bay meets what it runs to.
+    if let Some(l) = t
+        .links
+        .iter()
+        .find(|l| l.node == "floor1.joists1" && matches!(l.rel, Rel::Between { .. }))
+    {
+        let to = l.rel.faces()[1].node.clone();
+        t.details.push(DetailNode {
+            id: "floor1.hanger1".into(),
+            name: String::new(),
+            parent: "floor1".into(),
+            key: "hanger-face-mount".into(),
+            at: vec!["floor1.joists1".into(), to],
+            fastener: String::new(),
+        });
+    }
     let r = t.solve(&s);
     for scope in [BUILDING, "floor1", "roof1"] {
         let c = t.canvas(&s, &r, scope, &EditorView::default());

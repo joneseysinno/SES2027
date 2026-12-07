@@ -27,6 +27,7 @@ use serde::{Deserialize, Serialize};
 use ses_criteria::parts::Structure;
 
 pub mod canvas;
+pub mod draw;
 pub mod library;
 pub mod rickert;
 pub mod sheet;
@@ -420,6 +421,59 @@ impl Rel {
         }
     }
 
+    /// What each face it names is called on its node, in `faces()` order.
+    pub fn slot_names(&self) -> Vec<&'static str> {
+        match self {
+            Rel::Between { .. } => vec!["from", "to"],
+            Rel::Along { .. } | Rel::OffsetFrom { .. } => vec!["face"],
+            Rel::Repeats { .. } => vec!["from", "up to"],
+            Rel::SitsOn { on } => on.iter().map(|_| "on").collect(),
+            Rel::Flush { .. } => vec!["level with"],
+        }
+    }
+
+    /// Its numbers (inch formulas) as (name, formula).
+    pub fn params(&self) -> Vec<(&'static str, &str)> {
+        match self {
+            Rel::Between { past_a, past_b, .. } => {
+                vec![("past from", past_a.as_str()), ("past to", past_b.as_str())]
+            }
+            Rel::Along { offset, .. } => vec![("moved in", offset.as_str())],
+            Rel::OffsetFrom { offset, .. } => vec![("by", offset.as_str())],
+            Rel::Repeats { spacing, first, .. } => {
+                vec![("@", spacing.as_str()), ("first at", first.as_str())]
+            }
+            Rel::SitsOn { .. } => vec![],
+            Rel::Flush { offset, .. } => vec![("plus", offset.as_str())],
+        }
+    }
+
+    /// Set one of its numbers by the name `params` gives it.
+    pub fn set_param(&mut self, name: &str, formula: &str) {
+        let f = formula.to_string();
+        match (self, name) {
+            (Rel::Between { past_a, .. }, "past from") => *past_a = f,
+            (Rel::Between { past_b, .. }, "past to") => *past_b = f,
+            (Rel::Along { offset, .. }, "moved in") => *offset = f,
+            (Rel::OffsetFrom { offset, .. }, "by") => *offset = f,
+            (Rel::Repeats { spacing, .. }, "@") => *spacing = f,
+            (Rel::Repeats { first, .. }, "first at") => *first = f,
+            (Rel::Flush { offset, .. }, "plus") => *offset = f,
+            _ => {}
+        }
+    }
+
+    /// Where members meet, so a detail can sit there: a run's ends, a
+    /// bearing. `None` for relationships that only set a line.
+    pub fn joint(&self) -> Option<&'static str> {
+        match self {
+            Rel::Between { .. } => Some("ends"),
+            Rel::SitsOn { .. } => Some("bearing"),
+            Rel::Flush { .. } => Some("flush joint"),
+            _ => None,
+        }
+    }
+
     /// The relationships a drafter can add, in the editor's words.
     pub const KINDS: [(&'static str, &'static str); 6] = [
         ("between", "runs between"),
@@ -502,6 +556,56 @@ pub struct Tree {
     /// (`floor1.joists1.d + floor1.sheathing.d`). Others read it by id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<ValueNode>,
+    /// Detail nodes: a connection where members meet (a hanger, a post
+    /// base, nailing), from the office detail library.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub details: Vec<DetailNode>,
+}
+
+/// A detail node: how two or more members are joined where they meet.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct DetailNode {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// The assembly or node it sits in.
+    pub parent: String,
+    /// Its key in the office detail library (`ses_framing::detail`).
+    #[serde(default)]
+    pub key: String,
+    /// The members it joins (node or assembly ids), placed member first.
+    #[serde(default)]
+    pub at: Vec<String>,
+    /// The fastener as called out, when it differs from the library's.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub fastener: String,
+}
+
+impl DetailNode {
+    pub fn label(&self) -> String {
+        if !self.name.is_empty() {
+            return self.name.clone();
+        }
+        match self.library() {
+            Some(d) => d.name.to_string(),
+            None => self.id.clone(),
+        }
+    }
+    /// Its entry in the office detail library.
+    pub fn library(&self) -> Option<&'static ses_framing::detail::Detail> {
+        ses_framing::detail::DETAILS
+            .iter()
+            .find(|d| d.key == self.key)
+    }
+    /// The fastener as it reads in the schedule.
+    pub fn fastener(&self) -> String {
+        if !self.fastener.is_empty() {
+            return self.fastener.clone();
+        }
+        self.library()
+            .map(|d| d.fastener.to_string())
+            .unwrap_or_default()
+    }
 }
 
 /// What a region stands for (its colour, and what may later check it).
@@ -640,6 +744,7 @@ impl Tree {
                 self.node(id).is_none()
                     && s.part(id).is_none()
                     && self.value(id).is_none()
+                    && self.detail(id).is_none()
                     && self.region(id).is_none()
             })
             .unwrap_or_default()
@@ -662,6 +767,11 @@ impl Tree {
         self.nodes.retain(|n| !gone.contains(&n.id));
         self.values
             .retain(|v| !gone.contains(&v.id) && !gone.contains(&v.parent));
+        self.details.retain(|d| {
+            !gone.contains(&d.id)
+                && !gone.contains(&d.parent)
+                && !d.at.iter().any(|m| gone.contains(m))
+        });
         for r in &mut self.regions {
             r.members.retain(|m| !gone.contains(m));
         }
@@ -698,6 +808,21 @@ impl Tree {
 
     pub fn value(&self, id: &str) -> Option<&ValueNode> {
         self.values.iter().find(|v| v.id == id)
+    }
+
+    pub fn detail(&self, id: &str) -> Option<&DetailNode> {
+        self.details.iter().find(|d| d.id == id)
+    }
+
+    /// The relationship (by index) at the joint a detail sits on: the one
+    /// that places a member it joins and names another.
+    pub fn joint_of(&self, d: &DetailNode) -> Option<usize> {
+        let first = d.at.first()?;
+        self.links.iter().position(|l| {
+            l.rel.joint().is_some()
+                && &l.node == first
+                && l.rel.faces().iter().any(|f| d.at[1..].contains(&f.node))
+        })
     }
 
     pub fn region(&self, id: &str) -> Option<&Region> {

@@ -141,6 +141,16 @@ pub async fn save_tree(
     api.put(&tree_path(project), body).await
 }
 
+/// Change a number of the building from the drawing view.
+pub async fn edit_building(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &BuildingEdit,
+) -> Result<TreeDto, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/building"), body)
+        .await
+}
+
 pub async fn library(api: &ApiClient) -> Result<Vec<LibraryEntry>, ApiError> {
     api.get(&library_path()).await
 }

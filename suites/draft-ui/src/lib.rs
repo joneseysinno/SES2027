@@ -10,6 +10,7 @@
 mod building;
 mod canvas_view;
 mod drafting;
+mod draw_view;
 mod ledger;
 mod node_editor;
 mod sections;
@@ -104,5 +105,25 @@ pub(crate) const BUILDING_CSS: &str = r#"
 .ne-previewbox { margin-top: 10px; }
 .ne-previewbox summary { cursor: pointer; font-size: 13px; }
 .ne-addbar { border-bottom: 1px solid var(--line, #eceff3); padding-bottom: 6px; margin-bottom: 8px; }
+.dv { display: grid; grid-template-columns: 44px minmax(0, 1fr) 320px; gap: 10px; align-items: start; }
+.dv-tabs { display: flex; flex-direction: column; gap: 8px; padding-top: 44px; }
+.dv-tab { writing-mode: vertical-rl; transform: rotate(180deg); min-height: 120px; padding: 10px 6px; border-radius: 10px; border: 1px solid rgba(122,135,148,0.6); background: rgba(122,135,148,0.22); color: #33404d; font-weight: 700; font-size: 13px; cursor: pointer; backdrop-filter: blur(2px); }
+.dv-tab:hover { background: rgba(43,108,176,0.25); }
+.dv-tab.on { background: rgba(43,108,176,0.85); border-color: #2b6cb0; color: #fff; }
+.dv-main { min-width: 0; }
+.dv-tools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.dv-hint { font-size: 12px; margin-left: 6px; }
+.dv-plan { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: #fff; height: 74vh; overflow: hidden; }
+.dv-plan.placing { cursor: crosshair; }
+.dv-plan svg { width: 100%; height: 100%; display: block; }
+.dv-side { border: 1px solid var(--line, #d0d5dc); border-radius: 8px; background: var(--panel, #f7f8fa); padding: 10px; max-height: 80vh; overflow: auto; font-size: 13px; }
+.dv-side h4 { margin: 4px 0 8px; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted, #5a6672); }
+.dv-group { font-weight: 700; margin: 10px 0 4px; }
+.dv-item { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border: 1px solid var(--line, #dde2e7); border-radius: 6px; background: #fff; margin-bottom: 4px; }
+.dv-sw { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.dv-sw.asm { background: #1f5f5c; } .dv-sw.el { background: #3a5578; } .dv-sw.det { background: #6e2f45; }
+.dv-prop { display: grid; grid-template-columns: 110px 80px 1fr; gap: 6px; align-items: center; margin: 4px 0; }
+.dv-prop input { width: 100%; }
+.dv-note { grid-column: 2 / -1; font-size: 11px; color: var(--muted, #8a96a3); }
 .ne-wire { border: 1px solid #ffd23f; border-radius: 6px; padding: 8px; margin-bottom: 10px; background: #fffbea; }
 "#;

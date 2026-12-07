@@ -245,6 +245,16 @@ pub struct TreeDto {
     pub can_edit: bool,
 }
 
+/// A number of a building assembly changed from the drawing view (a
+/// foundation's length, a wall's height, a roof's pitch). Lengths in ft,
+/// pitch in rise per 12.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct BuildingEdit {
+    pub part: String,
+    pub key: String,
+    pub value: f64,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct SaveTree {
     /// The revision this edit is based on (0 for the first save).

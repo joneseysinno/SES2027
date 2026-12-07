@@ -180,10 +180,13 @@ pub mod spaces {
     // Node editor (ADR 0019): higraph regions of a tree (members joined by
     // a `draft.region` hyperedge), function nodes (a named formula), and the
     // editor's view (where nodes were dragged on the canvas; never on a
-    // building node). Next free id: 37.
+    // building node). Detail nodes (ADR 0020): a connection from the office
+    // detail library, joined to its members by a `draft.detail_at`
+    // hyperedge. Next free id: 38.
     pub const TREE_REGION: SpaceDecl = SpaceDecl::new(34, "tree_region");
     pub const TREE_VALUE: SpaceDecl = SpaceDecl::new(35, "tree_value");
     pub const EDITOR_VIEW: SpaceDecl = SpaceDecl::new(36, "editor_view");
+    pub const TREE_DETAIL: SpaceDecl = SpaceDecl::new(37, "tree_detail");
 }
 
 #[cfg(test)]
