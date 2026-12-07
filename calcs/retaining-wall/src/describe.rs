@@ -52,8 +52,30 @@ fn bars() -> Kind {
     ])
 }
 
-fn spacing() -> Kind {
-    Kind::range(Dim::Length, "in", Some(3.0), Some(18.0))
+/// A bar size the engineer may fix, or "Designer" (null) to leave it to the search.
+fn bars_or_designer() -> Kind {
+    let Kind::Choice { mut options } = bars() else {
+        unreachable!()
+    };
+    options.insert(
+        0,
+        ses_calc::schema::Choice {
+            value: Value::Null,
+            label: "Designer".into(),
+        },
+    );
+    Kind::Choice { options }
+}
+
+/// A spacing the engineer may fix; blank leaves it to the search.
+fn spacing_or_designer() -> Kind {
+    Kind::Number {
+        dim: Dim::Length,
+        unit: "in".into(),
+        min: Some(3.0),
+        max: Some(24.0),
+        optional: true,
+    }
 }
 
 fn cover() -> Kind {
@@ -75,6 +97,9 @@ pub fn schema() -> Schema {
             .note("A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together."),
         Group::new("concrete", "Concrete and reinforcement"),
         Group::new("design", "Designer limits"),
+        Group::new("whatif", "Reinforcement what-if").note(
+            "Leave a size on Designer and a spacing blank to let the designer choose. Anything you set is held, the rest is designed around it, and every check runs against it. If nothing passes, the sheet shows your bars in the designed wall and what fails.",
+        ),
     ];
 
     let inputs = vec![
@@ -423,36 +448,16 @@ pub fn schema() -> Schema {
         .symbol("w_c")
         .advanced()
         .drives(STABILITY),
-        InputSpec::new("/wall/vert_inside/bar", "Stem bars, exposed face", "concrete", bars())
-            .drives(&[MOMENT]),
-        InputSpec::new("/wall/vert_inside/spacing", "spacing", "concrete", spacing())
-            .symbol("s")
-            .code(aci("11.7.2.1", "Maximum spacing of longitudinal reinforcement"))
-            .drives(&[MOMENT]),
-        InputSpec::new("/wall/cover_inside", "cover", "concrete", cover())
+        InputSpec::new("/wall/cover_inside", "Cover, exposed / interior face", "concrete", cover())
             .code(aci("20.5.1.3.1", "Specified concrete cover"))
             .drives(&[MOMENT, SHEAR]),
-        InputSpec::new("/wall/vert_outside/bar", "Stem bars, soil face", "concrete", bars())
-            .drives(&[MOMENT]),
-        InputSpec::new("/wall/vert_outside/spacing", "spacing", "concrete", spacing())
-            .drives(&[MOMENT]),
-        InputSpec::new("/wall/cover_outside", "cover", "concrete", cover())
+        InputSpec::new("/wall/cover_outside", "Cover, soil face", "concrete", cover())
             .code(aci("20.5.1.3.1", "Specified concrete cover: exposed to earth"))
             .drives(&[MOMENT, SHEAR]),
-        InputSpec::new("/wall/horiz/bar", "Horizontal bars, each face", "concrete", bars()),
-        InputSpec::new("/wall/horiz/spacing", "spacing", "concrete", spacing())
-            .code(aci("11.6.1", "Minimum wall reinforcement")),
-        InputSpec::new("/footing/bars/bar", "Footing bottom bars", "concrete", bars())
-            .drives(&[MOMENT]),
-        InputSpec::new("/footing/bars/spacing", "spacing", "concrete", spacing())
-            .drives(&[MOMENT]),
-        InputSpec::new("/footing/cover", "cover", "concrete", cover())
+        InputSpec::new("/footing/cover", "Cover, footing bottom", "concrete", cover())
             .code(aci("20.5.1.3.1", "Cast against and permanently in contact with ground: 3 in."))
             .drives(&[MOMENT, SHEAR]),
-        InputSpec::new("/footing/top_bars/bar", "Heel top bars", "concrete", bars())
-            .when(cantilever())
-            .drives(&[MOMENT]),
-        InputSpec::new("/footing/top_bars/spacing", "spacing", "concrete", spacing())
+        InputSpec::new("/footing/top_cover", "Cover, footing top", "concrete", cover())
             .when(cantilever())
             .drives(&[MOMENT]),
         InputSpec::new("/footing/gross_bearing", "Bearing on a gross basis", "concrete", Kind::Toggle)
@@ -475,6 +480,43 @@ pub fn schema() -> Schema {
         .help("Blank lets the designer choose the thickness.")
         .drives(&[MOMENT, SHEAR]),
         InputSpec::new("/design/max_bar", "Largest bar allowed", "design", bars()),
+        // --- reinforcement what-if ----------------------------------------------
+        InputSpec::new("/design/overrides/stem_soil/bar", "Stem bars, soil face", "whatif", bars_or_designer())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/stem_soil/spacing", "spacing", "whatif", spacing_or_designer())
+            .symbol("s")
+            .code(aci("11.7.2.1", "Maximum spacing of longitudinal reinforcement"))
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/stem_front/bar", "Stem bars, exposed (interior) face", "whatif", bars_or_designer())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/stem_front/spacing", "spacing", "whatif", spacing_or_designer())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/horiz/bar", "Horizontal bars, each face", "whatif", bars_or_designer()),
+        InputSpec::new("/design/overrides/horiz/spacing", "spacing", "whatif", spacing_or_designer())
+            .code(aci("11.6.1", "Minimum wall reinforcement")),
+        InputSpec::new("/design/overrides/footing_bottom/bar", "Footing bottom bars", "whatif", bars_or_designer())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/footing_bottom/spacing", "spacing", "whatif", spacing_or_designer())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/footing_top/bar", "Heel top bars", "whatif", bars_or_designer())
+            .when(cantilever())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/footing_top/spacing", "spacing", "whatif", spacing_or_designer())
+            .when(cantilever())
+            .drives(&[MOMENT]),
+        InputSpec::new("/design/overrides/long_bar", "Footing longitudinal bars", "whatif", bars_or_designer()),
+        InputSpec::new(
+            "/design/overrides/long_count",
+            "number of bars",
+            "whatif",
+            Kind::Number {
+                dim: Dim::Ratio,
+                unit: "".into(),
+                min: Some(2.0),
+                max: Some(40.0),
+                optional: true,
+            },
+        ),
     ];
 
     Schema {
@@ -490,6 +532,7 @@ pub fn schema() -> Schema {
                     "stability".into(),
                     "concrete".into(),
                     "design".into(),
+                    "whatif".into(),
                 ],
             ],
             sketch: SketchPlace::Top,
@@ -758,6 +801,10 @@ mod tests {
         for example in [Inputs::cantilever_example(), Inputs::default()] {
             let v = serde_json::to_value(&example).unwrap();
             for spec in &s.inputs {
+                if spec.path.starts_with("/design/overrides/") {
+                    // Left out until the engineer fixes a bar (see the next test).
+                    continue;
+                }
                 if spec.path == "/cant/friction" || spec.path == "/design/thickness" {
                     // Option<f64>: present as null.
                     assert!(v.pointer(&spec.path).is_some(), "{}", spec.path);
@@ -766,6 +813,32 @@ mod tests {
                 assert!(v.pointer(&spec.path).is_some(), "missing {}", spec.path);
             }
             assert!(s.validate(&v).is_empty(), "{:?}", s.validate(&v));
+        }
+    }
+
+    #[test]
+    fn every_what_if_field_can_be_set_and_cleared_from_the_form() {
+        use ses_calc::Method;
+        let m = crate::RetainingWall;
+        let s = schema();
+        for spec in s
+            .inputs
+            .iter()
+            .filter(|i| i.path.starts_with("/design/overrides/"))
+        {
+            let mut v = serde_json::to_value(Inputs::cantilever_example()).unwrap();
+            let value = if spec.path.ends_with("/spacing") || spec.path.ends_with("long_count") {
+                json!(8.0)
+            } else {
+                json!("N6")
+            };
+            m.edit(&mut v, &spec.path, value);
+            let i: Inputs = serde_json::from_value(v.clone()).expect(&spec.path);
+            assert!(!i.design.overrides.is_empty(), "{}", spec.path);
+            assert!(s.validate(&v).is_empty(), "{:?}", s.validate(&v));
+            m.edit(&mut v, &spec.path, Value::Null);
+            let i: Inputs = serde_json::from_value(v).expect(&spec.path);
+            assert!(i.design.overrides.is_empty(), "{}", spec.path);
         }
     }
 

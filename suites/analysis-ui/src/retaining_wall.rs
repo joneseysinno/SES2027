@@ -5,24 +5,26 @@
 //! (thickness unless fixed, bars, footing) with `calc_retaining_wall::solve`,
 //! the same function the server runs when the run is saved.
 
-use dioxus::prelude::*;
-use ses_criteria::DesignCriteria;
 use calc_retaining_wall::rebar::Bar;
 use calc_retaining_wall::{
-    BaseFixity, ID, Inputs, LateralMode, LoadKind, LoadLine, LoadPlace, MATH_CSS,
+    BaseFixity, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace, MATH_CSS,
     RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
-    detail_summary_html, detail_svg, evaluate_retaining_wall, load_presets, loads_svg, one_page_html,
-    presets, sdc_requires_seismic_earth, step_html, text_html,
+    detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html,
+    load_presets, loads_svg, one_page_html, presets, schedule_html, sdc_requires_seismic_earth,
+    step_html, text_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
+use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc_ui::CalcForm;
+use ses_criteria::DesignCriteria;
 use ses_ui::{
     Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, bump_generation,
     use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::*;
 
+use super::criteria_save::use_criteria_doc;
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
@@ -30,7 +32,6 @@ use super::ratios::retaining_wall_ratios;
 use super::result_views::{
     AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
 };
-use super::criteria_save::use_criteria_doc;
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
 const CSS: &str = r#"
@@ -47,6 +48,12 @@ const CSS: &str = r#"
 .rw .addrow { display: flex; flex-wrap: wrap; gap: 6px; }
 .rw .svg svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
 .rw .one-page { display: flex; flex-direction: column; gap: 12px; }
+.rw .fbd-wrap table, .rw .sched-wrap table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rw .fbd-wrap td, .rw .fbd-wrap th, .rw .sched-wrap td, .rw .sched-wrap th { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; vertical-align: top; }
+.rw .fbd-wrap .r, .rw .sched-wrap .r { text-align: right; font-variant-numeric: tabular-nums; }
+.rw .fbd-wrap table.fbd-sums { width: auto; margin-top: 6px; }
+.rw .sched-wrap tr.fixed td { background: var(--warn-bg, #fff6d6); }
+.rw .fbd-wrap .note, .rw .sched-wrap .note { margin: 4px 0 0; }
 .rw .ratio-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .rw table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
 .rw table.checks td, .rw table.checks th { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; vertical-align: top; }
@@ -176,11 +183,17 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 " Prefill for this method: {:.3} g (⅔ × PGA_M = ⅔ × {:.3} g{}).",
                 i.soil.seismic.kh_from_pgam(p),
                 p,
-                if i.soil.seismic.yielding() { ", halved because the wall can yield" } else { "" }
+                if i.soil.seismic.yielding() {
+                    ", halved because the wall can yield"
+                } else {
+                    ""
+                }
             ),
             None => String::new(),
         };
-        format!("Horizontal seismic coefficient as a fraction of g: ⅔ PGA_M for the design earthquake (ASCE 7 §11.4.5), halved for a wall that can slide or tilt a little (Mononobe–Okabe, Seed–Whitman: AASHTO 11.6.5.2.2). Use the geotechnical engineer's value where given.{hint}")
+        format!(
+            "Horizontal seismic coefficient as a fraction of g: ⅔ PGA_M for the design earthquake (ASCE 7 §11.4.5), halved for a wall that can slide or tilt a little (Mononobe–Okabe, Seed–Whitman: AASHTO 11.6.5.2.2). Use the geotechnical engineer's value where given.{hint}"
+        )
     };
 
     let cant = i.kind == WallType::Cantilever;
@@ -656,6 +669,62 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
+                Pod { title: "Reinforcement what-if",
+                    note: "Leave a size on Designer and a spacing blank to let the designer choose. Anything you set is held, the rest is designed around it, and every check reruns against it.".to_string(),
+                    LayerPick {
+                        label: "Stem bars, soil face",
+                        value: i.design.overrides.stem_soil,
+                        on_change: move |o| inp.write().design.overrides.stem_soil = o,
+                    }
+                    LayerPick {
+                        label: if cant { "Stem bars, exposed face" } else { "Wall bars, interior face" },
+                        value: i.design.overrides.stem_front,
+                        on_change: move |o| inp.write().design.overrides.stem_front = o,
+                    }
+                    LayerPick {
+                        label: "Horizontal bars, each face",
+                        value: i.design.overrides.horiz,
+                        on_change: move |o| inp.write().design.overrides.horiz = o,
+                    }
+                    LayerPick {
+                        label: "Footing bottom bars",
+                        value: i.design.overrides.footing_bottom,
+                        on_change: move |o| inp.write().design.overrides.footing_bottom = o,
+                    }
+                    if cant {
+                        LayerPick {
+                            label: "Footing top (heel) bars",
+                            value: i.design.overrides.footing_top,
+                            on_change: move |o| inp.write().design.overrides.footing_top = o,
+                        }
+                    }
+                    div { class: "row2",
+                        BarPick {
+                            label: "Footing longitudinal",
+                            value: i.design.overrides.long_bar,
+                            on_change: move |b| inp.write().design.overrides.long_bar = b,
+                        }
+                        EngineerInput {
+                            label: "number of bars",
+                            value: i.design.overrides.long_count.map(|n| n as f64),
+                            optional: true,
+                            placeholder: "designer",
+                            summary: "Number of continuous longitudinal footing bars. Blank: 0.0018 of the gross section, at least 3.",
+                            on_value: move |v: Option<f64>| {
+                                inp.write().design.overrides.long_count =
+                                    v.filter(|x| x.is_finite() && *x >= 1.0).map(|x| x.round() as u32);
+                            },
+                        }
+                    }
+                    if !i.design.overrides.is_empty() {
+                        Button {
+                            small: true,
+                            onclick: move |_| inp.write().design.overrides = Default::default(),
+                            "Clear what-if (let the designer choose every bar)"
+                        }
+                    }
+                }
+
                 Pod { title: "Loads", note: "A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together.".to_string(),
                     for (idx, l) in i.loads.lines.iter().cloned().enumerate() {
                         LoadRow {
@@ -905,6 +974,60 @@ fn OnePageView(result: RetainingWallResult, chips: Vec<super::ratios::RatioChip>
                     RatioChips { chips }
                 }
                 ResultOutputs { result: result.clone() }
+                h3 { class: "group", "Free body diagram" }
+                div { class: "svg", dangerous_inner_html: fbd_svg(&result.wall, &result.sheet) }
+                div { class: "fbd-wrap", dangerous_inner_html: fbd_table_html(&result.wall, &result.sheet) }
+                h3 { class: "group", "Reinforcement schedule" }
+                div { class: "sched-wrap", dangerous_inner_html: schedule_html(&result.wall) }
+            }
+        }
+    }
+}
+
+/// A bar size the engineer may fix, or Designer.
+#[component]
+fn BarPick(label: String, value: Option<Bar>, on_change: EventHandler<Option<Bar>>) -> Element {
+    rsx! {
+        label { class: "field",
+            span { "{label}" }
+            select {
+                onchange: move |e| on_change.call(e.value().parse::<u32>().ok().and_then(Bar::from_number)),
+                option { value: "", selected: value.is_none(), "Designer" }
+                for b in Bar::ALL {
+                    option { value: "{b.number()}", selected: Some(b) == value, "{b.label()}" }
+                }
+            }
+        }
+    }
+}
+
+/// One bar layer the engineer may fix in part: size, spacing, or both.
+#[component]
+fn LayerPick(
+    label: String,
+    value: LayerOverride,
+    on_change: EventHandler<LayerOverride>,
+) -> Element {
+    rsx! {
+        div { class: "row2",
+            BarPick {
+                label,
+                value: value.bar,
+                on_change: move |b| on_change.call(LayerOverride { bar: b, ..value }),
+            }
+            EngineerInput {
+                label: "spacing",
+                unit: "in",
+                value: value.spacing,
+                optional: true,
+                placeholder: "designer",
+                summary: "Centre-to-centre spacing to hold. Blank lets the designer choose.",
+                restrictions: "Blank, or a positive spacing in inches.",
+                on_value: move |v: Option<f64>| {
+                    if v.is_none() || v.is_some_and(|x| x > 0.0) {
+                        on_change.call(LayerOverride { spacing: v, ..value });
+                    }
+                },
             }
         }
     }

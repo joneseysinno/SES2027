@@ -674,6 +674,10 @@ pub struct DesignBrief {
     pub thickness: Option<f64>,
     /// Largest bar the designer may use.
     pub max_bar: Bar,
+    /// Reinforcement the engineer fixes for a what-if. The designer sizes
+    /// everything else around it and every check runs against it.
+    #[serde(default, skip_serializing_if = "BarOverrides::is_empty")]
+    pub overrides: BarOverrides,
 }
 
 impl Default for DesignBrief {
@@ -681,7 +685,121 @@ impl Default for DesignBrief {
         DesignBrief {
             thickness: None,
             max_bar: Bar::N9,
+            overrides: BarOverrides::default(),
         }
+    }
+}
+
+/// A bar layer the engineer may fix in part: the size, the spacing, or both.
+/// A part left as None is chosen by the designer.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+pub struct LayerOverride {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bar: Option<Bar>,
+    /// Centre-to-centre spacing, in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spacing: Option<f64>,
+}
+
+impl LayerOverride {
+    pub fn is_empty(&self) -> bool {
+        self.bar.is_none() && self.spacing.is_none()
+    }
+
+    /// Both parts fixed: the whole layer.
+    pub fn layer(&self) -> Option<Layer> {
+        Some(Layer {
+            bar: self.bar?,
+            spacing: self.spacing?,
+        })
+    }
+
+    /// True when `l` agrees with every part that is fixed.
+    pub fn admits(&self, l: &Layer) -> bool {
+        self.bar.is_none_or(|b| b == l.bar)
+            && self.spacing.is_none_or(|s| (s - l.spacing).abs() < 1e-9)
+    }
+
+    /// Short text for the summary: "#6 @ 12 in.", "#6 (spacing by designer)".
+    pub fn label(&self) -> String {
+        match (self.bar, self.spacing) {
+            (Some(b), Some(s)) => format!("{} @ {} in.", b.label(), crate::rebar::trim(s)),
+            (Some(b), None) => format!("{} bars (spacing by the designer)", b.label()),
+            (None, Some(s)) => format!(
+                "bars @ {} in. (size by the designer)",
+                crate::rebar::trim(s)
+            ),
+            (None, None) => "designer".into(),
+        }
+    }
+}
+
+/// Reinforcement fixed by the engineer, layer by layer. Empty by default:
+/// the designer chooses every bar.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct BarOverrides {
+    /// Stem vertical bars at the soil face (the cantilever's main bars).
+    #[serde(default, skip_serializing_if = "LayerOverride::is_empty")]
+    pub stem_soil: LayerOverride,
+    /// Stem vertical bars at the interior face of a propped wall, or the
+    /// exposed face of a cantilever.
+    #[serde(default, skip_serializing_if = "LayerOverride::is_empty")]
+    pub stem_front: LayerOverride,
+    /// Horizontal bars, each face.
+    #[serde(default, skip_serializing_if = "LayerOverride::is_empty")]
+    pub horiz: LayerOverride,
+    /// Footing bottom transverse bars.
+    #[serde(default, skip_serializing_if = "LayerOverride::is_empty")]
+    pub footing_bottom: LayerOverride,
+    /// Footing top transverse bars (cantilever heel).
+    #[serde(default, skip_serializing_if = "LayerOverride::is_empty")]
+    pub footing_top: LayerOverride,
+    /// Footing longitudinal bars: size and count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_bar: Option<Bar>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long_count: Option<u32>,
+}
+
+impl BarOverrides {
+    pub fn is_empty(&self) -> bool {
+        self.stem_soil.is_empty()
+            && self.stem_front.is_empty()
+            && self.horiz.is_empty()
+            && self.footing_bottom.is_empty()
+            && self.footing_top.is_empty()
+            && self.long_bar.is_none()
+            && self.long_count.is_none()
+    }
+
+    /// The fixed layers in words, for the status line and the report:
+    /// "soil face #6 @ 12 in.; footing bottom #5 bars (spacing by the designer)".
+    pub fn describe(&self, kind: WallType) -> String {
+        let front = match kind {
+            WallType::Propped => "interior face",
+            WallType::Cantilever => "exposed face",
+        };
+        let mut parts: Vec<String> = [
+            ("stem soil face", &self.stem_soil),
+            (front, &self.stem_front),
+            ("horizontal", &self.horiz),
+            ("footing bottom", &self.footing_bottom),
+            ("footing top", &self.footing_top),
+        ]
+        .into_iter()
+        .filter(|(_, o)| !o.is_empty())
+        .map(|(name, o)| format!("{name} {}", o.label()))
+        .collect();
+        match (self.long_count, self.long_bar) {
+            (None, None) => {}
+            (n, b) => parts.push(format!(
+                "footing longitudinal {} {}",
+                n.map(|n| n.to_string())
+                    .unwrap_or_else(|| "(count by the designer)".into()),
+                b.map(|b| b.label()).unwrap_or_else(|| "bars".into())
+            )),
+        }
+        parts.join("; ")
     }
 }
 

@@ -12,24 +12,28 @@
 
 pub mod calc;
 pub mod cantilever;
-pub mod design;
 pub mod describe;
+pub mod design;
 pub mod detail;
+pub mod fbd;
 pub mod inputs;
 pub mod math;
 pub mod rebar;
 pub mod refs;
 pub mod report;
+pub mod schedule;
 pub mod soil;
 
 pub use calc::{Check, Group, Results, Step, analyze, analyze_for, combination_names};
 pub use cantilever::CantSummary;
-pub use design::{Solved, design_summary, design_wall, solve};
+pub use design::{Solved, apply_overrides, design_summary, design_wall, solve};
 pub use detail::{detail_svg, loads_svg};
+pub use fbd::{Fbd, fbd, fbd_svg, fbd_table_html};
 pub use inputs::*;
 pub use math::{MATH_CSS, equations_html, step_html, text_html};
 pub use refs::{CodeRef, Source};
 pub use report::{detail_results_html, detail_summary_html, one_page_html, report_html};
+pub use schedule::{ScheduleRow, schedule, schedule_html, steel_weight};
 pub use soil::{SoilPreset, presets};
 
 use serde::{Deserialize, Serialize};
@@ -174,7 +178,12 @@ impl Method for RetainingWall {
         const LINKS: &[ses_calc::LinkField] = &[
             ses_calc::LinkField::new("/wall/fc", "Concrete f′c", "concrete.fc", "psi"),
             ses_calc::LinkField::new("/wall/fy", "Reinforcement fy", "rebar.fy", "psi"),
-            ses_calc::LinkField::new("/soil/q_allow", "Allowable bearing", "soil.bearing_allowable", "psf"),
+            ses_calc::LinkField::new(
+                "/soil/q_allow",
+                "Allowable bearing",
+                "soil.bearing_allowable",
+                "psf",
+            ),
         ];
         LINKS
     }
@@ -196,6 +205,16 @@ impl Method for RetainingWall {
     /// keeps the other values' sources); a wall-type switch also switches
     /// the usual earth pressure, as the hand-built screen does.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        if path == "/design/overrides/long_count" {
+            // A count: the form sends numbers as floats.
+            let n = value
+                .as_f64()
+                .filter(|x| x.is_finite() && *x >= 1.0)
+                .map(|x| Value::from(x.round() as u64))
+                .unwrap_or(Value::Null);
+            ses_calc::schema::set(input, path, n);
+            return;
+        }
         let Ok(mut typed) = serde_json::from_value::<Inputs>(input.clone()) else {
             ses_calc::schema::set(input, path, value);
             return;
@@ -274,9 +293,7 @@ mod calculator_tests {
             assert_eq!(r.wall.kind, input.kind);
             assert!(r.sheet.all_ok && !r.sheet.steps.is_empty());
         }
-        assert!(
-            calc.run(&serde_json::json!({"wall": 1}), &[]).is_err()
-        );
+        assert!(calc.run(&serde_json::json!({"wall": 1}), &[]).is_err());
     }
 
     #[test]
@@ -327,7 +344,8 @@ pub fn governing(sheet: &Results) -> Vec<Governing> {
                     keep(3, ratio, c.ok);
                 } else if blob.contains("slid") {
                     keep(4, ratio, c.ok);
-                } else if blob.contains("q_max") || blob.contains("bearing") || blob.contains("q_a") {
+                } else if blob.contains("q_max") || blob.contains("bearing") || blob.contains("q_a")
+                {
                     keep(2, ratio, c.ok);
                 }
             }
