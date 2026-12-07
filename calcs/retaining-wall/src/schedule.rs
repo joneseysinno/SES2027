@@ -6,7 +6,7 @@
 use std::fmt::Write;
 
 use crate::calc::commas;
-use crate::cantilever::{hook, lap};
+use crate::cantilever::{hook, hook_for, lap};
 use crate::inputs::{BaseFixity, Inputs, LayerOverride, WallType};
 use crate::math::text_html;
 use crate::rebar::{Bar, Layer, trim};
@@ -171,22 +171,57 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
             overridden: fixed(&ov.stem_front),
             weight: spaced(w.vert_inside, stem_len),
         });
+        let base_bars = w.base_bars.filter(|_| w.base == BaseFixity::Fixed);
         rows.push(ScheduleRow {
             mark: "V2",
-            location: "Wall vertical, soil face".into(),
+            location: "Wall vertical, soil face (full height)".into(),
             bar: w.vert_outside.bar,
             qty: Quantity::Spacing(w.vert_outside.spacing),
             length: Some(stem_len),
             shape: "Straight, top of footing to top of wall".into(),
             cover: w.cover_outside,
-            note: if w.base == BaseFixity::Fixed {
-                "Carries the base fixing moment.".into()
-            } else {
-                String::new()
+            note: match (w.base, base_bars) {
+                (BaseFixity::Fixed, None) => {
+                    "Carries the base fixing moment; hooked into the footing.".into()
+                }
+                (BaseFixity::Fixed, Some(_)) => {
+                    "Minimum soil-face steel; V3 adds to it at the base.".into()
+                }
+                _ => String::new(),
             },
             overridden: fixed(&ov.stem_soil),
             weight: spaced(w.vert_outside, stem_len),
         });
+        if let Some(bb) = base_bars {
+            let r = crate::calc::analyze(inp);
+            let hk = hook_for(inp, bb);
+            let embed = hk.avail.max(0.0);
+            let tail = 12.0 * bb.bar.dia();
+            let up = (r.base_bar_top * 12.0).min(stem_len);
+            let len = embed + up + tail;
+            rows.push(ScheduleRow {
+                mark: "V3",
+                location: "Wall vertical, soil face, base bars (cut off)".into(),
+                bar: bb.bar,
+                qty: Quantity::Spacing(bb.spacing),
+                length: Some(len),
+                shape: format!(
+                    "90° standard hook, {} tail toward the interior; {} into footing + {} up the wall",
+                    ft_in(tail),
+                    ft_in(embed),
+                    ft_in(up)
+                ),
+                cover: w.cover_outside,
+                note: format!(
+                    "Stops {} above the top of footing (see the cutoff step); ℓ_dh required {} in., available {} in.",
+                    ft_in(up),
+                    commas(hk.ldh, 1),
+                    commas(hk.avail, 1)
+                ),
+                overridden: false,
+                weight: spaced(bb, len),
+            });
+        }
     }
 
     let hs = w.horiz.spacing.max(1.0);

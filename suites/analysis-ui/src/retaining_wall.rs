@@ -277,16 +277,9 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         select {
                             onchange: move |e| {
                                 let kind = if e.value() == "cantilever" { WallType::Cantilever } else { WallType::Propped };
-                                let mut w = inp.write();
-                                if w.kind == kind { return; }
-                                w.kind = kind;
-                                // Each type has its usual pressure: a propped wall cannot yield
-                                // (at rest); a cantilever wall does (active).
-                                match (kind, w.soil.lateral) {
-                                    (WallType::Cantilever, LateralMode::AtRest) => w.soil.lateral = LateralMode::Active,
-                                    (WallType::Propped, LateralMode::Active) => w.soil.lateral = LateralMode::AtRest,
-                                    _ => {}
-                                }
+                                if inp.peek().kind == kind { return; }
+                                // Each type has its usual pressure and bearing basis.
+                                inp.write().set_kind(kind);
                             },
                             option { value: "cantilever", selected: cant, "Cantilever retaining wall" }
                             option { value: "propped", selected: !cant, "Supported at the top (basement wall)" }
@@ -919,6 +912,27 @@ fn ResultOutputs(result: RetainingWallResult) -> Element {
                 unit: "lb-ft/ft",
                 value: r.m_max,
                 summary: "Service maximum span moment, per foot of wall.",
+            }
+            if r.cant.is_none() && r.magnifier > 0.0 {
+                EngineerOutput {
+                    label: "Factored span moment with P–Δ",
+                    unit: "lb-ft/ft",
+                    value: r.mu_span,
+                    summary: "M_u = M_ua × δ for the governing combination (ACI 318-19 11.8.3.1). The maximum moment above is first-order and service.",
+                }
+                EngineerOutput {
+                    label: "P–Δ magnifier δ",
+                    value: r.magnifier,
+                    summary: "1 / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)] for the governing combination. Grows with the axial load and the wall height.",
+                }
+            }
+            if r.base_bar_top > 0.0 {
+                EngineerOutput {
+                    label: "Soil-face base bars stop at",
+                    unit: "ft",
+                    value: r.base_bar_top,
+                    summary: "Height above the top of footing where the extra soil-face bars of the fixed base end (ACI 318-19 7.7.3).",
+                }
             }
             EngineerOutput {
                 label: "Bearing at heel",

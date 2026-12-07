@@ -47,7 +47,10 @@ pub const ID: &str = "retaining_wall";
 /// 3: seismic earth pressure (Mononobe–Okabe or Seed–Whitman) for SDC D/E/F.
 /// 4: hooked stem bars take ψ_r = 1.0 when spaced s ≥ 6d_b (ACI 318-19
 ///    Table 25.4.3.2), not 1.6 always; cantilever footings get thinner.
-pub const VERSION: u32 = 4;
+/// 5: fixed-base propped walls get a minimum full-height soil-face layer plus
+///    base bars cut off per 7.7.3, hooked into the footing (ℓ_dh checked and
+///    the footing sized for it); P–Δ results reported.
+pub const VERSION: u32 = 5;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -235,16 +238,7 @@ impl Method for RetainingWall {
                 if typed.kind == kind {
                     return;
                 }
-                typed.kind = kind;
-                match (kind, typed.soil.lateral) {
-                    (WallType::Cantilever, LateralMode::AtRest) => {
-                        typed.soil.lateral = LateralMode::Active
-                    }
-                    (WallType::Propped, LateralMode::Active) => {
-                        typed.soil.lateral = LateralMode::AtRest
-                    }
-                    _ => {}
-                }
+                typed.set_kind(kind);
             }
             _ => {
                 ses_calc::schema::set(input, path, value);

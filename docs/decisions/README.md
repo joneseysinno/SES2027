@@ -27,6 +27,7 @@ changes, add a new file that supersedes the old one and say so in both.
 | [0019](0019-node-editor-canvas.md) | The node editor is a Blender-style canvas over the place graph | Accepted 2026-12-06 (testing) |
 | [0020](0020-reading-flow-details-drawing-view.md) | Relationships read left to right; detail nodes; a drawing view | Accepted 2026-12-07 (testing) |
 | [0021](0021-retaining-wall-what-if-reinforcement.md) | Retaining wall: what-if reinforcement, free body and bar schedule | Accepted 2026-12-07 (testing) |
+| [0022](0022-propped-wall-base-bars-and-bearing-basis.md) | Propped wall: soil-face base bars cut off, bearing basis by wall type | Accepted 2026-12-07 (testing) |
 
 ## Template
 

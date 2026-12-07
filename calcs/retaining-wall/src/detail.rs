@@ -537,10 +537,18 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         cx,
         mid - 172.0,
         &if fixed {
-            format!(
-                "{} in. CLR — TENSION AT BASE, HOOK INTO FOOTING",
-                trim(w.cover_outside)
-            )
+            match w.base_bars {
+                Some(bb) => format!(
+                    "{} in. CLR, PLUS {} AT BASE — HOOK INTO FOOTING, CUT OFF {}",
+                    trim(w.cover_outside),
+                    bb.label().to_uppercase(),
+                    ft_in(r.base_bar_top)
+                ),
+                None => format!(
+                    "{} in. CLR — TENSION AT BASE, HOOK INTO FOOTING",
+                    trim(w.cover_outside)
+                ),
+            }
         } else {
             format!("{} in. CLR", trim(w.cover_outside))
         },
