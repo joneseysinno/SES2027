@@ -84,6 +84,22 @@ fn spaced(l: Layer, length_in: f64) -> f64 {
     }
 }
 
+/// Tension development length ℓ_d, ACI 318-19 Eq. (25.4.2.4a), with ψ_t = ψ_e
+/// = ψ_g = 1, K_tr = 0, in.
+fn dev_length(inp: &Inputs, l: Layer, cover: f64) -> f64 {
+    let w = &inp.wall;
+    let db = l.bar.dia();
+    let psi_s = if l.bar.number() <= 6 { 0.8 } else { 1.0 };
+    let cb = (cover + db / 2.0).min(l.spacing / 2.0);
+    let conf = (cb / db).min(2.5);
+    (3.0 / 40.0 * w.fy / w.fc.sqrt() * psi_s / conf * db).max(12.0)
+}
+
+/// Class B tension lap splice, 1.3 ℓ_d (ACI 318-19 25.5.2.1), in.
+pub fn lap_length(inp: &Inputs, l: Layer, cover: f64) -> f64 {
+    1.3 * dev_length(inp, l, cover)
+}
+
 fn fixed(o: &LayerOverride) -> bool {
     !o.is_empty()
 }
@@ -154,11 +170,35 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
             weight: spaced(w.vert_inside, stem_len),
         });
     } else {
-        let base_note = if w.base == BaseFixity::Fixed {
-            "Fixed base: develop into the footing (embedment not checked by this calculator)."
-        } else {
-            "Pinned base: dowel into the footing for shear transfer (not checked by this calculator)."
-        };
+        // Footing-to-stem dowels at the interior face, matching the interior bars.
+        let l = w.vert_inside;
+        let db = l.bar.dia();
+        let embed = (ft.thickness - ft.cover - ft.bars.bar.dia()).max(0.0);
+        let tail = 12.0 * db;
+        let lap_b = 1.3 * dev_length(inp, l, w.cover_inside);
+        let dowel = embed + lap_b + tail;
+        rows.push(ScheduleRow {
+            mark: "D1",
+            location: "Dowels, footing to wall, interior face".into(),
+            bar: l.bar,
+            qty: Quantity::Spacing(l.spacing),
+            length: Some(dowel),
+            shape: format!(
+                "90° standard hook, {} tail; {} into footing + {} lap",
+                ft_in(tail),
+                ft_in(embed),
+                ft_in(lap_b)
+            ),
+            cover: w.cover_inside,
+            note: if w.base == BaseFixity::Fixed {
+                "Class B lap with V1.".into()
+            } else {
+                "Class B lap with V1 (conservative: the moment is zero at a pinned base). Ties the wall to the footing and carries the base shear into it.".into()
+            },
+            overridden: fixed(&ov.stem_front),
+            weight: spaced(l, dowel),
+        });
+        let base_note = "Laps with D1 at the base.";
         rows.push(ScheduleRow {
             mark: "V1",
             location: "Wall vertical, interior face (span moment)".into(),
@@ -378,7 +418,7 @@ mod tests {
     fn propped_schedule_has_no_heel_steel() {
         let d = solve(&Inputs::default()).inputs;
         let marks: Vec<_> = schedule(&d).iter().map(|r| r.mark).collect();
-        assert_eq!(marks, ["V1", "V2", "H1", "F1", "F2"]);
+        assert_eq!(marks, ["D1", "V1", "V2", "H1", "F1", "F2"]);
     }
 
     #[test]

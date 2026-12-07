@@ -572,7 +572,10 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     s.text(
         cx,
         y_ftg_top - lap - 8.0,
-        "LAP WITH VERT. — LENGTH BY ENGINEER",
+        &format!(
+            "CLASS B LAP WITH VERT. — {} MIN.",
+            ft_in(crate::schedule::lap_length(inp, w.vert_inside, w.cover_inside) / 12.0)
+        ),
         "ts",
         "start",
     );
