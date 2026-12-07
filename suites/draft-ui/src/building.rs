@@ -25,6 +25,7 @@ pub(crate) fn spec(project: NodeRef) -> DocSpec<TreeDto> {
             let body = SaveTree {
                 revision: rev as u32,
                 tree: d.tree,
+                view: Some(d.view),
             };
             Ok(stored(client::save_tree(&api, project, &body).await?))
         },

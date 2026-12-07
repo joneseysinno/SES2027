@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use ses_criteria::parts::Structure;
 
+pub mod canvas;
 pub mod library;
 pub mod rickert;
 pub mod sheet;
@@ -493,6 +494,85 @@ pub struct Tree {
     /// foundation wall's thickness `t` (inches).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub assembly: BTreeMap<String, BTreeMap<String, String>>,
+    /// Higraph regions: named sets of assemblies and nodes that mean
+    /// something (a diaphragm, the lateral system). A node may be in many.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub regions: Vec<Region>,
+    /// Function nodes: a named value worked out from other values
+    /// (`floor1.joists1.d + floor1.sheathing.d`). Others read it by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub values: Vec<ValueNode>,
+}
+
+/// What a region stands for (its colour, and what may later check it).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RegionKind {
+    Diaphragm,
+    Lateral,
+    /// A structural storey: a floor or roof and what it bears on.
+    Storey,
+    LoadPath,
+    Fire,
+    #[default]
+    Other,
+}
+
+impl RegionKind {
+    pub const ALL: [RegionKind; 6] = [
+        RegionKind::Diaphragm,
+        RegionKind::Lateral,
+        RegionKind::Storey,
+        RegionKind::LoadPath,
+        RegionKind::Fire,
+        RegionKind::Other,
+    ];
+    pub fn label(self) -> &'static str {
+        match self {
+            RegionKind::Diaphragm => "Diaphragm",
+            RegionKind::Lateral => "Lateral system",
+            RegionKind::Storey => "Structural storey",
+            RegionKind::LoadPath => "Load path",
+            RegionKind::Fire => "Fire separation",
+            RegionKind::Other => "Region",
+        }
+    }
+}
+
+/// A higraph region (blob): a set, not a container. Members are node ids or
+/// assembly (part) ids; `parent` nests it in another region.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Region {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub kind: RegionKind,
+    #[serde(default)]
+    pub members: Vec<String>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub parent: String,
+}
+
+/// A function node: one value, worked out by a formula from other values.
+/// It lives in a scope (an assembly or a node) like any other node.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ValueNode {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// The assembly or node it sits in.
+    pub parent: String,
+    pub formula: String,
+}
+
+impl ValueNode {
+    pub fn label(&self) -> &str {
+        if self.name.is_empty() {
+            &self.id
+        } else {
+            &self.name
+        }
+    }
 }
 
 impl Tree {
@@ -556,7 +636,12 @@ impl Tree {
     pub fn next_id(&self, prefix: &str, s: &Structure) -> String {
         (1..)
             .map(|n| format!("{prefix}{n}"))
-            .find(|id| self.node(id).is_none() && s.part(id).is_none())
+            .find(|id| {
+                self.node(id).is_none()
+                    && s.part(id).is_none()
+                    && self.value(id).is_none()
+                    && self.region(id).is_none()
+            })
             .unwrap_or_default()
     }
 
@@ -575,6 +660,11 @@ impl Tree {
             i += 1;
         }
         self.nodes.retain(|n| !gone.contains(&n.id));
+        self.values
+            .retain(|v| !gone.contains(&v.id) && !gone.contains(&v.parent));
+        for r in &mut self.regions {
+            r.members.retain(|m| !gone.contains(m));
+        }
         self.links.retain(|l| {
             !gone.contains(&l.node) && !l.rel.faces().iter().any(|f| gone.contains(&f.node))
         });
@@ -604,6 +694,103 @@ impl Tree {
             self.links.push(l);
         }
         Some(new)
+    }
+
+    pub fn value(&self, id: &str) -> Option<&ValueNode> {
+        self.values.iter().find(|v| v.id == id)
+    }
+
+    pub fn region(&self, id: &str) -> Option<&Region> {
+        self.regions.iter().find(|r| r.id == id)
+    }
+
+    /// The regions `id` is a member of.
+    pub fn regions_of(&self, id: &str) -> Vec<&Region> {
+        self.regions
+            .iter()
+            .filter(|r| r.members.iter().any(|m| m == id))
+            .collect()
+    }
+
+    /// A node's value fields as (key, formula): `b`, `d`, then its params.
+    pub fn fields(n: &Node) -> Vec<(String, String)> {
+        let mut v = vec![
+            ("b".to_string(), n.b.clone()),
+            ("d".to_string(), n.d.clone()),
+        ];
+        v.extend(n.params.iter().map(|(k, f)| (k.clone(), f.clone())));
+        v
+    }
+
+    /// Set a node's value field (`b`, `d` or a param).
+    pub fn set_field(&mut self, id: &str, key: &str, formula: &str) {
+        if let Some(n) = self.node_mut(id) {
+            match key {
+                "b" => n.b = formula.into(),
+                "d" => n.d = formula.into(),
+                _ => {
+                    n.params.insert(key.into(), formula.into());
+                }
+            }
+        }
+    }
+
+    /// The names a formula reads.
+    pub fn names_in(formula: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Ok(e) = crate::expr::Expr::parse(formula) {
+            e.names(&mut out);
+        }
+        out
+    }
+
+    /// The value a name stands for when `reader` reads it: an assembly
+    /// number, a param, a function node, or `node.key` of another node.
+    /// `None` when nothing by that name exists.
+    pub fn value_of(&self, reader: &str, name: &str) -> Option<f64> {
+        self.value_at(reader, name, 0)
+    }
+
+    fn value_at(&self, reader: &str, name: &str, depth: u8) -> Option<f64> {
+        if depth > 12 {
+            return None;
+        }
+        // A function node, by id.
+        if let Some(v) = self.value(name) {
+            return self.eval_at(&v.id, &v.formula, depth + 1);
+        }
+        // `node.key` of another node.
+        if let Some((id, key)) = name.rsplit_once('.')
+            && let Some(n) = self.node(id)
+        {
+            let f = Self::fields(n).into_iter().find(|(k, _)| k == key)?.1;
+            return self.eval_at(&n.id, &f, depth + 1);
+        }
+        // The reader's own params, then its assembly's numbers.
+        if let Some(n) = self.node(reader)
+            && let Some(f) = n.params.get(name)
+        {
+            return self.eval_at(reader, f, depth + 1);
+        }
+        let asm = self.assembly_of(reader);
+        let f = self.assembly.get(asm)?.get(name)?;
+        crate::expr::eval(f, &Default::default()).ok()
+    }
+
+    /// Evaluate a formula as `reader` sees it.
+    fn eval_at(&self, reader: &str, formula: &str, depth: u8) -> Option<f64> {
+        let mut env = crate::expr::Env::new();
+        for nm in Self::names_in(formula) {
+            if let Some(x) = self.value_at(reader, &nm, depth) {
+                env.insert(nm, x);
+            }
+        }
+        crate::expr::eval(formula, &env).ok()
+    }
+
+    /// A formula's value as `reader` sees it (for the editor).
+    pub fn eval_for(&self, reader: &str, formula: &str) -> Option<f64> {
+        self.eval_at(reader, formula, 0)
     }
 
     /// A number set on an assembly (inches), or `default`.

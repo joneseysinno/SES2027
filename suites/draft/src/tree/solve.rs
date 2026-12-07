@@ -920,6 +920,16 @@ impl Tree {
                 }
             }
         }
+        // Values linked from other nodes and function nodes (dotted names).
+        for (_, f) in Self::fields(n) {
+            for nm in Self::names_in(&f) {
+                if !e.contains_key(&nm)
+                    && let Some(x) = self.value_of(&n.id, &nm)
+                {
+                    e.insert(nm, x);
+                }
+            }
+        }
         e
     }
 }

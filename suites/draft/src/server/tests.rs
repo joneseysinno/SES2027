@@ -402,6 +402,7 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
             SaveTree {
                 revision: 0,
                 tree: tree.clone(),
+                view: None,
             },
         )
         .unwrap();
@@ -442,6 +443,7 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
             SaveTree {
                 revision: 0,
                 tree: tree.clone(),
+                view: None,
             },
         )
         .unwrap_err();
@@ -463,6 +465,7 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
             SaveTree {
                 revision: 1,
                 tree: smaller.clone(),
+                view: None,
             },
         )
         .unwrap();
@@ -481,7 +484,15 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
     let outsider = person(&w, "Olive", &[Role::Accountant]);
     assert!(
         w.draft
-            .save_tree(&outsider, project, SaveTree { revision: 2, tree })
+            .save_tree(
+                &outsider,
+                project,
+                SaveTree {
+                    revision: 2,
+                    tree,
+                    view: None
+                }
+            )
             .is_err()
     );
 }
@@ -578,4 +589,106 @@ fn the_company_library_is_shared_and_guarded() {
     assert!(matches!(e, SesError::Conflict(_)));
     w.draft.delete_library_item(&eng, id).unwrap();
     assert!(w.draft.library(&eng).unwrap().iter().all(|e| e.builtin));
+}
+
+#[test]
+fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
+    use crate::tree::canvas::EditorView;
+    use crate::tree::{Region, RegionKind, ValueNode};
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
+        .with_building(Arc::new(Rickert));
+    let (_, mut tree) = crate::tree::rickert::rickert();
+    tree.regions.push(Region {
+        id: "d1".into(),
+        name: "Diaphragm D1".into(),
+        kind: RegionKind::Diaphragm,
+        members: vec![
+            "floor1.sheathing".into(),
+            "floor1.rimS".into(),
+            "floor1".into(),
+        ],
+        parent: String::new(),
+    });
+    tree.values.push(ValueNode {
+        id: "floor1.depth_fn".into(),
+        name: "F1 depth".into(),
+        parent: "floor1".into(),
+        formula: "floor1.joists1.d + floor1.sheathing.d".into(),
+    });
+    tree.set_field("floor1.headerS", "d", "floor1.beam1.d");
+    let mut view = EditorView::default();
+    view.pin("floor1", "floor1.sheathing", [900.0, 40.0]);
+    let saved = w
+        .draft
+        .save_tree(
+            &dft,
+            project,
+            SaveTree {
+                revision: 0,
+                tree: tree.clone(),
+                view: Some(view.clone()),
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.tree, tree);
+    assert_eq!(saved.view, view);
+    // The region is one hyperedge from the region to its tree-node members.
+    let regions = w
+        .graph
+        .list_json::<serde_json::Value>(spaces::TREE_REGION)
+        .unwrap();
+    assert_eq!(regions.len(), 1);
+    let edges = w
+        .graph
+        .edges_at(&regions[0].0, Some(crate::kinds::REGION))
+        .unwrap();
+    assert_eq!(edges.len(), 1);
+    assert_eq!(
+        edges[0].attr("members"),
+        Some("floor1.sheathing floor1.rimS floor1")
+    );
+    // Value links are edges: the header reads beam1, the function reads two nodes.
+    let values = w
+        .graph
+        .list_json::<serde_json::Value>(spaces::TREE_VALUE)
+        .unwrap();
+    assert_eq!(values.len(), 1);
+    let reads = w
+        .graph
+        .edges_at(&values[0].0, Some(crate::kinds::READS))
+        .unwrap();
+    assert_eq!(reads.len(), 2);
+    // Pins live on the view, not on any tree node.
+    for (_, v) in w
+        .graph
+        .list_json::<serde_json::Value>(spaces::TREE_NODE)
+        .unwrap()
+    {
+        assert!(!v.to_string().contains("900"), "{v}");
+    }
+    // Saving without a view keeps it; removing the region deletes it.
+    let mut t2 = saved.tree.clone();
+    t2.regions.clear();
+    let again = w
+        .draft
+        .save_tree(
+            &dft,
+            project,
+            SaveTree {
+                revision: saved.revision,
+                tree: t2,
+                view: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(again.view, view);
+    assert!(again.tree.regions.is_empty());
+    assert!(
+        w.graph
+            .list_json::<serde_json::Value>(spaces::TREE_REGION)
+            .unwrap()
+            .is_empty()
+    );
 }

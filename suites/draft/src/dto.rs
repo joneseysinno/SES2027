@@ -236,6 +236,9 @@ pub struct TreeDto {
     /// no building yet.
     pub building: Option<serde_json::Value>,
     pub tree: Tree,
+    /// Where nodes were dragged on the node editor's canvas.
+    #[serde(default)]
+    pub view: crate::tree::canvas::EditorView,
     /// 0 until the tree is first saved.
     pub revision: u32,
     pub updated_at: i64,
@@ -247,4 +250,7 @@ pub struct SaveTree {
     /// The revision this edit is based on (0 for the first save).
     pub revision: u32,
     pub tree: Tree,
+    /// The editor's view; `None` leaves it as stored.
+    #[serde(default)]
+    pub view: Option<crate::tree::canvas::EditorView>,
 }

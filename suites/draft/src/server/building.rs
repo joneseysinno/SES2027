@@ -26,7 +26,10 @@ use ses_ports::{
 use super::DraftService;
 use crate::dto::*;
 use crate::kinds;
-use crate::tree::{Face, FaceRef, Link, Node, Props, Rel, Source, Template, Tree, builtins};
+use crate::tree::canvas::EditorView;
+use crate::tree::{
+    Face, FaceRef, Link, Node, Props, Region, Rel, Source, Template, Tree, ValueNode, builtins,
+};
 
 #[derive(Serialize, Deserialize, Clone)]
 struct LibraryRec {
@@ -66,6 +69,56 @@ struct NodeRec {
     node: Node,
     #[serde(default)]
     order: u32,
+}
+
+/// A higraph region of a tree.
+#[derive(Serialize, Deserialize, Clone)]
+struct RegionRec {
+    /// Indexed: regions are found by tree.
+    tree: NodeRef,
+    #[serde(flatten)]
+    region: Region,
+    #[serde(default)]
+    order: u32,
+}
+
+/// A function node of a tree.
+#[derive(Serialize, Deserialize, Clone)]
+struct ValueRec {
+    /// Indexed: function nodes are found by tree.
+    tree: NodeRef,
+    #[serde(flatten)]
+    value: ValueNode,
+    #[serde(default)]
+    order: u32,
+}
+
+/// The node editor's view of a tree (canvas pins only).
+#[derive(Serialize, Deserialize, Clone)]
+struct ViewRec {
+    /// Indexed: one view per tree.
+    tree: NodeRef,
+    #[serde(default)]
+    view: EditorView,
+}
+
+trait HasTree {
+    fn tree(&self) -> NodeRef;
+}
+impl HasTree for RegionRec {
+    fn tree(&self) -> NodeRef {
+        self.tree
+    }
+}
+impl HasTree for ValueRec {
+    fn tree(&self) -> NodeRef {
+        self.tree
+    }
+}
+impl HasTree for ViewRec {
+    fn tree(&self) -> NodeRef {
+        self.tree
+    }
 }
 
 fn bad(e: String) -> SesError {
@@ -476,6 +529,42 @@ impl DraftService {
         Ok(v)
     }
 
+    /// The records of one tree in a space (found by their `tree` field).
+    fn recs<T: serde::de::DeserializeOwned + HasTree>(
+        &self,
+        space: ses_ports::SpaceDecl,
+        tree: NodeRef,
+    ) -> SesResult<Vec<T>> {
+        Ok(self
+            .rec_ids::<T>(space, tree)?
+            .into_iter()
+            .map(|(_, r)| r)
+            .collect())
+    }
+
+    fn rec_ids<T: serde::de::DeserializeOwned + HasTree>(
+        &self,
+        space: ses_ports::SpaceDecl,
+        tree: NodeRef,
+    ) -> SesResult<Vec<(NodeRef, T)>> {
+        let mut v = Vec::new();
+        for n in self.graph.find(space, "tree", &tree.to_string())? {
+            if let Some(r) = self.graph.get_json::<T>(&n)?
+                && r.tree() == tree
+            {
+                v.push((n, r));
+            }
+        }
+        Ok(v)
+    }
+
+    fn view_of(&self, tree: NodeRef) -> SesResult<Option<(NodeRef, ViewRec)>> {
+        Ok(self
+            .rec_ids::<ViewRec>(spaces::EDITOR_VIEW, tree)?
+            .into_iter()
+            .next())
+    }
+
     /// Read a tree back from its nodes and edges.
     fn read_tree(&self, id: NodeRef, rec: &TreeRec) -> SesResult<(Tree, Vec<(NodeRef, NodeRec)>)> {
         let nodes = self.node_recs(id)?;
@@ -494,10 +583,16 @@ impl DraftService {
             }
         }
         links.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut regions: Vec<RegionRec> = self.recs(spaces::TREE_REGION, id)?;
+        regions.sort_by(|a, b| a.order.cmp(&b.order));
+        let mut values: Vec<ValueRec> = self.recs(spaces::TREE_VALUE, id)?;
+        values.sort_by(|a, b| a.order.cmp(&b.order));
         let tree = Tree {
             nodes: nodes.iter().map(|(_, r)| r.node.clone()).collect(),
             links: links.into_iter().map(|(_, l)| l).collect(),
             assembly: rec.assembly.clone(),
+            regions: regions.into_iter().map(|r| r.region).collect(),
+            values: values.into_iter().map(|r| r.value).collect(),
         };
         Ok((tree, nodes))
     }
@@ -505,14 +600,20 @@ impl DraftService {
     pub fn get_tree(&self, p: &Principal, project: NodeRef) -> SesResult<TreeDto> {
         let a = self.access(p, project)?;
         let building = self.building.building(project)?;
-        let (tree, revision, updated_at) = match self.tree_node(project)? {
-            Some((id, rec)) => (self.read_tree(id, &rec)?.0, rec.revision, rec.updated_at),
-            None => (Tree::default(), 0, 0),
+        let (tree, view, revision, updated_at) = match self.tree_node(project)? {
+            Some((id, rec)) => (
+                self.read_tree(id, &rec)?.0,
+                self.view_of(id)?.map(|(_, v)| v.view).unwrap_or_default(),
+                rec.revision,
+                rec.updated_at,
+            ),
+            None => (Tree::default(), EditorView::default(), 0, 0),
         };
         Ok(TreeDto {
             project,
             building,
             tree,
+            view,
             revision,
             updated_at,
             can_edit: Self::can_edit(p, a),
@@ -573,6 +674,120 @@ impl DraftService {
                 ops.push(Op::Link(e));
             }
         }
+        // Function nodes, by id.
+        let old_values = self.rec_ids::<ValueRec>(spaces::TREE_VALUE, tree)?;
+        for (n, _) in &old_values {
+            for kind in [kinds::READS, kinds::NODE_IN] {
+                for e in self.graph.edges_at(n, Some(kind))? {
+                    if unlinked.insert(e.id) {
+                        ops.push(Op::Unlink(e.id));
+                    }
+                }
+            }
+        }
+        let mut value_of: BTreeMap<String, NodeRef> = BTreeMap::new();
+        for (k, v) in t.values.iter().enumerate() {
+            let r = match old_values.iter().find(|(_, o)| o.value.id == v.id) {
+                Some((n, _)) => *n,
+                None => self.graph.alloc_node(spaces::TREE_VALUE)?,
+            };
+            value_of.insert(v.id.clone(), r);
+            ops.push(Op::put_json(
+                r,
+                &ValueRec {
+                    tree,
+                    value: v.clone(),
+                    order: k as u32,
+                },
+            )?);
+            ops.push(Op::Link(NewEdge::new(
+                kinds::NODE_IN,
+                vec![Endpoint::new("node", r), Endpoint::new("tree", tree)],
+            )));
+        }
+        for (n, o) in &old_values {
+            if !value_of.contains_key(&o.value.id) {
+                ops.push(Op::Delete { node: *n });
+            }
+        }
+        // Value links, from the formulas (the formulas are the record).
+        let target = |name: &str| -> Option<NodeRef> {
+            if let Some(r) = value_of.get(name) {
+                return Some(*r);
+            }
+            let (id, _) = name.rsplit_once('.')?;
+            node_of.get(id).copied()
+        };
+        let mut reads: Vec<(NodeRef, String, String)> = Vec::new();
+        for n in &t.nodes {
+            for (k, f) in Tree::fields(n) {
+                for nm in Tree::names_in(&f) {
+                    reads.push((node_of[&n.id], k.clone(), nm));
+                }
+            }
+        }
+        for v in &t.values {
+            for nm in Tree::names_in(&v.formula) {
+                reads.push((value_of[&v.id], "out".into(), nm));
+            }
+        }
+        for (reader, key, nm) in reads {
+            if let Some(src) = target(&nm)
+                && src != reader
+            {
+                ops.push(Op::Link(
+                    NewEdge::new(
+                        kinds::READS,
+                        vec![
+                            Endpoint::new("reader", reader),
+                            Endpoint::new("source", src),
+                        ],
+                    )
+                    .attr("key", key)
+                    .attr("name", nm),
+                ));
+            }
+        }
+        // Regions: one record each, and one hyperedge to its members.
+        let old_regions = self.rec_ids::<RegionRec>(spaces::TREE_REGION, tree)?;
+        for (n, _) in &old_regions {
+            for e in self.graph.edges_at(n, Some(kinds::REGION))? {
+                if unlinked.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
+        }
+        let mut region_of: BTreeSet<String> = BTreeSet::new();
+        for (k, g) in t.regions.iter().enumerate() {
+            let r = match old_regions.iter().find(|(_, o)| o.region.id == g.id) {
+                Some((n, _)) => *n,
+                None => self.graph.alloc_node(spaces::TREE_REGION)?,
+            };
+            region_of.insert(g.id.clone());
+            ops.push(Op::put_json(
+                r,
+                &RegionRec {
+                    tree,
+                    region: g.clone(),
+                    order: k as u32,
+                },
+            )?);
+            let mut ends = vec![Endpoint::new("region", r)];
+            for m in &g.members {
+                if let Some(n) = node_of.get(m) {
+                    ends.push(Endpoint::new("member", *n));
+                }
+            }
+            ends.push(Endpoint::new("tree", tree));
+            ops.push(Op::Link(
+                NewEdge::new(kinds::REGION, ends).attr("members", g.members.join(" ")),
+            ));
+        }
+        for (n, o) in &old_regions {
+            if !region_of.contains(&o.region.id) {
+                ops.push(Op::Delete { node: *n });
+            }
+        }
         for (n, r) in old {
             if !node_of.contains_key(&r.node.id) {
                 ops.push(Op::Delete { node: *n });
@@ -596,6 +811,29 @@ impl DraftService {
             }
             if !ids.insert(n.id.clone()) {
                 return Err(bad(format!("Node id {} is used twice", n.id)));
+            }
+        }
+        for v in &mut t.values {
+            v.id = v.id.trim().to_string();
+            if v.id.is_empty() || v.id.contains(char::is_whitespace) || v.id.contains('@') {
+                return Err(bad(format!(
+                    "\"{}\" cannot be a function node id (no spaces or @)",
+                    v.id
+                )));
+            }
+            if !ids.insert(v.id.clone()) {
+                return Err(bad(format!("Id {} is used twice", v.id)));
+            }
+        }
+        let mut rids = BTreeSet::new();
+        for g in &mut t.regions {
+            g.id = g.id.trim().to_string();
+            g.name = g.name.trim().to_string();
+            if g.id.is_empty() || !rids.insert(g.id.clone()) {
+                return Err(bad(format!(
+                    "Region id \"{}\" is empty or used twice",
+                    g.id
+                )));
             }
         }
         // Incomplete trees save: what cannot be placed is flagged on read.
@@ -628,6 +866,13 @@ impl DraftService {
             }
         };
         ops.extend(self.write_tree(id, &t, &old)?);
+        if let Some(view) = body.view {
+            let at = match self.view_of(id)? {
+                Some((n, _)) => n,
+                None => self.graph.alloc_node(spaces::EDITOR_VIEW)?,
+            };
+            ops.push(Op::put_json(at, &ViewRec { tree: id, view })?);
+        }
         rec.assembly = t.assembly.clone();
         rec.revision += 1;
         rec.updated_by = Some(p.person);

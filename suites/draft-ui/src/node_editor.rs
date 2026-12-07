@@ -1,10 +1,12 @@
 //! The node tree editor (ADR 0018), made to sit in a window of its own.
 //!
 //! Left: the containment tree (building > assemblies > elements > parts),
-//! with a count of what each node still needs. Middle: the picked node:
-//! its sizes and numbers, and its relationships as sentences, each naming
-//! another node's face, with offset, lock, source and role. Right: a plan
-//! or section of just that node's assembly, drawn like the sheets.
+//! with a count of what each node still needs. Middle: the canvas (ADR
+//! 0019), Blender-style: one scope of the place graph at a time, value
+//! edges, relationship edges and hubs, higraph regions; Tab goes in.
+//! Right: the side panel for the picked node (its sizes, numbers and
+//! relationships as sentences), a region or a function node, with a plan
+//! or section preview.
 //!
 //! Nothing here holds a position. Every edit changes the tree document,
 //! which saves itself; the sheets window follows through the change feed.
@@ -25,6 +27,9 @@ use suite_draft::tree::svg::view_svg;
 use suite_draft::tree::{
     Face, FaceRef, Kind, Link, Node, Props, Rel, Role, Source, Template, Tree, face,
 };
+
+use dioxus::document;
+use suite_draft::tree::canvas::{BUILDING, Canvas, EditorView, canvas_svg};
 
 use crate::building::{SolvedView, pick_channel, spec, structure_of};
 
@@ -47,6 +52,9 @@ pub fn NodeEditor(project: NodeRef) -> Element {
     let library = use_get::<Vec<LibraryEntry>>(client::library_path);
     let channel = pick_channel(project);
     let mut picked = use_shared_pick(channel.clone());
+    let mut scope_sig = use_signal(|| BUILDING.to_string());
+    let mut hide = use_signal(std::collections::BTreeSet::<&'static str>::new);
+    let mut pending = use_signal(|| None::<crate::canvas_view::Wire>);
     let Some(doc) = doc else { return rsx! {} };
     let dto = match (doc.get(), doc.status()) {
         (Some(d), _) => d,
@@ -94,11 +102,29 @@ pub fn NodeEditor(project: NodeRef) -> Element {
     );
 
     let flags_total = solved.flags.len();
+    // The canvas scope: the building, or an assembly or node it is inside.
+    let scope = scope_sig();
+    let scope = if scope == BUILDING || s.part(&scope).is_some() || tree.node(&scope).is_some() {
+        scope
+    } else {
+        BUILDING.to_string()
+    };
+    let canvas = tree.canvas(&s, &solved, &scope, &dto.view);
+    let svg = canvas_svg(
+        &canvas,
+        if pick.is_empty() {
+            None
+        } else {
+            Some(pick.as_str())
+        },
+    );
+    let view_edit = EventHandler::new(move |f: ViewEdit| doc.edit(|d| (f.0)(&mut d.view)));
+    let hidden = hide();
     rsx! {
         div { class: "ne-head",
             h2 { "Node editor" }
             {doc.status_bar()}
-            span { class: "muted", "{tree.nodes.len()} nodes, {tree.links.len()} relationships" }
+            span { class: "muted", "{tree.nodes.len()} nodes, {tree.links.len()} relationships, {tree.regions.len()} regions, {tree.values.len()} functions" }
             if flags_total > 0 {
                 Badge { tone: Tone::Warn, text: format!("{flags_total} to place") }
             } else {
@@ -108,13 +134,48 @@ pub fn NodeEditor(project: NodeRef) -> Element {
         if !can {
             Banner { tone: Tone::Info, message: "You can look but not change this building.".to_string() }
         }
-        div { class: "ne-grid",
+        div { class: "ne-bar",
+            for (i, (id, label)) in canvas.path.iter().enumerate() {
+                if i > 0 { span { key: "sep{id}", class: "ne-crumb-sep", "▸" } }
+                button { class: if *id == scope { "ne-crumb on" } else { "ne-crumb" },
+                    onclick: { let id = id.clone(); move |_| scope_sig.set(id.clone()) }, "{label}" }
+            }
+            span { class: "bd-grow" }
+            for (k, label) in [("rel", "Relationships"), ("val", "Values"), ("region", "Regions")] {
+                button { key: "{k}", class: if hidden.contains(k) { "dw-chip" } else { "dw-chip on" },
+                    onclick: move |_| { let mut h = hide(); if !h.remove(k) { h.insert(k); } hide.set(h); }, "{label}" }
+            }
+            Button { small: true, ghost: true, onclick: { let scope = scope.clone(); move |_| { let sc = scope.clone(); view_edit.call(ViewEdit(std::rc::Rc::new(move |v: &mut EditorView| v.clear(&sc)))) } }, "Reset layout" }
+            Button { small: true, ghost: true, onclick: move |_| { document::eval("window.sesNE && window.sesNE.home();"); }, "Frame all" }
+        }
+        div { class: "ne-grid2",
             div { class: "ne-tree",
                 TreeOutline { tree: tree.clone(), building: s.clone(), solved: SolvedView(solved.clone()), picked: pick.clone(), on_pick }
             }
+            crate::canvas_view::CanvasHost {
+                svg: svg.clone(),
+                hide: hidden.iter().map(|x| format!("hide-{x}")).collect::<Vec<_>>().join(" "),
+                canvas: CanvasView(canvas.clone()),
+                tree: tree.clone(),
+                building: s.clone(),
+                can,
+                edit,
+                view_edit,
+                on_pick,
+                on_scope: move |id: String| scope_sig.set(id),
+                pending,
+            }
             div { class: "ne-card",
+                crate::canvas_view::AddBar { scope: scope.clone(), tree: tree.clone(), building: s.clone(), picked: pick.clone(), can, edit, on_pick }
+                if let Some(w) = pending() {
+                    crate::canvas_view::WireCard { wire: w, tree: tree.clone(), building: s.clone(), edit, on_done: move |_| pending.set(None) }
+                }
                 if pick.is_empty() {
-                    p { class: "muted", "Pick an assembly or a node in the tree (or on a sheet in the other window)." }
+                    p { class: "muted", "Click a node on the canvas (or in the outline). Double-click or Tab to go inside it; Shift Tab goes up. Drag a node to move it; drag from a socket on the right of a node to a socket on the left of another to link them." }
+                } else if let Some(id) = pick.strip_prefix("region:") {
+                    crate::canvas_view::RegionCard { key: "{pick}", id: id.to_string(), tree: tree.clone(), building: s.clone(), can, edit, on_pick }
+                } else if tree.value(&pick).is_some() {
+                    crate::canvas_view::FunctionCard { key: "{pick}", id: pick.clone(), tree: tree.clone(), can, edit, on_pick }
                 } else if s.part(&pick).is_some() {
                     AssemblyCard { key: "{pick}", id: pick.clone(), tree: tree.clone(), building: s.clone(), solved: SolvedView(solved.clone()), entries: entries.clone(), can, edit, on_pick }
                 } else if tree.node(&pick).is_some() {
@@ -122,23 +183,44 @@ pub fn NodeEditor(project: NodeRef) -> Element {
                 } else {
                     p { class: "muted", "That node is gone." }
                 }
-            }
-            div { class: "ne-preview",
-                Preview { tree: tree.clone(), building: s.clone(), solved: SolvedView(solved.clone()), picked: pick.clone() }
+                if !pick.is_empty() && !pick.starts_with("region:") && tree.value(&pick).is_none() {
+                    details { class: "ne-previewbox",
+                        summary { "Plan / section preview" }
+                        Preview { tree: tree.clone(), building: s.clone(), solved: SolvedView(solved.clone()), picked: pick.clone() }
+                    }
+                }
             }
         }
     }
 }
 
+/// An edit to the editor's view, for props.
+#[derive(Clone)]
+pub(crate) struct ViewEdit(pub std::rc::Rc<dyn Fn(&mut EditorView)>);
+impl PartialEq for ViewEdit {
+    fn eq(&self, o: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &o.0)
+    }
+}
+
+/// A canvas, for props.
+#[derive(Clone)]
+pub(crate) struct CanvasView(pub Canvas);
+impl PartialEq for CanvasView {
+    fn eq(&self, o: &Self) -> bool {
+        self.0 == o.0
+    }
+}
+
 /// An edit to the tree, for props.
 #[derive(Clone)]
-pub(crate) struct TreeEdit(std::rc::Rc<dyn Fn(&mut Tree)>);
+pub(crate) struct TreeEdit(pub std::rc::Rc<dyn Fn(&mut Tree)>);
 impl PartialEq for TreeEdit {
     fn eq(&self, o: &Self) -> bool {
         std::rc::Rc::ptr_eq(&self.0, &o.0)
     }
 }
-fn ed(f: impl Fn(&mut Tree) + 'static) -> TreeEdit {
+pub(crate) fn ed(f: impl Fn(&mut Tree) + 'static) -> TreeEdit {
     TreeEdit(std::rc::Rc::new(f))
 }
 
