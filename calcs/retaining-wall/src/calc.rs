@@ -723,8 +723,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
         fw: 0.0,
         fe: 0.0,
         rev: false,
-        ae: 1.0,
-        ir: 0.0,
+ae: 1.0,
+ir: 0.0,
     }];
     let roofs: Vec<LoadKind> = [LoadKind::RoofLive, LoadKind::Snow]
         .into_iter()
@@ -746,8 +746,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
             fw: 0.0,
             fe: 0.0,
             rev: false,
-            ae: 1.0,
-            ir: 0.0,
+ae: 1.0,
+ir: 0.0,
         });
     } else {
         for &k in &roofs {
@@ -759,8 +759,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
                 fw: 0.0,
                 fe: 0.0,
                 rev: false,
-                ae: 1.0,
-                ir: 0.0,
+ae: 1.0,
+ir: 0.0,
             });
         }
         for &k in &roofs {
@@ -772,8 +772,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
                 fw: 0.0,
                 fe: 0.0,
                 rev: false,
-                ae: 1.0,
-                ir: 0.0,
+ae: 1.0,
+ir: 0.0,
             });
         }
     }
@@ -786,8 +786,8 @@ pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
             fw: 0.0,
             fe: 0.0,
             rev: false,
-            ae: 1.0,
-            ir: 0.0,
+ae: 1.0,
+ir: 0.0,
         });
     }
     v
@@ -820,8 +820,8 @@ fn propped_combos(ld: &Loads, has_delta: bool) -> Vec<Combo> {
         fw: 0.0,
         fe: 1.0,
         rev: false,
-        ae: 1.0,
-        ir: 0.0,
+ae: 1.0,
+ir: 0.0,
     });
     v.push(Combo {
         name: "0.9D + 1.0E + 1.6H".into(),
@@ -831,14 +831,18 @@ fn propped_combos(ld: &Loads, has_delta: bool) -> Vec<Combo> {
         fw: 0.0,
         fe: 1.0,
         rev: false,
-        ae: 1.0,
-        ir: 0.0,
+ae: 1.0,
+ir: 0.0,
     });
     v
 }
 
 /// Failing check when SDC D/E/F and no seismic earth-pressure method is selected.
-pub(crate) fn append_sdc_seismic_check(b: &mut Builder, method: SeismicMethod, sdc: Option<&str>) {
+pub(crate) fn append_sdc_seismic_check(
+    b: &mut Builder,
+    method: SeismicMethod,
+    sdc: Option<&str>,
+) {
     let Some(sdc) = sdc.filter(|s| crate::sdc_requires_seismic_earth(s)) else {
         return;
     };
@@ -1306,7 +1310,8 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         };
     }
     let kae = if s.seismic == SeismicMethod::MononobeOkabe && s.kh > 0.0 {
-        crate::cantilever::mononobe_okabe_kae(phi, 0.0, 0.0, s.kh.max(0.0)).unwrap_or(0.0)
+        crate::cantilever::mononobe_okabe_kae(phi, 0.0, 0.0, s.kh.max(0.0))
+            .unwrap_or(0.0)
     } else {
         0.0
     };
@@ -2973,21 +2978,9 @@ mod tests {
                 m_b += mb;
                 m6 += beam.point_vm(y, p, 6.0, fixed).1;
             }
-            assert!(
-                (beam.r_top - r_top).abs() < 1e-3 * r_top,
-                "{fixed}: {} vs {r_top}",
-                beam.r_top
-            );
-            assert!(
-                (beam.m_base - m_b).abs() < 1e-3 * m_b.max(1.0),
-                "{fixed}: {} vs {m_b}",
-                beam.m_base
-            );
-            assert!(
-                (beam.moment(6.0) - m6).abs() < 1e-3 * m6.abs(),
-                "{fixed}: {} vs {m6}",
-                beam.moment(6.0)
-            );
+            assert!((beam.r_top - r_top).abs() < 1e-3 * r_top, "{fixed}: {} vs {r_top}", beam.r_top);
+            assert!((beam.m_base - m_b).abs() < 1e-3 * m_b.max(1.0), "{fixed}: {} vs {m_b}", beam.m_base);
+            assert!((beam.moment(6.0) - m6).abs() < 1e-3 * m6.abs(), "{fixed}: {} vs {m6}", beam.moment(6.0));
         }
     }
 
@@ -2997,22 +2990,13 @@ mod tests {
         i.soil.seismic = SeismicMethod::Wood;
         i.soil.kh = 0.4;
         let r0 = analyze(&i);
-        let s0 = step(
-            &r0,
-            "Seismic load on the wall and diaphragm reaction (E, service)",
-        );
+        let s0 = step(&r0, "Seismic load on the wall and diaphragm reaction (E, service)");
         assert!(s0.result.contains("w_wall = 0.0 psf"), "{}", s0.result);
         i.soil.inertia = true;
         let r1 = analyze(&i);
-        let s1 = step(
-            &r1,
-            "Seismic load on the wall and diaphragm reaction (E, service)",
-        );
+        let s1 = step(&r1, "Seismic load on the wall and diaphragm reaction (E, service)");
         assert!(!s1.result.contains("w_wall = 0.0 psf"), "{}", s1.result);
-        assert!(
-            s1.refs
-                .iter()
-                .any(|c| c.source == crate::refs::Source::Wood)
-        );
+        assert!(s1.refs.iter().any(|c| c.source == crate::refs::Source::Wood));
     }
 }
+

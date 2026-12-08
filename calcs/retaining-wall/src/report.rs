@@ -69,12 +69,7 @@ fn esc(s: &str) -> String {
 }
 
 /// One-page calc-package sheet: title block, pass/fail, governing ratios, design summary.
-pub fn one_page_html(
-    inp: &Inputs,
-    r: &Results,
-    summary: &str,
-    ratios: &[(String, f64, bool)],
-) -> String {
+pub fn one_page_html(inp: &Inputs, r: &Results, summary: &str, ratios: &[(String, f64, bool)]) -> String {
     let mut h = String::with_capacity(16 * 1024);
     open_doc(&mut h, inp, "one-page summary");
     meta_block(&mut h, inp);
