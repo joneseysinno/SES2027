@@ -1,0 +1,13 @@
+[package]
+name = "ses-view"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Drafting window math without a GPU: frames, camera, work-plane grid, readouts, picking, snapping"
+
+[dependencies]
+ses-units = { workspace = true }
+glam = { workspace = true }
+serde = { workspace = true }

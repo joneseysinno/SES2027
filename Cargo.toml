@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/ses-ports",
     "crates/ses-units",
+    "crates/ses-view",
     "crates/ses-graph",
     "crates/ses-check",
     "crates/ses-calc",
@@ -62,6 +63,7 @@ opt-level = 3
 # Internal crates
 ses-ports = { path = "crates/ses-ports" }
 ses-units = { path = "crates/ses-units" }
+ses-view = { path = "crates/ses-view" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
@@ -102,6 +104,8 @@ infinite-db = { version = "=0.5.0", default-features = false, features = ["embed
 infinite-db-reader = { version = "=0.1.0", features = ["higraph"] }
 
 # Shared
+# Vector maths for the drafting window (f64 on the CPU, f32 for the GPU).
+glam = { version = "0.34", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Compact payloads: numbered fields, no names on disk (aj, 2026-12-04).
