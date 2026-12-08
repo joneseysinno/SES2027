@@ -65,5 +65,9 @@ Rules:
   it to a scene builder, not a mesh.
 * `ses-wgpu` only draws. Anything you would want in a test without a GPU
   (what a key does, what the chip says) goes in `ses-view`.
+* On Windows the desktop page is `http://dioxus.index.html`, which WebView2
+  does not count as secure, so it hides WebGPU. `ses-desktop`'s
+  `base_config()` marks that one origin secure (a WebView2 browser
+  argument); every window must use `base_config()`.
 * No WebGL path. Where WebGPU is missing, say so; the native window is the
   answer there.

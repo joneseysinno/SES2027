@@ -155,6 +155,7 @@ fn start_js(base: &str) -> String {
     format!(
         r#"
 try {{
+  if (!window.isSecureContext) throw new Error("this page (" + location.origin + ") is not a secure context, so the webview hides WebGPU");
   if (!navigator.gpu) throw new Error("this webview has no WebGPU");
   const m = await import("{base}/assets/wgpu/ses_wgpu_web.js");
   await m.default();
