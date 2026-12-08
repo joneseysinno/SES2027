@@ -31,6 +31,9 @@ pub enum SeismicMethod {
     /// Seismic pressure given by the geotechnical report as a uniform
     /// p = c·H psf, added to the static pressure.
     ReportPressure,
+    /// Seismic pressure given by the geotechnical report as a constant
+    /// uniform p psf over the retained height, added to the static pressure.
+    ReportUniform,
 }
 
 impl SeismicMethod {
@@ -42,6 +45,7 @@ impl SeismicMethod {
             Self::IncludedInReport => "included",
             Self::Wood => "wood",
             Self::ReportPressure => "report_pressure",
+            Self::ReportUniform => "report_uniform",
         }
     }
     pub fn from_id(id: &str) -> Self {
@@ -51,6 +55,7 @@ impl SeismicMethod {
             "included" => Self::IncludedInReport,
             "wood" => Self::Wood,
             "report_pressure" => Self::ReportPressure,
+            "report_uniform" => Self::ReportUniform,
             _ => Self::None,
         }
     }
@@ -62,13 +67,18 @@ impl SeismicMethod {
             Self::IncludedInReport => "Included in the reported lateral pressure",
             Self::Wood => "Wood (wall that cannot yield)",
             Self::ReportPressure => "Seismic pressure c·H from the report",
+            Self::ReportUniform => "Constant seismic pressure (psf) from the report",
         }
     }
     /// True when the method computes an added seismic force from k_h.
     pub fn computes(self) -> bool {
         matches!(
             self,
-            Self::MononobeOkabe | Self::SeedWhitman | Self::Wood | Self::ReportPressure
+            Self::MononobeOkabe
+                | Self::SeedWhitman
+                | Self::Wood
+                | Self::ReportPressure
+                | Self::ReportUniform
         )
     }
     /// Does the method assume the wall moves enough (1 to 2 in.) to mobilise
@@ -301,13 +311,29 @@ pub struct Soil {
     /// ReportPressure: seismic pressure p = c·H, psf per ft of retained height (pcf).
     #[serde(default)]
     pub seismic_coef: f64,
+    /// ReportUniform: constant seismic pressure p over the retained height, psf.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub seismic_psf: f64,
     /// Add the seismic inertia of the wall (and, for a cantilever, the soil
     /// over the heel), AASHTO LRFD 11.6.5.1. Off for runs saved before it existed.
     #[serde(default)]
     pub inertia: bool,
 }
 
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
 impl Soil {
+    /// The report value the seismic method uses: c (pcf) for c·H, p (psf) for
+    /// a constant pressure.
+    pub fn seismic_input(&self) -> f64 {
+        if self.seismic == SeismicMethod::ReportUniform {
+            self.seismic_psf
+        } else {
+            self.seismic_coef
+        }
+    }
     /// Source of each value. Older designs with no stored sources: a hand-entered
     /// ("custom") soil was always labelled as geotechnical report values.
     pub fn sources(&self) -> SoilSources {
@@ -925,6 +951,7 @@ impl Default for Inputs {
                 seismic: SeismicMethod::None,
                 kh: 0.0,
                 seismic_coef: 0.0,
+                seismic_psf: 0.0,
                 inertia: false,
             },
             loads: Loads::legacy(516.0, 480.0, 40.0),
