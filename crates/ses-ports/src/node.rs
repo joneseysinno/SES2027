@@ -182,11 +182,19 @@ pub mod spaces {
     // editor's view (where nodes were dragged on the canvas; never on a
     // building node). Detail nodes (ADR 0020): a connection from the office
     // detail library, joined to its members by a `draft.detail_at`
-    // hyperedge. Next free id: 38.
+    // hyperedge.
     pub const TREE_REGION: SpaceDecl = SpaceDecl::new(34, "tree_region");
     pub const TREE_VALUE: SpaceDecl = SpaceDecl::new(35, "tree_value");
     pub const EDITOR_VIEW: SpaceDecl = SpaceDecl::new(36, "editor_view");
     pub const TREE_DETAIL: SpaceDecl = SpaceDecl::new(37, "tree_detail");
+
+    // Designs (ADR 0027): parts and elements made from scratch in the
+    // drafting window. One node per design (found by project), per part
+    // and per element (found by design). No part holds a position: one
+    // `draft.sits_on` edge to another part places it. Next free id: 41.
+    pub const DESIGN: SpaceDecl = SpaceDecl::new(38, "design");
+    pub const DESIGN_PART: SpaceDecl = SpaceDecl::new(39, "design_part");
+    pub const DESIGN_ELEMENT: SpaceDecl = SpaceDecl::new(40, "design_element");
 }
 
 #[cfg(test)]

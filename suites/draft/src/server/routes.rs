@@ -40,6 +40,14 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/building", post(edit_building))
         .route("/projects/{id}/building/scene", get(building_scene))
         .route("/projects/{id}/sheets/{number}", get(sheet_svg))
+        .route(
+            "/projects/{id}/designs",
+            get(list_designs).post(create_design),
+        )
+        .route(
+            "/designs/{id}",
+            get(get_design).put(save_design).delete(delete_design),
+        )
         .with_state(service)
 }
 
@@ -234,4 +242,47 @@ async fn sheet_svg(
 ) -> Result<([(axum::http::header::HeaderName, &'static str); 1], String), SesError> {
     let svg = blocking_raw(s, move |svc| svc.sheet_svg(&p, project, &number)).await?;
     Ok(([(axum::http::header::CONTENT_TYPE, "image/svg+xml")], svg))
+}
+
+async fn list_designs(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<Vec<DesignSummary>>, SesError> {
+    blocking(s, move |svc| svc.list_designs(&p, project)).await
+}
+
+async fn create_design(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<NewDesign>,
+) -> Result<Json<DesignDto>, SesError> {
+    blocking(s, move |svc| svc.create_design(&p, project, body)).await
+}
+
+async fn get_design(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<DesignDto>, SesError> {
+    blocking(s, move |svc| svc.get_design(&p, id)).await
+}
+
+async fn save_design(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<SaveDesign>,
+) -> Result<Json<DesignDto>, SesError> {
+    blocking(s, move |svc| svc.save_design(&p, id, body)).await
+}
+
+async fn delete_design(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_design(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
 }

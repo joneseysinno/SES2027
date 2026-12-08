@@ -805,3 +805,132 @@ fn details_are_graph_records_and_the_drawing_view_changes_the_building() {
             .is_err()
     );
 }
+
+#[test]
+fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
+    use crate::design::{Body, Face};
+    use ses_units::Length;
+    use ses_view::LVec3;
+    use ses_view::make::{DrawPlane, Made, Outline};
+
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let d = w
+        .draft
+        .create_design(
+            &dft,
+            project,
+            NewDesign {
+                name: "Lifting lug".into(),
+                metric: false,
+            },
+        )
+        .unwrap();
+    assert!(d.design.parts.is_empty() && d.can_edit);
+
+    // Draw a base plate on the bare grid, then a lug on its top.
+    let mut design = d.design.clone();
+    let world_plane = |z: Length| DrawPlane {
+        zero: LVec3::new(Length::ZERO, Length::ZERO, z),
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    };
+    design
+        .apply(&Made::Solid {
+            on: None,
+            plane: world_plane(Length::ZERO),
+            outline: Outline::Rect {
+                a: [Length::ZERO; 2],
+                b: [Length::inches(12), Length::inches(8)],
+            },
+            depth: Length::inch_fraction(3, 4),
+        })
+        .unwrap();
+    design
+        .apply(&Made::Solid {
+            on: Some("P1".into()),
+            plane: world_plane(Length::inch_fraction(3, 4)),
+            outline: Outline::Rect {
+                a: [Length::inches(2), Length::inches(3)],
+                b: [Length::inches(10), Length::inches(4)],
+            },
+            depth: Length::inches(6),
+        })
+        .unwrap();
+    design.group(&["P1".into(), "P2".into()], "Lug", "lug");
+    design.parts[1].material = "A36".into();
+    let saved = w
+        .draft
+        .save_design(
+            &dft,
+            d.id,
+            SaveDesign {
+                revision: d.revision,
+                design: design.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.revision, d.revision + 1);
+    // It reads back exactly, relationships and all.
+    assert_eq!(saved.design, design);
+    let back = w.draft.get_design(&eng, d.id).unwrap();
+    assert_eq!(back.design.parts[1].place.as_ref().unwrap().face, Face::Top);
+    assert!(matches!(back.design.parts[0].body, Body::Block { .. }));
+
+    // The place is an edge between the two part nodes, not a field.
+    let parts: Vec<NodeRef> = w
+        .graph
+        .find(spaces::DESIGN_PART, "design", &d.id.to_string())
+        .unwrap();
+    assert_eq!(parts.len(), 2);
+    let edges: Vec<_> = parts
+        .iter()
+        .flat_map(|n| {
+            w.graph
+                .edges_at(n, Some(crate::kinds::SITS_ON))
+                .unwrap()
+        })
+        .collect();
+    assert!(!edges.is_empty());
+    assert_eq!(edges[0].attr("face"), Some("top"));
+    let raw: serde_json::Value = w.graph.get_json(&parts[1]).unwrap().unwrap();
+    assert!(raw.get("place").is_none_or(|v| v.is_null()), "{raw}");
+
+    // A stale save is refused; a part sitting on a missing part too.
+    assert!(matches!(
+        w.draft.save_design(
+            &dft,
+            d.id,
+            SaveDesign {
+                revision: d.revision,
+                design: design.clone(),
+            },
+        ),
+        Err(SesError::Conflict(_))
+    ));
+    let mut broken = design.clone();
+    broken.parts.remove(0);
+    assert!(
+        w.draft
+            .save_design(
+                &dft,
+                d.id,
+                SaveDesign {
+                    revision: saved.revision,
+                    design: broken,
+                },
+            )
+            .is_err()
+    );
+
+    let list = w.draft.list_designs(&eng, project).unwrap();
+    assert_eq!((list.len(), list[0].parts), (1, 2));
+    w.draft.delete_design(&dft, d.id).unwrap();
+    assert!(w.draft.list_designs(&eng, project).unwrap().is_empty());
+    assert!(
+        w.graph
+            .find(spaces::DESIGN_PART, "design", &d.id.to_string())
+            .unwrap()
+            .is_empty()
+    );
+}

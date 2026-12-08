@@ -1,32 +1,59 @@
-//! The drafting window (ADR 0025, 0026): the WebGPU view that will
+//! The drafting window (ADR 0025, 0026, 0027): the WebGPU view that will
 //! replace the field view and the drawing view. It draws a scene (the
-//! building, or one field assembly) from the parts' own fields, over the
-//! work-plane grid.
+//! building, one field assembly, or a design made from scratch) from the
+//! parts' own fields, over the work-plane grid.
 //!
 //! The window is Rust compiled to wasm (crates/ses-wgpu-web). The server
 //! hands out the package at `/assets/wgpu/`; this component makes the
-//! canvas, imports the module from there, and starts it. Everything after
-//! that (mouse, keys, drawing, the cursor chip) runs inside the wasm.
+//! canvas, imports the module from there, and starts it. Mouse, keys,
+//! drawing and the cursor chip run inside the wasm. What a tool makes comes
+//! back here as a proposal, goes into the design document (the one save
+//! path), and the new scene goes back to the window. A 3D mouse read by the
+//! desktop shell (`ses_ui::devices`) is passed on here too.
+
+use std::time::Duration;
 
 use dioxus::document;
 use dioxus::prelude::*;
-use ses_ui::{use_api, use_get};
+use ses_ports::NodeRef;
+use ses_ui::{DocSpec, DocStore, Stored, use_action, use_api, use_doc, use_doc_store, use_get};
 use suite_draft::client;
-use suite_draft::dto::AssemblySummary;
+use suite_draft::design::Design;
+use suite_draft::dto::{AssemblySummary, DesignDto, DesignSummary, NewDesign, SaveDesign};
+use ses_view::make::Made;
+
+use crate::design_panel::DesignPanel;
 
 const CANVAS: &str = "ses-wgpu-canvas";
 const CHIP: &str = "ses-wgpu-chip";
 const STATUS: &str = "ses-wgpu-status";
 
 pub(crate) const WINDOW_CSS: &str = r#"
-.dw3 { position: relative; height: calc(100vh - 220px); min-height: 420px; border-radius: 8px; overflow: hidden; background: #17191d; }
+.dw3-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; }
+.dw3 { position: relative; height: calc(100vh - 250px); min-height: 420px; border-radius: 8px; overflow: hidden; background: #17191d; }
 .dw3 canvas { width: 100%; height: 100%; display: block; outline: none; cursor: crosshair; }
 .dw3-chip { position: absolute; display: none; pointer-events: none; white-space: pre; font: 12px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; color: #eef2f8; background: rgba(10, 12, 16, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 4px 8px; }
 .dw3-status { position: absolute; left: 10px; bottom: 8px; font-size: 12px; color: #9aa3b2; pointer-events: none; }
 .dw3-keys { position: absolute; right: 10px; top: 8px; font-size: 11px; line-height: 1.5; color: #8a93a3; text-align: right; pointer-events: none; }
 .dw3-src { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+.dw3-tools { position: absolute; left: 10px; top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
+.dw3-tools button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.16); background: rgba(20,22,27,0.85); color: #d7dce5; cursor: pointer; }
+.dw3-tools button.on { background: #f0b545; color: #17191d; border-color: #f0b545; }
+.dw3-tools button kbd { opacity: 0.6; font-size: 10px; margin-left: 4px; }
 .dw3-note { color: var(--muted, #7a8494); font-size: 12px; }
+.dw3-said { position: absolute; left: 10px; bottom: 28px; font-size: 12px; color: #f0c675; pointer-events: none; }
 .dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
+.dw3-dev { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted, #7a8494); }
+.dw3-side { width: 340px; max-height: calc(100vh - 250px); overflow: auto; font-size: 12px; }
+.dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }
+.dw3-part { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
+.dw3-part.picked { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
+.dw3-row { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 4px 6px; align-items: center; margin: 2px 0; }
+.dw3-row input, .dw3-row select { width: 100%; font-size: 12px; padding: 2px 4px; }
+.dw3-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+.dw3-dims input { width: 100%; font-size: 12px; padding: 2px 4px; }
+.dw3-flag { color: #b5462f; margin: 2px 0; }
+.dw3-head { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 "#;
 
 #[derive(Clone, PartialEq)]
@@ -37,33 +64,150 @@ enum Status {
 }
 
 /// What the window shows.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Source {
     Building,
-    Assembly(ses_ports::NodeRef),
+    Assembly(NodeRef),
+    Design(NodeRef),
+}
+
+const TOOLS: [(&str, &str, &str); 6] = [
+    ("look", "Look", "Esc"),
+    ("block", "Block", "B"),
+    ("rod", "Rod", "R"),
+    ("sketch", "Sketch", "S"),
+    ("hole", "Hole", "H"),
+    ("place", "Place", "P"),
+];
+
+pub(crate) fn design_spec(id: NodeRef) -> DocSpec<DesignDto> {
+    DocSpec::new(
+        move |api| async move {
+            let d = client::get_design(&api, id).await?;
+            Ok(Stored {
+                revision: d.revision as u64,
+                doc: d,
+            })
+        },
+        move |api, d: DesignDto, rev| async move {
+            let body = SaveDesign {
+                revision: rev as u32,
+                design: d.design,
+            };
+            let d = client::save_design(&api, id, &body).await?;
+            Ok(Stored {
+                revision: d.revision as u64,
+                doc: d,
+            })
+        },
+    )
+}
+
+/// The scene of a design, as the window reads it.
+fn design_scene(d: &Design) -> String {
+    serde_json::to_string(&d.scene(&d.solve())).unwrap_or_default()
+}
+
+fn win_js(call: &str) -> String {
+    format!("window.sesWgpu && window.sesWgpu['{CANVAS}'] && window.sesWgpu['{CANVAS}'].{call};")
 }
 
 #[component]
 pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let api = use_api();
+    let api_base = api.base_url();
+    let store = use_doc_store();
     let mut status = use_signal(|| Status::Loading);
     let mut started = use_signal(|| false);
     let mut source = use_signal(|| Source::Building);
+    let mut tool = use_signal(|| "look".to_string());
+    let mut said = use_signal(String::new);
+    let mut picked = use_signal(String::new);
+    let mut device = use_signal(|| None::<String>);
+    let mut speed = use_signal(|| 1.0f64);
+    let mut new_name = use_signal(String::new);
+    let mut sent = use_signal(|| None::<Source>);
+    let action = use_action();
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
+    let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
     let scene = use_get::<serde_json::Value>(move || match source() {
-        Source::Building => client::building_scene(project()),
+        Source::Building | Source::Design(_) => client::building_scene(project()),
         Source::Assembly(id) => client::assembly_scene(id),
     });
+    let design_id = match source() {
+        Source::Design(id) => Some(id),
+        _ => None,
+    };
+    let doc = use_doc(design_id.map(suite_draft::keys::design), move || {
+        design_spec(design_id.expect("a design is open"))
+    });
+    let running = status() == Status::Running;
 
-    // Hand each scene to the window once it is running.
+    // The building or an assembly: hand each scene to the window once it
+    // is running.
     use_effect(move || {
         let running = status() == Status::Running;
+        let src = source();
+        if matches!(src, Source::Design(_)) {
+            return;
+        }
         if let (true, Some(Ok(v))) = (running, &*scene.read()) {
             let text = serde_json::to_string(v).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
-            document::eval(&format!(
-                "window.sesWgpu && window.sesWgpu['{CANVAS}'] && window.sesWgpu['{CANVAS}'].set_scene({lit});"
-            ));
+            document::eval(&win_js(&format!("set_scene({lit})")));
+            sent.set(Some(src));
+        }
+    });
+
+    // A design: draw it whenever the document changes; the camera stays
+    // put while it is the same design.
+    let design_json: Option<(NodeRef, String)> = doc
+        .and_then(|d| d.get())
+        .map(|d| (d.id, design_scene(&d.design)));
+    let push = (design_json, running);
+    use_effect(use_reactive!(|push| {
+        let (Some((id, json)), true) = push else {
+            return;
+        };
+        let lit = serde_json::to_string(&json).unwrap_or_else(|_| "\"{}\"".into());
+        let same = *sent.peek() == Some(Source::Design(id));
+        let call = if same { "update_scene" } else { "set_scene" };
+        document::eval(&win_js(&format!("{call}({lit})")));
+        sent.set(Some(Source::Design(id)));
+    }));
+
+    // The 3D mouse: pass its readings to the window while it runs.
+    use_future(move || async move {
+        let mut last_buttons = 0u32;
+        loop {
+            ses_ui::sleep(Duration::from_millis(16)).await;
+            let r = ses_ui::devices::six_dof();
+            let name = r.as_ref().map(|r| r.device.clone());
+            if *device.peek() != name {
+                device.set(name);
+            }
+            let Some(r) = r else { continue };
+            if *status.peek() != Status::Running {
+                continue;
+            }
+            let moving = r.t.iter().chain(&r.r).any(|v| v.abs() > ses_view::sixdof::DEAD);
+            if moving {
+                let [tx, ty, tz] = r.t;
+                let [rx, ry, rz] = r.r;
+                let sp = *speed.peek();
+                document::eval(&win_js(&format!(
+                    "six_dof({tx}, {ty}, {tz}, {rx}, {ry}, {rz}, 0.016, {sp})"
+                )));
+            }
+            // Left button: everything in view; right button: look down.
+            let pressed = r.buttons & !last_buttons;
+            if pressed & 1 != 0 {
+                document::eval(&win_js("key('f')"));
+            }
+            if pressed & 2 != 0 {
+                document::eval(&win_js("key('t')"));
+            }
+            last_buttons = r.buttons;
         }
     });
 
@@ -71,8 +215,13 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         Some(Ok(a)) => a.clone(),
         _ => Vec::new(),
     };
-    let notes: Vec<String> = match &*scene.read() {
-        Some(Ok(v)) => v["notes"]
+    let design_list: Vec<DesignSummary> = match &*designs.read() {
+        Some(Ok(a)) => a.clone(),
+        _ => Vec::new(),
+    };
+    let notes: Vec<String> = match (source(), &*scene.read()) {
+        (Source::Design(_), _) => Vec::new(),
+        (_, Some(Ok(v))) => v["notes"]
             .as_array()
             .map(|a| {
                 a.iter()
@@ -80,8 +229,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     .collect()
             })
             .unwrap_or_default(),
-        Some(Err(e)) => vec![e.to_string()],
-        None => vec!["Loading…".into()],
+        (_, Some(Err(e))) => vec![e.to_string()],
+        (_, None) => vec!["Loading…".into()],
     };
 
     use_drop(|| {
@@ -89,6 +238,31 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             "if (window.sesWgpu && window.sesWgpu['{CANVAS}']) {{ window.sesWgpu['{CANVAS}'].destroy(); delete window.sesWgpu['{CANVAS}']; }}"
         ));
     });
+
+    let start_design = move |_| {
+        let name = new_name.peek().trim().to_string();
+        let Ok(pid) = project.peek().parse::<NodeRef>() else {
+            return;
+        };
+        let api = api.clone();
+        action.run(async move {
+            let d = client::create_design(
+                &api,
+                pid,
+                &NewDesign {
+                    name,
+                    metric: false,
+                },
+            )
+            .await?;
+            new_name.set(String::new());
+            designs.restart();
+            source.set(Source::Design(d.id));
+            Ok(())
+        });
+    };
+
+    let is_design = matches!(source(), Source::Design(_));
 
     rsx! {
         style { {WINDOW_CSS} }
@@ -105,65 +279,180 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "{a.name}"
                 }
             }
+            for d in design_list {
+                button { key: "{d.id}",
+                    class: if source() == Source::Design(d.id) { "dw-chip on" } else { "dw-chip" },
+                    title: "A design made from scratch ({d.parts} parts)",
+                    onclick: move |_| source.set(Source::Design(d.id)),
+                    "✎ {d.name}"
+                }
+            }
+            input {
+                r#type: "text",
+                placeholder: "New design name",
+                value: "{new_name}",
+                style: "width: 150px; font-size: 12px;",
+                oninput: move |e| new_name.set(e.value()),
+            }
+            button { class: "dw-chip", disabled: action.busy(), onclick: start_design, "+ Start a design" }
+            if let Some(name) = device() {
+                span { class: "dw3-dev",
+                    "🕹 {name} · speed"
+                    input {
+                        r#type: "range", min: "0.25", max: "4", step: "0.25",
+                        value: "{speed}",
+                        oninput: move |e| speed.set(e.value().parse().unwrap_or(1.0)),
+                    }
+                }
+            }
             for n in notes {
                 span { class: "dw3-note", "{n}" }
             }
+            {action.error()}
         }
-        div { class: "dw3",
-            canvas {
-                id: CANVAS,
-                onmounted: move |_| {
-                    if *started.peek() {
-                        return;
-                    }
-                    started.set(true);
-                    let base = api.base_url();
-                    spawn(async move {
-                        let mut ev = document::eval(&start_js(&base));
-                        match ev.recv::<String>().await {
-                            Ok(m) if m == "ok" => status.set(Status::Running),
-                            Ok(m) => status.set(Status::Failed(m)),
-                            Err(e) => status.set(Status::Failed(e.to_string())),
+        div { class: "dw3-wrap",
+            div { class: "dw3",
+                canvas {
+                    id: CANVAS,
+                    onmounted: move |_| {
+                        if *started.peek() {
+                            return;
                         }
-                    });
-                },
-            }
-            div { id: CHIP, class: "dw3-chip" }
-            div { id: STATUS, class: "dw3-status" }
-            div { class: "dw3-keys",
-                "middle-drag orbit · shift+middle or right-drag pan · wheel zoom · click a part to hook the grid to its face"
-                br {}
-                "G grid · Z zero follows/pinned · U units · O ortho · T top · L loupe · F home"
-            }
-            match status() {
-                Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },
-                Status::Running => rsx! {},
-                Status::Failed(m) => rsx! {
-                    div { class: "dw3-msg",
-                        "The drafting window needs WebGPU, and this window could not start it: {m}"
+                        started.set(true);
+                        let base = api_base.clone();
+                        let store = store.clone();
+                        spawn(async move {
+                            let mut ev = document::eval(&start_js(&base));
+                            match ev.recv::<String>().await {
+                                Ok(m) if m == "ok" => status.set(Status::Running),
+                                Ok(m) => {
+                                    status.set(Status::Failed(m));
+                                    return;
+                                }
+                                Err(e) => {
+                                    status.set(Status::Failed(e.to_string()));
+                                    return;
+                                }
+                            }
+                            // Then every proposal and every click, until the
+                            // window goes away.
+                            while let Ok(m) = ev.recv::<String>().await {
+                                if let Some(key) = m.strip_prefix("pick:") {
+                                    picked.set(key.to_string());
+                                } else if let Some(t) = m.strip_prefix("tool:") {
+                                    tool.set(t.to_string());
+                                } else {
+                                    said.set(apply_made(&m, *source.peek(), &store));
+                                }
+                            }
+                        });
+                    },
+                }
+                div { id: CHIP, class: "dw3-chip" }
+                div { id: STATUS, class: "dw3-status" }
+                if !said().is_empty() {
+                    div { class: "dw3-said", "{said}" }
+                }
+                if running {
+                    div { class: "dw3-tools",
+                        for (name, label, key) in TOOLS {
+                            button {
+                                key: "{name}",
+                                class: if tool() == name { "on" } else { "" },
+                                title: if is_design || name == "look" { "" } else { "Start or open a design to draw" },
+                                onclick: move |_| {
+                                    document::eval(&win_js(&format!("set_tool('{name}')")));
+                                    tool.set(name.to_string());
+                                },
+                                "{label}"
+                                kbd { "{key}" }
+                            }
+                        }
                     }
-                },
+                }
+                div { class: "dw3-keys",
+                    "middle-drag orbit · shift+middle or right-drag pan · wheel zoom"
+                    br {}
+                    "tools: click a face (or the grid), type sizes like 4'-6 or 300mm, Enter"
+                    br {}
+                    "G grid · Z zero follows/pinned · U units · O ortho · T top · L loupe · F home"
+                }
+                match status() {
+                    Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },
+                    Status::Running => rsx! {},
+                    Status::Failed(m) => rsx! {
+                        div { class: "dw3-msg",
+                            "The drafting window needs WebGPU, and this window could not start it: {m}"
+                        }
+                    },
+                }
+            }
+            if let Some(doc) = doc {
+                DesignPanel { doc, picked: picked() }
             }
         }
     }
 }
 
+/// A proposal from the window's tools, into the open design. Answers what
+/// happened, for the line over the status bar.
+fn apply_made(json: &str, source: Source, store: &DocStore) -> String {
+    let Ok(made) = serde_json::from_str::<Made>(json) else {
+        return String::new();
+    };
+    let Source::Design(id) = source else {
+        return "Start or open a design (above) to draw parts".into();
+    };
+    let d = store.open(&suite_draft::keys::design(id), move || design_spec(id));
+    if d.peek().is_none() {
+        return "The design is still loading".into();
+    }
+    let mut answer = String::new();
+    d.edit(|dto| {
+        answer = match dto.design.apply(&made) {
+            Ok(s) => s,
+            Err(e) => e,
+        };
+    });
+    answer
+}
+
 /// Import the package from the server and start it on the canvas. Answers
-/// "ok" or the reason it could not start.
+/// "ok" or the reason it could not start; after "ok", sends each proposal a
+/// tool makes (JSON), "pick:<key>" after each click and "tool:<name>" when
+/// a key changes the tool.
 fn start_js(base: &str) -> String {
     let base = base.trim_end_matches('/');
     format!(
         r#"
+let w;
 try {{
   if (!window.isSecureContext) throw new Error("this page (" + location.origin + ") is not a secure context, so the webview hides WebGPU");
   if (!navigator.gpu) throw new Error("this webview has no WebGPU");
   const m = await import("{base}/assets/wgpu/ses_wgpu_web.js");
   await m.default();
   window.sesWgpu = window.sesWgpu || {{}};
-  window.sesWgpu["{CANVAS}"] = await m.start("{CANVAS}", "{CHIP}", "{STATUS}", "imperial");
-  dioxus.send("ok");
+  w = await m.start("{CANVAS}", "{CHIP}", "{STATUS}", "imperial");
+  window.sesWgpu["{CANVAS}"] = w;
 }} catch (e) {{
   dioxus.send(String(e && e.message || e));
+}}
+if (w) {{
+  w.on_made(function (json) {{ dioxus.send(json); }});
+  const c = document.getElementById("{CANVAS}");
+  let tool = w.tool();
+  const watch = function () {{
+    setTimeout(function () {{
+      if (!window.sesWgpu || window.sesWgpu["{CANVAS}"] !== w) return;
+      dioxus.send("pick:" + w.picked());
+      const t = w.tool();
+      if (t !== tool) {{ tool = t; dioxus.send("tool:" + t); }}
+    }}, 0);
+  }};
+  c.addEventListener("pointerup", watch);
+  window.addEventListener("keydown", watch);
+  dioxus.send("ok");
+  await new Promise(function () {{}});
 }}
 "#
     )

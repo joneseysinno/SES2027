@@ -7,6 +7,7 @@ mod project_tree;
 mod routes;
 mod settings;
 mod shell;
+mod spacemouse;
 mod vault;
 mod windows;
 
@@ -36,6 +37,7 @@ pub enum AuthState {
 }
 
 fn main() {
+    spacemouse::start();
     let window = WindowBuilder::new()
         .with_title("SES Suite")
         .with_inner_size(LogicalSize::new(1320.0, 840.0));

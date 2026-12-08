@@ -21,7 +21,7 @@ pub mod parse;
 pub mod slope;
 pub mod tolerance;
 
-pub use format::{Format, Precision, Style};
+pub use format::{Format, Precision, Style, exact};
 pub use ladder::System;
 pub use length::Length;
 pub use parse::{ParseError, parse};

@@ -30,3 +30,5 @@ rust_decimal = { workspace = true }
 dioxus = { version = "=0.7.10", features = ["desktop", "router"] }
 tokio = { workspace = true, features = ["time"] }
 keyring = { version = "3", features = ["windows-native"] }
+# The 3D mouse (SpaceMouse), read straight from USB with no C library.
+hidapi = { version = "2.6", default-features = false, features = ["linux-native-basic-udev", "windows-native"] }

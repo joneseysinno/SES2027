@@ -16,6 +16,7 @@
 mod action;
 mod components;
 mod data;
+pub mod devices;
 mod doc;
 mod expr;
 mod fields;

@@ -9,6 +9,7 @@
 
 mod building;
 mod canvas_view;
+mod design_panel;
 mod drafting;
 mod draw_view;
 mod ledger;

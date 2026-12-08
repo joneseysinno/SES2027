@@ -23,6 +23,7 @@ use crate::camera::{Camera, Projection};
 use crate::grid::{Grid, PlanePoint, WorkPlane, ZeroMode};
 use crate::lvec::LVec3;
 use crate::readout::Readout;
+use crate::make::{Maker, Tool};
 use crate::scene::{Scene, ScenePick};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +76,8 @@ pub struct Controls {
     pub scene: Option<Scene>,
     /// The node last clicked (an index into the scene).
     pub picked: Option<usize>,
+    /// The tool a left click uses, and what it has drawn so far.
+    pub maker: Maker,
     drag: Option<Drag>,
 }
 
@@ -93,6 +96,7 @@ impl Controls {
             loupe: false,
             scene: None,
             picked: None,
+            maker: Maker::default(),
             drag: None,
         }
     }
@@ -104,6 +108,32 @@ impl Controls {
         self.picked = None;
         self.camera.up = up;
         self.home();
+    }
+
+    /// The same piece of work changed (a part was added or moved): draw
+    /// the new scene without moving the camera. The pick and the grid's
+    /// face follow their nodes by key.
+    pub fn update_scene(&mut self, scene: Scene) {
+        let key = |s: &Option<Scene>, i: usize| -> Option<String> {
+            Some(s.as_ref()?.nodes.get(i)?.key.clone())
+        };
+        let index = |s: &Scene, k: &str| s.nodes.iter().position(|n| n.key == k);
+        let picked = self.picked.and_then(|i| key(&self.scene, i));
+        let face = self
+            .grid
+            .plane
+            .reference
+            .and_then(|r| Some((key(&self.scene, r.part as usize)?, r.face)));
+        self.picked = picked.and_then(|k| index(&scene, &k));
+        self.grid.plane.reference = face.and_then(|(k, f)| {
+            Some(crate::snap::FaceRef {
+                part: index(&scene, &k)? as u64,
+                face: f,
+            })
+        });
+        self.camera.up = scene.up();
+        self.scene = Some(scene);
+        self.maker.reset();
     }
 
     /// The scene's nodes to draw now (semantic zoom).
@@ -237,12 +267,18 @@ impl Controls {
             Some(Drag::Click { .. }) => {}
             None => {}
         }
+        if self.maker.tool != Tool::Look {
+            self.tool_move(px);
+        }
         true
     }
 
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         let click = matches!(self.drag, Some(Drag::Click { .. }));
         self.drag = None;
+        if click && self.maker.tool != Tool::Look {
+            return self.tool_click(px);
+        }
         if click && let Some(hit) = self.pick(px) {
             // A part: the grid hooks onto the face that was clicked.
             let plane = self.scene.as_ref().map(|s| s.face_plane(&hit));
@@ -283,6 +319,9 @@ impl Controls {
 
     /// A key by its `KeyboardEvent.key`; true when it was used.
     pub fn key(&mut self, key: &str) -> bool {
+        if self.tool_key(key) {
+            return true;
+        }
         match key {
             "g" | "G" => self.grid.toggle(),
             "z" | "Z" => self.grid.toggle_mode(),
