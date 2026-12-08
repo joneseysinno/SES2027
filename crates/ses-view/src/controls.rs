@@ -23,6 +23,7 @@ use crate::camera::{Camera, Projection};
 use crate::grid::{Grid, PlanePoint, WorkPlane, ZeroMode};
 use crate::lvec::LVec3;
 use crate::readout::Readout;
+use crate::scene::{Scene, ScenePick};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Button {
@@ -70,6 +71,10 @@ pub struct Controls {
     /// The cursor in CSS pixels, while over the window.
     pub cursor: Option<(f64, f64)>,
     pub loupe: bool,
+    /// What is drawn, when a scene is loaded.
+    pub scene: Option<Scene>,
+    /// The node last clicked (an index into the scene).
+    pub picked: Option<usize>,
     drag: Option<Drag>,
 }
 
@@ -86,7 +91,73 @@ impl Controls {
             format: Format::default_for(system),
             cursor: None,
             loupe: false,
+            scene: None,
+            picked: None,
             drag: None,
+        }
+    }
+
+    /// Load a scene and look at all of it.
+    pub fn set_scene(&mut self, scene: Scene) {
+        let up = scene.up();
+        self.scene = Some(scene);
+        self.picked = None;
+        self.camera.up = up;
+        self.home();
+    }
+
+    /// The scene's nodes to draw now (semantic zoom).
+    pub fn drawn(&self) -> Vec<usize> {
+        self.scene
+            .as_ref()
+            .map(|s| s.visible(&self.camera))
+            .unwrap_or_default()
+    }
+
+    /// The scene node under a pixel.
+    pub fn pick(&self, px: (f64, f64)) -> Option<ScenePick> {
+        let s = self.scene.as_ref()?;
+        s.pick(&self.camera, px, &self.drawn())
+    }
+
+    /// Back to the start: all of the scene in view, or the zero.
+    fn home(&mut self) {
+        let size = self.camera.size;
+        let ortho = matches!(self.camera.projection, Projection::Ortho { .. });
+        let extent = self.scene.as_ref().and_then(|s| s.extent());
+        self.camera = match extent {
+            Some((lo, hi)) => {
+                let up = self.camera.up;
+                let centre = LVec3::from_q((lo + hi) / 2.0);
+                let r = ((hi - lo).length() / 2.0).max(640.0 * 100.0);
+                // From the south-east, a little above, far enough for the
+                // whole bounding sphere.
+                let side = if up.dot(DVec3::Z).abs() > 0.9 {
+                    DVec3::new(0.55, -0.75, 0.0)
+                } else {
+                    up.any_orthonormal_vector()
+                };
+                let dir = (side.normalize() + up * 0.55).normalize();
+                // The bounding sphere is loose for long, flat things; frame a
+                // little inside it.
+                let aspect = (size.0 / size.1.max(1.0)).min(1.0);
+                let dist = r / ((FOV_Y / 2.0).sin() * aspect.max(0.5)) * 0.8;
+                Camera::looking_at(
+                    centre + LVec3::from_q(dir * dist),
+                    centre,
+                    up,
+                    Projection::Perspective { fov_y: FOV_Y },
+                    size,
+                )
+            }
+            None => {
+                let mut c = home_camera(size);
+                c.eye = c.eye + self.grid.plane.zero;
+                c
+            }
+        };
+        if ortho {
+            self.look_down();
         }
     }
 
@@ -121,6 +192,9 @@ impl Controls {
     }
 
     fn under(&self, px: (f64, f64)) -> LVec3 {
+        if let Some(hit) = self.pick(px) {
+            return hit.at;
+        }
         match self.plane_point(px) {
             Some((_, at)) if self.in_front(at) => at,
             _ => self.pivot(),
@@ -169,6 +243,18 @@ impl Controls {
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         let click = matches!(self.drag, Some(Drag::Click { .. }));
         self.drag = None;
+        if click && let Some(hit) = self.pick(px) {
+            // A part: the grid hooks onto the face that was clicked.
+            let plane = self.scene.as_ref().map(|s| s.face_plane(&hit));
+            if let Some(plane) = plane {
+                self.grid.picked(plane);
+            }
+            self.picked = Some(hit.node);
+            return true;
+        }
+        if click {
+            self.picked = None;
+        }
         if click && let Some((_, at)) = self.plane_point(px) {
             // Nothing to pick yet: a click on the plane stands in for a
             // picked node. Parts take over in step 4.
@@ -214,16 +300,7 @@ impl Controls {
             }
             "t" | "T" => self.look_down(),
             "l" | "L" => self.loupe = !self.loupe,
-            "f" | "F" | "Home" => {
-                let size = self.camera.size;
-                let ortho = matches!(self.camera.projection, Projection::Ortho { .. });
-                self.camera = home_camera(size);
-                let p = self.grid.plane;
-                self.camera.eye = self.camera.eye + p.zero;
-                if ortho {
-                    self.look_down();
-                }
-            }
+            "f" | "F" | "Home" => self.home(),
             _ => return false,
         }
         true
@@ -293,7 +370,29 @@ impl Controls {
                 Projection::Perspective { .. } => "perspective",
             },
             if self.loupe { " · loupe" } else { "" },
-        )
+        ) + &self
+            .picked_label()
+            .map(|l| format!(" · on {l}"))
+            .unwrap_or_default()
+    }
+
+    /// How far the grid reaches when it is hooked to a part's face: the
+    /// part's size and half again, at least a few coarse lines.
+    pub fn grid_reach(&self) -> Option<Length> {
+        let face = self.grid.plane.reference?;
+        let s = self.scene.as_ref()?;
+        let n = s.nodes.get(face.part as usize)?;
+        let (lo, hi) = n.bounds()?;
+        let coarse = self.grid.levels(&self.camera, self.pivot())[2];
+        let size = (hi - lo).length() * 0.6 + coarse.quanta() as f64;
+        Some(Length::from_quanta(size.round() as i64))
+    }
+
+    /// The clicked node's name.
+    pub fn picked_label(&self) -> Option<String> {
+        let s = self.scene.as_ref()?;
+        let n = s.nodes.get(self.picked?)?;
+        Some(n.label.clone())
     }
 }
 
@@ -401,5 +500,50 @@ mod tests {
         // Straight down: the plane's normal points at the eye.
         assert!(c.camera.forward().dot(DVec3::NEG_Z) > 0.999);
         assert!(!c.key("q"));
+    }
+
+    #[test]
+    fn a_scene_is_framed_and_a_click_on_a_part_hooks_the_grid_to_it() {
+        use crate::scene::{Level, Node, Piece, Prim, Scene, Tone, at};
+        let block = Node {
+            key: "b".into(),
+            label: "Block".into(),
+            level: Level::Part,
+            tone: Tone::Concrete,
+            parent: None,
+            frame: at(LVec3::new(
+                Length::feet(40),
+                Length::feet(30),
+                Length::feet(1),
+            )),
+            pieces: vec![Piece::add(
+                Prim::Box {
+                    half: [Length::feet(2), Length::feet(2), Length::feet(1)],
+                },
+                crate::Frame::IDENTITY,
+            )],
+        };
+        let mut c = controls();
+        c.set_scene(Scene {
+            name: "s".into(),
+            up: [0.0, 0.0, 1.0],
+            nodes: vec![block.clone()],
+            notes: vec![],
+        });
+        // Framed: the block is in the middle of the window.
+        let (x, y) = c.camera.project(block.frame.pos).unwrap();
+        assert!(
+            (x - 500.0).abs() < 5.0 && (y - 400.0).abs() < 5.0,
+            "{x},{y}"
+        );
+        // Click its top: the grid lies on it, zero at a top corner.
+        let top = block.frame.pos + LVec3::new(Length::ZERO, Length::ZERO, Length::feet(1));
+        let px = c.camera.project(top).unwrap();
+        c.pointer_down(px, Button::Left, Mods::default());
+        assert!(c.pointer_up(px));
+        assert_eq!(c.picked, Some(0));
+        assert_eq!(c.grid.plane.zero.z, Length::feet(2));
+        assert!(c.grid_reach().is_some());
+        assert!(c.status().ends_with("on Block"));
     }
 }

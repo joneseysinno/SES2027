@@ -23,6 +23,7 @@ pub mod grid;
 pub mod lvec;
 pub mod pick;
 pub mod readout;
+pub mod scene;
 pub mod snap;
 
 pub use camera::{Camera, Projection, Ray};
@@ -32,6 +33,7 @@ pub use grid::{Grid, GridUniforms, PlanePoint, WorkPlane, ZeroMode};
 pub use lvec::LVec3;
 pub use pick::{BoxField, Field, Hit, PartRef};
 pub use readout::Readout;
+pub use scene::{Level, Node, Piece, Prim, Scene, ScenePick, Tone};
 pub use snap::{Candidate, FaceRef, Proposal, SnapKind};
 
 /// Millimetres per quantum, for the f32 numbers the GPU receives.

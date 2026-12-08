@@ -293,6 +293,9 @@ fn sections_and_views_come_from_the_fields() {
         "every solid has points"
     );
     assert!(v.solids.iter().map(|s| s.count).sum::<usize>() <= crate::view::MAX_VIEW_POINTS + 5000);
+    // The drafting window's scene: the assembly, its 25 parts, 30 welds.
+    let scene = w.draft.scene(&dft, a.id).unwrap();
+    assert_eq!(scene.nodes.len(), 1 + 25 + 30);
 }
 
 #[test]
@@ -480,6 +483,9 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
     // Sheets come from it.
     let svg = w.draft.sheet_svg(&eng, project, "S-1").unwrap();
     assert!(svg.contains("FRAMING PLAN") && svg.contains("data-node"));
+    // So does the drafting window's scene.
+    let scene = w.draft.building_scene(&eng, project).unwrap();
+    assert!(scene.nodes.iter().any(|n| n.level == ses_view::Level::Assembly));
     // Someone who does not draft cannot change it.
     let outsider = person(&w, "Olive", &[Role::Accountant]);
     assert!(

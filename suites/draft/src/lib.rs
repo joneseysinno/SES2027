@@ -23,6 +23,7 @@ pub mod index;
 mod meta;
 pub mod model;
 pub mod relate;
+pub mod scene;
 pub mod sdf;
 pub mod slice;
 pub mod starters;

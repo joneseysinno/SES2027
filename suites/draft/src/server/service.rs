@@ -460,6 +460,12 @@ impl DraftService {
         Ok((*self.relations_of(id, &rec)).clone())
     }
 
+    /// The assembly as the drafting window draws it (ADR 0026).
+    pub fn scene(&self, p: &Principal, id: NodeRef) -> SesResult<ses_view::Scene> {
+        let (rec, _) = self.read(p, id)?;
+        Ok(crate::scene::from_assembly(&rec.assembly))
+    }
+
     pub fn view(&self, p: &Principal, id: NodeRef, spacing: Option<f64>) -> SesResult<ViewDto> {
         let (rec, _) = self.read(p, id)?;
         let asked = spacing.unwrap_or(VIEW_SPACING);

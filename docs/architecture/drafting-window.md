@@ -30,7 +30,20 @@ Rules:
 | One frame's GPU numbers | `ses_wgpu::FrameGpu::new(&FrameInputs { camera, grid, pivot, cursor, loupe, dpr, theme })` |
 | Draw to a canvas or window | `ses_wgpu::Window::new(surface, ..)`, `resize`, `render(&frame, bg)` |
 | Draw to memory | `ses_wgpu::Offscreen::render(size, &frame, bg)` returns RGBA8 |
-| In the desktop app | `suite_draft_ui::DraftWindow` ("Drafting window (preview)" tab) |
+| In the desktop app | `suite_draft_ui::DraftWindow { project }` ("Drafting window (preview)" tab; Building or one field assembly) |
+
+## Scenes (ADR 0026)
+
+| Need | Use |
+| --- | --- |
+| What is drawn | `ses_view::Scene`: nodes (system > assembly > element > part), `Frame` + `Piece`s (box, cylinder, sphere, extrusion with holes; add/cut/round) |
+| Build one | `suite_draft::scene::from_assembly(&asm)`, `from_building(name, &tree, &solved)`; served at `/api/draft/assemblies/{id}/scene` and `/api/draft/projects/{id}/building/scene` |
+| Semantic zoom | `Scene::visible(&cam)` (a node opens while a child is ≥ `FOLD_PX` thick on screen) |
+| Click a part | `Scene::pick`, `Scene::face_plane` (grid on the face, zero at the part's corner); `Controls` does both |
+| GPU | `ses_wgpu::ScenePack::new(&scene)` once, `pack.instances(..)` per frame, `Renderer::set_scene` / `set_instances` |
+| Look at a scene without a browser | `cargo run -p ses-wgpu --example scene -- scene.json out.ppm [keys] [click x,y] [hover x,y]` |
+
+The window: `win.set_scene(json)`, `win.picked()` (the clicked node's key).
 
 Keys: middle-drag orbit, shift+middle or right-drag pan, wheel zoom, click
 the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
@@ -48,6 +61,8 @@ skip with a note. `SES_WGPU_SHOTS=<dir>` writes each frame as a picture.
 
 Rules:
 
+* A scene is view state: never store it. Add a new kind of thing by adding
+  it to a scene builder, not a mesh.
 * `ses-wgpu` only draws. Anything you would want in a test without a GPU
   (what a key does, what the chip says) goes in `ses-view`.
 * No WebGL path. Where WebGPU is missing, say so; the native window is the

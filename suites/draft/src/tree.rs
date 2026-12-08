@@ -31,7 +31,7 @@ pub mod draw;
 pub mod library;
 pub mod rickert;
 pub mod sheet;
-mod solve;
+pub mod solve;
 pub mod svg;
 #[cfg(test)]
 mod tests;

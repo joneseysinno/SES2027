@@ -995,6 +995,26 @@ impl DraftService {
         self.get_tree(p, project)
     }
 
+    /// The building as the drafting window draws it (ADR 0026): its
+    /// assemblies and every placed element, worked out for this revision.
+    pub fn building_scene(&self, p: &Principal, project: NodeRef) -> SesResult<ses_view::Scene> {
+        let dto = self.get_tree(p, project)?;
+        let Some(b) = dto.building else {
+            return Err(SesError::NotFound(
+                "This project has no building yet: add it on the criteria geometry screen".into(),
+            ));
+        };
+        let s: ses_criteria::parts::Structure = serde_json::from_value(b)
+            .map_err(|e| SesError::Internal(format!("building did not read: {e}")))?;
+        let solved = dto.tree.solve(&s);
+        let name = self
+            .work
+            .summary(project)
+            .map(|x| x.name)
+            .unwrap_or_default();
+        Ok(crate::scene::from_building(&name, &dto.tree, &solved))
+    }
+
     /// One sheet of the project's set as SVG.
     pub fn sheet_svg(&self, p: &Principal, project: NodeRef, number: &str) -> SesResult<String> {
         let dto = self.get_tree(p, project)?;
