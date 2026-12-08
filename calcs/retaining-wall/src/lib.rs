@@ -51,7 +51,10 @@ pub const ID: &str = "retaining_wall";
 ///    base bars cut off per 7.7.3, hooked into the footing (ℓ_dh checked and
 ///    the footing sized for it); P–Δ results reported.
 /// 6: a pinned propped wall sits centred on its footing.
-pub const VERSION: u32 = 6;
+/// 7: a cantilever stem may have one curtain (ACI 318-19 11.7.2.3 exempts
+///    cantilever retaining walls), at the soil face or centered; the designer
+///    tries each layout and keeps the cheapest that passes.
+pub const VERSION: u32 = 7;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

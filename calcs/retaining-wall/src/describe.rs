@@ -480,6 +480,23 @@ pub fn schema() -> Schema {
         .help("Blank lets the designer choose the thickness.")
         .drives(&[MOMENT, SHEAR]),
         InputSpec::new("/design/max_bar", "Largest bar allowed", "design", bars()),
+        InputSpec::new(
+            "/design/curtain",
+            "Stem curtains",
+            "design",
+            Kind::Choice {
+                options: vec![
+                    ses_calc::schema::Choice { value: Value::Null, label: "Designer".into() },
+                    ses_calc::schema::Choice { value: json!("Double"), label: "Two curtains".into() },
+                    ses_calc::schema::Choice { value: json!("SoilFace"), label: "One, at the soil face".into() },
+                    ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into() },
+                ],
+            },
+        )
+        .help("Designer tries each and keeps the cheapest that passes. A cantilever retaining wall may have one curtain at any thickness.")
+        .code(aci("11.7.2.3", "Two layers for walls over 10 in., except cantilever retaining walls"))
+        .when(cantilever())
+        .drives(&[MOMENT]),
         // --- reinforcement what-if ----------------------------------------------
         InputSpec::new("/design/overrides/stem_soil/bar", "Stem bars, soil face", "whatif", bars_or_designer())
             .drives(&[MOMENT]),
@@ -580,20 +597,31 @@ pub fn sketch(i: &Inputs) -> Sketch {
         toe = 0.0;
     }
     if i.wall.backfill > i.wall.height + 1e-9 {
-        s.warnings.push("The retained height is above the top of the stem.".into());
+        s.warnings
+            .push("The retained height is above the top of the stem.".into());
     }
     let (x0, x1) = (toe, toe + t); // exposed face, soil face
     let size = h.max(b);
     let off = size * 0.07;
 
     // Soil behind (drawn first, under the concrete).
-    let slope = if cant { i.cant.slope.clamp(0.0, 60.0) } else { 0.0 };
+    let slope = if cant {
+        i.cant.slope.clamp(0.0, 60.0)
+    } else {
+        0.0
+    };
     let run = size * 0.35;
     let rise = run * slope.to_radians().tan();
     let back = b.max(x1 + run) + size * 0.15;
     s.items.push(Item::Region {
         id: "backfill".into(),
-        points: vec![[x1, -tf], [back, -tf], [back, hb + rise], [x1 + run, hb + rise], [x1, hb]],
+        points: vec![
+            [x1, -tf],
+            [back, -tf],
+            [back, hb + rise],
+            [x1 + run, hb + rise],
+            [x1, hb],
+        ],
         fill: Fill::Soil,
     });
     // Soil in front.
@@ -604,9 +632,21 @@ pub fn sketch(i: &Inputs) -> Sketch {
         points: vec![[front, -tf], [x0, -tf], [x0, hs], [front, hs]],
         fill: Fill::Soil,
     });
-    s.items.push(Item::Line { a: [front, hs], b: [x0, hs], stroke: Stroke::Ground });
-    s.items.push(Item::Line { a: [x1, hb], b: [x1 + run, hb + rise], stroke: Stroke::Ground });
-    s.items.push(Item::Line { a: [x1 + run, hb + rise], b: [back, hb + rise], stroke: Stroke::Ground });
+    s.items.push(Item::Line {
+        a: [front, hs],
+        b: [x0, hs],
+        stroke: Stroke::Ground,
+    });
+    s.items.push(Item::Line {
+        a: [x1, hb],
+        b: [x1 + run, hb + rise],
+        stroke: Stroke::Ground,
+    });
+    s.items.push(Item::Line {
+        a: [x1 + run, hb + rise],
+        b: [back, hb + rise],
+        stroke: Stroke::Ground,
+    });
 
     // Concrete.
     s.items.push(Item::Region {
@@ -665,7 +705,11 @@ pub fn sketch(i: &Inputs) -> Sketch {
         a: [x0, h],
         b: [x1, h],
         // Above the load arrow on the stem, when there is one.
-        offset: if top_load(i) > 0.0 { off * 1.5 + size * 0.12 } else { off },
+        offset: if top_load(i) > 0.0 {
+            off * 1.5 + size * 0.12
+        } else {
+            off
+        },
         text: format!("t = {}", ft_in(t)),
         input: Some("/wall/thickness".into()),
     });
@@ -745,7 +789,11 @@ pub fn sketch(i: &Inputs) -> Sketch {
     if surcharge > 0.0 {
         for k in 0..3 {
             let x = x1 + run * 0.2 + (back - x1 - run * 0.2) * (k as f64) / 2.0;
-            let y = if x < x1 + run { hb + rise * (x - x1) / run } else { hb + rise };
+            let y = if x < x1 + run {
+                hb + rise * (x - x1) / run
+            } else {
+                hb + rise
+            };
             s.items.push(Item::Arrow {
                 // The middle arrow carries the label and, when nothing sits on
                 // the stem, the link to the load table.
@@ -756,7 +804,11 @@ pub fn sketch(i: &Inputs) -> Sketch {
                 },
                 at: [x, y],
                 dir: [0.0, -arrow * 0.6],
-                text: if k == 1 { format!("{surcharge:.0} psf") } else { String::new() },
+                text: if k == 1 {
+                    format!("{surcharge:.0} psf")
+                } else {
+                    String::new()
+                },
                 input: Some("/loads/lines".into()),
             });
         }
@@ -805,6 +857,10 @@ mod tests {
                     // Left out until the engineer fixes a bar (see the next test).
                     continue;
                 }
+                if spec.path == "/design/curtain" {
+                    // Left out until the engineer fixes the layout.
+                    continue;
+                }
                 if spec.path == "/cant/friction" || spec.path == "/design/thickness" {
                     // Option<f64>: present as null.
                     assert!(v.pointer(&spec.path).is_some(), "{}", spec.path);
@@ -847,7 +903,11 @@ mod tests {
         let s = schema();
         let sketch = sketch(&Inputs::cantilever_example());
         for spec in &s.inputs {
-            assert!(s.groups.iter().any(|g| g.id == spec.group), "{}", spec.group);
+            assert!(
+                s.groups.iter().any(|g| g.id == spec.group),
+                "{}",
+                spec.group
+            );
             if let Some(id) = &spec.sketch {
                 if id == "slab" || id == "wind" {
                     continue; // drawn only when present
@@ -858,11 +918,13 @@ mod tests {
                 );
             }
         }
-        let labels: Vec<_> = crate::governing(&crate::evaluate_retaining_wall(
-            &Inputs::cantilever_example(),
-            &ses_criteria::DesignCriteria::default(),
+        let labels: Vec<_> = crate::governing(
+            &crate::evaluate_retaining_wall(
+                &Inputs::cantilever_example(),
+                &ses_criteria::DesignCriteria::default(),
+            )
+            .sheet,
         )
-        .sheet)
         .into_iter()
         .map(|g| g.label)
         .collect();
@@ -872,7 +934,10 @@ mod tests {
             }
         }
         for l in labels {
-            assert!(ALL.contains(&l.as_str()), "governing label {l} is not in the schema");
+            assert!(
+                ALL.contains(&l.as_str()),
+                "governing label {l} is not in the schema"
+            );
         }
     }
 

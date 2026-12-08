@@ -404,6 +404,41 @@ pub struct Wall {
     /// before this option existed load unchanged.
     #[serde(default)]
     pub base: BaseFixity,
+    /// Vertical reinforcement layout of a cantilever stem. A propped wall is
+    /// always two layers. Defaults to two layers so saved walls load unchanged.
+    #[serde(default, skip_serializing_if = "Curtain::is_double")]
+    pub curtain: Curtain,
+}
+
+/// How the vertical bars of a cantilever stem are laid out. ACI 318-19
+/// 11.7.2.3 asks for two layers only in walls thicker than 10 in., and exempts
+/// cantilever retaining walls at any thickness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Curtain {
+    /// A layer at each face: `vert_outside` at the soil face, `vert_inside` at the exposed face.
+    #[default]
+    Double,
+    /// One layer (`vert_outside`) at the soil-face cover.
+    SoilFace,
+    /// One layer (`vert_outside`) at mid-thickness.
+    Center,
+}
+
+impl Curtain {
+    pub const ALL: [Curtain; 3] = [Curtain::Double, Curtain::SoilFace, Curtain::Center];
+    pub fn is_double(&self) -> bool {
+        *self == Curtain::Double
+    }
+    pub fn single(self) -> bool {
+        self != Curtain::Double
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Curtain::Double => "Two curtains",
+            Curtain::SoilFace => "Single curtain, soil face",
+            Curtain::Center => "Single curtain, centered",
+        }
+    }
 }
 
 /// Load class of ACI 318-19 5.3.1. The class chooses the load factor.
@@ -683,6 +718,10 @@ pub struct DesignBrief {
     /// everything else around it and every check runs against it.
     #[serde(default, skip_serializing_if = "BarOverrides::is_empty")]
     pub overrides: BarOverrides,
+    /// Stem curtain layout to keep (cantilever only). None lets the designer
+    /// try each and keep the cheapest that passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curtain: Option<Curtain>,
 }
 
 impl Default for DesignBrief {
@@ -691,6 +730,7 @@ impl Default for DesignBrief {
             thickness: None,
             max_bar: Bar::N9,
             overrides: BarOverrides::default(),
+            curtain: None,
         }
     }
 }
@@ -869,6 +909,7 @@ impl Default for Inputs {
                 },
                 base_bars: None,
                 base: BaseFixity::Pinned,
+                curtain: Curtain::Double,
             },
             soil: Soil {
                 preset: "silty-sand".into(),

@@ -25,7 +25,7 @@ use crate::calc::{
     ie_table, long_steel, min_footing_width, proportions_ok, soil_properties_step, strength_combos,
 };
 use crate::inputs::{
-    Factors, Inputs, LateralMode, LoadKind, LoadPlace, SeismicMethod, WallType,
+    Curtain, Factors, Inputs, LateralMode, LoadKind, LoadPlace, SeismicMethod, WallType,
 };
 use crate::rebar::Bar;
 use crate::refs::{Source, aci, asce, bowles, bowles_confirm, cite, ibc};
@@ -35,7 +35,7 @@ use std::f64::consts::PI;
 /// Effective length factor of a stem fixed at the footing and free at the top.
 /// 2.0 in theory; 2.1 is the usual design value for imperfect base fixity.
 pub(crate) const K_CANTILEVER: f64 = 2.1;
-/// Minimum stem thickness used by the designer, in. (practical, for two layers of bars).
+/// Minimum stem thickness used by the designer, in. (practical, for the base dowels).
 pub(crate) const MIN_STEM_THICKNESS: f64 = 8.0;
 
 /// What the drawings need from a cantilever analysis.
@@ -294,8 +294,15 @@ impl Model {
             hh,
         );
         // On the stem: the same method over Hₛ, as a trapezoid.
-        let (dkh, _, _, _, _) =
-            seismic_coefs(s.seismic, kh, s.gamma, phi, beta, ka_rankine, s.seismic_coef);
+        let (dkh, _, _, _, _) = seismic_coefs(
+            s.seismic,
+            kh,
+            s.gamma,
+            phi,
+            beta,
+            ka_rankine,
+            s.seismic_coef,
+        );
         let (se_top, se_bot) = trapezoid(0.5 * s.gamma * hs * hs * dkh, hs, frac);
 
         let (mu, mu_default) = match c.friction {
@@ -443,7 +450,11 @@ impl Model {
 
     /// Height of the inertia force above the bottom of the footing, ft.
     pub(crate) fn y_ir(&self) -> f64 {
-        if self.pir > 0.0 { self.mir / self.pir } else { 0.0 }
+        if self.pir > 0.0 {
+            self.mir / self.pir
+        } else {
+            0.0
+        }
     }
 
     /// Stem shear and moment at height y from the full (unfactored) increment
@@ -517,7 +528,11 @@ impl Model {
         let (vg, vq, mg, mq) = self.stem_parts(y);
         let arm = (self.l - y).max(0.0);
         // ΔP_AE on the stem: the trapezoid over Hₛ, with the combination's factor.
-        let fe = if self.delta_pah > 0.0 { l.pe / self.delta_pah } else { 0.0 };
+        let fe = if self.delta_pah > 0.0 {
+            l.pe / self.delta_pah
+        } else {
+            0.0
+        };
         let (ve, me) = self.stem_e(y);
         // Stem inertia, with the combination's factor on P_IR.
         let fi = if self.pir > 0.0 { l.pi / self.pir } else { 0.0 };
@@ -716,8 +731,7 @@ pub(crate) fn mononobe_okabe_kae(phi: f64, beta: f64, delta: f64, kh: f64) -> Op
     if den_cos <= 0.0 {
         return None;
     }
-    let ratio = (phi + delta).sin() * (phi - beta - psi).sin()
-        / ((delta + psi).cos() * beta.cos());
+    let ratio = (phi + delta).sin() * (phi - beta - psi).sin() / ((delta + psi).cos() * beta.cos());
     if ratio < 0.0 {
         return None;
     }
@@ -751,7 +765,11 @@ pub(crate) fn seismic_coefs(
         SeismicMethod::SeedWhitman => (0.75 * kh.max(0.0), 0.0, 0.0, 0.6, false),
         SeismicMethod::Wood => (2.0 * kh.max(0.0), 0.0, 0.0, 0.58, false),
         SeismicMethod::ReportPressure => {
-            let dk = if gamma > 0.0 { 2.0 * coef.max(0.0) / gamma } else { 0.0 };
+            let dk = if gamma > 0.0 {
+                2.0 * coef.max(0.0) / gamma
+            } else {
+                0.0
+            };
             (dk, 0.0, 0.0, 0.5, false)
         }
         SeismicMethod::MononobeOkabe => {
@@ -1227,19 +1245,65 @@ fn phi_flexure(et: f64, ety: f64) -> f64 {
     }
 }
 
-/// Effective depth of the exposed-face bars, in.
+/// The stem has one curtain of vertical bars (`vert_outside`), not two.
+pub(crate) fn single(inp: &Inputs) -> bool {
+    inp.kind == WallType::Cantilever && inp.wall.curtain.single()
+}
+
+/// Number of horizontal bar layers in the stem.
+pub(crate) fn horiz_layers(inp: &Inputs) -> f64 {
+    if single(inp) { 1.0 } else { 2.0 }
+}
+
+/// Distance from the soil face to the centre of the soil-face (or only) layer, in.
+pub(crate) fn soil_layer_pos(inp: &Inputs) -> f64 {
+    let w = &inp.wall;
+    if inp.kind == WallType::Cantilever && w.curtain == Curtain::Center {
+        w.thickness / 2.0
+    } else {
+        w.cover_outside + w.vert_outside.bar.dia() / 2.0
+    }
+}
+
+/// Clear cover from (soil face, exposed face) to the vertical bars nearest it, in.
+pub(crate) fn clear_covers(inp: &Inputs) -> (f64, f64) {
+    let w = &inp.wall;
+    if single(inp) {
+        let p = soil_layer_pos(inp);
+        let r = w.vert_outside.bar.dia() / 2.0;
+        (p - r, w.thickness - p - r)
+    } else {
+        (w.cover_outside, w.cover_inside)
+    }
+}
+
+/// Effective depth of the exposed-face (tension) steel, in.: the exposed-face
+/// bars, or with one curtain the depth of that curtain from the soil face.
 pub(crate) fn front_depth(inp: &Inputs) -> f64 {
     let w = &inp.wall;
-    w.thickness - w.cover_inside - w.vert_inside.bar.dia() / 2.0
+    if single(inp) {
+        soil_layer_pos(inp)
+    } else {
+        w.thickness - w.cover_inside - w.vert_inside.bar.dia() / 2.0
+    }
+}
+
+/// Steel that resists exposed-face tension, in²/ft.
+pub(crate) fn front_steel(inp: &Inputs) -> f64 {
+    if single(inp) {
+        inp.wall.vert_outside.as_per_ft()
+    } else {
+        inp.wall.vert_inside.as_per_ft()
+    }
 }
 
 pub(crate) fn stem(inp: &Inputs, m: &Model) -> Stem {
     let w = &inp.wall;
     let (fc, fy, h) = (w.fc, w.fy, w.thickness);
-    let d = h - w.cover_outside - w.vert_outside.bar.dia() / 2.0;
+    let d = h - soil_layer_pos(inp);
     let as_t = w.vert_outside.as_per_ft();
     let d_front = front_depth(inp);
-    let as_front = w.vert_inside.as_per_ft();
+    let as_front = front_steel(inp);
     let ec = 57000.0 * fc.sqrt();
     let ig = 12.0 * h.powi(3) / 12.0;
     // (EI)eff = 0.4 Ec Ig / (1 + β), β = 1.0: the lateral earth pressure is sustained.
@@ -1368,9 +1432,23 @@ pub(crate) fn front_spacing_max(inp: &Inputs, tension: bool) -> f64 {
     let w = &inp.wall;
     let s_max = (3.0 * w.thickness).min(18.0);
     if tension {
-        s_max.min(crack_spacing(w.fy, w.cover_inside))
+        s_max.min(crack_spacing(w.fy, clear_covers(inp).1))
     } else {
         s_max
+    }
+}
+
+/// Largest spacing allowed for the soil-face (or only) vertical layer, in.:
+/// crack control from the soil face, and with one curtain also from the
+/// exposed face when that face is in tension.
+pub(crate) fn soil_spacing_max(inp: &Inputs, front_tension: bool) -> f64 {
+    let w = &inp.wall;
+    let s_max = (3.0 * w.thickness).min(18.0);
+    let s = s_max.min(crack_spacing(w.fy, clear_covers(inp).0));
+    if single(inp) && front_tension {
+        s.min(front_spacing_max(inp, true))
+    } else {
+        s
     }
 }
 
@@ -1378,9 +1456,9 @@ pub(crate) fn front_spacing_max(inp: &Inputs, tension: bool) -> f64 {
 pub(crate) fn stem_spacing_ok(inp: &Inputs) -> bool {
     let w = &inp.wall;
     let s_max = (3.0 * w.thickness).min(18.0);
-    let s_cr = crack_spacing(w.fy, w.cover_outside);
-    w.vert_outside.spacing <= s_max.min(s_cr) + 1e-9
-        && w.vert_inside.spacing <= front_spacing_max(inp, front_tension(inp)) + 1e-9
+    let ft = front_tension(inp);
+    w.vert_outside.spacing <= soil_spacing_max(inp, ft) + 1e-9
+        && (single(inp) || w.vert_inside.spacing <= front_spacing_max(inp, ft) + 1e-9)
         && w.horiz.spacing <= s_max + 1e-9
 }
 
@@ -1389,17 +1467,28 @@ pub(crate) fn exposed_cover(bar: Bar) -> f64 {
     if bar.number() >= 6 { 2.0 } else { 1.5 }
 }
 
+/// Cover on both stem faces, Table 20.5.1.3.1.
+pub(crate) fn covers_ok(inp: &Inputs) -> bool {
+    let w = &inp.wall;
+    let (c_soil, c_front) = clear_covers(inp);
+    let front_bar = if single(inp) {
+        w.vert_outside.bar
+    } else {
+        w.vert_inside.bar
+    };
+    c_soil >= exposed_cover(w.vert_outside.bar) - 1e-9 && c_front >= exposed_cover(front_bar) - 1e-9
+}
+
 pub(crate) fn stem_detailing_ok(inp: &Inputs) -> bool {
     let w = &inp.wall;
     let small_h = w.horiz.bar.number() <= 5 && w.fy >= 60000.0;
     let rho_t_min = if small_h { 0.0020 } else { 0.0025 };
-    let rho_t = 2.0 * w.horiz.as_per_ft() / (12.0 * w.thickness);
+    let rho_t = horiz_layers(inp) * w.horiz.as_per_ft() / (12.0 * w.thickness);
     let st_min = slab_rho_min(w.fy) * 12.0 * w.thickness;
     w.vert_outside.as_per_ft() >= st_min - 1e-9
         && rho_t >= rho_t_min - 1e-9
         && stem_spacing_ok(inp)
-        && w.cover_outside >= exposed_cover(w.vert_outside.bar) - 1e-9
-        && w.cover_inside >= exposed_cover(w.vert_inside.bar) - 1e-9
+        && covers_ok(inp)
         && w.thickness >= MIN_STEM_THICKNESS - 1e-9
 }
 
@@ -1450,7 +1539,11 @@ pub(crate) fn hook_for(inp: &Inputs, l: crate::rebar::Layer) -> Hook {
 /// ψ_r for a hooked bar, ACI 318-19 Table 25.4.3.2, with no confining ties:
 /// 1.0 for No. 11 and smaller bars at s ≥ 6d_b, otherwise 1.6.
 pub(crate) fn psi_r(bar_number: u32, db: f64, s: f64) -> f64 {
-    if bar_number <= 11 && s >= 6.0 * db - 1e-9 { 1.0 } else { 1.6 }
+    if bar_number <= 11 && s >= 6.0 * db - 1e-9 {
+        1.0
+    } else {
+        1.6
+    }
 }
 
 /// Tension development length of the soil-face bars, ACI 318-19 Eq. (25.4.2.4a),
@@ -1460,7 +1553,8 @@ pub(crate) fn lap(inp: &Inputs) -> (f64, f64, f64) {
     let bar = w.vert_outside.bar;
     let db = bar.dia();
     let psi_s = if bar.number() <= 6 { 0.8 } else { 1.0 };
-    let cb = (w.cover_outside + db / 2.0).min(w.vert_outside.spacing / 2.0);
+    let p = soil_layer_pos(inp);
+    let cb = p.min(w.thickness - p).min(w.vert_outside.spacing / 2.0);
     let conf = (cb / db).min(2.5);
     let ld = (3.0 / 40.0 * w.fy / w.fc.sqrt() * psi_s / conf * db).max(12.0);
     (ld, 1.3 * ld, conf)
@@ -1762,7 +1856,9 @@ pub(crate) fn front_passes(inp: &Inputs) -> bool {
         .iter()
         .filter(|r| r.front)
         .all(|r| r.ratio <= 1.0000001)
-        && inp.wall.vert_inside.spacing <= front_spacing_max(inp, st.gov_front.is_some()) + 1e-9
+        && (single(inp)
+            || inp.wall.vert_inside.spacing
+                <= front_spacing_max(inp, st.gov_front.is_some()) + 1e-9)
 }
 
 /// Stem checks only (flexure, shear, reinforcement limits). Independent of the footing.
@@ -1814,8 +1910,14 @@ pub(crate) fn add_seismic_earth_steps(
 ) {
     let code = || {
         vec![
-            ibc("1803.5.12", "Lateral earth pressures due to earthquake motions (SDC D, E, F)"),
-            asce("11.8.3", "Geotechnical investigation, SDC D to F: dynamic earth pressure; PGA_M = F_PGA PGA"),
+            ibc(
+                "1803.5.12",
+                "Lateral earth pressures due to earthquake motions (SDC D, E, F)",
+            ),
+            asce(
+                "11.8.3",
+                "Geotechnical investigation, SDC D to F: dynamic earth pressure; PGA_M = F_PGA PGA",
+            ),
         ]
     };
     let kh_note = "k_h is prefilled from the project PGA_M as the design-earthquake PGA (⅔ PGA_M, ASCE 7 §11.4.5), halved for a wall that can move 1 to 2 in. (AASHTO LRFD 11.6.5.2.2); the stored value is what the sheet uses.";
@@ -1835,8 +1937,16 @@ pub(crate) fn add_seismic_earth_steps(
         }
         SeismicMethod::SeedWhitman => {
             let mut refs = code();
-            refs.push(cite(Source::SeedWhitman, "", "ΔK_AE ≈ ¾ k_h, resultant about 0.6H above the base"));
-            refs.push(cite(Source::Aashto, "11.6.5", "Seismic earth pressure on walls"));
+            refs.push(cite(
+                Source::SeedWhitman,
+                "",
+                "ΔK_AE ≈ ¾ k_h, resultant about 0.6H above the base",
+            ));
+            refs.push(cite(
+                Source::Aashto,
+                "11.6.5",
+                "Seismic earth pressure on walls",
+            ));
             b.add(
                 Group::Soil,
                 "Seed–Whitman seismic earth-pressure increment",
@@ -1866,9 +1976,17 @@ pub(crate) fn add_seismic_earth_steps(
         }
         SeismicMethod::MononobeOkabe => {
             let mut refs = code();
-            refs.push(cite(Source::MononobeOkabe, "", "Coulomb wedge with the pseudo-static force k_h W"));
+            refs.push(cite(
+                Source::MononobeOkabe,
+                "",
+                "Coulomb wedge with the pseudo-static force k_h W",
+            ));
             refs.push(cite(Source::Aashto, "A11.3.1", "Mononobe–Okabe K_AE"));
-            refs.push(cite(Source::Nchrp611, "Ch. 7", "Seismic earth pressure on retaining walls; M–O and its limits"));
+            refs.push(cite(
+                Source::Nchrp611,
+                "Ch. 7",
+                "Seismic earth pressure on retaining walls; M–O and its limits",
+            ));
             b.add(
                 Group::Soil,
                 "Mononobe–Okabe seismic earth-pressure coefficient",
@@ -1898,7 +2016,11 @@ pub(crate) fn add_seismic_earth_steps(
         }
         SeismicMethod::Wood => {
             let mut refs = code();
-            refs.push(cite(Source::Wood, "", "Nonyielding wall on a rigid base: ΔP ≈ k_h γ H², resultant about 0.58H"));
+            refs.push(cite(
+                Source::Wood,
+                "",
+                "Nonyielding wall on a rigid base: ΔP ≈ k_h γ H², resultant about 0.58H",
+            ));
             b.add(
                 Group::Soil,
                 "Wood seismic earth-pressure increment (wall that cannot yield)",
@@ -2252,7 +2374,11 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 String::new()
             };
             rows.push(format!("ΣM_O,{t} = {terms}{slab}"));
-            rows.push(format!("FS_OT,{t} = {} / {}", f0(stab.m_r + l.pev * m.b), f0(c.m_o)));
+            rows.push(format!(
+                "FS_OT,{t} = {} / {}",
+                f0(stab.m_r + l.pev * m.b),
+                f0(c.m_o)
+            ));
             let parts = if c.seismic {
                 format!(
                     "P_t = {} ;  ΔP_E = {} ;  P_IR = {} plf",
@@ -2263,7 +2389,12 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             } else {
                 format!("P_t = {} plf", f0(l.p))
             };
-            res.push(format!("ΣM_O,{t} = {} lb-ft/ft  ({}, {})", f0(c.m_o), c.name, parts));
+            res.push(format!(
+                "ΣM_O,{t} = {} lb-ft/ft  ({}, {})",
+                f0(c.m_o),
+                c.name,
+                parts
+            ));
             res.push(format!(
                 "FS_OT,{t} = {} ≥ {}",
                 f2(c.fs_ot),
@@ -2277,7 +2408,10 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                 if l.pi > 0.0 {
                     d += &format!(" + {}", f0(l.pi));
                 }
-                rows.push(format!("FS_SL,{t} = {} / ({d})", f0(m.mu * (stab.n + l.pev) + m.pp)));
+                rows.push(format!(
+                    "FS_SL,{t} = {} / ({d})",
+                    f0(m.mu * (stab.n + l.pev) + m.pp)
+                ));
                 res.push(format!(
                     "FS_SL,{t} = {} ≥ {}",
                     f2(c.fs_sl),
@@ -2517,8 +2651,12 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         Group::WallFlexure,
         "Effective depth and steel, soil face",
         vec![aci("22.2.1", "Flexural strength: design assumptions"), aci("13.3.7.3", "Flexural reinforcement at the base of the stem developed into the footing")],
-        "d = h − cover − d_b/2 ;  A_s = A_b × 12 / s",
-        format!("d = {} − {} − {}/2 ;  A_s = {} × 12 / {}", f2(w.thickness), f2(w.cover_outside), f3(w.vert_outside.bar.dia()), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing)),
+        if w.curtain == Curtain::Center { "d = h/2 (single curtain, centered) ;  A_s = A_b × 12 / s" } else { "d = h − cover − d_b/2 ;  A_s = A_b × 12 / s" },
+        if w.curtain == Curtain::Center {
+            format!("d = {}/2 ;  A_s = {} × 12 / {}", f2(w.thickness), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing))
+        } else {
+            format!("d = {} − {} − {}/2 ;  A_s = {} × 12 / {}", f2(w.thickness), f2(w.cover_outside), f3(w.vert_outside.bar.dia()), f2(w.vert_outside.bar.area()), f2(w.vert_outside.spacing))
+        },
         format!("d = {} in. ;  A_s = {} in²/ft  ({})", f2(st.d), f3(st.as_t), w.vert_outside.label()),
         check_bool(st.d > 0.0, "effective depth is positive".into()),
         "The soil-face vertical bars are the tension steel of the stem. They run full height here; cutting half of them off up the stem is a common economy that is not calculated.",
@@ -2588,8 +2726,12 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
                     Group::WallFlexure,
                     "Exposed-face flexure: load at the top toward the backfill",
                     vec![aci(&format!("Table 5.3.1, {}", c.loc), "Load combinations; H at 0.9 where it counteracts"), aci("22.2.2.4.1", "Equivalent rectangular stress block"), aci("R11.8.3.1", "A_se = A_s + (P_u/f_y)(h/2)/d")],
-                    "M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = h − cover − d_b/2 ;  A_se = A′_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua",
-                    format!("M_ua = {} ;  d′ = {} − {} − {}/2 = {} in. ;  A′_s = {} in²/ft ({}) ;  A_se = {} ;  a = {} in. ;  δ = {}", mua_subst(c), f2(w.thickness), f2(w.cover_inside), f3(w.vert_inside.bar.dia()), f2(st.d_front), f3(st.as_front), w.vert_inside.label(), f3(r.ase), f3(r.a), f3(r.delta)),
+                    if single(inp) { "M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = depth of the single curtain from the soil face ;  A_se = A_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua" } else { "M_ua = |0.9 M_γ − γ_t P_t ℓ| ;  d′ = h − cover − d_b/2 ;  A_se = A′_s + (P_u/f_y)(h/2)/d′ ;  φM_n = φ A_se f_y (d′ − a/2) ≥ δ M_ua" },
+                    if single(inp) {
+                        format!("M_ua = {} ;  d′ = {} in. (single curtain) ;  A_s = {} in²/ft ({}) ;  A_se = {} ;  a = {} in. ;  δ = {}", mua_subst(c), f2(st.d_front), f3(st.as_front), w.vert_outside.label(), f3(r.ase), f3(r.a), f3(r.delta))
+                    } else {
+                        format!("M_ua = {} ;  d′ = {} − {} − {}/2 = {} in. ;  A′_s = {} in²/ft ({}) ;  A_se = {} ;  a = {} in. ;  δ = {}", mua_subst(c), f2(w.thickness), f2(w.cover_inside), f3(w.vert_inside.bar.dia()), f2(st.d_front), f3(st.as_front), w.vert_inside.label(), f3(r.ase), f3(r.a), f3(r.delta))
+                    },
                     format!("M_u = {} kip-ft/ft (exposed face in tension) ;  φM_n = {} × {} = {} kip-ft/ft   [{}]", f2(r.mu / 12000.0), f2(r.phi), f2(r.mn / 12000.0), f2(r.phi * r.mn / 12000.0), c.name),
                     check_le(r.mu, r.phi * r.mn, format!("M_u = {} ≤ φM_n = {} kip-ft/ft", f2(r.mu / 12000.0), f2(r.phi * r.mn / 12000.0))),
                     "Pushed toward the backfill, the stem bends the other way once the load at the top beats the soil, and the exposed-face vertical bars become the tension steel. The surcharge is left out (it may be absent) and the earth pressure is taken at 0.9H because it counteracts the load (5.3.8(b)). The passive resistance of the backfill to the stem moving into it is neglected. These bars must be developed into the footing like the soil-face bars.",
@@ -2675,20 +2817,36 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     );
     let small_h = w.horiz.bar.number() <= 5 && w.fy >= 60000.0;
     let rho_t_min = if small_h { 0.0020 } else { 0.0025 };
-    let rho_t = 2.0 * w.horiz.as_per_ft() / (12.0 * h);
+    let nl = horiz_layers(inp);
+    let rho_t = nl * w.horiz.as_per_ft() / (12.0 * h);
     b.add(
         Group::WallDetailing,
         "Horizontal reinforcement",
         vec![aci("Table 11.6.1", "Minimum horizontal wall reinforcement"), aci("24.4.3.2", "Shrinkage and temperature reinforcement ≥ 0.0018 A_g")],
-        "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)",
-        format!("ρ_t = 2 × {} / (12 × {})", f3(w.horiz.as_per_ft()), f2(h)),
+        if nl > 1.5 { "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)" } else { "ρ_t = A_s,horiz / (12 h) ≥ ρ_t,min   (one layer, with the single curtain)" },
+        format!("ρ_t = {} × {} / (12 × {})", f0(nl), f3(w.horiz.as_per_ft()), f2(h)),
         format!("ρ_t = {} ;  ρ_t,min = {}", f4(rho_t), f4(rho_t_min)),
         check_le(rho_t_min, rho_t, format!("ρ_t = {} ≥ {}", f4(rho_t), f4(rho_t_min))),
         "The wall minimum of Table 11.6.1 is used. It is above the slab shrinkage minimum and suits a long exposed wall, which cracks from restrained shrinkage. Provide vertical control joints (Bowles §12-7).",
     );
     let s_max = (3.0 * h).min(18.0);
-    let s_cr = crack_spacing(w.fy, w.cover_outside);
-    b.add(
+    let (cc_soil, cc_front) = clear_covers(inp);
+    let s_cr = crack_spacing(w.fy, cc_soil);
+    if single(inp) {
+        let tens = st.gov_front.is_some();
+        let lim = soil_spacing_max(inp, tens);
+        b.add(
+            Group::WallDetailing,
+            "Maximum bar spacing and crack control",
+            vec![aci("7.7.2.3", "Flexural bar spacing ≤ lesser of 3h and 18 in."), aci("7.7.2.2", "Spacing closest to the tension face per 24.3"), aci("Table 24.3.2", "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y")],
+            "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
+            format!("s_max = min(3 × {}, 18) = {} in. ;  soil face in tension: c_c = {} in., s = {} in.{} ;  curtain {} in., horizontal {} in.", f2(h), f2(s_max), f2(cc_soil), f2(s_cr), if tens { format!(" ;  exposed face in tension: c_c = {} in., s = {} in.", f2(cc_front), f2(crack_spacing(w.fy, cc_front))) } else { String::new() }, f2(w.vert_outside.spacing), f2(w.horiz.spacing)),
+            format!("curtain s_max = {} in. ;  horizontal s_max = {} in.", f2(lim), f2(s_max)),
+            check_bool(stem_spacing_ok(inp), format!("curtain {} ≤ {} in., horizontal {} ≤ {} in.", f2(w.vert_outside.spacing), f2(lim), f2(w.horiz.spacing), f2(s_max))),
+            "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
+        );
+    } else {
+        b.add(
         Group::WallDetailing,
         "Maximum bar spacing and crack control",
         vec![aci("7.7.2.3", "Flexural bar spacing ≤ lesser of 3h and 18 in."), aci("7.7.2.2", "Spacing closest to the tension face per 24.3"), aci("Table 24.3.2", "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y")],
@@ -2702,9 +2860,22 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         check_bool(stem_spacing_ok(inp), format!("soil face {} ≤ {} in., exposed face {} ≤ {} in., horizontal ≤ {} in.", f2(w.vert_outside.spacing), f2(s_max.min(s_cr)), f2(w.vert_inside.spacing), f2(front_spacing_max(inp, st.gov_front.is_some())), f2(s_max))),
         "Crack control applies to each face of the stem that is in tension. It is not applied to the buried footing here.",
     );
+    }
     let cov_req_out = exposed_cover(w.vert_outside.bar);
     let cov_req_in = exposed_cover(w.vert_inside.bar);
-    b.add(
+    if single(inp) {
+        b.add(
+            Group::WallDetailing,
+            "Concrete cover, both faces",
+            vec![aci("Table 20.5.1.3.1", "Specified cover: exposed to weather or in contact with ground")],
+            "cover ≥ 2 in. for No. 6 and larger, 1½ in. for No. 5 and smaller (formed surfaces)",
+            format!("single curtain {} at {} in. from the soil face ;  clear cover: soil face {} in., exposed face {} in.", w.vert_outside.label(), f2(soil_layer_pos(inp)), f2(cc_soil), f2(cc_front)),
+            String::new(),
+            check_bool(covers_ok(inp), format!("soil face {} ≥ {} in. ;  exposed face {} ≥ {} in.", f2(cc_soil), f2(cov_req_out), f2(cc_front), f2(cov_req_out))),
+            "Both faces of a free-standing retaining wall are exposed: one to earth, one to weather.",
+        );
+    } else {
+        b.add(
         Group::WallDetailing,
         "Concrete cover, both faces",
         vec![aci(
@@ -2732,15 +2903,22 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         ),
         "Both faces of a free-standing retaining wall are exposed: one to earth, one to weather.",
     );
+    }
     b.add(
         Group::WallDetailing,
-        "Stem thickness",
-        vec![aci("11.7.2.3", "Walls thicker than 10 in. need reinforcement in two layers")],
-        "h ≥ 8 in. (practical minimum for two layers and the base dowels)",
-        format!("h = {} in. ;  vertical bars at both faces: soil face {}, exposed face {}", f2(h), w.vert_outside.label(), w.vert_inside.label()),
+        "Stem thickness and curtains",
+        vec![aci("11.7.2.3", "Two layers for walls thicker than 10 in., except single-story basement walls and cantilever retaining walls")],
+        "h ≥ 8 in. (practical minimum for the base dowels) ;  one or two curtains (cantilever retaining walls are exempt from two layers)",
+        if single(inp) {
+            format!("h = {} in. ;  {}: {} at d = {} in.", f2(h), w.curtain.name().to_lowercase(), w.vert_outside.label(), f2(st.d))
+        } else {
+            format!("h = {} in. ;  vertical bars at both faces: soil face {}, exposed face {}", f2(h), w.vert_outside.label(), w.vert_inside.label())
+        },
         String::new(),
         check_le(MIN_STEM_THICKNESS, h, format!("h = {} in. ≥ {} in.", f2(h), f2(MIN_STEM_THICKNESS))),
-        if st.gov_front.is_some() { "The exposed-face vertical bars are designed above for the load at the top toward the backfill; they also hold the horizontal bars." } else { "The exposed-face vertical bars hold the horizontal bars and control cracking; they carry no calculated moment." },
+        if single(inp) {
+            "A cantilever retaining wall may have one curtain at any thickness (11.7.2.3). With no bars at the exposed face, that face relies on the horizontal bars and control joints for shrinkage cracking; many engineers keep two curtains on walls that are seen."
+        } else if st.gov_front.is_some() { "The exposed-face vertical bars are designed above for the load at the top toward the backfill; they also hold the horizontal bars." } else { "The exposed-face vertical bars hold the horizontal bars and control cracking; they carry no calculated moment." },
     );
     let hk = hook(inp);
     b.add(
@@ -3172,8 +3350,7 @@ mod tests {
         assert!(close(
             hook(&i).ldh,
             6.0f64.max(
-                60000.0 * (4000.0 / 15000.0 + 0.6) / (55.0 * 4000f64.sqrt())
-                    * 0.5f64.powf(1.5)
+                60000.0 * (4000.0 / 15000.0 + 0.6) / (55.0 * 4000f64.sqrt()) * 0.5f64.powf(1.5)
             ),
             1e-9
         ));
@@ -3186,7 +3363,10 @@ mod tests {
     fn hook_length_no5_2500_psi() {
         let mut i = Inputs::cantilever_example();
         i.wall.fc = 2500.0;
-        i.wall.vert_outside = crate::rebar::Layer { bar: Bar::N5, spacing: 12.0 };
+        i.wall.vert_outside = crate::rebar::Layer {
+            bar: Bar::N5,
+            spacing: 12.0,
+        };
         let hk = hook(&i);
         assert_eq!(hk.psi_r, 1.0);
         assert!(close(hk.psi_c, 0.7667, 1e-3));
@@ -3447,7 +3627,11 @@ mod tests {
         let m = Model::new(&i);
         let st = stability(&i, &m);
         assert!(m.delta_pah > 0.0);
-        assert!(close(m.delta_pah, seed_whitman_delta(0.2, 120.0, m.hh), 1e-9));
+        assert!(close(
+            m.delta_pah,
+            seed_whitman_delta(0.2, 120.0, m.hh),
+            1e-9
+        ));
         assert!(close(st.fs_ot, fs0, 1e-9), "gravity FS_OT changed");
         assert!(
             st.lat.iter().any(|c| c.seismic && c.l.pe > 0.0),
@@ -3472,7 +3656,12 @@ mod tests {
         let ka = rankine_ka(i.soil.phi.to_radians(), 0.0);
         let kae = mononobe_okabe_kae(i.soil.phi.to_radians(), 0.0, 0.0, 0.2).unwrap();
         let expected = 0.5 * (kae - ka) * i.soil.gamma * m.hh * m.hh;
-        assert!(close(m.delta_pah, expected, 1e-6), "{} vs {}", m.delta_pah, expected);
+        assert!(
+            close(m.delta_pah, expected, 1e-6),
+            "{} vs {}",
+            m.delta_pah,
+            expected
+        );
         assert!(!m.seismic_unstable);
     }
 
@@ -3498,10 +3687,7 @@ mod tests {
             response_date: String::new(),
         });
         let fail = crate::evaluate_retaining_wall(&i, &crit);
-        assert!(
-            !fail.sheet.all_ok,
-            "SDC D with method None should fail"
-        );
+        assert!(!fail.sheet.all_ok, "SDC D with method None should fail");
         assert!(fail.sheet.steps.iter().any(|s| {
             s.check
                 .as_ref()
@@ -3530,7 +3716,9 @@ mod tests {
         let psi = 0.2f64.atan();
         let kae = mononobe_okabe_kae(phi, 0.0, 0.0, 0.2).unwrap();
         let expect = (phi - psi).cos().powi(2)
-            / (psi.cos() * psi.cos() * (1.0 + (phi.sin() * (phi - psi).sin() / psi.cos()).sqrt()).powi(2));
+            / (psi.cos()
+                * psi.cos()
+                * (1.0 + (phi.sin() * (phi - psi).sin() / psi.cos()).sqrt()).powi(2));
         assert!(close(kae, expect, 1e-12), "{kae} vs {expect}");
         assert!((kae - 0.4733).abs() < 5e-4, "{kae}");
         // kₕ = 0 gives back Rankine (= Coulomb with δ = 0) Kₐ = 1/3.
@@ -3543,13 +3731,20 @@ mod tests {
     #[test]
     fn wood_and_report_pressure_increments() {
         let (g, h) = (120.0, 10.0);
-        let (dk, _, _, frac, _) =
-            seismic_coefs(SeismicMethod::Wood, 0.2, g, 0.5, 0.0, 0.33, 0.0);
+        let (dk, _, _, frac, _) = seismic_coefs(SeismicMethod::Wood, 0.2, g, 0.5, 0.0, 0.33, 0.0);
         assert!(close(0.5 * g * h * h * dk, 0.2 * g * h * h, 1e-12));
         assert!(close(frac, 0.58, 1e-12));
         // Report pressure 16H psf: uniform 160 psf over 10 ft = 1600 lb/ft at H/2.
-        let (_, pah, _, arm, _, _) =
-            seismic_increment(SeismicMethod::ReportPressure, 0.0, g, 0.5, 0.0, 0.33, 16.0, h);
+        let (_, pah, _, arm, _, _) = seismic_increment(
+            SeismicMethod::ReportPressure,
+            0.0,
+            g,
+            0.5,
+            0.0,
+            0.33,
+            16.0,
+            h,
+        );
         assert!(close(pah, 1600.0, 1e-12));
         assert!(close(arm, 5.0, 1e-12));
         // Trapezoid keeps the total and puts the resultant at the right height.
@@ -3563,8 +3758,16 @@ mod tests {
     #[test]
     fn kh_prefill_from_pgam() {
         assert!(close(SeismicMethod::Wood.kh_from_pgam(0.6), 0.4, 1e-12));
-        assert!(close(SeismicMethod::MononobeOkabe.kh_from_pgam(0.6), 0.2, 1e-12));
-        assert!(close(SeismicMethod::SeedWhitman.kh_from_pgam(0.6), 0.2, 1e-12));
+        assert!(close(
+            SeismicMethod::MononobeOkabe.kh_from_pgam(0.6),
+            0.2,
+            1e-12
+        ));
+        assert!(close(
+            SeismicMethod::SeedWhitman.kh_from_pgam(0.6),
+            0.2,
+            1e-12
+        ));
     }
 
     #[test]
@@ -3585,7 +3788,12 @@ mod tests {
         // Half of P_AE, not less than Pₐ.
         let half = 0.5 * (m.pah + m.delta_pah);
         let expect = 0.7 * (half - m.pah).max(0.0);
-        assert!(close(e[1].l.pe, expect, 1e-9), "{} vs {}", e[1].l.pe, expect);
+        assert!(
+            close(e[1].l.pe, expect, 1e-9),
+            "{} vs {}",
+            e[1].l.pe,
+            expect
+        );
         // Inertia only adds load: the worst seismic sliding case cannot improve.
         let st0 = stability(&i, &m0);
         let worst = |s: &Stability| {
@@ -3617,5 +3825,77 @@ mod tests {
         assert_eq!(back.soil.seismic_coef, 0.0);
         assert!(!back.soil.inertia);
     }
-}
 
+    /// 8 ft cantilever, f′c 2500: the designer picks one curtain at the soil
+    /// face; it passes every check, with one horizontal layer and no V2 bars.
+    #[test]
+    fn designer_picks_a_single_curtain_for_a_short_wall() {
+        let mut i = Inputs::cantilever_example();
+        i.wall.height = 8.0;
+        i.wall.backfill = 8.0;
+        i.wall.fc = 2500.0;
+        let d = design_wall(&i).unwrap();
+        assert_eq!(d.wall.curtain, Curtain::SoilFace);
+        assert_eq!(d.wall.thickness, 8.0);
+        assert!(analyze(&d).all_ok);
+        // ρ_t from one layer only.
+        assert!(d.wall.horiz.as_per_ft() >= 0.0020 * 12.0 * 8.0 - 1e-9);
+        let rows = crate::schedule::schedule(&d);
+        assert!(rows.iter().all(|r| r.mark != "V2"));
+        // Fixing two curtains keeps them.
+        let mut two = i.clone();
+        two.design.curtain = Some(Curtain::Double);
+        let d2 = design_wall(&two).unwrap();
+        assert_eq!(d2.wall.curtain, Curtain::Double);
+        assert!(
+            crate::schedule::schedule(&d2)
+                .iter()
+                .any(|r| r.mark == "V2")
+        );
+    }
+
+    /// Effective depths: a soil-face single curtain keeps the double-curtain d;
+    /// a centered curtain has d = d′ = h/2.
+    #[test]
+    fn single_curtain_depths() {
+        let mut i = Inputs::cantilever_example();
+        i.wall.thickness = 8.0;
+        i.wall.vert_outside = crate::rebar::Layer {
+            bar: Bar::N5,
+            spacing: 12.0,
+        };
+        let m = Model::new(&i);
+        let d_double = stem(&i, &m).d;
+        i.wall.curtain = Curtain::SoilFace;
+        let st = stem(&i, &m);
+        assert!(close(st.d, d_double, 1e-12));
+        assert!(close(st.d, 8.0 - 2.0 - 0.3125, 1e-12));
+        assert!(close(st.d_front, 2.0 + 0.3125, 1e-12));
+        assert!(close(st.as_front, st.as_t, 1e-12));
+        i.wall.curtain = Curtain::Center;
+        let st = stem(&i, &m);
+        assert!(close(st.d, 4.0, 1e-12) && close(st.d_front, 4.0, 1e-12));
+        let (a, b) = clear_covers(&i);
+        assert!(close(a, 3.6875, 1e-12) && close(b, 3.6875, 1e-12));
+    }
+
+    /// A propped wall always has two layers, whatever is stored.
+    #[test]
+    fn propped_wall_ignores_the_curtain() {
+        let mut i = Inputs::default();
+        i.wall.curtain = Curtain::Center;
+        assert!(!single(&i));
+        assert_eq!(horiz_layers(&i), 2.0);
+    }
+
+    /// Walls saved before version 7 have no curtain fields and load as two curtains.
+    #[test]
+    fn saved_walls_load_with_two_curtains() {
+        let v = serde_json::to_value(Inputs::cantilever_example()).unwrap();
+        assert!(v.pointer("/wall/curtain").is_none());
+        assert!(v.pointer("/design/curtain").is_none());
+        let back: Inputs = serde_json::from_value(v).unwrap();
+        assert_eq!(back.wall.curtain, Curtain::Double);
+        assert_eq!(back.design.curtain, None);
+    }
+}

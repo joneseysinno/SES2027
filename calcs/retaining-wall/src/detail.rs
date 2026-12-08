@@ -1034,7 +1034,8 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     }
 
     // reinforcement
-    let x_out = xs + px(w.cover_outside + w.vert_outside.bar.dia() / 2.0);
+    let one = crate::cantilever::single(inp);
+    let x_out = xs + px(crate::cantilever::soil_layer_pos(inp));
     let x_in = xi - px(w.cover_inside + w.vert_inside.bar.dia() / 2.0);
     let y_bar_top = y_top + px(2.0);
     let y_fb = bot_y - px(ft.cover + ft.bars.bar.dia() / 2.0);
@@ -1048,17 +1049,19 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         ],
         "bar",
     );
-    s.polyline(
-        &[
-            (x_in, y_bar_top),
-            (x_in, y_fb - 5.0),
-            (
-                (x_in + px(12.0 * w.vert_inside.bar.dia())).min(xf1 - px(3.0)),
-                y_fb - 5.0,
-            ),
-        ],
-        "bar",
-    );
+    if !one {
+        s.polyline(
+            &[
+                (x_in, y_bar_top),
+                (x_in, y_fb - 5.0),
+                (
+                    (x_in + px(12.0 * w.vert_inside.bar.dia())).min(xf1 - px(3.0)),
+                    y_fb - 5.0,
+                ),
+            ],
+            "bar",
+        );
+    }
     let nh = ((l * 12.0 - 6.0) / w.horiz.spacing).floor().max(0.0) as usize;
     let dot_r = (px(w.horiz.bar.dia()) / 2.0).max(1.8);
     for i in 0..=nh.min(400) {
@@ -1066,8 +1069,13 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         if y < y_top + 4.0 {
             break;
         }
-        s.dot(x_in - dot_r - 2.5, y, dot_r);
-        s.dot(x_out + dot_r + 2.5, y, dot_r);
+        if one {
+            // One layer, on the exposed-face side of the curtain.
+            s.dot(x_out + dot_r + 2.5, y, dot_r);
+        } else {
+            s.dot(x_in - dot_r - 2.5, y, dot_r);
+            s.dot(x_out + dot_r + 2.5, y, dot_r);
+        }
     }
     s.line(x0 + px(3.0), y_fb, xf1 - px(3.0), y_fb, "bar");
     s.line(x0 + px(3.0), y_ft, xf1 - px(3.0), y_ft, "bar");
@@ -1195,47 +1203,59 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     // callouts on the exposed side, kept short so they clear the diagrams
     let cx = xi + 58.0;
     let mid = (y_top + y_ftg) / 2.0;
-    let bar = |l: &crate::rebar::Layer| {
-        format!("{} @ {}", l.bar.label(), trim(l.spacing))
-    };
+    let bar = |l: &crate::rebar::Layer| format!("{} @ {}", l.bar.label(), trim(l.spacing));
     s.leader(
         cx,
         mid - 110.0,
         x_out,
         mid - 110.0,
-        &format!("{} SOIL FACE", bar(&w.vert_outside)),
+        &format!(
+            "{} {}",
+            bar(&w.vert_outside),
+            match w.curtain {
+                crate::inputs::Curtain::Double => "SOIL FACE",
+                crate::inputs::Curtain::SoilFace => "SINGLE CURTAIN, SOIL FACE",
+                crate::inputs::Curtain::Center => "SINGLE CURTAIN, CENTERED",
+            }
+        ),
     );
     s.text(
         cx,
         mid - 94.0,
         &format!(
             "{} in. CLR, HOOKED (ℓdh {} in.)",
-            trim(w.cover_outside),
+            trim(crate::cantilever::clear_covers(inp).0),
             commas(c.ldh, 1)
         ),
         "ts",
         "start",
     );
-    s.leader(
-        cx,
-        mid - 58.0,
-        x_in,
-        mid - 58.0,
-        &format!("{} EXPOSED FACE", bar(&w.vert_inside)),
-    );
-    s.text(
-        cx,
-        mid - 42.0,
-        &format!("{} in. CLR", trim(w.cover_inside)),
-        "ts",
-        "start",
-    );
+    if !one {
+        s.leader(
+            cx,
+            mid - 58.0,
+            x_in,
+            mid - 58.0,
+            &format!("{} EXPOSED FACE", bar(&w.vert_inside)),
+        );
+        s.text(
+            cx,
+            mid - 42.0,
+            &format!("{} in. CLR", trim(w.cover_inside)),
+            "ts",
+            "start",
+        );
+    }
     s.leader(
         cx,
         mid - 6.0,
-        x_in - dot_r - 2.5,
+        if one {
+            x_out + dot_r + 2.5
+        } else {
+            x_in - dot_r - 2.5
+        },
         y_ftg - px(3.0 + (nh / 2) as f64 * w.horiz.spacing),
-        &format!("{} HORIZ. E.F.", bar(&w.horiz)),
+        &format!("{} HORIZ.{}", bar(&w.horiz), if one { "" } else { " E.F." }),
     );
 
     // dimensions
@@ -1413,10 +1433,7 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
             commas(c.pah, 0),
             commas(c.pqh, 0),
             if c.delta_pah > 0.0 {
-                format!(
-                    "; ΔP_AE = {} at 0.6H′",
-                    commas(c.delta_pah, 0)
-                )
+                format!("; ΔP_AE = {} at 0.6H′", commas(c.delta_pah, 0))
             } else {
                 String::new()
             }
@@ -1932,12 +1949,21 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
         s.text(
             xi + 30.0,
             y_lab - 28.0,
-            &format!(
-                "Soil face {} ;  exposed face {} ;  horiz. {} E.F.",
-                w.vert_outside.label(),
-                w.vert_inside.label(),
-                w.horiz.label()
-            ),
+            &if crate::cantilever::single(inp) {
+                format!(
+                    "{}: {} ;  horiz. {}",
+                    w.curtain.name(),
+                    w.vert_outside.label(),
+                    w.horiz.label()
+                )
+            } else {
+                format!(
+                    "Soil face {} ;  exposed face {} ;  horiz. {} E.F.",
+                    w.vert_outside.label(),
+                    w.vert_inside.label(),
+                    w.horiz.label()
+                )
+            },
             "ts",
             "start",
         );

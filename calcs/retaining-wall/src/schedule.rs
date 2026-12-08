@@ -146,17 +146,26 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         });
         rows.push(ScheduleRow {
             mark: "V1",
-            location: "Stem vertical, soil face (main bars)".into(),
+            location: match w.curtain {
+                crate::inputs::Curtain::Center => {
+                    "Stem vertical, single curtain at mid-thickness".into()
+                }
+                crate::inputs::Curtain::SoilFace if cant => {
+                    "Stem vertical, single curtain at the soil face".into()
+                }
+                _ => "Stem vertical, soil face (main bars)".into(),
+            },
             bar: w.vert_outside.bar,
             qty: Quantity::Spacing(w.vert_outside.spacing),
             length: Some(stem_len),
             shape: "Straight, top of footing to top of wall".into(),
-            cover: w.cover_outside,
+            cover: crate::cantilever::clear_covers(inp).0,
             note: "Laps with D1 at the base.".into(),
             overridden: fixed(&ov.stem_soil),
             weight: spaced(w.vert_outside, stem_len),
         });
-        rows.push(ScheduleRow {
+        if !crate::cantilever::single(inp) {
+            rows.push(ScheduleRow {
             mark: "V2",
             location: "Stem vertical, exposed face".into(),
             bar: w.vert_inside.bar,
@@ -169,6 +178,7 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
             overridden: fixed(&ov.stem_front),
             weight: spaced(w.vert_inside, stem_len),
         });
+        }
     } else {
         // Footing-to-stem dowels at the interior face, matching the interior bars.
         let l = w.vert_inside;
@@ -266,9 +276,15 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
 
     let hs = w.horiz.spacing.max(1.0);
     let per_face = ((w.height * 12.0 - 2.0 * TOP_COVER).max(0.0) / hs).floor() as u32 + 1;
+    let one = crate::cantilever::single(inp);
+    let faces = if one { 1 } else { 2 };
     rows.push(ScheduleRow {
         mark: "H1",
-        location: "Horizontal, each face".into(),
+        location: if one {
+            "Horizontal, one layer on the single curtain".into()
+        } else {
+            "Horizontal, each face".into()
+        },
         bar: w.horiz.bar,
         qty: Quantity::PerFace {
             spacing: w.horiz.spacing,
@@ -277,9 +293,16 @@ pub fn schedule(inp: &Inputs) -> Vec<ScheduleRow> {
         length: None,
         shape: "Continuous along the wall, Class B laps".into(),
         cover: w.cover_inside.min(w.cover_outside),
-        note: format!("{} per face, {} total.", per_face, 2 * per_face),
+        note: if one {
+            format!(
+                "{} total, tied to the exposed-face side of the curtain.",
+                per_face
+            )
+        } else {
+            format!("{} per face, {} total.", per_face, 2 * per_face)
+        },
         overridden: fixed(&ov.horiz),
-        weight: 2.0 * per_face as f64 * bar_weight(w.horiz.bar),
+        weight: faces as f64 * per_face as f64 * bar_weight(w.horiz.bar),
     });
     rows.push(ScheduleRow {
         mark: "F1",
@@ -403,7 +426,10 @@ mod tests {
 
     #[test]
     fn cantilever_schedule_lists_every_layer() {
-        let d = solve(&Inputs::cantilever_example()).inputs;
+        // Two curtains fixed, so every stem layer is listed.
+        let mut i = Inputs::cantilever_example();
+        i.design.curtain = Some(crate::inputs::Curtain::Double);
+        let d = solve(&i).inputs;
         let rows = schedule(&d);
         let marks: Vec<_> = rows.iter().map(|r| r.mark).collect();
         assert_eq!(marks, ["D1", "V1", "V2", "H1", "F1", "F2", "F3"]);
