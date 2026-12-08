@@ -9,6 +9,8 @@ pub fn print_html(html: &str) {
     };
     let js = format!(
         r#"(function(){{
+  // WebView2 prints the app's own page title in its header: make it SES.
+  document.title = 'SES';
   var old = document.getElementById('ses-print-frame'); if (old) old.remove();
   var f = document.createElement('iframe');
   f.id = 'ses-print-frame';
