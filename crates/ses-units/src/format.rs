@@ -126,6 +126,24 @@ impl Format {
     }
 }
 
+/// A length as text that reads back exactly (`parse(exact(l), _) == l`):
+/// feet-inches when it is a whole number of 1/128", otherwise millimetres
+/// with as many places as it takes (a quantum is 0.0015625 mm). For
+/// storing typed or snapped sizes, never for display.
+pub fn exact(len: Length) -> String {
+    let q = len.quanta() as i128;
+    if q % (Q_PER_IN as i128 / 128) == 0 {
+        return fraction(q, 128, true);
+    }
+    // 1 quantum = 15625e-7 mm, so seven places are always enough.
+    let m = q * 15_625;
+    let sign = if m < 0 { "-" } else { "" };
+    let m = m.abs();
+    let (int, frac) = (m / 10_000_000, m % 10_000_000);
+    let frac = format!("{frac:07}");
+    format!("{sign}{int}.{} mm", frac.trim_end_matches('0'))
+}
+
 fn places_or(p: Precision, default: u8) -> u8 {
     match p {
         Precision::Places(p) => p,
@@ -217,6 +235,21 @@ mod tests {
 
     fn fi(d: u32) -> Format {
         Format::new(Style::FeetInches, Precision::Fraction(d))
+    }
+
+    #[test]
+    fn exact_text_reads_back() {
+        use crate::{System, parse};
+        for q in [
+            0i64, 127, 254, 16_256, 195_072 + 7 * 127, -3_048, 1, 641, 640_000, -12_345_678,
+        ] {
+            let l = Length::from_quanta(q);
+            let t = exact(l);
+            assert_eq!(parse(&t, System::Imperial).unwrap(), l, "{t}");
+            assert_eq!(parse(&t, System::Metric).unwrap(), l, "{t}");
+        }
+        assert_eq!(exact(Length::ft_in(3, 4, 5, 16)), "3'-4 5/16\"");
+        assert_eq!(exact(Length::from_quanta(641)), "1.0015625 mm");
     }
 
     #[test]

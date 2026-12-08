@@ -183,3 +183,37 @@ pub async fn save_library_item(
 pub async fn delete_library_item(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
     api.delete(&format!("{}/{id}", library_path())).await
 }
+
+// --- designs (ADR 0027) -------------------------------------------------------
+
+pub fn designs(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/designs")
+}
+
+pub fn design(id: impl Display) -> String {
+    format!("{BASE}/designs/{id}")
+}
+
+pub async fn create_design(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &NewDesign,
+) -> Result<DesignDto, ApiError> {
+    api.post(&designs(project), body).await
+}
+
+pub async fn get_design(api: &ApiClient, id: NodeRef) -> Result<DesignDto, ApiError> {
+    api.get(&design(id)).await
+}
+
+pub async fn save_design(
+    api: &ApiClient,
+    id: NodeRef,
+    body: &SaveDesign,
+) -> Result<DesignDto, ApiError> {
+    api.put(&design(id), body).await
+}
+
+pub async fn delete_design(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&design(id)).await
+}

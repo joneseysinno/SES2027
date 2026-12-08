@@ -264,3 +264,37 @@ pub struct SaveTree {
     #[serde(default)]
     pub view: Option<crate::tree::canvas::EditorView>,
 }
+
+/// A design in a project's list (ADR 0027).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DesignSummary {
+    pub id: NodeRef,
+    pub name: String,
+    pub parts: usize,
+    pub revision: u32,
+    pub updated_at: i64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DesignDto {
+    pub id: NodeRef,
+    pub project: NodeRef,
+    pub design: crate::design::Design,
+    pub revision: u32,
+    pub updated_at: i64,
+    pub can_edit: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct NewDesign {
+    pub name: String,
+    /// "imperial" (default) or "metric": what a bare number means.
+    #[serde(default)]
+    pub metric: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SaveDesign {
+    pub revision: u32,
+    pub design: crate::design::Design,
+}

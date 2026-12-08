@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::frame::FrameGpu;
+use crate::lines::{LineGpu, LinesPass};
 use crate::parts::{InstGpu, PartsPass, ScenePack};
 
 /// Reversed depth: cleared to 0 (infinity), nearer is greater.
@@ -187,6 +188,7 @@ pub struct Renderer {
     frame: FrameBlock,
     grid: GridPass,
     pub parts: PartsPass,
+    pub lines: LinesPass,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
@@ -199,6 +201,7 @@ impl Renderer {
         let frame = FrameBlock::new(&device);
         let grid = GridPass::new(&device, &frame.layout, color_format);
         let parts = PartsPass::new(&device, &frame.layout, color_format);
+        let lines = LinesPass::new(&device, &frame.layout, color_format);
         Renderer {
             device,
             queue,
@@ -206,6 +209,7 @@ impl Renderer {
             frame,
             grid,
             parts,
+            lines,
             depth: None,
         }
     }
@@ -246,7 +250,13 @@ impl Renderer {
         self.parts.set_instances(&self.device, &self.queue, insts);
     }
 
-    /// Clear to the theme's background and draw the parts and the grid.
+    /// This frame's tool lines (empty when no tool is drawing).
+    pub fn set_lines(&mut self, lines: &[LineGpu]) {
+        self.lines.set(&self.device, &self.queue, lines);
+    }
+
+    /// Clear to the theme's background and draw the parts, the grid and
+    /// a tool's lines.
     pub fn render(
         &mut self,
         target: &wgpu::TextureView,
@@ -288,6 +298,7 @@ impl Renderer {
             // Parts first, then the grid tests against their depth.
             self.parts.draw(&mut pass);
             self.grid.draw(&mut pass);
+            self.lines.draw(&mut pass);
         }
         self.queue.submit([enc.finish()]);
     }

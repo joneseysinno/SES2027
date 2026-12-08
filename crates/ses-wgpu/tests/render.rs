@@ -295,3 +295,45 @@ mod parts {
         assert!(s.visible(&far).contains(&0));
     }
 }
+
+#[test]
+fn a_tools_lines_draw_over_the_grid() {
+    use ses_view::{Button, Controls, Mods};
+    use ses_wgpu::LineGpu;
+    let Some(mut gpu) = gpu() else { return };
+    let mut c = Controls::new((SIZE.0 as f64, SIZE.1 as f64), System::Imperial);
+    c.key("b");
+    let at = |x: i64, y: i64| {
+        c.camera
+            .project(LVec3::new(Length::feet(x), Length::feet(y), Length::ZERO))
+            .unwrap()
+    };
+    let (a, b) = (at(-2, -2), at(3, 2));
+    c.pointer_down(a, Button::Left, Mods::default());
+    c.pointer_up(a);
+    c.pointer_move(b);
+    let lines: Vec<LineGpu> = c
+        .overlay()
+        .iter()
+        .map(|s| LineGpu::of(s, &c.camera))
+        .collect();
+    assert_eq!(lines.len(), 6);
+    gpu.renderer.set_lines(&lines);
+    let pivot = c.pivot();
+    let shot = draw(
+        &mut gpu,
+        "tool-lines",
+        inputs(&c.camera, &c.grid, pivot),
+    );
+    // Half-way along the rectangle's near side: the tool's amber.
+    let near = c
+        .camera
+        .project(LVec3::new(
+            Length::inches(6),
+            Length::feet(-2),
+            Length::ZERO,
+        ))
+        .unwrap();
+    let p = shot.px(near.0, near.1);
+    assert!(p[0] > 200 && p[1] > 120 && p[2] < 120, "{near:?}: {p:?}");
+}

@@ -4,8 +4,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use ses_units::System;
-use ses_view::{Button, Controls, Mods};
-use ses_wgpu::{FrameGpu, FrameInputs, Loupe, ScenePack, Theme, Window};
+use ses_view::{Button, Controls, Mods, SixDof, Tool};
+use ses_wgpu::{FrameGpu, FrameInputs, LineGpu, Loupe, ScenePack, Theme, Window};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
@@ -18,6 +18,8 @@ struct State {
     status: Option<HtmlElement>,
     theme: Theme,
     pack: Option<ScenePack>,
+    /// Called with each proposal (JSON) a tool makes.
+    on_made: Option<js_sys::Function>,
     dpr: f64,
     queued: bool,
     alive: bool,
@@ -105,6 +107,7 @@ pub async fn start(
             .flatten(),
         theme: Theme::DARK,
         pack: None,
+        on_made: None,
         dpr,
         queued: false,
         alive: true,
@@ -200,6 +203,7 @@ impl DraftWindow {
             if s.borrow_mut().controls.pointer_up(pos(&e)) {
                 queue(&s);
             }
+            send_made(&s);
         })?;
         let s = self.state.clone();
         self.on(t, "pointerleave", move |_| {
@@ -244,6 +248,7 @@ impl DraftWindow {
             if ours && s.borrow_mut().controls.key(&e.key()) {
                 e.prevent_default();
                 queue(&s);
+                send_made(&s);
             }
         })?;
         Ok(())
@@ -291,6 +296,58 @@ impl DraftWindow {
         Ok(())
     }
 
+    /// The same piece of work, changed (a part was added): draw it
+    /// without moving the camera.
+    pub fn update_scene(&self, json: &str) -> Result<(), JsValue> {
+        let scene: ses_view::Scene =
+            serde_json::from_str(json).map_err(|e| err(format!("scene did not read: {e}")))?;
+        {
+            let mut st = self.state.borrow_mut();
+            let pack = ScenePack::new(&scene);
+            st.window.renderer.set_scene(&pack);
+            st.pack = Some(pack);
+            st.controls.update_scene(scene);
+        }
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// Choose what a left click does: "look", "block", "rod", "sketch",
+    /// "hole" or "place".
+    pub fn set_tool(&self, name: &str) -> bool {
+        let Some(tool) = Tool::from_name(name) else {
+            return false;
+        };
+        self.state.borrow_mut().controls.set_tool(tool);
+        queue(&self.state);
+        true
+    }
+
+    /// The tool out now.
+    pub fn tool(&self) -> String {
+        self.state.borrow().controls.maker.tool.name().to_string()
+    }
+
+    /// `f(json)` is called with each proposal a tool makes (a new part, a
+    /// hole, a part placed on another); see `ses_view::Made`.
+    pub fn on_made(&self, f: js_sys::Function) {
+        self.state.borrow_mut().on_made = Some(f);
+    }
+
+    /// One reading of a 3D mouse for `dt` seconds: translation right, up,
+    /// toward you and rotation about those, each -1..1. `speed` 1 is
+    /// normal.
+    #[allow(clippy::too_many_arguments)]
+    pub fn six_dof(&self, tx: f64, ty: f64, tz: f64, rx: f64, ry: f64, rz: f64, dt: f64, speed: f64) {
+        let m = SixDof {
+            t: [tx, ty, tz],
+            r: [rx, ry, rz],
+        };
+        if self.state.borrow_mut().controls.six_dof(m, dt, speed) {
+            queue(&self.state);
+        }
+    }
+
     /// The key of the node last clicked, or "".
     pub fn picked(&self) -> String {
         let st = self.state.borrow();
@@ -316,6 +373,7 @@ impl DraftWindow {
         let used = self.state.borrow_mut().controls.key(key);
         if used {
             queue(&self.state);
+            send_made(&self.state);
         }
         used
     }
@@ -328,6 +386,20 @@ impl DraftWindow {
         }
         for (target, name, c) in self.listeners.drain(..) {
             let _ = target.remove_event_listener_with_callback(name, c.as_ref().unchecked_ref());
+        }
+    }
+}
+
+/// Hand the host what the tools made since last time.
+fn send_made(s: &Shared) {
+    let (made, f) = {
+        let mut st = s.borrow_mut();
+        (st.controls.take_made(), st.on_made.clone())
+    };
+    let Some(f) = f else { return };
+    for m in made {
+        if let Ok(json) = serde_json::to_string(&m) {
+            let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&json));
         }
     }
 }
@@ -386,6 +458,11 @@ fn draw(s: &Shared) {
         _ => Vec::new(),
     };
     st.window.renderer.set_instances(&insts);
+    let lines: Vec<LineGpu> = {
+        let c = &st.controls;
+        c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)).collect()
+    };
+    st.window.renderer.set_lines(&lines);
     let c = &st.controls;
     let frame = FrameGpu::new(&FrameInputs {
         camera: &c.camera,
@@ -397,7 +474,10 @@ fn draw(s: &Shared) {
         reach: c.grid_reach(),
         theme: st.theme,
     });
-    let chip = c.readout().map(|r| (crate::chip_text(&r), c.cursor));
+    let chip = match c.tool_chip() {
+        Some(t) => Some((t, c.cursor)),
+        None => c.readout().map(|r| (crate::chip_text(&r), c.cursor)),
+    };
     // Beside the cursor, or beside the loupe's rim when it is out.
     let gap = if c.loupe {
         Loupe::default().radius_px as f64 * 0.72 + 8.0

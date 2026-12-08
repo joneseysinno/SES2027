@@ -13,6 +13,7 @@ ses-ui = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 suite-draft = { workspace = true, features = ["client"] }
+ses-view = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"] }

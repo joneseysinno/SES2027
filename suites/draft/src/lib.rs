@@ -9,12 +9,15 @@
 //! * `index`: the `ShapeIndex` port a vector store (ruvector) plugs into.
 //! * `slice`: planar sections through the field, for viewing.
 //! * `view`: clouds and sections packed for the screens.
+//! * `design`: parts and elements made from scratch in the drafting
+//!   window, placed by relationships (ADR 0027).
 //! * `starters`: example assemblies (the 100 t tapered spreader bar).
 //!
 //! Everything outside `server` and `client` is pure Rust with no I/O, so
 //! the server, the desktop and tests all use it as is.
 
 pub mod cloud;
+pub mod design;
 pub mod dto;
 pub mod expr;
 pub mod fingerprint;
@@ -48,6 +51,10 @@ pub mod keys {
         format!("draft/tree/{project}")
     }
     pub const LIBRARY: &str = "draft/library";
+    /// A design made from scratch in the drafting window (ADR 0027).
+    pub fn design(id: impl std::fmt::Display) -> String {
+        format!("draft/design/{id}")
+    }
 }
 
 pub mod kinds {
@@ -79,6 +86,18 @@ pub mod kinds {
     /// A detail node (tail, role `detail`) and the members it joins that
     /// are tree nodes (role `member`). Attr `at`: every member id.
     pub const DETAIL_AT: &str = "draft.detail_at";
+    /// design (tail) - project.
+    pub const DESIGN_OF: &str = "draft.design_of";
+    /// design part or element (tail, role `node`) - its design. Attr
+    /// `order`.
+    pub const IN_DESIGN: &str = "draft.in_design";
+    /// A part's place (ADR 0027): the part placed (`placed`, tail) and the
+    /// part whose face it sits on (`on`). Attrs `face`, `at` ("u v" as
+    /// two lengths separated by `|`), `gap`, `turn`, `flip`, `locked`,
+    /// `source`.
+    pub const SITS_ON: &str = "draft.sits_on";
+    /// design part (tail, role `part`) - its element.
+    pub const MEMBER_OF: &str = "draft.member_of";
 }
 
 #[cfg(test)]

@@ -15,15 +15,19 @@
 //! * [`readout`]: the talking grid's tape reading.
 //! * [`pick`]: exact CPU ray march over part fields.
 //! * [`snap`]: snapping that proposes relationships, never coordinates.
+//! * [`make`]: tools that draw new parts and relationships (ADR 0027).
+//! * [`Controls::six_dof`]: a 3D mouse (SpaceMouse) drives the camera.
 
 pub mod camera;
 pub mod controls;
 pub mod frame;
 pub mod grid;
 pub mod lvec;
+pub mod make;
 pub mod pick;
 pub mod readout;
 pub mod scene;
+pub mod sixdof;
 pub mod snap;
 
 pub use camera::{Camera, Projection, Ray};
@@ -31,9 +35,11 @@ pub use controls::{Button, Controls, Mods};
 pub use frame::Frame;
 pub use grid::{Grid, GridUniforms, PlanePoint, WorkPlane, ZeroMode};
 pub use lvec::LVec3;
+pub use make::{DrawPlane, Made, Outline, Seg, Tool};
 pub use pick::{BoxField, Field, Hit, PartRef};
 pub use readout::Readout;
 pub use scene::{Level, Node, Piece, Prim, Scene, ScenePick, Tone};
+pub use sixdof::SixDof;
 pub use snap::{Candidate, FaceRef, Proposal, SnapKind};
 
 /// Millimetres per quantum, for the f32 numbers the GPU receives.
