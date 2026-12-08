@@ -10,7 +10,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::{LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use ses_ports::Principal;
 use ses_ports::client::ApiClient;
@@ -49,7 +49,7 @@ pub fn provide(principal: Principal) -> Opened {
                 },
             );
             let _ = dioxus::desktop::window()
-                .new_window(dom, Config::new().with_window(window).with_menu(None));
+                .new_window(dom, crate::base_config().with_window(window));
         });
     }
     {

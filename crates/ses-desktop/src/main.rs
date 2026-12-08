@@ -40,8 +40,24 @@ fn main() {
         .with_title("SES Suite")
         .with_inner_size(LogicalSize::new(1320.0, 840.0));
     dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(window).with_menu(None))
+        .with_cfg(base_config().with_window(window))
         .launch(App);
+}
+
+/// What every SES window shares (the main one and the node editor's).
+///
+/// On Windows the app page is served as `http://dioxus.index.html`, which
+/// WebView2 does not count as a secure context, so it hides WebGPU
+/// (`navigator.gpu`) and the drafting window cannot start (ADR 0025). The
+/// page is our own, served from memory, so we tell WebView2 to treat that
+/// one origin as secure. WebView2 replaces its default arguments when any
+/// are given, so wry's defaults are repeated here. All windows must use
+/// the same arguments: they share one WebView2 environment.
+pub(crate) fn base_config() -> Config {
+    Config::new().with_menu(None).with_windows_browser_args(concat!(
+        "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection ",
+        "--unsafely-treat-insecure-origin-as-secure=http://dioxus.index.html"
+    ))
 }
 
 #[component]
