@@ -116,6 +116,182 @@ fn ft_in(ft: f64) -> String {
     }
 }
 
+/// Inside bend diameter of a standard hook, in bar diameters (ACI 318-19
+/// Table 25.3.1).
+fn bend_ratio(bar_number: u32) -> f64 {
+    match bar_number {
+        0..=8 => 6.0,
+        9..=11 => 8.0,
+        _ => 10.0,
+    }
+}
+
+/// Enlarged view of the soil-face bars hooked into the footing at the base of
+/// the wall, drawn to its own scale, with the development length ℓ_dh
+/// (ACI 318-19 25.4.3.1) worked beside it. `pos` is the bar centre from the
+/// soil face, in.; `what` names the bars; `moment` says what the hook develops.
+/// The box is (x0, y0) to (x0 + bw, y0 + bh).
+#[allow(clippy::too_many_arguments)]
+fn hook_inset(
+    s: &mut Svg,
+    inp: &Inputs,
+    hooked: crate::rebar::Layer,
+    pos: f64,
+    what: &str,
+    moment: &str,
+    x0: f64,
+    y0: f64,
+    bw: f64,
+    bh: f64,
+) {
+    let (w, ft) = (&inp.wall, &inp.footing);
+    let hk = crate::cantilever::hook_for(inp, hooked);
+    let db = hk.db;
+    let dbb = ft.bars.bar.dia();
+    let hf = ft.thickness;
+    let t = w.thickness;
+    let bend = bend_ratio(hooked.bar.number());
+    let rc = bend * db / 2.0 + db / 2.0; // bend radius to the bar centreline
+    let tail = 12.0 * db;
+    let up = (hf * 0.3).clamp(4.0, 8.0);
+    let right = (pos + rc + tail + 4.0).max(t + 4.0);
+
+    s.text(
+        x0,
+        y0 + 14.0,
+        "HOOK AT BASE OF WALL — DEVELOPS THE BASE MOMENT (ENLARGED, NOT TO SECTION SCALE)",
+        "tb",
+        "start",
+    );
+    let top = y0 + 30.0;
+    let gut = 70.0; // dimensions, left of the soil face
+    let dw = 300.0_f64.min(bw * 0.38);
+    let k = ((dw - gut) / right).min((bh - 52.0) / (hf + up)).max(0.5);
+    let ox = x0 + gut; // soil face
+    let oy = top + up * k; // top of footing
+    let xr = ox + right * k;
+    let yb = oy + hf * k;
+    // concrete: footing with the stem standing on it (broken above)
+    s.poly(
+        &[
+            (x0, oy),
+            (ox, oy),
+            (ox, top),
+            (ox + t * k, top),
+            (ox + t * k, oy),
+            (xr, oy),
+            (xr, yb),
+            (x0, yb),
+        ],
+        "conc",
+    );
+    s.line(ox - 4.0, top, ox + t * k + 4.0, top, "brk");
+    // bottom mat
+    let y_mat = oy + (hf - ft.cover - dbb / 2.0) * k;
+    let _ = write!(
+        s.0,
+        r#"<line x1="{:.1}" y1="{y_mat:.1}" x2="{:.1}" y2="{y_mat:.1}" class="bar" style="stroke-width:{:.1}"/>"#,
+        x0 + 3.0,
+        xr - 3.0,
+        (dbb * k).max(2.0)
+    );
+    // the hooked bar
+    let bx = ox + pos * k;
+    let yc = oy + (hf - ft.cover - dbb - db / 2.0) * k; // centreline of the tail
+    let r = rc * k;
+    let _ = write!(
+        s.0,
+        r#"<path d="M{bx:.1},{top:.1} L{bx:.1},{:.1} A{r:.1},{r:.1} 0 0 0 {:.1},{yc:.1} L{:.1},{yc:.1}" class="bar" style="stroke-width:{:.1}"/>"#,
+        yc - r,
+        bx + r,
+        bx + r + tail * k,
+        (db * k).max(2.0)
+    );
+    // ℓ_dh required and provided, from the top of footing (critical section)
+    let y_req = oy + hk.ldh * k;
+    let y_out = oy + hk.avail * k; // outside of the hook
+    let ok = hk.ldh <= hk.avail + 1e-9;
+    s.line(x0 + 18.0, y_req, bx, y_req, "hid");
+    s.line(x0 + 46.0, y_out, bx - db * k / 2.0, y_out, "dim");
+    s.vdim(x0 + 22.0, oy, y_req, &format!("ℓdh {}\"", commas(hk.ldh, 1)));
+    s.vdim(x0 + 50.0, oy, y_out, &format!("prov. {}\"", commas(hk.avail, 1)));
+    s.line(bx + r + tail * k / 2.0, yc, bx + r + tail * k / 2.0, yb + 4.0, "thin");
+    s.text(
+        bx + r + tail * k / 2.0,
+        yb + 16.0,
+        &format!("12d_b = {}\"", trim(round_q(tail))),
+        "ts",
+        "middle",
+    );
+
+    // worked development length
+    let tx = x0 + dw + 24.0;
+    let sq = w.fc.sqrt();
+    let eq = w.fy * hk.psi_r * hk.psi_c / (55.0 * sq) * db.powf(1.5);
+    let floor = (8.0 * db).max(6.0);
+    let lines = [
+        format!("{} {}, STANDARD 90° HOOK", hooked.label().to_uppercase(), what),
+        moment.to_string(),
+        "ℓdh = f_y ψe ψr ψo ψc d_b^1.5 / (55 λ √f′c) ≥ 8d_b, 6 in.  (ACI 318-19 25.4.3.1)".into(),
+        format!(
+            "ψe = ψo = λ = 1.0 ; ψr = {} (s = {} in. {} 6d_b = {} in.) ; ψc = {}",
+            trim(hk.psi_r),
+            trim(hk.s),
+            if hk.s >= 6.0 * db - 1e-9 { "≥" } else { "<" },
+            commas(6.0 * db, 2),
+            commas(hk.psi_c, 3)
+        ),
+        format!(
+            "ℓdh = {} × {} × {} / (55 × {}) × {}^1.5 = {} in. ; min {} in. → {} in.",
+            commas(w.fy, 0),
+            trim(hk.psi_r),
+            commas(hk.psi_c, 3),
+            commas(sq, 1),
+            commas(db, 3),
+            commas(eq, 1),
+            commas(floor, 1),
+            commas(hk.ldh, 1)
+        ),
+        format!(
+            "Provided = h_f − cover − d_b,bot = {} − {} − {} = {} in.",
+            trim(hf),
+            trim(ft.cover),
+            commas(dbb, 3),
+            commas(hk.avail, 1)
+        ),
+        format!(
+            "Tail 12d_b = {} in. ; inside bend dia. {}d_b = {} in. (25.3.1)",
+            trim(round_q(tail)),
+            trim(bend),
+            trim(round_q(bend * db))
+        ),
+        "Measured from the top of footing to the outside of the hook; bar rests on the bottom mat.".into(),
+    ];
+    let mut y = top + 12.0;
+    for l in &lines {
+        s.text(tx, y, l, "ts", "start");
+        y += 17.0;
+    }
+    s.text(
+        tx,
+        y + 4.0,
+        &format!(
+            "{} in. provided {} {} in. required — {}",
+            commas(hk.avail, 1),
+            if ok { "≥" } else { "<" },
+            commas(hk.ldh, 1),
+            if ok { "OK" } else { "NG: THICKEN FOOTING" }
+        ),
+        if ok { "pass" } else { "fail" },
+        "start",
+    );
+}
+
+/// Rounds to the nearest quarter inch.
+fn round_q(x: f64) -> f64 {
+    (x * 4.0).round() / 4.0
+}
+
 const STYLE: &str = r#"
 .sheet{fill:#fff}
 .border{fill:none;stroke:#111;stroke-width:2}
@@ -127,6 +303,8 @@ const STYLE: &str = r#"
 .bar-dot{fill:#111}
 .thin{stroke:#111;stroke-width:1;fill:none}
 .dim{stroke:#111;stroke-width:1;fill:none}
+.hid{stroke:#a11818;stroke-width:1;fill:none;stroke-dasharray:5 3}
+.brk{stroke:#111;stroke-width:1;fill:none;stroke-dasharray:2 3}
 .press{fill:#c9d7e8;fill-opacity:.75;stroke:#2a4a73;stroke-width:1.4}
 .parrow{stroke:#2a4a73;stroke-width:1.3;fill:none}
 .load{stroke:#111;stroke-width:1.8;fill:none}
@@ -199,7 +377,8 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     let tf = ft.thickness / 12.0;
     let heel = (ft.heel / 12.0).max(0.0);
     let bw = ft.width;
-    let top_y = 178.0;
+    // A fixed base leaves room at the top for the enlarged hook.
+    let top_y = if fixed { 420.0 } else { 178.0 };
     let bot_y = 990.0; // underside of footing
     let sc = ((bot_y - top_y) / (lc + tf))
         .min(300.0 / bw.max(h_ft + heel))
@@ -370,17 +549,44 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         ],
         "bar",
     );
+    let base_bars = if fixed { w.base_bars } else { None };
     if fixed {
-        // Fixed base: the soil-face bars are the tension steel at the base, so they
-        // run into the footing and hook toward the interior.
-        let y_hook = y_fb - 13.0;
-        s.polyline(
-            &[
-                (x_out, y_bar_top),
-                (x_out, y_hook),
-                ((x_out + px(16.0)).min(xf1 - px(3.0)), y_hook),
-            ],
-            "bar",
+        // Fixed base: the soil-face bars in tension at the base run into the
+        // footing and hook toward the interior, resting on the bottom mat. With
+        // base bars (V3) those are hooked and the full-height bars (V2) stop at
+        // the top of footing.
+        let hooked = base_bars.unwrap_or(w.vert_outside);
+        let y_hook = y_fb - px(ft.bars.bar.dia() / 2.0 + hooked.bar.dia() / 2.0) - 2.0;
+        let rb = px(bend_ratio(hooked.bar.number()) * hooked.bar.dia() / 2.0).max(3.0);
+        let tail = px(12.0 * hooked.bar.dia()).max(10.0);
+        let (xh, y_from) = match base_bars {
+            Some(_) => {
+                s.line(x_out, y_bar_top, x_out, y_ftg_top + 2.0, "bar");
+                (
+                    x_out + 4.0,
+                    (y_ftg_top - r.base_bar_top * sc).max(y_bar_top),
+                )
+            }
+            None => (x_out, y_bar_top),
+        };
+        let _ = write!(
+            s.0,
+            r#"<path d="M{xh:.1},{y_from:.1} L{xh:.1},{:.1} A{rb:.1},{rb:.1} 0 0 0 {:.1},{y_hook:.1} L{:.1},{y_hook:.1}" class="bar"/>"#,
+            y_hook - rb,
+            xh + rb,
+            (xh + rb + tail).min(xf1 - px(3.0))
+        );
+        if base_bars.is_some() {
+            s.line(xh - 5.0, y_from, xh + 5.0, y_from, "thin");
+        }
+        // ℓ_dh, from the top of footing, beside the hook
+        let hk = crate::cantilever::hook_for(inp, hooked);
+        let xd = xh + rb + tail + 14.0;
+        s.vdim(
+            xd.min(xf1 - 10.0),
+            y_ftg_top,
+            y_ftg_top + px(hk.ldh).min(tf * sc),
+            "ℓdh",
         );
     }
 
@@ -508,16 +714,18 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     // ---------- callouts
     let cx = xi + 46.0;
     let mid = (y_top + y_ftg_top) / 2.0;
+    // Callouts start clear of the floor diaphragm and R_top.
+    let cy = (mid - 250.0).max(y_top + 80.0);
     s.leader(
         cx,
-        mid - 250.0,
+        cy,
         x_in,
-        mid - 250.0,
+        cy,
         &format!("{} VERT. INSIDE FACE", w.vert_inside.label().to_uppercase()),
     );
     s.text(
         cx,
-        mid - 232.0,
+        cy + 18.0,
         &format!(
             "{} in. CLR  (d = {} in.)",
             trim(w.cover_inside),
@@ -528,24 +736,22 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     );
     s.leader(
         cx,
-        mid - 190.0,
+        cy + 60.0,
         x_out,
-        mid - 190.0,
+        cy + 60.0,
         &format!("{} VERT. SOIL FACE", w.vert_outside.label().to_uppercase()),
     );
     s.text(
         cx,
-        mid - 172.0,
+        cy + 78.0,
         &if fixed {
-            match w.base_bars {
-                Some(bb) => format!(
-                    "{} in. CLR, PLUS {} AT BASE — HOOK INTO FOOTING, CUT OFF {}",
-                    trim(w.cover_outside),
-                    bb.label().to_uppercase(),
-                    ft_in(r.base_bar_top)
+            match base_bars {
+                Some(_) => format!(
+                    "{} in. CLR (V2) — STOPS AT TOP OF FOOTING",
+                    trim(w.cover_outside)
                 ),
                 None => format!(
-                    "{} in. CLR — TENSION AT BASE, HOOK INTO FOOTING",
+                    "{} in. CLR — HOOKED INTO FOOTING, SEE HOOK DETAIL",
                     trim(w.cover_outside)
                 ),
             }
@@ -555,9 +761,54 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
         "ts",
         "start",
     );
+    if let Some(bb) = base_bars {
+        let y_cut = (y_ftg_top - r.base_bar_top * sc).max(y_bar_top);
+        let ty = ((y_cut + y_ftg_top) / 2.0)
+            .min(y_ftg_top - lap - 70.0)
+            .max(cy + 160.0);
+        s.leader(
+            cx,
+            ty,
+            x_out + 4.0,
+            (y_cut + y_ftg_top) / 2.0,
+            &format!("{} BASE BARS (V3), SOIL FACE", bb.label().to_uppercase()),
+        );
+        s.text(
+            cx,
+            ty + 18.0,
+            &format!(
+                "HOOKED, CUT OFF {} ABOVE FTG — SEE HOOK DETAIL",
+                ft_in(r.base_bar_top)
+            ),
+            "ts",
+            "start",
+        );
+    }
+    if fixed {
+        let hooked = base_bars.unwrap_or(w.vert_outside);
+        hook_inset(
+            &mut s,
+            inp,
+            hooked,
+            w.cover_outside + hooked.bar.dia() / 2.0,
+            if base_bars.is_some() {
+                "BASE BARS (V3) AT THE SOIL FACE"
+            } else {
+                "SOIL FACE (V2)"
+            },
+            &format!(
+                "Soil face in tension at the base: fixed-base moment M_b = {} kip-ft/ft (service).",
+                commas(r.m_base.abs() / 1000.0, 2)
+            ),
+            48.0,
+            96.0,
+            904.0,
+            (y_top - 178.0).clamp(176.0, 330.0),
+        );
+    }
     s.leader(
         cx,
-        mid - 130.0,
+        cy + 120.0,
         x_in - dot_r - 2.5,
         y_ftg_top - px(3.0 + (nh * 2 / 3) as f64 * w.horiz.spacing),
         &format!("{} HORIZ. EACH FACE", w.horiz.label().to_uppercase()),
@@ -581,7 +832,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     );
     s.leader(
         xf1 + 62.0,
-        y_fb + 5.0,
+        y_fb + 40.0,
         xf1 - px(6.0),
         y_fb,
         &format!(
@@ -593,7 +844,7 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     if n_long > 0 {
         s.text(
             xf1 + 62.0,
-            y_fb + 23.0,
+            y_fb + 58.0,
             &format!("({}) {} LONGITUDINAL", n_long, ft.long_bar.label()),
             "ts",
             "start",
@@ -935,11 +1186,11 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     let rise = heel * tb; // soil rise over the heel
     let tall = l.max(hs + rise) + tf;
     // Fit the height, keep the stem left of x ≈ 470 (callouts) and the toe clear of the diagrams.
-    let sc = ((860.0 - top_y) / tall)
+    let sc = ((690.0 - top_y) / tall)
         .min(310.0 / (heel + t).max(0.5))
         .min(470.0 / bw.max(0.5))
         .min(60.0);
-    let bot_y = (top_y + tall * sc).min(860.0);
+    let bot_y = (top_y + tall * sc).min(690.0);
     let y_ftg = bot_y - tf * sc;
     let y_top = y_ftg - l * sc;
     let y_grade = y_ftg - hs * sc;
@@ -1049,6 +1300,15 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         ],
         "bar",
     );
+    {
+        let hk = crate::cantilever::hook_for(inp, w.vert_outside);
+        s.vdim(
+            x_out - 10.0,
+            y_ftg,
+            y_ftg + px(hk.ldh).min(tf * sc),
+            "",
+        );
+    }
     if !one {
         s.polyline(
             &[
@@ -1223,9 +1483,8 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         cx,
         mid - 94.0,
         &format!(
-            "{} in. CLR, HOOKED (ℓdh {} in.)",
-            trim(crate::cantilever::clear_covers(inp).0),
-            commas(c.ldh, 1)
+            "{} in. CLR, HOOKED — SEE HOOK DETAIL",
+            trim(crate::cantilever::clear_covers(inp).0)
         ),
         "ts",
         "start",
@@ -1343,6 +1602,26 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
         "ts",
         "start",
     );
+
+    // the hook that fixes the stem to the footing, enlarged
+    {
+        let y0 = bot_y + 226.0;
+        hook_inset(
+            &mut s,
+            inp,
+            w.vert_outside,
+            crate::cantilever::soil_layer_pos(inp),
+            if one { "SINGLE CURTAIN AT THE SOIL FACE" } else { "AT THE SOIL FACE" },
+            &format!(
+                "Soil face in tension at the base: stem moment M = {} kip-ft/ft (service).",
+                commas(c.m_stem / 1000.0, 2)
+            ),
+            48.0,
+            y0,
+            904.0,
+            (1114.0 - y0).max(150.0),
+        );
+    }
 
     // stem shear and moment
     let vmax = r.diagram.iter().map(|d| d.1.abs()).fold(1.0, f64::max);
@@ -2141,6 +2420,37 @@ mod tests {
         assert!(
             !detail_svg(&Inputs::default(), &analyze(&Inputs::default())).contains("FIXED BASE")
         );
+    }
+
+    /// The hook that fixes the wall to the footing is drawn enlarged with
+    /// ℓ_dh required and provided, on the fixed-base and cantilever sheets.
+    #[test]
+    fn base_hook_detail_shows_development_length() {
+        let mut i = Inputs::default();
+        i.wall.base = BaseFixity::Fixed;
+        let d = crate::design::solve(&i).inputs;
+        let r = analyze(&d);
+        let svg = detail_svg(&d, &r);
+        let hooked = d.wall.base_bars.unwrap_or(d.wall.vert_outside);
+        let hk = crate::cantilever::hook_for(&d, hooked);
+        assert!(svg.contains("HOOK AT BASE OF WALL"));
+        assert!(svg.contains(&format!("ℓdh {}&quot;", commas(hk.ldh, 1))));
+        assert!(svg.contains(&format!("prov. {}&quot;", commas(hk.avail, 1))));
+        assert!(svg.contains("25.4.3.1"));
+        assert!(!svg.contains("NaN"));
+        // A pinned base has no fixing moment, so no hook detail.
+        assert!(!detail_svg(&Inputs::default(), &analyze(&Inputs::default()))
+            .contains("HOOK AT BASE OF WALL"));
+        // Cantilever: always.
+        for h in [6.0, 12.0, 18.0] {
+            let mut c = Inputs::cantilever_example();
+            c.wall.height = h;
+            c.wall.backfill = h;
+            let c = crate::design::solve(&c).inputs;
+            let svg = detail_svg(&c, &analyze(&c));
+            assert!(svg.contains("HOOK AT BASE OF WALL") && svg.contains("SEE HOOK DETAIL"));
+            assert!(!svg.contains("NaN"));
+        }
     }
 
     #[test]
