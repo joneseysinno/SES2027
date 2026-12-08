@@ -281,7 +281,14 @@ fn elements_group_parts_and_formulas_drive_sizes() {
     }
     let s = d.solve();
     assert_eq!(s.shapes[1].hi[2], Length::inch_fraction(3, 2).quanta());
-    let e = d.group(&["P1".into(), "P2".into()], "Base", "lug");
+    let e = d
+        .group(
+            &["P1".into(), "P2".into()],
+            GroupLevel::Element,
+            "Base",
+            "lug",
+        )
+        .unwrap();
     assert_eq!(e, "E1");
     let scene = d.scene(&s);
     assert_eq!(scene.nodes[0].level, SceneLevel::Element);
@@ -310,4 +317,175 @@ fn a_bad_size_is_flagged_not_refused() {
     let s = d.solve();
     assert_eq!(s.flags.len(), 1);
     assert!(s.flags[0].message.contains("1\" cube"));
+}
+
+// --- groups at every level, placing groups, copies, repeats (ADR 0028) ---
+
+fn ids(v: &[&str]) -> Vec<String> {
+    v.iter().map(|s| s.to_string()).collect()
+}
+
+/// P1 starts; P2 (1' cube) sits on P1's top at its corner; P3 (1' cube)
+/// sits on P2's top. E1 gathers P2 and P3.
+fn stack() -> Design {
+    let mut d = base();
+    let top = |z| world(LVec3::new(Length::ZERO, Length::ZERO, ft(z)));
+    d.apply(&block(
+        Some("P1"),
+        top(1),
+        [Length::ZERO; 2],
+        [ft(1), ft(1)],
+        ft(1),
+    ))
+    .unwrap();
+    d.apply(&block(
+        Some("P2"),
+        top(2),
+        [Length::ZERO; 2],
+        [ft(1), ft(1)],
+        ft(1),
+    ))
+    .unwrap();
+    assert_eq!(d.parts[2].place.as_ref().unwrap().on, "P2");
+    let e = d
+        .group(&ids(&["P2", "P3"]), GroupLevel::Element, "Post", "post")
+        .unwrap();
+    assert_eq!(e, "E1");
+    d
+}
+
+fn pos(d: &Design, id: &str) -> I3 {
+    d.solve().poses[d.part(id).unwrap()].pos
+}
+
+#[test]
+fn a_group_has_one_base_part() {
+    let d = stack();
+    assert_eq!(d.base_part("E1"), Ok(1));
+    assert_eq!(d.parts_in("E1"), vec![1, 2]);
+    assert!(d.within("P3", "E1"));
+    assert!(!d.within("P1", "E1"));
+}
+
+#[test]
+fn placing_a_group_moves_its_base_part_and_the_rest_follow() {
+    let mut d = stack();
+    let said = d
+        .apply(&Made::SitOn {
+            part: "E1".into(),
+            on: "P1".into(),
+            plane: world(LVec3::new(Length::ZERO, Length::ZERO, ft(1))),
+            at: [ft(2), ft(1)],
+        })
+        .unwrap();
+    assert!(said.contains("E1"), "{said}");
+    let q = |l: Length| l.quanta();
+    assert_eq!(pos(&d, "P2"), [q(ft(2)), q(ft(1)), q(ft(1))]);
+    assert_eq!(pos(&d, "P3"), [q(ft(2)), q(ft(1)), q(ft(2))]);
+    // Not on one of its own parts.
+    let e = d
+        .apply(&Made::SitOn {
+            part: "E1".into(),
+            on: "P3".into(),
+            plane: world(LVec3::new(Length::ZERO, Length::ZERO, ft(3))),
+            at: [Length::ZERO; 2],
+        })
+        .unwrap_err();
+    assert!(e.contains("part of E1"), "{e}");
+}
+
+#[test]
+fn groups_nest_elements_in_assemblies_in_systems() {
+    let mut d = stack();
+    let a = d
+        .group(&ids(&["P1", "E1"]), GroupLevel::Assembly, "Frame", "frame")
+        .unwrap();
+    assert_eq!(a, "A1");
+    assert_eq!(d.groups[0].parent.as_deref(), Some("A1"));
+    assert_eq!(d.parts[0].group.as_deref(), Some("A1"));
+    assert_eq!(d.base_part("A1"), Ok(0));
+    assert_eq!(d.ancestors("P3"), ids(&["E1", "A1"]));
+    // Smaller or equal levels are refused.
+    assert!(d.group(&ids(&["A1"]), GroupLevel::Element, "", "").is_err());
+    assert!(d.group(&ids(&["E1"]), GroupLevel::Element, "", "").is_err());
+    let s = d
+        .group(&ids(&["A1"]), GroupLevel::System, "Rig", "")
+        .unwrap();
+    assert_eq!(s, "S1");
+    let scene = d.scene(&d.solve());
+    let keys: Vec<&str> = scene.nodes.iter().map(|n| n.key.as_str()).collect();
+    assert_eq!(keys, ["S1", "A1", "E1", "P1", "P2", "P3"]);
+    assert_eq!(scene.nodes[1].parent, Some(0));
+    assert_eq!(scene.nodes[2].parent, Some(1));
+    assert_eq!(scene.nodes[5].parent, Some(2));
+    assert_eq!(scene.nodes[1].level, SceneLevel::Assembly);
+    // A new element made from parts all in A1 goes into A1.
+    let e2 = d
+        .group(&ids(&["P1"]), GroupLevel::Element, "Sill", "")
+        .unwrap();
+    assert_eq!(d.up(&e2).as_deref(), Some("A1"));
+    // Ungrouping moves what was inside up a level.
+    d.ungroup("E1");
+    assert_eq!(d.parts[1].group.as_deref(), Some("A1"));
+}
+
+#[test]
+fn copying_a_group_makes_new_records_side_by_side() {
+    let mut d = stack();
+    let c = d.copy("E1").unwrap();
+    assert_eq!(c, "E2");
+    assert_eq!(d.parts.len(), 5);
+    assert_eq!(d.parts[3].id, "P4");
+    assert_eq!(d.parts[4].place.as_ref().unwrap().on, "P4");
+    assert_eq!(d.parts[3].group.as_deref(), Some("E2"));
+    assert_eq!(d.groups[1].name, "Post copy");
+    let q = |l: Length| l.quanta();
+    // One foot over (the post is a foot wide), still on P1's top.
+    assert_eq!(pos(&d, "P4"), [q(ft(1)), 0, q(ft(1))]);
+    assert_eq!(pos(&d, "P5"), [q(ft(1)), 0, q(ft(2))]);
+    // A part on its own, and the part that starts the design.
+    let p = d.copy("P1").unwrap();
+    assert_eq!(p, "P6");
+    assert_eq!(pos(&d, "P6"), [q(ft(4)), 0, 0]);
+    assert!(d.solve().flags.is_empty(), "{:?}", d.solve().flags);
+}
+
+#[test]
+fn a_repeat_is_one_record_drawn_many_times() {
+    let mut d = stack();
+    d.groups[0].repeat = Some(Repeat {
+        count: 3,
+        spacing: "16".into(),
+        along: Axis::X,
+    });
+    d.parts[0].repeat = Some(Repeat {
+        count: 2,
+        spacing: "3'".into(),
+        along: Axis::Y,
+    });
+    let s = d.solve();
+    let i16 = Length::inches(16).quanta();
+    assert_eq!(s.copies[1], vec![[i16, 0, 0], [2 * i16, 0, 0]]);
+    assert_eq!(s.copies[2], s.copies[1]);
+    assert_eq!(s.copies[0], vec![[0, ft(3).quanta(), 0]]);
+    let scene = d.scene(&s);
+    let p2 = scene.nodes.iter().find(|n| n.key == "P2").unwrap();
+    assert_eq!(p2.pieces.len(), 3);
+    // Repeats multiply down the tree.
+    let a = d
+        .group(&ids(&["P1", "E1"]), GroupLevel::Assembly, "", "")
+        .unwrap();
+    let k = d.group_at(&a).unwrap();
+    d.groups[k].repeat = Some(Repeat {
+        count: 2,
+        spacing: "10'".into(),
+        along: Axis::Z,
+    });
+    let s = d.solve();
+    assert_eq!(s.copies[1].len(), 5);
+    assert_eq!(s.copies[0].len(), 3);
+    // A bad spacing is flagged and drawn once.
+    d.groups[k].repeat.as_mut().unwrap().spacing = "lots".into();
+    let s = d.solve();
+    assert!(s.flags.iter().any(|f| f.message.contains("repeat spacing")));
 }

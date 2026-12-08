@@ -66,18 +66,34 @@ Rules: a part's body is in its own frame; its place is one `sits_on`
 relationship to a face of another part (face, at, gap, turn, flip). Only the
 first part has none. Never store where a part is.
 
+## Assemblies and systems (ADR 0028)
+
+| Need | Use |
+| --- | --- |
+| Gather parts or groups | `Design::group(&members, GroupLevel::Assembly, name, kind)`; panel "Make assembly from checked" |
+| What is in what | `Design::up`, `ancestors`, `within`, `parts_in`; `ungroup`, `set_parent` |
+| The part a group moves by | `Design::base_part(group)` |
+| Pick a group in the window | click a part, Tab (element, assembly, system, back to the part) |
+| Move a group | Place tool: click a part, Tab, click the face it goes on (`Made::SitOn { part: "E1", .. }`) |
+| Copy | C in the window (`Made::Copy`), Copy in the panel, `Design::copy(key)` |
+| Repeat | `Part::repeat` / `Group::repeat` = `Repeat { count, spacing, along }`; `Solved::copies` |
+
+Rules: a group never stores where it is; it moves by its base part (the one
+part in it related to something outside it). A group only goes into a bigger
+one. A repeat is one record; copies are new records.
+
 ## 3D mouse (ADR 0027)
 
 The desktop app reads a 3Dconnexion SpaceMouse from USB
 (`crates/ses-desktop/src/spacemouse.rs`, no SDK, no driver needed) and
 publishes it through `ses_ui::devices::six_dof()`; the window passes it to
-`Controls::six_dof` (`win.six_dof(tx, ty, tz, rx, ry, rz, dt, speed)`).
+`Controls::six_dof` (`win.six_dof(tx, ty, tz, rx, ry, rz, speed, turn)`; the frame time is measured in the window).
 Object mode: the model follows the cap; it turns about the point in the
 middle of the window. Left button: all in view; right: look down. Set
 `SES_NO_SPACEMOUSE=1` to stop the reader.
 
 * Windows: works with or without 3DxWare installed (its settings do not
-  apply; use the speed slider).
+  apply; use the speed and turn sliders).
 * Linux: give your user the device, e.g. `/etc/udev/rules.d/70-spacemouse.rules`:
   `KERNEL=="hidraw*", ATTRS{idVendor}=="256f", MODE="0660", TAG+="uaccess"`
   (and the same with `046d` for older Logitech-made ones).

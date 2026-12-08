@@ -1,5 +1,7 @@
-//! The side panel of a design (ADR 0027): every size, place and grouping
-//! the window's tools made, as boundary functions you can type over.
+//! The side panel of a design (ADR 0027, ADR 0028): every size, place,
+//! group and repeat the window's tools made, as boundary functions you
+//! can type over. Groups show as one tree: systems > assemblies >
+//! elements > parts.
 //!
 //! Edits go into the design document (the one save path); the window
 //! redraws from the document, so a typed size and a drawn one are the
@@ -9,7 +11,7 @@ use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use ses_ui::Doc;
-use suite_draft::design::{Body, Design, Face, Place, Source, Value};
+use suite_draft::design::{Axis, Body, Design, Face, GroupLevel, Place, Repeat, Source, Value};
 use suite_draft::dto::DesignDto;
 
 fn body_fields(b: &Body) -> Vec<(&'static str, String)> {
@@ -35,10 +37,40 @@ fn set_body(b: &mut Body, field: &str, v: String) {
     }
 }
 
+type RepeatEdit = Box<dyn FnOnce(&mut Option<Repeat>)>;
+
+/// The repeat of a part or a group, by key.
+fn repeat_of<'a>(d: &'a mut Design, key: &str) -> Option<&'a mut Option<Repeat>> {
+    if let Some(i) = d.part(key) {
+        return Some(&mut d.parts[i].repeat);
+    }
+    let g = d.group_at(key)?;
+    Some(&mut d.groups[g].repeat)
+}
+
+/// Groups in tree order (a parent before its children), with depth.
+fn tree_order(d: &Design) -> Vec<(usize, usize)> {
+    fn walk(d: &Design, parent: Option<&str>, depth: usize, out: &mut Vec<(usize, usize)>) {
+        for (k, g) in d.groups.iter().enumerate() {
+            let top =
+                parent.is_none() && g.parent.as_deref().is_none_or(|p| d.group_at(p).is_none());
+            if (top || g.parent.as_deref() == parent) && !out.iter().any(|(j, _)| *j == k) {
+                out.push((k, depth));
+                walk(d, Some(&g.id), depth + 1, out);
+            }
+        }
+    }
+    let mut out = Vec::new();
+    walk(d, None, 0, &mut out);
+    out
+}
+
 #[component]
 pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
     let mut checked = use_signal(BTreeSet::<String>::new);
     let mut group_name = use_signal(String::new);
+    let mut level = use_signal(|| GroupLevel::Element);
+    let mut said = use_signal(|| None::<String>);
     let Some(dto) = doc.get() else {
         return rsx! { div { class: "dw3-side", "Loading the design…" } };
     };
@@ -46,11 +78,17 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
     let solved = d.solve();
     let can = dto.can_edit;
     let part_ids: Vec<String> = d.parts.iter().map(|p| p.id.clone()).collect();
-    let element_ids: Vec<(String, String)> = d
-        .elements
+    let group_ids: Vec<(String, String)> = d
+        .groups
         .iter()
-        .map(|e| (e.id.clone(), e.name.clone()))
+        .map(|g| {
+            (
+                g.id.clone(),
+                format!("{} {} ({})", g.id, g.name, g.level.name()),
+            )
+        })
         .collect();
+    let tree = tree_order(&d);
 
     let edit = move |f: Box<dyn FnOnce(&mut Design)>| {
         doc.edit(|dto| f(&mut dto.design));
@@ -109,7 +147,9 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                     let fields = body_fields(&p.body);
                     let place = p.place.clone();
                     let others: Vec<String> = part_ids.iter().filter(|x| **x != p.id).cloned().collect();
-                    let element = p.element.clone().unwrap_or_default();
+                    let group = p.group.clone().unwrap_or_default();
+                    let id3 = p.id.clone();
+                    let rep = p.repeat.clone();
                     let holes = p.holes.len();
                     rsx! {
                         div { key: "{p.id}", class: if picked == p.id { "dw3-part picked" } else { "dw3-part" },
@@ -125,9 +165,15 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                                     b { " {p.id}" }
                                 }
                                 if can {
-                                    button { class: "dw-chip",
-                                        onclick: move |_| { let k = id2.clone(); edit(Box::new(move |d| d.remove_part(&k))); },
-                                        "Remove"
+                                    span {
+                                        button { class: "dw-chip", title: "a new part beside it, related the same way",
+                                            onclick: move |_| { let k = id3.clone(); edit(Box::new(move |d| { let r = d.copy(&k); said.set(Some(match r { Ok(c) => format!("Copied {k} as {c}"), Err(e) => e })); })); },
+                                            "Copy"
+                                        }
+                                        button { class: "dw-chip",
+                                            onclick: move |_| { let k = id2.clone(); edit(Box::new(move |d| d.remove_part(&k))); },
+                                            "Remove"
+                                        }
                                     }
                                 }
                             }
@@ -138,12 +184,12 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                                 span { "material" }
                                 input { value: "{p.material}", disabled: !can, placeholder: "A36, SPF #2, concrete",
                                     onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].material = s)); } }
-                                span { "element" }
+                                span { "in" }
                                 select { disabled: !can,
-                                    onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].element = (!s.is_empty()).then_some(s))); },
-                                    option { value: "", selected: element.is_empty(), "none" }
-                                    for (eid, ename) in element_ids.iter() {
-                                        option { value: "{eid}", selected: element == *eid, "{eid} {ename}" }
+                                    onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].group = (!s.is_empty()).then_some(s))); },
+                                    option { value: "", selected: group.is_empty(), "none" }
+                                    for (gid, glabel) in group_ids.iter() {
+                                        option { value: "{gid}", selected: group == *gid, "{glabel}" }
                                     }
                                 }
                             }
@@ -159,6 +205,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                             if holes > 0 {
                                 div { class: "dw3-note", "{holes} hole(s) through it" }
                             }
+                            RepeatRow { doc, of: p.id.clone(), repeat: rep, can }
                             match place {
                                 None => rsx! { div { class: "dw3-note", "Starts the design (everything else is related to it)." } },
                                 Some(pl) => rsx! {
@@ -170,38 +217,169 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                 }
             }
 
-            h4 { "Elements" }
-            for (k, e) in d.elements.iter().enumerate() {
-                div { class: "dw3-row", key: "{e.id}",
-                    b { "{e.id}" }
-                    div { style: "display: flex; gap: 4px;",
-                        input { value: "{e.name}", disabled: !can, placeholder: "name",
-                            onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.elements[k].name = s)); } }
-                        input { value: "{e.kind}", disabled: !can, placeholder: "beam, lug, post",
-                            onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.elements[k].kind = s)); } }
+            h4 { "Groups" }
+            p { class: "dw3-note",
+                "Elements gather parts, assemblies gather elements, systems gather assemblies. A group moves by its base part: pick Place, click one of its parts, press Tab until the group lights up, then click where it goes."
+            }
+            for (k, depth) in tree.iter().copied() {
+                {
+                    let g = d.groups[k].clone();
+                    let gid = g.id.clone();
+                    let (gid2, gid3, gid4) = (g.id.clone(), g.id.clone(), g.id.clone());
+                    let is_checked = checked().contains(&g.id);
+                    let base = match d.base_part(&g.id) {
+                        Ok(b) => format!("moves with {}", d.parts[b].id),
+                        Err(e) => e,
+                    };
+                    let count = d.parts_in(&g.id).len();
+                    let bigger: Vec<(String, String)> = d
+                        .groups
+                        .iter()
+                        .filter(|x| x.level > g.level)
+                        .map(|x| (x.id.clone(), format!("{} {}", x.id, x.name)))
+                        .collect();
+                    let parent = g.parent.clone().unwrap_or_default();
+                    let indent = depth * 14;
+                    rsx! {
+                        div { key: "{g.id}", class: if picked == g.id { "dw3-part picked" } else { "dw3-part" },
+                            style: "margin-left: {indent}px;",
+                            div { class: "dw3-head",
+                                label {
+                                    input {
+                                        r#type: "checkbox", checked: is_checked,
+                                        onchange: move |_| {
+                                            let mut c = checked.write();
+                                            if !c.remove(&gid) { c.insert(gid.clone()); }
+                                        },
+                                    }
+                                    b { " {g.id}" }
+                                    span { class: "dw3-note", " {g.level.name()} · {count} part(s)" }
+                                }
+                                if can {
+                                    span {
+                                        button { class: "dw-chip", title: "new records for it and everything in it, beside it",
+                                            onclick: move |_| { let k = gid2.clone(); edit(Box::new(move |d| { let r = d.copy(&k); said.set(Some(match r { Ok(c) => format!("Copied {k} as {c}"), Err(e) => e })); })); },
+                                            "Copy"
+                                        }
+                                        button { class: "dw-chip", title: "take the group away; what was in it moves up",
+                                            onclick: move |_| { let k = gid3.clone(); edit(Box::new(move |d| d.ungroup(&k))); },
+                                            "Ungroup"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "dw3-row",
+                                span { "name" }
+                                div { style: "display: flex; gap: 4px;",
+                                    input { value: "{g.name}", disabled: !can, placeholder: "name",
+                                        onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.groups[k].name = s)); } }
+                                    input { value: "{g.kind}", disabled: !can, placeholder: "beam, lug, floor",
+                                        onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.groups[k].kind = s)); } }
+                                }
+                                span { "in" }
+                                select { disabled: !can || bigger.is_empty(),
+                                    onchange: move |e| {
+                                        let s = e.value();
+                                        let k = gid4.clone();
+                                        edit(Box::new(move |d| {
+                                            if let Err(e) = d.set_parent(&k, (!s.is_empty()).then_some(s.as_str())) { said.set(Some(e)); }
+                                        }));
+                                    },
+                                    option { value: "", selected: parent.is_empty(), "none" }
+                                    for (bid, blabel) in bigger.iter() {
+                                        option { value: "{bid}", selected: parent == *bid, "{blabel}" }
+                                    }
+                                }
+                            }
+                            div { class: "dw3-note", "{base}" }
+                            RepeatRow { doc, of: g.id.clone(), repeat: g.repeat.clone(), can }
+                        }
                     }
                 }
             }
+            if let Some(m) = said() {
+                div { class: "dw3-note", "{m}" }
+            }
             if can {
-                div { style: "display: flex; gap: 4px; margin-top: 4px;",
+                div { style: "display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap;",
                     input {
-                        value: "{group_name}", placeholder: "Element name",
+                        value: "{group_name}", placeholder: "Name",
                         oninput: move |e| group_name.set(e.value()),
+                    }
+                    select {
+                        onchange: move |e| if let Some(l) = GroupLevel::from_name(&e.value()) { level.set(l) },
+                        for l in GroupLevel::ALL {
+                            option { value: "{l.name()}", selected: l == level(), "{l.name()}" }
+                        }
                     }
                     button { class: "dw-chip",
                         disabled: checked().is_empty(),
                         onclick: move |_| {
-                            let parts: Vec<String> = checked.peek().iter().cloned().collect();
+                            let members: Vec<String> = checked.peek().iter().cloned().collect();
                             let name = group_name.peek().clone();
-                            edit(Box::new(move |d| { d.group(&parts, &name, ""); }));
+                            let lv = *level.peek();
+                            edit(Box::new(move |d| {
+                                match d.group(&members, lv, &name, "") {
+                                    Ok(id) => said.set(Some(format!("Made {} {id}", lv.name()))),
+                                    Err(e) => said.set(Some(e)),
+                                }
+                            }));
                             checked.write().clear();
                             group_name.set(String::new());
                         },
-                        "Make element from checked parts"
+                        "Make {level().name()} from checked"
                     }
                 }
             }
         }
+    }
+}
+
+/// A part's or group's repeat: one record, drawn `count` times, `spacing`
+/// apart along its own (or its base part's) x, y or z.
+#[component]
+fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool) -> Element {
+    // A Copy handle on the key, so every handler can use it. Rows are
+    // keyed by id, so a row's key never changes.
+    let key = use_signal(|| of.clone());
+    let edit = move |f: RepeatEdit| {
+        let k = key.peek().clone();
+        doc.edit(move |dto| {
+            if let Some(r) = repeat_of(&mut dto.design, &k) {
+                f(r);
+            }
+        });
+    };
+    match repeat {
+        None => rsx! {
+            if can {
+                button { class: "dw-chip", title: "one record, many copies (joists at 16\" o.c.)",
+                    onclick: move |_| edit(Box::new(|r| *r = Some(Repeat { count: 2, spacing: "16\"".into(), along: Axis::X }))),
+                    "+ repeat"
+                }
+            }
+        },
+        Some(r) => rsx! {
+            div { class: "dw3-row",
+                span { "repeat" }
+                div { style: "display: flex; gap: 4px; align-items: center;",
+                    input { r#type: "number", min: "1", value: "{r.count}", disabled: !can, style: "width: 56px;",
+                        onchange: move |e| { let n: u32 = e.value().parse().unwrap_or(1).max(1); edit(Box::new(move |r| if let Some(r) = r { r.count = n })); } }
+                    span { class: "dw3-note", "×" }
+                    input { value: "{r.spacing}", disabled: !can, style: "width: 70px;", placeholder: "16\"",
+                        onchange: move |e| { let s = e.value(); edit(Box::new(move |r| if let Some(r) = r { r.spacing = s })); } }
+                    select { disabled: !can,
+                        onchange: move |e| { let a = Axis::from_name(&e.value()).unwrap_or_default(); edit(Box::new(move |r| if let Some(r) = r { r.along = a })); },
+                        for a in Axis::ALL {
+                            option { value: "{a.name()}", selected: a == r.along, "along {a.name()}" }
+                        }
+                    }
+                    if can {
+                        button { class: "dw-chip", onclick: move |_| edit(Box::new(|r| *r = None)), "×" }
+                    }
+                }
+            }
+        },
     }
 }
 

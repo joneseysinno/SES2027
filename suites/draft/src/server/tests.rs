@@ -857,7 +857,29 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
             depth: Length::inches(6),
         })
         .unwrap();
-    design.group(&["P1".into(), "P2".into()], "Lug", "lug");
+    design
+        .group(
+            &["P1".into(), "P2".into()],
+            crate::design::GroupLevel::Element,
+            "Lug",
+            "lug",
+        )
+        .unwrap();
+    // The lug goes into a spreader bar assembly, repeated twice.
+    let a = design
+        .group(
+            &["E1".into()],
+            crate::design::GroupLevel::Assembly,
+            "Bar",
+            "spreader bar",
+        )
+        .unwrap();
+    design.groups[1].repeat = Some(crate::design::Repeat {
+        count: 2,
+        spacing: "10'".into(),
+        along: crate::design::Axis::X,
+    });
+    assert_eq!(a, "A1");
     design.parts[1].material = "A36".into();
     let saved = w
         .draft
@@ -895,6 +917,27 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert_eq!(edges[0].attr("face"), Some("top"));
     let raw: serde_json::Value = w.graph.get_json(&parts[1]).unwrap().unwrap();
     assert!(raw.get("place").is_none_or(|v| v.is_null()), "{raw}");
+    // The element is in the assembly by an edge too.
+    let groups: Vec<NodeRef> = w
+        .graph
+        .find(spaces::DESIGN_ELEMENT, "design", &d.id.to_string())
+        .unwrap();
+    assert_eq!(groups.len(), 2);
+    let ins: usize = groups
+        .iter()
+        .map(|n| {
+            w.graph
+                .edges_at(n, Some(crate::kinds::MEMBER_OF))
+                .unwrap()
+                .len()
+        })
+        .sum();
+    // E1 is in A1 (seen from both ends), and P1 and P2 are in E1.
+    assert_eq!(ins, 4);
+    for n in &groups {
+        let raw: serde_json::Value = w.graph.get_json(n).unwrap().unwrap();
+        assert!(raw.get("parent").is_none_or(|v| v.is_null()), "{raw}");
+    }
 
     // A stale save is refused; a part sitting on a missing part too.
     assert!(matches!(

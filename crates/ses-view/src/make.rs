@@ -178,6 +178,9 @@ pub enum Made {
         plane: DrawPlane,
         at: [Length; 2],
     },
+    /// Copy what is picked (a part, or a group and everything in it), the
+    /// copy beside it (C).
+    Copy { of: String },
 }
 
 /// A line the window draws over the scene (sketches, rubber bands).
@@ -212,7 +215,7 @@ enum Step {
         outline: Outline,
         depth: Length,
     },
-    /// Place: the part to move.
+    /// Place: the part (or, after Tab, the group) to move.
     Chosen { part: usize },
 }
 
@@ -227,6 +230,9 @@ pub struct Maker {
     pub message: Option<String>,
     /// The snapped cursor on the step's plane.
     hover: Option<[Length; 2]>,
+    /// The part Tab started climbing from, to come back to after the
+    /// biggest group.
+    leaf: Option<usize>,
     out: Vec<Made>,
 }
 
@@ -537,6 +543,31 @@ impl Controls {
         Step::Idle
     }
 
+    /// Tab: from the picked part to its element, assembly, system, and
+    /// back to the part. The Place tool then moves what is picked. True
+    /// when something was picked (so Tab is ours).
+    pub(crate) fn climb(&mut self) -> bool {
+        let Some(i) = self.picked else { return false };
+        let Some(scene) = self.scene.as_ref() else {
+            return false;
+        };
+        let Some(n) = scene.nodes.get(i) else {
+            return false;
+        };
+        if !n.pieces.is_empty() {
+            self.maker.leaf = Some(i);
+        }
+        let next = match n.parent {
+            Some(p) => p as usize,
+            None => self.maker.leaf.unwrap_or(i),
+        };
+        self.picked = Some(next);
+        if let Step::Chosen { part } = &mut self.maker.step {
+            *part = next;
+        }
+        true
+    }
+
     fn key_of(&self, node: usize) -> Option<String> {
         Some(self.scene.as_ref()?.nodes.get(node)?.key.clone())
     }
@@ -563,6 +594,17 @@ impl Controls {
     /// A key with a tool out (or a tool's hotkey). True when used.
     pub(crate) fn tool_key(&mut self, key: &str) -> bool {
         let typing = !self.maker.typed.is_empty();
+        if key == "Tab" && !typing {
+            return self.climb();
+        }
+        if matches!(key, "c" | "C")
+            && !typing
+            && !self.maker.busy()
+            && let Some(of) = self.picked.and_then(|i| self.key_of(i))
+        {
+            self.maker.out.push(Made::Copy { of });
+            return true;
+        }
         match key {
             "Escape" => {
                 if typing {
@@ -802,7 +844,18 @@ impl Controls {
             }
             (Step::Idle, Tool::Hole) => "click the hole's centre on a face".into(),
             (Step::Idle, Tool::Place) => "click the part to place".into(),
-            (Step::Chosen { .. }, _) => "click where its corner sits".into(),
+            (Step::Chosen { part }, _) => {
+                let what = self
+                    .scene
+                    .as_ref()
+                    .and_then(|s| s.nodes.get(*part))
+                    .map(|n| match n.level {
+                        crate::scene::Level::Part => n.label.clone(),
+                        l => format!("{} ({})", n.label, format!("{l:?}").to_lowercase()),
+                    })
+                    .unwrap_or_default();
+                format!("{what}: click where it sits · Tab: the group it is in")
+            }
             (Step::Outline { pts, .. }, Tool::Block) => match m.hover {
                 Some(h) => format!("{} · type width, length", size(pts[0], h)),
                 None => "type width, length".into(),
@@ -1076,6 +1129,70 @@ mod tests {
             panic!("{made:?}")
         };
         assert_eq!((part.as_str(), on.as_str()), ("P2", "P1"));
+    }
+
+    #[test]
+    fn tab_climbs_from_a_part_to_its_groups_and_place_moves_the_group() {
+        let mut c = controls();
+        let group = |key: &str, level: Level, parent: Option<u32>| Node {
+            key: key.into(),
+            label: key.into(),
+            level,
+            tone: Tone::Other,
+            parent,
+            frame: crate::Frame::IDENTITY,
+            pieces: vec![],
+        };
+        let mut p2 = block("P2", 5);
+        p2.parent = Some(1);
+        c.set_scene(Scene {
+            name: "s".into(),
+            up: [0.0, 0.0, 1.0],
+            nodes: vec![
+                group("A1", Level::Assembly, None),
+                group("E1", Level::Element, Some(0)),
+                block("P1", 0),
+                p2,
+            ],
+            notes: vec![],
+        });
+        // Nothing picked: Tab is not ours.
+        assert!(!c.key("Tab"));
+        c.key("p");
+        let p2_top = LVec3::new(Length::feet(6), Length::feet(1), Length::feet(2));
+        {
+            let at = c.camera.project(p2_top).unwrap();
+            click(&mut c, at);
+        }
+        assert_eq!(c.picked, Some(3));
+        assert!(c.key("Tab"));
+        assert_eq!(c.picked, Some(1));
+        assert!(c.tool_chip().unwrap().contains("E1 (element)"));
+        c.key("Tab");
+        assert_eq!(c.picked, Some(0));
+        c.key("Tab");
+        assert_eq!(c.picked, Some(3), "back to the part");
+        c.key("Tab");
+        // C copies what is picked.
+        c.key("Escape");
+        assert!(c.key("c"));
+        assert_eq!(c.take_made(), vec![Made::Copy { of: "E1".into() }]);
+        {
+            let at = c.camera.project(p2_top).unwrap();
+            click(&mut c, at);
+        }
+        c.key("Tab");
+        // The element moves: onto P1's top.
+        let p1_top = LVec3::new(Length::feet(1), Length::feet(1), Length::feet(2));
+        {
+            let at = c.camera.project(p1_top).unwrap();
+            click(&mut c, at);
+        }
+        let made = c.take_made();
+        let Made::SitOn { part, on, .. } = &made[0] else {
+            panic!("{made:?}")
+        };
+        assert_eq!((part.as_str(), on.as_str()), ("E1", "P1"));
     }
 
     #[test]
