@@ -27,6 +27,16 @@ pub struct WallSegment {
     pub length_ft: f64,
 }
 
+/// One resisting wall line at position `x_ft` from the left end of the diaphragm.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WallLine {
+    /// Distance from the left free edge along the load direction, ft.
+    pub x_ft: f64,
+    /// Shear-wall segments on this line (collector layout).
+    #[serde(default)]
+    pub segments: Vec<WallSegment>,
+}
+
 /// Chord splice slip for the deflection equation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChordSplice {
@@ -416,6 +426,205 @@ pub fn zone_a_length_simple(span_ft: f64, v_max_plf: f64, v_allow_b_plf: f64) ->
     (span_ft / 2.0) * (1.0 - ratio)
 }
 
+/// One bay of a multi-support flexible diaphragm (simple span between two
+/// consecutive wall lines, with optional end cantilevers on the end bays).
+#[derive(Debug, Clone, PartialEq)]
+pub struct BayGeometry {
+    pub geom: Geometry,
+    /// Global x of the left free edge of this bay's local coordinate system.
+    pub global_left_ft: f64,
+    /// Index of the left wall line in the sorted wall-line list.
+    pub left_wall: usize,
+    /// Index of the right wall line.
+    pub right_wall: usize,
+}
+
+/// Aggregate statics for a diaphragm with two or more wall lines.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MultiBayResult {
+    pub bays: Vec<(BayGeometry, StaticsResult)>,
+    /// Reaction at each wall line (sum of adjacent bay ends), lb.
+    pub reactions_lb: Vec<f64>,
+    pub v_max_plf: f64,
+    pub m_max_lbft: f64,
+    pub chord_force_lb: f64,
+    pub opening_drag_lb: f64,
+    pub cantilever_left_ft: f64,
+    pub cantilever_right_ft: f64,
+}
+
+fn sorted_wall_xs(lines: &[WallLine]) -> Result<Vec<(usize, f64)>, CalcError> {
+    if lines.len() < 2 {
+        return Err(CalcError::Invalid(
+            "At least two wall lines are required".into(),
+        ));
+    }
+    let mut indexed: Vec<(usize, f64)> = lines.iter().enumerate().map(|(i, l)| (i, l.x_ft)).collect();
+    indexed.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+    for w in indexed.windows(2) {
+        if !(w[1].1 > w[0].1) {
+            return Err(CalcError::Invalid(
+                "Wall lines must have distinct positions along the length".into(),
+            ));
+        }
+    }
+    Ok(indexed)
+}
+
+/// Build bay geometries from a diaphragm length and wall lines at global x.
+pub fn bay_geometries(
+    length_ft: f64,
+    depth_ft: f64,
+    wall_lines: &[WallLine],
+) -> Result<Vec<BayGeometry>, CalcError> {
+    if !(length_ft.is_finite() && length_ft > 0.0) {
+        return Err(CalcError::Invalid(
+            "Diaphragm length must be greater than zero".into(),
+        ));
+    }
+    if !(depth_ft.is_finite() && depth_ft > 0.0) {
+        return Err(CalcError::Invalid("Depth must be greater than zero".into()));
+    }
+    let sorted = sorted_wall_xs(wall_lines)?;
+    let first_x = sorted[0].1;
+    let last_x = sorted[sorted.len() - 1].1;
+    if first_x < -1e-9 || last_x > length_ft + 1e-9 {
+        return Err(CalcError::Invalid(
+            "Wall lines must lie on the diaphragm length".into(),
+        ));
+    }
+    let cant_l = first_x.max(0.0);
+    let cant_r = (length_ft - last_x).max(0.0);
+    let n = sorted.len();
+    let mut bays = Vec::with_capacity(n - 1);
+    for i in 0..n - 1 {
+        let left_wall = sorted[i].0;
+        let right_wall = sorted[i + 1].0;
+        let x_l = sorted[i].1;
+        let x_r = sorted[i + 1].1;
+        let span = x_r - x_l;
+        let (cantilever_left_ft, cantilever_right_ft, global_left_ft) = if n == 2 {
+            (cant_l, cant_r, 0.0)
+        } else if i == 0 {
+            (cant_l, 0.0, 0.0)
+        } else if i == n - 2 {
+            (0.0, cant_r, x_l)
+        } else {
+            (0.0, 0.0, x_l)
+        };
+        let geom = Geometry {
+            depth_ft,
+            span_ft: span,
+            cantilever_left_ft,
+            cantilever_right_ft,
+        };
+        geom.validate()?;
+        bays.push(BayGeometry {
+            geom,
+            global_left_ft,
+            left_wall,
+            right_wall,
+        });
+    }
+    Ok(bays)
+}
+
+fn openings_for_bay<'a>(
+    bay: &BayGeometry,
+    openings: &'a [Opening],
+) -> Result<Vec<Opening>, CalcError> {
+    let local_left = 0.0;
+    let local_right = bay.geom.total_length_ft();
+    let g0 = bay.global_left_ft;
+    let g1 = g0 + local_right;
+    let mut out = Vec::new();
+    for o in openings {
+        let o0 = o.x_ft;
+        let o1 = o.x_ft + o.length_ft;
+        // Reject openings that cross a support interior to the bay (not the end tips).
+        let left_support_g = g0 + bay.geom.left_support_x();
+        let right_support_g = g0 + bay.geom.right_support_x();
+        if o0 + 1e-9 < left_support_g && o1 > left_support_g + 1e-9 {
+            return Err(CalcError::Invalid(
+                "Opening must not cross a wall line".into(),
+            ));
+        }
+        if o0 + 1e-9 < right_support_g && o1 > right_support_g + 1e-9 {
+            return Err(CalcError::Invalid(
+                "Opening must not cross a wall line".into(),
+            ));
+        }
+        // Opening intersects this bay's length?
+        if o1 <= g0 + 1e-9 || o0 >= g1 - 1e-9 {
+            continue;
+        }
+        let clipped0 = o0.max(g0);
+        let clipped1 = o1.min(g1);
+        out.push(Opening {
+            x_ft: (clipped0 - g0).max(local_left),
+            length_ft: (clipped1 - clipped0).max(0.0),
+            width_ft: o.width_ft,
+            y_ft: o.y_ft,
+        });
+    }
+    Ok(out)
+}
+
+/// Flexible-diaphragm statics with any number of wall lines (≥ 2). Each bay
+/// between consecutive lines is a simple span; end overhangs are cantilevers
+/// on the end bays. Shared-line reactions are the sum of the two bay ends.
+pub fn analyze_multi_bay(
+    length_ft: f64,
+    depth_ft: f64,
+    wall_lines: &[WallLine],
+    load: &LoadCaseForce,
+    openings: &[Opening],
+) -> Result<MultiBayResult, CalcError> {
+    let bays = bay_geometries(length_ft, depth_ft, wall_lines)?;
+    let n_walls = wall_lines.len();
+    let mut reactions_lb = vec![0.0; n_walls];
+    let mut bay_results = Vec::with_capacity(bays.len());
+    let mut v_max = 0.0_f64;
+    let mut m_max = 0.0_f64;
+    let mut chord = 0.0_f64;
+    let mut drag = 0.0_f64;
+    let cant_l = bays.first().map(|b| b.geom.cantilever_left_ft).unwrap_or(0.0);
+    let cant_r = bays.last().map(|b| b.geom.cantilever_right_ft).unwrap_or(0.0);
+
+    for (i, bay) in bays.iter().enumerate() {
+        let local_openings = openings_for_bay(bay, openings)?;
+        // Tips only on the overall free ends.
+        let local_load = LoadCaseForce {
+            w_plf: load.w_plf,
+            tip_left_lb: if i == 0 { load.tip_left_lb } else { 0.0 },
+            tip_right_lb: if i + 1 == bays.len() {
+                load.tip_right_lb
+            } else {
+                0.0
+            },
+        };
+        let st = analyze(&bay.geom, &local_load, &local_openings)?;
+        reactions_lb[bay.left_wall] += st.reaction_left_lb;
+        reactions_lb[bay.right_wall] += st.reaction_right_lb;
+        v_max = v_max.max(st.v_max_plf);
+        m_max = m_max.max(st.m_max_lbft);
+        chord = chord.max(st.chord_force_lb);
+        drag = drag.max(st.opening_drag_lb);
+        bay_results.push((bay.clone(), st));
+    }
+
+    Ok(MultiBayResult {
+        bays: bay_results,
+        reactions_lb,
+        v_max_plf: v_max,
+        m_max_lbft: m_max,
+        chord_force_lb: chord,
+        opening_drag_lb: drag,
+        cantilever_left_ft: cant_l,
+        cantilever_right_ft: cant_r,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -535,5 +744,94 @@ mod tests {
         let x = zone_a_length_simple(40.0, 100.0, 50.0);
         assert!((x - 10.0).abs() < 1e-9);
         assert_eq!(zone_a_length_simple(40.0, 40.0, 50.0), 0.0);
+    }
+
+    #[test]
+    fn two_end_walls_match_simple_span() {
+        let lines = vec![
+            WallLine {
+                x_ft: 0.0,
+                segments: vec![],
+            },
+            WallLine {
+                x_ft: 40.0,
+                segments: vec![],
+            },
+        ];
+        let load = LoadCaseForce {
+            w_plf: 100.0,
+            tip_left_lb: 0.0,
+            tip_right_lb: 0.0,
+        };
+        let multi = analyze_multi_bay(40.0, 30.0, &lines, &load, &[]).unwrap();
+        let single = analyze(&simple(40.0, 30.0), &load, &[]).unwrap();
+        assert!((multi.v_max_plf - single.v_max_plf).abs() < 1e-6);
+        assert!((multi.m_max_lbft - single.m_max_lbft).abs() < 1e-4);
+        assert!((multi.reactions_lb[0] - single.reaction_left_lb).abs() < 1e-6);
+        assert!((multi.reactions_lb[1] - single.reaction_right_lb).abs() < 1e-6);
+    }
+
+    #[test]
+    fn three_wall_lines_halve_mid_bay_shear() {
+        // 60 ft diaphragm, walls at 0, 30, 60; uniform 100 plf.
+        // Each 30 ft bay: V = wL/2 = 1500 lb → v = 1500/30 = 50 plf
+        // vs single 60 ft span v = 100*60/(2*30) = 100 plf.
+        let lines = vec![
+            WallLine {
+                x_ft: 0.0,
+                segments: vec![],
+            },
+            WallLine {
+                x_ft: 30.0,
+                segments: vec![],
+            },
+            WallLine {
+                x_ft: 60.0,
+                segments: vec![],
+            },
+        ];
+        let load = LoadCaseForce {
+            w_plf: 100.0,
+            tip_left_lb: 0.0,
+            tip_right_lb: 0.0,
+        };
+        let multi = analyze_multi_bay(60.0, 30.0, &lines, &load, &[]).unwrap();
+        assert!((multi.v_max_plf - 50.0).abs() < 1e-6);
+        // End reactions 1500; middle takes 1500+1500 = 3000.
+        assert!((multi.reactions_lb[0] - 1500.0).abs() < 1e-6);
+        assert!((multi.reactions_lb[1] - 3000.0).abs() < 1e-6);
+        assert!((multi.reactions_lb[2] - 1500.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn opening_crossing_wall_line_errors() {
+        // Walls at 0, 20, 40; opening 15..25 crosses the middle line.
+        let lines = vec![
+            WallLine {
+                x_ft: 0.0,
+                segments: vec![],
+            },
+            WallLine {
+                x_ft: 20.0,
+                segments: vec![],
+            },
+            WallLine {
+                x_ft: 40.0,
+                segments: vec![],
+            },
+        ];
+        let load = LoadCaseForce {
+            w_plf: 10.0,
+            tip_left_lb: 0.0,
+            tip_right_lb: 0.0,
+        };
+        let openings = vec![Opening {
+            x_ft: 15.0,
+            length_ft: 10.0,
+            width_ft: 5.0,
+            y_ft: 0.0,
+        }];
+        let err = analyze_multi_bay(40.0, 30.0, &lines, &load, &openings).unwrap_err();
+        assert!(err.to_string().contains("wall line"), "{err}");
     }
 }

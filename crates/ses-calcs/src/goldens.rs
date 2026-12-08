@@ -65,10 +65,43 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             "simple",
             to(calc_wood_lateral::WoodShearwallInput::simple_example()),
         )),
-        "wood_diaphragm" => out.push(Case::new(
-            "simple",
-            to(calc_wood_lateral::WoodDiaphragmInput::simple_example()),
-        )),
+        "wood_diaphragm" => {
+            out.push(Case::new(
+                "simple",
+                to(calc_wood_lateral::WoodDiaphragmInput::simple_example()),
+            ));
+            let mut earth = calc_wood_lateral::WoodDiaphragmInput::simple_example();
+            earth.line_loads = vec![calc_wood_lateral::diaphragm::LineLoad {
+                kind: calc_wood_lateral::diaphragm::LineLoadKind::Earth,
+                intensity: 100.0,
+                tip_left_lb: 0.0,
+                tip_right_lb: 0.0,
+            }];
+            out.push(Case::new("earth", to(earth)));
+            let mut three = calc_wood_lateral::WoodDiaphragmInput::simple_example();
+            three.length_ft = 60.0;
+            three.wall_lines = vec![
+                calc_wood_lateral::diaphragm::WallLine {
+                    x_ft: 0.0,
+                    segments: vec![],
+                },
+                calc_wood_lateral::diaphragm::WallLine {
+                    x_ft: 30.0,
+                    segments: vec![],
+                },
+                calc_wood_lateral::diaphragm::WallLine {
+                    x_ft: 60.0,
+                    segments: vec![],
+                },
+            ];
+            three.line_loads = vec![calc_wood_lateral::diaphragm::LineLoad {
+                kind: calc_wood_lateral::diaphragm::LineLoadKind::Wind,
+                intensity: 100.0,
+                tip_left_lb: 0.0,
+                tip_right_lb: 0.0,
+            }];
+            out.push(Case::new("three_walls", to(three)));
+        }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat
             // one-story wing, in each adopted edition.

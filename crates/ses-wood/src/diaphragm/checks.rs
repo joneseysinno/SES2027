@@ -14,6 +14,33 @@ pub fn asd_capacities(vn: f64, g: f64) -> (f64, f64, f64) {
     (vn_adj, vn_adj / 2.0, vn_adj / 2.8)
 }
 
+/// Permanent (earth) ASD capacity: wind allowable × (CD_permanent / CD_ten_minutes).
+///
+/// SDPWS nominal unit shear is on a 10-minute basis. AWC / PWF commentary
+/// reduces seismic nominal by 0.281 = (0.9/1.6)/2.0 for soil; with the 2021
+/// unified vn (wind basis) that is `(vn/2.0)×(0.9/1.6)`.
+pub fn earth_allowable(vn_adj: f64, cd_permanent: f64, cd_ten_minutes: f64) -> f64 {
+    if cd_ten_minutes <= 0.0 {
+        return 0.0;
+    }
+    (vn_adj / 2.0) * (cd_permanent / cd_ten_minutes)
+}
+
+/// NDS Table 2.3.2 load-duration factors used by the diaphragm.
+pub fn load_duration_factors() -> Result<(f64, f64), String> {
+    const NDS: &str = "NDS 2024";
+    let ed = ses_codes::catalog()
+        .edition(NDS)
+        .ok_or_else(|| format!("{NDS} is not in the code library"))?;
+    let look = |keys: &[&str]| -> Result<f64, String> {
+        ed.provision("Table 2.3.2")
+            .and_then(|p| p.lookups.first())
+            .and_then(|l| l.value(keys, "CD"))
+            .ok_or_else(|| format!("{NDS} Table 2.3.2 has no CD for {}", keys.join(" ")))
+    };
+    Ok((look(&["permanent"])?, look(&["ten_minutes"])?))
+}
+
 pub fn aspect_limit(blocked: bool) -> f64 {
     if blocked {
         4.0
@@ -297,6 +324,8 @@ pub struct ChordCheckInput {
     pub force_lb: f64,
     /// Specific gravity override; None uses the species table.
     pub g_override: Option<f64>,
+    /// NDS load duration factor for this combination.
+    pub cd: f64,
 }
 
 pub struct ChordCheckResult {
@@ -315,7 +344,7 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
     let sec = SawnSection::from_nominal(input.nominal);
     let area = (sec.area - input.hole_area_in2).max(0.0);
     let cf = tension_size_factor(input.nominal);
-    let cd = 1.6;
+    let cd = input.cd;
     let cm = 1.0;
     let ct = 1.0;
     let ft_prime = v.ft * cd * cm * ct * cf;
@@ -339,6 +368,7 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
             refs: vec![
                 awc_confirm("NDS 2024 3.8", "Tension members"),
                 awc_confirm("NDS 2024 Table 4A", "Reference design values and size factor"),
+                awc_confirm("NDS 2024 Table 2.3.2", "Load duration factor"),
             ],
             formula: "Ft' = Ft CD CM Ct CF; P' = Ft' A_net".into(),
             subst: format!(
@@ -357,87 +387,105 @@ pub fn check_chord_or_collector(kind: &str, n: &str, input: &ChordCheckInput) ->
     }
 }
 
+/// One sheathing demand vs allowable for a named ASD combination.
+pub struct SheathingDemand {
+    pub label: &'static str,
+    pub step_n: &'static str,
+    pub v_demand_plf: f64,
+    pub v_allow_plf: f64,
+    pub formula: &'static str,
+    pub ref_title: &'static str,
+}
+
+pub fn sheathing_capacity_step(entry: &TableEntry, g: f64) -> (Step, f64) {
+    let (vn_adj, _, _) = asd_capacities(entry.vn, g);
+    let factor = species_factor(g);
+    (
+        Step {
+            n: "3.1".into(),
+            title: "Nominal unit shear capacity".into(),
+            refs: vec![awc_confirm(
+                entry.table,
+                "Nominal unit shear capacity vn and apparent stiffness Ga",
+            )],
+            formula: "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50".into(),
+            subst: format!(
+                "vn = {:.0} plf; G = {g:.2}; factor = {factor:.2}; Ga = {:.1} kip/in",
+                entry.vn, entry.ga
+            ),
+            result: format!("vn,adj = {vn_adj:.0} plf"),
+            check: None,
+            note: String::new(),
+        },
+        vn_adj,
+    )
+}
+
+pub fn sheathing_demand_step(d: &SheathingDemand) -> (Step, f64, bool) {
+    let r = if d.v_allow_plf > 0.0 {
+        d.v_demand_plf / d.v_allow_plf
+    } else if d.v_demand_plf > 0.0 {
+        f64::INFINITY
+    } else {
+        0.0
+    };
+    let ok = d.v_demand_plf <= 0.0 || r <= 1.0;
+    (
+        Step {
+            n: d.step_n.into(),
+            title: format!("{} unit shear (ASD)", d.label),
+            refs: vec![awc_confirm("SDPWS 2021 4.1.4", d.ref_title)],
+            formula: d.formula.into(),
+            subst: format!(
+                "v_demand = {:.1} plf; v_allow = {:.1} plf",
+                d.v_demand_plf, d.v_allow_plf
+            ),
+            result: format!("D/C = {r:.2}"),
+            check: Some(Check {
+                ok,
+                text: format!(
+                    "{:.1} / {:.1} = {r:.2}",
+                    d.v_demand_plf, d.v_allow_plf
+                ),
+                ratio: Some(r),
+            }),
+            note: String::new(),
+        },
+        r,
+        ok,
+    )
+}
+
+#[allow(dead_code)] // kept for callers that want the wind+seismic pair in one shot
 pub fn sheathing_steps(
     entry: &TableEntry,
     g: f64,
     v_wind_plf: f64,
     v_seis_plf: f64,
 ) -> (Vec<Step>, f64, bool) {
-    let (vn_adj, v_wind_allow, v_seis_allow) = asd_capacities(entry.vn, g);
-    let mut steps = Vec::new();
-    let factor = species_factor(g);
-
-    steps.push(Step {
-        n: "3.1".into(),
-        title: "Nominal unit shear capacity".into(),
-        refs: vec![awc_confirm(
-            entry.table,
-            "Nominal unit shear capacity vn and apparent stiffness Ga",
-        )],
-        formula: "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50".into(),
-        subst: format!(
-            "vn = {:.0} plf; G = {g:.2}; factor = {factor:.2}; Ga = {:.1} kip/in",
-            entry.vn, entry.ga
-        ),
-        result: format!("vn,adj = {vn_adj:.0} plf"),
-        check: None,
-        note: String::new(),
+    let (cap_step, vn_adj) = sheathing_capacity_step(entry, g);
+    let (_, v_wind_allow, v_seis_allow) = asd_capacities(entry.vn, g);
+    let _ = vn_adj;
+    let mut steps = vec![cap_step];
+    let (sw, r_w, ok_w) = sheathing_demand_step(&SheathingDemand {
+        label: "Wind",
+        step_n: "3.2",
+        v_demand_plf: v_wind_plf,
+        v_allow_plf: v_wind_allow,
+        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
+        ref_title: "ASD reduction factor 2.0 for wind",
     });
-
-    let r_w = if v_wind_allow > 0.0 {
-        v_wind_plf / v_wind_allow
-    } else {
-        0.0
-    };
-    let ok_w = v_wind_plf <= 0.0 || r_w <= 1.0;
-    steps.push(Step {
-        n: "3.2".into(),
-        title: "Wind unit shear (ASD)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.1.4",
-            "ASD reduction factor 2.0 for wind",
-        )],
-        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W".into(),
-        subst: format!(
-            "v_demand = {v_wind_plf:.1} plf; v_allow = {v_wind_allow:.1} plf"
-        ),
-        result: format!("D/C = {r_w:.2}"),
-        check: Some(Check {
-            ok: ok_w,
-            text: format!("{v_wind_plf:.1} / {v_wind_allow:.1} = {r_w:.2}"),
-            ratio: Some(r_w),
-        }),
-        note: String::new(),
+    steps.push(sw);
+    let (se, r_e, ok_e) = sheathing_demand_step(&SheathingDemand {
+        label: "Seismic",
+        step_n: "3.3",
+        v_demand_plf: v_seis_plf,
+        v_allow_plf: v_seis_allow,
+        formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
+        ref_title: "ASD reduction factor 2.8 for seismic",
     });
-
-    let r_e = if v_seis_allow > 0.0 {
-        v_seis_plf / v_seis_allow
-    } else {
-        0.0
-    };
-    let ok_e = v_seis_plf <= 0.0 || r_e <= 1.0;
-    steps.push(Step {
-        n: "3.3".into(),
-        title: "Seismic unit shear (ASD)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.1.4",
-            "ASD reduction factor 2.8 for seismic",
-        )],
-        formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E".into(),
-        subst: format!(
-            "v_demand = {v_seis_plf:.1} plf; v_allow = {v_seis_allow:.1} plf"
-        ),
-        result: format!("D/C = {r_e:.2}"),
-        check: Some(Check {
-            ok: ok_e,
-            text: format!("{v_seis_plf:.1} / {v_seis_allow:.1} = {r_e:.2}"),
-            ratio: Some(r_e),
-        }),
-        note: String::new(),
-    });
-
-    let gov = r_w.max(r_e);
-    (steps, gov, ok_w && ok_e)
+    steps.push(se);
+    (steps, r_w.max(r_e), ok_w && ok_e)
 }
 
 #[cfg(test)]
