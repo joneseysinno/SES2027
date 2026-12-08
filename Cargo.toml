@@ -4,6 +4,8 @@ members = [
     "crates/ses-ports",
     "crates/ses-units",
     "crates/ses-view",
+    "crates/ses-wgpu",
+    "crates/ses-wgpu-web",
     "crates/ses-graph",
     "crates/ses-check",
     "crates/ses-calc",
@@ -64,6 +66,7 @@ opt-level = 3
 ses-ports = { path = "crates/ses-ports" }
 ses-units = { path = "crates/ses-units" }
 ses-view = { path = "crates/ses-view" }
+ses-wgpu = { path = "crates/ses-wgpu" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
@@ -107,6 +110,18 @@ infinite-db-reader = { version = "=0.1.0", features = ["higraph"] }
 # Vector maths for the drafting window (f64 on the CPU, f32 for the GPU).
 glam = { version = "0.34", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
+# The drafting window's GPU side (ADR 0025). WebGPU only on the web: no
+# WebGL fallback (aj, 2026-12-08). Native backends are switched on per
+# target in crates/ses-wgpu.
+wgpu = { version = "31", default-features = false, features = ["std", "wgsl", "webgpu"] }
+bytemuck = { version = "1", features = ["derive"] }
+# Pinned exactly: the wasm-bindgen CLI that builds the web package must be
+# the same version (scripts/build-wgpu-web.sh).
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = "0.3"
+pollster = "0.4"
 serde_json = "1"
 # Compact payloads: numbered fields, no names on disk (aj, 2026-12-04).
 minicbor = { version = "0.25", features = ["alloc", "derive"] }

@@ -977,3 +977,34 @@ async fn criteria_round_trip_over_http_and_publish_shared_values() {
         assert!(keys.iter().any(|x| x == k), "missing {k} in {keys:?}");
     }
 }
+
+/// The drafting window's wasm package is public, cross-origin, and typed so
+/// the webview can stream-compile it (ADR 0025).
+#[tokio::test]
+async fn drafting_window_package_is_served_without_a_token() {
+    let h = harness();
+    for (file, mime) in [
+        ("ses_wgpu_web.js", "text/javascript; charset=utf-8"),
+        ("ses_wgpu_web_bg.wasm", "application/wasm"),
+    ] {
+        let req = Request::builder()
+            .uri(format!("/assets/wgpu/{file}"))
+            .body(Body::empty())
+            .unwrap();
+        let res = h.router.clone().oneshot(req).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK, "{file}");
+        let hd = res.headers();
+        assert_eq!(hd["content-type"], mime);
+        assert_eq!(hd["access-control-allow-origin"], "*");
+        let bytes = res.into_body().collect().await.unwrap().to_bytes();
+        if file.ends_with(".wasm") {
+            assert_eq!(&bytes[..4], b"\0asm");
+        }
+    }
+    let req = Request::builder()
+        .uri("/assets/wgpu/../Cargo.toml")
+        .body(Body::empty())
+        .unwrap();
+    let res = h.router.clone().oneshot(req).await.unwrap();
+    assert_ne!(res.status(), StatusCode::OK);
+}

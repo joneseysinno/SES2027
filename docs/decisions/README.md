@@ -41,3 +41,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 ```
 | [0023](0023-exact-lengths-and-units.md) | Lengths are exact integers of 1/640 mm; units only change printing | Accepted 2026-12-08 |
 | [0024](0024-drafting-window-camera-is-the-origin.md) | Drafting window: the camera is the origin; WebGPU only; n-D | Accepted 2026-12-08 |
+| [0025](0025-drafting-window-on-webgpu.md) | Drafting window on WebGPU: one Rust renderer, served as wasm | Accepted 2026-12-08 |

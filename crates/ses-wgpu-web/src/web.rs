@@ -1,0 +1,392 @@
+//! DOM wiring: canvas, pointer and keys, resize, one frame per change.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use ses_units::System;
+use ses_view::{Button, Controls, Mods};
+use ses_wgpu::{FrameGpu, FrameInputs, Loupe, Theme, Window};
+use wasm_bindgen::JsCast;
+use wasm_bindgen::prelude::*;
+use web_sys::{HtmlCanvasElement, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
+
+struct State {
+    controls: Controls,
+    window: Window,
+    canvas: HtmlCanvasElement,
+    chip: Option<HtmlElement>,
+    status: Option<HtmlElement>,
+    theme: Theme,
+    dpr: f64,
+    queued: bool,
+    alive: bool,
+}
+
+type Shared = Rc<RefCell<State>>;
+/// Where, which event, and the callback to remove again.
+type Listener = (
+    web_sys::EventTarget,
+    &'static str,
+    Closure<dyn FnMut(web_sys::Event)>,
+);
+
+/// A running drafting window. Call `destroy` when its canvas goes away.
+#[wasm_bindgen]
+pub struct DraftWindow {
+    state: Shared,
+    // Kept alive while the window runs; dropped by `destroy`.
+    listeners: Vec<Listener>,
+    observer: Option<web_sys::ResizeObserver>,
+    _on_resize: Option<Closure<dyn FnMut(js_sys::Array)>>,
+}
+
+fn element<T: JsCast>(id: &str) -> Option<T> {
+    web_sys::window()?
+        .document()?
+        .get_element_by_id(id)?
+        .dyn_into::<T>()
+        .ok()
+}
+
+fn err(e: impl std::fmt::Display) -> JsValue {
+    JsValue::from_str(&e.to_string())
+}
+
+/// Start the window on the canvas `canvas_id`. `chip_id` and `status_id`
+/// name elements for the cursor chip and the status line (either may be
+/// empty). `units` is "imperial" or "metric".
+#[wasm_bindgen]
+pub async fn start(
+    canvas_id: String,
+    chip_id: String,
+    status_id: String,
+    units: String,
+) -> Result<DraftWindow, JsValue> {
+    let canvas: HtmlCanvasElement =
+        element(&canvas_id).ok_or_else(|| err(format!("no canvas #{canvas_id}")))?;
+    let win = web_sys::window().ok_or_else(|| err("no window"))?;
+    let dpr = win.device_pixel_ratio().max(1.0);
+    let css = (
+        canvas.client_width().max(1) as f64,
+        canvas.client_height().max(1) as f64,
+    );
+    canvas.set_width((css.0 * dpr) as u32);
+    canvas.set_height((css.1 * dpr) as u32);
+
+    let instance = ses_wgpu::instance();
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+        .map_err(|e| err(format!("WebGPU is not available here ({e})")))?;
+    let (adapter, device, queue) = ses_wgpu::open(&instance, Some(&surface))
+        .await
+        .map_err(err)?;
+    let window = Window::new(
+        surface,
+        &adapter,
+        device,
+        queue,
+        (canvas.width(), canvas.height()),
+    )
+    .map_err(err)?;
+
+    let system = if units.eq_ignore_ascii_case("metric") {
+        System::Metric
+    } else {
+        System::Imperial
+    };
+    let state = Rc::new(RefCell::new(State {
+        controls: Controls::new(css, system),
+        window,
+        canvas: canvas.clone(),
+        chip: (!chip_id.is_empty()).then(|| element(&chip_id)).flatten(),
+        status: (!status_id.is_empty())
+            .then(|| element(&status_id))
+            .flatten(),
+        theme: Theme::DARK,
+        dpr,
+        queued: false,
+        alive: true,
+    }));
+
+    let mut handle = DraftWindow {
+        state: state.clone(),
+        listeners: Vec::new(),
+        observer: None,
+        _on_resize: None,
+    };
+    handle.listen(&canvas)?;
+    handle.observe(&canvas)?;
+    draw(&state);
+    Ok(handle)
+}
+
+/// The key went to a text field, not to the drawing.
+fn typing(e: &KeyboardEvent) -> bool {
+    e.target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .is_some_and(|el| {
+            let tag = el.tag_name().to_ascii_lowercase();
+            tag == "input"
+                || tag == "textarea"
+                || tag == "select"
+                || el.get_attribute("contenteditable").is_some()
+        })
+}
+
+fn pos(e: &web_sys::MouseEvent) -> (f64, f64) {
+    (e.offset_x() as f64, e.offset_y() as f64)
+}
+
+fn mods(e: &web_sys::MouseEvent) -> Mods {
+    Mods {
+        shift: e.shift_key(),
+        ctrl: e.ctrl_key() || e.meta_key(),
+        alt: e.alt_key(),
+    }
+}
+
+fn button(b: i16) -> Option<Button> {
+    match b {
+        0 => Some(Button::Left),
+        1 => Some(Button::Middle),
+        2 => Some(Button::Right),
+        _ => None,
+    }
+}
+
+impl DraftWindow {
+    fn on(
+        &mut self,
+        target: &web_sys::EventTarget,
+        name: &'static str,
+        f: impl FnMut(web_sys::Event) + 'static,
+    ) -> Result<(), JsValue> {
+        let c = Closure::<dyn FnMut(web_sys::Event)>::new(f);
+        target.add_event_listener_with_callback(name, c.as_ref().unchecked_ref())?;
+        self.listeners.push((target.clone(), name, c));
+        Ok(())
+    }
+
+    fn listen(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
+        canvas.set_tab_index(0);
+        let t: &web_sys::EventTarget = canvas.as_ref();
+
+        let s = self.state.clone();
+        self.on(t, "pointerdown", move |e| {
+            let e: PointerEvent = e.unchecked_into();
+            let Some(b) = button(e.button()) else { return };
+            e.prevent_default();
+            let st = s.borrow();
+            let _ = st.canvas.set_pointer_capture(e.pointer_id());
+            let _ = st.canvas.focus();
+            drop(st);
+            let redraw = s.borrow_mut().controls.pointer_down(pos(&e), b, mods(&e));
+            if redraw {
+                queue(&s);
+            }
+        })?;
+        let s = self.state.clone();
+        self.on(t, "pointermove", move |e| {
+            let e: PointerEvent = e.unchecked_into();
+            if s.borrow_mut().controls.pointer_move(pos(&e)) {
+                queue(&s);
+            }
+        })?;
+        let s = self.state.clone();
+        self.on(t, "pointerup", move |e| {
+            let e: PointerEvent = e.unchecked_into();
+            if s.borrow_mut().controls.pointer_up(pos(&e)) {
+                queue(&s);
+            }
+        })?;
+        let s = self.state.clone();
+        self.on(t, "pointerleave", move |_| {
+            if s.borrow_mut().controls.pointer_leave() {
+                queue(&s);
+            }
+        })?;
+        let s = self.state.clone();
+        self.on(t, "wheel", move |e| {
+            let e: WheelEvent = e.unchecked_into();
+            e.prevent_default();
+            // Lines (Firefox) and pages are scaled to pixels.
+            let scale = match e.delta_mode() {
+                1 => 33.0,
+                2 => 800.0,
+                _ => 1.0,
+            };
+            let px = pos(&e);
+            if s.borrow_mut().controls.wheel(px, e.delta_y() * scale) {
+                queue(&s);
+            }
+        })?;
+        self.on(t, "contextmenu", |e| e.prevent_default())?;
+        // Keys work while the pointer is over the window (no click needed
+        // first) or while the canvas has focus, never while typing in a
+        // field elsewhere on the page.
+        let s = self.state.clone();
+        let win: web_sys::EventTarget = web_sys::window().ok_or_else(|| err("no window"))?.into();
+        self.on(&win, "keydown", move |e| {
+            let e: KeyboardEvent = e.unchecked_into();
+            if e.ctrl_key() || e.meta_key() || e.alt_key() || typing(&e) {
+                return;
+            }
+            let ours = {
+                let st = s.borrow();
+                let focused = web_sys::window()
+                    .and_then(|w| w.document())
+                    .and_then(|d| d.active_element())
+                    .is_some_and(|a| a == **st.canvas);
+                st.controls.cursor.is_some() || focused
+            };
+            if ours && s.borrow_mut().controls.key(&e.key()) {
+                e.prevent_default();
+                queue(&s);
+            }
+        })?;
+        Ok(())
+    }
+
+    fn observe(&mut self, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
+        let s = self.state.clone();
+        let cb = Closure::<dyn FnMut(js_sys::Array)>::new(move |_entries: js_sys::Array| {
+            resize(&s);
+        });
+        let ro = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref())?;
+        ro.observe(canvas);
+        self.observer = Some(ro);
+        self._on_resize = Some(cb);
+        Ok(())
+    }
+}
+
+#[wasm_bindgen]
+impl DraftWindow {
+    /// "imperial" or "metric".
+    pub fn set_units(&self, units: &str) {
+        let system = if units.eq_ignore_ascii_case("metric") {
+            System::Metric
+        } else {
+            System::Imperial
+        };
+        self.state.borrow_mut().controls.set_system(system);
+        queue(&self.state);
+    }
+
+    /// "dark" or "light".
+    pub fn set_theme(&self, theme: &str) {
+        self.state.borrow_mut().theme = if theme == "light" {
+            Theme::LIGHT
+        } else {
+            Theme::DARK
+        };
+        queue(&self.state);
+    }
+
+    /// Press a key from outside the canvas (toolbar buttons).
+    pub fn key(&self, key: &str) -> bool {
+        let used = self.state.borrow_mut().controls.key(key);
+        if used {
+            queue(&self.state);
+        }
+        used
+    }
+
+    /// Stop listening and drawing. The canvas can then be removed.
+    pub fn destroy(&mut self) {
+        self.state.borrow_mut().alive = false;
+        if let Some(ro) = self.observer.take() {
+            ro.disconnect();
+        }
+        for (target, name, c) in self.listeners.drain(..) {
+            let _ = target.remove_event_listener_with_callback(name, c.as_ref().unchecked_ref());
+        }
+    }
+}
+
+fn resize(s: &Shared) {
+    {
+        let mut st = s.borrow_mut();
+        let dpr = web_sys::window()
+            .map(|w| w.device_pixel_ratio())
+            .unwrap_or(1.0)
+            .max(1.0);
+        let css = (
+            st.canvas.client_width().max(1) as f64,
+            st.canvas.client_height().max(1) as f64,
+        );
+        let px = ((css.0 * dpr) as u32, (css.1 * dpr) as u32);
+        st.dpr = dpr;
+        st.canvas.set_width(px.0);
+        st.canvas.set_height(px.1);
+        st.controls.resize(css);
+        st.window.resize(px);
+    }
+    draw(s);
+}
+
+/// Ask for one frame at the next animation frame (several changes in one
+/// frame draw once).
+fn queue(s: &Shared) {
+    {
+        let mut st = s.borrow_mut();
+        if st.queued || !st.alive {
+            return;
+        }
+        st.queued = true;
+    }
+    let s2 = s.clone();
+    let cb = Closure::once_into_js(move || {
+        s2.borrow_mut().queued = false;
+        draw(&s2);
+    });
+    if let Some(w) = web_sys::window() {
+        let _ = w.request_animation_frame(cb.unchecked_ref());
+    }
+}
+
+fn draw(s: &Shared) {
+    let mut st = s.borrow_mut();
+    if !st.alive {
+        return;
+    }
+    let c = &st.controls;
+    let frame = FrameGpu::new(&FrameInputs {
+        camera: &c.camera,
+        grid: &c.grid,
+        pivot: c.pivot(),
+        cursor: c.cursor,
+        loupe: c.loupe.then(Loupe::default),
+        dpr: st.dpr,
+        theme: st.theme,
+    });
+    let chip = c.readout().map(|r| (crate::chip_text(&r), c.cursor));
+    // Beside the cursor, or beside the loupe's rim when it is out.
+    let gap = if c.loupe {
+        Loupe::default().radius_px as f64 * 0.72 + 8.0
+    } else {
+        18.0
+    };
+    let status = c.status();
+    let bg = st.theme.background;
+    if let Err(e) = st.window.render(&frame, bg) {
+        web_sys::console::error_1(&e.to_string().into());
+    }
+    if let Some(el) = &st.chip {
+        match chip {
+            Some((text, Some((x, y)))) => {
+                el.set_inner_text(&text);
+                let style = el.style();
+                let _ = style.set_property("display", "block");
+                let _ = style.set_property("left", &format!("{}px", x + gap));
+                let _ = style.set_property("top", &format!("{}px", y + gap));
+            }
+            _ => {
+                let _ = el.style().set_property("display", "none");
+            }
+        }
+    }
+    if let Some(el) = &st.status {
+        el.set_inner_text(&status);
+    }
+}

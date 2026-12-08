@@ -15,11 +15,13 @@ mod ledger;
 mod node_editor;
 mod sections;
 mod tree;
+mod window;
 
 pub use building::BuildingSheets;
 pub use drafting::ProjectDraftingPage;
 pub use node_editor::{NodeEditor, NodeEditorWindow};
 pub use tree::DraftTree;
+pub use window::DraftWindow;
 
 /// The WebGL field view and the section painter, loaded once per window.
 pub(crate) const FIELD_JS: &str = include_str!("field_view.js");

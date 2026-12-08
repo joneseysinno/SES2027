@@ -17,6 +17,7 @@
 //! * [`snap`]: snapping that proposes relationships, never coordinates.
 
 pub mod camera;
+pub mod controls;
 pub mod frame;
 pub mod grid;
 pub mod lvec;
@@ -25,6 +26,7 @@ pub mod readout;
 pub mod snap;
 
 pub use camera::{Camera, Projection, Ray};
+pub use controls::{Button, Controls, Mods};
 pub use frame::Frame;
 pub use grid::{Grid, GridUniforms, PlanePoint, WorkPlane, ZeroMode};
 pub use lvec::LVec3;

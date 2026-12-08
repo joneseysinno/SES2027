@@ -25,7 +25,7 @@ use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
     let mut mode = use_signal(|| 0u8);
-    let modes = [(0u8, "Sheets"), (1, "Field assemblies")];
+    let modes = [(0u8, "Sheets"), (1, "Field assemblies"), (2, "Drafting window (preview)")];
     rsx! {
         style { {crate::BUILDING_CSS} }
         div { class: "dw-mode",
@@ -35,7 +35,8 @@ pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
         }
         match mode() {
             0 => rsx! { crate::building::BuildingSheets { project: id() } },
-            _ => rsx! { FieldAssemblies { id } },
+            1 => rsx! { FieldAssemblies { id } },
+            _ => rsx! { crate::window::DraftWindow {} },
         }
     }
 }
