@@ -744,10 +744,14 @@ pub struct DesignBrief {
     /// everything else around it and every check runs against it.
     #[serde(default, skip_serializing_if = "BarOverrides::is_empty")]
     pub overrides: BarOverrides,
-    /// Stem curtain layout to keep (cantilever only). None lets the designer
-    /// try each and keep the cheapest that passes.
+    /// Stem curtain layout to keep (cantilever only). None: one curtain at
+    /// the soil face, or two curtains when no single-curtain stem passes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub curtain: Option<Curtain>,
+    /// Let the designer try every curtain layout and keep the cheapest that
+    /// passes (ignores `curtain`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub curtain_cheapest: bool,
 }
 
 impl Default for DesignBrief {
@@ -757,6 +761,7 @@ impl Default for DesignBrief {
             max_bar: Bar::N9,
             overrides: BarOverrides::default(),
             curtain: None,
+            curtain_cheapest: false,
         }
     }
 }

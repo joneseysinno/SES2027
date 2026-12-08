@@ -56,7 +56,9 @@ pub const ID: &str = "retaining_wall";
 /// 7: a cantilever stem may have one curtain (ACI 318-19 11.7.2.3 exempts
 ///    cantilever retaining walls), at the soil face or centered; the designer
 ///    tries each layout and keeps the cheapest that passes.
-pub const VERSION: u32 = 7;
+/// 8: one curtain at the soil face by default (two only when no single
+///    curtain passes); the cheapest layout only when the engineer asks.
+pub const VERSION: u32 = 8;
 
 /// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
