@@ -20,6 +20,8 @@ struct State {
     pack: Option<ScenePack>,
     /// Called with each proposal (JSON) a tool makes.
     on_made: Option<js_sys::Function>,
+    /// When the last 3D mouse reading came (ms).
+    last_six: Option<f64>,
     dpr: f64,
     queued: bool,
     alive: bool,
@@ -108,6 +110,7 @@ pub async fn start(
         theme: Theme::DARK,
         pack: None,
         on_made: None,
+        last_six: None,
         dpr,
         queued: false,
         alive: true,
@@ -334,16 +337,26 @@ impl DraftWindow {
         self.state.borrow_mut().on_made = Some(f);
     }
 
-    /// One reading of a 3D mouse for `dt` seconds: translation right, up,
-    /// toward you and rotation about those, each -1..1. `speed` 1 is
-    /// normal.
+    /// One reading of a 3D mouse: translation right, up, toward you and
+    /// rotation about those, each -1..1. `speed` and `turn` 1 are normal.
+    /// The time it covers is measured here (since the last reading, at
+    /// most 0.1 s), so a slow host does not slow the camera.
     #[allow(clippy::too_many_arguments)]
-    pub fn six_dof(&self, tx: f64, ty: f64, tz: f64, rx: f64, ry: f64, rz: f64, dt: f64, speed: f64) {
+    pub fn six_dof(&self, tx: f64, ty: f64, tz: f64, rx: f64, ry: f64, rz: f64, speed: f64, turn: f64) {
         let m = SixDof {
             t: [tx, ty, tz],
             r: [rx, ry, rz],
         };
-        if self.state.borrow_mut().controls.six_dof(m, dt, speed) {
+        let now = js_sys::Date::now();
+        let mut st = self.state.borrow_mut();
+        let dt = match st.last_six {
+            Some(t) if now - t < 150.0 => ((now - t) / 1000.0).max(0.004),
+            _ => 1.0 / 60.0,
+        };
+        st.last_six = Some(now);
+        let moved = st.controls.six_dof(m, dt, speed, turn);
+        drop(st);
+        if moved {
             queue(&self.state);
         }
     }

@@ -33,18 +33,29 @@ pub const DEAD: f64 = 0.04;
 const PAN_PX_PER_S: f64 = 900.0;
 /// Zoom: e-folds per second at full pull.
 const ZOOM_PER_S: f64 = 1.6;
-/// Radians per second at full twist.
-const TURN_PER_S: f64 = 1.8;
+/// Radians per second at full twist (aj 2026-12-08: 1.8 was "really
+/// slow"; caps rarely reach full twist, so turning also uses a gentler
+/// curve than sliding).
+const TURN_PER_S: f64 = 4.5;
 
 /// Dead zone, then a square curve so small pushes are fine and full
 /// pushes are fast.
 fn shape(x: f64) -> f64 {
+    curve(x, 2.0)
+}
+
+/// Turning: a softer curve, so a half twist already turns briskly.
+fn shape_turn(x: f64) -> f64 {
+    curve(x, 1.4)
+}
+
+fn curve(x: f64, power: f64) -> f64 {
     let a = x.abs().min(1.0);
     if a < DEAD {
         return 0.0;
     }
     let s = (a - DEAD) / (1.0 - DEAD);
-    s * s * x.signum()
+    s.powf(power) * x.signum()
 }
 
 impl SixDof {
@@ -54,13 +65,16 @@ impl SixDof {
 }
 
 impl Controls {
-    /// Move the camera for `dt` seconds of `m`, at `speed` (1 = normal).
-    /// True when the camera moved.
-    pub fn six_dof(&mut self, m: SixDof, dt: f64, speed: f64) -> bool {
+    /// Move the camera for `dt` seconds of `m`, sliding at `speed` and
+    /// turning at `turn` (1 = normal for both). True when the camera
+    /// moved.
+    pub fn six_dof(&mut self, m: SixDof, dt: f64, speed: f64, turn: f64) -> bool {
         if m.is_still() || dt <= 0.0 {
             return false;
         }
-        let dt = dt.min(0.1) * speed.clamp(0.05, 10.0);
+        let dt = dt.min(0.1);
+        let turn_dt = dt * turn.clamp(0.05, 10.0);
+        let dt = dt * speed.clamp(0.05, 10.0);
         let (w, h) = self.camera.size;
         let centre = (w / 2.0, h / 2.0);
         let pivot = match self.pick(centre) {
@@ -68,11 +82,14 @@ impl Controls {
             None => self.pivot(),
         };
         let [tx, ty, tz] = m.t.map(shape);
-        let [rx, ry, _rz] = m.r.map(shape);
+        let [rx, ry, _rz] = m.r.map(shape_turn);
         // Turn first, about the point in the middle of the window.
         if rx != 0.0 || ry != 0.0 {
-            self.camera
-                .orbit(pivot, -ry * TURN_PER_S * dt, -rx * TURN_PER_S * dt);
+            self.camera.orbit(
+                pivot,
+                -ry * TURN_PER_S * turn_dt,
+                -rx * TURN_PER_S * turn_dt,
+            );
         }
         // Then slide: the model follows the cap, as a dragged point would.
         if tx != 0.0 || ty != 0.0 {
@@ -107,7 +124,7 @@ mod tests {
             t: [0.02, -0.03, 0.01],
             r: [0.0, 0.03, 0.0],
         };
-        assert!(!c.six_dof(m, 0.016, 1.0));
+        assert!(!c.six_dof(m, 0.016, 1.0, 1.0));
         assert_eq!(c.camera.eye, eye);
     }
 
@@ -119,7 +136,7 @@ mod tests {
             t: [1.0, 0.0, 0.0],
             r: [0.0; 3],
         };
-        assert!(c.six_dof(m, 0.1, 1.0));
+        assert!(c.six_dof(m, 0.1, 1.0, 1.0));
         let (x1, _) = c.camera.project(LVec3::ZERO).unwrap();
         assert!(x1 > x0 + 30.0, "{x0} -> {x1}");
     }
@@ -132,8 +149,25 @@ mod tests {
             t: [0.0, 0.0, 1.0],
             r: [0.0; 3],
         };
-        c.six_dof(m, 0.1, 1.0);
+        c.six_dof(m, 0.1, 1.0, 1.0);
         assert!(c.camera.eye.q().length() < d0);
+    }
+
+    #[test]
+    fn a_half_twist_turns_briskly() {
+        // aj: rotation was really slow. Half a twist for a second turns
+        // well over 90 degrees.
+        let mut c = controls();
+        let fwd = c.camera.forward();
+        let m = SixDof {
+            t: [0.0; 3],
+            r: [0.0, 0.5, 0.0],
+        };
+        for _ in 0..60 {
+            c.six_dof(m, 1.0 / 60.0, 1.0, 1.0);
+        }
+        let turned = c.camera.forward().angle_between(fwd);
+        assert!(turned > 1.2, "{turned}");
     }
 
     #[test]
@@ -144,7 +178,7 @@ mod tests {
             r: [0.0, 1.0, 0.0],
         };
         let fwd = c.camera.forward();
-        c.six_dof(m, 0.1, 1.0);
+        c.six_dof(m, 0.1, 1.0, 1.0);
         assert!(c.camera.forward().dot(fwd) < 0.9999);
         // The point in the middle stays in the middle.
         let (x, y) = c.camera.project(LVec3::ZERO).unwrap();

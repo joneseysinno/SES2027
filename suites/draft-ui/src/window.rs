@@ -125,6 +125,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let mut picked = use_signal(String::new);
     let mut device = use_signal(|| None::<String>);
     let mut speed = use_signal(|| 1.0f64);
+    let mut turn = use_signal(|| 1.0f64);
     let mut new_name = use_signal(String::new);
     let mut sent = use_signal(|| None::<Source>);
     let action = use_action();
@@ -197,9 +198,9 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             if moving {
                 let [tx, ty, tz] = r.t;
                 let [rx, ry, rz] = r.r;
-                let sp = *speed.peek();
+                let (sp, tu) = (*speed.peek(), *turn.peek());
                 document::eval(&win_js(&format!(
-                    "six_dof({tx}, {ty}, {tz}, {rx}, {ry}, {rz}, 0.016, {sp})"
+                    "six_dof({tx}, {ty}, {tz}, {rx}, {ry}, {rz}, {sp}, {tu})"
                 )));
             }
             // Left button: everything in view; right button: look down.
@@ -306,6 +307,12 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                         value: "{speed}",
                         oninput: move |e| speed.set(e.value().parse().unwrap_or(1.0)),
                     }
+                    "turn"
+                    input {
+                        r#type: "range", min: "0.25", max: "4", step: "0.25",
+                        value: "{turn}",
+                        oninput: move |e| turn.set(e.value().parse().unwrap_or(1.0)),
+                    }
                 }
             }
             for n in notes {
@@ -379,6 +386,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "tools: click a face (or the grid), type sizes like 4'-6 or 300mm, Enter"
                     br {}
                     "G grid · Z zero follows/pinned · U units · O ortho · T top · L loupe · F home"
+                    br {}
+                    "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },

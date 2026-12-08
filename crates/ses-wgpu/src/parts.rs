@@ -156,11 +156,36 @@ impl ScenePack {
                     lo: [lo[0], lo[1], lo[2], 0.0],
                     hi: [hi[0], hi[1], hi[2], 0.0],
                     color: tone_color(node.tone),
-                    info: [first, count, u32::from(picked == Some(i)), i as u32],
+                    info: [
+                        first,
+                        count,
+                        u32::from(picked.is_some_and(|p| under(scene, i, p))),
+                        i as u32,
+                    ],
                 }
             })
             .collect()
     }
+}
+
+/// Is node `i` the node `top`, or inside it? (A picked group lights up
+/// all its parts.)
+fn under(scene: &Scene, i: usize, top: usize) -> bool {
+    let mut at = Some(i);
+    for _ in 0..=scene.nodes.len() {
+        match at {
+            Some(k) if k == top => return true,
+            Some(k) => {
+                at = scene
+                    .nodes
+                    .get(k)
+                    .and_then(|n| n.parent)
+                    .map(|p| p as usize)
+            }
+            None => return false,
+        }
+    }
+    false
 }
 
 /// The parts pipeline and its buffers.

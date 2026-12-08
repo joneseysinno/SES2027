@@ -1,12 +1,14 @@
-//! Design records (ADR 0027): parts and elements made from scratch.
+//! Design records (ADR 0027, ADR 0028): parts and groups made from
+//! scratch.
 //!
 //! A design is one node (space `design`, found by project, linked by
-//! `draft.design_of`). Each part and element is its own node (spaces
-//! `design_part`, `design_element`, found by design, linked by
-//! `draft.in_design`). A part's record holds its body and holes only.
-//! Where it sits is one `draft.sits_on` edge to the part it is related to,
-//! and which element it is in is one `draft.member_of` edge: relationships
-//! are links, not fields.
+//! `draft.design_of`). Each part and each group (element, assembly or
+//! system, all in space `design_element`) is its own node, found by
+//! design, linked by `draft.in_design`. A part's record holds its body,
+//! holes and repeat only; a group's its name, kind, level and repeat.
+//! Where a part sits is one `draft.sits_on` edge to the part it is related
+//! to, and which group a part or group is in is one `draft.member_of` edge
+//! (roles `member`, `group`): relationships are links, not fields.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,7 +19,7 @@ use ses_ports::{
 use ses_units::System;
 
 use super::DraftService;
-use crate::design::{Design, Element, Face, Part, Place, Source, Value};
+use crate::design::{Design, Face, Group, Part, Place, Source, Value};
 use crate::dto::*;
 use crate::kinds;
 
@@ -48,13 +50,31 @@ struct PartRec {
     order: u32,
 }
 
+/// A group without the group it is in (that is an edge).
 #[derive(Serialize, Deserialize, Clone)]
-struct ElementRec {
-    /// Indexed: elements are found by design.
+struct GroupRec {
+    /// Indexed: groups are found by design.
     design: NodeRef,
     #[serde(flatten)]
-    element: Element,
+    group: Group,
     order: u32,
+}
+
+fn member_edge(member: NodeRef, group: NodeRef) -> NewEdge {
+    NewEdge::new(
+        kinds::MEMBER_OF,
+        vec![
+            Endpoint::new("member", member),
+            Endpoint::new("group", group),
+        ],
+    )
+}
+
+/// The group end of a `draft.member_of` edge whose member is `n` (designs
+/// saved before ADR 0028 used roles `part` and `element`).
+fn group_of(e: &Edge, n: NodeRef) -> Option<NodeRef> {
+    let member = e.role("member").or_else(|| e.role("part"))?;
+    (member == n).then(|| e.role("group").or_else(|| e.role("element")))?
 }
 
 fn bad(e: impl Into<String>) -> SesError {
@@ -152,13 +172,13 @@ impl DraftService {
         Ok(out)
     }
 
-    fn design_elements(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, ElementRec)>> {
+    fn design_groups(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, GroupRec)>> {
         let mut out = Vec::new();
         for n in self
             .graph
             .find(spaces::DESIGN_ELEMENT, "design", &id.to_string())?
         {
-            if let Some(r) = self.graph.get_json::<ElementRec>(&n)?
+            if let Some(r) = self.graph.get_json::<GroupRec>(&n)?
                 && r.design == id
             {
                 out.push((n, r));
@@ -170,18 +190,25 @@ impl DraftService {
 
     fn read_design(&self, id: NodeRef, rec: &DesignRec) -> SesResult<Design> {
         let parts = self.design_parts(id)?;
-        let elements = self.design_elements(id)?;
+        let groups = self.design_groups(id)?;
         let part_id: BTreeMap<NodeRef, String> =
             parts.iter().map(|(n, r)| (*n, r.part.id.clone())).collect();
-        let element_id: BTreeMap<NodeRef, String> = elements
+        let group_id: BTreeMap<NodeRef, String> = groups
             .iter()
-            .map(|(n, r)| (*n, r.element.id.clone()))
+            .map(|(n, r)| (*n, r.group.id.clone()))
             .collect();
+        let up = |n: &NodeRef| -> SesResult<Option<String>> {
+            for e in self.graph.edges_at(n, Some(kinds::MEMBER_OF))? {
+                if let Some(g) = group_of(&e, *n).and_then(|g| group_id.get(&g)) {
+                    return Ok(Some(g.clone()));
+                }
+            }
+            Ok(None)
+        };
         let mut out = Vec::new();
         for (n, r) in &parts {
             let mut part = r.part.clone();
             part.place = None;
-            part.element = None;
             for e in self.graph.edges_at(n, Some(kinds::SITS_ON))? {
                 if e.role("placed") == Some(*n)
                     && let Some(on) = e.role("on").and_then(|t| part_id.get(&t))
@@ -189,18 +216,20 @@ impl DraftService {
                     part.place = place_of(&e, on.clone());
                 }
             }
-            for e in self.graph.edges_at(n, Some(kinds::MEMBER_OF))? {
-                if let Some(el) = e.role("element").and_then(|t| element_id.get(&t)) {
-                    part.element = Some(el.clone());
-                }
-            }
+            part.group = up(n)?;
             out.push(part);
+        }
+        let mut gs = Vec::new();
+        for (n, r) in &groups {
+            let mut g = r.group.clone();
+            g.parent = up(n)?;
+            gs.push(g);
         }
         Ok(Design {
             name: rec.name.clone(),
             units: rec.units,
             values: rec.values.clone(),
-            elements: elements.into_iter().map(|(_, r)| r.element).collect(),
+            groups: gs,
             parts: out,
         })
     }
@@ -305,8 +334,8 @@ impl DraftService {
         }
         let mut d = body.design;
         let mut seen = BTreeSet::new();
-        for e in &mut d.elements {
-            clean_id(&mut e.id, "element", &mut seen)?;
+        for g in &mut d.groups {
+            clean_id(&mut g.id, g.level.name(), &mut seen)?;
         }
         for part in &mut d.parts {
             clean_id(&mut part.id, "part", &mut seen)?;
@@ -333,24 +362,41 @@ impl DraftService {
                     )));
                 }
             }
-            if let Some(e) = &part.element
-                && !d.elements.iter().any(|x| &x.id == e)
+            if let Some(g) = &part.group
+                && d.group_at(g).is_none()
             {
-                return Err(bad(format!(
-                    "{} is in {e}, which is not an element",
-                    part.id
-                )));
+                return Err(bad(format!("{} is in {g}, which is not a group", part.id)));
+            }
+        }
+        for g in &d.groups {
+            if let Some(p) = &g.parent {
+                match d.group_at(p) {
+                    Some(k) if d.groups[k].level > g.level => {}
+                    Some(_) => {
+                        return Err(bad(format!(
+                            "{} (an {}) cannot go into {p}, which is not bigger",
+                            g.id,
+                            g.level.name()
+                        )));
+                    }
+                    None => return Err(bad(format!("{} is in {p}, which is not a group", g.id))),
+                }
+            }
+            if let Some(r) = &g.repeat
+                && r.count == 0
+            {
+                return Err(bad(format!("{} repeats 0 times", g.id)));
             }
         }
 
         let old_parts = self.design_parts(id)?;
-        let old_elements = self.design_elements(id)?;
+        let old_groups = self.design_groups(id)?;
         let mut ops = Vec::new();
         let mut unlinked = BTreeSet::new();
         for n in old_parts
             .iter()
             .map(|(n, _)| n)
-            .chain(old_elements.iter().map(|(n, _)| n))
+            .chain(old_groups.iter().map(|(n, _)| n))
         {
             for kind in [kinds::SITS_ON, kinds::MEMBER_OF, kinds::IN_DESIGN] {
                 for e in self.graph.edges_at(n, Some(kind))? {
@@ -360,22 +406,30 @@ impl DraftService {
                 }
             }
         }
-        // Elements and parts keep their nodes by id.
-        let mut element_of = BTreeMap::new();
-        for (k, e) in d.elements.iter().enumerate() {
-            let n = match old_elements.iter().find(|(_, r)| r.element.id == e.id) {
+        // Groups and parts keep their nodes by id.
+        let mut group_of = BTreeMap::new();
+        for g in &d.groups {
+            let n = match old_groups.iter().find(|(_, r)| r.group.id == g.id) {
                 Some((n, _)) => *n,
                 None => self.graph.alloc_node(spaces::DESIGN_ELEMENT)?,
             };
-            element_of.insert(e.id.clone(), n);
+            group_of.insert(g.id.clone(), n);
+        }
+        for (k, g) in d.groups.iter().enumerate() {
+            let n = group_of[&g.id];
+            let mut bare = g.clone();
+            bare.parent = None;
             ops.push(Op::put_json(
                 n,
-                &ElementRec {
+                &GroupRec {
                     design: id,
-                    element: e.clone(),
+                    group: bare,
                     order: k as u32,
                 },
             )?);
+            if let Some(p) = &g.parent {
+                ops.push(Op::Link(member_edge(n, group_of[p])));
+            }
             ops.push(Op::Link(
                 NewEdge::new(
                     kinds::IN_DESIGN,
@@ -396,7 +450,7 @@ impl DraftService {
             let n = part_of[&part.id];
             let mut bare = part.clone();
             bare.place = None;
-            bare.element = None;
+            bare.group = None;
             ops.push(Op::put_json(
                 n,
                 &PartRec {
@@ -415,14 +469,8 @@ impl DraftService {
             if let Some(pl) = &part.place {
                 ops.push(Op::Link(sits_on_edge(n, part_of[&pl.on], pl)));
             }
-            if let Some(e) = &part.element {
-                ops.push(Op::Link(NewEdge::new(
-                    kinds::MEMBER_OF,
-                    vec![
-                        Endpoint::new("part", n),
-                        Endpoint::new("element", element_of[e]),
-                    ],
-                )));
+            if let Some(g) = &part.group {
+                ops.push(Op::Link(member_edge(n, group_of[g])));
             }
         }
         for (n, r) in &old_parts {
@@ -430,8 +478,8 @@ impl DraftService {
                 ops.push(Op::Delete { node: *n });
             }
         }
-        for (n, r) in &old_elements {
-            if !element_of.contains_key(&r.element.id) {
+        for (n, r) in &old_groups {
+            if !group_of.contains_key(&r.group.id) {
                 ops.push(Op::Delete { node: *n });
             }
         }
@@ -461,7 +509,7 @@ impl DraftService {
             .design_parts(id)?
             .into_iter()
             .map(|(n, _)| n)
-            .chain(self.design_elements(id)?.into_iter().map(|(n, _)| n))
+            .chain(self.design_groups(id)?.into_iter().map(|(n, _)| n))
             .collect();
         for n in nodes.iter().chain([&id]) {
             for e in self.graph.edges_at(n, None)? {

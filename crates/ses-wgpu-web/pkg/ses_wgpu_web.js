@@ -103,20 +103,21 @@ export class DraftWindow {
         wasm.draftwindow_set_units(this.__wbg_ptr, ptr0, len0);
     }
     /**
-     * One reading of a 3D mouse for `dt` seconds: translation right, up,
-     * toward you and rotation about those, each -1..1. `speed` 1 is
-     * normal.
+     * One reading of a 3D mouse: translation right, up, toward you and
+     * rotation about those, each -1..1. `speed` and `turn` 1 are normal.
+     * The time it covers is measured here (since the last reading, at
+     * most 0.1 s), so a slow host does not slow the camera.
      * @param {number} tx
      * @param {number} ty
      * @param {number} tz
      * @param {number} rx
      * @param {number} ry
      * @param {number} rz
-     * @param {number} dt
      * @param {number} speed
+     * @param {number} turn
      */
-    six_dof(tx, ty, tz, rx, ry, rz, dt, speed) {
-        wasm.draftwindow_six_dof(this.__wbg_ptr, tx, ty, tz, rx, ry, rz, dt, speed);
+    six_dof(tx, ty, tz, rx, ry, rz, speed, turn) {
+        wasm.draftwindow_six_dof(this.__wbg_ptr, tx, ty, tz, rx, ry, rz, speed, turn);
     }
     /**
      * The tool out now.
@@ -644,6 +645,10 @@ function __wbg_get_imports() {
             } finally {
                 state0.a = 0;
             }
+        },
+        __wbg_now_463ac581d2fc7ea3: function() {
+            const ret = Date.now();
+            return ret;
         },
         __wbg_observe_0bd2cd721b4e32da: function(arg0, arg1) {
             arg0.observe(arg1);
@@ -1250,12 +1255,12 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Array<any>")], shim_idx: 33, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Array<any>")], shim_idx: 71, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_73ee662591757373___convert__closures_____invoke___js_sys_63c9d5336a689ad6___Array______true_);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 33, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 71, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_73ee662591757373___convert__closures_____invoke___js_sys_63c9d5336a689ad6___Array______true__15);
             return ret;
         },
@@ -1275,7 +1280,7 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_generic_0000000000000007: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 36, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 74, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen_73ee662591757373___convert__closures_____invoke_______true_);
             return ret;
         },

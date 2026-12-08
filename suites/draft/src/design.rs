@@ -1,12 +1,15 @@
-//! Designs: parts and elements made from scratch in the drafting window
-//! (ADR 0027).
+//! Designs: parts, elements, assemblies and systems made from scratch in
+//! the drafting window (ADR 0027, ADR 0028).
 //!
-//! A design is the smallest piece of work: parts, the elements they are
-//! grouped into, and the relationships that place them. It starts empty.
-//! The window's tools draw a block, a rod or a profile on a face (or on the
-//! bare grid for the first part) and [`Design::apply`] turns that into a
-//! part and a relationship. Assemblies and systems build on top of this
-//! later, the same way one level up.
+//! A design is a piece of work: parts, the groups they are gathered into
+//! (elements, then assemblies, then systems, one tree), and the
+//! relationships that place them. It starts empty. The window's tools draw
+//! a block, a rod or a profile on a face (or on the bare grid for the first
+//! part) and [`Design::apply`] turns that into a part and a relationship.
+//! A group is placed the way a part is: its base part (the one part in it
+//! related to something outside it) takes the relationship and the rest
+//! follow. Copies are new records; a repeat is one record drawn many
+//! times.
 //!
 //! What is stored, and what never is:
 //!
@@ -47,16 +50,112 @@ pub struct Value {
     pub formula: String,
 }
 
-/// A group of parts that act as one: a beam of flanges and a web, a
-/// built-up post, a lug with its cheek plates.
+/// How big a group is: elements hold parts, assemblies hold elements
+/// (and parts), systems hold assemblies (aj 2026-12-08).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum GroupLevel {
+    #[default]
+    Element,
+    Assembly,
+    System,
+}
+
+impl GroupLevel {
+    pub const ALL: [GroupLevel; 3] = [
+        GroupLevel::Element,
+        GroupLevel::Assembly,
+        GroupLevel::System,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GroupLevel::Element => "element",
+            GroupLevel::Assembly => "assembly",
+            GroupLevel::System => "system",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<GroupLevel> {
+        GroupLevel::ALL.into_iter().find(|l| l.name() == s)
+    }
+
+    /// "E", "A", "S": the start of its ids.
+    pub fn prefix(self) -> &'static str {
+        match self {
+            GroupLevel::Element => "E",
+            GroupLevel::Assembly => "A",
+            GroupLevel::System => "S",
+        }
+    }
+
+    fn scene(self) -> SceneLevel {
+        match self {
+            GroupLevel::Element => SceneLevel::Element,
+            GroupLevel::Assembly => SceneLevel::Assembly,
+            GroupLevel::System => SceneLevel::System,
+        }
+    }
+}
+
+/// One of a part's own axes.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum Axis {
+    #[default]
+    X,
+    Y,
+    Z,
+}
+
+impl Axis {
+    pub const ALL: [Axis; 3] = [Axis::X, Axis::Y, Axis::Z];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Axis::X => "x",
+            Axis::Y => "y",
+            Axis::Z => "z",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Axis> {
+        Axis::ALL.into_iter().find(|a| a.name() == s)
+    }
+}
+
+/// A pattern: one record, many copies (joists at 16" o.c., bolts at 3").
+/// `count` includes the original; the copies step `spacing` along one of
+/// the axes of the part (or the group's base part).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Repeat {
+    pub count: u32,
+    pub spacing: String,
+    #[serde(default)]
+    pub along: Axis,
+}
+
+/// Parts that act as one, at a level: an element (a beam of flanges and a
+/// web, a lug with its cheek plates), an assembly (a floor, a spreader
+/// bar), a system (the floor system, the lifting device).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
-pub struct Element {
+pub struct Group {
     pub id: String,
     pub name: String,
-    /// What it is: beam, post, lug, plate girder ... Free text.
+    /// What it is: beam, post, lug, floor ... Free text.
     #[serde(default)]
     pub kind: String,
+    #[serde(default)]
+    pub level: GroupLevel,
+    /// The bigger group it belongs to.
+    #[serde(default)]
+    pub parent: Option<String>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
 }
+
+/// Before groups had levels every group was an element.
+pub type Element = Group;
 
 /// A side of a part's box, in its own frame: bottom and top are -z and
 /// +z, left and right -x and +x, front and back -y and +y.
@@ -168,15 +267,17 @@ pub struct Part {
     /// "steel", "wood", "concrete", or a grade ("A36", "SPF #2").
     #[serde(default)]
     pub material: String,
-    /// The element it belongs to.
-    #[serde(default)]
-    pub element: Option<String>,
+    /// The group it belongs to (usually an element).
+    #[serde(default, alias = "element")]
+    pub group: Option<String>,
     pub body: Body,
     #[serde(default)]
     pub holes: Vec<Hole>,
     /// None for the part the design starts from.
     #[serde(default)]
     pub place: Option<Place>,
+    #[serde(default)]
+    pub repeat: Option<Repeat>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -187,8 +288,9 @@ pub struct Design {
     pub units: System,
     #[serde(default)]
     pub values: Vec<Value>,
-    #[serde(default)]
-    pub elements: Vec<Element>,
+    /// Elements, assemblies and systems.
+    #[serde(default, alias = "elements")]
+    pub groups: Vec<Group>,
     #[serde(default)]
     pub parts: Vec<Part>,
 }
@@ -203,7 +305,7 @@ impl Default for Design {
             name: String::new(),
             units: System::Imperial,
             values: Vec::new(),
-            elements: Vec::new(),
+            groups: Vec::new(),
             parts: Vec::new(),
         }
     }
@@ -435,8 +537,15 @@ pub struct Flag {
 pub struct Solved {
     pub shapes: Vec<Shape>,
     pub poses: Vec<Pose>,
+    /// Per part, where its repeats are drawn, in its own frame (the
+    /// original at zero is not listed).
+    pub copies: Vec<Vec<I3>>,
     pub flags: Vec<Flag>,
 }
+
+/// No part is drawn more often than this (a typo in a count should not
+/// stall the window).
+pub const MAX_COPIES: usize = 2000;
 
 impl Design {
     pub fn part(&self, id: &str) -> Option<usize> {
@@ -623,11 +732,102 @@ impl Design {
                 })
             })
             .collect();
-        Solved {
+        let mut solved = Solved {
             shapes,
             poses,
+            copies: Vec::new(),
             flags,
+        };
+        let mut flags = std::mem::take(&mut solved.flags);
+        solved.copies = self.copies(&solved, &env, &mut flags);
+        solved.flags = flags;
+        solved
+    }
+
+    /// One repeat's steps, in the design's frame along `dir`, or in the
+    /// part's own frame when `dir` is None.
+    fn steps(
+        &self,
+        r: &Repeat,
+        rot: Option<M3>,
+        env: &expr::Env,
+        who: &str,
+        flags: &mut Vec<Flag>,
+    ) -> Vec<I3> {
+        if r.count <= 1 {
+            return vec![[0; 3]];
         }
+        let sp = match self.length_in(&r.spacing, env) {
+            Ok(l) => l.quanta(),
+            Err(e) => {
+                flags.push(Flag {
+                    part: who.to_string(),
+                    message: format!("{who}: repeat spacing \"{}\": {e}", r.spacing),
+                });
+                return vec![[0; 3]];
+            }
+        };
+        let axis = match r.along {
+            Axis::X => [1, 0, 0],
+            Axis::Y => [0, 1, 0],
+            Axis::Z => [0, 0, 1],
+        };
+        let dir = rot.map(|m| mv(m, axis)).unwrap_or(axis);
+        let n = (r.count as usize).min(MAX_COPIES);
+        (0..n as i64).map(|k| scale(dir, sp * k)).collect()
+    }
+
+    /// Where each part's repeats are drawn: its own repeat, times the
+    /// repeats of every group it is in (a joist repeated in a floor that
+    /// is repeated per storey is a grid).
+    fn copies(&self, solved: &Solved, env: &expr::Env, flags: &mut Vec<Flag>) -> Vec<Vec<I3>> {
+        // Each group's steps in the design's frame, along its base part's
+        // axes.
+        let mut group_steps: BTreeMap<&str, Vec<I3>> = BTreeMap::new();
+        for g in &self.groups {
+            let Some(r) = &g.repeat else { continue };
+            let rot = self.base_part(&g.id).ok().map(|b| solved.poses[b].rot);
+            group_steps.insert(&g.id, self.steps(r, rot, env, &g.id, flags));
+        }
+        self.parts
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let pose = solved.poses[i];
+                // In the design's frame first.
+                let mut all: Vec<I3> = vec![[0; 3]];
+                for g in self.ancestors(&p.id) {
+                    if let Some(st) = group_steps.get(g.as_str()) {
+                        all = all
+                            .iter()
+                            .flat_map(|a| st.iter().map(move |b| add(*a, *b)))
+                            .collect();
+                    }
+                }
+                let back = transpose(pose.rot);
+                let mut local: Vec<I3> = all.into_iter().map(|v| mv(back, v)).collect();
+                if let Some(r) = &p.repeat {
+                    let own = self.steps(r, None, env, &p.id, flags);
+                    local = local
+                        .iter()
+                        .flat_map(|a| own.iter().map(move |b| add(*a, *b)))
+                        .collect();
+                }
+                if local.len() > MAX_COPIES {
+                    flags.push(Flag {
+                        part: p.id.clone(),
+                        message: format!(
+                            "{} repeats {} times; only the first {MAX_COPIES} are drawn",
+                            p.id,
+                            local.len()
+                        ),
+                    });
+                    local.truncate(MAX_COPIES);
+                }
+                local.retain(|v| *v != [0; 3]);
+                local
+            })
+            .collect()
     }
 
     /// The pose of a part placed by `pl` on a part at `target`.
@@ -660,28 +860,44 @@ impl Design {
         })
     }
 
-    /// The window's scene: elements, then their parts, each part posed
-    /// relative to the part the design starts from.
+    /// The window's scene: systems, assemblies and elements (biggest
+    /// first, so a parent always comes before its children), then the
+    /// parts, each posed relative to the part the design starts from.
+    /// Repeats are extra pieces in the part's own node.
     pub fn scene(&self, solved: &Solved) -> Scene {
         let mut nodes = Vec::new();
-        let mut element_at = BTreeMap::new();
-        for e in &self.elements {
-            element_at.insert(e.id.clone(), nodes.len() as u32);
+        let mut group_at = BTreeMap::new();
+        let mut order: Vec<&Group> = self.groups.iter().collect();
+        order.sort_by_key(|g| std::cmp::Reverse(g.level));
+        for g in order {
+            let parent = g.parent.as_ref().and_then(|p| group_at.get(p).copied());
+            group_at.insert(g.id.clone(), nodes.len() as u32);
             nodes.push(Node {
-                key: e.id.clone(),
-                label: if e.name.is_empty() {
-                    e.id.clone()
+                key: g.id.clone(),
+                label: if g.name.is_empty() {
+                    g.id.clone()
                 } else {
-                    e.name.clone()
+                    g.name.clone()
                 },
-                level: SceneLevel::Element,
+                level: g.level.scene(),
                 tone: Tone::Other,
-                parent: None,
+                parent,
                 frame: Frame::IDENTITY,
                 pieces: vec![],
             });
         }
         for (i, p) in self.parts.iter().enumerate() {
+            let one = solved.shapes[i].pieces();
+            let mut pieces = one.clone();
+            for c in solved.copies.get(i).map(Vec::as_slice).unwrap_or(&[]) {
+                let l = Length::from_quanta;
+                let shift = LVec3::new(l(c[0]), l(c[1]), l(c[2]));
+                pieces.extend(one.iter().map(|pc| {
+                    let mut pc = pc.clone();
+                    pc.at.pos = pc.at.pos + shift;
+                    pc
+                }));
+            }
             nodes.push(Node {
                 key: p.id.clone(),
                 label: if p.name.is_empty() {
@@ -691,9 +907,9 @@ impl Design {
                 },
                 level: SceneLevel::Part,
                 tone: tone_of(&p.material),
-                parent: p.element.as_ref().and_then(|e| element_at.get(e).copied()),
+                parent: p.group.as_ref().and_then(|g| group_at.get(g).copied()),
                 frame: solved.poses[i].frame(),
-                pieces: solved.shapes[i].pieces(),
+                pieces,
             });
         }
         Scene {
@@ -710,12 +926,82 @@ impl Design {
             .parts
             .iter()
             .map(|p| p.id.as_str())
-            .chain(self.elements.iter().map(|e| e.id.as_str()))
+            .chain(self.groups.iter().map(|g| g.id.as_str()))
             .collect();
         (1..)
             .map(|k| format!("{prefix}{k}"))
             .find(|s| !used.contains(s.as_str()))
             .unwrap_or_default()
+    }
+
+    pub fn group_at(&self, id: &str) -> Option<usize> {
+        self.groups.iter().position(|g| g.id == id)
+    }
+
+    /// The group a part or a group is directly in.
+    pub fn up(&self, key: &str) -> Option<String> {
+        match self.part(key) {
+            Some(i) => self.parts[i].group.clone(),
+            None => self
+                .group_at(key)
+                .and_then(|g| self.groups[g].parent.clone()),
+        }
+    }
+
+    /// Every group a part or group is in, nearest first.
+    pub fn ancestors(&self, key: &str) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut at = self.up(key);
+        while let Some(k) = at {
+            if out.contains(&k) || self.group_at(&k).is_none() {
+                break;
+            }
+            at = self.up(&k);
+            out.push(k);
+        }
+        out
+    }
+
+    /// Is `key` (a part or group) inside group `g`, at any depth?
+    pub fn within(&self, key: &str, g: &str) -> bool {
+        self.ancestors(key).iter().any(|a| a == g)
+    }
+
+    /// The parts inside a group, at any depth, in design order.
+    pub fn parts_in(&self, g: &str) -> Vec<usize> {
+        (0..self.parts.len())
+            .filter(|&i| self.within(&self.parts[i].id, g))
+            .collect()
+    }
+
+    /// A group's base part: the one part in it that is related to
+    /// something outside it (or starts the design). Placing or copying the
+    /// group moves it, and the rest follow.
+    pub fn base_part(&self, g: &str) -> Result<usize, String> {
+        let inside = self.parts_in(g);
+        if inside.is_empty() {
+            return Err(format!("{g} has no parts yet"));
+        }
+        let outside: Vec<usize> = inside
+            .iter()
+            .copied()
+            .filter(|&i| match &self.parts[i].place {
+                None => true,
+                Some(pl) => !self.within(&pl.on, g),
+            })
+            .collect();
+        match outside.as_slice() {
+            [one] => Ok(*one),
+            [] => Err(format!("{g}'s parts only sit on each other (a circle)")),
+            many => Err(format!(
+                "{g} has {} parts related to parts outside it ({}); relate all but one to parts inside it so it moves as one",
+                many.len(),
+                many.iter()
+                    .map(|&i| self.parts[i].id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )),
+        }
     }
 
     /// Does `part`'s chain of relationships reach `other`?
@@ -734,20 +1020,227 @@ impl Design {
         false
     }
 
-    /// Put an element over the given parts (a new one, or `existing`).
-    pub fn group(&mut self, parts: &[String], name: &str, kind: &str) -> String {
-        let id = self.next_id("E");
-        self.elements.push(Element {
+    /// Gather parts and groups into a new group at `level`. A group can
+    /// only go into a bigger one (elements into assemblies, assemblies
+    /// into systems); a part can go into any. If all of them were in the
+    /// same bigger group, the new one goes in there.
+    pub fn group(
+        &mut self,
+        members: &[String],
+        level: GroupLevel,
+        name: &str,
+        kind: &str,
+    ) -> Result<String, String> {
+        if members.is_empty() {
+            return Err("Check the parts (or groups) to gather first".into());
+        }
+        for m in members {
+            if self.part(m).is_some() {
+                continue;
+            }
+            let g = self
+                .group_at(m)
+                .ok_or_else(|| format!("{m} is not in this design"))?;
+            if self.groups[g].level >= level {
+                return Err(format!(
+                    "{m} is an {}; it can only go into something bigger than an {}",
+                    self.groups[g].level.name(),
+                    level.name()
+                ));
+            }
+        }
+        let olds: BTreeSet<Option<String>> = members.iter().map(|m| self.up(m)).collect();
+        let parent = match olds.into_iter().collect::<Vec<_>>().as_slice() {
+            [Some(o)] => self
+                .group_at(o)
+                .filter(|&g| self.groups[g].level > level)
+                .map(|_| o.clone()),
+            _ => None,
+        };
+        let id = self.next_id(level.prefix());
+        self.groups.push(Group {
             id: id.clone(),
             name: name.trim().to_string(),
             kind: kind.trim().to_string(),
+            level,
+            parent,
+            repeat: None,
         });
         for p in &mut self.parts {
-            if parts.contains(&p.id) {
-                p.element = Some(id.clone());
+            if members.contains(&p.id) {
+                p.group = Some(id.clone());
             }
         }
-        id
+        for g in &mut self.groups {
+            if members.contains(&g.id) {
+                g.parent = Some(id.clone());
+            }
+        }
+        Ok(id)
+    }
+
+    /// Put a group into a bigger one (or none).
+    pub fn set_parent(&mut self, g: &str, parent: Option<&str>) -> Result<(), String> {
+        let i = self
+            .group_at(g)
+            .ok_or_else(|| format!("{g} is not a group"))?;
+        if let Some(p) = parent {
+            let j = self
+                .group_at(p)
+                .ok_or_else(|| format!("{p} is not a group"))?;
+            if self.groups[j].level <= self.groups[i].level {
+                return Err(format!(
+                    "An {} goes into something bigger than itself",
+                    self.groups[i].level.name()
+                ));
+            }
+        }
+        self.groups[i].parent = parent.map(str::to_string);
+        Ok(())
+    }
+
+    /// Take a group away; what was in it moves up into its parent.
+    pub fn ungroup(&mut self, g: &str) {
+        let Some(i) = self.group_at(g) else { return };
+        let gone = self.groups.remove(i);
+        for p in &mut self.parts {
+            if p.group.as_deref() == Some(g) {
+                p.group = gone.parent.clone();
+            }
+        }
+        for x in &mut self.groups {
+            if x.parent.as_deref() == Some(g) {
+                x.parent = gone.parent.clone();
+            }
+        }
+    }
+
+    /// Copy a part or a group (with everything in it): new records, new
+    /// ids, the same relationships inside, and the copy's base part
+    /// related to the same part as the original's, shifted along by the
+    /// original's own size so they sit side by side. Answers the copy's id.
+    pub fn copy(&mut self, key: &str) -> Result<String, String> {
+        let solved = self.solve();
+        let env = self.env(&mut Vec::new());
+        let (parts, groups, base, top_parent): (Vec<usize>, Vec<usize>, usize, Option<String>) =
+            match self.part(key) {
+                Some(i) => (vec![i], vec![], i, self.parts[i].group.clone()),
+                None => {
+                    let g = self
+                        .group_at(key)
+                        .ok_or_else(|| format!("{key} is not in this design"))?;
+                    let groups: Vec<usize> = (0..self.groups.len())
+                        .filter(|&j| j == g || self.within(&self.groups[j].id, key))
+                        .collect();
+                    (
+                        self.parts_in(key),
+                        groups,
+                        self.base_part(key)?,
+                        self.groups[g].parent.clone(),
+                    )
+                }
+            };
+        // New ids, in order.
+        let mut ids: BTreeMap<String, String> = BTreeMap::new();
+        let mut taken = self.clone();
+        for &j in &groups {
+            let g = &self.groups[j];
+            let n = taken.next_id(g.level.prefix());
+            taken.groups.push(Group {
+                id: n.clone(),
+                ..Group::default()
+            });
+            ids.insert(g.id.clone(), n);
+        }
+        for &i in &parts {
+            let n = taken.next_id("P");
+            taken.groups.push(Group {
+                id: n.clone(),
+                ..Group::default()
+            });
+            ids.insert(self.parts[i].id.clone(), n);
+        }
+        let map = |k: &String| ids.get(k).cloned().unwrap_or_else(|| k.clone());
+        // Which way "along" is, and how far: the original's size that way.
+        let (dir, base_place) = match &self.parts[base].place {
+            Some(pl) => {
+                let t = self
+                    .part(&pl.on)
+                    .ok_or_else(|| format!("{} sits on a missing part", self.parts[base].id))?;
+                let f = solved.shapes[t].face(pl.face);
+                (mv(solved.poses[t].rot, f.u), pl.clone())
+            }
+            None => (
+                mv(solved.poses[base].rot, [1, 0, 0]),
+                Place {
+                    on: self.parts[base].id.clone(),
+                    face: Face::Bottom,
+                    at: [String::new(), String::new()],
+                    gap: String::new(),
+                    turn: 0,
+                    flip: true,
+                    locked: false,
+                    source: Source::Typed,
+                },
+            ),
+        };
+        let mut lo = i64::MAX;
+        let mut hi = i64::MIN;
+        for &i in &parts {
+            let (s, pose) = (&solved.shapes[i], &solved.poses[i]);
+            for c in 0..8 {
+                let pt = [
+                    if c & 1 == 0 { s.lo[0] } else { s.hi[0] },
+                    if c & 2 == 0 { s.lo[1] } else { s.hi[1] },
+                    if c & 4 == 0 { s.lo[2] } else { s.hi[2] },
+                ];
+                let d = dot(pose.apply(pt), dir);
+                lo = lo.min(d);
+                hi = hi.max(d);
+            }
+        }
+        let width = hi - lo;
+        let at0 = self
+            .length_in(&base_place.at[0], &env)
+            .map(|l| l.quanta())
+            .unwrap_or(0);
+        let mut new_base = base_place.clone();
+        new_base.at[0] = exact(Length::from_quanta(at0 + width));
+        new_base.source = Source::Typed;
+        new_base.locked = false;
+        let top = map(&key.to_string());
+        for &j in &groups {
+            let mut g = self.groups[j].clone();
+            g.parent = if g.id == key {
+                top_parent.clone()
+            } else {
+                g.parent.as_ref().map(map)
+            };
+            g.id = map(&g.id);
+            if !g.name.is_empty() {
+                g.name = format!("{} copy", g.name);
+            }
+            self.groups.push(g);
+        }
+        for &i in &parts {
+            let mut p = self.parts[i].clone();
+            p.place = if i == base {
+                Some(new_base.clone())
+            } else {
+                p.place.map(|mut pl| {
+                    pl.on = map(&pl.on);
+                    pl
+                })
+            };
+            p.group = if groups.is_empty() {
+                p.group
+            } else {
+                p.group.as_ref().map(map)
+            };
+            p.id = map(&p.id);
+            self.parts.push(p);
+        }
+        Ok(top)
     }
 
     /// Take a part out of the design. Parts that sat on it take over its
@@ -780,6 +1273,9 @@ impl Design {
                 plane,
                 at,
             } => self.sit_on(&solved, part, on, plane, *at),
+            Made::Copy { of } => self
+                .copy(of)
+                .map(|c| format!("{c} is a copy of {of}, beside it")),
         }
     }
 
@@ -790,7 +1286,7 @@ impl Design {
         key: &str,
     ) -> Result<(usize, &'a Pose, &'a Shape), String> {
         let i = self.part(key).ok_or_else(|| {
-            if self.elements.iter().any(|e| e.id == key) {
+            if self.group_at(key).is_some() {
                 "Zoom in until you can click one of its parts".to_string()
             } else {
                 format!("{key} is not a part of this design")
@@ -904,10 +1400,11 @@ impl Design {
             name: format!("{kind} {}", count + 1),
             role: String::new(),
             material,
-            element: None,
+            group: None,
             body,
             holes: vec![],
             place,
+            repeat: None,
         });
         Ok(said)
     }
@@ -946,20 +1443,29 @@ impl Design {
         plane: &DrawPlane,
         at: [Length; 2],
     ) -> Result<String, String> {
-        let a = self
-            .part(part)
-            .ok_or_else(|| format!("{part} is not a part"))?;
+        // A group moves by its base part.
+        let a = match self.part(part) {
+            Some(a) => a,
+            None if self.group_at(part).is_some() => {
+                if self.within(on, part) {
+                    return Err(format!("{on} is part of {part}; pick a face outside it"));
+                }
+                self.base_part(part)?
+            }
+            None => return Err(format!("{part} is not in this design")),
+        };
+        let mover = self.parts[a].id.clone();
         let (t, pose, shape) = self.target(solved, on)?;
         if a == t {
             return Err("A part cannot sit on itself".into());
         }
-        if self.depends_on(on, part) {
+        if self.depends_on(on, &mover) {
             return Err(format!(
-                "{on} is placed from {part}, so {part} cannot sit on it (that would go round in a circle)"
+                "{on} is placed from {mover}, so {part} cannot sit on it (that would go round in a circle)"
             ));
         }
         if self.parts[a].place.as_ref().is_some_and(|p| p.locked) {
-            return Err(format!("{part}'s place is locked"));
+            return Err(format!("{mover}'s place is locked"));
         }
         let (o, u, v) = local_plane(pose, plane)?;
         let corner = add(o, add(scale(u, at[0].quanta()), scale(v, at[1].quanta())));
