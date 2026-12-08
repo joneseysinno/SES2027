@@ -35,7 +35,9 @@ Tests: `cargo test --workspace`.
 ```
 crates/ses-ports      traits and wire types every suite shares (no suite depends on another)
 crates/ses-units      exact lengths (integer 1/640 mm), imperial/metric ladders, printing and typing
-crates/ses-view       drafting window maths, no GPU: camera, work-plane grid, readouts, picking, snapping
+crates/ses-view       drafting window maths, no GPU: camera, controls, work-plane grid, readouts, picking, snapping
+crates/ses-wgpu       drafting window GPU side (wgpu): grid shader, renderer, offscreen renders
+crates/ses-wgpu-web   drafting window in a browser/webview (wasm, WebGPU); built pkg/ served by ses-server
 crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims
 crates/ses-check      shared calculation language (sheets, load cases, material traits)
 crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations

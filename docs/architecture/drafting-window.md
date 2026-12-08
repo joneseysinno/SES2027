@@ -21,3 +21,34 @@ Rules:
   eye-relative f32.
 * Keep `ses-view` free of GPU and UI crates so it stays testable and
   reusable by a native window.
+
+## Drawing it (ADR 0025)
+
+| Need | Use |
+| --- | --- |
+| Mouse and keys | `ses_view::Controls`: `pointer_down/move/up`, `wheel`, `key`, `readout`, `status` |
+| One frame's GPU numbers | `ses_wgpu::FrameGpu::new(&FrameInputs { camera, grid, pivot, cursor, loupe, dpr, theme })` |
+| Draw to a canvas or window | `ses_wgpu::Window::new(surface, ..)`, `resize`, `render(&frame, bg)` |
+| Draw to memory | `ses_wgpu::Offscreen::render(size, &frame, bg)` returns RGBA8 |
+| In the desktop app | `suite_draft_ui::DraftWindow` ("Drafting window (preview)" tab) |
+
+Keys: middle-drag orbit, shift+middle or right-drag pan, wheel zoom, click
+the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
+ortho/perspective, T top, L loupe, F home.
+
+Building the web package: `scripts/build-wgpu-web.sh` (or `.ps1`), then
+commit `crates/ses-wgpu-web/pkg/`. Needs `rustup target add
+wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version
+0.2.130 --locked` once. The server embeds `pkg/` at `/assets/wgpu/`.
+
+GPU tests: `cargo test -p ses-wgpu` draws real frames and checks pixels. On
+a machine with no GPU install a software Vulkan driver (Linux:
+`mesa-vulkan-drivers`, which has lavapipe); with no adapter at all the tests
+skip with a note. `SES_WGPU_SHOTS=<dir>` writes each frame as a picture.
+
+Rules:
+
+* `ses-wgpu` only draws. Anything you would want in a test without a GPU
+  (what a key does, what the chip says) goes in `ses-view`.
+* No WebGL path. Where WebGPU is missing, say so; the native window is the
+  answer there.

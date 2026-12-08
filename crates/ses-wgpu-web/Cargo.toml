@@ -1,0 +1,41 @@
+[package]
+name = "ses-wgpu-web"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The drafting window in a browser or webview: canvas, input, frame loop (wasm, WebGPU)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ses-units = { workspace = true }
+ses-view = { workspace = true }
+ses-wgpu = { workspace = true }
+glam = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wgpu = { workspace = true }
+wasm-bindgen = { workspace = true }
+wasm-bindgen-futures = { workspace = true }
+js-sys = { workspace = true }
+web-sys = { workspace = true, features = [
+    "Window",
+    "Document",
+    "Element",
+    "HtmlElement",
+    "HtmlCanvasElement",
+    "CssStyleDeclaration",
+    "DomRect",
+    "Event",
+    "EventTarget",
+    "KeyboardEvent",
+    "MouseEvent",
+    "PointerEvent",
+    "WheelEvent",
+    "ResizeObserver",
+    "ResizeObserverEntry",
+    "console",
+] }

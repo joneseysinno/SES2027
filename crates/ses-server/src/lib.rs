@@ -4,6 +4,7 @@
 //! under `/api/<suite>`. Adding a suite means adding one block to [`build`].
 
 pub mod api;
+pub mod assets;
 pub mod auth;
 pub mod config;
 
@@ -152,6 +153,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             get(|| async { Json(serde_json::json!({ "status": "ok" })) }),
         )
         .nest("/api", api)
+        .merge(assets::routes())
         .layer(TraceLayer::new_for_http());
 
     Ok(App { router, auth })

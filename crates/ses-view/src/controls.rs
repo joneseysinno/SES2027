@@ -1,0 +1,405 @@
+//! [`Controls`]: mouse and keys to camera and grid, the same in a browser
+//! canvas and a native window. Blender-like, because drafters coming from
+//! SketchUp, Rhino and Blender all have middle-mouse orbit in their hands.
+//!
+//! | input                        | does                                        |
+//! |------------------------------|---------------------------------------------|
+//! | middle drag, alt + left drag | orbit about the point under the cursor      |
+//! | shift + middle, right drag   | pan (the grabbed point follows the cursor)  |
+//! | wheel                        | zoom toward the cursor                      |
+//! | left click on the plane      | hook the grid's zero there (unless pinned)  |
+//! | G                            | grid on / off                               |
+//! | Z                            | zero: follow picks / pinned                 |
+//! | U                            | imperial / metric                           |
+//! | O                            | orthographic / perspective                  |
+//! | T                            | look straight down at the work plane        |
+//! | L                            | loupe on / off                              |
+//! | F, Home                      | back to the zero                            |
+
+use glam::DVec3;
+use ses_units::{Format, Length, System};
+
+use crate::camera::{Camera, Projection};
+use crate::grid::{Grid, PlanePoint, WorkPlane, ZeroMode};
+use crate::lvec::LVec3;
+use crate::readout::Readout;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Drag {
+    Orbit {
+        pivot: LVec3,
+        last: (f64, f64),
+    },
+    Pan {
+        grabbed: LVec3,
+        last: (f64, f64),
+    },
+    /// A left press that has not moved far enough to be a drag.
+    Click {
+        at: (f64, f64),
+    },
+}
+
+/// Radians per pixel of orbit drag.
+const ORBIT_RATE: f64 = 0.006;
+/// Zoom factor per wheel unit (a notch is ~100 units in browsers).
+const WHEEL_RATE: f64 = 0.0015;
+/// A press that moves less than this is a click.
+const CLICK_SLOP_PX: f64 = 4.0;
+
+/// The window's interactive state. Pure: no GPU, no DOM.
+#[derive(Clone, Debug)]
+pub struct Controls {
+    pub camera: Camera,
+    pub grid: Grid,
+    pub format: Format,
+    /// The cursor in CSS pixels, while over the window.
+    pub cursor: Option<(f64, f64)>,
+    pub loupe: bool,
+    drag: Option<Drag>,
+}
+
+impl Controls {
+    /// A first look: perspective, up is +Z, the floor plane through the
+    /// zero, seen from 20' out and 12' up.
+    pub fn new(size: (f64, f64), system: System) -> Self {
+        Controls {
+            camera: home_camera(size),
+            grid: Grid::new(
+                WorkPlane::new(LVec3::ZERO, DVec3::X, DVec3::Y, None),
+                system,
+            ),
+            format: Format::default_for(system),
+            cursor: None,
+            loupe: false,
+            drag: None,
+        }
+    }
+
+    pub fn resize(&mut self, size: (f64, f64)) {
+        self.camera.size = (size.0.max(1.0), size.1.max(1.0));
+    }
+
+    /// The exact point on the work plane under a pixel.
+    pub fn plane_point(&self, px: (f64, f64)) -> Option<(PlanePoint, LVec3)> {
+        let p = self.grid.hit(&self.camera, px)?;
+        let at = self.grid.plane.zero
+            + LVec3::from_q(
+                self.grid.plane.u * p.u.quanta() as f64 + self.grid.plane.v * p.v.quanta() as f64,
+            );
+        Some((p, at))
+    }
+
+    /// What the zoom is judged at: the plane under the middle of the
+    /// window, or a point 3 m ahead when the plane is out of sight.
+    pub fn pivot(&self) -> LVec3 {
+        let (w, h) = self.camera.size;
+        match self.plane_point((w / 2.0, h / 2.0)) {
+            Some((_, at)) if self.in_front(at) => at,
+            _ => self.camera.eye + LVec3::from_q(self.camera.forward() * 3000.0 * 640.0),
+        }
+    }
+
+    fn in_front(&self, at: LVec3) -> bool {
+        // Ignore plane points so far off that they swamp the zoom.
+        let d = at.rel(self.camera.eye).length();
+        d < 1.0e6 * 640.0
+    }
+
+    fn under(&self, px: (f64, f64)) -> LVec3 {
+        match self.plane_point(px) {
+            Some((_, at)) if self.in_front(at) => at,
+            _ => self.pivot(),
+        }
+    }
+
+    /// Returns true when the frame must be redrawn.
+    pub fn pointer_down(&mut self, px: (f64, f64), button: Button, mods: Mods) -> bool {
+        self.cursor = Some(px);
+        self.drag = Some(match (button, mods.shift, mods.alt) {
+            (Button::Middle, false, _) | (Button::Left, _, true) => Drag::Orbit {
+                pivot: self.under(px),
+                last: px,
+            },
+            (Button::Middle, true, _) | (Button::Right, _, _) => Drag::Pan {
+                grabbed: self.under(px),
+                last: px,
+            },
+            (Button::Left, _, false) => Drag::Click { at: px },
+        });
+        false
+    }
+
+    pub fn pointer_move(&mut self, px: (f64, f64)) -> bool {
+        self.cursor = Some(px);
+        match self.drag {
+            Some(Drag::Orbit { pivot, last }) => {
+                let (dx, dy) = (px.0 - last.0, px.1 - last.1);
+                self.camera.orbit(pivot, -dx * ORBIT_RATE, -dy * ORBIT_RATE);
+                self.drag = Some(Drag::Orbit { pivot, last: px });
+            }
+            Some(Drag::Pan { grabbed, last }) => {
+                self.camera.pan(grabbed, last, px);
+                self.drag = Some(Drag::Pan { grabbed, last: px });
+            }
+            Some(Drag::Click { at }) if (px.0 - at.0).hypot(px.1 - at.1) > CLICK_SLOP_PX => {
+                // Left drag is kept for selection boxes (step 5).
+                self.drag = None;
+            }
+            Some(Drag::Click { .. }) => {}
+            None => {}
+        }
+        true
+    }
+
+    pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
+        let click = matches!(self.drag, Some(Drag::Click { .. }));
+        self.drag = None;
+        if click && let Some((_, at)) = self.plane_point(px) {
+            // Nothing to pick yet: a click on the plane stands in for a
+            // picked node. Parts take over in step 4.
+            let p = self.grid.plane;
+            self.grid.picked(WorkPlane::new(at, p.u, p.v, None));
+            return true;
+        }
+        false
+    }
+
+    pub fn pointer_leave(&mut self) -> bool {
+        self.cursor = None;
+        true
+    }
+
+    /// `delta` as the browser reports it: positive scrolls down (zoom out).
+    pub fn wheel(&mut self, px: (f64, f64), delta: f64) -> bool {
+        let factor = (-delta * WHEEL_RATE).exp();
+        let hit = self
+            .plane_point(px)
+            .map(|(_, at)| at)
+            .filter(|at| self.in_front(*at));
+        self.camera.zoom_at(px, factor, hit);
+        true
+    }
+
+    /// A key by its `KeyboardEvent.key`; true when it was used.
+    pub fn key(&mut self, key: &str) -> bool {
+        match key {
+            "g" | "G" => self.grid.toggle(),
+            "z" | "Z" => self.grid.toggle_mode(),
+            "u" | "U" => self.set_system(match self.grid.system {
+                System::Imperial => System::Metric,
+                System::Metric => System::Imperial,
+            }),
+            "o" | "O" => {
+                let to = match self.camera.projection {
+                    Projection::Ortho { .. } => Projection::Perspective { fov_y: FOV_Y },
+                    Projection::Perspective { .. } => Projection::Ortho { height: 0.0 },
+                };
+                let pivot = self.pivot();
+                self.camera.set_projection(to, pivot);
+            }
+            "t" | "T" => self.look_down(),
+            "l" | "L" => self.loupe = !self.loupe,
+            "f" | "F" | "Home" => {
+                let size = self.camera.size;
+                let ortho = matches!(self.camera.projection, Projection::Ortho { .. });
+                self.camera = home_camera(size);
+                let p = self.grid.plane;
+                self.camera.eye = self.camera.eye + p.zero;
+                if ortho {
+                    self.look_down();
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    pub fn set_system(&mut self, system: System) {
+        self.grid.system = system;
+        self.format = Format::default_for(system);
+    }
+
+    /// Straight down the work plane's normal at the pivot, orthographic,
+    /// keeping the plane's size on screen.
+    fn look_down(&mut self) {
+        let pivot = self.pivot();
+        let depth = pivot.rel(self.camera.eye).length().max(640.0);
+        let p = self.grid.plane;
+        let n = p.normal();
+        let height = match self.camera.projection {
+            Projection::Ortho { height } => height,
+            Projection::Perspective { fov_y } => 2.0 * depth * (fov_y / 2.0).tan(),
+        };
+        let eye = pivot + LVec3::from_q(n * depth);
+        self.camera = Camera::looking_at(
+            eye,
+            pivot,
+            p.v,
+            Projection::Ortho { height },
+            self.camera.size,
+        );
+    }
+
+    /// The cursor chip: where the cursor is on the plane, read like a tape.
+    pub fn readout(&self) -> Option<Readout> {
+        let px = self.cursor?;
+        let (p, at) = self.plane_point(px)?;
+        if !self.grid.on || !self.in_front(at) {
+            return None;
+        }
+        let per_px = self.camera.per_px_at(at);
+        // Read against the lines the shader draws (judged at the pivot).
+        let levels = self.grid.levels(&self.camera, self.pivot());
+        Some(Readout::at(p, levels, per_px, self.format))
+    }
+
+    /// One line about the view: units, grid steps, zero mode, projection.
+    pub fn status(&self) -> String {
+        let levels = self.grid.levels(&self.camera, self.pivot());
+        let f = Format::default_for(self.grid.system);
+        let steps: Vec<String> = levels.iter().map(|s| f.format(*s)).collect();
+        format!(
+            "{} · grid {} · zero {} · {}{}",
+            match self.grid.system {
+                System::Imperial => "imperial",
+                System::Metric => "metric",
+            },
+            if self.grid.on {
+                steps.join(" / ")
+            } else {
+                "off".into()
+            },
+            match self.grid.mode {
+                ZeroMode::FollowPick => "follows picks",
+                ZeroMode::Pinned => "pinned",
+            },
+            match self.camera.projection {
+                Projection::Ortho { .. } => "orthographic",
+                Projection::Perspective { .. } => "perspective",
+            },
+            if self.loupe { " · loupe" } else { "" },
+        )
+    }
+}
+
+const FOV_Y: f64 = 45.0 * std::f64::consts::PI / 180.0;
+
+fn home_camera(size: (f64, f64)) -> Camera {
+    let eye = LVec3::new(Length::feet(14), Length::feet(-16), Length::feet(12));
+    Camera::looking_at(
+        eye,
+        LVec3::ZERO,
+        DVec3::Z,
+        Projection::Perspective { fov_y: FOV_Y },
+        (size.0.max(1.0), size.1.max(1.0)),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn controls() -> Controls {
+        Controls::new((1000.0, 800.0), System::Imperial)
+    }
+
+    #[test]
+    fn home_looks_at_the_zero() {
+        let c = controls();
+        let (x, y) = c.camera.project(LVec3::ZERO).unwrap();
+        assert!((x - 500.0).abs() < 1.0 && (y - 400.0).abs() < 1.0);
+        let pivot = c.pivot();
+        assert!(pivot.rel(LVec3::ZERO).length() < 640.0, "{pivot:?}");
+    }
+
+    #[test]
+    fn wheel_zoom_keeps_the_point_under_the_cursor() {
+        let mut c = controls();
+        let px = (700.0, 600.0);
+        let (_, before) = c.plane_point(px).unwrap();
+        c.wheel(px, -300.0);
+        let (_, after) = c.plane_point(px).unwrap();
+        assert!(
+            before.rel(after).length() < 2.0 * 640.0,
+            "moved {:?}",
+            before.rel(after)
+        );
+    }
+
+    #[test]
+    fn a_click_hooks_the_zero_unless_pinned() {
+        let mut c = controls();
+        let px = (300.0, 650.0);
+        let (_, at) = c.plane_point(px).unwrap();
+        c.pointer_down(px, Button::Left, Mods::default());
+        assert!(c.pointer_up(px));
+        assert_eq!(c.grid.plane.zero, at);
+        // Now the cursor there reads zero.
+        c.pointer_move(px);
+        let r = c.readout().unwrap();
+        assert!(r.u.value.quanta().abs() <= 1 && r.v.value.quanta().abs() <= 1);
+
+        c.key("z");
+        let other = (600.0, 500.0);
+        c.pointer_down(other, Button::Left, Mods::default());
+        c.pointer_up(other);
+        assert_eq!(c.grid.plane.zero, at, "pinned");
+    }
+
+    #[test]
+    fn a_drag_is_not_a_click() {
+        let mut c = controls();
+        let zero = c.grid.plane.zero;
+        c.pointer_down((300.0, 650.0), Button::Left, Mods::default());
+        c.pointer_move((340.0, 650.0));
+        assert!(!c.pointer_up((340.0, 650.0)));
+        assert_eq!(c.grid.plane.zero, zero);
+    }
+
+    #[test]
+    fn orbit_keeps_the_pivot_on_screen() {
+        let mut c = controls();
+        let px = (600.0, 500.0);
+        let (_, pivot) = c.plane_point(px).unwrap();
+        c.pointer_down(px, Button::Middle, Mods::default());
+        c.pointer_move((660.0, 470.0));
+        c.pointer_up((660.0, 470.0));
+        let (x, y) = c.camera.project(pivot).unwrap();
+        assert!(
+            (x - 600.0).abs() < 0.5 && (y - 500.0).abs() < 0.5,
+            "{x},{y}"
+        );
+    }
+
+    #[test]
+    fn keys_switch_units_grid_projection() {
+        let mut c = controls();
+        assert!(c.status().starts_with("imperial · grid"));
+        c.key("u");
+        assert_eq!(c.grid.system, System::Metric);
+        assert!(c.status().starts_with("metric"));
+        c.key("g");
+        assert!(c.status().contains("grid off"));
+        c.key("o");
+        assert!(c.status().contains("orthographic"));
+        c.key("t");
+        // Straight down: the plane's normal points at the eye.
+        assert!(c.camera.forward().dot(DVec3::NEG_Z) > 0.999);
+        assert!(!c.key("q"));
+    }
+}
