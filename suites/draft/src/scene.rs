@@ -1,0 +1,761 @@
+//! What the drafting window draws (ADR 0026), built from the graph's
+//! records for one revision: a field assembly's parts and welds, or the
+//! building (its assemblies and every placed element). The scene is view
+//! state: it is sent, drawn and thrown away, never stored.
+//!
+//! The place tree follows aj's vocabulary: the building (a system) holds
+//! assemblies (floors, walls, roofs, foundations), which hold elements
+//! (a joist layout, a beam), which hold parts (each joist of a layout).
+
+use std::collections::BTreeMap;
+
+use glam::{DMat3, DQuat, DVec3};
+use ses_criteria::geometry::{Axis, RoofForm, Side};
+use ses_criteria::parts::{PartKind, Structure};
+use ses_units::Length;
+use ses_view::Frame;
+use ses_view::lvec::LVec3;
+use ses_view::scene::{Level, Node, Piece, Prim, Scene, Tone, at};
+
+use crate::geom::V3;
+use crate::model::Assembly;
+use crate::sdf::Shape;
+use crate::tree::solve::{Member, Solved};
+use crate::tree::{Kind, Tree};
+
+/// Lengths of an assembly's unit in quanta.
+fn unit_q(units: &str) -> f64 {
+    match units.trim() {
+        "mm" => Length::mm(1).quanta() as f64,
+        "ft" => Length::feet(1).quanta() as f64,
+        "m" => Length::metres(1).quanta() as f64,
+        _ => Length::inches(1).quanta() as f64,
+    }
+}
+
+fn len_q(q: f64) -> Length {
+    Length::from_quanta(q.round() as i64)
+}
+
+fn dv(v: V3) -> DVec3 {
+    DVec3::from_array(v)
+}
+
+/// A shape as pieces relative to `centre` (quanta), in units of `u`.
+struct Flatten<'a> {
+    u: f64,
+    centre: DVec3,
+    notes: &'a mut Vec<String>,
+    mark: &'a str,
+}
+
+impl Flatten<'_> {
+    fn frame(&self, rot: DQuat, origin: DVec3) -> Frame {
+        Frame::new(rot, LVec3::from_q(origin * self.u - self.centre))
+    }
+
+    fn go(&mut self, s: &Shape, cut: bool, round: f64, out: &mut Vec<Piece>) {
+        let piece = |prim: Prim, at: Frame| Piece {
+            prim,
+            at,
+            cut,
+            round: len_q(round),
+        };
+        match s {
+            Shape::Extrusion {
+                frame,
+                outer,
+                holes,
+                depth,
+            } => {
+                let (u, mut v, n) = (dv(frame.u), dv(frame.v), dv(frame.n));
+                // A left-handed frame is mirrored: flip v and the profile.
+                let flip = u.cross(v).dot(n) < 0.0;
+                if flip {
+                    v = -v;
+                }
+                let m = DMat3::from_cols(u.normalize(), v.normalize(), n.normalize());
+                let rot = DQuat::from_mat3(&m).normalize();
+                let sy = if flip { -1.0 } else { 1.0 };
+                let q = |x: f64| len_q(x * self.u);
+                let mut outer: Vec<[Length; 2]> =
+                    outer.iter().map(|p| [q(p[0]), q(sy * p[1])]).collect();
+                if flip {
+                    outer.reverse();
+                }
+                out.push(piece(
+                    Prim::Extrusion {
+                        outer,
+                        holes: holes
+                            .iter()
+                            .map(|h| ([q(h.c[0]), q(sy * h.c[1])], q(h.r)))
+                            .collect(),
+                        depth: q(*depth),
+                    },
+                    self.frame(rot, dv(frame.origin)),
+                ));
+            }
+            Shape::Cylinder { a, b, r } => {
+                let (a, b) = (dv(*a), dv(*b));
+                let d = b - a;
+                let rot = DQuat::from_rotation_arc(DVec3::Z, d.normalize_or(DVec3::Z));
+                out.push(piece(
+                    Prim::Cylinder {
+                        r: len_q(r * self.u),
+                        h: len_q(d.length() * self.u),
+                    },
+                    self.frame(rot, a),
+                ));
+            }
+            Shape::Sphere { c, r } => out.push(piece(
+                Prim::Sphere {
+                    r: len_q(r * self.u),
+                },
+                self.frame(DQuat::IDENTITY, dv(*c)),
+            )),
+            Shape::Cuboid { min, max } => {
+                let (lo, hi) = (dv(*min), dv(*max));
+                let half = (hi - lo) / 2.0 * self.u;
+                out.push(piece(
+                    Prim::Box {
+                        half: [len_q(half.x), len_q(half.y), len_q(half.z)],
+                    },
+                    self.frame(DQuat::IDENTITY, (lo + hi) / 2.0),
+                ));
+            }
+            Shape::Union { of } | Shape::Blend { of, .. } => {
+                for s in of {
+                    self.go(s, cut, round, out);
+                }
+            }
+            Shape::Intersect { of } => {
+                self.notes.push(format!(
+                    "{}: an intersection is drawn as its first shape",
+                    self.mark
+                ));
+                if let Some(s) = of.first() {
+                    self.go(s, cut, round, out);
+                }
+            }
+            Shape::Subtract { base, cut: c } => {
+                self.go(base, cut, round, out);
+                if cut {
+                    self.notes.push(format!(
+                        "{}: a cut inside a cut is drawn as a cut",
+                        self.mark
+                    ));
+                }
+                self.go(c, true, round, out);
+            }
+            Shape::Offset { shape, r } => self.go(shape, cut, round + r * self.u, out),
+        }
+    }
+}
+
+fn tone_for(material: &str, role: &str) -> Tone {
+    let m = format!("{material} {role}").to_ascii_lowercase();
+    if m.contains("weld") {
+        Tone::Weld
+    } else if m.contains("wood") || m.contains("lumber") || m.contains("glulam") {
+        Tone::Wood
+    } else if m.contains("concrete") {
+        Tone::Concrete
+    } else {
+        Tone::Steel
+    }
+}
+
+/// A field assembly: the assembly (a system of parts) and its parts and
+/// weld beads, each centred on its own bounds.
+pub fn from_assembly(asm: &Assembly) -> Scene {
+    let u = unit_q(&asm.units);
+    let mut notes = Vec::new();
+    let mut nodes = vec![Node {
+        key: "assembly".into(),
+        label: asm.name.clone(),
+        level: Level::System,
+        tone: Tone::Steel,
+        parent: None,
+        frame: Frame::IDENTITY,
+        pieces: vec![],
+    }];
+    let mut push =
+        |mark: &str, label: String, tone: Tone, shape: &Shape, notes: &mut Vec<String>| {
+            let b = shape.bounds();
+            let centre = LVec3::from_q((dv(b.min) + dv(b.max)) / 2.0 * u);
+            let mut pieces = Vec::new();
+            Flatten {
+                u,
+                centre: centre.q(),
+                notes,
+                mark,
+            }
+            .go(shape, false, 0.0, &mut pieces);
+            nodes.push(Node {
+                key: mark.to_string(),
+                label,
+                level: Level::Part,
+                tone,
+                parent: Some(0),
+                frame: at(centre),
+                pieces,
+            });
+        };
+    for p in &asm.parts {
+        let label = if p.name.is_empty() {
+            p.mark.clone()
+        } else {
+            format!("{} {}", p.mark, p.name)
+        };
+        push(
+            &p.mark,
+            label,
+            tone_for(&p.material, &p.role),
+            &p.shape,
+            &mut notes,
+        );
+    }
+    for b in &asm.beads {
+        push(
+            &b.mark,
+            format!("{} weld", b.mark),
+            Tone::Weld,
+            &b.shape(),
+            &mut notes,
+        );
+    }
+    Scene {
+        name: asm.name.clone(),
+        up: [0.0, 0.0, 1.0],
+        nodes,
+        notes,
+    }
+}
+
+fn ft_q(v: f64) -> f64 {
+    v * Length::feet(1).quanta() as f64
+}
+
+/// A box from plan and height extents in feet.
+fn ft_box(x0: f64, y0: f64, z0: f64, x1: f64, y1: f64, z1: f64) -> (LVec3, Vec<Piece>) {
+    let lo = DVec3::new(ft_q(x0.min(x1)), ft_q(y0.min(y1)), ft_q(z0.min(z1)));
+    let hi = DVec3::new(ft_q(x0.max(x1)), ft_q(y0.max(y1)), ft_q(z0.max(z1)));
+    let centre = LVec3::from_q((lo + hi) / 2.0);
+    let half = (hi - lo) / 2.0;
+    (
+        centre,
+        vec![Piece::add(
+            Prim::Box {
+                half: [len_q(half.x), len_q(half.y), len_q(half.z)],
+            },
+            Frame::IDENTITY,
+        )],
+    )
+}
+
+fn kind_tone(k: Kind) -> Tone {
+    match k {
+        Kind::Sheathing => Tone::Sheathing,
+        Kind::Finish => Tone::Finish,
+        _ => Tone::Wood,
+    }
+}
+
+fn kind_label(k: Kind) -> &'static str {
+    match k {
+        Kind::Rim => "rim",
+        Kind::Joist => "joist",
+        Kind::Beam => "beam",
+        Kind::Header => "header",
+        Kind::Blocking => "blocking",
+        Kind::Plate => "plate",
+        Kind::Stud => "stud",
+        Kind::Truss => "truss",
+        Kind::Rafter => "rafter",
+        Kind::Post => "post",
+        Kind::Sheathing => "sheathing",
+        Kind::Finish => "finish",
+        _ => "element",
+    }
+}
+
+/// The building: assemblies as their envelopes, elements inside them.
+pub fn from_building(name: &str, tree: &Tree, solved: &Solved) -> Scene {
+    let s: &Structure = &solved.structure;
+    let mut notes = Vec::new();
+    let mut nodes = vec![Node {
+        key: "building".into(),
+        label: if name.is_empty() {
+            "Building".into()
+        } else {
+            name.to_string()
+        },
+        level: Level::System,
+        tone: Tone::Other,
+        parent: None,
+        frame: Frame::IDENTITY,
+        pieces: vec![],
+    }];
+    let mut index: BTreeMap<String, u32> = BTreeMap::new();
+    let num = |id: &str, key: &str, or: f64| -> f64 {
+        tree.assembly
+            .get(id)
+            .and_then(|m| m.get(key))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .unwrap_or(or)
+    };
+
+    for part in &s.parts {
+        let Some(pl) = solved.parts.placed.get(&part.id) else {
+            continue;
+        };
+        let r = pl.rect;
+        let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.length, r.y + r.width);
+        let (tone, made) = match &part.kind {
+            PartKind::Foundation { .. } | PartKind::Footing { .. } => {
+                let t = num(&part.id, "t", 8.0) / 12.0;
+                // A foundation wall ring when it has a wall thickness and
+                // some height; otherwise a block.
+                (Tone::Concrete, ft_box(x0, y0, pl.bottom, x1, y1, pl.top)).then_ring(
+                    t,
+                    x0,
+                    y0,
+                    x1,
+                    y1,
+                    pl.bottom,
+                    pl.top,
+                    matches!(part.kind, PartKind::Foundation { .. }),
+                )
+            }
+            PartKind::Floor { .. } => (Tone::Sheathing, ft_box(x0, y0, pl.bottom, x1, y1, pl.top)),
+            PartKind::Wall { side, .. } => {
+                let t = num(&part.id, "t", 5.5) / 12.0;
+                let b = match side {
+                    Side::South => ft_box(x0, y0, pl.bottom, x1, y0 + t, pl.top),
+                    Side::North => ft_box(x0, y1 - t, pl.bottom, x1, y1, pl.top),
+                    Side::West => ft_box(x0, y0, pl.bottom, x0 + t, y1, pl.top),
+                    Side::East => ft_box(x1 - t, y0, pl.bottom, x1, y1, pl.top),
+                };
+                (Tone::Wall, b)
+            }
+            PartKind::Roof {
+                form,
+                pitch,
+                ridge,
+                reversed,
+                ..
+            } => (
+                Tone::Roof,
+                roof(*form, *pitch, *ridge, *reversed, x0, y0, x1, y1, pl.bottom),
+            ),
+            PartKind::Beam { .. } => (
+                Tone::Wood,
+                ft_box(
+                    x0,
+                    y0,
+                    pl.bottom,
+                    x1.max(x0 + 0.29),
+                    y1.max(y0 + 0.29),
+                    pl.top,
+                ),
+            ),
+            PartKind::Posts { count, bays_ft, .. } => (
+                Tone::Wood,
+                posts(*count, bays_ft, x0, y0, x1, y1, pl.bottom, pl.top),
+            ),
+        };
+        let (centre, pieces) = made;
+        index.insert(part.id.clone(), nodes.len() as u32);
+        nodes.push(Node {
+            key: part.id.clone(),
+            label: if part.name.is_empty() {
+                part.kind.label().to_string()
+            } else {
+                part.name.clone()
+            },
+            level: Level::Assembly,
+            tone,
+            parent: Some(0),
+            frame: at(centre),
+            pieces,
+        });
+    }
+
+    // The assembly a tree node belongs to: up its parents to a part.
+    let assembly_of = |id: &str| -> Option<u32> {
+        let mut cur = id.to_string();
+        for _ in 0..32 {
+            if let Some(&i) = index.get(&cur) {
+                return Some(i);
+            }
+            cur = tree.node(&cur)?.parent.clone();
+        }
+        None
+    };
+
+    for (id, m) in &solved.members {
+        let Some(node) = tree.node(id) else { continue };
+        let parent = assembly_of(&node.parent).unwrap_or(0);
+        let label = if node.mark.is_empty() {
+            if node.name.is_empty() {
+                kind_label(node.kind).to_string()
+            } else {
+                node.name.clone()
+            }
+        } else {
+            format!("{} {}", node.mark, kind_label(node.kind))
+        };
+        let element = nodes.len() as u32;
+        nodes.push(Node {
+            key: id.clone(),
+            label: label.clone(),
+            level: Level::Element,
+            tone: kind_tone(node.kind),
+            parent: Some(parent),
+            frame: Frame::IDENTITY,
+            pieces: vec![],
+        });
+        let tone = kind_tone(node.kind);
+        if m.profile.is_empty() {
+            for (k, st) in m.stations.iter().enumerate() {
+                let [x0, y0, x1, y1] = m.rect_at(*st);
+                let (centre, pieces) = ft_box(x0, y0, m.z0, x1, y1, m.z1);
+                nodes.push(Node {
+                    key: format!("{id}#{k}"),
+                    label: format!("{label} {}", k + 1),
+                    level: Level::Part,
+                    tone,
+                    parent: Some(element),
+                    frame: at(centre),
+                    pieces,
+                });
+            }
+        } else {
+            for (k, st) in m.stations.iter().enumerate() {
+                if let Some(n) = sloped(
+                    m,
+                    *st,
+                    tone,
+                    element,
+                    &format!("{id}#{k}"),
+                    &format!("{label} {}", k + 1),
+                ) {
+                    nodes.push(n);
+                }
+            }
+        }
+    }
+    if !solved.flags.is_empty() {
+        notes.push(format!(
+            "{} element(s) could not be placed and are not shown",
+            solved.flags.len()
+        ));
+    }
+    Scene {
+        name: nodes[0].label.clone(),
+        up: [0.0, 0.0, 1.0],
+        nodes,
+        notes,
+    }
+}
+
+/// A sloped member (truss, rafter): each chord a bar of the member's width,
+/// square, turned to its slope.
+fn sloped(m: &Member, st: f64, tone: Tone, parent: u32, key: &str, label: &str) -> Option<Node> {
+    let w = ft_q(m.b);
+    let mut pieces = Vec::new();
+    let mut lo = DVec3::splat(f64::INFINITY);
+    let mut hi = DVec3::splat(f64::NEG_INFINITY);
+    // (along run, z) to a 3D point at the station.
+    let pt = |a: f64, z: f64| -> DVec3 {
+        if m.run == 0 {
+            DVec3::new(ft_q(a), ft_q(st), ft_q(z))
+        } else {
+            DVec3::new(ft_q(st), ft_q(a), ft_q(z))
+        }
+    };
+    let mut segs = Vec::new();
+    for chord in &m.profile {
+        for w2 in chord.windows(2) {
+            let (a, b) = (pt(w2[0][0], w2[0][1]), pt(w2[1][0], w2[1][1]));
+            lo = lo.min(a).min(b);
+            hi = hi.max(a).max(b);
+            segs.push((a, b));
+        }
+    }
+    if segs.is_empty() {
+        return None;
+    }
+    let centre = LVec3::from_q((lo + hi) / 2.0);
+    for (a, b) in segs {
+        let d = b - a;
+        let rot = DQuat::from_rotation_arc(DVec3::X, d.normalize_or(DVec3::X));
+        let mid = (a + b) / 2.0 - centre.q();
+        pieces.push(Piece::add(
+            Prim::Box {
+                half: [len_q(d.length() / 2.0), len_q(w / 2.0), len_q(w / 2.0)],
+            },
+            Frame::new(rot, LVec3::from_q(mid)),
+        ));
+    }
+    Some(Node {
+        key: key.to_string(),
+        label: label.to_string(),
+        level: Level::Part,
+        tone,
+        parent: Some(parent),
+        frame: at(centre),
+        pieces,
+    })
+}
+
+/// A roof's envelope from its eave: gable and hip as a ridge prism, mono
+/// as a single slope, flat as a thin slab.
+#[allow(clippy::too_many_arguments)]
+fn roof(
+    form: RoofForm,
+    pitch: f64,
+    ridge: Axis,
+    reversed: bool,
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    eave: f64,
+) -> (LVec3, Vec<Piece>) {
+    let (lx, ly) = (x1 - x0, y1 - y0);
+    if lx <= 0.0 || ly <= 0.0 || matches!(form, RoofForm::Flat) || pitch <= 0.0 {
+        return ft_box(x0, y0, eave, x1.max(x0 + 0.1), y1.max(y0 + 0.1), eave + 1.0);
+    }
+    let s = pitch / 12.0;
+    // Profile across the ridge (in the plane square to it), extruded along
+    // the ridge.
+    let (span, along) = match ridge {
+        Axis::X => (ly, lx),
+        Axis::Y => (lx, ly),
+    };
+    let profile: Vec<[f64; 2]> = match form {
+        RoofForm::Mono => {
+            let rise = span * s;
+            if reversed {
+                vec![[0.0, 0.0], [span, 0.0], [0.0, rise]]
+            } else {
+                vec![[0.0, 0.0], [span, 0.0], [span, rise]]
+            }
+        }
+        _ => vec![[0.0, 0.0], [span, 0.0], [span / 2.0, span / 2.0 * s]],
+    };
+    let rise = profile.iter().map(|p| p[1]).fold(0.0, f64::max);
+    // Extrusion frame: profile x across, profile y up, depth along ridge.
+    let (u, n, origin) = match ridge {
+        // Right-handed (u, v = up, n): y × z = x, and x × z = -y.
+        Axis::X => (DVec3::Y, DVec3::X, DVec3::new(x0, y0, eave)),
+        Axis::Y => (DVec3::X, -DVec3::Y, DVec3::new(x0, y1, eave)),
+    };
+    let v = DVec3::Z;
+    let rot = DQuat::from_mat3(&DMat3::from_cols(u, v, n)).normalize();
+    let lo = DVec3::new(ft_q(x0), ft_q(y0), ft_q(eave));
+    let hi = DVec3::new(ft_q(x1), ft_q(y1), ft_q(eave + rise));
+    let centre = LVec3::from_q((lo + hi) / 2.0);
+    let q = |f: f64| len_q(ft_q(f));
+    let piece = Piece::add(
+        Prim::Extrusion {
+            outer: profile.iter().map(|p| [q(p[0]), q(p[1])]).collect(),
+            holes: vec![],
+            depth: q(along),
+        },
+        Frame::new(
+            rot,
+            LVec3::from_q(DVec3::new(ft_q(origin.x), ft_q(origin.y), ft_q(origin.z)) - centre.q()),
+        ),
+    );
+    (centre, vec![piece])
+}
+
+/// A post line: a 3 1/2" square post at each station, as one node.
+#[allow(clippy::too_many_arguments)]
+fn posts(
+    count: u32,
+    bays: &[f64],
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+    z0: f64,
+    z1: f64,
+) -> (LVec3, Vec<Piece>) {
+    const POST: f64 = 3.5 / 12.0;
+    let along_x = x1 - x0 >= y1 - y0;
+    let len = if along_x { x1 - x0 } else { y1 - y0 };
+    let stations = ses_criteria::parts::post_stations(count, bays, len);
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let lo = DVec3::new(
+        ft_q(x0.min(cx - POST / 2.0)),
+        ft_q(y0.min(cy - POST / 2.0)),
+        ft_q(z0),
+    );
+    let hi = DVec3::new(
+        ft_q(x1.max(cx + POST / 2.0)),
+        ft_q(y1.max(cy + POST / 2.0)),
+        ft_q(z1),
+    );
+    let centre = LVec3::from_q((lo + hi) / 2.0);
+    let half = len_q(ft_q(POST / 2.0));
+    let pieces = stations
+        .iter()
+        .map(|st| {
+            // Keep the end posts inside the line.
+            let a = st.clamp(POST / 2.0, (len - POST / 2.0).max(POST / 2.0));
+            let (x, y) = if along_x { (x0 + a, cy) } else { (cx, y0 + a) };
+            let mid = DVec3::new(ft_q(x), ft_q(y), ft_q((z0 + z1) / 2.0));
+            Piece::add(
+                Prim::Box {
+                    half: [half, half, len_q(ft_q((z1 - z0).max(0.01) / 2.0))],
+                },
+                Frame::new(DQuat::IDENTITY, LVec3::from_q(mid - centre.q())),
+            )
+        })
+        .collect();
+    (centre, pieces)
+}
+
+trait Ring {
+    #[allow(clippy::too_many_arguments)]
+    fn then_ring(
+        self,
+        t: f64,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        z0: f64,
+        z1: f64,
+        ring: bool,
+    ) -> (Tone, (LVec3, Vec<Piece>));
+}
+
+impl Ring for (Tone, (LVec3, Vec<Piece>)) {
+    /// A foundation as four walls (a box less its inside) when it is a
+    /// wall of some height around a space.
+    fn then_ring(
+        self,
+        t: f64,
+        x0: f64,
+        y0: f64,
+        x1: f64,
+        y1: f64,
+        z0: f64,
+        z1: f64,
+        ring: bool,
+    ) -> (Tone, (LVec3, Vec<Piece>)) {
+        let (tone, (centre, mut pieces)) = self;
+        if ring && z1 - z0 > 1.0 && x1 - x0 > 2.0 * t && y1 - y0 > 2.0 * t {
+            let (_, inner) = ft_box(x0 + t, y0 + t, z0 - 1.0, x1 - t, y1 - t, z1 + 1.0);
+            let mid = DVec3::new(
+                ft_q((x0 + x1) / 2.0),
+                ft_q((y0 + y1) / 2.0),
+                ft_q((z0 + z1) / 2.0),
+            );
+            for mut p in inner {
+                p.cut = true;
+                p.at = Frame::new(DQuat::IDENTITY, LVec3::from_q(mid - centre.q()));
+                pieces.push(p);
+            }
+        }
+        (tone, (centre, pieces))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ses_view::pick::Field;
+    use ses_view::scene::NodeField;
+
+    #[test]
+    fn spreader_bar_parts_and_welds_become_nodes() {
+        let asm = crate::starters::spreader_bar_100t();
+        let s = from_assembly(&asm);
+        assert_eq!(s.nodes.len(), 1 + asm.parts.len() + asm.beads.len());
+        // Every part's field is solid at the middle of one of its pieces'
+        // surfaces: check a part's own centre is near or in it.
+        for n in &s.nodes[1..] {
+            assert!(!n.pieces.is_empty(), "{}", n.key);
+            assert!(n.bounds().is_some());
+        }
+        // A plate with bores keeps them as holes.
+        let holes: usize = s.nodes[1..]
+            .iter()
+            .flat_map(|n| &n.pieces)
+            .map(|p| match &p.prim {
+                Prim::Extrusion { holes, .. } => holes.len(),
+                _ => 0,
+            })
+            .sum();
+        assert!(holes > 10, "{holes}");
+        // Fields agree with the drafting suite's own: probe the first part.
+        let part = &asm.parts[0];
+        let node = &s.nodes[1];
+        let f = NodeField::new(node);
+        let b = part.shape.bounds();
+        let u = unit_q(&asm.units);
+        for t in [0.2, 0.5, 0.8] {
+            let p = [
+                b.min[0] + (b.max[0] - b.min[0]) * t,
+                b.min[1] + (b.max[1] - b.min[1]) * 0.5,
+                b.min[2] + (b.max[2] - b.min[2]) * t,
+            ];
+            let want = part.shape.dist(p) * u;
+            let local = dv(p) * u - node.frame.pos.q();
+            let got = f.distance(local);
+            assert!(
+                (want.signum() == got.signum()) || want.abs() < u * 0.01,
+                "{t}: {want} vs {got}"
+            );
+        }
+    }
+
+    #[test]
+    fn rickert_building_has_assemblies_and_joists() {
+        let (s, t) = crate::tree::rickert::rickert();
+        let solved = t.solve(&s);
+        let scene = from_building("Rickert", &t, &solved);
+        let assemblies = scene
+            .nodes
+            .iter()
+            .filter(|n| n.level == Level::Assembly)
+            .count();
+        let parts = scene
+            .nodes
+            .iter()
+            .filter(|n| n.level == Level::Part)
+            .count();
+        assert!(assemblies >= 5, "{assemblies}");
+        assert!(parts > 40, "{parts}");
+        // Joists hang under their floor.
+        let joist = scene
+            .nodes
+            .iter()
+            .find(|n| n.level == Level::Part && n.label.to_lowercase().contains("joist"))
+            .unwrap_or_else(|| {
+                let labels: Vec<&str> = scene.nodes.iter().map(|n| n.label.as_str()).collect();
+                panic!("no joist in {labels:?}")
+            });
+        let el = &scene.nodes[joist.parent.unwrap() as usize];
+        let asm = &scene.nodes[el.parent.unwrap() as usize];
+        assert_eq!(asm.level, Level::Assembly, "{}", asm.label);
+        if let Ok(dir) = std::env::var("SES_SCENE_OUT") {
+            std::fs::write(
+                format!("{dir}/rickert.json"),
+                serde_json::to_string(&scene).unwrap(),
+            )
+            .unwrap();
+            let bar = from_assembly(&crate::starters::spreader_bar_100t());
+            std::fs::write(
+                format!("{dir}/spreader.json"),
+                serde_json::to_string(&bar).unwrap(),
+            )
+            .unwrap();
+        }
+    }
+}

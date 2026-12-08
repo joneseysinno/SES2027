@@ -63,6 +63,9 @@ pub struct FrameInputs<'a> {
     pub loupe: Option<Loupe>,
     /// Framebuffer pixels per CSS pixel. The camera's size is in CSS px.
     pub dpr: f64,
+    /// How far the grid reaches from its zero (when hooked to a face);
+    /// `None` reaches to the horizon.
+    pub reach: Option<Length>,
     pub theme: Theme,
 }
 
@@ -146,7 +149,7 @@ impl FrameGpu {
             u: [g.u.x, g.u.y, g.u.z, zu],
             v: [g.v.x, g.v.y, g.v.z, zv],
             steps: [mm(finer), g.steps_mm[0], g.steps_mm[1], g.steps_mm[2]],
-            flags: [zero_near, 0.0, 0.0, 0.0],
+            flags: [zero_near, i.reach.map(mm).unwrap_or(0.0), 0.0, 0.0],
             line_color: i.theme.line,
             zero_color: i.theme.zero,
             loupe_color: i.theme.loupe,
@@ -196,6 +199,7 @@ mod tests {
             cursor: Some((10.0, 20.0)),
             loupe: Some(Loupe::default()),
             dpr: 2.0,
+            reach: None,
             theme: Theme::DARK,
         });
         assert_eq!(f.viewport[..2], [2000.0, 1600.0]);

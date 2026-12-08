@@ -23,6 +23,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/assemblies/{id}", get(get_one).put(save).delete(delete))
         .route("/assemblies/{id}/relations", get(relations))
         .route("/assemblies/{id}/view", get(view))
+        .route("/assemblies/{id}/scene", get(scene))
         .route("/assemblies/{id}/slice", post(slice))
         .route("/assemblies/{id}/similar", post(similar))
         .route(
@@ -37,6 +38,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         )
         .route("/projects/{id}/tree", get(get_tree).put(save_tree))
         .route("/projects/{id}/building", post(edit_building))
+        .route("/projects/{id}/building/scene", get(building_scene))
         .route("/projects/{id}/sheets/{number}", get(sheet_svg))
         .with_state(service)
 }
@@ -110,6 +112,22 @@ async fn view(
     Query(q): Query<ViewQuery>,
 ) -> Result<Json<ViewDto>, SesError> {
     blocking(s, move |svc| svc.view(&p, id, q.spacing)).await
+}
+
+async fn scene(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ses_view::Scene>, SesError> {
+    blocking(s, move |svc| svc.scene(&p, id)).await
+}
+
+async fn building_scene(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<ses_view::Scene>, SesError> {
+    blocking(s, move |svc| svc.building_scene(&p, project)).await
 }
 
 async fn slice(

@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use ses_units::System;
 use ses_view::{Button, Controls, Mods};
-use ses_wgpu::{FrameGpu, FrameInputs, Loupe, Theme, Window};
+use ses_wgpu::{FrameGpu, FrameInputs, Loupe, ScenePack, Theme, Window};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
 use web_sys::{HtmlCanvasElement, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent};
@@ -17,6 +17,7 @@ struct State {
     chip: Option<HtmlElement>,
     status: Option<HtmlElement>,
     theme: Theme,
+    pack: Option<ScenePack>,
     dpr: f64,
     queued: bool,
     alive: bool,
@@ -103,6 +104,7 @@ pub async fn start(
             .then(|| element(&status_id))
             .flatten(),
         theme: Theme::DARK,
+        pack: None,
         dpr,
         queued: false,
         alive: true,
@@ -273,6 +275,32 @@ impl DraftWindow {
         queue(&self.state);
     }
 
+    /// Draw a scene (JSON as the server's `/scene` routes send it) and
+    /// look at all of it.
+    pub fn set_scene(&self, json: &str) -> Result<(), JsValue> {
+        let scene: ses_view::Scene =
+            serde_json::from_str(json).map_err(|e| err(format!("scene did not read: {e}")))?;
+        {
+            let mut st = self.state.borrow_mut();
+            let pack = ScenePack::new(&scene);
+            st.window.renderer.set_scene(&pack);
+            st.pack = Some(pack);
+            st.controls.set_scene(scene);
+        }
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// The key of the node last clicked, or "".
+    pub fn picked(&self) -> String {
+        let st = self.state.borrow();
+        let c = &st.controls;
+        c.picked
+            .and_then(|i| c.scene.as_ref()?.nodes.get(i))
+            .map(|n| n.key.clone())
+            .unwrap_or_default()
+    }
+
     /// "dark" or "light".
     pub fn set_theme(&self, theme: &str) {
         self.state.borrow_mut().theme = if theme == "light" {
@@ -350,6 +378,14 @@ fn draw(s: &Shared) {
     if !st.alive {
         return;
     }
+    let insts = match (&st.pack, &st.controls.scene) {
+        (Some(pack), Some(scene)) => {
+            let c = &st.controls;
+            pack.instances(scene, &c.camera, &c.drawn(), c.picked)
+        }
+        _ => Vec::new(),
+    };
+    st.window.renderer.set_instances(&insts);
     let c = &st.controls;
     let frame = FrameGpu::new(&FrameInputs {
         camera: &c.camera,
@@ -358,6 +394,7 @@ fn draw(s: &Shared) {
         cursor: c.cursor,
         loupe: c.loupe.then(Loupe::default),
         dpr: st.dpr,
+        reach: c.grid_reach(),
         theme: st.theme,
     });
     let chip = c.readout().map(|r| (crate::chip_text(&r), c.cursor));

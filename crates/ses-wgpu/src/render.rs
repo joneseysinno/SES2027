@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::frame::FrameGpu;
+use crate::parts::{InstGpu, PartsPass, ScenePack};
 
 /// Reversed depth: cleared to 0 (infinity), nearer is greater.
 pub const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
@@ -63,19 +64,15 @@ pub async fn open(
     Ok((adapter, device, queue))
 }
 
-/// The work-plane grid: one full-screen triangle and a uniform block.
-pub struct GridPass {
-    pipeline: wgpu::RenderPipeline,
-    buffer: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+/// The per-frame uniform block every pass reads (group 0).
+pub struct FrameBlock {
+    pub buffer: wgpu::Buffer,
+    pub layout: wgpu::BindGroupLayout,
+    pub bind_group: wgpu::BindGroup,
 }
 
-impl GridPass {
-    pub fn new(device: &wgpu::Device, color: wgpu::TextureFormat) -> GridPass {
-        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("grid.wgsl"),
-            source: wgpu::ShaderSource::Wgsl(include_str!("grid.wgsl").into()),
-        });
+impl FrameBlock {
+    pub fn new(device: &wgpu::Device) -> FrameBlock {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame"),
             size: std::mem::size_of::<FrameGpu>() as u64,
@@ -103,9 +100,41 @@ impl GridPass {
                 resource: buffer.as_entire_binding(),
             }],
         });
+        FrameBlock {
+            buffer,
+            layout,
+            bind_group,
+        }
+    }
+
+    pub fn upload(&self, queue: &wgpu::Queue, frame: &FrameGpu) {
+        queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(frame));
+    }
+}
+
+/// The work-plane grid: one full-screen triangle.
+pub struct GridPass {
+    pipeline: wgpu::RenderPipeline,
+}
+
+impl GridPass {
+    pub fn new(
+        device: &wgpu::Device,
+        frame_layout: &wgpu::BindGroupLayout,
+        color: wgpu::TextureFormat,
+    ) -> GridPass {
+        let source = format!(
+            "{}\n{}",
+            include_str!("frame.wgsl"),
+            include_str!("grid.wgsl")
+        );
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("grid.wgsl"),
+            source: wgpu::ShaderSource::Wgsl(source.into()),
+        });
         let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("grid"),
-            bind_group_layouts: &[Some(&layout)],
+            bind_group_layouts: &[Some(frame_layout)],
             immediate_size: 0,
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -141,20 +170,11 @@ impl GridPass {
             multiview_mask: None,
             cache: None,
         });
-        GridPass {
-            pipeline,
-            buffer,
-            bind_group,
-        }
-    }
-
-    pub fn upload(&self, queue: &wgpu::Queue, frame: &FrameGpu) {
-        queue.write_buffer(&self.buffer, 0, bytemuck::bytes_of(frame));
+        GridPass { pipeline }
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind_group, &[]);
         pass.draw(0..3, 0..1);
     }
 }
@@ -164,7 +184,9 @@ pub struct Renderer {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
     pub color_format: wgpu::TextureFormat,
+    frame: FrameBlock,
     grid: GridPass,
+    pub parts: PartsPass,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
@@ -174,12 +196,16 @@ impl Renderer {
         queue: wgpu::Queue,
         color_format: wgpu::TextureFormat,
     ) -> Self {
-        let grid = GridPass::new(&device, color_format);
+        let frame = FrameBlock::new(&device);
+        let grid = GridPass::new(&device, &frame.layout, color_format);
+        let parts = PartsPass::new(&device, &frame.layout, color_format);
         Renderer {
             device,
             queue,
             color_format,
+            frame,
             grid,
+            parts,
             depth: None,
         }
     }
@@ -210,7 +236,17 @@ impl Renderer {
         view
     }
 
-    /// Clear to the theme's background and draw the grid.
+    /// Upload a scene's pieces (once per scene).
+    pub fn set_scene(&mut self, pack: &ScenePack) {
+        self.parts.set_scene(&self.device, &self.queue, pack);
+    }
+
+    /// This frame's drawn nodes.
+    pub fn set_instances(&mut self, insts: &[InstGpu]) {
+        self.parts.set_instances(&self.device, &self.queue, insts);
+    }
+
+    /// Clear to the theme's background and draw the parts and the grid.
     pub fn render(
         &mut self,
         target: &wgpu::TextureView,
@@ -219,7 +255,7 @@ impl Renderer {
         background: [f32; 4],
     ) {
         let depth = self.depth_view(size);
-        self.grid.upload(&self.queue, frame);
+        self.frame.upload(&self.queue, frame);
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -248,6 +284,9 @@ impl Renderer {
                 }),
                 ..Default::default()
             });
+            pass.set_bind_group(0, &self.frame.bind_group, &[]);
+            // Parts first, then the grid tests against their depth.
+            self.parts.draw(&mut pass);
             self.grid.draw(&mut pass);
         }
         self.queue.submit([enc.finish()]);

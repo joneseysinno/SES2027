@@ -11,34 +11,8 @@
 // spread from 8 to 32 CSS pixels apart, per axis and per pixel, so a plane
 // seen at a slant thins out toward the horizon instead of shimmering.
 
-struct Frame {
-    view_proj: mat4x4f,
-    // xyz camera right; w = tan(fov/2) (perspective) or half height mm (ortho)
-    right: vec4f,
-    // xyz camera up; w = aspect (width / height)
-    up: vec4f,
-    // xyz camera forward; w = 1 ortho, 0 perspective
-    fwd: vec4f,
-    // framebuffer width, height px; loupe radius px (0 = off); loupe magnification
-    viewport: vec4f,
-    // cursor framebuffer px x, y; z = 1 when the cursor is over the window; w = device pixel ratio
-    cursor: vec4f,
-    // xyz anchor relative to the eye, mm; w = 1 grid on
-    anchor: vec4f,
-    // xyz plane u direction; w = zero line's u from the anchor, mm
-    u: vec4f,
-    // xyz plane v direction; w = zero line's v from the anchor, mm
-    v: vec4f,
-    // loupe step, fine, middle, coarse, mm
-    steps: vec4f,
-    // x = 1 when the zero lines are near enough to draw
-    flags: vec4f,
-    line_color: vec4f,
-    zero_color: vec4f,
-    loupe_color: vec4f,
-};
+// `struct Frame` and binding `f` come from frame.wgsl, prepended.
 
-@group(0) @binding(0) var<uniform> f: Frame;
 
 // Grid levels fade in between 8 and 32 CSS px (as ses_units::ladder::level_alpha).
 const GRID_FADE = vec2f(8.0, 32.0);
@@ -131,6 +105,13 @@ fn fs(in: VsOut) -> FsOut {
         let z = max(z2.x, z2.y);
         color = mix(color, f.zero_color.rgb, z);
         a = max(a, z * f.zero_color.a);
+    }
+
+    // Hooked to a face: the grid reaches only around it, so a wall's
+    // plane does not paint over the whole building.
+    if (f.flags.y > 0.0) {
+        let r = length(uv - vec2f(f.u.w, f.v.w));
+        a *= 1.0 - smoothstep(0.6 * f.flags.y, f.flags.y, r);
     }
 
     a = select(0.0, a * f.line_color.a, hit && f.anchor.w > 0.5);

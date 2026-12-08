@@ -124,6 +124,16 @@ pub fn tree_path(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/tree")
 }
 
+/// The drafting window's scene for a field assembly.
+pub fn assembly_scene(id: impl Display) -> String {
+    format!("{BASE}/assemblies/{id}/scene")
+}
+
+/// The drafting window's scene for a project's building.
+pub fn building_scene(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/building/scene")
+}
+
 /// Where one sheet of a project's set is served as SVG.
 pub fn sheet_path(project: impl Display, number: &str) -> String {
     format!("{BASE}/projects/{project}/sheets/{number}")

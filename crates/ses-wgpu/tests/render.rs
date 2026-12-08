@@ -76,6 +76,7 @@ fn inputs<'a>(camera: &'a Camera, grid: &'a Grid, pivot: LVec3) -> FrameInputs<'
         cursor: None,
         loupe: None,
         dpr: 1.0,
+        reach: None,
         theme: Theme::DARK,
     }
 }
@@ -168,4 +169,129 @@ fn perspective_and_loupe() {
     // Light version for the docs.
     i.theme = Theme::LIGHT;
     draw(&mut gpu, "loupe-light", i);
+}
+
+mod parts {
+    use super::*;
+    use ses_view::Frame;
+    use ses_view::scene::{Level, Node, Piece, Prim, Scene, Tone, at};
+    use ses_wgpu::ScenePack;
+
+    fn ft(x: f64) -> Length {
+        Length::from_ft_f64(x)
+    }
+    fn p(x: f64, y: f64, z: f64) -> LVec3 {
+        LVec3::new(ft(x), ft(y), ft(z))
+    }
+    fn block(half_in: [f64; 3]) -> Vec<Piece> {
+        vec![Piece::add(
+            Prim::Box {
+                half: half_in.map(Length::from_in_f64),
+            },
+            Frame::IDENTITY,
+        )]
+    }
+
+    /// A 12' x 10' floor on 2x10 joists at 16", a steel plate with a bore
+    /// standing on it.
+    fn scene() -> Scene {
+        let mut nodes = vec![Node {
+            key: "f1".into(),
+            label: "Floor".into(),
+            level: Level::Assembly,
+            tone: Tone::Sheathing,
+            parent: None,
+            frame: at(p(6.0, 5.0, 9.25 / 24.0)),
+            pieces: block([72.0, 60.0, 9.25 / 2.0]),
+        }];
+        for i in 0..10 {
+            nodes.push(Node {
+                key: format!("j{i}"),
+                label: format!("J{i}"),
+                level: Level::Part,
+                tone: Tone::Wood,
+                parent: Some(0),
+                frame: at(p(0.5 + i as f64 * 16.0 / 12.0, 5.0, 9.25 / 24.0)),
+                pieces: block([0.75, 60.0, 9.25 / 2.0]),
+            });
+        }
+        let i = Length::inches;
+        nodes.push(Node {
+            key: "P1".into(),
+            label: "Plate".into(),
+            level: Level::Part,
+            tone: Tone::Steel,
+            parent: None,
+            // Standing up: its profile in x-z, 1" thick along y.
+            frame: Frame::new(
+                glam::DQuat::from_rotation_x(std::f64::consts::FRAC_PI_2),
+                p(2.0, 3.0, 9.25 / 12.0),
+            ),
+            pieces: vec![Piece::add(
+                Prim::Extrusion {
+                    outer: vec![[i(0), i(0)], [i(36), i(0)], [i(30), i(24)], [i(6), i(24)]],
+                    holes: vec![([i(18), i(12)], i(4))],
+                    depth: i(1),
+                },
+                Frame::IDENTITY,
+            )],
+        });
+        Scene {
+            name: "test".into(),
+            up: [0.0, 0.0, 1.0],
+            nodes,
+            notes: vec![],
+        }
+    }
+
+    #[test]
+    fn parts_draw_from_their_fields_and_hide_the_grid() {
+        let Some(mut gpu) = gpu() else { return };
+        let s = scene();
+        let cam = Camera::looking_at(
+            p(-4.0, -8.0, 9.0),
+            p(5.0, 4.0, 0.0),
+            DVec3::Z,
+            Projection::Perspective {
+                fov_y: 45f64.to_radians(),
+            },
+            (SIZE.0 as f64, SIZE.1 as f64),
+        );
+        let grid = floor(LVec3::ZERO, System::Imperial);
+        let pack = ScenePack::new(&s);
+        let drawn = s.visible(&cam);
+        // The joists are big enough to show; the floor slab folds open.
+        assert!(drawn.len() == 11 && !drawn.contains(&0), "{drawn:?}");
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer
+            .set_instances(&pack.instances(&s, &cam, &drawn, None));
+        let shot = draw(&mut gpu, "parts", inputs(&cam, &grid, p(5.0, 4.0, 0.0)));
+
+        // A joist's top: wood (red over blue).
+        let (jx, jy) = cam
+            .project(p(0.5 + 5.0 * 16.0 / 12.0, 5.0, 9.25 / 12.0))
+            .unwrap();
+        let j = shot.px(jx, jy);
+        assert!(j[0] > j[2] + 40, "joist at {jx},{jy}: {j:?}");
+        // The plate: steel (blue over red).
+        let (sx, sy) = cam.project(p(2.0 + 0.25, 3.0, 9.25 / 12.0 + 0.25)).unwrap();
+        let st = shot.px(sx, sy);
+        assert!(st[2] > st[0], "plate at {sx},{sy}: {st:?}");
+        // Through the bore: not steel.
+        let (bx, by) = cam.project(p(2.0 + 1.5, 3.0, 9.25 / 12.0 + 1.0)).unwrap();
+        let b = shot.px(bx, by);
+        assert_ne!(b, st, "bore");
+
+        // Far away the joists fold into the floor.
+        let far = Camera::looking_at(
+            p(-400.0, -800.0, 900.0),
+            p(5.0, 4.0, 0.0),
+            DVec3::Z,
+            Projection::Perspective {
+                fov_y: 45f64.to_radians(),
+            },
+            (SIZE.0 as f64, SIZE.1 as f64),
+        );
+        assert!(s.visible(&far).contains(&0));
+    }
 }

@@ -36,7 +36,7 @@ pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
         match mode() {
             0 => rsx! { crate::building::BuildingSheets { project: id() } },
             1 => rsx! { FieldAssemblies { id } },
-            _ => rsx! { crate::window::DraftWindow {} },
+            _ => rsx! { crate::window::DraftWindow { project: id() } },
         }
     }
 }

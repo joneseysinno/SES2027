@@ -21,3 +21,4 @@ wgpu = { workspace = true, features = ["vulkan", "metal", "dx12"] }
 
 [dev-dependencies]
 pollster = { workspace = true }
+serde_json = { workspace = true }
