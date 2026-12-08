@@ -5046,6 +5046,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-units"
+version = "0.1.0"
+dependencies = [
+ "minicbor",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "ses-wood"
 version = "0.1.0"
 dependencies = [

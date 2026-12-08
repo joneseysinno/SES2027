@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/ses-ports",
+    "crates/ses-units",
     "crates/ses-graph",
     "crates/ses-check",
     "crates/ses-calc",
@@ -60,6 +61,7 @@ opt-level = 3
 [workspace.dependencies]
 # Internal crates
 ses-ports = { path = "crates/ses-ports" }
+ses-units = { path = "crates/ses-units" }
 ses-graph = { path = "crates/ses-graph" }
 ses-check = { path = "crates/ses-check" }
 ses-calc = { path = "crates/ses-calc" }
