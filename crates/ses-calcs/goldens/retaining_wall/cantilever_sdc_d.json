@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "cant": {
       "friction": null,

@@ -335,17 +335,19 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             span { "Stem curtains" }
                             select {
                                 onchange: move |e| {
-                                    inp.write().design.curtain = match e.value().as_str() {
+                                    let v = e.value();
+                                    let mut w = inp.write();
+                                    w.design.curtain_cheapest = v == "cheapest";
+                                    w.design.curtain = match v.as_str() {
                                         "double" => Some(Curtain::Double),
-                                        "soil" => Some(Curtain::SoilFace),
                                         "center" => Some(Curtain::Center),
                                         _ => None,
                                     };
                                 },
-                                option { value: "designer", selected: i.design.curtain.is_none(), "Designer picks (cheapest that passes)" }
-                                option { value: "double", selected: i.design.curtain == Some(Curtain::Double), "Two curtains" }
-                                option { value: "soil", selected: i.design.curtain == Some(Curtain::SoilFace), "One, at the soil face" }
-                                option { value: "center", selected: i.design.curtain == Some(Curtain::Center), "One, centered" }
+                                option { value: "soil", selected: !i.design.curtain_cheapest && i.design.curtain.unwrap_or(Curtain::SoilFace) == Curtain::SoilFace, "One, at the soil face (default)" }
+                                option { value: "double", selected: !i.design.curtain_cheapest && i.design.curtain == Some(Curtain::Double), "Two curtains" }
+                                option { value: "center", selected: !i.design.curtain_cheapest && i.design.curtain == Some(Curtain::Center), "One, centered" }
+                                option { value: "cheapest", selected: i.design.curtain_cheapest, "Cheapest that passes (designer picks)" }
                             }
                         }
                         p { class: "muted", "Designed: {i.wall.curtain.name().to_lowercase()}. ACI 318-19 11.7.2.3 lets a cantilever retaining wall have one curtain at any thickness." }

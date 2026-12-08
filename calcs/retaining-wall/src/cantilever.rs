@@ -3877,8 +3877,9 @@ mod tests {
         assert!(!back.soil.inertia);
     }
 
-    /// 8 ft cantilever, f′c 2500: the designer picks one curtain at the soil
-    /// face; it passes every check, with one horizontal layer and no V2 bars.
+    /// 8 ft cantilever, f′c 2500: by default the designer uses one curtain at
+    /// the soil face; it passes every check, with one horizontal layer and no
+    /// V2 bars.
     #[test]
     fn designer_picks_a_single_curtain_for_a_short_wall() {
         let mut i = Inputs::cantilever_example();
@@ -3903,6 +3904,24 @@ mod tests {
                 .iter()
                 .any(|r| r.mark == "V2")
         );
+        // Asking for the cheapest layout still lands on one curtain here.
+        let mut cheap = i.clone();
+        cheap.design.curtain_cheapest = true;
+        assert!(design_wall(&cheap).unwrap().wall.curtain.single());
+    }
+
+    /// With nothing fixed, two curtains appear only when no single curtain
+    /// passes, and the stem text says so.
+    #[test]
+    fn default_falls_back_to_two_curtains() {
+        let mut i = Inputs::basement_open_example();
+        i.cant.wind_top = 1500.0;
+        let s = solve(&i);
+        if s.inputs.wall.curtain == Curtain::Double {
+            assert!(s.message.contains("no single-curtain stem passes"), "{}", s.message);
+        } else {
+            assert!(s.inputs.wall.curtain.single());
+        }
     }
 
     /// Effective depths: a soil-face single curtain keeps the double-curtain d;

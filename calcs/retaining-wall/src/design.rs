@@ -1594,40 +1594,51 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
     let mut stem_fail = String::new();
     let mut stem_found = false;
     let mut best: Option<(f64, Inputs)> = None;
-    // Every curtain layout is tried unless the engineer fixed one (11.7.2.3
-    // lets a cantilever retaining wall have one curtain at any thickness).
-    let curtains: Vec<Curtain> = match inp.design.curtain {
-        Some(c) => vec![c],
-        None => Curtain::ALL.to_vec(),
+    // One curtain at the soil face unless the engineer picks a layout or
+    // asks for the cheapest (11.7.2.3 lets a cantilever retaining wall have
+    // one curtain at any thickness); two curtains only when no single-curtain
+    // stem passes.
+    let tiers: Vec<Vec<Curtain>> = if inp.design.curtain_cheapest {
+        vec![Curtain::ALL.to_vec()]
+    } else {
+        match inp.design.curtain {
+            Some(c) => vec![vec![c]],
+            None => vec![vec![Curtain::SoilFace], vec![Curtain::Double]],
+        }
     };
-    for &t in &thicknesses {
-        for &curtain in &curtains {
-            d.wall.thickness = t;
-            d.wall.curtain = curtain;
-            let cands = match size_stem(&mut d, max_bar) {
-                Ok(c) => c,
-                Err(why) => {
-                    stem_fail = why;
-                    continue;
-                }
-            };
-            stem_found = true;
-            for l in cands {
-                d.wall.vert_outside = l;
-                if curtain.single() {
-                    d.wall.vert_inside = l;
-                }
-                // Even the stem concrete alone costs more than the best design so far.
-                if best
-                    .as_ref()
-                    .is_some_and(|(c, _)| t / 12.0 * d.wall.height >= *c)
-                {
-                    continue;
-                }
-                if size_cantilever_footing(&mut d, max_bar) && analyze(&d).all_ok {
-                    let cost = cantilever_cost(&d);
-                    if best.as_ref().is_none_or(|(c, _)| cost < *c - 1e-9) {
-                        best = Some((cost, d.clone()));
+    for curtains in &tiers {
+        if best.is_some() {
+            break;
+        }
+        for &t in &thicknesses {
+            for &curtain in curtains {
+                d.wall.thickness = t;
+                d.wall.curtain = curtain;
+                let cands = match size_stem(&mut d, max_bar) {
+                    Ok(c) => c,
+                    Err(why) => {
+                        stem_fail = why;
+                        continue;
+                    }
+                };
+                stem_found = true;
+                for l in cands {
+                    d.wall.vert_outside = l;
+                    if curtain.single() {
+                        d.wall.vert_inside = l;
+                    }
+                    // Even the stem concrete alone costs more than the best design so far.
+                    if best
+                        .as_ref()
+                        .is_some_and(|(c, _)| t / 12.0 * d.wall.height >= *c)
+                    {
+                        continue;
+                    }
+                    if size_cantilever_footing(&mut d, max_bar) && analyze(&d).all_ok {
+                        let cost = cantilever_cost(&d);
+                        if best.as_ref().is_none_or(|(c, _)| cost < *c - 1e-9) {
+                            best = Some((cost, d.clone()));
+                        }
                     }
                 }
             }
@@ -1636,8 +1647,8 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
     if let Some((_, b)) = best {
         return (b, Ok(()));
     }
-    // Nothing passed: show the layout the engineer asked for, else two curtains.
-    let shown = inp.design.curtain.unwrap_or(Curtain::Double);
+    // Nothing passed: show the layout the engineer asked for, else one curtain.
+    let shown = inp.design.curtain.unwrap_or(Curtain::SoilFace);
     if d.wall.curtain != shown {
         d.wall.curtain = shown;
         let _ = size_stem(&mut d, max_bar);
@@ -1700,10 +1711,15 @@ fn stem_bars_text(d: &Inputs) -> String {
     let w = &d.wall;
     match w.curtain {
         Curtain::Double => format!(
-            "soil face {}, exposed face {}, horizontal {} each face",
+            "soil face {}, exposed face {}, horizontal {} each face{}",
             w.vert_outside.label(),
             w.vert_inside.label(),
-            w.horiz.label()
+            w.horiz.label(),
+            if d.design.curtain.is_none() && !d.design.curtain_cheapest {
+                " (two curtains: no single-curtain stem passes)"
+            } else {
+                ""
+            }
         ),
         Curtain::SoilFace => format!(
             "single curtain at the soil face, vertical {}, horizontal {} in one layer",

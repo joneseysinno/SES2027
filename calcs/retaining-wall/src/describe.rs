@@ -497,17 +497,21 @@ pub fn schema() -> Schema {
             "design",
             Kind::Choice {
                 options: vec![
-                    ses_calc::schema::Choice { value: Value::Null, label: "Designer".into() },
+                    ses_calc::schema::Choice { value: Value::Null, label: "One, at the soil face (default)".into() },
                     ses_calc::schema::Choice { value: json!("Double"), label: "Two curtains".into() },
-                    ses_calc::schema::Choice { value: json!("SoilFace"), label: "One, at the soil face".into() },
                     ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into() },
                 ],
             },
         )
-        .help("Designer tries each and keeps the cheapest that passes. A cantilever retaining wall may have one curtain at any thickness.")
+        .help("Default: one curtain at the soil face, or two when no single-curtain stem passes. A cantilever retaining wall may have one curtain at any thickness (11.7.2.3).")
         .code(aci("11.7.2.3", "Two layers for walls over 10 in., except cantilever retaining walls"))
         .when(cantilever())
         .drives(&[MOMENT]),
+        InputSpec::new("/design/curtain_cheapest", "Let the designer pick the cheapest curtain layout", "design", Kind::Toggle)
+            .help("Tries two curtains, one at the soil face and one centered, and keeps the cheapest that passes. Overrides the choice above.")
+            .when(cantilever())
+            .advanced()
+            .drives(&[MOMENT]),
         // --- reinforcement what-if ----------------------------------------------
         InputSpec::new("/design/overrides/stem_soil/bar", "Stem bars, soil face", "whatif", bars_or_designer())
             .drives(&[MOMENT]),
@@ -868,7 +872,10 @@ mod tests {
                     // Left out until the engineer fixes a bar (see the next test).
                     continue;
                 }
-                if spec.path == "/design/curtain" || spec.path == "/soil/seismic_psf" {
+                if spec.path == "/design/curtain"
+                    || spec.path == "/design/curtain_cheapest"
+                    || spec.path == "/soil/seismic_psf"
+                {
                     // Left out until the engineer fixes the layout.
                     continue;
                 }
