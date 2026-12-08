@@ -1,12 +1,10 @@
 {
   "method": "wood_diaphragm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "input": {
     "allowable_drift_in": null,
     "blocked": true,
     "boundary_spacing": "s6",
-    "cantilever_left_ft": 0.0,
-    "cantilever_right_ft": 0.0,
     "cd": null,
     "chord_e_psi": null,
     "chord_hole_area_in2": 0.0,
@@ -19,6 +17,21 @@
     "g_override": null,
     "high_load": false,
     "ie": null,
+    "length_ft": 40.0,
+    "line_loads": [
+      {
+        "intensity": 120.0,
+        "kind": "wind",
+        "tip_left_lb": 0.0,
+        "tip_right_lb": 0.0
+      },
+      {
+        "intensity": 80.0,
+        "kind": "seismic",
+        "tip_left_lb": 0.0,
+        "tip_right_lb": 0.0
+      }
+    ],
     "load_mode": "plf",
     "multi_story": false,
     "nail": "n10d",
@@ -27,18 +40,19 @@
     "panel_case": "case1",
     "panel_grade": "rated_sheathing",
     "panel_material": "osb",
-    "seismic": 80.0,
-    "span_ft": 40.0,
     "thickness": "t15_32",
-    "tip_left_seismic_lb": 0.0,
-    "tip_left_wind_lb": 0.0,
-    "tip_right_seismic_lb": 0.0,
-    "tip_right_wind_lb": 0.0,
     "torsionally_irregular": false,
     "wall_deflection_in": null,
-    "walls_left": [],
-    "walls_right": [],
-    "wind": 120.0,
+    "wall_lines": [
+      {
+        "segments": [],
+        "x_ft": 0.0
+      },
+      {
+        "segments": [],
+        "x_ft": 40.0
+      }
+    ],
     "zone_a_length_ft": 0.0,
     "zone_b_spacing": null,
     "zone_mode": "uniform"
@@ -47,27 +61,33 @@
   "outcome": {
     "result": {
       "assumptions": [
-        "Flexible-diaphragm beam analogy between two wall lines, with optional cantilevers.",
-        "One load direction per run; swap span and depth for the orthogonal direction.",
-        "ASD sheathing checks use ASCE 7-22 §2.4 factors 0.6W and 0.7E with SDPWS §4.1.4 allowables vn/2.0 (wind) and vn/2.8 (seismic).",
+        "Flexible-diaphragm beam analogy: each bay between wall lines is a simple span; end overhangs are cantilevers.",
+        "One load direction per run; swap length and depth for the orthogonal direction.",
+        "ASD combinations: 0.6W, 0.7E, 1.0H, 0.6W+1.0H, 0.7E+1.0H (ASCE 7-22 §2.4). Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.0)×(0.9/1.6) (earth).",
+        "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.",
         "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",
-        "Connections, net section at bolts, torsion, multi-span layouts, CLT, and lumber sheathing are not designed.",
+        "Connections, net section at bolts, torsion, CLT, and lumber sheathing are not designed.",
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
       "chord_force_lb": 480.0,
+      "collector_forces_lb": [
+        720.0,
+        720.0
+      ],
       "collector_left_lb": 720.0,
       "collector_right_lb": 720.0,
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.02672053738451179,
       "demand_capacity_ratio": 0.3333333333333333,
       "ga_kip_in": 25.0,
+      "governing_combination": "0.7E",
       "passes": true,
       "steps": [
         {
           "check": null,
-          "formula": "w_ASD,wind = 0.6 W; w_ASD,seis = 0.7 E",
+          "formula": "w_ASD = 0.6W, 0.7E, 1.0H and combinations; CD from Table 2.3.2",
           "n": "1.1",
-          "note": "One load direction per run. Swap span and depth for the orthogonal direction.",
+          "note": "One load direction per run. Swap length and depth for the orthogonal direction. Earth uses permanent CD = 0.9; wind and seismic use CD = 1.6.",
           "refs": [
             {
               "confirm": true,
@@ -79,16 +99,28 @@
               "confirm": true,
               "loc": "ASCE 7-22 2.4.1",
               "source": "Awc",
-              "title": "ASD combinations 0.6W and 0.7E"
+              "title": "ASD combinations including wind and earth pressure H"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 2.4.5",
+              "source": "Awc",
+              "title": "ASD combinations with seismic load effects"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
             }
           ],
-          "result": "w_wind = 72.0 plf; w_seis = 56.0 plf",
-          "subst": "W = 120.0 plf; E = 80.0 plf; L = 40.0 ft; W_depth = 30.0 ft; cantilevers = 0.0 / 0.0 ft",
+          "result": "ASD w_wind = 72.0; w_seis = 56.0; w_earth = 0.0 plf",
+          "subst": "W = 120.0 plf; E = 80.0 plf; H = 0.0 plf; L = 40.0 ft; W_depth = 30.0 ft; wall lines at 0.0, 40.0; CD_perm = 0.9; CD_short = 1.6",
           "title": "Diaphragm geometry and ASD loads"
         },
         {
           "check": null,
-          "formula": "v = V / b_net; T = M / W",
+          "formula": "v = V / b_net; T = M / W; each bay is a simple span between wall lines",
           "n": "1.2",
           "note": "",
           "refs": [
@@ -99,8 +131,8 @@
               "title": "Sheathed wood-frame diaphragms — beam analogy"
             }
           ],
-          "result": "Governing unit shear wind 48.0 plf / seismic 37.3 plf",
-          "subst": "Wind: V_max → v = 48.0 plf, M = 14400 lb-ft, T = 480 lb; Seismic ASD: v = 37.3 plf, T = 373 lb",
+          "result": "Unit shear wind 48.0 / seismic 37.3 / earth 0.0 plf",
+          "subst": "Wind ASD v = 48.0 plf; Seismic ASD v = 37.3 plf; Earth v = 0.0 plf",
           "title": "Unit shear and chord force"
         },
         {
@@ -122,7 +154,7 @@
           ],
           "result": "L/W = 1.33 (limit 4)",
           "subst": "L = 40.00 ft; W = 30.00 ft; blocked = true",
-          "title": "Diaphragm aspect ratio"
+          "title": "Diaphragm aspect ratio — bay 1 (0.0 to 40.0 ft)"
         },
         {
           "check": null,
@@ -185,7 +217,7 @@
         },
         {
           "check": null,
-          "formula": "F(y) = (R/W)·y − Σ wall share; seismic × Ω0",
+          "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0",
           "n": "4.1",
           "note": "ASCE 7-22 §12.10.2.1 light-frame exception is noted but not applied automatically. Enter Ω0 = 1 when the exception applies.",
           "refs": [
@@ -197,7 +229,7 @@
             }
           ],
           "result": "Governing collector force 720 lb",
-          "subst": "Left wind 720 lb / seis 560 lb; right wind 720 lb / seis 560 lb; Ω0 = 1",
+          "subst": "Wall-line collectors (lb): 720, 720; Ω0 = 1; governing combo 0.7E",
           "title": "Collector forces"
         },
         {
@@ -221,6 +253,12 @@
               "loc": "NDS 2024 Table 4A",
               "source": "Awc",
               "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
             }
           ],
           "result": "P' = 11385 lb",
@@ -248,6 +286,12 @@
               "loc": "NDS 2024 Table 4A",
               "source": "Awc",
               "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
             }
           ],
           "result": "P' = 11385 lb",
@@ -289,8 +333,10 @@
           "title": "Open-front / cantilever"
         }
       ],
+      "v_allow_earth_plf": 227.8125,
       "v_allow_seismic_plf": 289.2857142857143,
       "v_allow_wind_plf": 405.0,
+      "v_earth_plf": 0.0,
       "v_seismic_plf": 37.333333333333336,
       "v_wind_plf": 48.0,
       "vn_plf": 810.0,

@@ -1,0 +1,327 @@
+{
+  "method": "wood_diaphragm",
+  "version": "1.1.0",
+  "input": {
+    "allowable_drift_in": null,
+    "blocked": true,
+    "boundary_spacing": "s6",
+    "cd": null,
+    "chord_e_psi": null,
+    "chord_hole_area_in2": 0.0,
+    "chord_nominal": "N2x6",
+    "chord_splices": [],
+    "depth_ft": 30.0,
+    "framing_face": "two_inch",
+    "framing_grade": "No2",
+    "framing_species": "DougFirLarch",
+    "g_override": null,
+    "high_load": false,
+    "ie": null,
+    "length_ft": 40.0,
+    "line_loads": [
+      {
+        "intensity": 100.0,
+        "kind": "earth",
+        "tip_left_lb": 0.0,
+        "tip_right_lb": 0.0
+      }
+    ],
+    "load_mode": "plf",
+    "multi_story": false,
+    "nail": "n10d",
+    "omega0": 1.0,
+    "openings": [],
+    "panel_case": "case1",
+    "panel_grade": "rated_sheathing",
+    "panel_material": "osb",
+    "thickness": "t15_32",
+    "torsionally_irregular": false,
+    "wall_deflection_in": null,
+    "wall_lines": [
+      {
+        "segments": [],
+        "x_ft": 0.0
+      },
+      {
+        "segments": [],
+        "x_ft": 40.0
+      }
+    ],
+    "zone_a_length_ft": 0.0,
+    "zone_b_spacing": null,
+    "zone_mode": "uniform"
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "assumptions": [
+        "Flexible-diaphragm beam analogy: each bay between wall lines is a simple span; end overhangs are cantilevers.",
+        "One load direction per run; swap length and depth for the orthogonal direction.",
+        "ASD combinations: 0.6W, 0.7E, 1.0H, 0.6W+1.0H, 0.7E+1.0H (ASCE 7-22 §2.4). Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.0)×(0.9/1.6) (earth).",
+        "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.",
+        "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.",
+        "Connections, net section at bolts, torsion, CLT, and lumber sheathing are not designed.",
+        "Design aid only. A licensed engineer must review before relying on these values."
+      ],
+      "chord_force_lb": 666.6666666666666,
+      "collector_forces_lb": [
+        1000.0,
+        1000.0
+      ],
+      "collector_left_lb": 1000.0,
+      "collector_right_lb": 1000.0,
+      "deflection_cantilever_in": 0.0,
+      "deflection_simple_in": 0.0,
+      "demand_capacity_ratio": 0.3333333333333333,
+      "ga_kip_in": 25.0,
+      "governing_combination": "1.0H",
+      "passes": true,
+      "steps": [
+        {
+          "check": null,
+          "formula": "w_ASD = 0.6W, 0.7E, 1.0H and combinations; CD from Table 2.3.2",
+          "n": "1.1",
+          "note": "One load direction per run. Swap length and depth for the orthogonal direction. Earth uses permanent CD = 0.9; wind and seismic use CD = 1.6.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 1.1.1.4",
+              "source": "Awc",
+              "title": "Diaphragm design per SDPWS"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 2.4.1",
+              "source": "Awc",
+              "title": "ASD combinations including wind and earth pressure H"
+            },
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 2.4.5",
+              "source": "Awc",
+              "title": "ASD combinations with seismic load effects"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "ASD w_wind = 0.0; w_seis = 0.0; w_earth = 100.0 plf",
+          "subst": "W = 0.0 plf; E = 0.0 plf; H = 100.0 plf; L = 40.0 ft; W_depth = 30.0 ft; wall lines at 0.0, 40.0; CD_perm = 0.9; CD_short = 1.6",
+          "title": "Diaphragm geometry and ASD loads"
+        },
+        {
+          "check": null,
+          "formula": "v = V / b_net; T = M / W; each bay is a simple span between wall lines",
+          "n": "1.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.2",
+              "source": "Awc",
+              "title": "Sheathed wood-frame diaphragms — beam analogy"
+            }
+          ],
+          "result": "Unit shear wind 0.0 / seismic 0.0 / earth 66.7 plf",
+          "subst": "Wind ASD v = 0.0 plf; Seismic ASD v = 0.0 plf; Earth v = 66.7 plf",
+          "title": "Unit shear and chord force"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.3333333333333333,
+            "text": "L/W = 1.33 ≤ 4"
+          },
+          "formula": "L/W ≤ 4 (blocked) or 3 (unblocked)",
+          "n": "2.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.2",
+              "source": "Awc",
+              "title": "Maximum diaphragm aspect ratio"
+            }
+          ],
+          "result": "L/W = 1.33 (limit 4)",
+          "subst": "L = 40.00 ft; W = 30.00 ft; blocked = true",
+          "title": "Diaphragm aspect ratio — bay 1 (0.0 to 40.0 ft)"
+        },
+        {
+          "check": null,
+          "formula": "vn,adj = vn × (1 − (0.5 − G)) for G < 0.50",
+          "n": "3.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2A",
+              "source": "Awc",
+              "title": "Nominal unit shear capacity vn and apparent stiffness Ga"
+            }
+          ],
+          "result": "vn,adj = 810 plf",
+          "subst": "vn = 810 plf; G = 0.50; factor = 1.00; Ga = 25.0 kip/in",
+          "title": "Nominal unit shear capacity"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2926383173296754,
+            "text": "66.7 / 227.8 = 0.29"
+          },
+          "formula": "v_allow,earth = (vn,adj / 2.0) × (CD_perm / CD_short); demand from 1.0H",
+          "n": "3.4",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.1.4",
+              "source": "Awc",
+              "title": "ASD reduction for permanent earth pressure"
+            }
+          ],
+          "result": "D/C = 0.29",
+          "subst": "v_demand = 66.7 plf; v_allow = 227.8 plf",
+          "title": "Earth unit shear (ASD)"
+        },
+        {
+          "check": null,
+          "formula": "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0",
+          "n": "4.1",
+          "note": "ASCE 7-22 §12.10.2.1 light-frame exception is noted but not applied automatically. Enter Ω0 = 1 when the exception applies.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "ASCE 7-22 12.10.2.1",
+              "source": "Awc",
+              "title": "Collector elements and connections"
+            }
+          ],
+          "result": "Governing collector force 1000 lb",
+          "subst": "Wall-line collectors (lb): 1000, 1000; Ω0 = 1; governing combo 1.0H",
+          "title": "Collector forces"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.10410058719237462,
+            "text": "P / P' = 0.10"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
+          "n": "4.2",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Connections and net section at bolts are not designed.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "P' = 6404 lb",
+          "subst": "Ft = 575 psi; CD = 0.9; CF = 1.50; A = 8.25 in²; force = 667 lb",
+          "title": "Chord gross-section tension / compression"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.15615088078856196,
+            "text": "P / P' = 0.16"
+          },
+          "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
+          "n": "4.3",
+          "note": "Cp = 1 assumed (sheathing braces the chord). Connections and net section at bolts are not designed.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "NDS 2024 3.8",
+              "source": "Awc",
+              "title": "Tension members"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 4A",
+              "source": "Awc",
+              "title": "Reference design values and size factor"
+            },
+            {
+              "confirm": true,
+              "loc": "NDS 2024 Table 2.3.2",
+              "source": "Awc",
+              "title": "Load duration factor"
+            }
+          ],
+          "result": "P' = 6404 lb",
+          "subst": "Ft = 575 psi; CD = 0.9; CF = 1.50; A = 8.25 in²; force = 1000 lb",
+          "title": "Collector gross-section tension / compression"
+        },
+        {
+          "check": null,
+          "formula": "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]",
+          "n": "5.1",
+          "note": "Wind deflection uses ASD unit shear (0.6W). Seismic deflection uses strength-level E. No code drift limit is applied on the simple span unless open-front drift inputs are provided.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 Table 4.2.3",
+              "source": "Awc",
+              "title": "Diaphragm deflection equations"
+            }
+          ],
+          "result": "Simple-span Δ = 0.0000 in; cantilever Δ = 0.0000 in",
+          "subst": "E = 1600000 psi; A = 8.25 in²; Ga = 25.0; v_wind = 0.0; v_seis (strength) = 0.0",
+          "title": "Diaphragm deflection (three-term)"
+        },
+        {
+          "check": null,
+          "formula": "—",
+          "n": "6.1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "SDPWS 2021 4.2.6.1",
+              "source": "Awc",
+              "title": "Open-front structures"
+            }
+          ],
+          "result": "No seismic cantilever; open-front limits do not apply.",
+          "subst": "",
+          "title": "Open-front / cantilever"
+        }
+      ],
+      "v_allow_earth_plf": 227.8125,
+      "v_allow_seismic_plf": 289.2857142857143,
+      "v_allow_wind_plf": 405.0,
+      "v_earth_plf": 66.66666666666667,
+      "v_seismic_plf": 0.0,
+      "v_wind_plf": 0.0,
+      "vn_plf": 810.0,
+      "zone_a_required_ft": 0.0
+    },
+    "governing": [
+      {
+        "label": "Diaphragm",
+        "ratio": 0.3333333333333333,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

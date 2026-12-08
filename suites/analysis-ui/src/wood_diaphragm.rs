@@ -7,9 +7,9 @@ use ses_ui::{
 };
 use suite_analysis::dto::*;
 use calc_wood_lateral::diaphragm::{
-    CommonNail, FramingFace, ID, LoadEntryMode, NailSpacing, NailingZoneMode, Nominal, Opening,
-    PanelCase, PanelGrade, PanelMaterial, PanelThickness, Species, Step, WallSegment,
-    WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
+    CommonNail, FramingFace, ID, LineLoad, LineLoadKind, LoadEntryMode, NailSpacing, NailingZoneMode,
+    Nominal, Opening, PanelCase, PanelGrade, PanelMaterial, PanelThickness, Species, Step, WallLine,
+    WallSegment, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
 };
 
 use super::history::HistoryRestore;
@@ -153,23 +153,97 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                             on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().depth_ft = x; },
                         }
                         EngineerInput {
-                            label: "Backspan L", unit: "ft", value: Some(i.span_ft),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().span_ft = x; },
-                        }
-                    }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Left cantilever", unit: "ft", value: Some(i.cantilever_left_ft),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().cantilever_left_ft = x; },
-                        }
-                        EngineerInput {
-                            label: "Right cantilever", unit: "ft", value: Some(i.cantilever_right_ft),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().cantilever_right_ft = x; },
+                            label: "Length", unit: "ft", value: Some(i.length_ft),
+                            summary: "Overall length along the load. Wall lines sit on this length; overhang beyond the first and last line is a cantilever.",
+                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().length_ft = x; },
                         }
                     }
                 }
 
-                Pod { title: "Loads (strength-level)",
+                Pod { title: "Wall lines",
+                    p { class: "muted", "Position x from the left end. Add segments for the collector on each line." }
+                    for (idx, line) in i.wall_lines.clone().into_iter().enumerate() {
+                        div { class: "listitem", key: "WL{idx}",
+                            div { class: "row2",
+                                EngineerInput {
+                                    label: "x", unit: "ft", value: Some(line.x_ft),
+                                    on_value: move |v: Option<f64>| {
+                                        if let Some(x) = v {
+                                            if let Some(line) = inp.write().wall_lines.get_mut(idx) {
+                                                line.x_ft = x;
+                                            }
+                                        }
+                                    },
+                                }
+                                Button {
+                                    small: true, danger: true,
+                                    onclick: move |_| { let _ = inp.write().wall_lines.remove(idx); },
+                                    "Remove line"
+                                }
+                            }
+                            for (sidx, seg) in line.segments.clone().into_iter().enumerate() {
+                                div { class: "row2", key: "S{idx}-{sidx}",
+                                    EngineerInput {
+                                        label: "y", unit: "ft", value: Some(seg.y_ft),
+                                        on_value: move |v: Option<f64>| {
+                                            if let Some(x) = v {
+                                                if let Some(line) = inp.write().wall_lines.get_mut(idx) {
+                                                    if let Some(seg) = line.segments.get_mut(sidx) {
+                                                        seg.y_ft = x;
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    }
+                                    EngineerInput {
+                                        label: "Length", unit: "ft", value: Some(seg.length_ft),
+                                        on_value: move |v: Option<f64>| {
+                                            if let Some(x) = v {
+                                                if let Some(line) = inp.write().wall_lines.get_mut(idx) {
+                                                    if let Some(seg) = line.segments.get_mut(sidx) {
+                                                        seg.length_ft = x;
+                                                    }
+                                                }
+                                            }
+                                        },
+                                    }
+                                    Button {
+                                        small: true, danger: true,
+                                        onclick: move |_| {
+                                            if let Some(line) = inp.write().wall_lines.get_mut(idx) {
+                                                let _ = line.segments.remove(sidx);
+                                            }
+                                        },
+                                        "Remove"
+                                    }
+                                }
+                            }
+                            Commands {
+                                Button {
+                                    small: true,
+                                    onclick: move |_| {
+                                        if let Some(line) = inp.write().wall_lines.get_mut(idx) {
+                                            line.segments.push(WallSegment { y_ft: 0.0, length_ft: 10.0 });
+                                        }
+                                    },
+                                    "+ Segment"
+                                }
+                            }
+                        }
+                    }
+                    Commands {
+                        Button {
+                            small: true,
+                            onclick: move |_| {
+                                let x = inp.read().wall_lines.last().map(|l| l.x_ft + 20.0).unwrap_or(0.0);
+                                inp.write().wall_lines.push(WallLine { x_ft: x, segments: Vec::new() });
+                            },
+                            "+ Wall line"
+                        }
+                    }
+                }
+
+                Pod { title: "Line loads",
                     Fields {
                         div { class: "field",
                             label { "Entry mode" }
@@ -178,39 +252,92 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                 onchange: move |e| {
                                     inp.write().load_mode = if e.value() == "psf" { LoadEntryMode::Psf } else { LoadEntryMode::Plf };
                                 },
-                                option { value: "plf", "plf along span" }
-                                option { value: "psf", "psf over plan (x depth)" }
+                                option { value: "plf", "plf along length" }
+                                option { value: "psf", "psf over plan (× depth)" }
                             }
                         }
                     }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Wind W", unit: "plf", value: Some(i.wind),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().wind = x; },
-                        }
-                        EngineerInput {
-                            label: "Seismic E", unit: "plf", value: Some(i.seismic),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().seismic = x; },
+                    p { class: "muted", "Strength-level W and E; earth H at service. The solver builds the ASD combinations." }
+                    for (idx, load) in i.line_loads.clone().into_iter().enumerate() {
+                        div { class: "listitem", key: "LL{idx}",
+                            Fields {
+                                div { class: "field",
+                                    label { "Type" }
+                                    select {
+                                        value: match load.kind {
+                                            LineLoadKind::Wind => "wind",
+                                            LineLoadKind::Seismic => "seismic",
+                                            LineLoadKind::Earth => "earth",
+                                        },
+                                        onchange: move |e| {
+                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
+                                                load.kind = match e.value().as_str() {
+                                                    "seismic" => LineLoadKind::Seismic,
+                                                    "earth" => LineLoadKind::Earth,
+                                                    _ => LineLoadKind::Wind,
+                                                };
+                                            }
+                                        },
+                                        option { value: "wind", "Wind W" }
+                                        option { value: "seismic", "Seismic E" }
+                                        option { value: "earth", "Earth H" }
+                                    }
+                                }
+                            }
+                            div { class: "row2",
+                                EngineerInput {
+                                    label: "Intensity", unit: if i.load_mode == LoadEntryMode::Psf { "psf" } else { "plf" },
+                                    value: Some(load.intensity),
+                                    on_value: move |v: Option<f64>| {
+                                        if let Some(x) = v {
+                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
+                                                load.intensity = x;
+                                            }
+                                        }
+                                    },
+                                }
+                                Button {
+                                    small: true, danger: true,
+                                    onclick: move |_| { let _ = inp.write().line_loads.remove(idx); },
+                                    "Remove"
+                                }
+                            }
+                            div { class: "row2",
+                                EngineerInput {
+                                    label: "Left tip", unit: "lb", value: Some(load.tip_left_lb),
+                                    on_value: move |v: Option<f64>| {
+                                        if let Some(x) = v {
+                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
+                                                load.tip_left_lb = x;
+                                            }
+                                        }
+                                    },
+                                }
+                                EngineerInput {
+                                    label: "Right tip", unit: "lb", value: Some(load.tip_right_lb),
+                                    on_value: move |v: Option<f64>| {
+                                        if let Some(x) = v {
+                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
+                                                load.tip_right_lb = x;
+                                            }
+                                        }
+                                    },
+                                }
+                            }
                         }
                     }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Left tip wind", unit: "lb", value: Some(i.tip_left_wind_lb),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().tip_left_wind_lb = x; },
-                        }
-                        EngineerInput {
-                            label: "Right tip wind", unit: "lb", value: Some(i.tip_right_wind_lb),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().tip_right_wind_lb = x; },
-                        }
-                    }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Left tip seismic", unit: "lb", value: Some(i.tip_left_seismic_lb),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().tip_left_seismic_lb = x; },
-                        }
-                        EngineerInput {
-                            label: "Right tip seismic", unit: "lb", value: Some(i.tip_right_seismic_lb),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().tip_right_seismic_lb = x; },
+                    Commands {
+                        Button {
+                            small: true,
+                            onclick: move |_| {
+                                inp.write().line_loads.push(LineLoad {
+                                    kind: LineLoadKind::Wind,
+                                    intensity: 0.0,
+                                    tip_left_lb: 0.0,
+                                    tip_right_lb: 0.0,
+                                });
+                            },
+                            "+ Line load"
                         }
                     }
                 }
@@ -449,75 +576,6 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Wall lines (collectors)",
-                    p { class: "muted", "Left support — y from bottom chord." }
-                    for (idx, w) in i.walls_left.clone().into_iter().enumerate() {
-                        div { class: "listitem", key: "L{idx}",
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "y", unit: "ft", value: Some(w.y_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(w) = inp.write().walls_left.get_mut(idx) { w.y_ft = x; } }
-                                    },
-                                }
-                                EngineerInput {
-                                    label: "Length", unit: "ft", value: Some(w.length_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(w) = inp.write().walls_left.get_mut(idx) { w.length_ft = x; } }
-                                    },
-                                }
-                            }
-                            Button {
-                                small: true, danger: true,
-                                onclick: move |_| { let _ = inp.write().walls_left.remove(idx); },
-                                "Remove"
-                            }
-                        }
-                    }
-                    Commands {
-                        Button {
-                            small: true,
-                            onclick: move |_| {
-                                inp.write().walls_left.push(WallSegment { y_ft: 0.0, length_ft: 10.0 });
-                            },
-                            "+ Left wall"
-                        }
-                    }
-                    p { class: "muted", "Right support." }
-                    for (idx, w) in i.walls_right.clone().into_iter().enumerate() {
-                        div { class: "listitem", key: "R{idx}",
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "y", unit: "ft", value: Some(w.y_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(w) = inp.write().walls_right.get_mut(idx) { w.y_ft = x; } }
-                                    },
-                                }
-                                EngineerInput {
-                                    label: "Length", unit: "ft", value: Some(w.length_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(w) = inp.write().walls_right.get_mut(idx) { w.length_ft = x; } }
-                                    },
-                                }
-                            }
-                            Button {
-                                small: true, danger: true,
-                                onclick: move |_| { let _ = inp.write().walls_right.remove(idx); },
-                                "Remove"
-                            }
-                        }
-                    }
-                    Commands {
-                        Button {
-                            small: true,
-                            onclick: move |_| {
-                                inp.write().walls_right.push(WallSegment { y_ft: 0.0, length_ft: 10.0 });
-                            },
-                            "+ Right wall"
-                        }
-                    }
-                }
-
                 Pod { title: "Open front (seismic)",
                     label { class: "chk",
                         input {
@@ -630,9 +688,11 @@ fn WoodDiaphragmOnePage(result: WoodDiaphragmResult, chips: Vec<RatioChip>) -> E
         RatioChips { chips }
         KeyValue { rows: vec![
             ("Demand/capacity".into(), format!("{:.2}", result.demand_capacity_ratio)),
+            ("Governing combo".into(), result.governing_combination.clone()),
             ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
             ("Wind unit shear".into(), format!("{:.1} / {:.1} plf", result.v_wind_plf, result.v_allow_wind_plf)),
             ("Seismic unit shear".into(), format!("{:.1} / {:.1} plf", result.v_seismic_plf, result.v_allow_seismic_plf)),
+            ("Earth unit shear".into(), format!("{:.1} / {:.1} plf", result.v_earth_plf, result.v_allow_earth_plf)),
         ] }
     }
 }
@@ -671,35 +731,45 @@ fn wood_diaphragm_report_html(
             h.push_str("</table>");
             h.push_str(&format!(
                 "<table><tr><td>Demand/capacity</td><td class=\"r\">{:.2}</td></tr>\
+                 <tr><td>Governing combo</td><td class=\"r\">{}</td></tr>\
                  <tr><td>vn,adj</td><td class=\"r\">{:.0} plf</td></tr>\
                  <tr><td>Wind unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
-                 <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr></table>",
+                 <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
+                 <tr><td>Earth unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr></table>",
                 result.demand_capacity_ratio,
+                esc(&result.governing_combination),
                 result.vn_plf,
                 result.v_wind_plf,
                 result.v_allow_wind_plf,
                 result.v_seismic_plf,
-                result.v_allow_seismic_plf
+                result.v_allow_seismic_plf,
+                result.v_earth_plf,
+                result.v_allow_earth_plf
             ));
         }
         ResultView::DetailSummary | ResultView::DetailResults => {
             h.push_str(&format!(
                 "<table><tr><td>Demand/capacity</td><td class=\"r\">{:.2}</td></tr>\
+                 <tr><td>Governing combo</td><td class=\"r\">{}</td></tr>\
                  <tr><td>vn,adj</td><td class=\"r\">{:.0} plf</td></tr>\
                  <tr><td>Ga</td><td class=\"r\">{:.1} kip/in</td></tr>\
                  <tr><td>Wind unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
                  <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
+                 <tr><td>Earth unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
                  <tr><td>Chord force</td><td class=\"r\">{:.0} lb</td></tr>\
                  <tr><td>Collector L / R</td><td class=\"r\">{:.0} / {:.0} lb</td></tr>\
                  <tr><td>Δ simple</td><td class=\"r\">{:.4} in</td></tr>\
                  <tr><td>Δ cantilever</td><td class=\"r\">{:.4} in</td></tr></table>",
                 result.demand_capacity_ratio,
+                esc(&result.governing_combination),
                 result.vn_plf,
                 result.ga_kip_in,
                 result.v_wind_plf,
                 result.v_allow_wind_plf,
                 result.v_seismic_plf,
                 result.v_allow_seismic_plf,
+                result.v_earth_plf,
+                result.v_allow_earth_plf,
                 result.chord_force_lb,
                 result.collector_left_lb,
                 result.collector_right_lb,
@@ -794,10 +864,12 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
             span { class: "muted", "  demand/capacity {result.demand_capacity_ratio:.2}" }
         }
         KeyValue { rows: vec![
+            ("Governing combo".into(), result.governing_combination.clone()),
             ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
             ("Ga".into(), format!("{:.1} kip/in", result.ga_kip_in)),
             ("Wind unit shear".into(), format!("{:.1} / {:.1} plf", result.v_wind_plf, result.v_allow_wind_plf)),
             ("Seismic unit shear".into(), format!("{:.1} / {:.1} plf", result.v_seismic_plf, result.v_allow_seismic_plf)),
+            ("Earth unit shear".into(), format!("{:.1} / {:.1} plf", result.v_earth_plf, result.v_allow_earth_plf)),
             ("Chord force".into(), format!("{:.0} lb", result.chord_force_lb)),
             ("Collector L / R".into(), format!("{:.0} / {:.0} lb", result.collector_left_lb, result.collector_right_lb)),
             ("Δ simple".into(), format!("{:.4} in", result.deflection_simple_in)),
