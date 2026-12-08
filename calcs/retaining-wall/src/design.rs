@@ -11,8 +11,8 @@ use crate::calc::{
 };
 use crate::cantilever::{self, Eval, MIN_STEM_THICKNESS, Model, exposed_cover};
 use crate::inputs::{
-    BarOverrides, BaseFixity, Footing, Inputs, LateralMode, LayerOverride, LoadKind, LoadPlace,
-    WallType,
+    BarOverrides, BaseFixity, Curtain, Footing, Inputs, LateralMode, LayerOverride, LoadKind,
+    LoadPlace, WallType,
 };
 use crate::rebar::{Bar, Layer, trim};
 
@@ -417,6 +417,7 @@ fn check_criteria(inp: &Inputs) -> Result<(), String> {
 fn with_assumptions(inp: &Inputs) -> Inputs {
     let mut d = inp.clone();
     d.wall.base_bars = None;
+    d.wall.curtain = Curtain::Double;
     d.footing = Footing {
         width: 3.0,
         thickness: 12.0,
@@ -544,7 +545,7 @@ fn horizontal(d: &Inputs, max_bar: Bar) -> Option<Layer> {
     let fit = cands
         .iter()
         .copied()
-        .find(|l| 2.0 * l.as_per_ft() >= rho_min(l.bar) * 12.0 * h);
+        .find(|l| cantilever::horiz_layers(d) * l.as_per_ft() >= rho_min(l.bar) * 12.0 * h);
     if ov.is_empty() {
         fit
     } else {
@@ -1220,7 +1221,11 @@ mod tests {
         let bb = d.wall.base_bars.expect("base bars at a fixed base");
         // The full-height soil-face layer is the lightest that meets the limits.
         assert_eq!(d.wall.vert_outside.bar, Bar::N4);
-        assert!(r.base_bar_top > 0.0 && r.base_bar_top < d.wall.height, "{}", r.base_bar_top);
+        assert!(
+            r.base_bar_top > 0.0 && r.base_bar_top < d.wall.height,
+            "{}",
+            r.base_bar_top
+        );
         // Running the base bars full height would weigh more.
         let mut full = d.clone();
         full.wall.vert_outside = Layer {
@@ -1231,12 +1236,21 @@ mod tests {
         assert!(crate::schedule::steel_weight(&d) < crate::schedule::steel_weight(&full));
         let hk = cantilever::hook_for(&d, bb);
         assert!(hk.ldh <= hk.avail + 1e-9);
-        assert!(crate::schedule::schedule(&d).iter().any(|row| row.mark == "V3"));
+        assert!(
+            crate::schedule::schedule(&d)
+                .iter()
+                .any(|row| row.mark == "V3")
+        );
     }
 
     #[test]
     fn a_pinned_wall_sits_centred_on_its_footing() {
-        for (h, dl, gross) in [(10.0, 516.0, false), (14.0, 2000.0, true), (12.0, 2000.0, true), (18.0, 516.0, false)] {
+        for (h, dl, gross) in [
+            (10.0, 516.0, false),
+            (14.0, 2000.0, true),
+            (12.0, 2000.0, true),
+            (18.0, 516.0, false),
+        ] {
             let mut i = Inputs::default();
             i.wall.height = h;
             i.wall.backfill = h;
@@ -1245,7 +1259,12 @@ mod tests {
             let s = solve(&i);
             let d = &s.inputs;
             let interior = d.footing.width * 12.0 - d.footing.heel - d.wall.thickness;
-            assert!((interior - d.footing.heel).abs() < 1e-9, "H={h}: {} vs {}", interior, d.footing.heel);
+            assert!(
+                (interior - d.footing.heel).abs() < 1e-9,
+                "H={h}: {} vs {}",
+                interior,
+                d.footing.heel
+            );
         }
     }
 
@@ -1374,24 +1393,34 @@ fn size_stem(d: &mut Inputs, max_bar: Bar) -> Result<Vec<Layer>, String> {
     // carries any moment from the load at the top pushing toward the backfill.
     let ov = d.design.overrides.clone();
     let mut cover_ok = false;
-    let front_cands = vertical_layers(s_max, max_bar, &ov.stem_front);
-    let front = front_cands
-        .iter()
-        .copied()
-        .find(|l| {
-            if d.wall.cover_inside < exposed_cover(l.bar) - 1e-9 {
-                return false;
-            }
-            cover_ok = true;
-            d.wall.vert_inside = *l;
-            cantilever::front_passes(d)
-        })
-        // Fixed by the engineer: keep it and let the sheet show what fails.
-        .or_else(|| {
-            (!ov.stem_front.is_empty())
-                .then(|| front_cands.first().copied())
-                .flatten()
-        });
+    // One curtain: no exposed-face layer; the curtain is checked both ways below.
+    let front_cands = if cantilever::single(d) {
+        vec![d.wall.vert_outside]
+    } else {
+        vertical_layers(s_max, max_bar, &ov.stem_front)
+    };
+    let front = if cantilever::single(d) {
+        cover_ok = true;
+        Some(d.wall.vert_outside)
+    } else {
+        front_cands
+            .iter()
+            .copied()
+            .find(|l| {
+                if d.wall.cover_inside < exposed_cover(l.bar) - 1e-9 {
+                    return false;
+                }
+                cover_ok = true;
+                d.wall.vert_inside = *l;
+                cantilever::front_passes(d)
+            })
+            // Fixed by the engineer: keep it and let the sheet show what fails.
+            .or_else(|| {
+                (!ov.stem_front.is_empty())
+                    .then(|| front_cands.first().copied())
+                    .flatten()
+            })
+    };
     d.wall.vert_inside = front.ok_or_else(|| {
         if cover_ok {
             "exposed-face flexure from the load at the top".to_string()
@@ -1457,9 +1486,13 @@ const STEEL_COST_RATIO: f64 = 30.0;
 fn cantilever_cost(d: &Inputs) -> f64 {
     let (w, f) = (&d.wall, &d.footing);
     let conc = w.thickness / 12.0 * w.height + f.width * f.thickness / 12.0;
-    let steel_in2_ft = (w.vert_outside.as_per_ft() + w.vert_inside.as_per_ft())
-        * (w.height + f.thickness / 12.0)
-        + 2.0 * w.horiz.as_per_ft() * w.height
+    let inside = if cantilever::single(d) {
+        0.0
+    } else {
+        w.vert_inside.as_per_ft()
+    };
+    let steel_in2_ft = (w.vert_outside.as_per_ft() + inside) * (w.height + f.thickness / 12.0)
+        + cantilever::horiz_layers(d) * w.horiz.as_per_ft() * w.height
         + (f.bars.as_per_ft() + f.top_bars.as_per_ft()) * f.width
         + f.long_count as f64 * f.long_bar.area();
     conc + STEEL_COST_RATIO * steel_in2_ft / 144.0
@@ -1561,35 +1594,56 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
     let mut stem_fail = String::new();
     let mut stem_found = false;
     let mut best: Option<(f64, Inputs)> = None;
+    // Every curtain layout is tried unless the engineer fixed one (11.7.2.3
+    // lets a cantilever retaining wall have one curtain at any thickness).
+    let curtains: Vec<Curtain> = match inp.design.curtain {
+        Some(c) => vec![c],
+        None => Curtain::ALL.to_vec(),
+    };
     for &t in &thicknesses {
-        d.wall.thickness = t;
-        let cands = match size_stem(&mut d, max_bar) {
-            Ok(c) => c,
-            Err(why) => {
-                stem_fail = why;
-                continue;
-            }
-        };
-        stem_found = true;
-        for l in cands {
-            d.wall.vert_outside = l;
-            // Even the stem concrete alone costs more than the best design so far.
-            if best
-                .as_ref()
-                .is_some_and(|(c, _)| t / 12.0 * d.wall.height >= *c)
-            {
-                continue;
-            }
-            if size_cantilever_footing(&mut d, max_bar) && analyze(&d).all_ok {
-                let cost = cantilever_cost(&d);
-                if best.as_ref().is_none_or(|(c, _)| cost < *c - 1e-9) {
-                    best = Some((cost, d.clone()));
+        for &curtain in &curtains {
+            d.wall.thickness = t;
+            d.wall.curtain = curtain;
+            let cands = match size_stem(&mut d, max_bar) {
+                Ok(c) => c,
+                Err(why) => {
+                    stem_fail = why;
+                    continue;
+                }
+            };
+            stem_found = true;
+            for l in cands {
+                d.wall.vert_outside = l;
+                if curtain.single() {
+                    d.wall.vert_inside = l;
+                }
+                // Even the stem concrete alone costs more than the best design so far.
+                if best
+                    .as_ref()
+                    .is_some_and(|(c, _)| t / 12.0 * d.wall.height >= *c)
+                {
+                    continue;
+                }
+                if size_cantilever_footing(&mut d, max_bar) && analyze(&d).all_ok {
+                    let cost = cantilever_cost(&d);
+                    if best.as_ref().is_none_or(|(c, _)| cost < *c - 1e-9) {
+                        best = Some((cost, d.clone()));
+                    }
                 }
             }
         }
     }
     if let Some((_, b)) = best {
         return (b, Ok(()));
+    }
+    // Nothing passed: show the layout the engineer asked for, else two curtains.
+    let shown = inp.design.curtain.unwrap_or(Curtain::Double);
+    if d.wall.curtain != shown {
+        d.wall.curtain = shown;
+        let _ = size_stem(&mut d, max_bar);
+    }
+    if shown.single() {
+        d.wall.vert_inside = d.wall.vert_outside;
     }
     // Nothing passed: leave a footing of a reasonable size so the sheet shows why.
     if !stem_found || !analyze(&d).all_ok {
@@ -1641,16 +1695,37 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
     (d, Err(why))
 }
 
+/// The stem bars in words, for the design summary.
+fn stem_bars_text(d: &Inputs) -> String {
+    let w = &d.wall;
+    match w.curtain {
+        Curtain::Double => format!(
+            "soil face {}, exposed face {}, horizontal {} each face",
+            w.vert_outside.label(),
+            w.vert_inside.label(),
+            w.horiz.label()
+        ),
+        Curtain::SoilFace => format!(
+            "single curtain at the soil face, vertical {}, horizontal {} in one layer",
+            w.vert_outside.label(),
+            w.horiz.label()
+        ),
+        Curtain::Center => format!(
+            "single curtain at mid-thickness, vertical {}, horizontal {} in one layer",
+            w.vert_outside.label(),
+            w.horiz.label()
+        ),
+    }
+}
+
 fn cantilever_summary(d: &Inputs) -> String {
     let (w, f, c) = (&d.wall, &d.footing, &d.cant);
     let toe = f.width * 12.0 - f.heel - w.thickness;
     let ev = Eval::new(d);
     format!(
-        "Designed a {} in. cantilever stem: soil face {}, exposed face {}, horizontal {} each face. Footing {} ft wide × {} in. thick, toe {} in., heel {} in.; bottom {}, top {}, {} {} longitudinal. Overturning FS {}, sliding {}, service q_max {} psf (qₐ = {} psf). Backfill slope {}°, {} on top of wall at e = {} in.{}; {} bars or lighter.",
+        "Designed a {} in. cantilever stem: {}. Footing {} ft wide × {} in. thick, toe {} in., heel {} in.; bottom {}, top {}, {} {} longitudinal. Overturning FS {}, sliding {}, service q_max {} psf (qₐ = {} psf). Backfill slope {}°, {} on top of wall at e = {} in.{}; {} bars or lighter.",
         trim(w.thickness),
-        w.vert_outside.label(),
-        w.vert_inside.label(),
-        w.horiz.label(),
+        stem_bars_text(d),
         trim(f.width),
         trim(f.thickness),
         trim(toe),

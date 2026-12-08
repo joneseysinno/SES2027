@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
     "cant": {
       "friction": null,
@@ -168,7 +168,7 @@
   "outcome": {
     "result": {
       "designed": true,
-      "message": "Designed a 12 in. cantilever stem: soil face #5 @ 6 in. o.c., exposed face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 11 ft wide × 11 in. thick, toe 18 in., heel 102 in.; bottom #4 @ 8 in. o.c., top #5 @ 6 in. o.c., 9 #5 longitudinal. Overturning FS 5.53, sliding FS 1.54, service q_max 1,960 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
+      "message": "Designed a 12 in. cantilever stem: single curtain at the soil face, vertical #5 @ 6 in. o.c., horizontal #4 @ 8 in. o.c. in one layer. Footing 11 ft wide × 11 in. thick, toe 18 in., heel 102 in.; bottom #4 @ 8 in. o.c., top #5 @ 6 in. o.c., 9 #5 longitudinal. Overturning FS 5.53, sliding FS 1.54, service q_max 1,960 psf (qₐ = 2,000 psf). Backfill slope 0°, no load on top of wall at e = 0 in.; #9 bars or lighter.",
       "sheet": {
         "all_ok": true,
         "base_bar_top": 0.0,
@@ -1309,10 +1309,10 @@
           {
             "check": {
               "ok": true,
-              "ratio": 0.7199999999999999,
-              "text": "ρ_t = 0.0028 ≥ 0.0020"
+              "ratio": 0.9599999999999999,
+              "text": "ρ_t = 0.0021 ≥ 0.0020"
             },
-            "formula": "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)",
+            "formula": "ρ_t = A_s,horiz / (12 h) ≥ ρ_t,min   (one layer, with the single curtain)",
             "group": "WallDetailing",
             "n": "7.2",
             "note": "The wall minimum of Table 11.6.1 is used. It is above the slab shrinkage minimum and suits a long exposed wall, which cracks from restrained shrinkage. Provide vertical control joints (Bowles §12-7).",
@@ -1330,20 +1330,20 @@
                 "title": "Shrinkage and temperature reinforcement ≥ 0.0018 A_g"
               }
             ],
-            "result": "ρ_t = 0.0028 ;  ρ_t,min = 0.0020",
-            "subst": "ρ_t = 2 × 0.200 / (12 × 12.00)",
+            "result": "ρ_t = 0.0021 ;  ρ_t,min = 0.0020",
+            "subst": "ρ_t = 1 × 0.300 / (12 × 12.00)",
             "title": "Horizontal reinforcement"
           },
           {
             "check": {
               "ok": true,
               "ratio": null,
-              "text": "soil face 6.00 ≤ 10.00 in., exposed face 18.00 ≤ 18.00 in., horizontal ≤ 18.00 in."
+              "text": "curtain 6.00 ≤ 10.00 in., horizontal 8.00 ≤ 18.00 in."
             },
-            "formula": "s ≤ min(3h, 18 in.) ;  soil face also s ≤ 15(40,000/fₛ) − 2.5c_c",
+            "formula": "s ≤ min(3h, 18 in.) ;  s ≤ 15(40,000/fₛ) − 2.5c_c, c_c = clear cover from the tension face to the curtain",
             "group": "WallDetailing",
             "n": "7.3",
-            "note": "Crack control applies to each face of the stem that is in tension. It is not applied to the buried footing here.",
+            "note": "With one curtain the clear cover c_c to the tension face is larger than with a bar at each face, so crack control asks for closer bars. A centered curtain is measured from both faces.",
             "refs": [
               {
                 "confirm": false,
@@ -1364,15 +1364,15 @@
                 "title": "s ≤ 15(40,000/fₛ) − 2.5c_c ≤ 12(40,000/fₛ), fₛ = ⅔f_y"
               }
             ],
-            "result": "soil face s_max = 10.00 in. ;  other layers s_max = 18.00 in.",
-            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  crack control: 15 × 40,000/40,000 − 2.5 × 2.00 = 10.00 in. ;  soil face 6.00 in., front face 18.00 in., horizontal 12.00 in.",
+            "result": "curtain s_max = 10.00 in. ;  horizontal s_max = 18.00 in.",
+            "subst": "s_max = min(3 × 12.00, 18) = 18.00 in. ;  soil face in tension: c_c = 2.00 in., s = 10.00 in. ;  curtain 6.00 in., horizontal 8.00 in.",
             "title": "Maximum bar spacing and crack control"
           },
           {
             "check": {
               "ok": true,
               "ratio": null,
-              "text": "soil face 2.00 ≥ 1.50 in. ;  exposed face 2.00 ≥ 1.50 in."
+              "text": "soil face 2.00 ≥ 1.50 in. ;  exposed face 9.38 ≥ 1.50 in."
             },
             "formula": "cover ≥ 2 in. for No. 6 and larger, 1½ in. for No. 5 and smaller (formed surfaces)",
             "group": "WallDetailing",
@@ -1387,7 +1387,7 @@
               }
             ],
             "result": "",
-            "subst": "soil face #5 bars: 2.00 in. ;  exposed face #4 bars: 2.00 in.",
+            "subst": "single curtain #5 @ 6 in. o.c. at 2.31 in. from the soil face ;  clear cover: soil face 2.00 in., exposed face 9.38 in.",
             "title": "Concrete cover, both faces"
           },
           {
@@ -1396,21 +1396,21 @@
               "ratio": 0.6666666666666666,
               "text": "h = 12.00 in. ≥ 8.00 in."
             },
-            "formula": "h ≥ 8 in. (practical minimum for two layers and the base dowels)",
+            "formula": "h ≥ 8 in. (practical minimum for the base dowels) ;  one or two curtains (cantilever retaining walls are exempt from two layers)",
             "group": "WallDetailing",
             "n": "7.5",
-            "note": "The exposed-face vertical bars hold the horizontal bars and control cracking; they carry no calculated moment.",
+            "note": "A cantilever retaining wall may have one curtain at any thickness (11.7.2.3). With no bars at the exposed face, that face relies on the horizontal bars and control joints for shrinkage cracking; many engineers keep two curtains on walls that are seen.",
             "refs": [
               {
                 "confirm": false,
                 "loc": "11.7.2.3",
                 "source": "Aci",
-                "title": "Walls thicker than 10 in. need reinforcement in two layers"
+                "title": "Two layers for walls thicker than 10 in., except single-story basement walls and cantilever retaining walls"
               }
             ],
             "result": "",
-            "subst": "h = 12.00 in. ;  vertical bars at both faces: soil face #5 @ 6 in. o.c., exposed face #4 @ 18 in. o.c.",
-            "title": "Stem thickness"
+            "subst": "h = 12.00 in. ;  single curtain, soil face: #5 @ 6 in. o.c. at d = 9.69 in.",
+            "title": "Stem thickness and curtains"
           },
           {
             "check": {
@@ -1802,18 +1802,19 @@
           "base": "Fixed",
           "cover_inside": 2.0,
           "cover_outside": 2.0,
+          "curtain": "SoilFace",
           "fc": 4000.0,
           "fy": 60000.0,
           "gamma_c": 150.0,
           "height": 12.0,
           "horiz": {
             "bar": "N4",
-            "spacing": 12.0
+            "spacing": 8.0
           },
           "thickness": 12.0,
           "vert_inside": {
-            "bar": "N4",
-            "spacing": 18.0
+            "bar": "N5",
+            "spacing": 6.0
           },
           "vert_outside": {
             "bar": "N5",
