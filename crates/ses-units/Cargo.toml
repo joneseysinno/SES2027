@@ -1,0 +1,16 @@
+[package]
+name = "ses-units"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Exact lengths (integer 1/640 mm), imperial and metric step ladders, printing and typing"
+
+[dependencies]
+serde = { workspace = true }
+minicbor = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
