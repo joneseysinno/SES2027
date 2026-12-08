@@ -49,6 +49,40 @@ Keys: middle-drag orbit, shift+middle or right-drag pan, wheel zoom, click
 the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
 ortho/perspective, T top, L loupe, F home.
 
+## Making parts (ADR 0027)
+
+| Need | Use |
+| --- | --- |
+| Pick a tool | `Controls::set_tool(Tool::Block)`, or keys B (block), R (rod), S (sketch), H (hole), P (place), Esc back out |
+| Type a size | while a tool is out, type `4'-6`, `300mm` or `2', 3'6` and Enter (`Maker::typed`) |
+| What a tool made | `Controls::take_made()` gives `Made` proposals (plane, outline, depth, node); `win.on_made(f)` in the browser |
+| Draw what a tool is drawing | `Controls::overlay()` lines, `ses_wgpu::LineGpu::of`, `Renderer::set_lines` |
+| Turn a proposal into a part | `suite_draft::design::Design::apply(&made)`; `Design::solve()` for poses and flags; `Design::scene(&solved)` for the window |
+| Store it | `Doc<DesignDto>` under `keys::design(id)`; routes `/api/draft/projects/{id}/designs`, `/api/draft/designs/{id}` |
+| Redraw without moving the camera | `Controls::update_scene`, `win.update_scene(json)` |
+| Exact size text | `ses_units::exact(len)` (reads back to the quantum) |
+
+Rules: a part's body is in its own frame; its place is one `sits_on`
+relationship to a face of another part (face, at, gap, turn, flip). Only the
+first part has none. Never store where a part is.
+
+## 3D mouse (ADR 0027)
+
+The desktop app reads a 3Dconnexion SpaceMouse from USB
+(`crates/ses-desktop/src/spacemouse.rs`, no SDK, no driver needed) and
+publishes it through `ses_ui::devices::six_dof()`; the window passes it to
+`Controls::six_dof` (`win.six_dof(tx, ty, tz, rx, ry, rz, dt, speed)`).
+Object mode: the model follows the cap; it turns about the point in the
+middle of the window. Left button: all in view; right: look down. Set
+`SES_NO_SPACEMOUSE=1` to stop the reader.
+
+* Windows: works with or without 3DxWare installed (its settings do not
+  apply; use the speed slider).
+* Linux: give your user the device, e.g. `/etc/udev/rules.d/70-spacemouse.rules`:
+  `KERNEL=="hidraw*", ATTRS{idVendor}=="256f", MODE="0660", TAG+="uaccess"`
+  (and the same with `046d` for older Logitech-made ones).
+* macOS: 3Dconnexion's driver holds the device; quit 3DxWare.
+
 Building the web package: `scripts/build-wgpu-web.sh` (or `.ps1`), then
 commit `crates/ses-wgpu-web/pkg/`. Needs `rustup target add
 wasm32-unknown-unknown` and `cargo install wasm-bindgen-cli --version

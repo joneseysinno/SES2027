@@ -208,7 +208,13 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
 /// One part's relationship: which face of which part it sits on, and the
 /// offsets, each a boundary function.
 #[component]
-fn PlaceRow(doc: Doc<DesignDto>, index: usize, place: Place, others: Vec<String>, can: bool) -> Element {
+fn PlaceRow(
+    doc: Doc<DesignDto>,
+    index: usize,
+    place: Place,
+    others: Vec<String>,
+    can: bool,
+) -> Element {
     let i = index;
     let edit = move |f: Box<dyn FnOnce(&mut Place)>| {
         doc.edit(|dto| {

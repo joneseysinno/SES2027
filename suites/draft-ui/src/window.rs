@@ -17,10 +17,10 @@ use dioxus::document;
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{DocSpec, DocStore, Stored, use_action, use_api, use_doc, use_doc_store, use_get};
+use ses_view::make::Made;
 use suite_draft::client;
 use suite_draft::design::Design;
 use suite_draft::dto::{AssemblySummary, DesignDto, DesignSummary, NewDesign, SaveDesign};
-use ses_view::make::Made;
 
 use crate::design_panel::DesignPanel;
 
@@ -190,7 +190,10 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             if *status.peek() != Status::Running {
                 continue;
             }
-            let moving = r.t.iter().chain(&r.r).any(|v| v.abs() > ses_view::sixdof::DEAD);
+            let moving =
+                r.t.iter()
+                    .chain(&r.r)
+                    .any(|v| v.abs() > ses_view::sixdof::DEAD);
             if moving {
                 let [tx, ty, tz] = r.t;
                 let [rx, ry, rz] = r.r;

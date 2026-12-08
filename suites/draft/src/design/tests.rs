@@ -13,7 +13,13 @@ fn world(zero: LVec3) -> DrawPlane {
     }
 }
 
-fn block(on: Option<&str>, plane: DrawPlane, a: [Length; 2], b: [Length; 2], depth: Length) -> Made {
+fn block(
+    on: Option<&str>,
+    plane: DrawPlane,
+    a: [Length; 2],
+    b: [Length; 2],
+    depth: Length,
+) -> Made {
     Made::Solid {
         on: on.map(String::from),
         plane,
@@ -164,11 +170,7 @@ fn a_rod_a_profile_and_a_hole() {
         on: Some("P1".into()),
         plane: top,
         outline: Outline::Poly {
-            pts: vec![
-                [ft(1), ft(1)],
-                [ft(2), ft(1)],
-                [ft(1), ft(2)],
-            ],
+            pts: vec![[ft(1), ft(1)], [ft(2), ft(1)], [ft(1), ft(2)]],
         },
         depth: Length::inch_fraction(1, 2),
     })
@@ -214,8 +216,14 @@ fn a_rod_a_profile_and_a_hole() {
 fn place_relates_two_parts_and_refuses_a_circle() {
     let mut d = base();
     let top = world(LVec3::new(Length::ZERO, Length::ZERO, ft(1)));
-    d.apply(&block(Some("P1"), top, [Length::ZERO; 2], [ft(1), ft(1)], ft(1)))
-        .unwrap();
+    d.apply(&block(
+        Some("P1"),
+        top,
+        [Length::ZERO; 2],
+        [ft(1), ft(1)],
+        ft(1),
+    ))
+    .unwrap();
     // A third part on the bare grid relates to the starting part.
     d.apply(&block(
         None,
@@ -260,8 +268,14 @@ fn elements_group_parts_and_formulas_drive_sizes() {
         formula: "3/4".into(),
     });
     let top = world(LVec3::new(Length::ZERO, Length::ZERO, ft(1)));
-    d.apply(&block(Some("P1"), top, [Length::ZERO; 2], [ft(1), ft(1)], ft(1)))
-        .unwrap();
+    d.apply(&block(
+        Some("P1"),
+        top,
+        [Length::ZERO; 2],
+        [ft(1), ft(1)],
+        ft(1),
+    ))
+    .unwrap();
     if let Body::Block { z, .. } = &mut d.parts[1].body {
         *z = "t * 2".into();
     }
@@ -274,10 +288,17 @@ fn elements_group_parts_and_formulas_drive_sizes() {
     assert_eq!(scene.nodes[1].parent, Some(0));
     assert_eq!(scene.nodes[2].key, "P2");
     // The element's parts can be clicked; the element cannot be drawn on.
-    assert!(d
-        .apply(&block(Some("E1"), top, [Length::ZERO; 2], [ft(1), ft(1)], ft(1)))
+    assert!(
+        d.apply(&block(
+            Some("E1"),
+            top,
+            [Length::ZERO; 2],
+            [ft(1), ft(1)],
+            ft(1)
+        ))
         .unwrap_err()
-        .contains("Zoom in"));
+        .contains("Zoom in")
+    );
 }
 
 #[test]

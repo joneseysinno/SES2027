@@ -171,10 +171,8 @@ impl DraftService {
     fn read_design(&self, id: NodeRef, rec: &DesignRec) -> SesResult<Design> {
         let parts = self.design_parts(id)?;
         let elements = self.design_elements(id)?;
-        let part_id: BTreeMap<NodeRef, String> = parts
-            .iter()
-            .map(|(n, r)| (*n, r.part.id.clone()))
-            .collect();
+        let part_id: BTreeMap<NodeRef, String> =
+            parts.iter().map(|(n, r)| (*n, r.part.id.clone())).collect();
         let element_id: BTreeMap<NodeRef, String> = elements
             .iter()
             .map(|(n, r)| (*n, r.element.id.clone()))
@@ -272,7 +270,10 @@ impl DraftService {
             Op::put_json(id, &rec)?,
             Op::Link(NewEdge::new(
                 kinds::DESIGN_OF,
-                vec![Endpoint::new("design", id), Endpoint::new("project", project)],
+                vec![
+                    Endpoint::new("design", id),
+                    Endpoint::new("project", project),
+                ],
             )),
         ])?;
         self.note(project, p, &format!("Started design {name}"));
@@ -287,7 +288,12 @@ impl DraftService {
     /// Replace the design with `body.design` (the save path sends the
     /// whole document). Incomplete designs save; what cannot be placed is
     /// flagged when it is solved.
-    pub fn save_design(&self, p: &Principal, id: NodeRef, body: SaveDesign) -> SesResult<DesignDto> {
+    pub fn save_design(
+        &self,
+        p: &Principal,
+        id: NodeRef,
+        body: SaveDesign,
+    ) -> SesResult<DesignDto> {
         let _guard = self.graph.command();
         let mut rec = self.load_design(id)?;
         self.edit_access(p, rec.project)?;
@@ -309,7 +315,10 @@ impl DraftService {
         for v in &mut d.values {
             v.name = v.name.trim().to_string();
             if v.name.is_empty() || !names.insert(v.name.clone()) {
-                return Err(bad(format!("Value name \"{}\" is empty or used twice", v.name)));
+                return Err(bad(format!(
+                    "Value name \"{}\" is empty or used twice",
+                    v.name
+                )));
             }
         }
         for part in &d.parts {
@@ -318,13 +327,19 @@ impl DraftService {
                     return Err(bad(format!("{} cannot sit on itself", part.id)));
                 }
                 if d.part(&pl.on).is_none() {
-                    return Err(bad(format!("{} sits on {}, which is not a part", part.id, pl.on)));
+                    return Err(bad(format!(
+                        "{} sits on {}, which is not a part",
+                        part.id, pl.on
+                    )));
                 }
             }
             if let Some(e) = &part.element
                 && !d.elements.iter().any(|x| &x.id == e)
             {
-                return Err(bad(format!("{} is in {e}, which is not an element", part.id)));
+                return Err(bad(format!(
+                    "{} is in {e}, which is not an element",
+                    part.id
+                )));
             }
         }
 

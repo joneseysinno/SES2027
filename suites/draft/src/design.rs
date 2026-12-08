@@ -267,7 +267,10 @@ pub struct Pose {
 }
 
 impl Pose {
-    pub const START: Pose = Pose { rot: ID, pos: [0; 3] };
+    pub const START: Pose = Pose {
+        rot: ID,
+        pos: [0; 3],
+    };
 
     /// A point in the part's frame, in the design's.
     pub fn apply(&self, p: I3) -> I3 {
@@ -306,8 +309,14 @@ pub struct FaceFrame {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sized {
     Block([Length; 3]),
-    Rod { d: Length, length: Length },
-    Profile { outer: Vec<[Length; 2]>, depth: Length },
+    Rod {
+        d: Length,
+        length: Length,
+    },
+    Profile {
+        outer: Vec<[Length; 2]>,
+        depth: Length,
+    },
 }
 
 /// A part's worked-out body, holes and box.
@@ -483,11 +492,7 @@ impl Design {
             }
             Body::Rod { d, length } => {
                 let (d, l) = (pos(d)?, pos(length)?);
-                (
-                    Sized::Rod { d, length: l },
-                    [0; 3],
-                    [q(d), q(d), q(l)],
-                )
+                (Sized::Rod { d, length: l }, [0; 3], [q(d), q(d), q(l)])
             }
             Body::Profile { outer, depth } => {
                 if outer.len() < 3 {
@@ -721,10 +726,7 @@ impl Design {
             if at == other {
                 return true;
             }
-            match self
-                .part(&at)
-                .and_then(|i| self.parts[i].place.as_ref())
-            {
+            match self.part(&at).and_then(|i| self.parts[i].place.as_ref()) {
                 Some(pl) => at = pl.on.clone(),
                 None => return false,
             }
@@ -782,7 +784,11 @@ impl Design {
     }
 
     /// The part a key names, and its pose and shape.
-    fn target<'a>(&self, solved: &'a Solved, key: &str) -> Result<(usize, &'a Pose, &'a Shape), String> {
+    fn target<'a>(
+        &self,
+        solved: &'a Solved,
+        key: &str,
+    ) -> Result<(usize, &'a Pose, &'a Shape), String> {
         let i = self.part(key).ok_or_else(|| {
             if self.elements.iter().any(|e| e.id == key) {
                 "Zoom in until you can click one of its parts".to_string()
@@ -890,11 +896,7 @@ impl Design {
             .filter(|p| p.name.starts_with(kind))
             .count();
         let said = match &place {
-            Some(pl) => format!(
-                "{id} sits on the {} of {}",
-                pl.face.name(),
-                pl.on
-            ),
+            Some(pl) => format!("{id} sits on the {} of {}", pl.face.name(), pl.on),
             None => format!("{id} starts the design"),
         };
         self.parts.push(Part {
@@ -944,7 +946,9 @@ impl Design {
         plane: &DrawPlane,
         at: [Length; 2],
     ) -> Result<String, String> {
-        let a = self.part(part).ok_or_else(|| format!("{part} is not a part"))?;
+        let a = self
+            .part(part)
+            .ok_or_else(|| format!("{part} is not a part"))?;
         let (t, pose, shape) = self.target(solved, on)?;
         if a == t {
             return Err("A part cannot sit on itself".into());
@@ -971,7 +975,14 @@ impl Design {
 
 /// The face of `shape` a plane through `corner` with normal `n` lies on
 /// (or nearest, of the two square to `n`), and the place on it.
-fn place_on(on: &str, shape: &Shape, corner: I3, u: I3, n: I3, source: Source) -> Result<Place, String> {
+fn place_on(
+    on: &str,
+    shape: &Shape,
+    corner: I3,
+    u: I3,
+    n: I3,
+    source: Source,
+) -> Result<Place, String> {
     let (face, f) = Face::ALL
         .into_iter()
         .map(|k| (k, shape.face(k)))
@@ -1007,7 +1018,9 @@ fn local_plane(pose: &Pose, plane: &DrawPlane) -> Result<(I3, I3, I3), String> {
     let axis = |w: DVec3| -> Result<I3, String> {
         let r = w.round();
         if (w - r).length() > 1e-6 || r.length() != 1.0 {
-            return Err("Draw on a face that is square to the part (sloped faces come later)".into());
+            return Err(
+                "Draw on a face that is square to the part (sloped faces come later)".into(),
+            );
         }
         Ok(mv(back, [r.x as i64, r.y as i64, r.z as i64]))
     };
@@ -1019,7 +1032,9 @@ fn tone_of(material: &str) -> Tone {
     let has = |w: &[&str]| w.iter().any(|x| m.contains(x));
     if has(&["steel", "a36", "a572", "a992", "a500", "a514", "plate"]) {
         Tone::Steel
-    } else if has(&["wood", "spf", "df-l", "doug", "lvl", "glulam", "lumber", "ply", "osb"]) {
+    } else if has(&[
+        "wood", "spf", "df-l", "doug", "lvl", "glulam", "lumber", "ply", "osb",
+    ]) {
         Tone::Wood
     } else if has(&["concrete", "grout", "cmu"]) {
         Tone::Concrete
