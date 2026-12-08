@@ -7,7 +7,7 @@
 
 use calc_retaining_wall::rebar::Bar;
 use calc_retaining_wall::{
-    BaseFixity, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace, MATH_CSS,
+    BaseFixity, Curtain, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace, MATH_CSS,
     RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html,
     load_presets, loads_svg, one_page_html, presets, schedule_html, sdc_requires_seismic_earth,
@@ -331,6 +331,26 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     }
                     if cant {
+                        label { class: "field",
+                            span { "Stem curtains" }
+                            select {
+                                onchange: move |e| {
+                                    inp.write().design.curtain = match e.value().as_str() {
+                                        "double" => Some(Curtain::Double),
+                                        "soil" => Some(Curtain::SoilFace),
+                                        "center" => Some(Curtain::Center),
+                                        _ => None,
+                                    };
+                                },
+                                option { value: "designer", selected: i.design.curtain.is_none(), "Designer picks (cheapest that passes)" }
+                                option { value: "double", selected: i.design.curtain == Some(Curtain::Double), "Two curtains" }
+                                option { value: "soil", selected: i.design.curtain == Some(Curtain::SoilFace), "One, at the soil face" }
+                                option { value: "center", selected: i.design.curtain == Some(Curtain::Center), "One, centered" }
+                            }
+                        }
+                        p { class: "muted", "Designed: {i.wall.curtain.name().to_lowercase()}. ACI 318-19 11.7.2.3 lets a cantilever retaining wall have one curtain at any thickness." }
+                    }
+                    if cant {
                         EngineerInput {
                             label: "Backfill slope β",
                             unit: "deg",
@@ -567,6 +587,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             option { value: "seed_whitman", selected: i.soil.seismic == SeismicMethod::SeedWhitman, "{SeismicMethod::SeedWhitman.name()}" }
                             option { value: "wood", selected: i.soil.seismic == SeismicMethod::Wood, "{SeismicMethod::Wood.name()}" }
                             option { value: "report_pressure", selected: i.soil.seismic == SeismicMethod::ReportPressure, "{SeismicMethod::ReportPressure.name()}" }
+                            option { value: "report_uniform", selected: i.soil.seismic == SeismicMethod::ReportUniform, "{SeismicMethod::ReportUniform.name()}" }
                             option { value: "included", selected: i.soil.seismic == SeismicMethod::IncludedInReport, "{SeismicMethod::IncludedInReport.name()}" }
                         }
                     }
@@ -578,6 +599,16 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             summary: "The report's seismic increment as a uniform pressure p = c·H (psf per ft of retained height), for example 10H or 16H. It is applied as a uniform block, resultant at H/2.",
                             restrictions: "Zero or greater.",
                             on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().soil.seismic_coef = v.max(0.0) },
+                        }
+                    }
+                    if i.soil.seismic == SeismicMethod::ReportUniform {
+                        EngineerInput {
+                            label: "Seismic pressure from the report",
+                            unit: "psf",
+                            value: Some(i.soil.seismic_psf),
+                            summary: "The report's seismic increment as a constant pressure, for example 150 psf. It is added to the static pressure as a uniform block over the retained height, resultant at H/2.",
+                            restrictions: "Zero or greater.",
+                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().soil.seismic_psf = v.max(0.0) },
                         }
                     }
                     if i.soil.seismic.computes() {

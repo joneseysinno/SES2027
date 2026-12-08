@@ -347,7 +347,7 @@ fn seismic_summary_clause(d: &Inputs) -> String {
                         d.soil.gamma,
                         phi,
                         ka,
-                        d.soil.seismic_coef,
+                        d.soil.seismic_input(),
                         hs,
                     )
                     .0

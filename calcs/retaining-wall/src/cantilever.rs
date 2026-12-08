@@ -290,7 +290,7 @@ impl Model {
             phi,
             beta,
             ka_rankine,
-            s.seismic_coef,
+            s.seismic_input(),
             hh,
         );
         // On the stem: the same method over Hₛ, as a trapezoid.
@@ -301,7 +301,8 @@ impl Model {
             phi,
             beta,
             ka_rankine,
-            s.seismic_coef,
+            s.seismic_input(),
+            hs,
         );
         let (se_top, se_bot) = trapezoid(0.5 * s.gamma * hs * hs * dkh, hs, frac);
 
@@ -750,7 +751,9 @@ pub(crate) fn seed_whitman_delta(kh: f64, gamma: f64, h: f64) -> f64 {
 
 /// Coefficients of the seismic increment for a method: (horizontal dk_h,
 /// vertical dk_v, K_AE, resultant height as a fraction of H, unstable), so that
-/// ΔP_h = ½ γ H² dk_h over any height H.
+/// ΔP_h = ½ γ H² dk_h over the height `h` (a constant report pressure is the
+/// only method whose coefficient depends on it).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn seismic_coefs(
     method: SeismicMethod,
     kh: f64,
@@ -759,6 +762,7 @@ pub(crate) fn seismic_coefs(
     beta: f64,
     ka_rankine: f64,
     coef: f64,
+    h: f64,
 ) -> (f64, f64, f64, f64, bool) {
     match method {
         SeismicMethod::None | SeismicMethod::IncludedInReport => (0.0, 0.0, 0.0, 0.6, false),
@@ -767,6 +771,15 @@ pub(crate) fn seismic_coefs(
         SeismicMethod::ReportPressure => {
             let dk = if gamma > 0.0 {
                 2.0 * coef.max(0.0) / gamma
+            } else {
+                0.0
+            };
+            (dk, 0.0, 0.0, 0.5, false)
+        }
+        SeismicMethod::ReportUniform => {
+            // ΔP = p h = ½ γ h² dk.
+            let dk = if gamma > 0.0 && h > 0.0 {
+                2.0 * coef.max(0.0) / (gamma * h)
             } else {
                 0.0
             };
@@ -802,7 +815,7 @@ fn seismic_increment(
     hh: f64,
 ) -> (f64, f64, f64, f64, f64, bool) {
     let (dkh, dkv, kae, frac, unstable) =
-        seismic_coefs(method, kh, gamma, phi, beta, ka_rankine, coef);
+        seismic_coefs(method, kh, gamma, phi, beta, ka_rankine, coef, hh);
     let h2 = 0.5 * gamma * hh.max(0.0).powi(2);
     (kae, h2 * dkh, h2 * dkv, frac * hh, frac, unstable)
 }
@@ -2053,6 +2066,22 @@ pub(crate) fn add_seismic_earth_steps(
                 "The geotechnical engineer's seismic increment, added to the static pressure as a uniform block. Classed as E.",
             );
         }
+        SeismicMethod::ReportUniform => {
+            b.add(
+                Group::Soil,
+                "Seismic earth pressure from the geotechnical report",
+                code(),
+                "p_E = constant (uniform over H) ;  ΔP_E = p_E H  acting at 0.5 H",
+                format!("p_E = {} psf ;  ΔP_E = {} × {}", f0(coef), f0(coef), f2(h)),
+                format!(
+                    "ΔP_E = {} lb/ft at {} ft above the base",
+                    f0(delta_pah),
+                    f2(delta_arm)
+                ),
+                None,
+                "The geotechnical engineer's seismic increment as a constant pressure, added to the static pressure as a uniform block over the retained height (the virtual back for stability, the stem for its own design). Classed as E.",
+            );
+        }
     }
 }
 
@@ -2210,7 +2239,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         m.delta_pah,
         m.delta_pav,
         m.delta_arm,
-        s.seismic_coef,
+        s.seismic_input(),
         &mut warnings,
     );
     if m.pir > 0.0 && m.kh > 0.0 {
@@ -3728,10 +3757,32 @@ mod tests {
         assert!(mononobe_okabe_kae(phi, 25f64.to_radians(), 0.0, 0.2).is_none());
     }
 
+    /// A constant report pressure of 150 psf over 10 ft: 1500 lb/ft at H/2,
+    /// and the same p over any other height.
+    #[test]
+    fn report_uniform_increment() {
+        let g = 120.0;
+        let (_, pah, _, arm, frac, _) =
+            seismic_increment(SeismicMethod::ReportUniform, 0.0, g, 0.5, 0.0, 0.33, 150.0, 10.0);
+        assert!(close(pah, 1500.0, 1e-9) && close(arm, 5.0, 1e-12) && close(frac, 0.5, 1e-12));
+        let (dk, _, _, _, _) =
+            seismic_coefs(SeismicMethod::ReportUniform, 0.0, g, 0.5, 0.0, 0.33, 150.0, 7.0);
+        assert!(close(0.5 * g * 7.0 * 7.0 * dk, 150.0 * 7.0, 1e-9));
+        // A wall designed with it carries more than the static wall.
+        let mut i = Inputs::cantilever_example();
+        i.soil.seismic = SeismicMethod::ReportUniform;
+        i.soil.seismic_psf = 150.0;
+        let r = analyze(&solve(&i).inputs);
+        assert!(r.steps.iter().any(|s| s.formula.starts_with("p_E = constant")));
+        let back: Inputs = serde_json::from_value(serde_json::to_value(&i).unwrap()).unwrap();
+        assert_eq!(back.soil.seismic_psf, 150.0);
+        assert_eq!(back.soil.seismic_input(), 150.0);
+    }
+
     #[test]
     fn wood_and_report_pressure_increments() {
         let (g, h) = (120.0, 10.0);
-        let (dk, _, _, frac, _) = seismic_coefs(SeismicMethod::Wood, 0.2, g, 0.5, 0.0, 0.33, 0.0);
+        let (dk, _, _, frac, _) = seismic_coefs(SeismicMethod::Wood, 0.2, g, 0.5, 0.0, 0.33, 0.0, h);
         assert!(close(0.5 * g * h * h * dk, 0.2 * g * h * h, 1e-12));
         assert!(close(frac, 0.58, 1e-12));
         // Report pressure 16H psf: uniform 160 psf over 10 ft = 1600 lb/ft at H/2.

@@ -1296,7 +1296,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             s.gamma,
             phi,
             ka_ref,
-            s.seismic_coef,
+            s.seismic_input(),
             hs,
         );
     if seismic_unstable {
@@ -1328,7 +1328,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         delta_pah,
         0.0,
         delta_arm,
-        s.seismic_coef,
+        s.seismic_input(),
         &mut warnings,
     );
     if s.seismic.yielding() {

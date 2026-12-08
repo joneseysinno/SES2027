@@ -310,6 +310,7 @@ pub fn schema() -> Schema {
                 ("SeedWhitman", "Seed–Whitman"),
                 ("Wood", "Wood (wall that cannot yield)"),
                 ("ReportPressure", "Seismic pressure c·H from the report"),
+                ("ReportUniform", "Constant seismic pressure (psf) from the report"),
                 ("IncludedInReport", "Included in the reported lateral pressure"),
             ]),
         )
@@ -338,6 +339,16 @@ pub fn schema() -> Schema {
         .symbol("c")
         .when(When::is("/soil/seismic", &[json!("ReportPressure")]))
         .help("Seismic pressure p = c·H, psf per ft of retained height.")
+        .drives(ALL),
+        InputSpec::new(
+            "/soil/seismic_psf",
+            "Seismic pressure",
+            "seismic",
+            Kind::range(Dim::Pressure, "psf", Some(0.0), Some(2000.0)),
+        )
+        .symbol("p_E")
+        .when(When::is("/soil/seismic", &[json!("ReportUniform")]))
+        .help("The report's constant seismic pressure, applied as a uniform block over the retained height.")
         .drives(ALL),
         InputSpec::new("/soil/inertia", "Include wall inertia", "seismic", Kind::Toggle)
             .when(When::is_not("/soil/seismic", &[json!("None")]))
@@ -857,7 +868,7 @@ mod tests {
                     // Left out until the engineer fixes a bar (see the next test).
                     continue;
                 }
-                if spec.path == "/design/curtain" {
+                if spec.path == "/design/curtain" || spec.path == "/soil/seismic_psf" {
                     // Left out until the engineer fixes the layout.
                     continue;
                 }
