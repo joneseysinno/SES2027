@@ -48,6 +48,10 @@ td.r{text-align:right;white-space:nowrap}
 .check.bad{color:#a11818}
 .note{font-size:11.5px;color:#333;margin-top:5px}
 .fig{break-before:page;break-inside:avoid;margin-top:10px}
+.lead{break-inside:avoid;margin-top:10px}
+.lead+.lead{break-before:page}
+.lead svg{width:100%;height:auto;border:1px solid #999}
+.after-lead{break-before:page}
 .fig svg{width:100%;height:auto;border:1px solid #999}
 .sources{font-size:11.5px}
 .fbd svg{width:100%;height:auto;border:1px solid #999}
@@ -68,11 +72,44 @@ fn esc(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// One-page calc-package sheet: title block, pass/fail, governing ratios, design summary.
+/// The loads on the wall and the section detail, each on its own page, ahead
+/// of a summary. Nothing when there is no analysis to draw.
+fn lead_drawings(h: &mut String, inp: &Inputs, r: &Results) {
+    if r.steps.is_empty() {
+        return;
+    }
+    let _ = write!(
+        h,
+        r#"<div class="lead"><h2>Loads on the wall</h2>{}</div><div class="lead"><h2>Section detail and design diagrams</h2>{}</div><div class="after-lead"></div>"#,
+        loads_svg(inp, r),
+        detail_svg(inp, r)
+    );
+}
+
+/// The section detail alone, with the title block, for printing on its own.
+pub fn section_detail_html(inp: &Inputs, r: &Results) -> String {
+    // The drawing carries its own title block, so the page is the drawing
+    // alone and fits on one sheet.
+    let mut h = String::with_capacity(64 * 1024);
+    open_doc(&mut h, inp, "section detail");
+    if r.steps.is_empty() {
+        meta_block(&mut h, inp);
+        banner(&mut h, r);
+    } else {
+        let _ = write!(h, r#"<div class="lead">{}</div>"#, detail_svg(inp, r));
+    }
+    close_doc(&mut h);
+    h
+}
+
+/// Calc-package summary: the loads on the wall and the section detail first,
+/// then the title block, pass/fail, governing ratios, design summary, free
+/// body diagram and reinforcement schedule.
 pub fn one_page_html(inp: &Inputs, r: &Results, summary: &str, ratios: &[(String, f64, bool)]) -> String {
     let mut h = String::with_capacity(16 * 1024);
     open_doc(&mut h, inp, "one-page summary");
     meta_block(&mut h, inp);
+    lead_drawings(&mut h, inp, r);
     banner(&mut h, r);
     if !summary.trim().is_empty() {
         let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
@@ -126,6 +163,7 @@ pub fn detail_summary_html(inp: &Inputs, r: &Results, summary: &str) -> String {
     let mut h = String::with_capacity(128 * 1024);
     open_doc(&mut h, inp, "detail summary");
     meta_block(&mut h, inp);
+    lead_drawings(&mut h, inp, r);
     banner(&mut h, r);
     if !summary.trim().is_empty() {
         let _ = write!(h, r#"<p class="summary">{}</p>"#, text_html(summary));
@@ -175,6 +213,31 @@ pub fn report_html(inp: &Inputs, r: &Results, summary: &str) -> String {
     detail_results_html(inp, r, summary)
 }
 
+/// Printed header and footer: "SES" and the document name at the top, page
+/// numbers at the bottom. With page margin boxes Chromium (WebView2) prints
+/// these in place of its own title-and-URL header and footer.
+fn page_boxes(title: &str) -> String {
+    let css_str = |s: &str| {
+        let mut o = String::from("\"");
+        for c in s.chars() {
+            match c {
+                '"' | '\\' => {
+                    o.push('\\');
+                    o.push(c);
+                }
+                '\n' | '\r' | '<' | '>' => o.push(' '),
+                _ => o.push(c),
+            }
+        }
+        o.push('"');
+        o
+    };
+    format!(
+        "@page{{@top-left{{content:\"SES\";font:600 9px Arial,sans-serif;color:#333}}@top-right{{content:{};font:9px Arial,sans-serif;color:#333}}@bottom-left{{content:\"SES\";font:9px Arial,sans-serif;color:#555}}@bottom-right{{content:\"Page \" counter(page) \" of \" counter(pages);font:9px Arial,sans-serif;color:#555}}}}",
+        css_str(title)
+    )
+}
+
 fn open_doc(h: &mut String, inp: &Inputs, kind: &str) {
     let project = if inp.meta.project.trim().is_empty() {
         "Untitled project"
@@ -183,9 +246,13 @@ fn open_doc(h: &mut String, inp: &Inputs, kind: &str) {
     };
     let _ = write!(
         h,
-        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{} — retaining wall {kind}</title><style>{REPORT_CSS}{MATH_CSS}</style></head><body><div class="page">"#,
-        esc(project)
+        r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>SES — {} — retaining wall {kind}</title><style>{REPORT_CSS}{MATH_CSS}{}</style></head><body><div class="page">"#,
+        esc(project),
+        page_boxes(&format!("{project} — retaining wall {kind}"))
     );
+    if kind == "section detail" {
+        return;
+    }
     let _ = write!(
         h,
         r#"<h1>{}</h1><p class="sub">{} — {kind} per ACI 318-19 and Bowles, Foundation Analysis and Design, 5th ed. Per 1 ft of wall.</p>"#,
@@ -395,5 +462,35 @@ mod tests {
             assert!(h.contains("Free body diagram") && h.contains("fbd-svg"));
             assert!(h.contains("Reinforcement schedule") && h.contains("Total reinforcing steel"));
         }
+    }
+}
+
+#[cfg(test)]
+mod lead_tests {
+    use super::*;
+    use crate::{analyze, solve};
+
+    #[test]
+    fn summaries_lead_with_the_loads_and_the_section_detail() {
+        let d = solve(&Inputs::cantilever_example()).inputs;
+        let r = analyze(&d);
+        let one = one_page_html(&d, &r, "summary", &[("Stem".into(), 0.5, true)]);
+        let loads = one.find("<h2>Loads on the wall</h2>").unwrap();
+        let section = one.find("<h2>Section detail and design diagrams</h2>").unwrap();
+        let ratios = one.find("<h2>Governing ratios</h2>").unwrap();
+        assert!(loads < section && section < ratios);
+        let ds = detail_summary_html(&d, &r, "summary");
+        assert!(ds.find("Loads on the wall").unwrap() < ds.find("<h2>Summary of checks</h2>").unwrap());
+        // Printed header and footer say SES, with page numbers.
+        for html in [&one, &ds, &section_detail_html(&d, &r)] {
+            assert!(html.contains("<title>SES — "));
+            assert!(html.contains("@top-left{content:\"SES\""));
+            assert!(html.contains("counter(pages)"));
+            assert!(!html.contains("Dioxus"));
+        }
+        let sec = section_detail_html(&d, &r);
+        assert!(sec.contains("<svg") && !sec.contains("Governing ratios") && !sec.contains("<h1>"));
+        // A quote in the project name cannot break out of the CSS string.
+        assert_eq!(page_boxes("a\"b").matches("\\\"").count(), 1);
     }
 }

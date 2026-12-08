@@ -32,7 +32,9 @@ pub use fbd::{Fbd, fbd, fbd_svg, fbd_table_html};
 pub use inputs::*;
 pub use math::{MATH_CSS, equations_html, step_html, text_html};
 pub use refs::{CodeRef, Source};
-pub use report::{detail_results_html, detail_summary_html, one_page_html, report_html};
+pub use report::{
+    detail_results_html, detail_summary_html, one_page_html, report_html, section_detail_html,
+};
 pub use schedule::{ScheduleRow, schedule, schedule_html, steel_weight};
 pub use soil::{SoilPreset, presets};
 

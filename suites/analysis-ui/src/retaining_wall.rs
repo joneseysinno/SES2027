@@ -11,7 +11,7 @@ use calc_retaining_wall::{
     RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html,
     load_presets, loads_svg, one_page_html, presets, schedule_html, sdc_requires_seismic_earth,
-    step_html, text_html,
+    section_detail_html, step_html, text_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
 use dioxus::prelude::*;
@@ -830,6 +830,17 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     },
                 }
+                Commands {
+                    Button {
+                        small: true,
+                        disabled: result.sheet.steps.is_empty(),
+                        onclick: {
+                            let result = result.clone();
+                            move |_| print_html(&section_detail_html(&result.wall, &result.sheet))
+                        },
+                        "Print section detail"
+                    }
+                }
             },
             div { class: "rw",
                 Banner { tone: if result.designed { Tone::Ok } else { Tone::Bad }, message: result.message.clone() }
@@ -845,6 +856,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     },
                     ResultView::DetailSummary => rsx! {
                         if !result.sheet.steps.is_empty() {
+                            LeadDrawings { result: result.clone() }
                             ResultOutputs { result: result.clone() }
                         }
                         CalcSheet { result: result.clone(), detail: false }
@@ -1014,6 +1026,7 @@ fn OnePageView(result: RetainingWallResult, chips: Vec<super::ratios::RatioChip>
             if result.sheet.steps.is_empty() {
                 Banner { tone: Tone::Bad, message: "Enter valid criteria to run the analysis.".to_string() }
             } else {
+                LeadDrawings { result: result.clone() }
                 p { class: "muted", "{result.message}" }
                 div { class: "ratio-row",
                     RatioChips { chips }
@@ -1026,6 +1039,17 @@ fn OnePageView(result: RetainingWallResult, chips: Vec<super::ratios::RatioChip>
                 div { class: "sched-wrap", dangerous_inner_html: schedule_html(&result.wall) }
             }
         }
+    }
+}
+
+/// The loads on the wall and the section detail, shown first on the summaries.
+#[component]
+fn LeadDrawings(result: RetainingWallResult) -> Element {
+    rsx! {
+        h3 { class: "group", "Loads on the wall" }
+        div { class: "svg", dangerous_inner_html: loads_svg(&result.wall, &result.sheet) }
+        h3 { class: "group", "Section detail and design diagrams" }
+        div { class: "svg", dangerous_inner_html: detail_svg(&result.wall, &result.sheet) }
     }
 }
 
