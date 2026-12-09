@@ -1,4 +1,4 @@
-# 0031 Wood diaphragm: loads by source, wall lines linked by label, flexible or rigid, a derived page with pictures in pods
+# 0032 Wood diaphragm: loads by source, wall lines linked by label, flexible or rigid, a derived page with pictures in pods
 
 Status: Accepted 2026-12-09 (aj asked for it; choices below are the
 recommended ones and are open to aj's review in the PR).

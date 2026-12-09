@@ -5342,6 +5342,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-shapes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ses-soil"
 version = "0.1.0"
 dependencies = [
@@ -5756,6 +5763,7 @@ dependencies = [
  "ses-framing",
  "ses-graph",
  "ses-ports",
+ "ses-shapes",
  "ses-units",
  "ses-view",
  "suite-project",
@@ -5773,6 +5781,7 @@ dependencies = [
  "ses-criteria",
  "ses-framing",
  "ses-ports",
+ "ses-shapes",
  "ses-ui",
  "ses-view",
  "suite-draft",

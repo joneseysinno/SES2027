@@ -175,7 +175,7 @@ calculator needs no hand-written form. The retaining wall is the pilot
   draws that picture full width (`Wide`) at the top of its pod, above the
   inputs, so the picture sits in the pod whose
   inputs it shows; a group with a view but no inputs still shows. The
-  wood diaphragm is the first page built this way (ADR 0031). A view may
+  wood diaphragm is the first page built this way (ADR 0032). A view may
   evaluate the method (the free body needs reactions); keep it cheap.
 * **`Method::edit(&mut Value, path, new)`** applies one edit. The default
   just sets the value; override it when inputs are tied together (picking a

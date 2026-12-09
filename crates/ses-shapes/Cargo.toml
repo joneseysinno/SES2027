@@ -1,0 +1,11 @@
+[package]
+name = "ses-shapes"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Steel shapes (AISC database values) and dressed lumber sizes: names, outlines, section properties"
+
+[dependencies]
+serde = { workspace = true }

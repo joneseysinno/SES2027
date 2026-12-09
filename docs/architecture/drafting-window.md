@@ -95,6 +95,19 @@ one. A repeat is one record; copies are new records.
 Rules: the place comes first (which face it sits on); relationships pin one
 more direction or a size each, in order. The offset is off the other face.
 
+## Shapes (ADR 0032)
+
+| Need | Use |
+| --- | --- |
+| Look up a shape | `ses_shapes::find("W12x26")` (outline + props), `suggest(typed, n)`, `lumber("2x10")` |
+| A part that is a shape | `Body::Section { shape, length, along }` |
+| Draw one | Member tool (W): shape box, click start and end (or type a length); V for a standing column |
+| Refresh the steel data | `crates/ses-shapes/data/README.md` |
+
+Rules: shape data lives in `ses-shapes` only; a part stores the name, never
+the dimensions.
+
+
 
 ## 3D mouse (ADR 0027)
 

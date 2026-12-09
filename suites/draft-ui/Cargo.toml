@@ -13,6 +13,7 @@ ses-ui = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 suite-draft = { workspace = true, features = ["client"] }
+ses-shapes = { workspace = true }
 ses-view = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

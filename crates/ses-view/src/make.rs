@@ -15,6 +15,7 @@
 //! | S     | sketch: click the corners of a profile, close it, then depth  |
 //! | H     | hole: the centre on a part's face, then the diameter          |
 //! | P     | place: click a part, then the face and point it sits on       |
+//! | W     | member: a shape (W12x26, 2x10) from one point to another; V stands it up as a column |
 //! | A     | relate: click a part's face, then another part's face (M: flush, up to, centred) |
 //! | Tab   | from the picked part to its element, assembly, system         |
 //! | C     | copy what is picked                                           |
@@ -50,6 +51,8 @@ pub enum Tool {
     /// Relate a face of a part to a face of another: flush, up to, centred
     /// (ADR 0029).
     Relate,
+    /// A shape by name from one point to another, or standing (ADR 0032).
+    Member,
 }
 
 /// What the Relate tool proposes (M cycles).
@@ -89,7 +92,7 @@ impl RelMode {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 7] = [
+    pub const ALL: [Tool; 8] = [
         Tool::Look,
         Tool::Block,
         Tool::Rod,
@@ -97,6 +100,7 @@ impl Tool {
         Tool::Hole,
         Tool::Place,
         Tool::Relate,
+        Tool::Member,
     ];
 
     pub fn name(self) -> &'static str {
@@ -108,6 +112,7 @@ impl Tool {
             Tool::Hole => "hole",
             Tool::Place => "place",
             Tool::Relate => "relate",
+            Tool::Member => "member",
         }
     }
 
@@ -123,6 +128,7 @@ impl Tool {
             "h" | "H" => Tool::Hole,
             "p" | "P" => Tool::Place,
             "a" | "A" => Tool::Relate,
+            "w" | "W" => Tool::Member,
             _ => return None,
         })
     }
@@ -136,6 +142,7 @@ impl Tool {
             Tool::Hole => "Hole",
             Tool::Place => "Place",
             Tool::Relate => "Relate",
+            Tool::Member => "Member",
         }
     }
 }
@@ -237,6 +244,17 @@ pub enum Made {
         mode: RelMode,
         offset: Length,
     },
+    /// A member of `shape` on the plane from `a` to `b` (a beam, lying on
+    /// the face), or standing at `a` `height` off the face (a column) when
+    /// `height` is not zero (ADR 0032).
+    Member {
+        on: Option<String>,
+        plane: DrawPlane,
+        a: [Length; 2],
+        b: [Length; 2],
+        height: Length,
+        shape: String,
+    },
 }
 
 /// A line the window draws over the scene (sketches, rubber bands).
@@ -288,6 +306,9 @@ pub struct Maker {
     pub message: Option<String>,
     /// The snapped cursor on the step's plane.
     hover: Option<[Length; 2]>,
+    /// The Member tool's shape (`W12x26`, `2x10`), and whether it stands.
+    pub shape: String,
+    pub standing: bool,
     /// What the Relate tool proposes, and the offset typed for it.
     pub rel: RelMode,
     rel_offset: Length,
@@ -360,6 +381,9 @@ impl Controls {
     }
 
     pub fn set_tool(&mut self, tool: Tool) {
+        if tool == Tool::Member && self.maker.shape.trim().is_empty() {
+            self.maker.shape = "W12x26".into();
+        }
         self.maker.tool = tool;
         self.maker.reset();
         self.maker.typed.clear();
@@ -438,7 +462,22 @@ impl Controls {
         let tool = self.maker.tool;
         self.maker.step = match (tool, step) {
             (Tool::Look, s) => s,
-            (Tool::Block | Tool::Rod | Tool::Sketch | Tool::Hole, Step::Idle) => {
+            (Tool::Member, Step::Idle) if self.maker.standing => match self.base_at(px) {
+                Some(base) => match self.snapped(&base, px, &[]) {
+                    Some(c) => Step::Height {
+                        base,
+                        outline: Outline::Circle { c, d: Length::ZERO },
+                        depth: Length::ZERO,
+                    },
+                    None => Step::Idle,
+                },
+                None => Step::Idle,
+            },
+            (Tool::Member, Step::Outline { base, pts }) => match self.snapped(&base, px, &[]) {
+                Some(b) => self.member(base, pts[0], b),
+                None => Step::Outline { base, pts },
+            },
+            (Tool::Block | Tool::Rod | Tool::Sketch | Tool::Hole | Tool::Member, Step::Idle) => {
                 match self.base_at(px) {
                     Some(base) if tool == Tool::Hole && base.on.is_none() => {
                         self.maker.message = Some("Click a face of a part for the hole".into());
@@ -603,6 +642,27 @@ impl Controls {
         }
     }
 
+    /// A lying member from `a` to `b`, kept along the plane's nearer axis.
+    fn member(&mut self, base: Base, a: [Length; 2], b: [Length; 2]) -> Step {
+        let (du, dv) = ((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
+        let b = if du >= dv { [b[0], a[1]] } else { [a[0], b[1]] };
+        if b == a {
+            self.maker.message = Some("Give it a length".into());
+            return Step::Outline { base, pts: vec![a] };
+        }
+        let on = base.on.and_then(|i| self.key_of(i));
+        self.maker.out.push(Made::Member {
+            on,
+            plane: DrawPlane::of(&base.plane),
+            a,
+            b,
+            height: Length::ZERO,
+            shape: self.maker.shape.clone(),
+        });
+        self.maker.hover = None;
+        Step::Idle
+    }
+
     fn finish(&mut self, base: Base, outline: Outline, depth: Length) -> Step {
         if depth.is_zero() {
             self.maker.message = Some("Pull it off the face, or type a depth".into());
@@ -613,6 +673,21 @@ impl Controls {
             };
         }
         let on = base.on.and_then(|i| self.key_of(i));
+        if self.maker.tool == Tool::Member {
+            let Outline::Circle { c, .. } = outline else {
+                return Step::Idle;
+            };
+            self.maker.out.push(Made::Member {
+                on,
+                plane: DrawPlane::of(&base.plane),
+                a: c,
+                b: c,
+                height: depth,
+                shape: self.maker.shape.clone(),
+            });
+            self.maker.hover = None;
+            return Step::Idle;
+        }
         self.maker.out.push(Made::Solid {
             on,
             plane: DrawPlane::of(&base.plane),
@@ -714,6 +789,11 @@ impl Controls {
         let typing = !self.maker.typed.is_empty();
         if key == "Tab" && !typing {
             return self.climb();
+        }
+        if matches!(key, "v" | "V") && !typing && self.maker.tool == Tool::Member {
+            self.maker.standing = !self.maker.standing;
+            self.maker.reset();
+            return true;
         }
         if matches!(key, "m" | "M") && !typing && self.maker.tool == Tool::Relate {
             self.maker.rel = self.maker.rel.next();
@@ -855,6 +935,20 @@ impl Controls {
                 }
             }
             (_, Step::Height { base, outline, .. }) => self.finish(base, outline, vals[0]),
+            (Tool::Member, Step::Outline { base, pts }) => {
+                let a = pts[0];
+                let len = vals[0].abs();
+                let (du, dv) = match hover {
+                    Some(h) => ((h[0] - a[0]).quanta(), (h[1] - a[1]).quanta()),
+                    None => (1, 0),
+                };
+                let b = if du.abs() >= dv.abs() {
+                    [a[0] + if du < 0 { -len } else { len }, a[1]]
+                } else {
+                    [a[0], a[1] + if dv < 0 { -len } else { len }]
+                };
+                self.member(base, a, b)
+            }
             (Tool::Relate, s) => {
                 self.maker.rel_offset = vals[0];
                 self.maker.message = Some(format!(
@@ -974,6 +1068,23 @@ impl Controls {
             }
             (Step::Idle, Tool::Hole) => "click the hole's centre on a face".into(),
             (Step::Idle, Tool::Place) => "click the part to place".into(),
+            (Step::Idle, Tool::Member) if m.standing => {
+                format!("{} column · click where it stands · V: lying", m.shape)
+            }
+            (Step::Idle, Tool::Member) => {
+                format!("{} · click where it starts · V: standing column", m.shape)
+            }
+            (Step::Outline { pts, .. }, Tool::Member) => match m.hover {
+                Some(h) => {
+                    let (du, dv) = ((h[0] - pts[0][0]).abs(), (h[1] - pts[0][1]).abs());
+                    format!(
+                        "{} · {} · click the end or type its length",
+                        m.shape,
+                        f.format(du.max(dv))
+                    )
+                }
+                None => format!("{} · click the end or type its length", m.shape),
+            },
             (Step::Idle, Tool::Relate) => format!(
                 "{} · click a face of the part to relate · M changes",
                 m.rel.words()
@@ -1387,6 +1498,47 @@ mod tests {
         assert_eq!(*mode, RelMode::UpTo);
         assert_eq!(*offset, Length::inches(3));
         assert_eq!(own.zero.z, Length::feet(2));
+    }
+
+    #[test]
+    fn the_member_tool_lies_or_stands() {
+        let mut c = controls();
+        assert!(c.key("w"));
+        assert_eq!(c.maker.tool, Tool::Member);
+        assert_eq!(c.maker.shape, "W12x26");
+        c.maker.shape = "2x10".into();
+        let a = px(&c, Length::feet(1), Length::feet(1));
+        click(&mut c, a);
+        // Typed: 6' the way the cursor points (+x here, slightly off).
+        c.tool_move(px(&c, Length::feet(4), Length::inches(13)));
+        typed(&mut c, "6'");
+        let made = c.take_made();
+        let Made::Member {
+            a,
+            b,
+            height,
+            shape,
+            ..
+        } = &made[0]
+        else {
+            panic!("{made:?}")
+        };
+        assert_eq!(shape, "2x10");
+        assert_eq!(*a, [Length::feet(1), Length::feet(1)]);
+        assert_eq!(*b, [Length::feet(7), Length::feet(1)]);
+        assert!(height.is_zero());
+        // V: a standing column, its height typed.
+        assert!(c.key("v"));
+        assert!(c.tool_chip().unwrap().contains("column"));
+        let p = px(&c, Length::feet(2), Length::feet(2));
+        click(&mut c, p);
+        typed(&mut c, "9'");
+        let made = c.take_made();
+        let Made::Member { a, b, height, .. } = &made[0] else {
+            panic!("{made:?}")
+        };
+        assert_eq!((a, b, *height), (b, a, Length::feet(9)));
+        assert_eq!(*a, [Length::feet(2), Length::feet(2)]);
     }
 
     #[test]
