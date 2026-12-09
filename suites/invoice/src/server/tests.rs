@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rust_decimal_macros::dec;
-use serde_json::json;
 use ses_graph::GraphDb;
 use ses_ports::{
     ActivityLog, BillableLine, BillableTime, Draw, Edge, EdgeId, Graph, GraphResult, Guard,
@@ -130,6 +129,9 @@ impl Graph for FlakyGraph {
     fn find(&self, s: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
         self.inner.find(s, field, value)
     }
+    fn find_tag(&self, s: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
+        self.inner.find_tag(s, tag)
+    }
     fn edges_at(&self, n: &NodeRef, k: Option<&str>) -> GraphResult<Vec<Edge>> {
         self.inner.edges_at(n, k)
     }
@@ -217,7 +219,7 @@ fn world() -> World {
 fn who(w: &World, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
-        .apply(vec![Op::put_json(node, &json!({})).unwrap()])
+        .apply(vec![Op::Put { node, payload: vec![0], tags: vec![] }])
         .unwrap();
     Principal {
         person: node,

@@ -2,25 +2,30 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ActivityLog, BillableTime, Graph, GraphExt, NodeRef, PersonDirectory, Principal, ProjectLookup,
+    ActivityLog, BillableTime, Graph, NodeRef, PersonDirectory, Principal, ProjectLookup,
     SesError, SesResult, spaces,
 };
 use time::macros::format_description;
 use time::{Date, OffsetDateTime};
 
 use super::money::from_cents;
+use super::store::Persist;
 use super::pdf::Company;
 use crate::dto::*;
 use crate::kinds;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
+#[cbor(index_only)]
 pub(super) enum Stored {
+    #[n(0)]
     Draft,
+    #[n(1)]
     Issued,
+    #[n(2)]
     Void,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct RateRec {
     pub(super) project: NodeRef,
     /// Zero clears a type-of-work rate (rates are kept as a history).
@@ -28,29 +33,27 @@ pub(super) struct RateRec {
     pub(super) set_by: NodeRef,
     pub(super) created_at: i64,
     /// The type of work; empty for the project's default rate.
-    #[serde(default)]
     pub(super) class: String,
 }
 
 /// The office rate schedule: one document.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub(super) struct ScheduleRec {
-    #[serde(default)]
     pub(super) classes: Vec<ClassRec>,
-    #[serde(default)]
     pub(super) updated_by: Option<NodeRef>,
-    #[serde(default)]
     pub(super) updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub(super) struct ClassRec {
+    #[n(0)]
     pub(super) name: String,
     #[serde(default)]
+    #[n(1)]
     pub(super) cents: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct InvoiceRec {
     pub(super) project: NodeRef,
     pub(super) project_code: String,
@@ -70,7 +73,7 @@ pub(super) struct InvoiceRec {
     pub(super) void_reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct LineRec {
     pub(super) entry: NodeRef,
     pub(super) date: String,
@@ -81,7 +84,7 @@ pub(super) struct LineRec {
     pub(super) amount_cents: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct PaymentRec {
     pub(super) amount_cents: i64,
     pub(super) date: String,
@@ -167,8 +170,7 @@ impl InvoiceService {
         if id.space != spaces::INVOICE.id {
             return Err(SesError::NotFound("That invoice does not exist.".into()));
         }
-        self.graph
-            .get_json(&id)?
+        InvoiceRec::read(&*self.graph, id)?
             .ok_or_else(|| SesError::NotFound("That invoice does not exist.".into()))
     }
 
@@ -178,7 +180,7 @@ impl InvoiceService {
             let Some(node) = edge.role("payment") else {
                 continue;
             };
-            if let Some(rec) = self.graph.get_json::<PaymentRec>(&node)? {
+            if let Some(rec) = PaymentRec::read(&*self.graph, node)? {
                 out.push((node, rec));
             }
         }
@@ -192,7 +194,7 @@ impl InvoiceService {
             let Some(node) = edge.role("line") else {
                 continue;
             };
-            if let Some(rec) = self.graph.get_json::<LineRec>(&node)? {
+            if let Some(rec) = LineRec::read(&*self.graph, node)? {
                 out.push((node, rec));
             }
         }

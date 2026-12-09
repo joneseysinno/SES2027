@@ -154,6 +154,12 @@ SES works better because: after Phase 1b, every `find` is an engine query
 at a cut (so "projects with status active at last month's cut" works), and
 SES's field index code goes away.
 
+Update 2026-12-09 (ADR 0036): SES now writes node tags (`Op::put_record`,
+keys from 16 up, text as a stable FNV-1a 64-bit hash) and answers
+`Graph::find_tag` from its own tag index, rebuilt at open from the claims'
+tags without reading a payload. An engine `find_by_tag` would replace that
+index one-for-one.
+
 ### F-7 No way to discard a session's pending claims (P3)
 
 Evidence: when an assert fails halfway through a command, the session
@@ -221,6 +227,9 @@ will move its tags there in Phase 1b either way.
 
 SES works better because: a reader profile can never read SES's space tag
 as a weight or name.
+
+Update 2026-12-09: SES node tags use keys from `Tag::FIRST_KEY` (16) up,
+numbered per space. Still not registered with `TagRegistry`.
 
 ### F-9 Revision history of one id as a supported read (P2)
 

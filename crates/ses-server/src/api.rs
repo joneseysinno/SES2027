@@ -3,18 +3,18 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use ses_ports::auth::{
-    LoginRequest, LoginResponse, NewPerson, PersonDto, RefreshRequest, SetPassword, TokenPair,
+    LoginRequest, LoginResponse, NewPerson, PersonDto, Prefs, RefreshRequest, SetPassword, TokenPair,
     UpdatePerson,
 };
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{NodeRef, Principal, SesError, spaces};
+use ses_ports::{ExpectVersion, NodeRef, Principal, SesError, spaces};
 
 use crate::auth::{Auth, Authed};
 
@@ -31,6 +31,7 @@ pub fn private_routes(auth: Arc<Auth>) -> Router {
     Router::new()
         .route("/auth/logout", post(logout))
         .route("/auth/me", get(me))
+        .route("/me/prefs", get(my_prefs).put(save_my_prefs))
         .route("/people", get(list_people).post(create_person))
         .route("/people/{id}", patch(update_person))
         .route("/people/{id}/password", post(set_password))
@@ -106,6 +107,22 @@ async fn logout(
 
 async fn me(Extension(p): Extension<Principal>) -> Json<Principal> {
     Json(p)
+}
+
+async fn my_prefs(
+    State(auth): State<Arc<Auth>>,
+    Extension(p): Extension<Principal>,
+) -> Result<Json<Prefs>, SesError> {
+    blocking(auth, move |a| a.prefs(p.person)).await
+}
+
+async fn save_my_prefs(
+    State(auth): State<Arc<Auth>>,
+    Extension(p): Extension<Principal>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<Prefs>,
+) -> Result<Json<Prefs>, SesError> {
+    blocking(auth, move |a| a.set_prefs(p.person, body, expect)).await
 }
 
 async fn list_people(

@@ -3,6 +3,10 @@
 mod plans;
 mod routes;
 mod service;
+mod store;
+mod legacy;
+
+pub use legacy::converters;
 mod templates;
 
 pub use routes::router;

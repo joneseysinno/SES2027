@@ -9,6 +9,7 @@ pub mod billing;
 pub mod building;
 pub mod cbor;
 pub mod changes;
+pub mod migrate;
 pub mod directory;
 pub mod error;
 pub mod fmt;
@@ -33,7 +34,8 @@ pub use changes::{Change, ChangeLog, ChangesDto, NoChanges};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
 pub use graph::{
-    Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, NewEdge, Op,
+    Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, NewEdge, Op, Record,
+    Tag,
 };
 pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};

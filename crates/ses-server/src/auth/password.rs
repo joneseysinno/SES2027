@@ -33,7 +33,7 @@ impl Auth {
             .cloned()
             .ok_or_else(|| SesError::NotFound("That person does not exist.".into()))?;
         record.password_hash = password_hash;
-        self.graph.apply(vec![Op::put_json(id, &record)?])?;
+        self.graph.apply(vec![Op::put_record(id, &record)?])?;
         self.people.write().insert(id, record);
         self.revoke_sessions(id, own.then_some(actor.session))?;
         Ok(())

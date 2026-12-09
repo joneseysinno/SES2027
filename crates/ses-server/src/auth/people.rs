@@ -44,7 +44,7 @@ impl Auth {
             active: true,
             created_ms: now_ms(),
         };
-        self.graph.apply(vec![Op::put_json(node, &record)?])?;
+        self.graph.apply(vec![Op::put_record(node, &record)?])?;
         let dto = dto_of(node, &record);
         self.people.write().insert(node, record);
         Ok(dto)
@@ -81,7 +81,7 @@ impl Auth {
             ));
         }
 
-        self.graph.apply(vec![Op::put_json(id, &record)?])?;
+        self.graph.apply(vec![Op::put_record(id, &record)?])?;
         let dto = dto_of(id, &record);
         self.people.write().insert(id, record.clone());
         if was_active && !record.active {

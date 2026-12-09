@@ -11,76 +11,12 @@
 
 use std::sync::Arc;
 
-use serde::{Deserialize, Serialize};
 use ses_ports::{
-    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl, WorkTag,
+    Endpoint, Graph, NewEdge, NodeRef, Op, SesError, SesResult, SpaceDecl,
 };
 
-use crate::dto::*;
 
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct ClientRec {
-    /// Stored flat, so records written before contacts had more than a name,
-    /// an email and notes still read (the other fields default to blank).
-    #[serde(flatten)]
-    pub(super) info: ContactFields,
-    /// Indexed for duplicate lookup (`Graph::find`). Derived from `info.name`.
-    #[serde(default)]
-    pub(super) name_key: String,
-    pub(super) created_at: i64,
-    #[serde(default)]
-    pub(super) updated_at: i64,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct ProjectRec {
-    pub(super) code: String,
-    pub(super) name: String,
-    pub(super) description: String,
-    pub(super) status: ProjectStatus,
-    pub(super) client: NodeRef,
-    pub(super) created_at: i64,
-    pub(super) created_by: NodeRef,
-    #[serde(default)]
-    pub(super) site: ProjectSite,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct TaskRec {
-    pub(super) name: String,
-    pub(super) description: String,
-    pub(super) status: TaskStatus,
-    pub(super) project: NodeRef,
-    pub(super) created_at: i64,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct TimeRec {
-    pub(super) project: NodeRef,
-    pub(super) task: NodeRef,
-    pub(super) person: NodeRef,
-    pub(super) date: String,
-    pub(super) minutes: u32,
-    pub(super) note: String,
-    pub(super) billable: bool,
-    pub(super) status: TimeStatus,
-    pub(super) reject_reason: Option<String>,
-    /// The invoice line that bills this entry, once drawn.
-    pub(super) drawn: Option<NodeRef>,
-    pub(super) approved_by: Option<NodeRef>,
-    pub(super) updated_at: i64,
-    /// The step and rate it is for (empty on older entries).
-    #[serde(flatten, default)]
-    pub(super) tag: WorkTag,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct ActivityRec {
-    pub(super) project: NodeRef,
-    pub(super) actor: NodeRef,
-    pub(super) summary: String,
-    pub(super) at: i64,
-}
+pub(super) use super::store::{ActivityRec, ClientRec, ProjectRec, Stored, TaskRec, TimeRec};
 
 pub struct ProjectService {
     pub(super) graph: Arc<dyn Graph>,
@@ -142,17 +78,11 @@ impl ProjectService {
         self
     }
 
-    pub(super) fn load<T: serde::de::DeserializeOwned>(
-        &self,
-        node: NodeRef,
-        space: SpaceDecl,
-        what: &str,
-    ) -> SesResult<T> {
-        if node.space != space.id {
+    pub(super) fn load<T: Stored>(&self, node: NodeRef, space: SpaceDecl, what: &str) -> SesResult<T> {
+        if node.space != space.id || T::SPACE.id != space.id {
             return Err(SesError::Invalid(format!("That is not a {what}")));
         }
-        self.graph
-            .get_json(&node)?
+        T::read(self.graph.as_ref(), node)?
             .ok_or_else(|| SesError::NotFound(format!("{what} not found")))
     }
 }

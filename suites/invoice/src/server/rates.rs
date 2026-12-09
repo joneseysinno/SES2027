@@ -1,11 +1,10 @@
 use std::collections::HashMap;
 
-use ses_ports::{
-    Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
-};
+use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use super::money::{from_cents, to_cents};
 use super::service::{ClassRec, InvoiceService, RateRec, ScheduleRec};
+use super::store::{Persist, link, refs};
 use crate::dto::*;
 use crate::kinds;
 
@@ -16,7 +15,7 @@ impl InvoiceService {
             let Some(node) = edge.role("rate") else {
                 continue;
             };
-            if let Some(rec) = self.graph.get_json::<RateRec>(&node)?
+            if let Some(rec) = RateRec::read(&*self.graph, node)?
                 && rec.class.is_empty()
             {
                 if best
@@ -49,7 +48,7 @@ impl InvoiceService {
     pub fn list_rates(&self, p: &Principal) -> SesResult<Vec<RateDto>> {
         Self::require_view(p)?;
         let mut latest: HashMap<NodeRef, (NodeRef, RateRec)> = HashMap::new();
-        for (node, rec) in self.graph.list_json::<RateRec>(spaces::RATE)? {
+        for (node, rec) in RateRec::list(&*self.graph)? {
             if !rec.class.is_empty() {
                 continue;
             }
@@ -88,14 +87,9 @@ impl InvoiceService {
             class,
         };
         self.graph.apply(vec![
-            Op::put_json(node, &rec)?,
-            Op::Link(NewEdge::new(
-                kinds::RATE,
-                vec![
-                    Endpoint::new("rate", node),
-                    Endpoint::new("project", project),
-                ],
-            )),
+            rec.body_op(node)?,
+            link(kinds::RATE, "rate", node, "project", project),
+            link(refs::SET_BY, "rate", node, "person", p.person),
         ])?;
         Ok(Self::rate_dto(&rec))
     }
@@ -127,7 +121,7 @@ fn check_cents(cents: i64) -> SesResult<()> {
 
 impl InvoiceService {
     fn schedule_rec(&self) -> SesResult<(Option<NodeRef>, ScheduleRec)> {
-        let mut found = self.graph.list_json::<ScheduleRec>(spaces::RATE_SCHEDULE)?;
+        let mut found = ScheduleRec::list(&*self.graph)?;
         found.sort_by_key(|(n, r)| (r.updated_at, *n));
         match found.pop() {
             Some((n, r)) => Ok((Some(n), r)),
@@ -237,7 +231,11 @@ impl InvoiceService {
             updated_at: now_ms(),
         };
         let mut ops: Vec<Op> = expect.op(node).into_iter().collect();
-        ops.push(Op::put_json(node, &rec)?);
+        ops.push(rec.body_op(node)?);
+        for e in self.graph.edges_at(&node, Some(refs::UPDATED_BY))? {
+            ops.push(Op::Unlink(e.id));
+        }
+        ops.push(link(refs::UPDATED_BY, "schedule", node, "person", p.person));
         self.graph.apply(ops)?;
         let dto = self.schedule_now()?;
         self.changes
@@ -253,7 +251,7 @@ impl InvoiceService {
             let Some(node) = edge.role("rate") else {
                 continue;
             };
-            if let Some(rec) = self.graph.get_json::<RateRec>(&node)?
+            if let Some(rec) = RateRec::read(&*self.graph, node)?
                 && !rec.class.is_empty()
             {
                 let key = rec.class.to_ascii_lowercase();
@@ -343,14 +341,9 @@ impl InvoiceService {
             class,
         };
         self.graph.apply(vec![
-            Op::put_json(node, &rec)?,
-            Op::Link(NewEdge::new(
-                kinds::RATE,
-                vec![
-                    Endpoint::new("rate", node),
-                    Endpoint::new("project", project),
-                ],
-            )),
+            rec.body_op(node)?,
+            link(kinds::RATE, "rate", node, "project", project),
+            link(refs::SET_BY, "rate", node, "person", p.person),
         ])?;
         self.rates_of(project)
     }

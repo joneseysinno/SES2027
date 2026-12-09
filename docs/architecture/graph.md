@@ -20,7 +20,12 @@ crate that touches storage; how it maps onto the ledger is in
   ledger's claim id; text form `4.<32 hex digits>`): one record. New
   records use the compact codec: `Op::put_cbor` / `graph.get_cbor::<T>`
   (`ses_ports::cbor`, minicbor numbered fields behind marker byte 0xC5 and
-  a version byte). Older ones use `Op::put_json` / `get_json`.
+  a version byte). Older ones still use `Op::put_json` / `get_json`; that
+  door is being removed (ADR 0036) and no new file may call it
+  (`crates/ses-ports/tests/no_new_json_store.rs`). References go on edges,
+  not in the payload. A new record implements `ses_ports::Record`
+  (CBOR body + `tags()`), is written with `Op::put_record` and found with
+  `graph.find_tag(space, Tag::text(KEY, ..))`.
   `graph.history(&node)` returns every payload since the last delete.
 * **Edge**: a named relationship with *roles*, e.g. kind
   `criteria.supersedes` with roles `newer` and `older`. An edge may join more

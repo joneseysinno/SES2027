@@ -1,5 +1,7 @@
 //! What SES keeps in memory beside the ledger: which nodes are live in each
-//! space, and field indexes for [`ses_ports::Graph::find`].
+//! space, the tag index for [`ses_ports::Graph::find_tag`] (read from claim
+//! tags, never from payloads), and the legacy JSON field indexes for
+//! [`ses_ports::Graph::find`], which go with the JSON records (ADR 0036).
 //!
 //! infinite-db 0.5 has no "live ids of a scope" read and treats payloads as
 //! opaque, so these two answers are SES's own. Both are rebuilt from the
@@ -14,13 +16,49 @@ use std::collections::{BTreeSet, HashMap};
 
 use infinite_db::Claim;
 use serde_json::Value;
-use ses_ports::NodeRef;
+use ses_ports::{NodeRef, Tag};
 use ses_ports::node::spaces::RESERVED_SPACE_MIN;
 
 #[derive(Default)]
 pub(crate) struct Catalog {
     live: HashMap<u16, BTreeSet<NodeRef>>,
     fields: HashMap<(u16, String), FieldIndex>,
+    tags: TagIndex,
+}
+
+/// Live nodes by (space, tag key, tag value), from the claims' own tags.
+#[derive(Default)]
+pub(crate) struct TagIndex {
+    by_tag: HashMap<(u16, Tag), BTreeSet<NodeRef>>,
+    by_node: HashMap<NodeRef, Vec<Tag>>,
+}
+
+impl TagIndex {
+    fn set(&mut self, node: NodeRef, tags: &[Tag]) {
+        if let Some(old) = self.by_node.remove(&node) {
+            for t in old {
+                if let Some(set) = self.by_tag.get_mut(&(node.space, t)) {
+                    set.remove(&node);
+                    if set.is_empty() {
+                        self.by_tag.remove(&(node.space, t));
+                    }
+                }
+            }
+        }
+        if !tags.is_empty() {
+            for t in tags {
+                self.by_tag.entry((node.space, *t)).or_default().insert(node);
+            }
+            self.by_node.insert(node, tags.to_vec());
+        }
+    }
+
+    fn lookup(&self, space: u16, tag: Tag) -> Vec<NodeRef> {
+        self.by_tag
+            .get(&(space, tag))
+            .map(|s| s.iter().copied().collect())
+            .unwrap_or_default()
+    }
 }
 
 #[derive(Default)]
@@ -78,11 +116,9 @@ impl Catalog {
         for (id, claim) in latest {
             if !claim.tombstone() {
                 let space = claim.scope().0 as u16;
-                catalog
-                    .live
-                    .entry(space)
-                    .or_default()
-                    .insert(NodeRef::new(space, id));
+                let node = NodeRef::new(space, id);
+                catalog.live.entry(space).or_default().insert(node);
+                catalog.tags.set(node, &crate::claims::node_tags(claim));
             }
         }
         catalog
@@ -93,6 +129,10 @@ impl Catalog {
             .get(&space)
             .map(|s| s.iter().copied().collect())
             .unwrap_or_default()
+    }
+
+    pub(crate) fn tagged(&self, space: u16, tag: Tag) -> Vec<NodeRef> {
+        self.tags.lookup(space, tag)
     }
 
     pub(crate) fn field(&self, space: u16, field: &str) -> Option<&FieldIndex> {
@@ -112,8 +152,9 @@ impl Catalog {
         self.fields.insert((space, field.to_string()), index);
     }
 
-    pub(crate) fn put(&mut self, node: NodeRef, payload: &[u8]) {
+    pub(crate) fn put(&mut self, node: NodeRef, payload: &[u8], tags: &[Tag]) {
         self.live.entry(node.space).or_default().insert(node);
+        self.tags.set(node, tags);
         let parsed = parse(payload);
         for ((space, field), index) in self.fields.iter_mut() {
             if *space == node.space {
@@ -126,6 +167,7 @@ impl Catalog {
         if let Some(set) = self.live.get_mut(&node.space) {
             set.remove(&node);
         }
+        self.tags.set(node, &[]);
         for ((space, _), index) in self.fields.iter_mut() {
             if *space == node.space {
                 index.set(node, None);

@@ -60,3 +60,22 @@ pub struct UpdatePerson {
 pub struct SetPassword {
     pub password: String,
 }
+
+/// A person's own UI preferences (`GET/PUT /api/me/prefs`). Stored as a
+/// compact node in the graph; this JSON is only the wire form.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prefs {
+    /// Home dashboard ids the person turned off. New dashboards stay
+    /// visible until hidden.
+    #[serde(default)]
+    pub hidden_home_dashboards: Vec<String>,
+    /// The prefs node's graph version: 0 until the person first saves.
+    /// Send it back as `?version=` so a save on top of another is refused.
+    #[serde(default)]
+    pub version: u64,
+}
+
+/// Change-feed key for one person's prefs.
+pub fn prefs_key(person: NodeRef) -> String {
+    format!("me/prefs/{person}")
+}

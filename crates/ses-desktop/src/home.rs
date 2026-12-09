@@ -4,9 +4,12 @@ use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::client::{ApiClient, ApiError};
 use ses_ports::Principal;
+use ses_ports::auth::{Prefs, prefs_key};
+use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Button, ClickableRow, Commands, EmptyState, Page, Pod, ProjectLabel, Row, Stat, Stats,
-    Table, Tone, fmt_money, hours_minutes, project_path, show, use_get_when,
+    Badge, Button, ClickableRow, Commands, Doc, DocSpec, EmptyState, Page, Pod, ProjectLabel, Row,
+    Stat, Stats, Stored, Table, Tone, fmt_money, hours_minutes, project_path, show, use_doc,
+    use_get_when,
 };
 use suite_analysis::dto::CalculatorInfo;
 use suite_invoice::dto::{InvoiceStatus, InvoiceSummary};
@@ -64,8 +67,16 @@ pub fn Home() -> Element {
     let api = use_context::<ApiClient>();
     let available = available(&me);
 
-    let hidden = use_signal(|| {
-        settings::hidden_home_dashboards(&api.base_url(), me.person)
+    // Which dashboards are hidden is the person's prefs node on the server
+    // (ADR 0036), loaded and saved through the shared document store.
+    let server_url = api.base_url();
+    let person = me.person;
+    let prefs = use_doc(Some(prefs_key(person)), move || prefs_spec(server_url, person));
+    let mut hidden = use_signal(Vec::<String>::new);
+    use_effect(move || {
+        if let Some(p) = prefs.and_then(|d| d.get()) {
+            hidden.set(p.hidden_home_dashboards);
+        }
     });
     let mut customizing = use_signal(|| false);
 
@@ -138,8 +149,7 @@ pub fn Home() -> Element {
                                 id: dash.id,
                                 label: dash.label,
                                 hidden,
-                                server_url: api.base_url(),
-                                person: me.person,
+                                prefs,
                             }
                         }
                     }
@@ -172,13 +182,49 @@ pub fn Home() -> Element {
     }
 }
 
+/// Prefs load and save through `/api/me/prefs`. The node's version is kept
+/// out of the draft so it never looks like an edit. The first load for a
+/// person with no prefs node yet moves what an older version kept in
+/// `settings.json` on this machine onto the node, once.
+fn prefs_spec(server_url: String, person: NodeRef) -> DocSpec<Prefs> {
+    const PATH: &str = "/api/me/prefs";
+    fn bare(mut p: Prefs) -> Stored<Prefs> {
+        let revision = p.version;
+        p.version = 0;
+        Stored { doc: p, revision }
+    }
+    DocSpec::new(
+        move |api: ApiClient| {
+            let server_url = server_url.clone();
+            async move {
+                let current: Prefs = api.get(PATH).await?;
+                if current.version == 0 {
+                    if let Some(hidden) = settings::legacy_hidden_home_dashboards(&server_url, person)
+                    {
+                        let body = Prefs {
+                            hidden_home_dashboards: hidden,
+                            version: 0,
+                        };
+                        let path = format!("{PATH}?{}", ses_ports::ExpectVersion::query(0));
+                        return Ok(bare(api.put(&path, &body).await?));
+                    }
+                }
+                Ok(bare(current))
+            }
+        },
+        |api: ApiClient, p: Prefs, version| async move {
+            let path = format!("{PATH}?{}", ses_ports::ExpectVersion::query(version));
+            Ok(bare(api.put(&path, &p).await?))
+        },
+    )
+}
+
 #[component]
 fn CustomizeToggle(
     id: &'static str,
     label: &'static str,
     mut hidden: Signal<Vec<String>>,
-    server_url: String,
-    person: ses_ports::NodeRef,
+    prefs: Option<Doc<Prefs>>,
 ) -> Element {
     let checked = !is_hidden(&hidden(), id);
     let id_owned = id.to_string();
@@ -194,7 +240,10 @@ fn CustomizeToggle(
                     } else if !next.iter().any(|h| h == &id_owned) {
                         next.push(id_owned.clone());
                     }
-                    settings::set_hidden_home_dashboards(&server_url, person, next.clone());
+                    if let Some(doc) = prefs {
+                        let saved = next.clone();
+                        doc.edit(move |p| p.hidden_home_dashboards = saved);
+                    }
                     hidden.set(next);
                 },
             }

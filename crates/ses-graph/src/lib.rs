@@ -17,8 +17,8 @@
 //!   after any command that changes relationships (about 0.1 ms).
 //! * **Versions** are counted from the ledger: the number of stored revisions
 //!   since the node was last deleted. No counter is kept anywhere.
-//! * **list / find** come from [`catalog`], SES's in-memory view rebuilt from
-//!   the ledger at open.
+//! * **list / find / find_tag** come from [`catalog`], SES's in-memory view
+//!   rebuilt from the ledger at open. `find_tag` reads claim tags only.
 //!
 //! Engine behaviour that shaped this crate, and what would make it simpler or
 //! faster, is logged in `docs/infinite-db/feedback.md`.
@@ -26,6 +26,7 @@
 mod catalog;
 mod claims;
 mod lens;
+pub mod migrate;
 mod tx;
 
 #[cfg(test)]
@@ -329,6 +330,11 @@ impl Graph for GraphDb {
 
     fn find(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
         self.find_field(space, field, value)
+    }
+
+    fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
+        self.check_declared(space.id)?;
+        Ok(self.catalog.read().tagged(space.id, tag))
     }
 
     fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>> {

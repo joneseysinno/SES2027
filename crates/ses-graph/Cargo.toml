@@ -14,7 +14,9 @@ infinite-db-reader = { workspace = true }
 parking_lot = "0.12"
 rand = { workspace = true }
 tracing = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+minicbor = { workspace = true }
 tempfile = "3"

@@ -15,13 +15,13 @@
 //!   if a day would go over (a timer left running overnight), nothing is
 //!   saved and the person enters the real time instead.
 
+use super::store::Stored;
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize};
 use ses_ports::fmt::{local_date, next_local_midnight};
 use ses_ports::{
-    EditTimer, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SavedTime, Segment, SesError,
-    SesResult, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, now_ms, segments_elapsed,
+    EditTimer, Endpoint, NewEdge, NodeRef, Op, Principal, SavedTime, Segment, SesError,
+    SesResult, StartTimer, StopTimer, TimerDto, TimerOutcome, now_ms, segments_elapsed,
     spaces,
 };
 
@@ -33,21 +33,7 @@ use super::service::{ProjectRec, ProjectService, TaskRec, TimeRec};
 /// Offsets beyond these are not real time zones.
 const MAX_OFFSET: i32 = 14 * 60;
 
-#[derive(Serialize, Deserialize, Clone)]
-pub(super) struct TimerRec {
-    /// Indexed: a person's timer is found by this.
-    pub(super) person: NodeRef,
-    pub(super) project: NodeRef,
-    pub(super) task: NodeRef,
-    #[serde(flatten, default)]
-    pub(super) tag: WorkTag,
-    pub(super) billable: bool,
-    #[serde(default)]
-    pub(super) note: String,
-    #[serde(default)]
-    pub(super) segments: Vec<Segment>,
-    pub(super) updated_at: i64,
-}
+pub(super) use super::store::TimerRec;
 
 impl TimerRec {
     fn running(&self) -> bool {
@@ -100,12 +86,11 @@ pub(super) fn minutes_by_day(by_day: &BTreeMap<String, i64>) -> Vec<(String, u32
 
 impl ProjectService {
     fn find_timer(&self, person: NodeRef) -> SesResult<Option<(NodeRef, TimerRec)>> {
-        for node in self
-            .graph
-            .find(spaces::TIMER, "person", &person.to_string())?
-        {
-            if let Some(rec) = self.graph.get_json::<TimerRec>(&node)?
-                && rec.person == person
+        // A person's timer is the one linked to them by `time.timer`.
+        for edge in self.graph.edges_at(&person, Some(kinds::TIMER_ON))? {
+            let Some(node) = edge.role("timer") else { continue };
+            if edge.role("person") == Some(person)
+                && let Some(rec) = TimerRec::read(self.graph.as_ref(), node)?
             {
                 return Ok(Some((node, rec)));
             }
@@ -114,14 +99,10 @@ impl ProjectService {
     }
 
     fn timer_dto(&self, id: NodeRef, rec: &TimerRec, now: i64) -> SesResult<TimerDto> {
-        let task_name = self
-            .graph
-            .get_json::<TaskRec>(&rec.task)?
+        let task_name = TaskRec::read(self.graph.as_ref(), rec.task)?
             .map(|t| t.name)
             .unwrap_or_default();
-        let (project_code, project_name) = self
-            .graph
-            .get_json::<ProjectRec>(&rec.project)?
+        let (project_code, project_name) = ProjectRec::read(self.graph.as_ref(), rec.project)?
             .map(|p| (p.code, p.name))
             .unwrap_or_default();
         Ok(TimerDto {
@@ -158,7 +139,7 @@ impl ProjectService {
         for task in self.task_nodes(project)? {
             for edge in self.graph.edges_at(&task, Some(kinds::TIMER_ON))? {
                 if let Some(node) = edge.role("timer")
-                    && let Some(rec) = self.graph.get_json::<TimerRec>(&node)?
+                    && let Some(rec) = TimerRec::read(self.graph.as_ref(), node)?
                 {
                     out.push(self.timer_dto(node, &rec, now)?);
                 }
@@ -217,12 +198,11 @@ impl ProjectService {
                 status: TimeStatus::Draft,
                 reject_reason: None,
                 drawn: None,
-                approved_by: None,
                 updated_at: now,
                 tag: rec.tag.clone(),
             };
             let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
-            ops.push(Op::put_json(id, &entry)?);
+            ops.push(entry.body_op(id)?);
             ops.push(Op::Link(NewEdge::new(
                 kinds::TIME_LOGS,
                 vec![
@@ -280,7 +260,7 @@ impl ProjectService {
             updated_at: now,
         };
         let node = self.graph.alloc_node(spaces::TIMER)?;
-        ops.push(Op::put_json(node, &rec)?);
+        ops.push(rec.body_op(node)?);
         ops.push(Op::Link(NewEdge::new(
             kinds::TIMER_ON,
             vec![
@@ -311,7 +291,7 @@ impl ProjectService {
             last.end = Some(now.max(last.start));
         }
         rec.updated_at = now;
-        self.graph.apply(vec![Op::put_json(node, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(node)?])?;
         Ok(TimerOutcome {
             saved: Vec::new(),
             timer: Some(self.timer_dto(node, &rec, now)?),
@@ -329,7 +309,7 @@ impl ProjectService {
             });
         }
         rec.updated_at = now;
-        self.graph.apply(vec![Op::put_json(node, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(node)?])?;
         Ok(TimerOutcome {
             saved: Vec::new(),
             timer: Some(self.timer_dto(node, &rec, now)?),
@@ -352,7 +332,7 @@ impl ProjectService {
             rec.note = clip(&n);
         }
         rec.updated_at = now;
-        self.graph.apply(vec![Op::put_json(node, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(node)?])?;
         Ok(TimerOutcome {
             saved: Vec::new(),
             timer: Some(self.timer_dto(node, &rec, now)?),

@@ -1,11 +1,12 @@
 use ses_ports::{
-    Draw, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Draw, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 use time::Duration;
 
 use super::money::{from_cents, line_cents, to_cents};
 use super::pdf;
 use super::service::{InvoiceRec, InvoiceService, LineRec, Stored, fmt_date, parse_date, today};
+use super::store::{Persist, link, refs};
 use crate::dto::*;
 use crate::kinds;
 
@@ -17,12 +18,12 @@ impl InvoiceService {
     ) -> SesResult<Vec<InvoiceSummary>> {
         Self::require_view(p)?;
         let invoices: Vec<(NodeRef, InvoiceRec)> = match project {
-            None => self.graph.list_json::<InvoiceRec>(spaces::INVOICE)?,
+            None => InvoiceRec::list(&*self.graph)?,
             Some(project) => {
                 let mut out = Vec::new();
                 for edge in self.graph.edges_at(&project, Some(kinds::BILLS))? {
                     if let Some(id) = edge.role("invoice") {
-                        if let Some(rec) = self.graph.get_json::<InvoiceRec>(&id)? {
+                        if let Some(rec) = InvoiceRec::read(&*self.graph, id)? {
                             out.push((id, rec));
                         }
                     }
@@ -221,17 +222,12 @@ impl InvoiceService {
         };
 
         let mut ops = vec![
-            Op::put_json(invoice, &rec)?,
-            Op::Link(NewEdge::new(
-                kinds::BILLS,
-                vec![
-                    Endpoint::new("invoice", invoice),
-                    Endpoint::new("project", new.project),
-                ],
-            )),
+            rec.body_op(invoice)?,
+            link(kinds::BILLS, "invoice", invoice, "project", new.project),
+            link(refs::CREATED_BY, "invoice", invoice, "person", p.person),
         ];
         for (line, line_rec) in line_nodes.iter().zip(&line_recs) {
-            ops.push(Op::put_json(*line, line_rec)?);
+            ops.push(line_rec.body_op(*line)?);
             ops.push(Op::Link(NewEdge::new(
                 kinds::LINE,
                 vec![
@@ -338,9 +334,12 @@ impl InvoiceService {
         let prefix = format!("INV-{year}-");
         let last = self
             .graph
-            .list_json::<InvoiceRec>(spaces::INVOICE)?
-            .iter()
-            .filter_map(|(_, r)| {
+            .list(spaces::INVOICE)?
+            .into_iter()
+            .filter_map(|(id, bytes)| InvoiceRec::from_body(&*self.graph, id, &bytes).ok())
+            .collect::<Vec<_>>()
+            .into_iter()
+            .filter_map(|r| {
                 r.number
                     .as_deref()?
                     .strip_prefix(&prefix)?
@@ -356,7 +355,7 @@ impl InvoiceService {
         rec.issue_date = Some(fmt_date(issue));
         rec.due_date = Some(fmt_date(due));
         rec.terms_days = terms;
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(id)?])?;
         if let Err(e) =
             self.activity
                 .record(rec.project, p.person, &format!("issued invoice {number}"))
@@ -395,7 +394,7 @@ impl InvoiceService {
         rec.status = Stored::Void;
         rec.void_reason = Some(reason);
         // Mark void first: a failure after this leaves hours locked, never billed twice.
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(id)?])?;
         let entries: Vec<NodeRef> = self.lines_of(id)?.iter().map(|(_, l)| l.entry).collect();
         self.time.release(&entries)?;
         if let Some(number) = &rec.number {

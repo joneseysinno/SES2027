@@ -728,3 +728,198 @@ fn a_higraph_is_read_from_flat_relationships() {
     assert_eq!(v.report.unresolved, vec![s1]);
     assert_eq!(v.parent_of(&s1), None);
 }
+
+// --- records and tags (ADR 0036) -------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct Client {
+    #[n(0)]
+    name: String,
+    #[n(1)]
+    email: String,
+}
+
+const EMAIL: u32 = ses_ports::Tag::FIRST_KEY;
+
+impl ses_ports::Record for Client {
+    fn tags(&self) -> Vec<ses_ports::Tag> {
+        vec![ses_ports::Tag::text(EMAIL, &self.email)]
+    }
+}
+
+#[test]
+fn records_are_found_by_claim_tags_through_updates_deletes_and_reopen() {
+    use ses_ports::{GraphExt, Tag};
+    let dir = tempfile::tempdir().unwrap();
+    let a;
+    {
+        let g = open(&dir);
+        a = g.alloc_node(THING).unwrap();
+        let rec = Client {
+            name: "Acme".into(),
+            email: "Office@Acme.com".into(),
+        };
+        g.apply(vec![Op::put_record(a, &rec).unwrap()]).unwrap();
+        assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "office@acme.com")).unwrap(), vec![a]);
+        assert_eq!(g.get_record::<Client>(&a).unwrap(), Some(rec));
+        // The payload is CBOR with no field names in it.
+        let bytes = g.get(&a).unwrap().unwrap();
+        assert!(ses_ports::cbor::is_cbor(&bytes));
+        assert!(!bytes.windows(5).any(|w| w == b"email"));
+
+        let rec = Client {
+            name: "Acme".into(),
+            email: "billing@acme.com".into(),
+        };
+        g.apply(vec![Op::put_record(a, &rec).unwrap()]).unwrap();
+        assert!(g.find_tag(THING, Tag::text(EMAIL, "office@acme.com")).unwrap().is_empty());
+        assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap(), vec![a]);
+        assert!(g.find_tag(OTHER, Tag::text(EMAIL, "billing@acme.com")).unwrap().is_empty());
+    }
+    // Rebuilt at open from the claims' tags alone.
+    let g = open(&dir);
+    assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap(), vec![a]);
+    assert_eq!(g.list_records::<Client>(THING).unwrap().len(), 1);
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap().is_empty());
+}
+
+#[test]
+fn reserved_tag_keys_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = g.alloc_node(THING).unwrap();
+    let err = g
+        .apply(vec![Op::Put {
+            node: a,
+            payload: vec![1],
+            tags: vec![ses_ports::Tag::number(1, 5)],
+        }])
+        .unwrap_err();
+    assert!(err.to_string().contains("reserved"), "{err}");
+}
+
+// --- copy-and-convert (ADR 0036) -------------------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct OldClient {
+    name: String,
+    email: String,
+}
+
+fn convert_client(_: NodeRef, bytes: &[u8]) -> Result<ses_ports::migrate::Converted, String> {
+    ses_ports::migrate::Converter::check::<OldClient, Client>(
+        bytes,
+        |o| Client {
+            name: o.name,
+            email: o.email,
+        },
+        |r| OldClient {
+            name: r.name.clone(),
+            email: r.email.clone(),
+        },
+    )
+}
+
+#[test]
+fn copy_convert_replays_history_converts_json_and_keeps_ids_and_links() {
+    use ses_ports::migrate::Converter;
+    use ses_ports::{GraphExt, Tag};
+    let old_dir = tempfile::tempdir().unwrap();
+    let new_dir = tempfile::tempdir().unwrap();
+    let (a, b, gone, other, edge);
+    {
+        let g = open(&old_dir);
+        a = g.alloc_node(THING).unwrap();
+        b = g.alloc_node(THING).unwrap();
+        gone = g.alloc_node(THING).unwrap();
+        other = put(&g, OTHER, "kept as is");
+        let j = |n: &str, e: &str| serde_json::json!({ "name": n, "email": e });
+        g.apply(vec![Op::put_json(a, &j("A", "a@x.co")).unwrap()]).unwrap();
+        g.apply(vec![Op::put_json(a, &j("A2", "a@x.co")).unwrap()]).unwrap();
+        g.apply(vec![
+            Op::put_json(b, &j("B", "b@x.co")).unwrap(),
+            Op::put_json(gone, &j("G", "g@x.co")).unwrap(),
+        ])
+        .unwrap();
+        edge = g
+            .apply(vec![Op::Link(NewEdge::new(
+                "thing.knows",
+                vec![Endpoint::new("from", a), Endpoint::new("to", other)],
+            ))])
+            .unwrap()[0];
+        let dead = g
+            .apply(vec![Op::Link(NewEdge::new(
+                "thing.knows",
+                vec![Endpoint::new("from", b), Endpoint::new("to", other)],
+            ))])
+            .unwrap()[0];
+        g.apply(vec![Op::Unlink(dead)]).unwrap();
+        g.apply(vec![Op::Delete { node: gone }]).unwrap();
+        // Already a record: copied as it is, tags included.
+        g.apply(vec![Op::put_record(b, &Client { name: "B2".into(), email: "b@x.co".into() }).unwrap()])
+            .unwrap();
+    }
+    let conv = [Converter {
+        space: THING,
+        convert: convert_client,
+    }];
+    let report = migrate::copy_convert(old_dir.path(), new_dir.path(), &[THING, OTHER], &conv).unwrap();
+    assert_eq!(report.spaces[&THING.id].converted, 4, "{report}");
+    assert_eq!(report.spaces[&THING.id].live, 2);
+    assert_eq!(report.live_links, 1);
+    let problems = migrate::verify(old_dir.path(), new_dir.path(), &[THING, OTHER], &[THING]).unwrap();
+    assert!(problems.is_empty(), "{problems:?}");
+
+    let g = open(&new_dir);
+    assert_eq!(g.version(&a).unwrap(), 2, "every revision kept");
+    assert_eq!(g.history(&a).unwrap().len(), 2);
+    assert!(g.history(&a).unwrap().iter().all(|p| ses_ports::cbor::is_cbor(p)));
+    assert_eq!(g.get_record::<Client>(&a).unwrap().unwrap().name, "A2");
+    assert_eq!(g.version(&b).unwrap(), 2);
+    assert_eq!(g.get(&gone).unwrap(), None);
+    assert_eq!(g.get(&other).unwrap(), Some(b"\"kept as is\"".to_vec()));
+    assert_eq!(g.edge(edge).unwrap().unwrap().role("to"), Some(other), "same edge id");
+    assert_eq!(g.edges_at(&b, None).unwrap().len(), 0);
+    let mut found = g.find_tag(THING, Tag::text(EMAIL, "a@x.co")).unwrap();
+    found.sort();
+    assert_eq!(found, vec![a]);
+    assert!(migrate::json_left(&g, &[THING]).unwrap().is_empty());
+
+    // A second run never writes over a ledger.
+    assert!(migrate::copy_convert(old_dir.path(), new_dir.path(), &[THING, OTHER], &conv).is_err());
+}
+
+#[test]
+fn a_conversion_that_would_lose_data_stops_the_migration() {
+    use ses_ports::migrate::{Converted, Converter};
+    fn lossy(_: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
+        Converter::check::<OldClient, Client>(
+            bytes,
+            |o| Client {
+                name: o.name,
+                email: String::new(),
+            },
+            |r| OldClient {
+                name: r.name.clone(),
+                email: r.email.clone(),
+            },
+        )
+    }
+    let old_dir = tempfile::tempdir().unwrap();
+    let new_dir = tempfile::tempdir().unwrap();
+    {
+        let g = open(&old_dir);
+        let a = g.alloc_node(THING).unwrap();
+        g.apply(vec![Op::put_json(a, &serde_json::json!({"name": "A", "email": "a@x.co"})).unwrap()])
+            .unwrap();
+    }
+    let err = migrate::copy_convert(
+        old_dir.path(),
+        new_dir.path(),
+        &[THING, OTHER],
+        &[Converter { space: THING, convert: lossy }],
+    )
+    .unwrap_err();
+    assert!(err.to_string().contains("would change the record"), "{err}");
+}

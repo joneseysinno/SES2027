@@ -65,7 +65,7 @@ pub(crate) fn base_config() -> Config {
 #[component]
 fn App() -> Element {
     let api = use_context_provider(|| {
-        let api = ApiClient::new(settings::load().server_url);
+        let api = ApiClient::new(settings::server_url());
         // Keep the refresh token in the OS credential store, and only there.
         api.on_tokens_changed(|tokens| match tokens {
             Some(t) if !t.refresh.is_empty() => vault::save(&t.refresh),

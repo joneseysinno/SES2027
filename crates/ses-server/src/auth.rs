@@ -1,15 +1,18 @@
 //! People, sessions, and sign-in.
 //!
-//! People and sessions are nodes in the graph (spaces `person` and `session`).
-//! Passwords are Argon2id hashes in the person payload. A sign-in gives the
+//! People and sessions are nodes in the graph (spaces `person` and `session`),
+//! stored as CBOR records; a session belongs to its person by a `session.of`
+//! edge. Passwords are Argon2id hashes in the person record. A sign-in gives the
 //! client a short-lived access token (held only in server memory) and a
 //! long-lived refresh token (`"<session ref>.<secret>"`). Only a hash of the
 //! secret is stored. Every refresh rotates the secret, and presenting a stale
 //! secret revokes the whole session because that means the token was copied.
 
+mod legacy;
 mod lockout;
 mod password;
 mod people;
+mod prefs;
 mod session;
 
 #[cfg(test)]
@@ -20,7 +23,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Mutex, RwLock};
-use serde::{Deserialize, Serialize};
 use ses_ports::auth::{LoginResponse, NewPerson};
 use ses_ports::{Graph, GraphExt, NodeRef, Principal, Role, SesResult, spaces};
 
@@ -35,23 +37,59 @@ pub const SESSION_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 const MAX_FAILURES: u32 = 5;
 const LOCKOUT: Duration = Duration::from_secs(60);
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A person (space `person`), stored as numbered-field CBOR. Field numbers
+/// are forever.
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub struct PersonRecord {
+    #[n(0)]
     pub name: String,
+    #[n(1)]
     pub email: String,
+    #[n(2)]
     pub password_hash: String,
+    #[n(3)]
     pub roles: Vec<Role>,
+    #[n(4)]
     pub active: bool,
+    #[n(5)]
     pub created_ms: i64,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Tag keys on person nodes.
+pub const TAG_EMAIL: u32 = ses_ports::Tag::FIRST_KEY;
+pub const TAG_ACTIVE: u32 = ses_ports::Tag::FIRST_KEY + 1;
+
+impl ses_ports::Record for PersonRecord {
+    fn tags(&self) -> Vec<ses_ports::Tag> {
+        vec![
+            ses_ports::Tag::text(TAG_EMAIL, &self.email),
+            ses_ports::Tag::flag(TAG_ACTIVE, self.active),
+        ]
+    }
+}
+
+/// A sign-in session (space `session`). Whose it is is the `session.of`
+/// edge (`session` → `person`), not a field.
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
 pub(super) struct SessionRecord {
-    pub(super) person: NodeRef,
+    #[n(0)]
     pub(super) secret_hash: String,
+    #[n(1)]
     pub(super) created_ms: i64,
+    #[n(2)]
     pub(super) expires_ms: i64,
+    #[n(3)]
     pub(super) revoked: bool,
+}
+
+impl ses_ports::Record for SessionRecord {}
+
+/// Edge kind tying a session to its person.
+pub const SESSION_OF: &str = "session.of";
+
+/// How people and sessions stored as JSON are converted (ADR 0036).
+pub fn converters() -> Vec<ses_ports::migrate::Converter> {
+    legacy::converters()
 }
 
 pub(super) struct AccessEntry {
@@ -89,11 +127,13 @@ pub struct Auth {
     pub(super) dummy_hash: String,
     /// Development only: admit every request as the first administrator.
     pub(super) dev_bypass: bool,
+    /// Where saves of a person's prefs are announced.
+    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 impl Auth {
     pub fn new(graph: Arc<dyn Graph>) -> SesResult<Self> {
-        let loaded = graph.list_json::<PersonRecord>(spaces::PERSON)?;
+        let loaded = graph.list_records::<PersonRecord>(spaces::PERSON)?;
         let people = loaded.into_iter().collect::<HashMap<_, _>>();
         let auth = Self {
             graph,
@@ -105,6 +145,7 @@ impl Auth {
             // does not reveal whether an account exists.
             dummy_hash: hash_password(&random_token(16))?,
             dev_bypass: false,
+            changes: Arc::new(ses_ports::changes::NoChanges),
         };
         auth.purge_dead_sessions()?;
         Ok(auth)
@@ -131,6 +172,12 @@ impl Auth {
             email: normalize_email(email),
             generated_password: generated,
         }))
+    }
+
+    /// Announce prefs saves on the change feed.
+    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
+        self.changes = changes;
+        self
     }
 
     /// Turn the development bypass on or off. See `SES_AUTH_DISABLED`.

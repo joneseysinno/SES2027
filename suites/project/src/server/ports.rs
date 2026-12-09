@@ -1,5 +1,6 @@
+use super::store::{Stored, refs};
 use ses_ports::{
-    ActivityLog, BillableLine, BillableTime, Draw, GraphError, GraphExt, NodeRef, Op, SesError,
+    ActivityLog, BillableLine, BillableTime, Draw, GraphError, NodeRef, Op, SesError,
     SesResult, now_ms, spaces,
 };
 
@@ -18,8 +19,9 @@ impl ActivityLog for ProjectService {
             at: now_ms(),
         };
         let ops = vec![
-            Op::put_json(node, &rec)?,
+            rec.body_op(node)?,
             link(kinds::ACTIVITY_ON, "activity", node, "project", project),
+            link(refs::ACTIVITY_BY, "activity", node, "person", actor),
         ];
         match self.graph.apply(ops) {
             Ok(_) => Ok(()),
@@ -37,7 +39,7 @@ impl ActivityLog for ProjectService {
 impl ses_ports::ProjectLookup for ProjectService {
     fn project_info(&self, project: NodeRef) -> SesResult<ses_ports::ProjectInfo> {
         let rec: ProjectRec = self.load(project, spaces::PROJECT, "project")?;
-        let client = self.graph.get_json::<ClientRec>(&rec.client)?;
+        let client = ClientRec::read(self.graph.as_ref(), rec.client)?;
         Ok(ses_ports::ProjectInfo {
             project,
             code: rec.code,
@@ -87,7 +89,8 @@ impl BillableTime for ProjectService {
             }
             rec.drawn = Some(draw.line);
             rec.updated_at = now_ms();
-            ops.push(Op::put_json(draw.entry, &rec)?);
+            ops.push(rec.body_op(draw.entry)?);
+            ops.push(link(refs::DRAWN, "entry", draw.entry, "line", draw.line));
         }
         self.graph.apply(ops)?;
         Ok(())
@@ -101,7 +104,10 @@ impl BillableTime for ProjectService {
             if rec.drawn.is_some() {
                 rec.drawn = None;
                 rec.updated_at = now_ms();
-                ops.push(Op::put_json(*entry, &rec)?);
+                ops.push(rec.body_op(*entry)?);
+                for e in self.graph.edges_at(entry, Some(refs::DRAWN))? {
+                    ops.push(Op::Unlink(e.id));
+                }
             }
         }
         if !ops.is_empty() {

@@ -11,7 +11,7 @@ use crate::{GraphDb, SESSION_COMMITS, claims, storage};
 
 /// What a successful command changes in the in-memory catalog.
 enum Effect {
-    Put(NodeRef, Vec<u8>),
+    Put(NodeRef, Vec<u8>, Vec<ses_ports::Tag>),
     Delete(NodeRef),
 }
 
@@ -58,8 +58,14 @@ impl GraphDb {
         // 1. Check every step against what is stored now.
         for op in &ops {
             match op {
-                Op::Put { node, payload } => {
+                Op::Put { node, payload, tags } => {
                     self.check_declared(node.space)?;
+                    if let Some(t) = tags.iter().find(|t| t.key < ses_ports::Tag::FIRST_KEY) {
+                        return Err(GraphError::Invalid(format!(
+                            "tag key {} is reserved for the graph",
+                            t.key
+                        )));
+                    }
                     if payload.is_empty() {
                         return Err(GraphError::Invalid("node payload is empty".into()));
                     }
@@ -99,11 +105,15 @@ impl GraphDb {
         for op in ops {
             match op {
                 Op::Expect { .. } => {}
-                Op::Put { node, payload } => {
+                Op::Put {
+                    node,
+                    payload,
+                    tags,
+                } => {
                     let name = self.space_name(node.space)?;
-                    out.push(claims::node_claim(&node, name, payload.clone()));
+                    out.push(claims::node_claim(&node, name, payload.clone(), &tags));
                     live.insert(node, true);
-                    effects.push(Effect::Put(node, payload));
+                    effects.push(Effect::Put(node, payload, tags));
                 }
                 Op::Delete { node } => {
                     let is_live = match live.get(&node) {
@@ -195,7 +205,7 @@ impl GraphDb {
         let mut catalog = self.catalog.write();
         for effect in effects {
             match effect {
-                Effect::Put(node, payload) => catalog.put(node, &payload),
+                Effect::Put(node, payload, tags) => catalog.put(node, &payload, &tags),
                 Effect::Delete(node) => catalog.delete(node),
             }
         }

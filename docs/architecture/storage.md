@@ -1,5 +1,10 @@
 # Storage: SES on the infinite-db ledger
 
+The ledger is the only store. JSON is a generated view (API bodies,
+exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
+The desktop keeps one value outside it, the server URL, in
+`%APPDATA%\SES\server.url`.
+
 Everything SES stores is a claim in one infinite-db 0.5 ledger at
 `<SES_DATA_DIR>/ledger`. Only `crates/ses-graph` calls infinite-db; suites
 use the `Graph` trait ([graph.md](graph.md)). Why: [ADR 0004](../decisions/0004-all-data-through-infinite-db.md).
@@ -16,8 +21,8 @@ of the same id, and a delete is a tombstone revision.
 | scope (`SpaceId`) | the SES space (1 to 999); relationships use 1000 |
 | kind | `ses.<space name>`, or `ses.link.<edge kind>` |
 | endpoints (role, node, polarity, tags) | a relationship's ends; first is the tail, the rest are heads; tag 1 holds the end node's space |
-| tags (u32 → u64) | Phase 1b: small values (status, minutes, rate class) |
-| payload (bytes) | the suite's record (JSON today, compact codec in Phase 1b); edge attributes in a small length-prefixed codec |
+| tags (u32 → u64) | a record's findable values (`Record::tags`): keys from 16 up, numbered per space; text as a stable 64-bit hash |
+| payload (bytes) | the suite's record as numbered-field CBOR (older suites still JSON until ADR 0036 finishes); edge attributes in a small length-prefixed codec |
 | provenance | Phase 2: which inputs (id + revision) a calc result came from |
 
 ## How `Graph` maps onto the ledger
@@ -28,7 +33,8 @@ of the same id, and a delete is a tombstone revision.
 | `get` | `fetch(id)`, latest revision, unless it is a tombstone or in another scope |
 | `version` | count of revisions since the last tombstone |
 | `list(space)` | live ids from the catalog, then `fetch` each |
-| `find(space, field, value)` | catalog field index (built on first use) |
+| `find_tag(space, tag)` | catalog tag index, built at open from the claims' own tags (no payload read) |
+| `find(space, field, value)` | legacy: catalog field index over JSON payloads (built on first use); goes with ADR 0036 |
 | `edges_at(node)` | `incident(node)`, then `fetch` each edge claim |
 | `edge(id)` | `fetch(id)`, latest revision |
 | `apply(ops)` | check all, build all claims, assert, one commit; seal if links changed; update catalog |
@@ -66,3 +72,20 @@ infinite-db or reader bump and update the table in
    and the feedback log updated.
 3. Never compact SES scopes to latest-only. History is the audit trail.
 4. Do not reuse an id across spaces; `apply` refuses it.
+
+## Moving JSON records to CBOR (ADR 0036)
+
+A suite that moves a space off JSON adds a `legacy` module with the old
+JSON shape and a `ses_ports::migrate::Converter` for the space, listed in
+`ses_server::converters()`. From then on the server refuses to start on a
+database that still holds JSON in that space; `ses-server migrate` (with
+the server stopped) replays the ledger into a fresh one, converting, and
+keeps the old one as `ledger.json-era-<time>`. `--dry-run` checks
+everything and changes nothing. See `crates/ses-graph/src/migrate.rs`.
+
+A converter answers, per old revision, the new body and tags, the
+relationships the old fields implied (`links`) and any nodes split out of
+the record (`nodes`, e.g. a plan's cards). Both get content-addressed ids
+(`link_id`, `content_id`), so replaying several revisions of one record
+keeps what is unchanged, removes what a later revision dropped, and never
+makes duplicates. Edge attributes are part of a link's content address.

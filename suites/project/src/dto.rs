@@ -4,10 +4,13 @@ use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
 pub use ses_ports::WorkTag;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum ProjectStatus {
+    #[n(0)]
     Active,
+    #[n(1)]
     Closed,
 }
 
@@ -20,19 +23,27 @@ impl ProjectStatus {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum TaskStatus {
+    #[n(0)]
     Open,
+    #[n(1)]
     Done,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum TimeStatus {
+    #[n(0)]
     Draft,
+    #[n(1)]
     Submitted,
+    #[n(2)]
     Approved,
+    #[n(3)]
     Rejected,
 }
 
@@ -104,13 +115,17 @@ pub struct ProjectDto {
 }
 
 /// Where and what the job is: the Project Master columns after the client.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(default)]
 pub struct ProjectSite {
     /// Project type: house, basement, ICF, lift plan, letter ...
+    #[n(0)]
     pub category: String,
+    #[n(1)]
     pub address: String,
+    #[n(2)]
     pub city: String,
+    #[n(3)]
     pub state: String,
 }
 
