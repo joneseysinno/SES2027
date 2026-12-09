@@ -80,7 +80,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       one centered column, one field per row.
     * Do not add `pod-grid`, `pod-grid3`, `row2`, `ff-grid`, or a side-by-side
       calc column on an analysis sheet. Other suites keep `Fields` and `Row`.
-    See [ADR 0029](docs/decisions/0029-analysis-sheet-layout.md).
+    See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md).
 
 ## Before you finish
 

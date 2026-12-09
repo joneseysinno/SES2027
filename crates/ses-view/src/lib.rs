@@ -35,7 +35,7 @@ pub use controls::{Button, Controls, Mods};
 pub use frame::Frame;
 pub use grid::{Grid, GridUniforms, PlanePoint, WorkPlane, ZeroMode};
 pub use lvec::LVec3;
-pub use make::{DrawPlane, Made, Outline, Seg, Tool};
+pub use make::{DrawPlane, Made, Outline, RelMode, Seg, Tool};
 pub use pick::{BoxField, Field, Hit, PartRef};
 pub use readout::Readout;
 pub use scene::{Level, Node, Piece, Prim, Scene, ScenePick, Tone};

@@ -177,7 +177,7 @@ calculator needs no hand-written form. The retaining wall is the pilot
   data, and a page may pass its own `layout` to `CalcForm`. The screen does
   not use it to place groups side by side. Groups stack in schema order,
   each one a collapsible pod. The sketch is a full-width drawing above
-  them. Inputs sit in one centered column, one field per row (ADR 0029).
+  them. Inputs sit in one centered column, one field per row (ADR 0030).
   A group the description leaves out of `columns` is still shown.
 * **Server**: `GET /api/calc/methods/{id}/schema` and
   `POST /api/calc/methods/{id}/sketch` (body: input JSON) serve the same

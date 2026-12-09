@@ -19,7 +19,7 @@ use ses_ports::{
 use ses_units::System;
 
 use super::DraftService;
-use crate::design::{Design, Face, Group, Part, Place, Source, Value};
+use crate::design::{Design, Face, Group, Part, Place, RelKind, Relate, Source, Value};
 use crate::dto::*;
 use crate::kinds;
 
@@ -116,6 +116,37 @@ fn sits_on_edge(placed: NodeRef, on: NodeRef, pl: &Place) -> NewEdge {
         e = e.attr("locked", "1");
     }
     e
+}
+
+fn relates_edge(part: NodeRef, to: NodeRef, r: &Relate, order: usize) -> NewEdge {
+    let mut e = NewEdge::new(
+        kinds::RELATES,
+        vec![Endpoint::new("part", part), Endpoint::new("to", to)],
+    )
+    .attr("kind", r.kind.name())
+    .attr("own", r.own.name())
+    .attr("face", r.face.name())
+    .attr("order", format!("{order:03}"))
+    .attr("source", source_name(r.source));
+    if !r.offset.trim().is_empty() {
+        e = e.attr("offset", r.offset.clone());
+    }
+    if r.locked {
+        e = e.attr("locked", "1");
+    }
+    e
+}
+
+fn relate_of(e: &Edge, to: String) -> Option<Relate> {
+    Some(Relate {
+        kind: RelKind::from_name(e.attr("kind")?)?,
+        own: Face::from_name(e.attr("own")?)?,
+        to,
+        face: Face::from_name(e.attr("face")?)?,
+        offset: e.attr("offset").unwrap_or("").to_string(),
+        locked: e.attr("locked") == Some("1"),
+        source: source_of(e.attr("source").unwrap_or("")),
+    })
 }
 
 fn place_of(e: &Edge, on: String) -> Option<Place> {
@@ -217,6 +248,19 @@ impl DraftService {
                 }
             }
             part.group = up(n)?;
+            let mut rels: Vec<(String, Relate)> = Vec::new();
+            for e in self.graph.edges_at(n, Some(kinds::RELATES))? {
+                if e.role("part") == Some(*n)
+                    && let Some(r) = e
+                        .role("to")
+                        .and_then(|t| part_id.get(&t))
+                        .and_then(|to| relate_of(&e, to.clone()))
+                {
+                    rels.push((e.attr("order").unwrap_or("").to_string(), r));
+                }
+            }
+            rels.sort_by(|a, b| a.0.cmp(&b.0));
+            part.rels = rels.into_iter().map(|(_, r)| r).collect();
             out.push(part);
         }
         let mut gs = Vec::new();
@@ -362,6 +406,14 @@ impl DraftService {
                     )));
                 }
             }
+            for r in &part.rels {
+                if r.to == part.id || d.part(&r.to).is_none() {
+                    return Err(bad(format!(
+                        "{} relates to {}, which is not another part",
+                        part.id, r.to
+                    )));
+                }
+            }
             if let Some(g) = &part.group
                 && d.group_at(g).is_none()
             {
@@ -398,7 +450,12 @@ impl DraftService {
             .map(|(n, _)| n)
             .chain(old_groups.iter().map(|(n, _)| n))
         {
-            for kind in [kinds::SITS_ON, kinds::MEMBER_OF, kinds::IN_DESIGN] {
+            for kind in [
+                kinds::SITS_ON,
+                kinds::MEMBER_OF,
+                kinds::IN_DESIGN,
+                kinds::RELATES,
+            ] {
                 for e in self.graph.edges_at(n, Some(kind))? {
                     if unlinked.insert(e.id) {
                         ops.push(Op::Unlink(e.id));
@@ -451,6 +508,7 @@ impl DraftService {
             let mut bare = part.clone();
             bare.place = None;
             bare.group = None;
+            bare.rels = vec![];
             ops.push(Op::put_json(
                 n,
                 &PartRec {
@@ -471,6 +529,9 @@ impl DraftService {
             }
             if let Some(g) = &part.group {
                 ops.push(Op::Link(member_edge(n, group_of[g])));
+            }
+            for (k, r) in part.rels.iter().enumerate() {
+                ops.push(Op::Link(relates_edge(n, part_of[&r.to], r, k)));
             }
         }
         for (n, r) in &old_parts {
