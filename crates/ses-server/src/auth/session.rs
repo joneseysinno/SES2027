@@ -1,12 +1,12 @@
 use std::time::Instant;
 
 use ses_ports::auth::{LoginResponse, TokenPair};
-use ses_ports::{GraphExt, NodeRef, Op, SesError, SesResult, now_ms, spaces};
+use ses_ports::{Endpoint, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, now_ms, spaces};
 use subtle::ConstantTimeEq;
 
 use super::password::{hash_secret, random_token, verify_password};
 use super::people::{normalize_email, principal_of};
-use super::{ACCESS_TTL, AccessEntry, Auth, Authed, SESSION_TTL_MS, SessionRecord};
+use super::{ACCESS_TTL, AccessEntry, Auth, Authed, SESSION_OF, SESSION_TTL_MS, SessionRecord};
 
 impl Auth {
     pub fn login(&self, email: &str, password: &str) -> SesResult<LoginResponse> {
@@ -41,13 +41,18 @@ impl Auth {
         let secret = random_token(32);
         let now = now_ms();
         let record = SessionRecord {
-            person: person.0,
             secret_hash: hash_secret(&secret),
             created_ms: now,
             expires_ms: now + SESSION_TTL_MS,
             revoked: false,
         };
-        self.graph.apply(vec![Op::put_json(node, &record)?])?;
+        self.graph.apply(vec![
+            Op::put_record(node, &record)?,
+            Op::Link(NewEdge::new(
+                SESSION_OF,
+                vec![Endpoint::new("session", node), Endpoint::new("person", person.0)],
+            )),
+        ])?;
         let tokens = self.issue(person.0, node, &secret);
         Ok(LoginResponse {
             tokens,
@@ -64,14 +69,18 @@ impl Auth {
         }
 
         let _w = self.write.lock();
-        let mut record: SessionRecord = self.graph.get_json(&session)?.ok_or_else(invalid)?;
+        let mut record: SessionRecord = self.graph.get_record(&session)?.ok_or_else(invalid)?;
         if record.revoked || record.expires_ms <= now_ms() {
             return Err(invalid());
         }
+        let person = self
+            .graph
+            .follow(&session, SESSION_OF, "person")?
+            .ok_or_else(invalid)?;
         let active = self
             .people
             .read()
-            .get(&record.person)
+            .get(&person)
             .map(|p| p.active)
             .unwrap_or(false);
         if !active {
@@ -81,7 +90,7 @@ impl Auth {
         if !bool::from(presented.as_bytes().ct_eq(record.secret_hash.as_bytes())) {
             // A rotated-out secret was replayed: assume it leaked.
             record.revoked = true;
-            self.graph.apply(vec![Op::put_json(session, &record)?])?;
+            self.graph.apply(vec![Op::put_record(session, &record)?])?;
             self.drop_access_for_sessions(&[session]);
             tracing::warn!(%session, "stale refresh token presented; session revoked");
             return Err(invalid());
@@ -90,15 +99,17 @@ impl Auth {
         let fresh = random_token(32);
         record.secret_hash = hash_secret(&fresh);
         record.expires_ms = now_ms() + SESSION_TTL_MS;
-        self.graph.apply(vec![Op::put_json(session, &record)?])?;
-        Ok(self.issue(record.person, session, &fresh))
+        self.graph.apply(vec![Op::put_record(session, &record)?])?;
+        Ok(self.issue(person, session, &fresh))
     }
 
     pub fn logout(&self, session: NodeRef) -> SesResult<()> {
         let _w = self.write.lock();
-        if let Some(mut record) = self.graph.get_json::<SessionRecord>(&session)? {
+        if session.space == spaces::SESSION.id
+            && let Some(mut record) = self.graph.get_record::<SessionRecord>(&session)?
+        {
             record.revoked = true;
-            self.graph.apply(vec![Op::put_json(session, &record)?])?;
+            self.graph.apply(vec![Op::put_record(session, &record)?])?;
         }
         self.drop_access_for_sessions(&[session]);
         Ok(())
@@ -159,10 +170,17 @@ impl Auth {
     ) -> SesResult<()> {
         let mut ops = Vec::new();
         let mut revoked = Vec::new();
-        for (node, mut record) in self.graph.list_json::<SessionRecord>(spaces::SESSION)? {
-            if record.person == person && !record.revoked && Some(node) != except {
+        // A person's sessions are the ones linked to them.
+        for edge in self.graph.edges_at(&person, Some(SESSION_OF))? {
+            let Some(node) = edge.role("session") else { continue };
+            if Some(node) == except {
+                continue;
+            }
+            if let Some(mut record) = self.graph.get_record::<SessionRecord>(&node)?
+                && !record.revoked
+            {
                 record.revoked = true;
-                ops.push(Op::put_json(node, &record)?);
+                ops.push(Op::put_record(node, &record)?);
                 revoked.push(node);
             }
         }
@@ -175,13 +193,15 @@ impl Auth {
 
     pub(super) fn purge_dead_sessions(&self) -> SesResult<()> {
         let now = now_ms();
-        let dead: Vec<Op> = self
-            .graph
-            .list_json::<SessionRecord>(spaces::SESSION)?
-            .into_iter()
-            .filter(|(_, s)| s.revoked || s.expires_ms <= now)
-            .map(|(node, _)| Op::Delete { node })
-            .collect();
+        let mut dead: Vec<Op> = Vec::new();
+        for (node, s) in self.graph.list_records::<SessionRecord>(spaces::SESSION)? {
+            if s.revoked || s.expires_ms <= now {
+                for edge in self.graph.edges_at(&node, Some(SESSION_OF))? {
+                    dead.push(Op::Unlink(edge.id));
+                }
+                dead.push(Op::Delete { node });
+            }
+        }
         if !dead.is_empty() {
             tracing::info!(count = dead.len(), "removing expired sessions");
             self.graph.apply(dead)?;

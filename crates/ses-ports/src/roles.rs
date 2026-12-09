@@ -2,13 +2,34 @@ use serde::{Deserialize, Serialize};
 
 use crate::node::NodeRef;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+/// Stored in CBOR by number (`#[n]`): numbers are forever, add new roles
+/// with new numbers.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Hash,
+    PartialOrd,
+    Ord,
+    Serialize,
+    Deserialize,
+    minicbor::Encode,
+    minicbor::Decode,
+)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum Role {
+    #[n(0)]
     Admin,
+    #[n(1)]
     Engineer,
+    #[n(2)]
     Drafter,
+    #[n(3)]
     Accountant,
+    #[n(4)]
     Billing,
 }
 

@@ -7,6 +7,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod config;
+pub mod migrate;
 
 use std::sync::Arc;
 
@@ -36,14 +37,44 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
     ]
 }
 
-/// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
-pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
-    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])?;
+/// Every space the server stores nodes in.
+pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
+    let mut out = vec![spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS];
     // Calc nodes are not a suite's: they are shared by every suite that
     // shows calculations.
-    graph.declare(ses_calc_store::SPACES)?;
+    out.extend_from_slice(ses_calc_store::SPACES);
     for suite in suites() {
-        graph.declare(suite.spaces())?;
+        out.extend_from_slice(suite.spaces());
+    }
+    out.sort_by_key(|s| s.id);
+    out.dedup_by_key(|s| s.id);
+    out
+}
+
+/// How each space that used to store JSON is converted (ADR 0036). A space
+/// listed here must hold no JSON: the server refuses to start until
+/// `ses-server migrate` has run.
+pub fn converters() -> Vec<ses_ports::migrate::Converter> {
+    let mut out = Vec::new();
+    out.extend(auth::converters());
+    out
+}
+
+/// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
+pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
+    graph.declare(&all_spaces())?;
+    let moved: Vec<_> = converters().iter().map(|c| c.space).collect();
+    let left = ses_graph::migrate::json_left(graph.as_ref(), &moved)?;
+    if !left.is_empty() {
+        let list = left
+            .iter()
+            .map(|(s, n)| format!("{} ({n})", s.name))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(ses_ports::SesError::Internal(format!(
+            "the database still holds records in the old JSON form: {list}. \
+             Stop here and run `ses-server migrate` once (it keeps the old database as a backup)."
+        )));
     }
     let graph: Arc<dyn Graph> = graph;
 

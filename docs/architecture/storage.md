@@ -72,3 +72,13 @@ infinite-db or reader bump and update the table in
    and the feedback log updated.
 3. Never compact SES scopes to latest-only. History is the audit trail.
 4. Do not reuse an id across spaces; `apply` refuses it.
+
+## Moving JSON records to CBOR (ADR 0036)
+
+A suite that moves a space off JSON adds a `legacy` module with the old
+JSON shape and a `ses_ports::migrate::Converter` for the space, listed in
+`ses_server::converters()`. From then on the server refuses to start on a
+database that still holds JSON in that space; `ses-server migrate` (with
+the server stopped) replays the ledger into a fresh one, converting, and
+keeps the old one as `ledger.json-era-<time>`. `--dry-run` checks
+everything and changes nothing. See `crates/ses-graph/src/migrate.rs`.

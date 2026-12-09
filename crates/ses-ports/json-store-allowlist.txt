@@ -7,11 +7,7 @@ crates/ses-calc-store/src/tests.rs 5
 crates/ses-codes/src/browse.rs 1
 crates/ses-codes/src/values.rs 1
 crates/ses-graph/examples/ledger_bench.rs 5
-crates/ses-graph/src/tests.rs 29
-crates/ses-server/src/auth.rs 1
-crates/ses-server/src/auth/password.rs 1
-crates/ses-server/src/auth/people.rs 2
-crates/ses-server/src/auth/session.rs 8
+crates/ses-graph/src/tests.rs 34
 suites/analysis/src/server/criteria.rs 4
 suites/analysis/src/server/tests.rs 2
 suites/draft/src/server/building.rs 11

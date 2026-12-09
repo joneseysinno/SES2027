@@ -26,6 +26,7 @@
 mod catalog;
 mod claims;
 mod lens;
+pub mod migrate;
 mod tx;
 
 #[cfg(test)]

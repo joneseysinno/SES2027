@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Steps 1 and 2 of 6 done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). Steps 1, 2, the migration engine and 3a done 2026-12-09.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -34,11 +34,17 @@ test files.
    (4) invoice + plan; (5) analysis + calc runs; (6) drafting, then
    `put_json` / `get_json` / `list_json` are deleted from the port.
 4. **Migration is copy-and-convert.** `ses-server migrate` replays every
-   node's revisions from `data/ledger` into `data/ledger.next`, converting
-   each JSON record; every API read is snapshotted before and compared
-   after, with node and link counts per space. Only an exact match swaps
-   the folders; the old ledger stays as `data/ledger.json-era`. The old
-   JSON readers live only inside the migrate command.
+   claim of `data/ledger`, oldest revision first, into `data/ledger.next`,
+   converting each JSON revision of a moved space. Each converter proves
+   it lost nothing: the new record, turned back into the old shape, must
+   serialize to the same JSON as the stored one. `verify` then compares the
+   two ledgers: same live nodes, same version per node, same
+   relationships, no JSON left in moved spaces, every other payload
+   byte-for-byte equal. Only then are the folders swapped; the old ledger
+   stays as `data/ledger.json-era-<time>`. The old JSON shapes live only in
+   each suite's `legacy` module, for the migrate command. (The plan said
+   "snapshot every API read"; the per-revision round trip plus `verify` is
+   stronger and needs no running server.)
 5. **The guardrail**: `crates/ses-ports/tests/no_new_json_store.rs` fails
    when a file not in `crates/ses-ports/json-store-allowlist.txt` calls the
    JSON door, or a listed file calls it more (or fewer, so the list only
@@ -85,3 +91,20 @@ Step 2 (records and tags in the port):
 * `Graph::find_tag(space, tag)` is answered by a tag index in
   `ses-graph`'s catalog, rebuilt at open from claim tags; it never reads a
   payload. The JSON `find` stays only until its last caller moves.
+
+Migration engine and step 3a:
+
+* `ses_ports::migrate::Converter` (per space; `check` does the round trip)
+  and `ses_graph::migrate::{copy_convert, verify, json_left}`.
+  References a record held as fields come back as relationships with a
+  content-address id (`link_id`), so replaying several revisions never
+  duplicates them.
+* `ses-server migrate [--dry-run]`. The server refuses to start while a
+  moved space still holds JSON, and says to run it.
+* People and sessions are CBOR records (`PersonRecord` tags: email,
+  active). A session's person is the `session.of` edge; revoking a
+  person's sessions follows that edge instead of scanning every session.
+* Dry run on a copy of aj's ledger (2026-12-09): 15,645 relationship
+  revisions and ~10,000 node revisions replayed, verified equal; the
+  migrated copy serves `/api/people` and `/api/project/projects`, and the
+  unmigrated copy is refused with the message above.

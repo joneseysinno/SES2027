@@ -21,6 +21,17 @@ async fn main() {
 
 async fn run() -> Result<(), String> {
     let config = Config::from_env()?;
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("migrate") {
+        // Run with the server stopped: the database is opened directly.
+        let dry_run = args.iter().any(|a| a == "--dry-run");
+        let data_dir = config.data_dir.clone();
+        let out = tokio::task::spawn_blocking(move || ses_server::migrate::run(&data_dir, dry_run))
+            .await
+            .map_err(|e| e.to_string())??;
+        print!("{out}");
+        return Ok(());
+    }
     std::fs::create_dir_all(&config.data_dir).map_err(|e| {
         format!(
             "cannot create data directory {}: {e}",
