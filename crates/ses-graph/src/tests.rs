@@ -728,3 +728,73 @@ fn a_higraph_is_read_from_flat_relationships() {
     assert_eq!(v.report.unresolved, vec![s1]);
     assert_eq!(v.parent_of(&s1), None);
 }
+
+// --- records and tags (ADR 0036) -------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct Client {
+    #[n(0)]
+    name: String,
+    #[n(1)]
+    email: String,
+}
+
+const EMAIL: u32 = ses_ports::Tag::FIRST_KEY;
+
+impl ses_ports::Record for Client {
+    fn tags(&self) -> Vec<ses_ports::Tag> {
+        vec![ses_ports::Tag::text(EMAIL, &self.email)]
+    }
+}
+
+#[test]
+fn records_are_found_by_claim_tags_through_updates_deletes_and_reopen() {
+    use ses_ports::{GraphExt, Tag};
+    let dir = tempfile::tempdir().unwrap();
+    let a;
+    {
+        let g = open(&dir);
+        a = g.alloc_node(THING).unwrap();
+        let rec = Client {
+            name: "Acme".into(),
+            email: "Office@Acme.com".into(),
+        };
+        g.apply(vec![Op::put_record(a, &rec).unwrap()]).unwrap();
+        assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "office@acme.com")).unwrap(), vec![a]);
+        assert_eq!(g.get_record::<Client>(&a).unwrap(), Some(rec));
+        // The payload is CBOR with no field names in it.
+        let bytes = g.get(&a).unwrap().unwrap();
+        assert!(ses_ports::cbor::is_cbor(&bytes));
+        assert!(!bytes.windows(5).any(|w| w == b"email"));
+
+        let rec = Client {
+            name: "Acme".into(),
+            email: "billing@acme.com".into(),
+        };
+        g.apply(vec![Op::put_record(a, &rec).unwrap()]).unwrap();
+        assert!(g.find_tag(THING, Tag::text(EMAIL, "office@acme.com")).unwrap().is_empty());
+        assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap(), vec![a]);
+        assert!(g.find_tag(OTHER, Tag::text(EMAIL, "billing@acme.com")).unwrap().is_empty());
+    }
+    // Rebuilt at open from the claims' tags alone.
+    let g = open(&dir);
+    assert_eq!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap(), vec![a]);
+    assert_eq!(g.list_records::<Client>(THING).unwrap().len(), 1);
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(g.find_tag(THING, Tag::text(EMAIL, "billing@acme.com")).unwrap().is_empty());
+}
+
+#[test]
+fn reserved_tag_keys_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = g.alloc_node(THING).unwrap();
+    let err = g
+        .apply(vec![Op::Put {
+            node: a,
+            payload: vec![1],
+            tags: vec![ses_ports::Tag::number(1, 5)],
+        }])
+        .unwrap_err();
+    assert!(err.to_string().contains("reserved"), "{err}");
+}

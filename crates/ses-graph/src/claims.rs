@@ -8,10 +8,10 @@
 //! | relationship end     | endpoint: role, node id, tag [`TAG_SPACE`] = the node's space; the first end is the tail, the rest are heads |
 //! | relationship attrs   | payload in the small codec below                             |
 //!
-//! Node payloads are stored as the suites hand them over. Phase 1b moves the
-//! suites to graph-native records (references as endpoints, small values as
-//! tags, the rest in a compact numbered-field codec); nothing here has to
-//! change for that.
+//! | node tags            | claim tags (`u32 → u64`), keys from `Tag::FIRST_KEY` up      |
+//!
+//! Node payloads are stored as the suites hand them over: CBOR records
+//! (`Op::put_record`), or JSON from suites not yet moved (ADR 0036).
 
 use std::collections::BTreeMap;
 
@@ -43,14 +43,37 @@ pub(crate) fn node_kind(space_name: &str) -> Kind {
     Kind::new(format!("{NODE_KIND_PREFIX}{space_name}"))
 }
 
-pub(crate) fn node_claim(node: &NodeRef, space_name: &str, payload: Vec<u8>) -> Claim {
-    Claim::new(
+pub(crate) fn node_claim(
+    node: &NodeRef,
+    space_name: &str,
+    payload: Vec<u8>,
+    tags: &[ses_ports::Tag],
+) -> Claim {
+    let claim = Claim::new(
         node_id(node),
         RevisionId::ZERO,
         SpaceId(node.space as u64),
         node_kind(space_name),
     )
-    .with_payload(payload)
+    .with_payload(payload);
+    if tags.is_empty() {
+        return claim;
+    }
+    let mut set = TagSet::new();
+    for t in tags {
+        set.insert(TagId(t.key), t.value);
+    }
+    claim.with_tags(set)
+}
+
+/// The SES tags on a node claim (graph-reserved keys left out).
+pub(crate) fn node_tags(claim: &Claim) -> Vec<ses_ports::Tag> {
+    claim
+        .tags()
+        .iter()
+        .filter(|(id, _)| id.0 >= ses_ports::Tag::FIRST_KEY)
+        .map(|(id, v)| ses_ports::Tag::number(id.0, v))
+        .collect()
 }
 
 pub(crate) fn node_tombstone(node: &NodeRef, space_name: &str) -> Claim {

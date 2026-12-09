@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Step 1 of 6 done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). Steps 1 and 2 of 6 done 2026-12-09.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -72,3 +72,16 @@ Consequences:
   written out; numbers are forever (add, never reuse).
 * Plan and inventory: the Claude doc "Where SES still stores JSON, and how
   to remove it" (2026-12-09).
+
+Step 2 (records and tags in the port):
+
+* `ses_ports::Record` (CBOR body + `tags()`), `Op::put_record`,
+  `get_record`, `get_record_versioned`, `list_records`.
+* `Op::Put` carries `tags: Vec<Tag>`, written on the claim itself. `Tag`
+  keys start at 16 (below is the graph's), are numbered per space and are
+  forever. Text is a stable FNV-1a 64-bit hash of the trimmed, lower-cased
+  value, so `find_tag` answers candidates (compare the decoded record when
+  exactness matters).
+* `Graph::find_tag(space, tag)` is answered by a tag index in
+  `ses-graph`'s catalog, rebuilt at open from claim tags; it never reads a
+  payload. The JSON `find` stays only until its last caller moves.

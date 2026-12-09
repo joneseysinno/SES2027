@@ -5289,6 +5289,7 @@ version = "0.1.0"
 dependencies = [
  "infinite-db",
  "infinite-db-reader",
+ "minicbor",
  "parking_lot",
  "rand 0.8.8",
  "serde_json",

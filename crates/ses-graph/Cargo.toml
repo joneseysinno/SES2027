@@ -17,4 +17,5 @@ tracing = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+minicbor = { workspace = true }
 tempfile = "3"

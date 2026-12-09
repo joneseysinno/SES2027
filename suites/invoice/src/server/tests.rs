@@ -130,6 +130,9 @@ impl Graph for FlakyGraph {
     fn find(&self, s: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
         self.inner.find(s, field, value)
     }
+    fn find_tag(&self, s: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
+        self.inner.find_tag(s, tag)
+    }
     fn edges_at(&self, n: &NodeRef, k: Option<&str>) -> GraphResult<Vec<Edge>> {
         self.inner.edges_at(n, k)
     }

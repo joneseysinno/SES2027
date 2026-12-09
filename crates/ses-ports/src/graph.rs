@@ -103,7 +103,14 @@ pub enum Op {
     /// (see [`Graph::version`]). Checked before anything is written.
     /// `version: 0` means "must not exist yet".
     Expect { node: NodeRef, version: u64 },
-    Put { node: NodeRef, payload: Vec<u8> },
+    /// Store `payload` as the node's new revision. `tags` are small values
+    /// written on the claim itself, so [`Graph::find_tag`] finds the node
+    /// without reading any payload.
+    Put {
+        node: NodeRef,
+        payload: Vec<u8>,
+        tags: Vec<Tag>,
+    },
     Delete { node: NodeRef },
     Link(NewEdge),
     /// Link with a caller-chosen id (a content address, so every install
@@ -116,17 +123,94 @@ pub enum Op {
 }
 
 impl Op {
+    /// Legacy: a record stored as JSON text. Being removed (ADR 0036); no new
+    /// caller may use it (`tests/no_new_json_store.rs`). Use
+    /// [`Op::put_record`].
     pub fn put_json<T: Serialize>(node: NodeRef, value: &T) -> GraphResult<Op> {
         let payload = serde_json::to_vec(value).map_err(|e| GraphError::Codec(e.to_string()))?;
-        Ok(Op::Put { node, payload })
+        Ok(Op::Put {
+            node,
+            payload,
+            tags: Vec::new(),
+        })
     }
 
-    /// Store `value` as compact CBOR (see [`crate::cbor`]).
+    /// Store `value` as compact CBOR (see [`crate::cbor`]), with no tags.
     pub fn put_cbor<T: minicbor::Encode<()>>(node: NodeRef, value: &T) -> GraphResult<Op> {
         Ok(Op::Put {
             node,
             payload: crate::cbor::encode(value)?,
+            tags: Vec::new(),
         })
+    }
+
+    /// Store a [`Record`]: its CBOR body plus its [`Record::tags`].
+    pub fn put_record<T: Record>(node: NodeRef, value: &T) -> GraphResult<Op> {
+        Ok(Op::Put {
+            node,
+            payload: crate::cbor::encode(value)?,
+            tags: value.tags(),
+        })
+    }
+}
+
+/// A small value written on a node's claim (infinite-db tag: `u32 → u64`),
+/// so the node can be found by it without reading payloads.
+///
+/// `key` numbers belong to one space and are forever, like CBOR field
+/// numbers: add new ones, never reuse. Keys below [`Tag::FIRST_KEY`] are the
+/// graph's own. Text is stored as a 64-bit hash of its trimmed, lower-cased
+/// form, so `find_tag` answers candidates: a caller that must be exact
+/// compares the decoded record (a collision needs ~4 billion values).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Tag {
+    pub key: u32,
+    pub value: u64,
+}
+
+impl Tag {
+    /// The first key a space may use.
+    pub const FIRST_KEY: u32 = 16;
+
+    pub fn number(key: u32, value: u64) -> Self {
+        Self { key, value }
+    }
+
+    pub fn flag(key: u32, on: bool) -> Self {
+        Self::number(key, on as u64)
+    }
+
+    /// Text compared without case or surrounding spaces.
+    pub fn text(key: u32, value: &str) -> Self {
+        Self::number(key, fnv1a64(value.trim().to_lowercase().as_bytes()))
+    }
+
+    /// A day as days since 1970-01-01 (or any other `i64` time, offset so
+    /// that ordering by the tag orders by time).
+    pub fn time(key: u32, value: i64) -> Self {
+        Self::number(key, (value as u64) ^ (1 << 63))
+    }
+}
+
+/// FNV-1a, 64 bit. Stable across Rust versions and platforms (unlike
+/// `std`'s hasher), which matters because the hash is stored.
+fn fnv1a64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
+}
+
+/// What a graph-native node stores (ADR 0036): a numbered-field CBOR body
+/// and the tags it can be found by. References to other nodes are never
+/// fields: they are edges, written beside the `put_record` in the same
+/// `apply`.
+pub trait Record: minicbor::Encode<()> + for<'b> minicbor::Decode<'b, ()> {
+    /// Values to find this record by. Default: none.
+    fn tags(&self) -> Vec<Tag> {
+        Vec::new()
     }
 }
 
@@ -166,11 +250,17 @@ pub trait Graph: Send + Sync {
     /// narrows the set.
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>>;
 
-    /// Nodes in `space` whose indexed JSON field equals `value`.
+    /// Legacy: nodes in `space` whose indexed JSON field equals `value`.
+    /// Goes with the JSON records (ADR 0036); use [`Graph::find_tag`] or an
+    /// edge.
     ///
     /// Indexed fields are top-level JSON scalars and one nested object level
     /// (dotted names such as `site.city`). Arrays are not indexed.
     fn find(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>>;
+
+    /// Live nodes in `space` whose claim carries `tag` (see [`Op::put_record`]).
+    /// Payloads are never read. Text tags are hashes: see [`Tag`].
+    fn find_tag(&self, space: SpaceDecl, tag: Tag) -> GraphResult<Vec<NodeRef>>;
 
     /// Relationships touching `node`, optionally of one kind, sorted by id.
     fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>>;
@@ -213,6 +303,31 @@ pub trait GraphExt: Graph {
         }
     }
 
+    /// A node stored with [`Op::put_record`].
+    fn get_record<T: Record>(&self, node: &NodeRef) -> GraphResult<Option<T>> {
+        self.get_cbor(node)
+    }
+
+    /// A record and its [`Graph::version`], read under one lock.
+    fn get_record_versioned<T: Record>(&self, node: &NodeRef) -> GraphResult<Option<(T, u64)>> {
+        let _lock = self.command();
+        let Some(value) = self.get_record(node)? else {
+            return Ok(None);
+        };
+        Ok(Some((value, self.version(node)?)))
+    }
+
+    /// Every live record in a space.
+    fn list_records<T: Record>(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, T)>> {
+        let mut out = Vec::new();
+        for (node, bytes) in self.list(space)? {
+            let value = crate::cbor::decode(&bytes)
+                .map_err(|e| GraphError::Codec(format!("{node}: {e}")))?;
+            out.push((node, value));
+        }
+        Ok(out)
+    }
+
     /// The node and its [`Graph::version`], read under one lock.
     fn get_json_versioned<T: DeserializeOwned>(
         &self,
@@ -247,3 +362,23 @@ pub trait GraphExt: Graph {
 }
 
 impl<G: Graph + ?Sized> GraphExt for G {}
+
+#[cfg(test)]
+mod tag_tests {
+    use super::Tag;
+
+    #[test]
+    fn text_tags_ignore_case_and_spaces_and_are_stable() {
+        assert_eq!(Tag::text(16, " Pat@Example.com "), Tag::text(16, "pat@example.com"));
+        assert_ne!(Tag::text(16, "a"), Tag::text(17, "a"));
+        // Stored values must never change between builds.
+        assert_eq!(Tag::text(16, "").value, 0xcbf2_9ce4_8422_2325);
+        assert_eq!(Tag::text(16, "a").value, 0xaf63_dc4c_8601_ec8c);
+    }
+
+    #[test]
+    fn time_tags_order_like_times() {
+        assert!(Tag::time(16, -5).value < Tag::time(16, 0).value);
+        assert!(Tag::time(16, 0).value < Tag::time(16, 7).value);
+    }
+}
