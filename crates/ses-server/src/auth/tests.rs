@@ -9,7 +9,7 @@ use super::*;
 fn setup() -> (Auth, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    graph.declare(&[spaces::PERSON, spaces::SESSION]).unwrap();
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
     let auth = Auth::new(graph).unwrap();
     auth.ensure_admin("Admin@Example.com", Some("correct horse battery".into()))
         .unwrap();
@@ -257,13 +257,13 @@ fn directory_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     {
         let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-        graph.declare(&[spaces::PERSON, spaces::SESSION]).unwrap();
+        graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
         let auth = Auth::new(graph).unwrap();
         let boot = auth.ensure_admin("a@b.co", None).unwrap().unwrap();
         assert!(boot.generated_password.is_some());
     }
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    graph.declare(&[spaces::PERSON, spaces::SESSION]).unwrap();
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
     let auth = Auth::new(graph).unwrap();
     assert!(auth.ensure_admin("a@b.co", None).unwrap().is_none());
     assert_eq!(
@@ -276,4 +276,57 @@ fn directory_survives_a_restart() {
         .len(),
         1
     );
+}
+
+#[test]
+fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
+    use ses_ports::ExpectVersion;
+    use ses_ports::auth::Prefs;
+    let dir = tempfile::tempdir().unwrap();
+    let person;
+    {
+        let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+        graph
+            .declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])
+            .unwrap();
+        let auth = Auth::new(graph.clone()).unwrap();
+        auth.ensure_admin("a@b.co", Some("correct horse battery".into()))
+            .unwrap();
+        person = auth.login("a@b.co", "correct horse battery").unwrap().principal.person;
+        assert_eq!(auth.prefs(person).unwrap(), Prefs::default(), "nothing saved yet");
+        let want = Prefs {
+            hidden_home_dashboards: vec!["invoices".into()],
+            version: 0,
+        };
+        let saved = auth
+            .set_prefs(person, want.clone(), ExpectVersion { version: Some(0) })
+            .unwrap();
+        assert_eq!(saved.version, 1);
+        // A save on top of an older copy is refused.
+        assert!(matches!(
+            auth.set_prefs(person, want.clone(), ExpectVersion { version: Some(0) }),
+            Err(SesError::Conflict(_))
+        ));
+        // A second save rewrites the same node instead of adding one.
+        let saved = auth
+            .set_prefs(person, want.clone(), ExpectVersion { version: Some(1) })
+            .unwrap();
+        assert_eq!(saved.version, 2);
+        let nodes = graph.list(spaces::PERSON_PREFS).unwrap();
+        assert_eq!(nodes.len(), 1);
+        let (node, bytes) = &nodes[0];
+        assert!(ses_ports::cbor::is_cbor(bytes), "stored as CBOR, not JSON");
+        assert!(!bytes.windows(8).any(|w| w == b"hidden_h"), "no field names stored");
+        let edges = graph.edges_at(node, Some(prefs::PREFS_OF)).unwrap();
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].role("person"), Some(person));
+    }
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    graph
+        .declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])
+        .unwrap();
+    let auth = Auth::new(graph).unwrap();
+    let back = auth.prefs(person).unwrap();
+    assert_eq!(back.hidden_home_dashboards, vec!["invoices".to_string()]);
+    assert_eq!(back.version, 2);
 }

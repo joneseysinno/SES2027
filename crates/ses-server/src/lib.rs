@@ -38,7 +38,7 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
 
 /// `auth_disabled` is the development bypass; see `Config::auth_disabled`.
 pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesResult<App> {
-    graph.declare(&[spaces::PERSON, spaces::SESSION])?;
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])?;
     // Calc nodes are not a suite's: they are shared by every suite that
     // shows calculations.
     graph.declare(ses_calc_store::SPACES)?;
@@ -47,12 +47,16 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     }
     let graph: Arc<dyn Graph> = graph;
 
-    let auth = Arc::new(Auth::new(graph.clone())?.with_dev_bypass(auth_disabled));
-
     // Every suite announces its saves here; open screens long-poll it
     // (GET /api/changes) and reload what changed.
     let feed = Arc::new(ses_ports::ChangeFeed::new());
     let changes: Arc<dyn ses_ports::ChangeLog> = feed.clone();
+
+    let auth = Arc::new(
+        Auth::new(graph.clone())?
+            .with_dev_bypass(auth_disabled)
+            .with_changes(changes.clone()),
+    );
 
     // --- suites, in dependency order --------------------------------------
     // The project suite comes first: later suites receive it as a port

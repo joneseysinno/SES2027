@@ -5266,6 +5266,7 @@ dependencies = [
  "suite-plan-ui",
  "suite-project",
  "suite-project-ui",
+ "tempfile",
  "tokio",
 ]
 
@@ -5327,6 +5328,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "http-body-util",
+ "minicbor",
  "parking_lot",
  "rand 0.8.8",
  "serde",

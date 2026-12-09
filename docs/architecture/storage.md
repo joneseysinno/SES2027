@@ -1,5 +1,10 @@
 # Storage: SES on the infinite-db ledger
 
+The ledger is the only store. JSON is a generated view (API bodies,
+exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
+The desktop keeps one value outside it, the server URL, in
+`%APPDATA%\SES\server.url`.
+
 Everything SES stores is a claim in one infinite-db 0.5 ledger at
 `<SES_DATA_DIR>/ledger`. Only `crates/ses-graph` calls infinite-db; suites
 use the `Graph` trait ([graph.md](graph.md)). Why: [ADR 0004](../decisions/0004-all-data-through-infinite-db.md).
@@ -17,7 +22,7 @@ of the same id, and a delete is a tombstone revision.
 | kind | `ses.<space name>`, or `ses.link.<edge kind>` |
 | endpoints (role, node, polarity, tags) | a relationship's ends; first is the tail, the rest are heads; tag 1 holds the end node's space |
 | tags (u32 → u64) | Phase 1b: small values (status, minutes, rate class) |
-| payload (bytes) | the suite's record (JSON today, compact codec in Phase 1b); edge attributes in a small length-prefixed codec |
+| payload (bytes) | the suite's record as numbered-field CBOR (older suites still JSON until ADR 0036 finishes); edge attributes in a small length-prefixed codec |
 | provenance | Phase 2: which inputs (id + revision) a calc result came from |
 
 ## How `Graph` maps onto the ledger

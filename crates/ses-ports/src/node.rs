@@ -191,10 +191,15 @@ pub mod spaces {
     // Designs (ADR 0027): parts and elements made from scratch in the
     // drafting window. One node per design (found by project), per part
     // and per element (found by design). No part holds a position: one
-    // `draft.sits_on` edge to another part places it. Next free id: 41.
+    // `draft.sits_on` edge to another part places it.
     pub const DESIGN: SpaceDecl = SpaceDecl::new(38, "design");
     pub const DESIGN_PART: SpaceDecl = SpaceDecl::new(39, "design_part");
     pub const DESIGN_ELEMENT: SpaceDecl = SpaceDecl::new(40, "design_element");
+
+    // A person's own UI preferences (ADR 0036), one CBOR node per person,
+    // tied to them by a `prefs.of` edge. Kept in the graph, not in a file on
+    // one machine, so they follow the person. Next free id: 42.
+    pub const PERSON_PREFS: SpaceDecl = SpaceDecl::new(41, "person_prefs");
 }
 
 #[cfg(test)]

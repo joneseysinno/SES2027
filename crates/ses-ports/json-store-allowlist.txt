@@ -1,0 +1,38 @@
+# Files that still store or read records as JSON through the graph port.
+# ADR 0036: this list only shrinks. Each PR that moves a suite to CBOR
+# records, tags and links removes its lines. Checked by
+# crates/ses-ports/tests/no_new_json_store.rs.
+crates/ses-calc-store/src/store.rs 7
+crates/ses-calc-store/src/tests.rs 5
+crates/ses-codes/src/browse.rs 1
+crates/ses-codes/src/values.rs 1
+crates/ses-graph/examples/ledger_bench.rs 5
+crates/ses-graph/src/tests.rs 29
+crates/ses-server/src/auth.rs 1
+crates/ses-server/src/auth/password.rs 1
+crates/ses-server/src/auth/people.rs 2
+crates/ses-server/src/auth/session.rs 8
+suites/analysis/src/server/criteria.rs 4
+suites/analysis/src/server/tests.rs 2
+suites/draft/src/server/building.rs 11
+suites/draft/src/server/design.rs 5
+suites/draft/src/server/service.rs 4
+suites/draft/src/server/tests.rs 10
+suites/invoice/src/server/invoices.rs 6
+suites/invoice/src/server/payments.rs 1
+suites/invoice/src/server/rates.rs 5
+suites/invoice/src/server/service.rs 1
+suites/invoice/src/server/tests.rs 1
+suites/plan/src/server/plans.rs 3
+suites/plan/src/server/service.rs 1
+suites/plan/src/server/templates.rs 6
+suites/plan/src/server/tests.rs 1
+suites/project/src/server/clients.rs 7
+suites/project/src/server/ports.rs 3
+suites/project/src/server/projects.rs 4
+suites/project/src/server/service.rs 1
+suites/project/src/server/tasks.rs 2
+suites/project/src/server/tests.rs 2
+suites/project/src/server/time.rs 6
+suites/project/src/server/timer.rs 5
+suites/project/src/server/work.rs 2
