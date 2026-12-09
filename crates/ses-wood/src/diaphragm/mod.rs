@@ -1009,7 +1009,10 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     }
 
     if input.zone_mode == NailingZoneMode::TwoZone {
-        let ok = input.zone_a_length_ft + 1e-9 >= zone_a_req;
+        let b = input.zone_b_spacing.unwrap_or(NailSpacing::S6);
+        // Zone B is the field: its nails may not be closer than Zone A's.
+        let b_denser = b.inches() < input.boundary_spacing.inches();
+        let ok = input.zone_a_length_ft + 1e-9 >= zone_a_req && !b_denser;
         let ratio = if input.zone_a_length_ft > 0.0 {
             zone_a_req / input.zone_a_length_ft
         } else if zone_a_req > 0.0 {
@@ -1028,10 +1031,23 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             result: format!("{zone_a_req:.2} ft required"),
             check: Some(Check {
                 ok,
-                text: format!("provided {:.2} ft ≥ required {:.2} ft", input.zone_a_length_ft, zone_a_req),
+                text: if b_denser {
+                    format!(
+                        "Zone B ({}) is closer than Zone A ({}): Zone A is the dense nailing near the wall lines, Zone B the lighter field nailing",
+                        b.label(),
+                        input.boundary_spacing.label()
+                    )
+                } else {
+                    format!("provided {:.2} ft ≥ required {:.2} ft", input.zone_a_length_ft, zone_a_req)
+                },
                 ratio: Some(ratio),
             }),
-            note: "Read off the shear diagram of every combination and basis, so partial loads and overhangs are covered.".into(),
+            note: format!(
+                "Zone A ({}) runs {:.2} ft out from each wall line, Zone B ({}) is the rest. Changing Zone A's nailing does not move this check: the length comes from where v(x) exceeds Zone B's capacity. Read off the shear diagram of every combination and basis, so partial loads and overhangs are covered.",
+                input.boundary_spacing.label(),
+                input.zone_a_length_ft,
+                b.label()
+            ),
         });
     }
 

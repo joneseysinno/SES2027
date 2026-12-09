@@ -9,7 +9,18 @@ use ses_calc::units::Dim;
 use serde_json::{Value, json};
 use ses_wood::diaphragm::{Distribution, WoodDiaphragmInput, evaluate};
 
-const GOV: &[&str] = &["Diaphragm", "Sheathing", "Chord", "Collector"];
+const GOV: &[&str] = &["Diaphragm", "Sheathing", "Zone A", "Chord", "Collector", "Open front"];
+
+/// The ratios each pod's inputs drive (see `governing`).
+fn pod_ratios(group: &str) -> &'static [&'static str] {
+    match group {
+        "geometry" => &["Diaphragm", "Aspect", "Open front"],
+        "sheathing" => &["Sheathing", "Zone A"],
+        "framing" => &["Chord", "Collector"],
+        "openfront" => &["Open front"],
+        _ => &["Diaphragm", "Sheathing"],
+    }
+}
 
 fn sdpws(loc: &str, title: &str) -> ClauseRef {
     ClauseRef::new("sdpws-2021", loc, title)
@@ -262,32 +273,36 @@ pub fn schema() -> Schema {
         )
         .drives(GOV),
         InputSpec::new(
-            "/boundary_spacing",
-            "Boundary nailing",
-            "sheathing",
-            Kind::choice(&[("s6", "6 in"), ("s4", "4 in"), ("s2_5", "2-1/2 in"), ("s2", "2 in")]),
-        )
-        .drives(GOV),
-        InputSpec::new("/high_load", "High-load (two or three lines of nails)", "sheathing", Kind::Toggle)
-            .advanced()
-            .drives(GOV),
-        InputSpec::new(
             "/zone_mode",
             "Nailing zones",
             "sheathing",
-            Kind::choice(&[("uniform", "One schedule"), ("two_zone", "Two zones: A near walls, B in the field")]),
+            Kind::choice(&[("uniform", "One schedule"), ("two_zone", "Two zones: A near the wall lines, B in the field")]),
         )
+        .help("Two zones: dense nailing (Zone A) where the shear is high, next to the wall lines, and lighter nailing (Zone B) in the middle of each bay. Choosing it fills Zone B and the Zone A length the loads need.")
         .drives(GOV),
         InputSpec::new(
-            "/zone_b_spacing",
-            "Zone B boundary nailing",
+            "/boundary_spacing",
+            "Boundary nailing (Zone A with two zones)",
             "sheathing",
             Kind::choice(&[("s6", "6 in"), ("s4", "4 in"), ("s2_5", "2-1/2 in"), ("s2", "2 in")]),
         )
+        .help("Boundary and continuous panel edge nail spacing. With two zones this is Zone A, next to the wall lines. 2-1/2 in and 2 in need 3 in framing, which is set for you.")
+        .drives(GOV),
+        InputSpec::new(
+            "/zone_b_spacing",
+            "Zone B nailing (field)",
+            "sheathing",
+            Kind::choice(&[("s6", "6 in"), ("s4", "4 in"), ("s2_5", "2-1/2 in"), ("s2", "2 in")]),
+        )
+        .help("The lighter schedule away from the wall lines. It sets how long Zone A must be.")
         .when(When::is("/zone_mode", &[json!("two_zone")]))
         .drives(GOV),
         num("/zone_a_length_ft", "Zone A length from each wall line", "sheathing", "ft", Dim::Length)
+            .help("Checked against the shear diagram: Zone A must reach every point where the shear is more than Zone B can carry.")
             .when(When::is("/zone_mode", &[json!("two_zone")])),
+        InputSpec::new("/high_load", "High-load (two or three lines of nails)", "sheathing", Kind::Toggle)
+            .advanced()
+            .drives(GOV),
         // --- framing --------------------------------------------------------
         InputSpec::new(
             "/framing_species",
@@ -351,6 +366,15 @@ pub fn schema() -> Schema {
         )
         .advanced(),
     ];
+    // Each pod shows only the ratios its own inputs move, so the header of a
+    // pod says what changing it does (nailing moves Sheathing and Zone A, not
+    // Chord), and a narrow pod keeps its title readable.
+    let mut inputs = inputs;
+    for i in &mut inputs {
+        if !i.drives.is_empty() {
+            i.drives = pod_ratios(&i.group).iter().map(|s| s.to_string()).collect();
+        }
+    }
 
     Schema {
         groups,

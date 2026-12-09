@@ -53,3 +53,32 @@ the pictures.
 Consequences: saved 1.x diaphragms upgrade through `migrate` (1.1 → 2.0
 moves plf loads into the rows' extra plf and tips to point loads, segments
 to `wall_segments` with A, B, C labels) and need the reviewed upgrade.
+
+## Addendum 2026-12-09: input fixes (method 3.0.0)
+
+aj reported three problems after 2.0 shipped. Reproduced in the running
+desktop app before fixing:
+
+* **Wall position snapped back.** Table number cells parsed with no unit,
+  so `25'` or `25 ft` failed to parse and the edit was dropped without a
+  word. Cells now parse in the column's unit (`ses_ui::evaluate_expression`
+  gained `lb`/`kip`), and a cell that still cannot be read keeps the typed
+  text, turns red and says why. No generated table drops an entry silently.
+* **Two zones would not take a Zone B schedule.** Zone B started blank
+  (null), and a `<select>` with no matching option shows its first option,
+  so picking "6 in" fired no change. Every generated choice now shows
+  "Choose…" when its value is none of the options. `Method::edit` fills
+  Zone B with the next lighter schedule and Zone A's length with what the
+  loads need (rounded up to a foot) when two zones are chosen.
+* **Changing the nailing did not move the ratio.** With two zones the
+  Zone A length check (3.5) sat under the Sheathing chip, and its ratio is
+  set by Zone B, not by the boundary (Zone A) nailing that aj changed. Zone
+  A and Open front now have their own ratios, each pod shows only the
+  ratios its inputs move, and a Zone B denser than Zone A fails 3.5.
+* 2-1/2 in and 2 in nailing on 2 in framing gave a dead end (a generic "no
+  table entry" error and no result). `edit` switches the framing width to 3
+  in when they are picked; the lookup error, for the API and old saves,
+  now says what to change.
+
+Version 3.0.0 because ratios and one pass/fail changed; the input is the
+same, so 2.0 → 3.0 migration is the identity.

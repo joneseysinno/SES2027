@@ -89,6 +89,15 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 to(In { distribution: Distribution::Envelope, ..In::three_lines_earth_example() }),
             ));
             out.push(Case::new("open_front", to(In::open_front_example())));
+            // Two nailing zones: 4 in near the wall lines, 6 in in the field,
+            // with earth heavy enough that Zone A matters.
+            let mut zones = In::three_lines_earth_example();
+            zones.boundary_spacing = calc_wood_lateral::diaphragm::NailSpacing::S4;
+            zones.zone_mode = calc_wood_lateral::diaphragm::NailingZoneMode::TwoZone;
+            zones.zone_b_spacing = Some(calc_wood_lateral::diaphragm::NailSpacing::S6);
+            zones.zone_a_length_ft = 4.0;
+            zones.earth[0].gamma_pcf = 90.0;
+            out.push(Case::new("two_zone", to(zones)));
         }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat

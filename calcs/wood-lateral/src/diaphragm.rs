@@ -22,11 +22,15 @@ pub use ses_wood::{Grade, Nominal, Species};
 /// The diaphragm ratio the page header shows and QC reads.
 pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
     let mut out = vec![Governing::new("Diaphragm", result.demand_capacity_ratio, result.passes)];
-    let parts: [(&str, fn(&str) -> bool); 4] = [
-        ("Sheathing", |n| n.starts_with("3.")),
+    // One chip per kind of check, so a ratio that nailing cannot change
+    // (Zone A length, open front geometry) is not hidden under Sheathing.
+    let parts: [(&str, fn(&str) -> bool); 6] = [
+        ("Sheathing", |n| n.starts_with("3.") && n != "3.5"),
+        ("Zone A", |n| n == "3.5"),
         ("Aspect", |n| n.starts_with("2.")),
         ("Chord", |n| n == "4.2"),
         ("Collector", |n| n == "4.3"),
+        ("Open front", |n| n.starts_with("6.")),
     ];
     for (label, of) in parts {
         let worst = result
@@ -62,7 +66,9 @@ impl Method for WoodDiaphragm {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(2, 0, 0)
+        // 3.0.0 (2026-12-09): Zone A and Open front get their own ratios,
+        // and a Zone B denser than Zone A fails. Inputs are unchanged.
+        MethodVersion::new(3, 0, 0)
     }
 
     fn blank(&self) -> Value {
@@ -78,6 +84,7 @@ impl Method for WoodDiaphragm {
         if from < MethodVersion::new(2, 0, 0) {
             v = migrate_v1_1_to_v2_0(v)?;
         }
+        // 2.0 -> 3.0: same input.
         Ok(v)
     }
 
@@ -96,11 +103,70 @@ impl Method for WoodDiaphragm {
             .unwrap_or_default()
     }
 
+    /// Input coupling (aj 2026-12-09):
+    /// - choosing two nailing zones fills Zone B with the next lighter
+    ///   schedule and Zone A's length with what the loads need, so the check
+    ///   starts from something real instead of a blank schedule and 0 ft;
+    /// - 2-1/2 in or 2 in nailing needs 3 in framing at panel edges
+    ///   (SDPWS Table 4.2A), so picking it on 2 in framing switches the
+    ///   framing width, which shows on the screen next to it.
+    fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        ses_calc::schema::set(input, path, value);
+        let Ok(mut i) = serde_json::from_value::<WoodDiaphragmInput>(input.clone()) else {
+            return;
+        };
+        let close = |s: NailSpacing| matches!(s, NailSpacing::S2 | NailSpacing::S2_5);
+        match path {
+            "/zone_mode" if i.zone_mode == NailingZoneMode::TwoZone => {
+                if i.zone_b_spacing.is_none() {
+                    i.zone_b_spacing = Some(lighter(i.boundary_spacing));
+                }
+                if i.zone_a_length_ft <= 0.0 {
+                    i.zone_a_length_ft = zone_a_needed(&i);
+                }
+            }
+            "/boundary_spacing" | "/zone_b_spacing" => {
+                let picked = if path == "/boundary_spacing" {
+                    Some(i.boundary_spacing)
+                } else {
+                    i.zone_b_spacing
+                };
+                if picked.is_some_and(close) && i.framing_face == FramingFace::TwoInch {
+                    i.framing_face = FramingFace::ThreeInch;
+                }
+            }
+            _ => return,
+        }
+        if let Ok(v) = serde_json::to_value(&i) {
+            *input = v;
+        }
+    }
+
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let parsed: WoodDiaphragmInput = inputs.parse()?;
         let result = evaluate_wood_diaphragm(&parsed)?;
         let passes = result.passes;
         Ok(Outcome::of(&result)?.governing(governing(&result)).passes(passes))
+    }
+}
+
+/// The next lighter boundary schedule (the usual Zone B for a Zone A).
+fn lighter(a: NailSpacing) -> NailSpacing {
+    match a {
+        NailSpacing::S2 => NailSpacing::S2_5,
+        NailSpacing::S2_5 => NailSpacing::S4,
+        NailSpacing::S4 | NailSpacing::S6 => NailSpacing::S6,
+    }
+}
+
+/// Zone A length the loads need, rounded up to the next foot (at least 1 ft
+/// so the field is not blank). Falls back to a quarter of the shortest bay.
+fn zone_a_needed(i: &WoodDiaphragmInput) -> f64 {
+    let mut probe = i.clone();
+    probe.zone_a_length_ft = 0.0;
+    match evaluate_wood_diaphragm(&probe) {
+        Ok(r) => r.zone_a_required_ft.ceil().max(1.0),
+        Err(_) => (i.length_ft / 4.0).ceil().max(1.0),
     }
 }
 
@@ -423,5 +489,89 @@ mod tests {
         }
         let v = views(&WoodDiaphragmInput::three_lines_earth_example());
         assert!(v[2].sketch.items.len() > 5);
+    }
+
+    /// What the page does with one edit: method edit, then back to the input.
+    fn apply(i: &WoodDiaphragmInput, path: &str, v: Value) -> WoodDiaphragmInput {
+        let mut val = serde_json::to_value(i).unwrap();
+        WoodDiaphragm.edit(&mut val, path, v);
+        serde_json::from_value(val).expect("edit keeps the input readable")
+    }
+
+    fn chip(r: &WoodDiaphragmResult, label: &str) -> f64 {
+        governing(r).into_iter().find(|g| g.label == label).map(|g| g.ratio).unwrap_or(0.0)
+    }
+
+    /// aj 2026-12-09: moving a wall line must stick and move the numbers.
+    #[test]
+    fn wall_line_edit_sticks() {
+        let i = WoodDiaphragmInput::simple_example();
+        let n = apply(&i, "/wall_lines/1/x_ft", serde_json::json!(30.0));
+        assert_eq!(n.wall_lines[1].x_ft, 30.0);
+        let r0 = evaluate_wood_diaphragm(&i).unwrap();
+        let r1 = evaluate_wood_diaphragm(&n).unwrap();
+        assert!((r0.lines[1].reaction_lb - r1.lines[1].reaction_lb).abs() > 1.0);
+    }
+
+    /// aj 2026-12-09: changing the nailing moves the sheathing ratio.
+    #[test]
+    fn nailing_edit_moves_sheathing_ratio() {
+        let i = WoodDiaphragmInput::three_lines_earth_example();
+        let s6 = chip(&evaluate_wood_diaphragm(&i).unwrap(), "Sheathing");
+        let n = apply(&i, "/boundary_spacing", serde_json::json!("s4"));
+        let s4 = chip(&evaluate_wood_diaphragm(&n).unwrap(), "Sheathing");
+        assert!(s4 < s6 - 0.05, "6 in {s6} vs 4 in {s4}");
+    }
+
+    /// 2-1/2 in on 2 in framing used to be a dead end (no table entry, no
+    /// result); the edit now switches to 3 in framing, which the table needs.
+    #[test]
+    fn close_nailing_switches_to_three_inch_framing() {
+        let i = WoodDiaphragmInput::three_lines_earth_example();
+        assert_eq!(i.framing_face, FramingFace::TwoInch);
+        let n = apply(&i, "/boundary_spacing", serde_json::json!("s2_5"));
+        assert_eq!(n.framing_face, FramingFace::ThreeInch);
+        assert!(evaluate_wood_diaphragm(&n).is_ok());
+        // Asked for directly (API, older saves), the message says what to do.
+        let mut bad = i.clone();
+        bad.boundary_spacing = NailSpacing::S2;
+        let e = evaluate_wood_diaphragm(&bad).unwrap_err().to_string();
+        assert!(e.contains("Framing width to 3 in"), "{e}");
+    }
+
+    /// aj 2026-12-09: with two zones both schedules can be given, and Zone B
+    /// (not Zone A) is what drives the Zone A length.
+    #[test]
+    fn two_zones_fill_and_respond() {
+        let mut i = WoodDiaphragmInput::three_lines_earth_example();
+        i.boundary_spacing = NailSpacing::S4;
+        // Earth shear between the 6 in (163 plf) and 4 in (217 plf) capacities.
+        i.earth[0].gamma_pcf = 90.0;
+        let n = apply(&i, "/zone_mode", serde_json::json!("two_zone"));
+        assert_eq!(n.zone_b_spacing, Some(NailSpacing::S6), "Zone B filled with the next lighter");
+        assert!(n.zone_a_length_ft >= 1.0, "Zone A length filled: {}", n.zone_a_length_ft);
+        let r = evaluate_wood_diaphragm(&n).unwrap();
+        assert!(r.passes, "filled Zone A passes");
+        assert!(chip(&r, "Zone A") <= 1.0 + 1e-9);
+
+        // A short Zone A fails; tightening Zone B shortens what is needed.
+        let short = apply(&n, "/zone_a_length_ft", serde_json::json!(0.5));
+        let z6 = chip(&evaluate_wood_diaphragm(&short).unwrap(), "Zone A");
+        assert!(z6 > 1.0, "{z6}");
+        let mut tighter = short.clone();
+        tighter.boundary_spacing = NailSpacing::S2_5;
+        tighter.framing_face = FramingFace::ThreeInch;
+        let tighter = apply(&tighter, "/zone_b_spacing", serde_json::json!("s4"));
+        let z4 = chip(&evaluate_wood_diaphragm(&tighter).unwrap(), "Zone A");
+        assert!(z4 < z6, "Zone B 4 in {z4} vs 6 in {z6}");
+
+        // Zone B denser than Zone A is an input mistake and says so.
+        let mut wrong = n.clone();
+        wrong.zone_b_spacing = Some(NailSpacing::S2_5);
+        wrong.framing_face = FramingFace::ThreeInch;
+        let r = evaluate_wood_diaphragm(&wrong).unwrap();
+        let step = r.steps.iter().find(|s| s.n == "3.5").unwrap();
+        let c = step.check.as_ref().unwrap();
+        assert!(!c.ok && c.text.contains("closer than Zone A"), "{}", c.text);
     }
 }
