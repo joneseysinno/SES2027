@@ -575,7 +575,7 @@ mod tests {
             .unwrap();
         seed_document(&g).unwrap();
         let aj = g.alloc_node(spaces::PERSON).unwrap();
-        g.apply(vec![ses_ports::Op::put_json(aj, &"aj").unwrap()])
+        g.apply(vec![ses_ports::Op::Put { node: aj, payload: vec![0], tags: vec![] }])
             .unwrap();
         (dir, g, aj)
     }

@@ -28,7 +28,9 @@ mod store;
 #[cfg(feature = "server")]
 pub use routes::router;
 #[cfg(feature = "server")]
-pub use store::{CalcStore, PortSource, Resolved, check_project_access, dependents, used_as_input};
+pub use store::{
+    CalcStore, PortSource, Resolved, check_project_access, converters, dependents, used_as_input,
+};
 
 pub use ses_calc::{Governing, MethodInfo, MethodVersion, PortKind};
 

@@ -89,3 +89,12 @@ the record (`nodes`, e.g. a plan's cards). Both get content-addressed ids
 (`link_id`, `content_id`), so replaying several revisions of one record
 keeps what is unchanged, removes what a later revision dropped, and never
 makes duplicates. Edge attributes are part of a link's content address.
+
+Two body encodings (both behind the same CBOR envelope):
+
+* numbered fields (`#[n(0)]`), for small stable records (people, projects,
+  invoices, plan cards, prefs);
+* keyed CBOR (`ses_ports::cbor::Keyed<T>` as a field), for big serde shapes
+  owned by `ses-criteria`, `ses-calc` and calculators that keep growing:
+  the record carries its key names once, values refer to them by number,
+  and serde defaults read older copies.

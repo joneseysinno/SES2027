@@ -5153,6 +5153,7 @@ name = "ses-calc-store"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "minicbor",
  "serde",
  "serde_json",
  "ses-calc",

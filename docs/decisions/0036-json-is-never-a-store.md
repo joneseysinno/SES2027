@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Steps 1 to 4 and the migration engine done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). Steps 1 to 5 and the migration engine done 2026-12-09.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -155,3 +155,33 @@ Step 4 (invoice and plan suites):
   templates, starters and each project's plan) answered identically by
   the old and new servers. The guardrail list is down to 13 files and 90
   calls.
+
+Step 5 (calcs, criteria, surfaces):
+
+* **Two encodings.** Small, stable records use numbered fields. Large
+  domain shapes that keep changing (calc inputs and results, the criteria
+  sheet, surface loads) are *keyed CBOR* (`ses_ports::cbor::Keyed`): binary
+  values with a key table per record, so each key name is written once
+  and map keys are numbers into that table. Serde defaults still read older
+  copies. We did not number these fields from each method's schema: that
+  would tie stored data to a field order people reorder freely.
+* **Calc results stay stored** (aj chose this 2026-12-09, replacing
+  "recompute on read"). Recomputing can't reproduce an older major version
+  of a method (upgrade review compares before and after), and a criteria
+  revision reads today's surfaces, so it can't be replayed exactly. An
+  issued calc is evidence.
+* A calc body holds method, version, title, input, result, checks,
+  warnings, fingerprint, and per port only its name, the revision shown,
+  and whether it was bound. The source and its version are the `calc.input`
+  edge. A port whose source node was deleted reads as stale. The author is
+  `calc.author`. A snapshot (history) keeps what that save read as
+  `calc.was_input` edges. These are not walked as live dependencies.
+* A criteria node is `{revision, updated_at, sheet: Keyed}`, and the author
+  is `criteria.author`. A surface is a numbered body with keyed kind,
+  occupancy and loads.
+* Check on a copy of aj's ledger: every calc, snapshot, criteria and
+  surface revision converted, and verify came back clean. 87 API reads
+  answered identically by the old and new servers. The new reads were
+  criteria with history, criteria values, calc nodes with history, links
+  and upgrade previews. The guardrail list now holds only drafting and
+  ses-graph's own tests.

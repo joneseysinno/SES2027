@@ -10,9 +10,14 @@ use ses_calc::{
 };
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    ActivityLog, ChangeLog, Endpoint, ExpectVersion, Graph, GraphExt, NewEdge, NodeRef, Op,
+    ActivityLog, ChangeLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op,
     Principal, SesError, SesResult, now_ms, spaces,
 };
+
+mod legacy;
+mod record;
+
+pub use legacy::converters;
 
 use crate::dto::*;
 use crate::{MAX_INPUT_BYTES, SESSION_GAP_MS, keys, kinds};
@@ -50,8 +55,8 @@ pub trait PortSource: Send + Sync {
     }
 }
 
-/// What a port read, kept in the calc node (and mirrored on the
-/// `calc.input` edge so the graph can be walked).
+/// What a port read. The port and the revision people see are in the calc
+/// body; the source and its version are the `calc.input` edge.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct BindingRec {
     source: Option<NodeRef>,
@@ -59,10 +64,15 @@ struct BindingRec {
     version: Option<u64>,
     #[serde(default)]
     revision: u32,
+    /// Read back from the graph: the port was bound, but the edge to its
+    /// source is gone (the source was deleted). Always stale.
+    #[serde(skip)]
+    lost: bool,
 }
 
-/// What is stored in a calc node. A superset of the pre-refactor run
-/// record: every new field has a default, so old runs load unchanged.
+/// A calc node as the store works with it (stored as a CBOR body plus
+/// edges, see `store/record.rs`). The serde shape is the old JSON record,
+/// read only by `store/legacy.rs`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Rec {
     /// Method id (named `calculator` for stored-data compatibility).
@@ -235,7 +245,8 @@ impl CalcStore {
 
         let node = self.graph.alloc_node(spaces::ANALYSIS_RUN)?;
         let mut ops = vec![
-            Op::put_json(node, &rec)?,
+            record::put(node, &rec)?,
+            Op::Link(record::author_edge(node, p.person)),
             Op::Link(NewEdge::new(
                 kinds::ABOUT,
                 vec![
@@ -288,7 +299,7 @@ impl CalcStore {
         rec.input = ev.input.clone();
         rec.updated_at = Some(now);
         rec.apply(method.as_ref(), ev);
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(record::put(id, &rec)?);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
         self.graph.apply(ops)?;
@@ -365,7 +376,7 @@ impl CalcStore {
         rec.input = input;
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(record::put(id, &rec)?);
         self.unlink_inputs(id, &mut ops)?;
         input_links(id, &rec.bindings, &mut ops);
         self.graph.apply(ops)?;
@@ -415,7 +426,7 @@ impl CalcStore {
             }
             rec.issued_at = None;
         }
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![record::put(id, &rec)?])?;
         let verb = if body.issued { "issued" } else { "reopened" };
         self.record(project, p, &format!("{verb} {}", rec.title));
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
@@ -479,7 +490,7 @@ impl CalcStore {
         rec.input = ev.input.clone();
         rec.updated_at = Some(now_ms());
         rec.apply(method.as_ref(), ev);
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(record::put(id, &rec)?);
         self.unlink_inputs(id, &mut ops)?;
         for edge in self.graph.edges_at(&id, Some(kinds::LINK))? {
             if edge.role("consumer") == Some(id) {
@@ -627,7 +638,7 @@ impl CalcStore {
         let mut out = Vec::new();
         for edge in self.graph.edges_at(&project, Some(kinds::ABOUT))? {
             let Some(id) = edge.role("run") else { continue };
-            if let Some(rec) = self.graph.get_json::<Rec>(&id)? {
+            if let Some(rec) = record::read(self.graph.as_ref(), id, kinds::INPUT)? {
                 out.push(self.dto(id, project, &rec, &mut currents)?);
             }
         }
@@ -648,7 +659,7 @@ impl CalcStore {
             let Some(rev) = edge.role("revision") else {
                 continue;
             };
-            let Some(rec) = self.graph.get_json::<Rec>(&rev)? else {
+            let Some(rec) = record::read(self.graph.as_ref(), rev, record::refs::WAS_INPUT)? else {
                 continue;
             };
             out.push(HistoryEntryDto {
@@ -719,6 +730,7 @@ impl CalcStore {
             bindings.insert(
                 link_port(path),
                 BindingRec {
+                    lost: false,
                     source: Some(*node),
                     version: Some(v.version),
                     revision: 0,
@@ -739,6 +751,7 @@ impl CalcStore {
             bindings.insert(
                 port.name.to_string(),
                 BindingRec {
+                    lost: false,
                     source: r.node,
                     version,
                     revision: r.revision,
@@ -780,11 +793,15 @@ impl CalcStore {
 
     fn snapshot(&self, id: NodeRef, rec: &Rec, ops: &mut Vec<Op>) -> SesResult<()> {
         let snap = self.graph.alloc_node(spaces::ANALYSIS_REVISION)?;
-        ops.push(Op::put_json(snap, rec)?);
+        ops.push(record::put(snap, rec)?);
         ops.push(Op::Link(NewEdge::new(
             kinds::HISTORY,
             vec![Endpoint::new("run", id), Endpoint::new("revision", snap)],
         )));
+        ops.push(Op::Link(record::author_edge(snap, rec.author)));
+        for (port, b) in &rec.bindings {
+            ops.extend(record::input_edge(record::refs::WAS_INPUT, snap, port, b).map(Op::Link));
+        }
         Ok(())
     }
 
@@ -809,7 +826,7 @@ impl CalcStore {
         if id.space != spaces::ANALYSIS_RUN.id {
             return Err(missing());
         }
-        let rec: Rec = self.graph.get_json(&id)?.ok_or_else(missing)?;
+        let rec: Rec = record::read(self.graph.as_ref(), id, kinds::INPUT)?.ok_or_else(missing)?;
         let project = self
             .graph
             .edges_at(&id, Some(kinds::ABOUT))?
@@ -861,6 +878,7 @@ impl CalcStore {
                 recorded.insert(
                     "criteria".into(),
                     BindingRec {
+                        lost: false,
                         source: used,
                         version: None,
                         revision: rec.criteria_revision,
@@ -886,7 +904,7 @@ impl CalcStore {
                 Some(path) => links.iter().find(|(f, _)| f == path).map(|(_, n)| *n),
                 None => self.current(project, kind_of(&port), cache)?,
             };
-            let stale = if now != b.source {
+            let stale = if b.lost || now != b.source {
                 true
             } else {
                 match (now, b.version) {
@@ -958,19 +976,7 @@ impl CalcStore {
 
 fn input_links(id: NodeRef, bindings: &BTreeMap<String, BindingRec>, ops: &mut Vec<Op>) {
     for (port, b) in bindings {
-        let Some(source) = b.source else { continue };
-        let mut edge = NewEdge::new(
-            kinds::INPUT,
-            vec![
-                Endpoint::new("consumer", id),
-                Endpoint::new("source", source),
-            ],
-        )
-        .attr("port", port.clone());
-        if let Some(v) = b.version {
-            edge = edge.attr("source_version", v.to_string());
-        }
-        ops.push(Op::Link(edge));
+        ops.extend(record::input_edge(kinds::INPUT, id, port, b).map(Op::Link));
     }
 }
 

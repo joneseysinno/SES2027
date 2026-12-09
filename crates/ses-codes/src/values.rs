@@ -320,7 +320,7 @@ mod tests {
         g.declare(&[CODE_LIBRARY, OWNER, VALUES]).unwrap();
         let (_, index) = seed(&g, &LIBRARY).unwrap();
         let project = g.alloc_node(OWNER).unwrap();
-        g.apply(vec![Op::put_json(project, &"p").unwrap()]).unwrap();
+        g.apply(vec![Op::Put { node: project, payload: vec![0], tags: vec![] }]).unwrap();
 
         let sync = |wanted: &[WantedValue]| {
             let ops = sync_values(&g, project, VALUES, &index, wanted).unwrap();

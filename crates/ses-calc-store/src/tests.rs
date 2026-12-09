@@ -96,7 +96,10 @@ impl PortSource for Criteria {
                 revision: 0,
             }),
             Some(n) => {
-                let value: Value = self.0.get_json(&n)?.unwrap_or(json!({}));
+                let value: Value = match self.0.get(&n)? {
+                    Some(b) => ses_ports::cbor::keyed::decode(&b)?,
+                    None => json!({}),
+                };
                 let revision = value.get("rev").and_then(Value::as_u64).unwrap_or(0) as u32;
                 Ok(Resolved {
                     value,
@@ -149,7 +152,7 @@ impl World {
     fn person(&self, roles: &[Role]) -> Principal {
         let node = self.graph.alloc_node(spaces::PERSON).unwrap();
         self.graph
-            .apply(vec![Op::put_json(node, &json!({})).unwrap()])
+            .apply(vec![Op::Put { node, payload: vec![0], tags: vec![] }])
             .unwrap();
         Principal {
             person: node,
@@ -161,7 +164,7 @@ impl World {
 
     fn project(&self, members: &[&Principal]) -> NodeRef {
         let project = self.graph.alloc_node(spaces::PROJECT).unwrap();
-        let mut ops = vec![Op::put_json(project, &json!({ "code": "P" })).unwrap()];
+        let mut ops = vec![Op::Put { node: project, payload: vec![0], tags: vec![] }];
         for m in members {
             ops.push(Op::Link(NewEdge::new(
                 shared_kinds::MEMBER,
@@ -178,7 +181,11 @@ impl World {
     /// Replace the project's criteria with a new node (a new revision).
     fn set_criteria(&self, project: NodeRef, offset: f64, rev: u32) -> NodeRef {
         let node = self.graph.alloc_node(CRITERIA_SPACE).unwrap();
-        let mut ops = vec![Op::put_json(node, &json!({ "offset": offset, "rev": rev })).unwrap()];
+        let mut ops = vec![Op::Put {
+            node,
+            payload: ses_ports::cbor::keyed::encode(&json!({ "offset": offset, "rev": rev })).unwrap(),
+            tags: vec![],
+        }];
         for e in self.graph.edges_at(&project, Some(LINK)).unwrap() {
             ops.push(Op::Unlink(e.id));
         }
@@ -431,18 +438,25 @@ fn runs_saved_before_the_refactor_still_load() {
     let criteria = w.set_criteria(project, 0.0, 4);
 
     // Exactly what the analysis suite wrote before calc nodes existed.
+    // Stored as JSON then, and converted by `ses-server migrate` since.
     let run = w.graph.alloc_node(spaces::ANALYSIS_RUN).unwrap();
+    let old = json!({
+        "calculator": "test.scale", "version": 1, "title": "old",
+        "input": { "a": 2.0 }, "result": { "y": 4.0 },
+        "author": eng.person, "created_at": 1, "criteria_revision": 4
+    });
+    let conv = (crate::converters()[0].convert)(run, old.to_string().as_bytes()).unwrap();
+    w.graph
+        .apply(
+            conv.links
+                .into_iter()
+                .map(Op::Link)
+                .chain([Op::Put { node: run, payload: conv.payload, tags: conv.tags }])
+                .collect(),
+        )
+        .unwrap();
     w.graph
         .apply(vec![
-            Op::put_json(
-                run,
-                &json!({
-                    "calculator": "test.scale", "version": 1, "title": "old",
-                    "input": { "a": 2.0 }, "result": { "y": 4.0 },
-                    "author": eng.person, "created_at": 1, "criteria_revision": 4
-                }),
-            )
-            .unwrap(),
             Op::Link(NewEdge::new(
                 kinds::ABOUT,
                 vec![Endpoint::new("run", run), Endpoint::new("project", project)],
