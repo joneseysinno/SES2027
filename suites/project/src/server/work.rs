@@ -2,10 +2,11 @@
 //! tasks. Every method goes through the same rules as this suite's own
 //! routes; the planning suite never touches these records directly.
 
+use super::store::Stored;
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    GraphExt, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics, ProjectSummary,
+    NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics, ProjectSummary,
     ProjectWork, SesError, SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
 };
 
@@ -55,7 +56,7 @@ impl ProjectService {
         if rec.name != name || rec.description != description {
             rec.name = name;
             rec.description = description;
-            self.graph.apply(vec![Op::put_json(task, &rec)?])?;
+            self.graph.apply(vec![rec.body_op(task)?])?;
         }
         self.task_dto(task, &rec)
     }
@@ -191,7 +192,7 @@ impl ProjectWork for ProjectService {
                 created_at: now,
             };
             let id = self.graph.alloc_node(spaces::TASK)?;
-            ops.push(Op::put_json(id, &rec)?);
+            ops.push(rec.body_op(id)?);
             ops.push(link(kinds::TASK, "task", id, "project", project));
             if let Some(a) = new.assignee {
                 ops.push(link(kinds::ASSIGNED, "task", id, "assignee", a));
@@ -218,7 +219,7 @@ impl ProjectWork for ProjectService {
     fn tasks(&self, project: NodeRef) -> SesResult<Vec<WorkTask>> {
         let mut out = Vec::new();
         for node in self.task_nodes(project)? {
-            if let Some(rec) = self.graph.get_json::<TaskRec>(&node)? {
+            if let Some(rec) = TaskRec::read(self.graph.as_ref(), node)? {
                 out.push(self.work_task(node, &rec)?);
             }
         }
@@ -287,7 +288,7 @@ impl ProjectWork for ProjectService {
         for edge in self.graph.edges_at(&person, Some(kinds::ASSIGNED))? {
             if let Some(task) = edge.role("task")
                 && seen.insert(task)
-                && let Some(rec) = self.graph.get_json::<TaskRec>(&task)?
+                && let Some(rec) = TaskRec::read(self.graph.as_ref(), task)?
             {
                 out.push(self.work_task(task, &rec)?);
             }

@@ -15,13 +15,18 @@ use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
 
 /// What the office uses a contact for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, Hash, minicbor::Encode, minicbor::Decode)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum ContactRole {
     #[default]
+    #[n(0)]
     Client,
+    #[n(1)]
     Vendor,
+    #[n(2)]
     Consultant,
+    #[n(3)]
     Other,
 }
 
@@ -75,24 +80,37 @@ impl ContactRole {
 
 /// Everything you can type about a contact. Used to create, to update, and
 /// as one row of an import. Every field but `name` may be blank.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(default)]
 pub struct ContactFields {
     /// Business name, or the person's name for an individual.
+    #[n(0)]
     pub name: String,
     /// Client ID used to build project codes (`WCS`, `INDH`).
+    #[n(1)]
     pub code: String,
+    #[n(2)]
     pub role: ContactRole,
     /// The individual you talk to at a business.
+    #[n(3)]
     pub contact_person: String,
+    #[n(4)]
     pub phone: String,
+    #[n(5)]
     pub cell: String,
+    #[n(6)]
     pub email: String,
+    #[n(7)]
     pub email2: String,
+    #[n(8)]
     pub address: String,
+    #[n(9)]
     pub city: String,
+    #[n(10)]
     pub state: String,
+    #[n(11)]
     pub zip: String,
+    #[n(12)]
     pub notes: String,
 }
 

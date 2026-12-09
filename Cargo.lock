@@ -5865,6 +5865,7 @@ name = "suite-project"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "minicbor",
  "serde",
  "serde_json",
  "ses-graph",

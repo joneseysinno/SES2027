@@ -1,7 +1,8 @@
+use super::store::{Stored, refs};
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Edge, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -11,9 +12,7 @@ use super::service::{ClientRec, ProjectRec, ProjectService, TaskRec, clean, link
 
 impl ProjectService {
     pub(super) fn project_dto(&self, id: NodeRef, rec: &ProjectRec) -> SesResult<ProjectDto> {
-        let client_name = self
-            .graph
-            .get_json::<ClientRec>(&rec.client)?
+        let client_name = ClientRec::read(self.graph.as_ref(), rec.client)?
             .map(|c| c.info.name)
             .unwrap_or_else(|| "(unknown client)".into());
         Ok(ProjectDto {
@@ -31,13 +30,13 @@ impl ProjectService {
     pub fn list_projects(&self, p: &Principal) -> SesResult<Vec<ProjectDto>> {
         let mut recs: Vec<(NodeRef, ProjectRec)> = Vec::new();
         if p.sees_all_projects() {
-            recs = self.graph.list_json::<ProjectRec>(spaces::PROJECT)?;
+            recs = ProjectRec::list(self.graph.as_ref())?;
         } else {
             let mut seen = BTreeSet::new();
             for edge in self.graph.edges_at(&p.person, Some(kinds::MEMBER))? {
                 if let Some(project) = edge.role("project") {
                     if seen.insert(project) {
-                        if let Some(rec) = self.graph.get_json::<ProjectRec>(&project)? {
+                        if let Some(rec) = ProjectRec::read(self.graph.as_ref(), project)? {
                             recs.push((project, rec));
                         }
                     }
@@ -60,9 +59,9 @@ impl ProjectService {
         let mut client: ClientRec = self.load(new.client, spaces::CLIENT, "client")?;
         let taken = self
             .graph
-            .find(spaces::PROJECT, "code", &code)?
+            .find_tag(spaces::PROJECT, ses_ports::Tag::text(super::store::tag::CODE, &code))?
             .into_iter()
-            .filter_map(|id| self.graph.get_json::<ProjectRec>(&id).ok().flatten())
+            .filter_map(|id| ProjectRec::read(self.graph.as_ref(), id).ok().flatten())
             .any(|r| r.code.eq_ignore_ascii_case(&code));
         if taken {
             return Err(SesError::Conflict(format!(
@@ -82,7 +81,6 @@ impl ProjectService {
             status: ProjectStatus::Active,
             client: new.client,
             created_at: now_ms(),
-            created_by: p.person,
             site,
         };
         // A contact without a client code takes the one this project was
@@ -99,12 +97,12 @@ impl ProjectService {
             if !prefix.is_empty() && !rest.is_empty() && rest.chars().all(|c| c.is_ascii_digit()) {
                 client.info.code = crate::contacts::tidy_code(&prefix);
                 client.updated_at = now_ms();
-                remember.push(Op::put_json(new.client, &client)?);
+                remember.push(client.body_op(new.client)?);
             }
         }
         let id = self.graph.alloc_node(spaces::PROJECT)?;
         let mut ops = vec![
-            Op::put_json(id, &rec)?,
+            rec.body_op(id)?,
             Op::Link(
                 NewEdge::new(
                     kinds::MEMBER,
@@ -116,6 +114,7 @@ impl ProjectService {
                 .attr("manager", "true"),
             ),
             link(kinds::CLIENT, "project", id, "client", new.client),
+            link(refs::CREATED_BY, "project", id, "person", p.person),
         ];
         ops.extend(remember);
         self.graph.apply(ops)?;
@@ -133,7 +132,7 @@ impl ProjectService {
         let members = self.members_of(project)?;
         let mut tasks = Vec::new();
         for node in self.task_nodes(project)? {
-            if let Some(t) = self.graph.get_json::<TaskRec>(&node)? {
+            if let Some(t) = TaskRec::read(self.graph.as_ref(), node)? {
                 tasks.push(self.task_dto(node, &t)?);
             }
         }
@@ -176,7 +175,7 @@ impl ProjectService {
         let mut rec: ProjectRec = self.load(project, spaces::PROJECT, "project")?;
         if rec.status != status {
             rec.status = status;
-            self.graph.apply(vec![Op::put_json(project, &rec)?])?;
+            self.graph.apply(vec![rec.body_op(project)?])?;
             let what = match status {
                 ProjectStatus::Active => "reopened the project",
                 ProjectStatus::Closed => "closed the project",

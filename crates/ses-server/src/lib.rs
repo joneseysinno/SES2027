@@ -57,6 +57,7 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
 pub fn converters() -> Vec<ses_ports::migrate::Converter> {
     let mut out = Vec::new();
     out.extend(auth::converters());
+    out.extend(suite_project::server::converters());
     out
 }
 

@@ -23,12 +23,4 @@ suites/plan/src/server/plans.rs 3
 suites/plan/src/server/service.rs 1
 suites/plan/src/server/templates.rs 6
 suites/plan/src/server/tests.rs 1
-suites/project/src/server/clients.rs 7
-suites/project/src/server/ports.rs 3
-suites/project/src/server/projects.rs 4
-suites/project/src/server/service.rs 1
-suites/project/src/server/tasks.rs 2
-suites/project/src/server/tests.rs 2
-suites/project/src/server/time.rs 6
-suites/project/src/server/timer.rs 5
-suites/project/src/server/work.rs 2
+suites/project/src/server/tests.rs 1

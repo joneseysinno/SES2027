@@ -1,7 +1,8 @@
+use super::store::{Stored, refs};
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -13,14 +14,10 @@ use super::service::{
 
 impl ProjectService {
     pub(super) fn time_dto(&self, id: NodeRef, rec: &TimeRec) -> SesResult<TimeEntryDto> {
-        let task_name = self
-            .graph
-            .get_json::<TaskRec>(&rec.task)?
+        let task_name = TaskRec::read(self.graph.as_ref(), rec.task)?
             .map(|t| t.name)
             .unwrap_or_default();
-        let (project_code, project_name) = self
-            .graph
-            .get_json::<ProjectRec>(&rec.project)?
+        let (project_code, project_name) = ProjectRec::read(self.graph.as_ref(), rec.project)?
             .map(|p| (p.code, p.name))
             .unwrap_or_default();
         Ok(TimeEntryDto {
@@ -46,7 +43,7 @@ impl ProjectService {
         let mut out = Vec::new();
         for edge in self.graph.edges_at(&task, Some(kinds::TIME_LOGS))? {
             if let Some(entry) = edge.role("entry") {
-                if let Some(rec) = self.graph.get_json::<TimeRec>(&entry)? {
+                if let Some(rec) = TimeRec::read(self.graph.as_ref(), entry)? {
                     out.push((entry, rec));
                 }
             }
@@ -69,7 +66,7 @@ impl ProjectService {
         let mut out = Vec::new();
         for edge in self.graph.edges_at(&person, Some(kinds::TIME_LOGS))? {
             if let Some(entry) = edge.role("entry") {
-                if let Some(rec) = self.graph.get_json::<TimeRec>(&entry)? {
+                if let Some(rec) = TimeRec::read(self.graph.as_ref(), entry)? {
                     out.push((entry, rec));
                 }
             }
@@ -99,13 +96,12 @@ impl ProjectService {
             status: TimeStatus::Draft,
             reject_reason: None,
             drawn: None,
-            approved_by: None,
             updated_at: now_ms(),
             tag: new.tag.cleaned(),
         };
         let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
         self.graph.apply(vec![
-            Op::put_json(id, &rec)?,
+            rec.body_op(id)?,
             Op::Link(NewEdge::new(
                 kinds::TIME_LOGS,
                 vec![
@@ -184,7 +180,7 @@ impl ProjectService {
         rec.status = TimeStatus::Draft;
         rec.reject_reason = None;
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(entry, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(entry)?])?;
         self.time_dto(entry, &rec)
     }
 
@@ -192,9 +188,10 @@ impl ProjectService {
         let _lock = self.graph.command();
         let rec = self.load_entry(entry)?;
         self.require_owner_and_editable(p, &rec)?;
+        // Every relationship of the entry goes with it.
         let mut ops: Vec<Op> = self
             .graph
-            .edges_at(&entry, Some(kinds::TIME_LOGS))?
+            .edges_at(&entry, None)?
             .into_iter()
             .map(|e| Op::Unlink(e.id))
             .collect();
@@ -210,7 +207,7 @@ impl ProjectService {
         rec.status = TimeStatus::Submitted;
         rec.reject_reason = None;
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(entry, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(entry)?])?;
         self.note(
             rec.project,
             p.person,
@@ -233,9 +230,14 @@ impl ProjectService {
             ));
         }
         rec.status = TimeStatus::Approved;
-        rec.approved_by = Some(p.person);
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(entry, &rec)?])?;
+        // Who approved it is a relationship; a re-approval replaces it.
+        let mut ops = vec![rec.body_op(entry)?];
+        for e in self.graph.edges_at(&entry, Some(refs::APPROVED_BY))? {
+            ops.push(Op::Unlink(e.id));
+        }
+        ops.push(super::service::link(refs::APPROVED_BY, "entry", entry, "person", p.person));
+        self.graph.apply(ops)?;
         self.note(
             rec.project,
             p.person,
@@ -266,7 +268,7 @@ impl ProjectService {
         rec.status = TimeStatus::Rejected;
         rec.reject_reason = Some(reason);
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(entry, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(entry)?])?;
         self.note(
             rec.project,
             p.person,
@@ -300,8 +302,7 @@ impl ProjectService {
         let mut projects: BTreeSet<NodeRef> = BTreeSet::new();
         if p.is_admin() {
             projects.extend(
-                self.graph
-                    .list_json::<ProjectRec>(spaces::PROJECT)?
+                ProjectRec::list(self.graph.as_ref())?
                     .into_iter()
                     .map(|(id, _)| id),
             );

@@ -1,9 +1,10 @@
 //! Contacts (stored in the shared `client` space): list, add, edit, remove,
 //! bulk import, and the next project code for a client code.
 
+use super::store::{self, Stored};
 use std::collections::HashMap;
 
-use ses_ports::{GraphExt, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+use ses_ports::{NodeRef, Op, Tag, Principal, SesError, SesResult, now_ms, spaces};
 
 use crate::contacts::{self, ContactFields};
 use crate::dto::*;
@@ -45,10 +46,16 @@ impl ProjectService {
         let mut ids = Vec::new();
         let key = contacts::name_key(&info.name);
         if !key.is_empty() {
-            ids.extend(self.graph.find(spaces::CLIENT, "name_key", &key)?);
+            ids.extend(
+                self.graph
+                    .find_tag(spaces::CLIENT, Tag::text(store::tag::NAME_KEY, &key))?,
+            );
         }
         if !info.email.trim().is_empty() {
-            for id in self.graph.find(spaces::CLIENT, "email", info.email.trim())? {
+            for id in self
+                .graph
+                .find_tag(spaces::CLIENT, Tag::text(store::tag::EMAIL, &info.email))?
+            {
                 if !ids.contains(&id) {
                     ids.push(id);
                 }
@@ -58,7 +65,7 @@ impl ProjectService {
             if except == Some(id) {
                 continue;
             }
-            if let Some(c) = self.graph.get_json::<ClientRec>(&id)?
+            if let Some(c) = ClientRec::read(self.graph.as_ref(), id)?
                 && contacts::same_contact(&c.info, info).is_some()
             {
                 return Ok(Some(c));
@@ -69,7 +76,7 @@ impl ProjectService {
 
     fn project_counts(&self) -> SesResult<HashMap<NodeRef, usize>> {
         let mut counts = HashMap::new();
-        for (_, p) in self.graph.list_json::<ProjectRec>(spaces::PROJECT)? {
+        for (_, p) in ProjectRec::list(self.graph.as_ref())? {
             *counts.entry(p.client).or_insert(0) += 1;
         }
         Ok(counts)
@@ -87,9 +94,7 @@ impl ProjectService {
     /// Everyone signed in may read contacts: a project page shows its client.
     pub fn list_clients(&self, _p: &Principal) -> SesResult<Vec<ClientDto>> {
         let counts = self.project_counts()?;
-        let mut out: Vec<ClientDto> = self
-            .graph
-            .list_json::<ClientRec>(spaces::CLIENT)?
+        let mut out: Vec<ClientDto> = ClientRec::list(self.graph.as_ref())?
             .into_iter()
             .map(|(id, c)| {
                 let n = counts.get(&id).copied().unwrap_or(0);
@@ -136,7 +141,7 @@ impl ProjectService {
             updated_at: now,
         };
         let id = self.graph.alloc_node(spaces::CLIENT)?;
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![rec.body_op(id)?])?;
         let mut dto = Self::client_dto(id, rec, 0);
         dto.version = self.graph.version(&id)?;
         Ok(dto)
@@ -178,7 +183,7 @@ impl ProjectService {
         rec.info = info;
         rec.updated_at = now_ms();
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(rec.body_op(id)?);
         self.graph.apply(ops)?;
         let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
         let mut dto = Self::client_dto(id, rec, n);
@@ -228,9 +233,7 @@ impl ProjectService {
             created_at: i64,
         }
 
-        let mut known: Vec<Known> = self
-            .graph
-            .list_json::<ClientRec>(spaces::CLIENT)?
+        let mut known: Vec<Known> = ClientRec::list(self.graph.as_ref())?
             .into_iter()
             .map(|(id, c)| Known {
                 id: Some(id),
@@ -346,7 +349,7 @@ impl ProjectService {
                 created_at,
                 updated_at: now,
             };
-            ops.push(Op::put_json(id, &rec)?);
+            ops.push(rec.body_op(id)?);
             if ops.len() >= IMPORT_CHUNK {
                 self.graph.apply(std::mem::take(&mut ops))?;
             }
@@ -369,9 +372,7 @@ impl ProjectService {
                 "A client code needs at least one letter".into(),
             ));
         }
-        let codes: Vec<String> = self
-            .graph
-            .list_json::<ProjectRec>(spaces::PROJECT)?
+        let codes: Vec<String> = ProjectRec::list(self.graph.as_ref())?
             .into_iter()
             .map(|(_, r)| r.code)
             .collect();

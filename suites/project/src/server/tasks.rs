@@ -1,3 +1,4 @@
+use super::store::Stored;
 use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 
 use crate::dto::*;
@@ -51,7 +52,7 @@ impl ProjectService {
         };
         let id = self.graph.alloc_node(spaces::TASK)?;
         let mut ops = vec![
-            Op::put_json(id, &rec)?,
+            rec.body_op(id)?,
             link(kinds::TASK, "task", id, "project", project),
         ];
         if let Some(assignee) = new.assignee {
@@ -118,7 +119,7 @@ impl ProjectService {
         self.work_access(p, rec.project)?;
         if rec.status != status {
             rec.status = status;
-            self.graph.apply(vec![Op::put_json(task, &rec)?])?;
+            self.graph.apply(vec![rec.body_op(task)?])?;
             let what = match status {
                 TaskStatus::Done => "completed",
                 TaskStatus::Open => "reopened",

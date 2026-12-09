@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Steps 1, 2, the migration engine and 3a done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). Steps 1, 2, 3 and the migration engine done 2026-12-09.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -108,3 +108,21 @@ Migration engine and step 3a:
   revisions and ~10,000 node revisions replayed, verified equal; the
   migrated copy serves `/api/people` and `/api/project/projects`, and the
   unmigrated copy is refused with the message above.
+
+Step 3b (project suite):
+
+* Clients, projects, tasks, time entries, activity and timers are CBOR
+  bodies with tags (`suites/project/src/server/store.rs`). The service
+  works with views that carry references; those references are read from
+  edges: `project.client`, `project.task`, `time.logs`, `time.timer`,
+  `activity.on` (already there) and new `project.created_by`,
+  `time.drawn`, `time.approved_by`, `activity.by`. A time entry's and a
+  timer's project is the task's project, not a copy.
+* Duplicate contacts are found by name-key and email tags, a project code
+  by its tag, a person's timer by the `time.timer` edge at the person.
+* Check on a copy of aj's ledger: every client, project, task, time,
+  activity and timer revision converted (the round trip held for all),
+  60 relationships made from old fields, and 32 API reads (people,
+  clients, projects with members/tasks/activity/time, my time, approvals,
+  timer, invoices) answered identically by the old server on the old
+  ledger and the new server on the migrated one.

@@ -20,6 +20,7 @@ fn world() -> World {
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
     graph.declare(&[spaces::PERSON]).unwrap();
     graph.declare(ProjectSuite.spaces()).unwrap();
+    graph.declare(&[spaces::INVOICE_LINE]).unwrap();
     let svc = ProjectService::new(graph.clone());
     World {
         svc,
@@ -600,26 +601,29 @@ fn contact(name: &str, person: &str, email: &str) -> ContactFields {
 }
 
 #[test]
-fn old_client_records_still_read_as_contacts() {
-    let w = world();
-    let admin = person(&w, "adm", &[Role::Admin]);
-    let node = w.graph.alloc_node(spaces::CLIENT).unwrap();
-    w.graph
-        .apply(vec![
-            Op::put_json(
-                node,
-                &serde_json::json!({
-                    "name": "Old Client", "email": "old@x.com", "notes": "", "created_at": 1
-                }),
-            )
-            .unwrap(),
-        ])
-        .unwrap();
-    let list = w.svc.list_clients(&admin).unwrap();
-    assert_eq!(list.len(), 1);
-    assert_eq!(list[0].info.name, "Old Client");
-    assert_eq!(list[0].info.email, "old@x.com");
-    assert_eq!(list[0].info.role, ContactRole::Client);
+fn old_json_records_convert_to_cbor_with_their_references_as_edges() {
+    // Records written before ADR 0036 are converted by `ses-server migrate`.
+    let convs = super::converters();
+    let conv = |space: u16| convs.iter().find(|c| c.space.id == space).unwrap().convert;
+    // A contact from before contacts had more than a name, email and notes.
+    let old = br#"{"name":"Old Client","email":"old@x.com","notes":"","created_at":1}"#;
+    let out = conv(spaces::CLIENT.id)(NodeRef::new(spaces::CLIENT.id, 1), old).unwrap();
+    let body: super::store::ClientBody = ses_ports::cbor::decode(&out.payload).unwrap();
+    assert_eq!(body.info.name, "Old Client");
+    assert_eq!(body.info.role, ContactRole::Client);
+    assert!(out.payload.len() < old.len());
+    // A time entry's approver and invoice line become edges.
+    let p = NodeRef::new(spaces::PERSON.id, 5);
+    let line = NodeRef::new(spaces::INVOICE_LINE.id, 6);
+    let entry = NodeRef::new(spaces::TIME_ENTRY.id, 7);
+    let json = format!(
+        r#"{{"project":"4.1","task":"5.1","person":"{p}","date":"2027-01-02","minutes":30,"note":"","billable":true,"status":"approved","reject_reason":null,"drawn":"{line}","approved_by":"{p}","updated_at":3,"item":"","item_label":"","rate_class":"Engineering"}}"#
+    );
+    let out = conv(spaces::TIME_ENTRY.id)(entry, json.as_bytes()).unwrap();
+    let kinds: Vec<&str> = out.links.iter().map(|l| l.kind.as_str()).collect();
+    assert_eq!(kinds, vec!["time.drawn", "time.approved_by"]);
+    let raw = String::from_utf8_lossy(&out.payload);
+    assert!(!raw.contains("approved_by") && !raw.contains("rate_class"));
 }
 
 #[test]
@@ -947,6 +951,7 @@ fn contact_saves_are_versioned_and_announced() {
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
     graph.declare(&[spaces::PERSON]).unwrap();
     graph.declare(ProjectSuite.spaces()).unwrap();
+    graph.declare(&[spaces::INVOICE_LINE]).unwrap();
     let heard = Arc::new(Heard::default());
     let svc = ProjectService::new(graph.clone()).with_changes(heard.clone());
     let w = World { svc, graph, _dir: dir };
