@@ -3,7 +3,7 @@
 use dioxus::prelude::*;
 use ses_ports::auth::PersonDto;
 use ses_ports::{NodeRef, Role};
-use ses_ui::{Status, Tone, status_badge, use_directory};
+use ses_ui::{EngineerInput, Status, Tone, status_badge, use_directory};
 use suite_plan::dto::{DEPARTMENTS, Stage};
 use suite_plan::schedule::parse_date;
 
@@ -87,7 +87,11 @@ pub(crate) fn people_for(department: &str) -> Vec<PersonDto> {
 }
 
 fn roles_label(p: &PersonDto) -> String {
-    p.roles.iter().map(|r| r.label()).collect::<Vec<_>>().join(", ")
+    p.roles
+        .iter()
+        .map(|r| r.label())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Pick a person (or nobody). Suggests people whose role fits `department`.
@@ -122,8 +126,8 @@ pub(crate) fn DepartmentInput(
     on_change: EventHandler<String>,
 ) -> Element {
     rsx! {
-        input { value: "{value}", list: "plan-departments", disabled, placeholder: "Department",
-            onchange: move |e: FormEvent| on_change.call(e.value()) }
+        EngineerInput { compact: true, text: value, list: "plan-departments", disabled, placeholder: "Department", live: false,
+            on_text: move |t: String| on_change.call(t) }
         datalist { id: "plan-departments",
             for d in DEPARTMENTS.iter() {
                 option { key: "{d}", value: "{d}" }

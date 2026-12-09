@@ -5,14 +5,16 @@ use dioxus::prelude::*;
 use ses_ports::fmt::local_date;
 use ses_ports::{EditTimer, NodeRef, WorkTag};
 use ses_ui::{
-    Action, Button, Commands, ConfirmButton, Field, Fields, Pod, hours_minutes, person_name,
-    use_api, use_directory, use_get, use_principal,
+    Action, Button, Commands, ConfirmButton, EngineerInput, Field, Fields, Pod, hours_minutes,
+    person_name, use_api, use_directory, use_get, use_principal,
 };
 use suite_plan::client;
 use suite_plan::dto::{CheckItem, DEPARTMENTS, EditPlanTask, PlanDto, PlanTaskDto, Stage};
 use suite_plan::schedule::{parse_date, workdays_between};
 
-use crate::timer::{RATE_CLASSES, TimerButtons, local_offset_minutes, use_timer, use_timer_controls};
+use crate::timer::{
+    RATE_CLASSES, TimerButtons, local_offset_minutes, use_timer, use_timer_controls,
+};
 use crate::widgets::{DepartmentInput, PersonPicker, short_date};
 
 #[component]
@@ -106,8 +108,8 @@ pub(crate) fn TaskEditor(
             }
             Fields {
                 Field { label: "Task",
-                    input { value: "{task.name}", disabled: !can_work,
-                        onchange: move |e| s2(EditPlanTask { name: Some(e.value()), ..Default::default() }) }
+                    EngineerInput { compact: true, text: task.name.clone(), disabled: !can_work, live: false,
+                        on_text: move |t: String| s2(EditPlanTask { name: Some(t), ..Default::default() }) }
                 }
                 Field { label: "Assigned to",
                     PersonPicker { value: task.assignee, department: task.department.clone(), disabled: !can_work,
@@ -129,23 +131,23 @@ pub(crate) fn TaskEditor(
                     }
                 }
                 Field { label: "Start",
-                    input { r#type: "date", value: task.start.clone().unwrap_or_default(), disabled: !can_work,
-                        onchange: move |e: FormEvent| {
-                            let v = e.value();
+                    EngineerInput { compact: true, kind: "date", text: task.start.clone().unwrap_or_default(), disabled: !can_work, live: false,
+                        on_text: move |v: String| {
                             s6(EditPlanTask { start: Some((!v.is_empty()).then_some(v)), ..Default::default() })
                         } }
                 }
                 Field { label: "Due",
-                    input { r#type: "date", value: task.due.clone().unwrap_or_default(), disabled: !can_work,
-                        onchange: move |e: FormEvent| {
-                            let v = e.value();
+                    EngineerInput { compact: true, kind: "date", text: task.due.clone().unwrap_or_default(), disabled: !can_work, live: false,
+                        on_text: move |v: String| {
                             s7(EditPlanTask { due: Some((!v.is_empty()).then_some(v)), ..Default::default() })
                         } }
                 }
                 Field { label: "Estimate (h)", style: "max-width:120px",
-                    input { inputmode: "numeric", value: "{task.hours}", disabled: !can_work,
-                        onchange: move |e: FormEvent| {
-                            let h = e.value().trim().parse::<u32>().unwrap_or(0);
+                    EngineerInput { compact: true, unit: "h", integer: true, value: Some(task.hours as f64), disabled: !can_work, live: false,
+                        on_value: move |v: Option<f64>| {
+                            // Whole hours (the plan stores u32): `2.5` is refused with a
+                            // red note instead of quietly becoming 0.
+                            let h = v.unwrap_or(0.0).max(0.0) as u32;
                             s8(EditPlanTask { hours: Some(h), ..Default::default() })
                         } }
                 }
@@ -232,8 +234,8 @@ pub(crate) fn TaskEditor(
                     }
                     if can_work {
                         Commands {
-                            input { class: "inline-input", value: "{new_item}", placeholder: "Add a step",
-                                oninput: move |e| new_item.set(e.value()) }
+                            EngineerInput { compact: true, text: new_item(), placeholder: "Add a step",
+                                on_text: move |t: String| new_item.set(t) }
                             Button { small: true,
                                 onclick: move |_| {
                                     let text = new_item().trim().to_string();
@@ -250,10 +252,10 @@ pub(crate) fn TaskEditor(
                 }
             }
             Field { label: "Notes",
-                textarea { value: "{task.description}", disabled: !can_work,
-                    onchange: {
+                EngineerInput { compact: true, multiline: true, text: task.description.clone(), disabled: !can_work, live: false,
+                    on_text: {
                         let s = send.clone();
-                        move |e: FormEvent| s(EditPlanTask { description: Some(e.value()), ..Default::default() })
+                        move |t: String| s(EditPlanTask { description: Some(t), ..Default::default() })
                     } }
             }
             if can_work {
@@ -330,7 +332,12 @@ pub(crate) fn RatePicker(
 /// (by step, by person, billable or not), against the estimate, and how
 /// long the card took from first work to done.
 #[component]
-fn CardTimePanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_plan: EventHandler<PlanDto>) -> Element {
+fn CardTimePanel(
+    plan: PlanDto,
+    task: PlanTaskDto,
+    action: Action,
+    on_plan: EventHandler<PlanDto>,
+) -> Element {
     let api = use_api();
     let me = use_principal();
     let directory = use_directory();
@@ -358,8 +365,17 @@ fn CardTimePanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_plan: Even
         .into_iter()
         .chain(t.first_day.clone())
         .min();
-    let finished = task.done_at.map(|ms| local_date(ms, offset)).or_else(|| if task.done() { t.last_day.clone() } else { None });
-    let took = match (started.as_deref().and_then(parse_date), finished.as_deref().and_then(parse_date)) {
+    let finished = task.done_at.map(|ms| local_date(ms, offset)).or_else(|| {
+        if task.done() {
+            t.last_day.clone()
+        } else {
+            None
+        }
+    });
+    let took = match (
+        started.as_deref().and_then(parse_date),
+        finished.as_deref().and_then(parse_date),
+    ) {
         (Some(a), Some(b)) if b >= a => Some(workdays_between(a, b) + 1),
         _ => None,
     };
@@ -372,7 +388,11 @@ fn CardTimePanel(plan: PlanDto, task: PlanTaskDto, action: Action, on_plan: Even
         .filter(|x| x.person != me.person)
         .map(|x| person_name(&directory, &x.person))
         .collect();
-    let whole = WorkTag { item: String::new(), item_label: String::new(), rate_class: task.rate_class.clone() };
+    let whole = WorkTag {
+        item: String::new(),
+        item_label: String::new(),
+        rate_class: task.rate_class.clone(),
+    };
     let steps = task.checklist.clone();
     let card_rate = task.rate_class.clone();
 

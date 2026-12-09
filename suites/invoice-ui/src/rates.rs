@@ -4,9 +4,9 @@ use dioxus::prelude::*;
 use rust_decimal::Decimal;
 use ses_ports::{NodeRef, ProjectSummary};
 use ses_ui::{
-    Action, Badge, Button, Commands, Doc, DocForm, DocSpec, Page, Pod, ProjectLabel, RequireRole,
-    Stored, Table, Tone, fmt_money, parse_money, reload, show, use_action, use_api, use_doc,
-    use_doc_form, use_get, use_principal, use_projects,
+    Action, Badge, Button, Commands, Doc, DocForm, DocSpec, EngineerInput, Page, Pod, ProjectLabel,
+    RequireRole, Stored, Table, Tone, fmt_money, parse_money, reload, show, use_action, use_api,
+    use_doc, use_doc_form, use_get, use_principal, use_projects,
 };
 
 use suite_invoice::client;
@@ -83,7 +83,15 @@ fn RateRow(
             return action.fail("Enter the rate as a number such as 125 or 125.50.");
         };
         action.run(async move {
-            client::set_rate(&api, id, &SetRate { hourly_rate: rate, ..Default::default() }).await?;
+            client::set_rate(
+                &api,
+                id,
+                &SetRate {
+                    hourly_rate: rate,
+                    ..Default::default()
+                },
+            )
+            .await?;
             text.set(String::new());
             on_saved.call(());
             Ok(())
@@ -108,7 +116,7 @@ fn RateRow(
             }
             td {
                 Commands {
-                    input { style: "width:120px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
+                    EngineerInput { compact: true, style: "width:120px", text: text(), placeholder: "0.00", on_text: move |t: String| text.set(t) }
                     Button { small: true, busy: action.busy(), onclick: save, "Save" }
                 }
             }
@@ -168,7 +176,7 @@ fn RateScheduleRows(schedule: Doc<RateSchedule>) -> Element {
             }
         }
         Commands {
-            input { value: "{new_name}", placeholder: "New type of work", oninput: move |e| new_name.set(e.value()) }
+            EngineerInput { compact: true, text: new_name(), placeholder: "New type of work", on_text: move |t: String| new_name.set(t) }
             Button {
                 disabled: new_name().trim().is_empty(),
                 onclick: move |_| {
@@ -203,14 +211,14 @@ fn RateClassRow(form: DocForm<RateSchedule>, i: usize) -> Element {
     let Some(class) = class else { return rsx! {} };
     rsx! {
         tr {
-            td { input { value: "{class.name}",
-                oninput: move |e| value.with_mut(|s| if let Some(c) = s.classes.get_mut(i) { c.name = e.value() }),
-                onchange: move |_| form.commit() } }
+            td { EngineerInput { compact: true, text: class.name.clone(),
+                on_text: move |t: String| value.with_mut(|s| if let Some(c) = s.classes.get_mut(i) { c.name = t }),
+                on_commit: move |_| form.commit() } }
             td {
-                input { style: "width:120px", inputmode: "decimal", placeholder: "project default", value: "{text}",
+                EngineerInput { compact: true, style: "width:120px", placeholder: "project default", text: text(),
                     class: if wrong() { "bad" } else { "" },
-                    oninput: move |e| text.set(e.value()),
-                    onchange: move |_| {
+                    on_text: move |t: String| text.set(t),
+                    on_commit: move |_| {
                         let t = text();
                         let rate = if t.trim().is_empty() { Some(None) } else { parse_money(&t).map(Some) };
                         match rate {

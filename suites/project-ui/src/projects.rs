@@ -1,8 +1,9 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    ApiError, Button, ClickableRow, Commands, Field, Fields, Page, Pod, Table, TextArea, TextInput,
-    project_path, reload, show, use_action, use_api, use_get, use_get_when, use_principal,
+    ApiError, Button, ClickableRow, Commands, EngineerInput, Field, Fields, Page, Pod, Table,
+    TextArea, TextInput, project_path, reload, show, use_action, use_api, use_get, use_get_when,
+    use_principal,
 };
 
 use crate::status_badge;
@@ -210,8 +211,8 @@ pub(crate) fn NewProjectForm(
             }
             Fields {
                 Field { label: "Client code", style: "max-width:140px",
-                    input { value: "{prefix}", placeholder: "INDH", list: "client-codes",
-                        oninput: move |e| prefix.set(e.value().to_ascii_uppercase()) }
+                    EngineerInput { compact: true, text: prefix(), placeholder: "INDH", list: "client-codes",
+                        on_text: move |t: String| prefix.set(t.to_ascii_uppercase()) }
                     datalist { id: "client-codes",
                         for c in known_codes() {
                             option { key: "{c}", value: "{c}" }
@@ -219,8 +220,8 @@ pub(crate) fn NewProjectForm(
                     }
                 }
                 Field { label: "Project code", style: "max-width:160px",
-                    input { class: "mono", value: "{code}", placeholder: "WCS251",
-                        oninput: move |e| { code_touched.set(true); code.set(e.value()); } }
+                    EngineerInput { compact: true, class: "mono", text: code(), placeholder: "WCS251",
+                        on_text: move |t: String| { code_touched.set(true); code.set(t); } }
                 }
                 TextInput { label: "Project title", value: name, placeholder: "Bailey Residence" }
             }
@@ -229,8 +230,8 @@ pub(crate) fn NewProjectForm(
             }
             Fields {
                 Field { label: "Project type", style: "max-width:200px",
-                    input { value: "{category}", list: "project-types", placeholder: "house",
-                        oninput: { let mut category = category; move |e: FormEvent| category.set(e.value()) } }
+                    EngineerInput { compact: true, text: category(), list: "project-types", placeholder: "house",
+                        on_text: { let mut category = category; move |t: String| category.set(t) } }
                     datalist { id: "project-types",
                         for t in PROJECT_CATEGORIES.iter() {
                             option { key: "{t}", value: "{t}" }
@@ -240,8 +241,8 @@ pub(crate) fn NewProjectForm(
                 TextInput { label: "Project address", value: address, placeholder: "1038 E. Majestic Lane" }
                 TextInput { label: "City / county", value: city, placeholder: "Erda" }
                 Field { label: "State", style: "max-width:90px",
-                    input { value: "{state}", placeholder: "UT",
-                        oninput: move |e| state.set(e.value().to_ascii_uppercase()) }
+                    EngineerInput { compact: true, text: state(), placeholder: "UT",
+                        on_text: move |t: String| state.set(t.to_ascii_uppercase()) }
                 }
             }
             if let Some(info) = chosen.map(|c| c.info).filter(|i| !i.address.is_empty() || !i.city.is_empty()) {

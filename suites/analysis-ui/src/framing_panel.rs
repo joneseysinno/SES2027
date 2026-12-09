@@ -128,19 +128,18 @@ pub fn FloorFramingPanel(
                         }
                     }
                 }
-                label { class: "field",
-                    span { "Mark" }
-                    input {
-                        value: "{system.mark}",
-                        placeholder: "{t.mark}",
-                        onchange: {
+                EngineerInput {
+                    label: "Mark",
+                    text: system.mark.clone(),
+                    placeholder: t.mark.to_string(),
+                    live: false,
+                    on_text: {
+                        let part = part.clone();
+                        move |v: String| {
                             let part = part.clone();
-                            move |e: FormEvent| {
-                                let (part, v) = (part.clone(), e.value());
-                                edit(save, generation, move |s| { s.edit_system(&part, |x| x.mark = v); });
-                            }
-                        },
-                    }
+                            edit(save, generation, move |s| { s.edit_system(&part, |x| x.mark = v); });
+                        }
+                    },
                 }
                 label { class: "field",
                     span { "Joists span" }

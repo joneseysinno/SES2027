@@ -83,6 +83,26 @@ pub fn CalcStatus(save: PageSave) -> Element {
     let Some(doc) = doc else {
         return rsx! {};
     };
+    // Tell the input form which inputs the server fills from the project, so
+    // they show read only instead of being typed and then replaced on save.
+    let locked: Vec<(String, String)> = r
+        .links
+        .iter()
+        .filter(|l| l.value.is_some())
+        .map(|l| {
+            let from = l.value_label.clone().unwrap_or_else(|| "project value".into());
+            (
+                l.field.clone(),
+                format!(
+                    "Linked to the project's {from}. Change it on the criteria sheet, or choose \"Entered on this calc\" under Criteria links to type your own."
+                ),
+            )
+        })
+        .collect();
+    let mut linked = save.linked;
+    if *linked.peek() != locked {
+        linked.set(locked);
+    }
     let id = r.id.to_string();
     let engineer = me.can_run_analysis();
     let from = r
@@ -426,7 +446,10 @@ fn set_link(
     doc.command(move |api, rev| {
         let id = id.clone();
         let body = SetLinks {
-            links: vec![LinkChoice { field: field.clone(), value }],
+            links: vec![LinkChoice {
+                field: field.clone(),
+                value,
+            }],
         };
         async move {
             let n = calc::set_links(&api, &id, rev, &body).await?;

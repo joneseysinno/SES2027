@@ -15,7 +15,7 @@ use ses_ports::fmt::clock;
 use ses_ports::{
     EditTimer, NodeRef, StartTimer, StopTimer, TimerDto, TimerOutcome, WorkTag, now_ms,
 };
-use ses_ui::{Button, hours_minutes, parse_duration, use_api};
+use ses_ui::{Button, EngineerInput, hours_minutes, parse_duration, use_api};
 
 /// The project suite owns timers; these are its routes.
 const TIMER: &str = "/api/project/timer";
@@ -260,7 +260,13 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
             }
         };
     };
-    let (c1, c2, c3, c4, c5) = (controls.clone(), controls.clone(), controls.clone(), controls.clone(), controls.clone());
+    let (c1, c2, c3, c4, c5) = (
+        controls.clone(),
+        controls.clone(),
+        controls.clone(),
+        controls.clone(),
+        controls.clone(),
+    );
     let long = s.elapsed_now() > LONG_MS;
     let project = t.project;
     rsx! {
@@ -289,8 +295,8 @@ pub fn TimerBar(on_open: EventHandler<NodeRef>) -> Element {
                 div { class: "timer-fix",
                     div { class: "timer-sub", "Left running? Enter the time you really worked." }
                     div { class: "timer-row",
-                        input { class: "inline-input", placeholder: "e.g. 2:30 or 2.5h", value: "{real}",
-                            oninput: move |e| real.set(e.value()) }
+                        EngineerInput { compact: true, placeholder: "e.g. 2:30 or 2.5h", text: real(),
+                            on_text: move |t: String| real.set(t) }
                         Button { small: true, primary: true, busy: s.busy,
                             onclick: move |_| {
                                 if let Some(m) = parse_duration(&real()) {
@@ -329,8 +335,15 @@ pub fn TimerButtons(
     let controls = use_timer_controls();
     let s = state();
     let item = tag.item.clone();
-    let here = s.on(task, if any_step { None } else { Some(&item) }).cloned();
-    let (c1, c2, c3, c4) = (controls.clone(), controls.clone(), controls.clone(), controls.clone());
+    let here = s
+        .on(task, if any_step { None } else { Some(&item) })
+        .cloned();
+    let (c1, c2, c3, c4) = (
+        controls.clone(),
+        controls.clone(),
+        controls.clone(),
+        controls.clone(),
+    );
     let elsewhere = s.timer.is_some() && here.is_none();
     let title = if elsewhere {
         "Start here (your other timer is stopped and saved)"

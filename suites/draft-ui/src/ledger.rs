@@ -535,10 +535,10 @@ fn PartWords(asm: AssemblyDto, mark: String, doc: Doc<AssemblyDto>) -> Element {
     rsx! {
         div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px",
             label { class: "muted", "Role"
-                input { value: "{role}", oninput: move |e| role.set(e.value()), onchange: save }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", role), on_text: move |__t: String| role.set(__t.clone()), on_commit: move |_| save(()) }
             }
             label { class: "muted", "Material"
-                input { value: "{material}", placeholder: "e.g. A572 Gr 50", oninput: move |e| material.set(e.value()), onchange: save2 }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", material), placeholder: "e.g. A572 Gr 50", on_text: move |__t: String| material.set(__t.clone()), on_commit: move |_| save2(()) }
             }
         }
     }

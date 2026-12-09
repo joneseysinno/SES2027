@@ -92,6 +92,11 @@ pub fn CalcForm(
     /// ids it leaves out still show, appended to the last column.
     #[props(default)]
     layout: Option<Layout>,
+    /// Inputs that read a project value (`Method::links`): path and why it
+    /// cannot be typed here. Shown read only, so an entry is never typed
+    /// only to be replaced by the project's value on save.
+    #[props(default)]
+    locked: Vec<(String, String)>,
 ) -> Element {
     let mut hovered = use_signal(|| None::<String>);
     let mut focused = use_signal(|| None::<String>);
@@ -201,6 +206,7 @@ pub fn CalcForm(
                         value: value.pointer(&spec.path).cloned().unwrap_or(Value::Null),
                         problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
                         metric: metric_units(),
+                        locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                         lit: lit_path.as_deref() == Some(spec.path.as_str()),
                         on_hover: move |p: Option<String>| hovered.set(p),
                         on_focus: move |p: String| focused.set(Some(p)),
@@ -249,6 +255,7 @@ fn InputRow(
     value: Value,
     problem: Option<String>,
     metric: bool,
+    #[props(default)] locked: Option<String>,
     lit: bool,
     on_hover: EventHandler<Option<String>>,
     on_focus: EventHandler<String>,
@@ -295,6 +302,7 @@ fn InputRow(
                     unit: shown_unit.clone(),
                     value: shown,
                     optional: *optional,
+                    locked: locked.clone(),
                     placeholder: if *optional { "default".to_string() } else { String::new() },
                     summary: spec.help.clone().unwrap_or_default(),
                     restrictions: limits,
@@ -354,13 +362,14 @@ fn InputRow(
             let p = path.clone();
             let text = value.as_str().unwrap_or_default().to_string();
             rsx! {
-                div { class: "cf-line",
-                    span { class: "lbl", "{label}" }
-                    input {
-                        r#type: "text",
-                        value: "{text}",
-                        onchange: move |e| on_edit.call((p.clone(), Value::String(e.value()))),
-                    }
+                EngineerInput {
+                    label: label.clone(),
+                    text,
+                    live: false,
+                    locked: locked.clone(),
+                    summary: spec.help.clone().unwrap_or_default(),
+                    refs: citations(&spec.code),
+                    on_text: move |t: String| on_edit.call((p.clone(), Value::String(t))),
                 }
             }
         }
@@ -484,55 +493,21 @@ fn TableCell(
             }
         }
         Kind::Number { optional, unit, .. } => {
-            let shown = value.as_f64().map(nice).unwrap_or_default();
             let optional = *optional;
-            let unit = unit.clone();
-            // What was typed and why it was not taken. A cell never drops an
-            // entry silently: it keeps the text, turns red and says why.
-            // Kept with the value it was typed over, so loading an example or
-            // undoing clears it.
-            let mut bad = use_signal(|| None::<(String, String, Value)>);
-            let now = value.clone();
-            let shown_bad = bad().filter(|b| b.2 == value);
-            let (text, class, title) = match shown_bad.clone() {
-                Some((typed, why, _)) => (typed, "cf-cell-bad", why),
-                None => (shown, "", String::new()),
-            };
             rsx! {
-                input {
-                    r#type: "text",
-                    inputmode: "decimal",
-                    class,
-                    title,
-                    value: "{text}",
-                    placeholder: if optional { "—" } else { "" },
-                    onchange: move |e| {
-                        let typed = e.value();
-                        if optional && typed.trim().is_empty() {
-                            bad.set(None);
-                            on_edit.call((path.clone(), Value::Null));
-                            return;
-                        }
-                        // Parse in the column's unit, so 25', 25 ft and 300 in
-                        // all mean 25 ft in a ft column.
-                        let parsed = match ses_ui::evaluate_expression(&typed, &unit) {
-                            // A unit the parser does not know: take a plain number.
-                            Err(e) if e.starts_with("Unknown field unit") => {
-                                ses_ui::evaluate_expression(&typed, "")
-                            }
-                            other => other,
+                EngineerInput {
+                    compact: true,
+                    value: value.as_f64(),
+                    unit: unit.clone(),
+                    optional,
+                    placeholder: if optional { "—".to_string() } else { String::new() },
+                    on_value: move |v: Option<f64>| {
+                        let v = match v {
+                            Some(x) => serde_json::json!(x),
+                            None => Value::Null,
                         };
-                        match parsed {
-                            Ok(x) => {
-                                bad.set(None);
-                                on_edit.call((path.clone(), serde_json::json!(x)));
-                            }
-                            Err(why) => bad.set(Some((typed, why, now.clone()))),
-                        }
+                        on_edit.call((path.clone(), v));
                     },
-                }
-                if let Some((_, why, _)) = shown_bad {
-                    div { class: "cf-cell-why", "{why}" }
                 }
             }
         }
@@ -546,10 +521,11 @@ fn TableCell(
         _ => {
             let text = value.as_str().unwrap_or_default().to_string();
             rsx! {
-                input {
-                    r#type: "text",
-                    value: "{text}",
-                    onchange: move |e| on_edit.call((path.clone(), Value::String(e.value()))),
+                EngineerInput {
+                    compact: true,
+                    text,
+                    live: false,
+                    on_text: move |t: String| on_edit.call((path.clone(), Value::String(t))),
                 }
             }
         }

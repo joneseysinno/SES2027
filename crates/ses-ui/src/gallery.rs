@@ -32,11 +32,12 @@ pub fn UiGallery() -> Element {
             Stage {
                 Page {
                     leading: rsx! {
-                        input {
+                        crate::EngineerInput {
+                            compact: true,
                             class: "page-header-title",
-                            value: "{text}",
+                            text: text(),
                             placeholder: "Page title",
-                            oninput: move |e| text.set(e.value()),
+                            on_text: move |t: String| text.set(t),
                         }
                     },
                     center: rsx! {

@@ -5,12 +5,14 @@ use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use ses_ui::{
-    Badge, Banner, Button, Commands, ConfirmButton, EmptyState, Field, Fields, Page, Pod, Tone,
-    show, today, use_action, use_api, use_get,
+    Badge, Banner, Button, Commands, ConfirmButton, EmptyState, EngineerInput, Field, Fields, Page,
+    Pod, Tone, show, today, use_action, use_api, use_get,
 };
 use suite_plan::client;
 use suite_plan::dto::{Phase, TemplateBody, TemplateDto, TemplateTask};
-use suite_plan::schedule::{self, make_key, parse_date, problems, schedule_template, template_span};
+use suite_plan::schedule::{
+    self, make_key, parse_date, problems, schedule_template, template_span,
+};
 
 use crate::widgets::{DepartmentInput, DeptPill, short_date};
 
@@ -59,7 +61,9 @@ fn TemplateEditor(template: TemplateDto) -> Element {
                 let stored = client::update_template(&api, id, &b).await?;
                 body.set(stored.body.clone());
                 saved.set(stored.body);
-                notice.set(Some("Saved. New projects use this version; existing plans keep theirs.".into()));
+                notice.set(Some(
+                    "Saved. New projects use this version; existing plans keep theirs.".into(),
+                ));
                 Ok(())
             });
         }
@@ -150,21 +154,21 @@ fn TemplateEditor(template: TemplateDto) -> Element {
             Pod { title: "About this template",
                 Fields {
                     Field { label: "Name",
-                        input { value: "{current.name}", disabled: !can_edit,
-                            oninput: move |e| body.with_mut(|b| b.name = e.value()) }
+                        EngineerInput { compact: true, text: current.name.clone(), disabled: !can_edit,
+                            on_text: move |t: String| body.with_mut(|b| b.name = t) }
                     }
                     Field { label: "Project type", style: "max-width:220px",
-                        input { value: "{current.category}", disabled: !can_edit, placeholder: "house, ICF, lift plan…",
-                            oninput: move |e| body.with_mut(|b| b.category = e.value()) }
+                        EngineerInput { compact: true, text: current.category.clone(), disabled: !can_edit, placeholder: "house, ICF, lift plan…",
+                            on_text: move |t: String| body.with_mut(|b| b.category = t) }
                     }
                     Field { label: "Preview dates from", style: "max-width:180px",
-                        input { r#type: "date", value: "{preview_start}",
-                            oninput: { let mut p = preview_start; move |e: FormEvent| p.set(e.value()) } }
+                        EngineerInput { compact: true, kind: "date", text: preview_start(),
+                            on_text: { let mut p = preview_start; move |t: String| p.set(t) } }
                     }
                 }
                 Field { label: "Description",
-                    textarea { value: "{current.description}", disabled: !can_edit,
-                        oninput: move |e| body.with_mut(|b| b.description = e.value()) }
+                    EngineerInput { compact: true, multiline: true, text: current.description.clone(), disabled: !can_edit,
+                        on_text: move |t: String| body.with_mut(|b| b.description = t) }
                 }
             }
             Pod { title: "Phases",
@@ -178,8 +182,8 @@ fn TemplateEditor(template: TemplateDto) -> Element {
                                 let last = current.phases.len() - 1;
                                 rsx! {
                                     tr { key: "{key}",
-                                        td { input { value: "{ph.name}", disabled: !can_edit,
-                                            oninput: move |e| body.with_mut(|b| b.phases[i].name = e.value()) } }
+                                        td { EngineerInput { compact: true, text: ph.name.clone(), disabled: !can_edit,
+                                            on_text: move |t: String| body.with_mut(|b| b.phases[i].name = t) } }
                                         td { class: "muted nowrap", "{used} tasks" }
                                         if can_edit {
                                             td { class: "nowrap right",
@@ -199,8 +203,8 @@ fn TemplateEditor(template: TemplateDto) -> Element {
                 }
                 if can_edit {
                     Commands {
-                        input { class: "inline-input", value: "{new_phase}", placeholder: "New phase name",
-                            oninput: move |e| new_phase.set(e.value()) }
+                        EngineerInput { compact: true, text: new_phase(), placeholder: "New phase name",
+                            on_text: move |t: String| new_phase.set(t) }
                         Button { onclick: add_phase, "Add phase" }
                     }
                 }
@@ -330,8 +334,8 @@ fn PhaseTasks(
             }
             if can_edit {
                 Commands {
-                    input { class: "inline-input", value: "{new_task}", placeholder: "New task in {phase.name}",
-                        oninput: move |e| new_task.set(e.value()),
+                    EngineerInput { compact: true, text: new_task(), placeholder: format!("New task in {}", phase.name),
+                        on_text: move |t: String| new_task.set(t),
                     }
                     Button { onclick: add, "Add task" }
                 }
@@ -372,7 +376,6 @@ fn TaskRow(
             })
         }
     };
-    let num = |s: String| s.trim().parse::<u32>().unwrap_or(0);
     let phases = body().phases.clone();
     let candidates: Vec<(String, String)> = task_names
         .iter()
@@ -397,8 +400,8 @@ fn TaskRow(
     rsx! {
         tr {
             td { style: "min-width:240px",
-                input { value: "{task.name}", disabled: !can_edit,
-                    oninput: move |e| e1(Box::new(move |t| t.name = e.value())) }
+                EngineerInput { compact: true, text: task.name.clone(), disabled: !can_edit,
+                    on_text: move |v: String| e1(Box::new(move |t| t.name = v)) }
             }
             td { style: "min-width:170px",
                 if can_edit {
@@ -408,16 +411,16 @@ fn TaskRow(
                 }
             }
             td { class: "num", style: "width:80px",
-                input { class: "num", inputmode: "numeric", value: "{task.offset}", disabled: !can_edit,
-                    onchange: move |e| { let v = num(e.value()); e3(Box::new(move |t| t.offset = v)) } }
+                EngineerInput { compact: true, class: "num", integer: true, unit: "days", value: Some(task.offset as f64), disabled: !can_edit, live: false,
+                    on_value: move |v: Option<f64>| { let v = v.unwrap_or(0.0).max(0.0) as u32; e3(Box::new(move |t| t.offset = v)) } }
             }
             td { class: "num", style: "width:70px",
-                input { class: "num", inputmode: "numeric", value: "{task.days}", disabled: !can_edit,
-                    onchange: move |e| { let v = num(e.value()); e4(Box::new(move |t| t.days = v)) } }
+                EngineerInput { compact: true, class: "num", integer: true, unit: "days", value: Some(task.days as f64), disabled: !can_edit, live: false,
+                    on_value: move |v: Option<f64>| { let v = v.unwrap_or(0.0).max(0.0) as u32; e4(Box::new(move |t| t.days = v)) } }
             }
             td { class: "num", style: "width:70px",
-                input { class: "num", inputmode: "numeric", value: "{task.hours}", disabled: !can_edit,
-                    onchange: move |e| { let v = num(e.value()); e5(Box::new(move |t| t.hours = v)) } }
+                EngineerInput { compact: true, class: "num", integer: true, unit: "h", value: Some(task.hours as f64), disabled: !can_edit, live: false,
+                    on_value: move |v: Option<f64>| { let v = v.unwrap_or(0.0).max(0.0) as u32; e5(Box::new(move |t| t.hours = v)) } }
             }
             td { style: "min-width:200px",
                 div { class: "chips",
@@ -497,13 +500,13 @@ fn TaskRow(
                         }
                     }
                     Field { label: "Description",
-                        textarea { value: "{task.description}", disabled: !can_edit,
-                            oninput: move |e| { let v = e.value(); e9(Box::new(move |t| t.description = v)) } }
+                        EngineerInput { compact: true, multiline: true, text: task.description.clone(), disabled: !can_edit,
+                            on_text: move |v: String| e9(Box::new(move |t| t.description = v)) }
                     }
                     Field { label: "Checklist (one step per line)",
-                        textarea { class: "checklist-box", value: "{task.checklist.join(\"\\n\")}", disabled: !can_edit,
-                            onchange: move |e| {
-                                let lines: Vec<String> = e.value().lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+                        EngineerInput { compact: true, multiline: true, class: "checklist-box", text: task.checklist.join("\n"), disabled: !can_edit, live: false,
+                            on_text: move |v: String| {
+                                let lines: Vec<String> = v.lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
                                 e10(Box::new(move |t| t.checklist = lines))
                             } }
                     }

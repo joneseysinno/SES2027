@@ -295,13 +295,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "✎ {d.name}"
                 }
             }
-            input {
-                r#type: "text",
-                placeholder: "New design name",
-                value: "{new_name}",
-                style: "width: 150px; font-size: 12px;",
-                oninput: move |e| new_name.set(e.value()),
-            }
+            ses_ui::EngineerInput { compact: true, placeholder: "New design name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
             button { class: "dw-chip", disabled: action.busy(), onclick: start_design, "+ Start a design" }
             if let Some(name) = device() {
                 span { class: "dw3-dev",
@@ -387,19 +381,12 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                 let known = ses_shapes::find(&shape()).is_some();
                                 let hints = ses_shapes::suggest(&shape(), 40);
                                 rsx! {
-                                    input {
-                                        class: "dw3-shape",
-                                        list: "dw3-shapes",
-                                        value: "{shape}",
-                                        title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" },
-                                        style: if known { "" } else { "border-color: #e0605a;" },
-                                        oninput: move |e| {
-                                            let v = e.value();
+                                    ses_ui::EngineerInput { compact: true, class: "dw3-shape", list: ("dw3-shapes").to_string(), text: format!("{}", shape), title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" }, style: if known { "" } else { "border-color: #e0605a;" }, on_text: move |__t: String| {
+                                            let v = __t.clone();
                                             let lit = serde_json::to_string(&v).unwrap_or_default();
                                             document::eval(&win_js(&format!("set_shape({lit})")));
                                             shape.set(v);
-                                        },
-                                    }
+                                        } }
                                     datalist { id: "dw3-shapes",
                                         for h in hints { option { value: "{h}" } }
                                     }

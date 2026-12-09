@@ -7,9 +7,9 @@ use std::collections::BTreeMap;
 use dioxus::prelude::*;
 use ses_ports::{NodeRef, WorkTag};
 use ses_ui::{
-    Action, Banner, Button, Commands, EmptyState, Field, Fields, InputButton, Page, Pod, Stat,
-    Stats, Tone, hours_minutes, person_name, show, today, use_action, use_api, use_directory,
-    use_get, use_principal,
+    Action, Banner, Button, Commands, EmptyState, EngineerInput, Field, Fields, InputButton, Page,
+    Pod, Stat, Stats, Tone, hours_minutes, person_name, show, today, use_action, use_api,
+    use_directory, use_get, use_principal,
 };
 use suite_plan::client;
 use suite_plan::dto::{
@@ -87,9 +87,19 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
     let (done, total) = plan.progress();
     let late = plan.tasks.iter().filter(|t| t.late).count();
     let finish = plan.tasks.iter().filter_map(|t| t.due.clone()).max();
-    let open_hours: u32 = plan.tasks.iter().filter(|t| !t.done()).map(|t| t.hours).sum();
+    let open_hours: u32 = plan
+        .tasks
+        .iter()
+        .filter(|t| !t.done())
+        .map(|t| t.hours)
+        .sum();
     let pct = (done * 100).checked_div(total).unwrap_or(0);
-    let mut departments: Vec<String> = plan.tasks.iter().map(|t| t.department.clone()).filter(|d| !d.is_empty()).collect();
+    let mut departments: Vec<String> = plan
+        .tasks
+        .iter()
+        .map(|t| t.department.clone())
+        .filter(|d| !d.is_empty())
+        .collect();
     departments.sort_by_key(|d| department_rank(d));
     departments.dedup();
 
@@ -125,7 +135,11 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
                 let t = client::save_as_template(
                     &api,
                     pid,
-                    &SaveAsTemplate { name, description: String::new(), category },
+                    &SaveAsTemplate {
+                        name,
+                        description: String::new(),
+                        category,
+                    },
                 )
                 .await?;
                 nav.push(format!("/planning/templates/{}", t.id));
@@ -230,8 +244,15 @@ fn PlanScreen(plan: PlanDto, on_plan: EventHandler<PlanDto>) -> Element {
 
 /// Phases in board order, with "Other" last when some task has no phase.
 fn columns(plan: &PlanDto, tasks: &[PlanTaskDto]) -> Vec<(String, String)> {
-    let mut cols: Vec<(String, String)> = plan.phases.iter().map(|p| (p.key.clone(), p.name.clone())).collect();
-    if tasks.iter().any(|t| !plan.phases.iter().any(|p| p.key == t.phase)) {
+    let mut cols: Vec<(String, String)> = plan
+        .phases
+        .iter()
+        .map(|p| (p.key.clone(), p.name.clone()))
+        .collect();
+    if tasks
+        .iter()
+        .any(|t| !plan.phases.iter().any(|p| p.key == t.phase))
+    {
         cols.push((String::new(), "Other".into()));
     }
     cols
@@ -312,7 +333,12 @@ fn Board(
                 let p = client::add_task(
                     &api,
                     pid,
-                    &NewPlanTask { name, phase, department, ..Default::default() },
+                    &NewPlanTask {
+                        name,
+                        phase,
+                        department,
+                        ..Default::default()
+                    },
                 )
                 .await?;
                 draft.set(String::new());
@@ -329,7 +355,9 @@ fn Board(
             let before: Vec<String> = phases_now.iter().map(|p| p.key.clone()).collect();
             action.run(async move {
                 let p = client::set_phases(&api, pid, list).await?;
-                if then_rename_new && let Some(fresh) = p.phases.iter().find(|ph| !before.contains(&ph.key)) {
+                if then_rename_new
+                    && let Some(fresh) = p.phases.iter().find(|ph| !before.contains(&ph.key))
+                {
                     new_name.set(fresh.name.clone());
                     renaming.set(Some(fresh.key.clone()));
                 } else {
@@ -357,7 +385,10 @@ fn Board(
         None => rsx! {},
         Some(m) => {
             // Keep the menu on screen near the window's right and bottom edges.
-            let style = format!("left:min({}px, calc(100vw - 240px)); top:min({}px, calc(100vh - 240px))", m.x, m.y);
+            let style = format!(
+                "left:min({}px, calc(100vw - 240px)); top:min({}px, calc(100vh - 240px))",
+                m.x, m.y
+            );
             match &m.target {
                 MenuFor::Column { key, name } => {
                     let (k1, k2, k3, k4) = (key.clone(), key.clone(), key.clone(), key.clone());
@@ -398,7 +429,8 @@ fn Board(
                         None => rsx! {},
                         Some(t) => {
                             let mine = timer().on(id, None).cloned();
-                            let (c1, c2, c3) = (controls.clone(), controls.clone(), controls.clone());
+                            let (c1, c2, c3) =
+                                (controls.clone(), controls.clone(), controls.clone());
                             let (e1, e2) = (send_edit.clone(), send_edit.clone());
                             let next = match t.stage {
                                 Stage::Todo => Some(Stage::Doing),
@@ -406,7 +438,11 @@ fn Board(
                                 Stage::Review => Some(Stage::Done),
                                 Stage::Done => None,
                             };
-                            let tag = WorkTag { item: String::new(), item_label: String::new(), rate_class: t.rate_class.clone() };
+                            let tag = WorkTag {
+                                item: String::new(),
+                                item_label: String::new(),
+                                rate_class: t.rate_class.clone(),
+                            };
                             let billable = t.billable;
                             let me_id = me.person;
                             rsx! {
@@ -479,17 +515,14 @@ fn Board(
                             },
                             div { class: "board-col-head",
                                 if is_renaming {
-                                    input { class: "inline-input", value: "{new_name}", autofocus: true,
-                                        oninput: move |e| new_name.set(e.value()),
-                                        onkeydown: move |e: KeyboardEvent| {
-                                            if e.key() == Key::Enter {
-                                                let mut list = phases.clone();
-                                                if let Some(p) = list.iter_mut().find(|p| p.key == k_ren) { p.name = new_name(); }
-                                                sp(list, false);
-                                            } else if e.key() == Key::Escape {
-                                                renaming.set(None);
-                                            }
-                                        } }
+                                    EngineerInput { compact: true, text: new_name(), autofocus: true,
+                                        on_text: move |t: String| new_name.set(t),
+                                        on_enter: move |_| {
+                                            let mut list = phases.clone();
+                                            if let Some(p) = list.iter_mut().find(|p| p.key == k_ren) { p.name = new_name(); }
+                                            sp(list, false);
+                                        },
+                                        on_escape: move |_| renaming.set(None) }
                                 } else {
                                     span { class: "board-col-name", "{name}" }
                                 }
@@ -513,15 +546,10 @@ fn Board(
                             }
                             if open_here {
                                 div { class: "quick-add",
-                                    input { class: "inline-input", placeholder: "Card name, then Enter", value: "{draft}", autofocus: true,
-                                        oninput: move |e| draft.set(e.value()),
-                                        onkeydown: move |e: KeyboardEvent| {
-                                            if e.key() == Key::Enter {
-                                                add(k_add.clone(), d_add.clone());
-                                            } else if e.key() == Key::Escape {
-                                                adding_to.set(None);
-                                            }
-                                        } }
+                                    EngineerInput { compact: true, placeholder: "Card name, then Enter", text: draft(), autofocus: true,
+                                        on_text: move |t: String| draft.set(t),
+                                        on_enter: move |_| add(k_add.clone(), d_add.clone()),
+                                        on_escape: move |_| adding_to.set(None) }
                                     div { class: "quick-add-row",
                                         span { class: "muted", "{dept}" }
                                         Button { small: true, primary: true, busy: action.busy(), onclick: move |_| add2(k_add2.clone(), d_add2.clone()), "Add" }
@@ -602,7 +630,13 @@ fn Board(
 }
 
 #[component]
-fn ListView(plan: PlanDto, tasks: Vec<PlanTaskDto>, action: Action, on_plan: EventHandler<PlanDto>, on_pick: EventHandler<NodeRef>) -> Element {
+fn ListView(
+    plan: PlanDto,
+    tasks: Vec<PlanTaskDto>,
+    action: Action,
+    on_plan: EventHandler<PlanDto>,
+    on_pick: EventHandler<NodeRef>,
+) -> Element {
     let api = use_api();
     let work = plan.access.work;
     let cols = columns(&plan, &tasks);
@@ -653,8 +687,8 @@ fn ListView(plan: PlanDto, tasks: Vec<PlanTaskDto>, action: Action, on_plan: Eve
                                             }
                                             td { class: "nowrap muted", if let Some(d) = &t.start { "{short_date(d)}" } }
                                             td { class: "nowrap",
-                                                input { r#type: "date", class: if t.late { "late-text" } else { "" }, value: t.due.clone().unwrap_or_default(), disabled: !work,
-                                                    onchange: move |e: FormEvent| { let v = e.value(); s4(id, EditPlanTask { due: Some((!v.is_empty()).then_some(v)), ..Default::default() }) } }
+                                                EngineerInput { compact: true, kind: "date", class: if t.late { "late-text" } else { "" }, text: t.due.clone().unwrap_or_default(), disabled: !work, live: false,
+                                                    on_text: move |v: String| s4(id, EditPlanTask { due: Some((!v.is_empty()).then_some(v)), ..Default::default() }) }
                                             }
                                             td { class: "num", if t.hours > 0 { "{t.hours}" } }
                                         }
@@ -671,7 +705,11 @@ fn ListView(plan: PlanDto, tasks: Vec<PlanTaskDto>, action: Action, on_plan: Eve
 
 /// Who has what: open work and estimated hours per person.
 #[component]
-fn PeopleView(tasks: Vec<PlanTaskDto>, directory_ready: bool, on_pick: EventHandler<NodeRef>) -> Element {
+fn PeopleView(
+    tasks: Vec<PlanTaskDto>,
+    directory_ready: bool,
+    on_pick: EventHandler<NodeRef>,
+) -> Element {
     let _ = directory_ready;
     let directory = use_directory();
     let mut by: BTreeMap<String, (Option<NodeRef>, Vec<PlanTaskDto>)> = BTreeMap::new();
@@ -680,7 +718,10 @@ fn PeopleView(tasks: Vec<PlanTaskDto>, directory_ready: bool, on_pick: EventHand
             Some(a) => person_name(&directory, &a),
             None => "~ Unassigned".to_string(),
         };
-        by.entry(name).or_insert((t.assignee, Vec::new())).1.push(t.clone());
+        by.entry(name)
+            .or_insert((t.assignee, Vec::new()))
+            .1
+            .push(t.clone());
     }
     rsx! {
         div { class: "people-grid",
@@ -716,15 +757,30 @@ fn PeopleView(tasks: Vec<PlanTaskDto>, directory_ready: bool, on_pick: EventHand
 /// A simple Gantt: one bar per task across the plan's working days.
 #[component]
 fn Timeline(plan: PlanDto, tasks: Vec<PlanTaskDto>, on_pick: EventHandler<NodeRef>) -> Element {
-    let dated: Vec<&PlanTaskDto> = tasks.iter().filter(|t| t.start.is_some() && t.due.is_some()).collect();
-    let first = dated.iter().filter_map(|t| t.start.as_deref().and_then(parse_date)).min();
-    let last = dated.iter().filter_map(|t| t.due.as_deref().and_then(parse_date)).max();
+    let dated: Vec<&PlanTaskDto> = tasks
+        .iter()
+        .filter(|t| t.start.is_some() && t.due.is_some())
+        .collect();
+    let first = dated
+        .iter()
+        .filter_map(|t| t.start.as_deref().and_then(parse_date))
+        .min();
+    let last = dated
+        .iter()
+        .filter_map(|t| t.due.as_deref().and_then(parse_date))
+        .max();
     let (Some(first), Some(last)) = (first, last) else {
         return rsx! { Pod { EmptyState { message: "No dated tasks to draw." } } };
     };
     let span = (workdays_between(first, last) + 1).max(1) as f64;
-    let pos = |d: &str| parse_date(d).map(|d| workdays_between(first, d) as f64 / span * 100.0).unwrap_or(0.0);
-    let today_at = parse_date(&today()).filter(|t| *t >= first && *t <= last).map(|t| workdays_between(first, t) as f64 / span * 100.0);
+    let pos = |d: &str| {
+        parse_date(d)
+            .map(|d| workdays_between(first, d) as f64 / span * 100.0)
+            .unwrap_or(0.0)
+    };
+    let today_at = parse_date(&today())
+        .filter(|t| *t >= first && *t <= last)
+        .map(|t| workdays_between(first, t) as f64 / span * 100.0);
     let cols = columns(&plan, &tasks);
     rsx! {
         Pod { note: format!("{} to {} · {} working days", short_date(&suite_plan::schedule::fmt_date(first)), short_date(&suite_plan::schedule::fmt_date(last)), span as i64),
@@ -772,7 +828,16 @@ fn ApplyTemplatePod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto
         };
         let start = start();
         action.run(async move {
-            let p = client::apply_template(&api, pid, &ApplyTemplate { template, start: Some(start), leads: vec![] }).await?;
+            let p = client::apply_template(
+                &api,
+                pid,
+                &ApplyTemplate {
+                    template,
+                    start: Some(start),
+                    leads: vec![],
+                },
+            )
+            .await?;
             on_plan.call(p);
             Ok(())
         });
@@ -792,7 +857,7 @@ fn ApplyTemplatePod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto
                     }
                 }
                 Field { label: "Start", style: "max-width:200px",
-                    input { r#type: "date", value: "{start}", oninput: move |e| start.set(e.value()) }
+                    EngineerInput { compact: true, kind: "date", text: start(), on_text: move |t: String| start.set(t) }
                 }
             }
             Commands { Button { primary: true, busy: action.busy(), onclick: apply, "Add tasks" } }
@@ -801,10 +866,20 @@ fn ApplyTemplatePod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto
 }
 
 #[component]
-fn AddTaskPod(plan: PlanDto, phase: Option<String>, action: Action, on_plan: EventHandler<PlanDto>) -> Element {
+fn AddTaskPod(
+    plan: PlanDto,
+    phase: Option<String>,
+    action: Action,
+    on_plan: EventHandler<PlanDto>,
+) -> Element {
     let api = use_api();
     let mut name = use_signal(String::new);
-    let first_phase = phase.unwrap_or_else(|| plan.phases.first().map(|p| p.key.clone()).unwrap_or_default());
+    let first_phase = phase.unwrap_or_else(|| {
+        plan.phases
+            .first()
+            .map(|p| p.key.clone())
+            .unwrap_or_default()
+    });
     let mut phase = use_signal(move || first_phase.clone());
     let mut department = use_signal(|| "Engineering".to_string());
     let mut assignee = use_signal(|| None::<NodeRef>);
@@ -834,7 +909,7 @@ fn AddTaskPod(plan: PlanDto, phase: Option<String>, action: Action, on_plan: Eve
     rsx! {
         Pod { title: "Add a task",
             Fields {
-                Field { label: "Task", input { value: "{name}", oninput: move |e| name.set(e.value()) } }
+                Field { label: "Task", EngineerInput { compact: true, text: name(), on_text: move |t: String| name.set(t) } }
                 Field { label: "Phase",
                     select { value: "{phase}", onchange: move |e| phase.set(e.value()),
                         option { value: "", "Other" }
@@ -848,7 +923,7 @@ fn AddTaskPod(plan: PlanDto, phase: Option<String>, action: Action, on_plan: Eve
                     PersonPicker { value: assignee(), department: department(), on_pick: move |p| assignee.set(p) }
                 }
                 Field { label: "Due", style: "max-width:180px",
-                    input { r#type: "date", value: "{due}", oninput: move |e| due.set(e.value()) }
+                    EngineerInput { compact: true, kind: "date", text: due(), on_text: move |t: String| due.set(t) }
                 }
             }
             Commands { Button { primary: true, busy: action.busy(), onclick: add, "Add" } }
@@ -857,7 +932,12 @@ fn AddTaskPod(plan: PlanDto, phase: Option<String>, action: Action, on_plan: Eve
 }
 
 #[component]
-fn PhasesPod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto>, on_close: EventHandler<()>) -> Element {
+fn PhasesPod(
+    plan: PlanDto,
+    action: Action,
+    on_plan: EventHandler<PlanDto>,
+    on_close: EventHandler<()>,
+) -> Element {
     let api = use_api();
     let initial = plan.phases.clone();
     let mut phases = use_signal(move || initial.clone());
@@ -882,7 +962,7 @@ fn PhasesPod(plan: PlanDto, action: Action, on_plan: EventHandler<PlanDto>, on_c
                         let used = plan.tasks.iter().filter(|t| t.phase == ph.key && !ph.key.is_empty()).count();
                         rsx! {
                             tr { key: "{i}-{ph.key}",
-                                td { input { value: "{ph.name}", oninput: move |e| phases.with_mut(|p| p[i].name = e.value()) } }
+                                td { EngineerInput { compact: true, text: ph.name.clone(), on_text: move |t: String| phases.with_mut(|p| p[i].name = t) } }
                                 td { class: "muted nowrap", "{used} tasks" }
                                 td { class: "nowrap right",
                                     Button { small: true, disabled: i == 0, onclick: move |_| phases.with_mut(|p| p.swap(i, i - 1)), "▲" }

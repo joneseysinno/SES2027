@@ -28,11 +28,12 @@ impl ResultView {
 pub fn AnalysisTitle(save: PageSave) -> Element {
     let mut title = save.title;
     rsx! {
-        input {
+        ses_ui::EngineerInput {
+            compact: true,
             class: "page-header-title",
-            value: "{title}",
+            text: title(),
             placeholder: "Page title",
-            oninput: move |e| title.set(e.value()),
+            on_text: move |t: String| title.set(t),
         }
     }
 }

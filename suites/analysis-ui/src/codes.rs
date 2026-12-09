@@ -501,7 +501,7 @@ fn RowLine(
             for (i, k) in keys.iter().enumerate() { td { key: "k{i}", "{k}" } }
             if editing() {
                 td { colspan: "{n_out}",
-                    input { class: "mono", value: "{text}", oninput: move |e| text.set(e.value()) }
+                    ses_ui::EngineerInput { compact: true, class: "mono", text: text(), on_text: move |t: String| text.set(t) }
                     if parsed.is_none() { span { class: "code-hint", " {n_out} numbers, - for blank" } }
                 }
             } else {

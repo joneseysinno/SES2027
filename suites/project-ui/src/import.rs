@@ -14,8 +14,8 @@ use std::collections::BTreeSet;
 use dioxus::html::HasFileData;
 use dioxus::prelude::*;
 use ses_ui::{
-    Badge, Banner, Button, Commands, Field, Fields, Page, Pod, Stat, Stats, Table, Tone, files,
-    use_action, use_api, use_principal,
+    Badge, Banner, Button, Commands, EngineerInput, Field, Fields, Page, Pod, Stat, Stats, Table,
+    Tone, files, use_action, use_api, use_principal,
 };
 
 use crate::contacts::can_edit_contacts;
@@ -289,9 +289,9 @@ pub fn ImportContactsPage() -> Element {
                         }
                         details { class: "paste",
                             summary { "…or paste rows copied from Excel or Google Sheets" }
-                            textarea { class: "paste-box", value: "{paste}",
+                            EngineerInput { compact: true, multiline: true, class: "paste-box", text: paste(),
                                 placeholder: "Copy the header row and the rows under it, then paste here.",
-                                oninput: move |e| paste.set(e.value()) }
+                                on_text: move |t: String| paste.set(t) }
                             Commands {
                                 Button { small: true, disabled: paste().trim().is_empty(),
                                     onclick: move |_| {

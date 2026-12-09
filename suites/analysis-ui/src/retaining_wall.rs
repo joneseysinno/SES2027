@@ -150,6 +150,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             save.track(serde_json::to_value(&snapshot).ok());
         });
     }
+    save.use_follow(inp, generation, |i| serde_json::to_value(i).ok());
 
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         let save = save.clone();
@@ -173,6 +174,13 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     });
     let result = preview();
     let i = inp();
+    let linked_now = save.locked();
+    let locked_why = |p: &str| {
+        linked_now
+            .iter()
+            .find(|(q, _)| q == p)
+            .map(|(_, why)| why.clone())
+    };
     let ratio_chips = retaining_wall_ratios(&result.sheet);
     let sdc = criteria.read().seismic.as_ref().map(|s| s.sdc.clone());
     let pgam = criteria.read().seismic.as_ref().map(|s| s.pgam);
@@ -249,6 +257,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 div { class: "rw",
                     CalcForm {
                         schema: schema.clone(),
+                        locked: save.locked(),
                         value: serde_json::to_value(&i).unwrap_or_default(),
                         governing: calc_retaining_wall::governing(&result.sheet),
                         sketch: Some(describe::sketch(&i)),
@@ -519,6 +528,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         label: "Allowable bearing qₐ",
                         unit: "psf",
                         value: Some(i.soil.q_allow),
+                        locked: locked_why("/soil/q_allow"),
                         summary: "Allowable soil bearing pressure under the footing.",
                         restrictions: "Finite number in pounds per square foot.",
                         on_value: move |v| if let Some(v) = v {
@@ -548,9 +558,11 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             on_value: move |v| if let Some(v) = v { inp.write().soil.efp = v },
                         }
                     }
-                    label { class: "field",
-                        span { "Geotechnical report reference" }
-                        input { value: "{i.soil.report}", onchange: move |e| inp.write().soil.report = e.value() }
+                    EngineerInput {
+                        label: "Geotechnical report reference",
+                        text: i.soil.report.clone(),
+                        live: false,
+                        on_text: move |t: String| inp.write().soil.report = t,
                     }
                     p { class: "subhead", "Seismic earth pressure" }
                     {
@@ -637,6 +649,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         label: "f′c",
                         unit: "psi",
                         value: Some(i.wall.fc),
+                        locked: locked_why("/wall/fc"),
                         summary: "Specified compressive strength of concrete.",
                         restrictions: "Finite number in psi.",
                         on_value: move |v| if let Some(v) = v { inp.write().wall.fc = v },
@@ -645,6 +658,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                         label: "f_y",
                         unit: "psi",
                         value: Some(i.wall.fy),
+                        locked: locked_why("/wall/fy"),
                         summary: "Specified yield strength of reinforcement.",
                         restrictions: "Finite number in psi.",
                         on_value: move |v| if let Some(v) = v { inp.write().wall.fy = v },
@@ -895,7 +909,8 @@ fn LoadRow(
     rsx! {
         div { class: "loadline",
             div { class: "head",
-                input { value: "{line.title}", placeholder: "Title, e.g. Wall above", onchange: move |e| on_change.call(LoadLine { title: e.value(), ..l1.clone() }) }
+                EngineerInput { compact: true, text: line.title.clone(), placeholder: "Title, e.g. Wall above", live: false,
+                    on_text: move |t: String| on_change.call(LoadLine { title: t, ..l1.clone() }) }
                 Button { small: true, danger: true, onclick: move |_| on_delete.call(()), "Remove" }
             }
             div { class: "body",

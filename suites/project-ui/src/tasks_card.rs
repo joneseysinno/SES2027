@@ -1,6 +1,8 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Button, Commands, EmptyState, Pod, person_name, use_api, use_directory};
+use ses_ui::{
+    Action, Button, Commands, EmptyState, EngineerInput, Pod, person_name, use_api, use_directory,
+};
 
 use suite_project::client;
 use suite_project::dto::*;
@@ -104,7 +106,7 @@ pub(super) fn TasksCard(
             }
             if detail.can_work && !closed {
                 Commands {
-                    input { value: "{name}", placeholder: "New task name", oninput: move |e| name.set(e.value()) }
+                    EngineerInput { compact: true, text: name(), placeholder: "New task name", on_text: move |t: String| name.set(t), on_enter: move |_| {} }
                     Button { busy: action.busy(), onclick: add, "Add" }
                 }
             }

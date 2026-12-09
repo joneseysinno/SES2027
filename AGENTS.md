@@ -82,6 +82,16 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       calc column on an analysis sheet. Other suites keep `Fields` and `Row`.
     See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md).
 
+13. **Every typed entry is a `ses_ui::EngineerInput`**: numbers (`value` +
+    `on_value`, with `unit`), text (`text` + `on_text`), multi-line notes
+    (`multiline`), and table cells (`compact: true`). Never write
+    `input { value: .. }` or `textarea { value: .. }` for something a
+    person types: Dioxus rewrites `value` on every render and typed
+    characters get lost. Checkboxes, selects, sliders and file pickers stay
+    as they are. A calculator workbench calls `save.use_follow(..)` and
+    passes `locked: save.locked()` to `CalcForm`. See
+    [ADR 0033](docs/decisions/0033-one-input-component.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).
