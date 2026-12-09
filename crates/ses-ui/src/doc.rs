@@ -262,6 +262,10 @@ where
 pub struct DocStore {
     scope: ScopeId,
     api: ApiClient,
+    /// Counts the saves the change feed has announced (any document, by
+    /// anyone, this window included). Lists that show saved things (the
+    /// project tree's sheet titles) read it to refetch after a save.
+    changed: Signal<u64>,
     docs: Rc<RefCell<HashMap<String, Entry>>>,
     tasks: Rc<RefCell<Vec<Task>>>,
 }
@@ -280,9 +284,11 @@ struct Entry {
 pub fn provide_doc_store() -> DocStore {
     let api = use_api();
     let store = use_hook(|| {
+        let scope = current_scope_id();
         let store = DocStore {
-            scope: current_scope_id(),
+            scope,
             api,
+            changed: Signal::new_in_scope(0, scope),
             docs: Rc::new(RefCell::new(HashMap::new())),
             tasks: Rc::new(RefCell::new(Vec::new())),
         };
@@ -373,6 +379,19 @@ impl DocStore {
         true
     }
 
+    /// How many saves the change feed has announced so far. Reading it in a
+    /// component or resource subscribes to it: read it in a fetch closure to
+    /// refetch a list whenever anything is saved.
+    pub fn changes(&self) -> u64 {
+        (self.changed)()
+    }
+
+    fn bump_changed(&self) {
+        let mut c = self.changed;
+        let next = c.peek().wrapping_add(1);
+        c.set(next);
+    }
+
     fn remote(&self, key: &str, revision: u64) {
         let hit = self.docs.borrow().get(key).map(|e| e.remote.clone());
         if let Some(remote) = hit {
@@ -414,9 +433,13 @@ async fn watch_changes(store: DocStore) {
             Ok(feed) => {
                 if feed.reset && after.is_some() {
                     store.remote_all();
+                    store.bump_changed();
                 } else {
                     for change in &feed.changes {
                         store.remote(&change.key, change.revision);
+                    }
+                    if !feed.changes.is_empty() {
+                        store.bump_changed();
                     }
                 }
                 after = Some(feed.seq);

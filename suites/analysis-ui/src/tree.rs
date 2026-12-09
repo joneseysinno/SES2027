@@ -29,10 +29,16 @@ pub fn bump_analysis_tree(tick: Option<Signal<u64>>) {
 #[component]
 pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>) -> Element {
     let tick = try_use_context::<AnalysisTreeTick>().map(|t| t.0);
+    // Any save the change feed announces (a renamed sheet, say) refetches the
+    // titles, so the tree follows a rename however it was saved.
+    let store = try_use_context::<ses_ui::DocStore>();
     let runs = use_get::<Vec<RunDto>>(move || {
         let _ = current();
         if let Some(t) = tick {
             let _ = t();
+        }
+        if let Some(s) = &store {
+            let _ = s.changes();
         }
         client::project_runs(project())
     });

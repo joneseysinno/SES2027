@@ -999,6 +999,27 @@ impl Inputs {
         self.footing.gross_bearing = kind == WallType::Cantilever;
     }
 
+    /// The same criteria with the stem and footing set to the designer's
+    /// sizes, so a new sheet or an example passes as entered. Unchanged when
+    /// the designer finds nothing.
+    pub fn with_optimized_sizes(mut self) -> Inputs {
+        let s = crate::design::optimize(&self);
+        if s.ok {
+            self.adopt_sizes(&s.inputs);
+        }
+        self
+    }
+
+    /// Take the stem thickness, footing size and curtain layout of `designed`
+    /// (the designer's wall), keeping every criterion and bar choice.
+    pub fn adopt_sizes(&mut self, designed: &Inputs) {
+        self.wall.thickness = designed.wall.thickness;
+        self.wall.curtain = designed.wall.curtain;
+        self.footing.width = designed.footing.width;
+        self.footing.thickness = designed.footing.thickness;
+        self.footing.heel = designed.footing.heel;
+    }
+
     /// A 12 ft cantilever retaining wall in silty sand with level backfill and
     /// a 100 psf live surcharge: the starting point when the wall type is switched.
     pub fn cantilever_example() -> Inputs {

@@ -1,6 +1,6 @@
 {
   "method": "retaining_wall",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "cant": {
       "friction": null,
@@ -25,17 +25,17 @@
       },
       "cover": 3.0,
       "gross_bearing": false,
-      "heel": 12.0,
+      "heel": 6.0,
       "long_bar": "N5",
       "long_count": 3,
       "slab": 4.0,
-      "thickness": 12.0,
+      "thickness": 10.0,
       "top_bars": {
         "bar": "N5",
         "spacing": 12.0
       },
       "top_cover": 2.0,
-      "width": 3.0
+      "width": 2.0
     },
     "kind": "Propped",
     "loads": {
@@ -180,7 +180,1692 @@
   "outcome": {
     "result": {
       "designed": true,
-      "message": "Designed a 12 in. wall, pinned base: interior face #8 @ 8 in. o.c., soil face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 2 ft wide × 10 in. thick, 6 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 2,000 psf, f′c = 4,000 psi, f_y = 60,000 psi; surcharge 40 psf; on top of wall D = 516, L = 480 plf; #9 bars or lighter; net bearing.",
+      "message": "Your design passes every check: 12 in. wall, pinned base: interior face #8 @ 8 in. o.c., soil face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 2 ft wide × 10 in. thick, 6 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 2,000 psf, f′c = 4,000 psi, f_y = 60,000 psi; surcharge 40 psf; on top of wall D = 516, L = 480 plf; #9 bars or lighter; net bearing.",
+      "optimized": {
+        "designed": true,
+        "message": "Designed a 12 in. wall, pinned base: interior face #8 @ 8 in. o.c., soil face #4 @ 18 in. o.c., horizontal #4 @ 12 in. o.c. each face. Footing 2 ft wide × 10 in. thick, 6 in. past the soil face, bottom bars #6 @ 18 in. o.c. 3 longitudinal #5. Criteria: qₐ = 2,000 psf, f′c = 4,000 psi, f_y = 60,000 psi; surcharge 40 psf; on top of wall D = 516, L = 480 plf; #9 bars or lighter; net bearing.",
+        "sheet": {
+          "all_ok": true,
+          "base_bar_top": 0.0,
+          "cant": null,
+          "d_wall": 10.0,
+          "delta_arm": 10.799999999999999,
+          "delta_pah": 0.0,
+          "diagram": [
+            [
+              0.0,
+              6660.0,
+              0.0
+            ],
+            [
+              0.15,
+              6495.675,
+              986.6587499999999
+            ],
+            [
+              0.3,
+              6332.7,
+              1948.77
+            ],
+            [
+              0.45,
+              6171.075,
+              2886.53625
+            ],
+            [
+              0.6,
+              6010.8,
+              3800.1600000000003
+            ],
+            [
+              0.75,
+              5851.875,
+              4689.84375
+            ],
+            [
+              0.9,
+              5694.3,
+              5555.79
+            ],
+            [
+              1.05,
+              5538.075,
+              6398.20125
+            ],
+            [
+              1.2,
+              5383.2,
+              7217.280000000001
+            ],
+            [
+              1.35,
+              5229.675,
+              8013.228749999999
+            ],
+            [
+              1.5,
+              5077.5,
+              8786.25
+            ],
+            [
+              1.65,
+              4926.675,
+              9536.54625
+            ],
+            [
+              1.8,
+              4777.2,
+              10264.32
+            ],
+            [
+              1.95,
+              4629.075,
+              10969.77375
+            ],
+            [
+              2.1,
+              4482.299999999999,
+              11653.11
+            ],
+            [
+              2.25,
+              4336.875,
+              12314.53125
+            ],
+            [
+              2.4,
+              4192.8,
+              12954.24
+            ],
+            [
+              2.55,
+              4050.075,
+              13572.43875
+            ],
+            [
+              2.7,
+              3908.7000000000003,
+              14169.329999999998
+            ],
+            [
+              2.85,
+              3768.6749999999997,
+              14745.116250000001
+            ],
+            [
+              3.0,
+              3630.0,
+              15300.0
+            ],
+            [
+              3.15,
+              3492.675,
+              15834.183750000002
+            ],
+            [
+              3.3,
+              3356.7000000000003,
+              16347.869999999999
+            ],
+            [
+              3.45,
+              3222.075,
+              16841.261249999996
+            ],
+            [
+              3.6,
+              3088.8,
+              17314.56
+            ],
+            [
+              3.75,
+              2956.875,
+              17767.96875
+            ],
+            [
+              3.9,
+              2826.2999999999997,
+              18201.690000000002
+            ],
+            [
+              4.05,
+              2697.0750000000007,
+              18615.92625
+            ],
+            [
+              4.2,
+              2569.2,
+              19010.879999999997
+            ],
+            [
+              4.35,
+              2442.6749999999993,
+              19386.753749999996
+            ],
+            [
+              4.5,
+              2317.5,
+              19743.75
+            ],
+            [
+              4.65,
+              2193.675,
+              20082.071250000005
+            ],
+            [
+              4.8,
+              2071.2000000000007,
+              20401.92
+            ],
+            [
+              4.95,
+              1950.0749999999998,
+              20703.49875
+            ],
+            [
+              5.1,
+              1830.3000000000002,
+              20987.010000000002
+            ],
+            [
+              5.25,
+              1711.875,
+              21252.65625
+            ],
+            [
+              5.4,
+              1594.7999999999993,
+              21500.64
+            ],
+            [
+              5.55,
+              1479.0750000000007,
+              21731.16375
+            ],
+            [
+              5.7,
+              1364.6999999999998,
+              21944.429999999997
+            ],
+            [
+              5.85,
+              1251.6750000000002,
+              22140.64125
+            ],
+            [
+              6.0,
+              1140.0,
+              22320.0
+            ],
+            [
+              6.15,
+              1029.6750000000002,
+              22482.708749999998
+            ],
+            [
+              6.3,
+              920.7000000000007,
+              22628.97
+            ],
+            [
+              6.45,
+              813.0749999999989,
+              22758.986249999998
+            ],
+            [
+              6.6,
+              706.8000000000002,
+              22872.960000000003
+            ],
+            [
+              6.75,
+              601.875,
+              22971.09375
+            ],
+            [
+              6.9,
+              498.3000000000002,
+              23053.590000000004
+            ],
+            [
+              7.05,
+              396.0750000000007,
+              23120.651250000003
+            ],
+            [
+              7.2,
+              295.2000000000007,
+              23172.48
+            ],
+            [
+              7.35,
+              195.67500000000018,
+              23209.278750000005
+            ],
+            [
+              7.5,
+              97.5,
+              23231.25
+            ],
+            [
+              7.65,
+              0.6749999999992724,
+              23238.596249999995
+            ],
+            [
+              7.8,
+              -94.80000000000018,
+              23231.519999999993
+            ],
+            [
+              7.95,
+              -188.92500000000018,
+              23210.223749999997
+            ],
+            [
+              8.1,
+              -281.6999999999989,
+              23174.910000000007
+            ],
+            [
+              8.25,
+              -373.125,
+              23125.78125
+            ],
+            [
+              8.4,
+              -463.2000000000007,
+              23063.039999999997
+            ],
+            [
+              8.55,
+              -551.9249999999993,
+              22986.88875
+            ],
+            [
+              8.7,
+              -639.2999999999993,
+              22897.53
+            ],
+            [
+              8.85,
+              -725.3249999999989,
+              22795.16625000001
+            ],
+            [
+              9.0,
+              -810.0,
+              22680.0
+            ],
+            [
+              9.15,
+              -893.3250000000007,
+              22552.23375
+            ],
+            [
+              9.3,
+              -975.3000000000002,
+              22412.070000000007
+            ],
+            [
+              9.45,
+              -1055.9250000000002,
+              22259.711249999986
+            ],
+            [
+              9.6,
+              -1135.199999999999,
+              22095.360000000008
+            ],
+            [
+              9.75,
+              -1213.125,
+              21919.21875
+            ],
+            [
+              9.9,
+              -1289.7000000000016,
+              21731.48999999999
+            ],
+            [
+              10.05,
+              -1364.9250000000002,
+              21532.37625
+            ],
+            [
+              10.2,
+              -1438.7999999999993,
+              21322.08000000001
+            ],
+            [
+              10.35,
+              -1511.324999999999,
+              21100.803750000006
+            ],
+            [
+              10.5,
+              -1582.5,
+              20868.75
+            ],
+            [
+              10.65,
+              -1652.3250000000007,
+              20626.12124999999
+            ],
+            [
+              10.8,
+              -1720.7999999999993,
+              20373.12000000001
+            ],
+            [
+              10.95,
+              -1787.925000000001,
+              20109.94875000001
+            ],
+            [
+              11.1,
+              -1853.699999999999,
+              19836.809999999998
+            ],
+            [
+              11.25,
+              -1918.125,
+              19553.90625
+            ],
+            [
+              11.4,
+              -1981.2000000000007,
+              19261.439999999988
+            ],
+            [
+              11.55,
+              -2042.925000000001,
+              18959.613749999997
+            ],
+            [
+              11.7,
+              -2103.2999999999993,
+              18648.630000000012
+            ],
+            [
+              11.85,
+              -2162.3250000000007,
+              18328.691250000003
+            ],
+            [
+              12.0,
+              -2220.0,
+              18000.0
+            ],
+            [
+              12.15,
+              -2276.3250000000007,
+              17662.758749999986
+            ],
+            [
+              12.3,
+              -2331.2999999999993,
+              17317.170000000006
+            ],
+            [
+              12.45,
+              -2384.9249999999993,
+              16963.436250000013
+            ],
+            [
+              12.6,
+              -2437.199999999999,
+              16601.759999999995
+            ],
+            [
+              12.75,
+              -2488.125,
+              16232.34375
+            ],
+            [
+              12.9,
+              -2537.7000000000007,
+              15855.39
+            ],
+            [
+              13.05,
+              -2585.9249999999993,
+              15471.101250000007
+            ],
+            [
+              13.2,
+              -2632.800000000001,
+              15079.680000000008
+            ],
+            [
+              13.35,
+              -2678.324999999999,
+              14681.328750000015
+            ],
+            [
+              13.5,
+              -2722.5,
+              14276.25
+            ],
+            [
+              13.65,
+              -2765.324999999999,
+              13864.646249999976
+            ],
+            [
+              13.8,
+              -2806.800000000001,
+              13446.720000000016
+            ],
+            [
+              13.95,
+              -2846.9249999999993,
+              13022.673750000016
+            ],
+            [
+              14.1,
+              -2885.699999999999,
+              12592.710000000021
+            ],
+            [
+              14.25,
+              -2923.125,
+              12157.03125
+            ],
+            [
+              14.4,
+              -2959.199999999999,
+              11715.839999999997
+            ],
+            [
+              14.55,
+              -2993.925000000003,
+              11269.33874999998
+            ],
+            [
+              14.7,
+              -3027.2999999999993,
+              10817.730000000025
+            ],
+            [
+              14.85,
+              -3059.3250000000007,
+              10361.216249999983
+            ],
+            [
+              15.0,
+              -3090.0,
+              9900.0
+            ],
+            [
+              15.15,
+              -3119.324999999999,
+              9434.283750000017
+            ],
+            [
+              15.3,
+              -3147.300000000001,
+              8964.26999999999
+            ],
+            [
+              15.45,
+              -3173.9249999999993,
+              8490.161250000005
+            ],
+            [
+              15.6,
+              -3199.2000000000007,
+              8012.159999999974
+            ],
+            [
+              15.75,
+              -3223.125,
+              7530.46875
+            ],
+            [
+              15.9,
+              -3245.699999999999,
+              7045.289999999994
+            ],
+            [
+              16.05,
+              -3266.925000000001,
+              6556.826249999984
+            ],
+            [
+              16.2,
+              -3286.7999999999975,
+              6065.280000000013
+            ],
+            [
+              16.35,
+              -3305.324999999999,
+              5570.853750000024
+            ],
+            [
+              16.5,
+              -3322.5,
+              5073.75
+            ],
+            [
+              16.65,
+              -3338.3250000000007,
+              4574.171249999985
+            ],
+            [
+              16.8,
+              -3352.800000000001,
+              4072.319999999978
+            ],
+            [
+              16.95,
+              -3365.9249999999993,
+              3568.398750000022
+            ],
+            [
+              17.1,
+              -3377.7000000000007,
+              3062.609999999986
+            ],
+            [
+              17.25,
+              -3388.125,
+              2555.15625
+            ],
+            [
+              17.4,
+              -3397.2000000000007,
+              2046.2399999999907
+            ],
+            [
+              17.55,
+              -3404.925000000003,
+              1536.063749999972
+            ],
+            [
+              17.7,
+              -3411.2999999999993,
+              1024.8300000000309
+            ],
+            [
+              17.85,
+              -3416.324999999999,
+              512.7412500000064
+            ],
+            [
+              18.0,
+              -3420.0,
+              0.0
+            ]
+          ],
+          "fixed": false,
+          "k": 0.5,
+          "kind": "Propped",
+          "m_base": 0.0,
+          "m_max": 23238.596605413393,
+          "magnifier": 1.005230299028728,
+          "mu_span": 37376.22626346831,
+          "p_soil": 1080.0,
+          "p_sur": 20.0,
+          "q_heel": 1973.0,
+          "q_toe": 1973.0,
+          "r_bot": 6660.0,
+          "r_top": 3420.0,
+          "steps": [
+            {
+              "check": null,
+              "formula": "γ, φ, c, q_a",
+              "group": "Soil",
+              "n": "1.1",
+              "note": "General values are for preliminary design. Replace with geotechnical report values when available.",
+              "refs": [
+                {
+                  "confirm": true,
+                  "loc": "Table 2-6",
+                  "source": "Bowles",
+                  "title": "Representative values for angle of internal friction"
+                },
+                {
+                  "confirm": true,
+                  "loc": "Table 3-4",
+                  "source": "Bowles",
+                  "title": "Empirical values for friction angle, relative density and unit weight of granular soils"
+                },
+                {
+                  "confirm": true,
+                  "loc": "Table 4-8",
+                  "source": "Bowles",
+                  "title": "Presumptive bearing-capacity values"
+                }
+              ],
+              "result": "General values for the selected soil type",
+              "subst": "Silty sand (SM): γ = 120 pcf (general value), φ = 30.0° (general value), c = 0 psf (general value), q_a = 2,000 psf (general value)",
+              "title": "Soil properties"
+            },
+            {
+              "check": null,
+              "formula": "K₀ = 1 − sin φ",
+              "group": "Soil",
+              "n": "1.2",
+              "note": "The wall is held at the top by the diaphragm and cannot yield enough to reach the active state, so at-rest pressure is used.",
+              "refs": [
+                {
+                  "confirm": true,
+                  "loc": "§2-8, Eq. (2-18a)",
+                  "source": "Bowles",
+                  "title": "At-rest coefficient K₀ (Jaky)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "§12-15",
+                  "source": "Bowles",
+                  "title": "Basement or foundation walls"
+                }
+              ],
+              "result": "K₀ = 0.500",
+              "subst": "K₀ = 1 − sin(30.0°)",
+              "title": "At-rest pressure coefficient"
+            },
+            {
+              "check": null,
+              "formula": "P = Σ P_i by class on top of the wall ;  q = q_D + q_L + max(q_Lr, q_S) on the backfill",
+              "group": "Loads",
+              "n": "2.1",
+              "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is neither is present), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 5.3.1",
+                  "source": "Aci",
+                  "title": "Load combinations; Lr, S and R are alternatives"
+                },
+                {
+                  "confirm": false,
+                  "loc": "5.3.8",
+                  "source": "Aci",
+                  "title": "H included with factor 1.6 where it adds to the primary effect"
+                }
+              ],
+              "result": "Top of wall: D = 516, L = 480, Lr = 0, S = 0 plf ;  backfill: D = 0, L = 40, Lr = 0, S = 0 psf ;  service surcharge q = 40 psf",
+              "subst": "Dead load on top of wall (D, top of wall) = 516 plf ;  Live load on top of wall (L, top of wall) = 480 plf ;  Live surcharge on backfill (L, backfill surcharge) = 40 psf",
+              "title": "Applied loads"
+            },
+            {
+              "check": null,
+              "formula": "pₛ = K γ Hₛ ;  Pₛ = ½ K γ Hₛ²  acting at Hₛ/3 above the base",
+              "group": "Loads",
+              "n": "2.2",
+              "note": "Drained backfill assumed (no hydrostatic pressure). Wall drainage is required to justify this: see Bowles §12-8.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Eq. (11-9)",
+                  "source": "Bowles",
+                  "title": "Lateral earth pressure σₕ = K γ z (verified)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "§12-15",
+                  "source": "Bowles",
+                  "title": "Basement or foundation walls"
+                }
+              ],
+              "result": "pₛ = 1,080 psf ;  Pₛ = 9,720 lb/ft",
+              "subst": "pₛ = 0.500 × 120 × 18.00 ;  Pₛ = ½ × 0.500 × 120 × 18.00²",
+              "title": "Soil pressure at base of wall"
+            },
+            {
+              "check": null,
+              "formula": "p_q = K q ;  P_q = K q Hₛ  acting at Hₛ/2 above the base",
+              "group": "Loads",
+              "n": "2.3",
+              "note": "Uniform surcharge of wide extent treated as an equivalent extra depth of soil, giving a rectangular pressure block.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§11-13",
+                  "source": "Bowles",
+                  "title": "Lateral pressures by theory of elasticity / surcharge loads"
+                },
+                {
+                  "confirm": false,
+                  "loc": "§11-5",
+                  "source": "Bowles",
+                  "title": "Rankine earth pressures (surcharge q added to γz)"
+                }
+              ],
+              "result": "p_q = 20.0 psf ;  P_q = 360 lb/ft",
+              "subst": "p_q = 0.500 × 40 ;  P_q = 0.500 × 40 × 18.00",
+              "title": "Lateral pressure from uniform surcharge"
+            },
+            {
+              "check": null,
+              "formula": "R_top = (Pₛ·Hₛ/3 + P_q·Hₛ/2) / ℓc ;  R_base = Pₛ + P_q − R_top",
+              "group": "Analysis",
+              "n": "3.1",
+              "note": "Statics of a simple span. R_top must be delivered to the floor diaphragm; R_base to the slab-on-grade / footing restraint. Both connections are designed by others.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§12-15",
+                  "source": "Bowles",
+                  "title": "Basement or foundation walls (wall spans between floor and footing)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.2.1",
+                  "source": "Aci",
+                  "title": "Wall analysed as simply supported for out-of-plane load"
+                }
+              ],
+              "result": "R_top = 3,420 lb/ft ;  R_base = 6,660 lb/ft",
+              "subst": "R_top = (9,720 × 18.00/3 + 360 × 18.00/2) / 18.00 ;  R_base = 9,720 + 360 − 3,420",
+              "title": "Support reactions (service)"
+            },
+            {
+              "check": null,
+              "formula": "V(y) = R_base − K q y − K γ (Hₛ y − y²/2) = 0  →  y₀ ;  M(y) = R_base y − K q y²/2 − K γ (Hₛ y²/2 − y³/6)",
+              "group": "Analysis",
+              "n": "3.2",
+              "note": "y is measured up from the top of footing. Tension is on the interior face.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§12-15",
+                  "source": "Bowles",
+                  "title": "Basement or foundation walls"
+                }
+              ],
+              "result": "y₀ = 7.65 ft above base ;  M_max = 23,239 lb-ft/ft = 23.24 kip-ft/ft",
+              "subst": "y₀ = [K(q + γHₛ) − √(K²(q + γHₛ)² − 2 Kγ R_base)] / Kγ = [1,100.0 − √(1,100.0² − 2 × 60.00 × 6,660)] / 60.00",
+              "title": "Maximum service moment"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "cover 1.50 in. ≥ ¾ in. minimum for walls not exposed to weather or earth"
+              },
+              "formula": "d = h − cover − d_b/2 ;  A_s = A_b × 12 / s",
+              "group": "WallFlexure",
+              "n": "4.1",
+              "note": "Interior-face vertical bars resist the span moment.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "20.5.1.3.1",
+                  "source": "Aci",
+                  "title": "Specified concrete cover"
+                },
+                {
+                  "confirm": false,
+                  "loc": "22.2.1",
+                  "source": "Aci",
+                  "title": "Flexural strength: design assumptions"
+                }
+              ],
+              "result": "d = 10.00 in. ;  A_s = 1.185 in²/ft  (#8 @ 8 in. o.c.)",
+              "subst": "d = 12.00 − 1.50 − 1.000/2 ;  A_s = 0.79 × 12 / 8.00",
+              "title": "Effective depth and steel area, interior face"
+            },
+            {
+              "check": null,
+              "formula": "E_c = 57,000 √f′c ;  f_r = 7.5 √f′c ;  M_cr = f_r I_g / (h/2)",
+              "group": "WallFlexure",
+              "n": "4.2",
+              "note": "Normalweight concrete, λ = 1.0. E_s = 29,000 ksi (ACI 20.2.2.2).",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "19.2.2.1(b)",
+                  "source": "Aci",
+                  "title": "E_c = 57,000 √f′c"
+                },
+                {
+                  "confirm": false,
+                  "loc": "19.2.3.1",
+                  "source": "Aci",
+                  "title": "f_r = 7.5 λ √f′c"
+                },
+                {
+                  "confirm": false,
+                  "loc": "24.2.3.5",
+                  "source": "Aci",
+                  "title": "M_cr = f_r I_g / y_t"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 22.2.2.4.3",
+                  "source": "Aci",
+                  "title": "β₁"
+                }
+              ],
+              "result": "E_c = 3,605 ksi ;  f_r = 474.3 psi ;  M_cr = 11.38 kip-ft/ft ;  β₁ = 0.85 ;  n = E_s/E_c = 8.04",
+              "subst": "E_c = 57,000 √4,000 ;  f_r = 7.5 √4,000 ;  M_cr = 474.3 × 1,728 / 6.00",
+              "title": "Material and section properties"
+            },
+            {
+              "check": null,
+              "formula": "P_u = γ_D (P_D + wall weight above section) + Σ γ_i P_i ;  M_ua = 1.6 M_max",
+              "group": "WallFlexure",
+              "n": "4.3",
+              "note": "Every combination was run; M_u/φM_n: 1.4D + 1.6H gives 0.75, 1.2D + 1.6L + 1.6H gives 0.75, 0.9D + 1.6H gives 0.76. Soil and surcharge lateral pressure are taken as H with a 1.6 factor because they add to the primary effect. Axial load is taken as concentric on the wall.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 5.3.1, Eq. (5.3.1f), 5.3.8",
+                  "source": "Aci",
+                  "title": "Load combinations; load factor on H"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.4.1.1",
+                  "source": "Aci",
+                  "title": "Walls designed for maximum factored P_u and M_u"
+                }
+              ],
+              "result": "P_u = 1,862 lb/ft ;  M_ua = 37.18 kip-ft/ft   [governing: 0.9D + 1.6H]",
+              "subst": "P_u = 0.9 × (516 + 1,552) ;  M_ua = 1.6 × 23,239",
+              "title": "Factored axial load and first-order moment"
+            },
+            {
+              "check": null,
+              "formula": "A_se,w = A_s + (P_u/f_y)(h/2)/d ;  a = A_se,w f_y / (0.85 f′c ℓw) ;  c = a/β₁ ;  I_cr = n A_se,w (d − c)² + ℓw c³/3",
+              "group": "WallFlexure",
+              "n": "4.4",
+              "note": "E_s/E_c is not taken less than 6 (11.8.3.1).",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.8.3.1(c)",
+                  "source": "Aci",
+                  "title": "I_cr for out-of-plane slender wall analysis"
+                },
+                {
+                  "confirm": false,
+                  "loc": "R11.8.3.1",
+                  "source": "Aci",
+                  "title": "A_se,w = A_s + (P_u/f_y)(h/2)/d"
+                },
+                {
+                  "confirm": false,
+                  "loc": "22.2.2.4.1",
+                  "source": "Aci",
+                  "title": "a = A_s f_y / (0.85 f′c b)"
+                }
+              ],
+              "result": "A_se,w = 1.204 in²/ft ;  a = 1.770 in. ;  c = 2.082 in. ;  I_cr = 643.1 in⁴/ft",
+              "subst": "A_se,w = 1.185 + (1,862/60,000)(6.00/10.00) ;  a = 1.204 × 60,000 / (0.85 × 4,000 × 12) ;  I_cr = 8.04 × 1.204 × (10.00 − 2.082)² + 12 × 2.082³/3",
+              "title": "Cracked section for slenderness (P–Δ)"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "magnifier denominator positive (wall is stable)"
+              },
+              "formula": "M_u = M_ua / [1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr)]",
+              "group": "WallFlexure",
+              "n": "4.5",
+              "note": "Section 11.8 is written for a uniform lateral load with the maximum moment at midheight. Here the maximum first-order moment of the triangular soil load is magnified with the midheight formula, which is slightly conservative for the moment and is an engineering approximation, not a literal code case.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.8.3.1(d)",
+                  "source": "Aci",
+                  "title": "M_u = M_ua / [1 − 5 P_u ℓc² / ((0.75) 48 E_c I_cr)]"
+                }
+              ],
+              "result": "M_u = 37.18 / 0.9948 = 37.38 kip-ft/ft",
+              "subst": "M_u = 37.18 / [1 − 5 × 1,862 × (18.00 × 12)² / (0.75 × 48 × 3,604,997 × 643.1)]",
+              "title": "Magnified design moment"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.7570754649289442,
+                "text": "M_u = 37.38 ≤ φM_n = 49.37 kip-ft/ft"
+              },
+              "formula": "M_n = A_se,w f_y (d − a/2) ;  ε_t = 0.003 (d − c)/c ;  φM_n ≥ M_u",
+              "group": "WallFlexure",
+              "n": "4.6",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "22.2.2.4.1",
+                  "source": "Aci",
+                  "title": "Equivalent rectangular stress block"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 21.2.2",
+                  "source": "Aci",
+                  "title": "φ for moment and axial force; tension-controlled limit ε_t ≥ ε_ty + 0.003"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.5.1.1",
+                  "source": "Aci",
+                  "title": "φM_n ≥ M_u"
+                }
+              ],
+              "result": "M_n = 54.85 kip-ft/ft ;  ε_t = 0.0114 ;  φ = 0.90 ;  φM_n = 49.37 kip-ft/ft",
+              "subst": "M_n = 1.204 × 60,000 × (10.00 − 1.770/2) ;  ε_t = 0.003 × (10.00 − 2.082)/2.082",
+              "title": "Design flexural strength"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "tension-controlled; φM_n ≥ M_cr; axial load within limit"
+              },
+              "formula": "ε_t ≥ ε_ty + 0.003 ;  φM_n ≥ M_cr ;  P_u ≤ 0.06 f′c A_g",
+              "group": "WallFlexure",
+              "n": "4.7",
+              "note": "Constant cross-section over the height is assumed (11.8.1.1(a)).",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.8.1.1(b)",
+                  "source": "Aci",
+                  "title": "Wall tension-controlled"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.1.1(c)",
+                  "source": "Aci",
+                  "title": "φM_n ≥ M_cr"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.1.1(d)",
+                  "source": "Aci",
+                  "title": "P_u at midheight ≤ 0.06 f′c A_g"
+                }
+              ],
+              "result": "",
+              "subst": "ε_t = 0.0114 vs 0.0051 ;  φM_n = 49.37 vs M_cr = 11.38 kip-ft/ft ;  P_u = 1,862 vs 0.06 × 4,000 × 144 = 34,560 lb/ft",
+              "title": "Conditions for the slender-wall method"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.35235424961470935,
+                "text": "Δ_s = 0.507 in. ≤ ℓc/150 = 1.440 in."
+              },
+              "formula": "M_a = M_sa + P_s Δ_s ;  Δ_s = (M_a/M_cr) Δ_cr  for M_a ≤ ⅔M_cr, otherwise Δ_s = ⅔Δ_cr + (M_a − ⅔M_cr)/(M_n − ⅔M_cr) × (Δ_n − ⅔Δ_cr)",
+              "group": "WallFlexure",
+              "n": "4.8",
+              "note": "Full service soil pressure, surcharge and axial load (D + L + H).",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 11.8.4.1",
+                  "source": "Aci",
+                  "title": "Δ_s as a function of M_a"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.4.2",
+                  "source": "Aci",
+                  "title": "M_a includes P–Δ, found by iteration"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.4.3",
+                  "source": "Aci",
+                  "title": "Δ_cr = 5 M_cr ℓc²/(48 E_c I_g) ; Δ_n = 5 M_n ℓc²/(48 E_c I_cr)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.8.1.1(e)",
+                  "source": "Aci",
+                  "title": "Δ_s ≤ ℓc/150"
+                }
+              ],
+              "result": "M_a = 23.35 kip-ft/ft ;  Δ_s = 0.507 in. ;  ℓc/150 = 1.440 in.",
+              "subst": "M_sa = 23.24 kip-ft/ft ;  P_s = 2,548 lb/ft ;  Δ_cr = 0.107 in. ;  Δ_n = 1.380 in. ;  ⅔M_cr = 7.59 kip-ft/ft",
+              "title": "Service out-of-plane deflection"
+            },
+            {
+              "check": null,
+              "formula": "λ_s = √(2/(1 + d/10)) ≤ 1 ;  ρ_w = A_s/(b_w d) ;  V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5 λ √f′c b_w d",
+              "group": "WallShear",
+              "n": "5.1",
+              "note": "No shear reinforcement. The beneficial N_u/(6A_g) compression term is neglected (conservative).",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.5.5.1",
+                  "source": "Aci",
+                  "title": "Out-of-plane shear: V_n per 22.5"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 22.5.5.1(c)",
+                  "source": "Aci",
+                  "title": "V_c for A_v < A_v,min"
+                },
+                {
+                  "confirm": false,
+                  "loc": "22.5.5.1.3",
+                  "source": "Aci",
+                  "title": "Size effect factor λ_s"
+                },
+                {
+                  "confirm": false,
+                  "loc": "22.5.5.1.1",
+                  "source": "Aci",
+                  "title": "V_c ≤ 5 λ √f′c b_w d"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 21.2.1",
+                  "source": "Aci",
+                  "title": "φ = 0.75 for shear"
+                }
+              ],
+              "result": "λ_s = 1.000 ;  ρ_w = 0.0099 ;  V_c = 13,026 lb/ft ;  φV_c = 9,770 lb/ft",
+              "subst": "λ_s = √(2/(1 + 10.00/10)) ;  ρ_w = 1.185/(12 × 10.00) ;  V_c = 8 × 1.000 × 0.0099^(1/3) × √4,000 × 12 × 10.00",
+              "title": "One-way shear strength of the wall"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.9440209928042872,
+                "text": "V_u = 9,223 ≤ φV_c = 9,770 lb/ft"
+              },
+              "formula": "V_u = 1.6 × V(y = d)",
+              "group": "WallShear",
+              "n": "5.2",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Eq. (5.3.1b), 5.3.8",
+                  "source": "Aci",
+                  "title": "V_u = 1.6 V (H)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "7.4.3.2",
+                  "source": "Aci",
+                  "title": "Critical section at d from the face of support"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.5.1.1",
+                  "source": "Aci",
+                  "title": "φV_n ≥ V_u"
+                }
+              ],
+              "result": "V_u = 9,223 lb/ft",
+              "subst": "V_u = 1.6 × V(0.83 ft) = 1.6 × 5,764",
+              "title": "Shear at d from the base"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.5539657669210064,
+                "text": "V_u = 5,412 ≤ φV_c = 9,770 lb/ft"
+              },
+              "formula": "V_u = 1.6 × |V(y = ℓc − d)|",
+              "group": "WallShear",
+              "n": "5.3",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Eq. (5.3.1b), 5.3.8",
+                  "source": "Aci",
+                  "title": "V_u = 1.6 V (H)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "7.4.3.2",
+                  "source": "Aci",
+                  "title": "Critical section at d from the face of support"
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.5.1.1",
+                  "source": "Aci",
+                  "title": "φV_n ≥ V_u"
+                }
+              ],
+              "result": "V_u = 5,412 lb/ft",
+              "subst": "V_u = 1.6 × 3,382",
+              "title": "Shear at d below the diaphragm"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.16384323640960807,
+                "text": "ρ_ℓ = 0.0092 ≥ 0.0015"
+              },
+              "formula": "ρ_ℓ = (A_s,inside + A_s,outside) / (12 h) ≥ ρ_ℓ,min",
+              "group": "WallDetailing",
+              "n": "6.1",
+              "note": "0.0012 for No. 5 and smaller deformed bars with f_y ≥ 60 ksi, otherwise 0.0015.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 11.6.1",
+                  "source": "Aci",
+                  "title": "Minimum reinforcement for walls with in-plane V_u ≤ 0.5φV_c"
+                }
+              ],
+              "result": "ρ_ℓ = 0.0092 ;  ρ_ℓ,min = 0.0015",
+              "subst": "ρ_ℓ = (1.185 + 0.133) / (12 × 12.00)",
+              "title": "Minimum vertical reinforcement"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.7199999999999999,
+                "text": "ρ_t = 0.0028 ≥ 0.0020"
+              },
+              "formula": "ρ_t = 2 A_s,horiz / (12 h) ≥ ρ_t,min   (bars each face)",
+              "group": "WallDetailing",
+              "n": "6.2",
+              "note": "0.0020 for No. 5 and smaller deformed bars with f_y ≥ 60 ksi, otherwise 0.0025.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 11.6.1",
+                  "source": "Aci",
+                  "title": "Minimum reinforcement for walls with in-plane V_u ≤ 0.5φV_c"
+                }
+              ],
+              "result": "ρ_t = 0.0028 ;  ρ_t,min = 0.0020",
+              "subst": "ρ_t = 2 × 0.200 / (12 × 12.00)",
+              "title": "Minimum horizontal reinforcement"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 1.0,
+                "text": "s = 18.00 in. ≤ 18.00 in."
+              },
+              "formula": "s ≤ min(3h, 18 in.)",
+              "group": "WallDetailing",
+              "n": "6.3",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.7.2.1",
+                  "source": "Aci",
+                  "title": "Longitudinal bar spacing ≤ lesser of 3h and 18 in."
+                },
+                {
+                  "confirm": false,
+                  "loc": "11.7.3.1",
+                  "source": "Aci",
+                  "title": "Transverse bar spacing ≤ lesser of 3h and 18 in."
+                }
+              ],
+              "result": "s_max = 18.00 in.",
+              "subst": "s_max = min(3 × 12.00, 18) ;  largest spacing used = 18.00 in.",
+              "title": "Maximum bar spacing"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.75,
+                "text": "cover 2.00 in. ≥ 1.50 in."
+              },
+              "formula": "cover ≥ 2 in. for No. 6 and larger, 1½ in. for No. 5 and smaller (formed surface against backfill)",
+              "group": "WallDetailing",
+              "n": "6.4",
+              "note": "If the wall is cast directly against earth (no form), 3 in. is required.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 20.5.1.3.1",
+                  "source": "Aci",
+                  "title": "Specified cover: exposed to weather or in contact with ground"
+                }
+              ],
+              "result": "",
+              "subst": "#4 bars, cover provided = 2.00 in.",
+              "title": "Concrete cover, soil face"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "two layers provided"
+              },
+              "formula": "h > 10 in. → distributed reinforcement in two layers",
+              "group": "WallDetailing",
+              "n": "6.5",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.7.2.3",
+                  "source": "Aci",
+                  "title": "Walls thicker than 10 in. need two layers, except single-story basement walls"
+                }
+              ],
+              "result": "",
+              "subst": "h = 12.00 in. ;  vertical bars provided at both faces",
+              "title": "Two layers of reinforcement"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.625,
+                "text": "h = 12.00 in. ≥ 7.50 in."
+              },
+              "formula": "h ≥ 7½ in.",
+              "group": "WallDetailing",
+              "n": "6.6",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "11.3.1.1",
+                  "source": "Aci",
+                  "title": "Exterior basement and foundation walls: h ≥ 7.5 in."
+                }
+              ],
+              "result": "",
+              "subst": "h = 12.00 in.",
+              "title": "Minimum wall thickness"
+            },
+            {
+              "check": null,
+              "formula": "ΣV ;  x̄ = Σ(V x)/ΣV ;  e = B/2 − x̄   (x from the soil-side edge of footing)",
+              "group": "Footing",
+              "n": "7.1",
+              "note": "Net basis: backfill and surcharge over the soil-side projection are treated as overburden (taken as zero here) and q_a is read as a net allowable pressure; confirm that with the geotechnical report. The wall base is pinned, so no wall moment enters the footing; the horizontal base reaction is carried by the slab-on-grade at the top of footing and adds no overturning. Slab and interior fill weight are neglected.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§8-10",
+                  "source": "Bowles",
+                  "title": "Eccentrically loaded spread footings"
+                },
+                {
+                  "confirm": false,
+                  "loc": "§8-12",
+                  "source": "Bowles",
+                  "title": "Wall footings and footings for residential construction"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.1",
+                  "source": "Aci",
+                  "title": "Base area from unfactored loads and permissible bearing pressure"
+                }
+              ],
+              "result": "ΣV = 3,946 lb/ft ;  x̄ = 1.000 ft ;  e = 0.000 ft (concentric)   [service: D + L]",
+              "subst": "Dead load on top of wall (D) = 516 lb/ft at x = 1.00 ft ;  Live load on top of wall (L) = 480 lb/ft at x = 1.00 ft ;  Wall self-weight (D) = 2,700 lb/ft at x = 1.00 ft ;  Footing self-weight (D) = 250 lb/ft at x = 1.00 ft",
+              "title": "Service vertical loads and eccentricity"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.9865,
+                "text": "q_max = 1,973 ≤ q_a = 2,000 psf"
+              },
+              "formula": "q = (ΣV/B)(1 ± 6e/B)   for e ≤ B/6",
+              "group": "Footing",
+              "n": "7.2",
+              "note": "Allowable bearing is compared with service (unfactored) pressure. Settlement is not evaluated.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§8-10",
+                  "source": "Bowles",
+                  "title": "Eccentrically loaded spread footings (q = V/A (1 ± 6e/B))"
+                },
+                {
+                  "confirm": false,
+                  "loc": "§12-11",
+                  "source": "Bowles",
+                  "title": "Allowable bearing capacity (retaining walls)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.1",
+                  "source": "Aci",
+                  "title": "Bearing pressure not to exceed permissible value"
+                }
+              ],
+              "result": "q at soil-side edge = 1,973 psf ;  q at interior edge = 1,973 psf ;  q_a = 2,000 psf (general value)",
+              "subst": "q = (3,946/2.00)(1 ± 6 × 0.000/2.00) ;  B/6 = 0.333 ft",
+              "title": "Soil bearing pressure"
+            },
+            {
+              "check": null,
+              "formula": "q_u = (ΣV_u/B)(1 ± 6e_u/B)",
+              "group": "Footing",
+              "n": "7.3",
+              "note": "Soil weight on the footing is treated as dead load.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 5.3.1, Eq. (5.3.1b)",
+                  "source": "Aci",
+                  "title": "Load combinations"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.2.6.1",
+                  "source": "Aci",
+                  "title": "Foundations designed for factored loads and induced reactions"
+                }
+              ],
+              "result": "q_u at soil-side edge = 2,464 psf ;  q_u at interior edge = 2,464 psf",
+              "subst": "Governing combination 1.2D + 1.6L",
+              "title": "Factored bearing pressure"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.03418320876064661,
+                "text": "M_u = 0.29 ≤ φM_n = 8.46 kip-ft/ft"
+              },
+              "formula": "M_u = ∫ q_u(x)(x − x_face) dx − γ_D w_ftg a²/2 ;  φM_n = φ A_s f_y (d − a/2)",
+              "group": "Footing",
+              "n": "7.4",
+              "note": "Upward factored bearing pressure less factored footing self-weight. Tension at the bottom.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 13.2.7.1",
+                  "source": "Aci",
+                  "title": "Critical section for M_u at face of concrete wall"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.2.1",
+                  "source": "Aci",
+                  "title": "One-way shallow foundations designed per Chapters 7 and 9"
+                },
+                {
+                  "confirm": false,
+                  "loc": "22.2.2.4.1",
+                  "source": "Aci",
+                  "title": "Equivalent rectangular stress block"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 21.2.2",
+                  "source": "Aci",
+                  "title": "φ for flexure"
+                }
+              ],
+              "result": "M_u = 0.29 kip-ft/ft ;  φM_n = 0.90 × 9.40 = 8.46 kip-ft/ft",
+              "subst": "projection a = 0.50 ft ;  d = 10.00 − 3.00 − 0.750/2 = 6.62 in. ;  A_s = 0.293 in²/ft (#6 @ 18 in. o.c., bottom)",
+              "title": "Flexure in the interior projection"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.0,
+                "text": "V_u = 0 ≤ φV_c = 4,662 lb/ft"
+              },
+              "formula": "V_u = ∫ q_u dx − γ_D w_ftg (a − d)  beyond d from the wall face ;  V_c = 8 λ ρ_w^(1/3) √f′c b_w d ≤ 5 λ √f′c b_w d",
+              "group": "Footing",
+              "n": "7.5",
+              "note": "The critical section falls outside the footing, so V_u = 0.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "13.2.7.2",
+                  "source": "Aci",
+                  "title": "Critical section for one-way shear located per 7.4.3 (d from face of wall)"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 22.5.5.1(c)",
+                  "source": "Aci",
+                  "title": "V_c for A_v < A_v,min"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.2.6.2",
+                  "source": "Aci",
+                  "title": "λ_s may be neglected for one-way shallow foundations"
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 21.2.1",
+                  "source": "Aci",
+                  "title": "φ = 0.75 for shear"
+                }
+              ],
+              "result": "V_u = 0 lb/ft ;  φV_c = 0.75 × 6,216 = 4,662 lb/ft",
+              "subst": "ρ_w = 0.293/(12 × 6.62) = 0.0037 ;  V_c = 8 × 0.0037^(1/3) × √4,000 × 12 × 6.62",
+              "title": "One-way shear in the interior projection"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.0341832087606466,
+                "text": "M_u = 0.29 ≤ φM_n = 8.46 kip-ft/ft"
+              },
+              "formula": "M_u = ∫ q_u(x)(a_h − x) dx − (γ_D w_ftg + γ_D γ Hₛ + Σ γ_i q_i) a_h²/2",
+              "group": "Footing",
+              "n": "7.6",
+              "note": "Same bottom bars as the interior projection.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "Table 13.2.7.1",
+                  "source": "Aci",
+                  "title": "Critical section for M_u at face of concrete wall"
+                }
+              ],
+              "result": "M_u = 0.29 kip-ft/ft (bottom tension)",
+              "subst": "projection a_h = 0.50 ft",
+              "title": "Flexure in the soil-side projection"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "A_s ≥ A_s,min; d ≥ 6 in.; cover ≥ 3 in."
+              },
+              "formula": "A_s,min = 0.0018 × 12 × h_f ;  d ≥ 6 in. ;  cover ≥ 3 in.",
+              "group": "Footing",
+              "n": "7.7",
+              "note": "",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "7.6.1.1",
+                  "source": "Aci",
+                  "title": "A_s,min = 0.0018 A_g for one-way slabs/footings"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.2",
+                  "source": "Aci",
+                  "title": "Depth so that d of bottom reinforcement ≥ 6 in."
+                },
+                {
+                  "confirm": false,
+                  "loc": "Table 20.5.1.3.1",
+                  "source": "Aci",
+                  "title": "3 in. cover for concrete cast against earth"
+                }
+              ],
+              "result": "A_s,min = 0.216 in²/ft",
+              "subst": "A_s,min = 0.0018 × 12 × 10.00 ;  A_s = 0.293 in²/ft ;  d = 6.62 in. ;  cover = 3.00 in.",
+              "title": "Footing minimum reinforcement and depth"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": null,
+                "text": "B ≥ 24.0 in.; projections ≥ 6 in.; h_f ≥ 10 in."
+              },
+              "formula": "B ≥ max(h + 2 × 6 in., 24 in.) ;  each projection past the wall face ≥ 6 in. ;  h_f ≥ 10 in.",
+              "group": "Footing",
+              "n": "7.8",
+              "note": "Practical minimums for a reinforced wall footing, not code limits: they give room to set the wall dowels and the forms, and keep the footing from being governed by construction tolerance. 10 in. also gives d ≥ 6 in. with 3 in. cover.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "§8-12",
+                  "source": "Bowles",
+                  "title": "Wall footings and footings for residential construction"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.1.2",
+                  "source": "Aci",
+                  "title": "Depth of footing above bottom reinforcement ≥ 6 in."
+                }
+              ],
+              "result": "B_min = 24.0 in.",
+              "subst": "B = 24.0 in. ;  projections: soil side 6.0 in., interior 6.0 in. ;  h_f = 10.0 in.",
+              "title": "Footing proportions"
+            },
+            {
+              "check": {
+                "ok": true,
+                "ratio": 0.46451612903225814,
+                "text": "n A_b = 0.930 ≥ 0.432 in²"
+              },
+              "formula": "n A_b ≥ 0.0018 B h_f",
+              "group": "Footing",
+              "n": "7.9",
+              "note": "Bars run along the wall, parallel to its length, and control shrinkage and temperature cracking in that direction.",
+              "refs": [
+                {
+                  "confirm": false,
+                  "loc": "24.4.3.2",
+                  "source": "Aci",
+                  "title": "Shrinkage and temperature reinforcement ≥ 0.0018 A_g"
+                },
+                {
+                  "confirm": false,
+                  "loc": "13.3.2.1",
+                  "source": "Aci",
+                  "title": "One-way shallow foundations designed per Chapters 7 and 9"
+                }
+              ],
+              "result": "n A_b = 0.930 in² ;  required = 0.432 in²",
+              "subst": "3 #5 : n A_b = 3 × 0.31 ;  0.0018 × 24.0 × 10.0",
+              "title": "Footing longitudinal reinforcement"
+            }
+          ],
+          "warnings": [],
+          "y_max": 7.65105309402529
+        },
+        "wall": {
+          "cant": {
+            "friction": null,
+            "fs_overturning": 1.5,
+            "fs_sliding": 1.5,
+            "passive": false,
+            "seismic_top": 0.0,
+            "slab": false,
+            "slope": 0.0,
+            "toe_soil": 2.0,
+            "top_ecc": 0.0,
+            "wind_top": 0.0
+          },
+          "design": {
+            "max_bar": "N9",
+            "thickness": null
+          },
+          "footing": {
+            "bars": {
+              "bar": "N6",
+              "spacing": 18.0
+            },
+            "cover": 3.0,
+            "gross_bearing": false,
+            "heel": 6.0,
+            "long_bar": "N5",
+            "long_count": 3,
+            "slab": 4.0,
+            "thickness": 10.0,
+            "top_bars": {
+              "bar": "N5",
+              "spacing": 12.0
+            },
+            "top_cover": 2.0,
+            "width": 2.0
+          },
+          "kind": "Propped",
+          "loads": {
+            "lines": [
+              {
+                "kind": "Dead",
+                "place": "WallTop",
+                "title": "Dead load on top of wall",
+                "value": 516.0
+              },
+              {
+                "kind": "Live",
+                "place": "WallTop",
+                "title": "Live load on top of wall",
+                "value": 480.0
+              },
+              {
+                "kind": "Live",
+                "place": "Backfill",
+                "title": "Live surcharge on backfill",
+                "value": 40.0
+              }
+            ]
+          },
+          "meta": {
+            "date": "",
+            "engineer": "",
+            "project": "12 in. basement retaining wall",
+            "sheet": "S-1"
+          },
+          "soil": {
+            "cohesion": 0.0,
+            "description": "Silty sand (SM)",
+            "efp": 60.0,
+            "gamma": 120.0,
+            "inertia": false,
+            "kh": 0.0,
+            "lateral": "AtRest",
+            "phi": 30.0,
+            "preset": "silty-sand",
+            "q_allow": 2000.0,
+            "report": "",
+            "seismic": "None",
+            "seismic_coef": 0.0,
+            "sources": null
+          },
+          "wall": {
+            "backfill": 18.0,
+            "base": "Pinned",
+            "cover_inside": 1.5,
+            "cover_outside": 2.0,
+            "fc": 4000.0,
+            "fy": 60000.0,
+            "gamma_c": 150.0,
+            "height": 18.0,
+            "horiz": {
+              "bar": "N4",
+              "spacing": 12.0
+            },
+            "thickness": 12.0,
+            "vert_inside": {
+              "bar": "N8",
+              "spacing": 8.0
+            },
+            "vert_outside": {
+              "bar": "N4",
+              "spacing": 18.0
+            }
+          }
+        }
+      },
       "sheet": {
         "all_ok": true,
         "base_bar_top": 0.0,

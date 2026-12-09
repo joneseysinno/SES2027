@@ -32,6 +32,93 @@ const PROJECTION_STEP: f64 = 6.0; // in.
 const LONG_BAR: Bar = Bar::N5;
 const MIN_LONG_BARS: u32 = 3;
 
+/// A footing the engineer sized: the search keeps it and only picks bars.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Held {
+    /// Width, in.
+    width: f64,
+    /// Thickness, in.
+    t: f64,
+    /// Projection past the soil face, in.
+    heel: f64,
+}
+
+impl Held {
+    fn of(inp: &Inputs) -> Held {
+        Held {
+            width: inp.footing.width * 12.0,
+            t: inp.footing.thickness,
+            heel: inp.footing.heel,
+        }
+    }
+
+    fn put(&self, d: &mut Inputs) {
+        d.footing.width = self.width / 12.0;
+        d.footing.thickness = self.t;
+        d.footing.heel = self.heel;
+        long_bars(d, self.width, self.t);
+    }
+}
+
+/// (width, thickness) pairs to try, in., least concrete first; just the
+/// engineer's when the footing is held.
+fn footing_sizes(h: f64, cover: f64, held: Option<Held>) -> Vec<(f64, f64)> {
+    if let Some(k) = held {
+        return vec![(k.width, k.t)];
+    }
+    let t_min = MIN_FOOTING_THICKNESS.max((6.0 + cover + FOOTING_BARS[0].dia() / 2.0).ceil());
+    let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
+    let mut sizes: Vec<(f64, f64)> = vec![];
+    let mut width = w_min;
+    while width <= MAX_FOOTING_WIDTH * 12.0 + 1e-9 {
+        let mut t = t_min;
+        while t <= MAX_FOOTING_THICKNESS + 1e-9 {
+            sizes.push((width, t));
+            t += 1.0;
+        }
+        width += WIDTH_STEP;
+    }
+    sizes.sort_by(|a, b| {
+        (a.0 * a.1)
+            .total_cmp(&(b.0 * b.1))
+            .then(a.0.total_cmp(&b.0))
+    });
+    sizes
+}
+
+/// A held footing that does not pass: keep its size and give it the bottom
+/// (and top) bars with the fewest failing footing checks, lightest first, so
+/// the sheet shows what the size itself lacks.
+fn held_bars(d: &mut Inputs, held: Held, max_bar: Bar) {
+    held.put(d);
+    let ov = d.design.overrides.clone();
+    let bots = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, 18.0, max_bar);
+    let tops = if d.kind == WallType::Cantilever {
+        with_override(&ov.footing_top, &FOOTING_BARS, &SPACINGS, 18.0, max_bar)
+    } else {
+        vec![d.footing.top_bars]
+    };
+    let groups = [Group::Footing, Group::Stability];
+    let mut best: Option<(usize, Layer, Layer)> = None;
+    for bot in &bots {
+        for top in &tops {
+            d.footing.bars = *bot;
+            d.footing.top_bars = *top;
+            let n = failing(&analyze(d), &groups).len();
+            if best.as_ref().is_none_or(|(b, _, _)| n < *b) {
+                best = Some((n, *bot, *top));
+            }
+            if n == 0 {
+                return;
+            }
+        }
+    }
+    if let Some((_, bot, top)) = best {
+        d.footing.bars = bot;
+        d.footing.top_bars = top;
+    }
+}
+
 /// Design thickness, reinforcement and footing for a basement wall braced at the top.
 ///
 /// Kept from `inp`: wall and soil heights, soil and lateral pressure model,
@@ -84,6 +171,80 @@ pub fn solve(inp: &Inputs) -> Solved {
             message,
         },
         Err(why) => what_if(inp, d, why),
+    }
+}
+
+/// The designer's own wall: every size and bar chosen by the search, within
+/// the designer limits (largest bar, curtains, a held stem thickness). The
+/// engineer's sizes and bars are ignored, so this is the reference the
+/// engineer's design is compared with.
+pub fn optimize(inp: &Inputs) -> Solved {
+    let mut free = inp.clone();
+    free.design.overrides = BarOverrides::default();
+    let (d, verdict) = search(&free);
+    match verdict {
+        Ok(()) => Solved {
+            message: design_summary(&d),
+            inputs: d,
+            ok: true,
+        },
+        Err(message) => Solved {
+            inputs: d,
+            ok: false,
+            message,
+        },
+    }
+}
+
+/// The engineer's wall: the stem thickness and the footing (width,
+/// thickness, projection past the soil face) exactly as entered, the bars the
+/// engineer fixed, and the designer's bars for everything left on Designer.
+/// No size is changed. When it does not pass, the sheet shows why.
+pub fn check_yours(inp: &Inputs) -> Solved {
+    let mut y = inp.clone();
+    y.design.thickness = Some(inp.wall.thickness);
+    let (mut d, verdict) = search_in(&y, Some(Held::of(inp)));
+    d.design.thickness = inp.design.thickness;
+    match verdict {
+        Ok(()) => Solved {
+            message: format!(
+                "Your design passes every check: {}",
+                design_summary(&d).replacen("Designed a ", "", 1)
+            ),
+            inputs: d,
+            ok: true,
+        },
+        Err(why) => {
+            let r = analyze(&d);
+            let mut fails: Vec<String> = vec![];
+            for f in failing(&r, r.groups()) {
+                if !fails.contains(&f) {
+                    fails.push(f);
+                }
+            }
+            let message = if fails.is_empty() || r.steps.is_empty() {
+                why
+            } else {
+                // The search's own first sentence restates the failing
+                // footing checks; keep only its advice after it.
+                let advice = match why.strip_prefix("Your ") {
+                    Some(rest) => rest
+                        .split_once("does not pass")
+                        .and_then(|(_, r)| r.split_once(". "))
+                        .map(|(_, a)| a)
+                        .unwrap_or(""),
+                    None => why.as_str(),
+                };
+                format!("Your design does not pass. Failing: {}. {advice}", fails.join(", "))
+                    .trim_end()
+                    .to_string()
+            };
+            Solved {
+                inputs: d,
+                ok: false,
+                message,
+            }
+        }
     }
 }
 
@@ -214,8 +375,13 @@ fn validate(inp: &Inputs) -> Result<Vec<f64>, String> {
 
 /// The lightest passing design, or the sizes last tried and why they fail.
 fn search(inp: &Inputs) -> (Inputs, Result<(), String>) {
+    search_in(inp, None)
+}
+
+/// [`search`], with the footing held at the engineer's size when `held` is set.
+fn search_in(inp: &Inputs, held: Option<Held>) -> (Inputs, Result<(), String>) {
     if inp.kind == WallType::Cantilever {
-        return search_cantilever(inp);
+        return search_cantilever(inp, held);
     }
     let thicknesses = match validate(inp) {
         Ok(t) => t,
@@ -224,35 +390,60 @@ fn search(inp: &Inputs) -> (Inputs, Result<(), String>) {
     let max_bar = inp.design.max_bar;
     let mut d = with_assumptions(inp);
     let mut wall_fail = String::new();
-    let mut wall_found = false;
+    // The first wall that passed its own checks. When no footing works, the
+    // sheet shows this wall, not the thickest one tried: a thicker wall was
+    // only tried to help the footing.
+    let mut first_wall: Option<Inputs> = None;
     for &t in &thicknesses {
         d.wall.thickness = t;
         if let Err(why) = size_wall(&mut d, max_bar) {
             wall_fail = why;
             continue;
         }
-        wall_found = true;
+        if first_wall.is_none() {
+            first_wall = Some(d.clone());
+        }
         if d.wall.base_bars.is_some() {
             // Fixed base: the base bars' hook sets the footing thickness, so
             // try the lightest passing base layer of each bar size and keep
             // the cheapest wall and footing together.
-            if let Some(best) = best_base_bars(&d, max_bar) {
+            if let Some(best) = best_base_bars(&d, max_bar, held) {
                 return (best, Ok(()));
             }
         }
-        if size_footing(&mut d, max_bar) && analyze(&d).all_ok {
+        if size_footing(&mut d, max_bar, held) && analyze(&d).all_ok {
             return (d, Ok(()));
         }
     }
-    if !wall_found {
-        // The wall itself fails, but the footing is still sized for the thickest wall tried.
-        size_footing(&mut d, max_bar);
+    let wall_found = first_wall.is_some();
+    if let Some(w) = first_wall {
+        d = w;
     }
+    // Nothing passed. Show the engineer's footing (or the wall's first
+    // footing) rather than the last and largest size the search tried.
+    held_bars(&mut d, held.unwrap_or(Held::of(inp)), max_bar);
 
     let bars = format!("{} bars or lighter", max_bar.label());
-    let why = if wall_found {
+    let why = if wall_found && held.is_some() {
+        let mut fails: Vec<String> = vec![];
+        for f in failing(&analyze(&d), &[Group::Footing]) {
+            if !fails.contains(&f) {
+                fails.push(f);
+            }
+        }
+        format!(
+            "Your {} ft × {} in. footing does not pass: {}.",
+            trim(d.footing.width),
+            trim(d.footing.thickness),
+            if fails.is_empty() {
+                "the footing checks".to_string()
+            } else {
+                fails.join(", ")
+            }
+        )
+    } else if wall_found {
         let mut msg = format!(
-            "No footing up to {} ft wide and {} in. thick keeps service bearing within q_a = {} psf with the resultant inside the middle third and passes the footing checks.",
+            "No footing up to {} ft wide and {} in. thick keeps service bearing within q_a = {} psf with the resultant inside the middle third and passes the footing checks. Shown: the footing as entered.",
             trim(MAX_FOOTING_WIDTH),
             trim(MAX_FOOTING_THICKNESS),
             commas(d.soil.q_allow, 0)
@@ -273,7 +464,47 @@ fn search(inp: &Inputs) -> (Inputs, Result<(), String>) {
             trim(WALL_THICKNESSES[WALL_THICKNESSES.len() - 1])
         )
     };
+    let why = match gross_note(inp, wall_found) {
+        Some(note) => format!("{why} {note}"),
+        None => why,
+    };
     (d, Err(why))
+}
+
+/// Why a basement wall on a gross bearing basis finds no footing, and what
+/// the same wall needs on a net basis.
+///
+/// On a gross basis the soil and surcharge over the soil-side projection are
+/// footing load. A pinned wall sits centred, so that projection is about half
+/// the width: the overburden grows with the footing and all of it sits on one
+/// side. As the footing widens, q_max tends to (p/2 + w_f)(1 + 6e/B) with
+/// e/B → p/8 / (p/2 + w_f), independent of the wall load: no width helps
+/// once p is a large share of q_a. A report's q_a is normally net of that
+/// overburden, which is the net basis.
+fn gross_note(inp: &Inputs, wall_found: bool) -> Option<String> {
+    if inp.kind != WallType::Propped || !inp.footing.gross_bearing || !wall_found {
+        return None;
+    }
+    let p = inp.soil.gamma * inp.wall.backfill.clamp(0.0, inp.wall.height)
+        + inp.loads.service(LoadPlace::Backfill);
+    let mut net = inp.clone();
+    net.footing.gross_bearing = false;
+    net.design.overrides = BarOverrides::default();
+    let (n, ok) = search_in(&net, None);
+    let tail = if ok.is_ok() {
+        format!(
+            " On a net basis the designer's footing is {} ft × {} in.",
+            trim(n.footing.width),
+            trim(n.footing.thickness)
+        )
+    } else {
+        String::new()
+    };
+    Some(format!(
+        "Gross bearing basis: the soil and surcharge over the soil-side projection press γHₛ + q = {} psf on that side alone (qₐ = {} psf). The projection grows with the footing, so widening only adds one-sided load and never brings the resultant into the middle third. qₐ from a geotechnical report is normally net of this overburden: use the net basis unless the report gives a gross value.{tail}",
+        commas(p, 0),
+        commas(inp.soil.q_allow, 0)
+    ))
 }
 
 /// One-line description of a designed wall, for the status line.
@@ -624,7 +855,7 @@ fn propped_cost(d: &Inputs) -> f64 {
 /// For a fixed base: one candidate base-bar layer per bar size (the lightest
 /// that passes the wall checks with the chosen full-height bars), each with
 /// its own footing; the cheapest passing design.
-fn best_base_bars(d: &Inputs, max_bar: Bar) -> Option<Inputs> {
+fn best_base_bars(d: &Inputs, max_bar: Bar, held: Option<Held>) -> Option<Inputs> {
     let s_max = (3.0 * d.wall.thickness).min(18.0);
     let groups = [Group::WallFlexure, Group::WallShear, Group::WallDetailing];
     let mut best: Option<(f64, Inputs)> = None;
@@ -639,7 +870,7 @@ fn best_base_bars(d: &Inputs, max_bar: Bar) -> Option<Inputs> {
             continue;
         }
         seen.push(l.bar);
-        if size_footing(&mut t, max_bar) && analyze(&t).all_ok {
+        if size_footing(&mut t, max_bar, held) && analyze(&t).all_ok {
             let c = propped_cost(&t);
             if best.as_ref().is_none_or(|(bc, _)| c < *bc - 1e-9) {
                 best = Some((c, t));
@@ -653,7 +884,7 @@ fn best_base_bars(d: &Inputs, max_bar: Bar) -> Option<Inputs> {
 /// first on a tie, then the projection nearest a centred resultant, then the
 /// least bottom steel. Taking the narrowest width first instead would thicken a
 /// fixed-base footing just to add centred weight.
-fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
+fn size_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
     let r = analyze(d);
     let (fixed, m_base) = (r.fixed, r.m_base);
     let h = d.wall.thickness;
@@ -664,24 +895,7 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
         18.0,
         max_bar,
     );
-    let t_min =
-        MIN_FOOTING_THICKNESS.max((6.0 + d.footing.cover + FOOTING_BARS[0].dia() / 2.0).ceil());
-    let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
-    let mut sizes: Vec<(f64, f64)> = vec![];
-    let mut width = w_min;
-    while width <= MAX_FOOTING_WIDTH * 12.0 + 1e-9 {
-        let mut t = t_min;
-        while t <= MAX_FOOTING_THICKNESS + 1e-9 {
-            sizes.push((width, t));
-            t += 1.0;
-        }
-        width += WIDTH_STEP;
-    }
-    sizes.sort_by(|a, b| {
-        (a.0 * a.1)
-            .total_cmp(&(b.0 * b.1))
-            .then(a.0.total_cmp(&b.0))
-    });
+    let sizes = footing_sizes(h, d.footing.cover, held);
 
     let hooked = d.wall.base_bars.unwrap_or(d.wall.vert_outside);
     for (width, t) in sizes {
@@ -689,7 +903,8 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
         d.footing.thickness = t;
         long_bars(d, width, t);
         // A fixed base needs room for the hooked soil-face bars.
-        if fixed
+        if held.is_none()
+            && fixed
             && cantilever::hook_for(d, hooked).ldh
                 > t - d.footing.cover - FOOTING_BARS[0].dia() + 1e-9
         {
@@ -698,7 +913,9 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
         let max_heel = width - h - MIN_FOOTING_PROJECTION;
         let centred = (width - h) / 2.0;
         let mut heel_cands: Vec<f64> = vec![];
-        if !fixed {
+        if let Some(k) = held {
+            heel_cands.push(k.heel);
+        } else if !fixed {
             // A pinned wall sits centred on its footing: the base passes no
             // moment, so an off-centre wall would only rotate the footing.
             if centred >= MIN_FOOTING_PROJECTION - 1e-9 {
@@ -718,7 +935,7 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
         for &heel in &heel_cands {
             d.footing.heel = heel;
             let fs = footing_service(d, m_base);
-            if fs.bearing_ok(d.soil.q_allow) {
+            if held.is_some() || fs.bearing_ok(d.soil.q_allow) {
                 heels.push((fs.e.abs(), heel));
             }
         }
@@ -738,6 +955,9 @@ fn size_footing(d: &mut Inputs, max_bar: Bar) -> bool {
                 }
             }
         }
+    }
+    if let Some(k) = held {
+        held_bars(d, k, max_bar);
     }
     false
 }
@@ -1118,7 +1338,10 @@ mod tests {
         i.soil.q_allow = 50.0;
         let s = solve(&i);
         assert!(!s.ok && s.message.contains("No footing"), "{}", s.message);
-        assert!(s.inputs.footing.width > i.footing.width);
+        // The footing shown is the one entered, not the largest size tried
+        // (that showed as a 24 ft footing and read like a design).
+        assert_eq!(s.inputs.footing.width, i.footing.width);
+        assert_eq!(s.inputs.footing.thickness, i.footing.thickness);
         assert_eq!(s.inputs.soil.q_allow, 50.0);
 
         let mut bad = i.clone();
@@ -1258,6 +1481,15 @@ mod tests {
             i.loads = Loads::legacy(dl, 480.0, 40.0);
             let s = solve(&i);
             let d = &s.inputs;
+            if !s.ok {
+                // Gross basis, 14 ft of soil: no footing passes (this used to
+                // come back as a "centred" 24 ft × 36 in. footing). Shown is
+                // the footing entered, and the message says why.
+                assert!(gross, "H={h}: {}", s.message);
+                assert!(s.message.contains("Gross bearing basis"), "{}", s.message);
+                assert_eq!(d.footing.width, i.footing.width);
+                continue;
+            }
             let interior = d.footing.width * 12.0 - d.footing.heel - d.wall.thickness;
             assert!(
                 (interior - d.footing.heel).abs() < 1e-9,
@@ -1513,7 +1745,7 @@ fn toe_candidates(width: f64, h: f64) -> Vec<f64> {
 
 /// Footing for the stem: the least concrete (width × thickness) that is
 /// stable and passes every footing check, then the lightest bars.
-fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
+fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar, held: Option<Held>) -> bool {
     let h = d.wall.thickness;
     let ov = d.design.overrides.clone();
     let bars = with_override(&ov.footing_bottom, &FOOTING_BARS, &SPACINGS, 18.0, max_bar);
@@ -1523,24 +1755,7 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
             !ov.footing_top.is_empty() || d.footing.top_cover >= exposed_cover(l.bar) - 1e-9
         })
         .collect();
-    let t_min =
-        MIN_FOOTING_THICKNESS.max((6.0 + d.footing.cover + FOOTING_BARS[0].dia() / 2.0).ceil());
-    let w_min = (min_footing_width(h) / WIDTH_STEP).ceil() * WIDTH_STEP;
-    let mut sizes: Vec<(f64, f64)> = vec![];
-    let mut width = w_min;
-    while width <= MAX_FOOTING_WIDTH * 12.0 + 1e-9 {
-        let mut t = t_min;
-        while t <= MAX_FOOTING_THICKNESS + 1e-9 {
-            sizes.push((width, t));
-            t += 1.0;
-        }
-        width += WIDTH_STEP;
-    }
-    sizes.sort_by(|a, b| {
-        (a.0 * a.1)
-            .total_cmp(&(b.0 * b.1))
-            .then(a.0.total_cmp(&b.0))
-    });
+    let sizes = footing_sizes(h, d.footing.cover, held);
     let fs_ot = d.cant.fs_overturning;
     let q_allow = d.soil.q_allow;
     for (width, t) in sizes {
@@ -1548,10 +1763,15 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
         d.footing.thickness = t;
         long_bars(d, width, t);
         // The hook needs room: skip thicknesses that cannot develop the stem bars.
-        if cantilever::hook(d).ldh > t - d.footing.cover - FOOTING_BARS[0].dia() + 1e-9 {
+        if held.is_none()
+            && cantilever::hook(d).ldh > t - d.footing.cover - FOOTING_BARS[0].dia() + 1e-9 {
             continue;
         }
-        for toe in toe_candidates(width, h) {
+        let toes = match held {
+            Some(k) => vec![width - h - k.heel],
+            None => toe_candidates(width, h),
+        };
+        for toe in toes {
             d.footing.heel = width - h - toe;
             let m = Model::new(d);
             let st = cantilever::stability(d, &m);
@@ -1579,10 +1799,13 @@ fn size_cantilever_footing(d: &mut Inputs, max_bar: Bar) -> bool {
             }
         }
     }
+    if let Some(k) = held {
+        held_bars(d, k, max_bar);
+    }
     false
 }
 
-fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
+fn search_cantilever(inp: &Inputs, held: Option<Held>) -> (Inputs, Result<(), String>) {
     let thicknesses = match validate_cantilever(inp) {
         Ok(t) => t,
         Err(e) => return (inp.clone(), Err(e)),
@@ -1634,7 +1857,7 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
                     {
                         continue;
                     }
-                    if size_cantilever_footing(&mut d, max_bar) && analyze(&d).all_ok {
+                    if size_cantilever_footing(&mut d, max_bar, held) && analyze(&d).all_ok {
                         let cost = cantilever_cost(&d);
                         if best.as_ref().is_none_or(|(c, _)| cost < *c - 1e-9) {
                             best = Some((cost, d.clone()));
@@ -1656,8 +1879,19 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
     if shown.single() {
         d.wall.vert_inside = d.wall.vert_outside;
     }
-    // Nothing passed: leave a footing of a reasonable size so the sheet shows why.
-    if !stem_found || !analyze(&d).all_ok {
+    // Nothing passed: leave the engineer's footing, or one of a reasonable
+    // size, so the sheet shows why.
+    if let Some(k) = held {
+        // The lightest stem layer that passes the stem checks, not the
+        // heaviest tried while looking for a footing.
+        if stem_found && let Ok(c) = size_stem(&mut d, max_bar) {
+            d.wall.vert_outside = c[0];
+            if d.wall.curtain.single() {
+                d.wall.vert_inside = c[0];
+            }
+        }
+        held_bars(&mut d, k, max_bar);
+    } else if !stem_found || !analyze(&d).all_ok {
         let hh = d.wall.height + d.footing.thickness / 12.0;
         d.footing.width = ((0.6 * hh * 2.0).ceil() / 2.0).min(MAX_FOOTING_WIDTH);
         d.footing.heel = (d.footing.width * 12.0 * 2.0 / 3.0 - d.wall.thickness)
@@ -1682,12 +1916,21 @@ fn search_cantilever(inp: &Inputs) -> (Inputs, Result<(), String>) {
         } else {
             parts.join(", ")
         };
-        let mut msg = format!(
-            "No footing up to {} ft wide and {} in. thick passes; at the size shown, {} governs.",
-            trim(MAX_FOOTING_WIDTH),
-            trim(MAX_FOOTING_THICKNESS),
-            gov
-        );
+        let mut msg = if held.is_some() {
+            format!(
+                "Your {} ft × {} in. footing does not pass: {} governs.",
+                trim(d.footing.width),
+                trim(d.footing.thickness),
+                gov
+            )
+        } else {
+            format!(
+                "No footing up to {} ft wide and {} in. thick passes; at the size shown, {} governs.",
+                trim(MAX_FOOTING_WIDTH),
+                trim(MAX_FOOTING_THICKNESS),
+                gov
+            )
+        };
         if parts.contains(&"sliding") && !d.cant.passive {
             msg.push_str(" Sliding often governs tall walls: count passive resistance if the toe soil is permanent, use a report value for base friction, or add a shear key.");
         }
@@ -1791,4 +2034,124 @@ fn cantilever_summary(d: &Inputs) -> String {
         },
         d.design.max_bar.label(),
     )
+}
+
+/// aj's basement wall (2026-12-09): 10 ft wall, 9.5 ft of soil, pinned base,
+/// supported at the top, qₐ = 1,500 psf, EFP 40 pcf. A 3 ft footing should
+/// do; the sheet showed a 24 ft one.
+#[cfg(test)]
+mod basement_wall_regression {
+    use super::*;
+    use crate::calc::footing_service;
+    use crate::inputs::{LoadLine, Loads};
+
+    fn aj_wall(gross: bool) -> Inputs {
+        let mut i = Inputs::default();
+        i.wall.height = 10.0;
+        i.wall.backfill = 9.5;
+        i.wall.thickness = 8.0;
+        i.wall.base = BaseFixity::Pinned;
+        i.wall.fc = 2500.0;
+        i.soil.gamma = 110.0;
+        i.soil.phi = 35.0;
+        i.soil.q_allow = 1500.0;
+        i.soil.lateral = LateralMode::EquivalentFluid;
+        i.soil.efp = 40.0;
+        i.loads = Loads {
+            lines: vec![
+                LoadLine::new("Surcharge", LoadKind::Live, LoadPlace::Backfill, 40.0),
+                LoadLine::new("Roof, snow, floor", LoadKind::Dead, LoadPlace::WallTop, 594.0),
+                LoadLine::new("Floor", LoadKind::Live, LoadPlace::WallTop, 480.0),
+            ],
+        };
+        i.design.max_bar = Bar::N6;
+        // aj's footing: 3 ft × 12 in., wall centred (14 in. each side).
+        i.footing.width = 3.0;
+        i.footing.thickness = 12.0;
+        i.footing.heel = 14.0;
+        i.footing.gross_bearing = gross;
+        i
+    }
+
+    /// Net basis, by hand: V = 594 + 480 (top) + 150 × 8/12 × 10 = 1,000
+    /// (wall) + 150 × 3 × 1 = 450 (footing) = 2,524 lb/ft, centred, so
+    /// q = 2,524 / 3 = 841 psf ≤ 1,500. The 3 ft footing passes as entered.
+    #[test]
+    fn three_foot_footing_passes_on_a_net_basis_and_is_kept() {
+        let i = aj_wall(false);
+        let y = check_yours(&i);
+        assert!(y.ok, "{}", y.message);
+        assert_eq!(y.inputs.footing.width, 3.0);
+        assert_eq!(y.inputs.footing.thickness, 12.0);
+        assert_eq!(y.inputs.wall.thickness, 8.0);
+        let fs = footing_service(&y.inputs, 0.0);
+        assert!((fs.vs - 2524.0).abs() < 0.5, "V = {}", fs.vs);
+        assert!(fs.e.abs() < 1e-9);
+        assert!((fs.brg.q_max() - 2524.0 / 3.0).abs() < 0.5);
+        // The designer's own wall is narrower still, and never 24 ft.
+        let o = optimize(&i);
+        assert!(o.ok, "{}", o.message);
+        assert!(o.inputs.footing.width <= 3.0);
+    }
+
+    /// Gross basis, by hand: the soil over the 14 in. projection,
+    /// 110 × 9.5 × 14/12 = 1,219 lb/ft, and the surcharge 40 × 14/12 = 47
+    /// lb/ft sit on the soil side only. V = 3,790, e = 0.306 ft, so
+    /// q_max = 3,790/3 × (1 + 6 × 0.306/3) = 2,037 psf > 1,500.
+    /// No width helps (the projection grows with it), which is why the old
+    /// search ran to its 24 ft × 36 in. limit and showed that.
+    #[test]
+    fn gross_basis_fails_and_says_why_without_a_24_ft_footing() {
+        let i = aj_wall(true);
+        let y = check_yours(&i);
+        assert!(!y.ok);
+        assert_eq!(y.inputs.footing.width, 3.0);
+        let fs = footing_service(&y.inputs, 0.0);
+        assert!((fs.vs - 3790.0).abs() < 1.0, "V = {}", fs.vs);
+        assert!((fs.brg.q_max() - 2037.0).abs() < 2.0, "q = {}", fs.brg.q_max());
+        assert!(y.message.contains("soil bearing pressure"), "{}", y.message);
+        assert!(y.message.contains("Gross bearing basis"), "{}", y.message);
+        assert!(y.message.contains("On a net basis"), "{}", y.message);
+
+        let o = optimize(&i);
+        assert!(!o.ok);
+        assert!(o.inputs.footing.width < MAX_FOOTING_WIDTH, "{}", o.inputs.footing.width);
+        assert!(o.inputs.footing.thickness < MAX_FOOTING_THICKNESS);
+        // The wall that passed first, not the thickest tried for the footing's sake.
+        assert_eq!(o.inputs.wall.thickness, 8.0);
+    }
+
+    /// Your design keeps every size you entered, even ones that fail.
+    #[test]
+    fn your_sizes_are_never_changed() {
+        for gross in [false, true] {
+            let mut i = aj_wall(gross);
+            i.footing.width = 1.5;
+            i.footing.heel = 5.0;
+            i.wall.thickness = 7.5;
+            let y = check_yours(&i);
+            assert_eq!(
+                (y.inputs.wall.thickness, y.inputs.footing.width, y.inputs.footing.heel),
+                (7.5, 1.5, 5.0)
+            );
+        }
+        let mut c = Inputs::cantilever_example();
+        c.footing.width = 4.0;
+        let y = check_yours(&c);
+        assert!(!y.ok);
+        assert_eq!(y.inputs.footing.width, 4.0);
+        assert_eq!(y.inputs.footing.heel, c.footing.heel);
+    }
+
+    /// Bars you fix are used in your design; the optimized one ignores them.
+    #[test]
+    fn fixed_bars_go_into_your_design_only() {
+        let mut i = aj_wall(false);
+        i.design.overrides.stem_front.bar = Some(Bar::N6);
+        i.design.overrides.stem_front.spacing = Some(12.0);
+        let y = check_yours(&i);
+        assert_eq!(y.inputs.wall.vert_inside, Layer { bar: Bar::N6, spacing: 12.0 });
+        let o = optimize(&i);
+        assert_ne!(o.inputs.wall.vert_inside, Layer { bar: Bar::N6, spacing: 12.0 });
+    }
 }

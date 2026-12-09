@@ -78,6 +78,22 @@ fn spacing_or_designer() -> Kind {
     }
 }
 
+/// The Bowles soil presets, then "Entered values".
+fn soil_presets() -> Kind {
+    let mut options: Vec<ses_calc::schema::Choice> = crate::soil::presets()
+        .into_iter()
+        .map(|p| ses_calc::schema::Choice {
+            value: Value::String(p.id.clone()),
+            label: format!("{} ({})", p.name, p.uscs),
+        })
+        .collect();
+    options.push(ses_calc::schema::Choice {
+        value: Value::String("custom".into()),
+        label: "Entered values (report or engineer)".into(),
+    });
+    Kind::Choice { options }
+}
+
 fn cover() -> Kind {
     Kind::range(Dim::Length, "in", Some(0.75), Some(4.0))
 }
@@ -86,8 +102,8 @@ fn cover() -> Kind {
 pub fn schema() -> Schema {
     let groups = vec![
         Group::new("system", "Wall"),
-        Group::new("geometry", "Geometry").note(
-            "Click a dimension on the sketch to edit it. The stem and footing sizes are starting points: the designer may thicken them.",
+        Group::new("geometry", "Geometry (your design)").note(
+            "Click a dimension on the sketch to edit it. These are your sizes: the sheet checks them as entered and the designer never changes them. The optimized design beside them shows the designer's sizes; Use optimized sizes copies them here.",
         ),
         Group::new("soil", "Soil"),
         Group::new("seismic", "Seismic earth pressure")
@@ -97,8 +113,8 @@ pub fn schema() -> Schema {
             .note("A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together."),
         Group::new("concrete", "Concrete and reinforcement"),
         Group::new("design", "Designer limits"),
-        Group::new("whatif", "Reinforcement what-if").note(
-            "Leave a size on Designer and a spacing blank to let the designer choose. Anything you set is held, the rest is designed around it, and every check runs against it. If nothing passes, the sheet shows your bars in the designed wall and what fails.",
+        Group::new("whatif", "Your reinforcement").note(
+            "Bars for your design. Leave a size on Designer and a spacing blank to let the designer choose it for your sizes. Anything you set is used as is and every check runs against it. The optimized design ignores these.",
         ),
     ];
 
@@ -220,6 +236,14 @@ pub fn schema() -> Schema {
         .sketch("slab")
         .advanced(),
         // --- soil -----------------------------------------------------------
+        InputSpec::new("/soil/preset", "Soil type", "soil", soil_presets())
+            .help("A general value from Bowles fills unit weight, friction angle, cohesion and allowable bearing. Entered values keeps what you type.")
+            .code(bowles("Table 3-4", "Representative soil values"))
+            .drives(ALL),
+        InputSpec::new("/footing/gross_bearing", "Bearing on a gross basis", "soil", Kind::Toggle)
+            .help("Off (net, the usual reading of a report's qₐ): the soil and surcharge over the soil-side projection are overburden. On (gross): they are footing load. For a basement wall, gross with a deep backfill can need a very wide footing or none at all; the sheet says why.")
+            .code(ibc("1806.2", "Presumptive load-bearing values"))
+            .drives(&[BEARING]),
         InputSpec::new(
             "/soil/gamma",
             "Unit weight",
@@ -471,14 +495,11 @@ pub fn schema() -> Schema {
         InputSpec::new("/footing/top_cover", "Cover, footing top", "concrete", cover())
             .when(cantilever())
             .drives(&[MOMENT]),
-        InputSpec::new("/footing/gross_bearing", "Bearing on a gross basis", "concrete", Kind::Toggle)
-            .help("Count the backfill and surcharge over the heel as footing load (conservative).")
-            .advanced()
-            .drives(&[BEARING]),
+
         // --- designer -------------------------------------------------------
         InputSpec::new(
             "/design/thickness",
-            "Keep stem thickness",
+            "Optimized: hold stem thickness",
             "design",
             Kind::Number {
                 dim: Dim::Length,
@@ -488,7 +509,7 @@ pub fn schema() -> Schema {
                 optional: true,
             },
         )
-        .help("Blank lets the designer choose the thickness.")
+        .help("For the optimized design only: hold the designer to this stem thickness. Blank lets it choose. Your design always uses the stem thickness under Geometry.")
         .drives(&[MOMENT, SHEAR]),
         InputSpec::new("/design/max_bar", "Largest bar allowed", "design", bars()),
         InputSpec::new(

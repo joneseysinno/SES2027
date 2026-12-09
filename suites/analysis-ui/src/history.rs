@@ -9,8 +9,15 @@ use suite_analysis::dto::HistoryEntryDto;
 #[derive(Clone, Copy)]
 pub struct HistoryRestore(pub Signal<Option<HistoryEntryDto>>);
 
+///
+/// The signal is owned by the app root, not by the project layout that
+/// provides it: a link or upgrade command (`calc_status`) writes it from the
+/// document store's task, which lives above the project layout and can finish
+/// after the layout is gone. A layout-owned signal would be dropped while
+/// still in use (Dioxus warns "A Copy Value created in ProjectLayout ... used
+/// in SignedIn"), and the write would be lost.
 pub fn provide_history_restore() -> HistoryRestore {
-    let signal = use_signal(|| None::<HistoryEntryDto>);
+    let signal = use_hook(|| Signal::new_in_scope(None::<HistoryEntryDto>, ScopeId::ROOT));
     use_context_provider(|| HistoryRestore(signal));
     HistoryRestore(signal)
 }
@@ -71,9 +78,16 @@ pub fn HistoryTree() -> Element {
     let project_for_criteria = project_id_from_path(&path);
     let has_sheet = run_id.is_some() || is_criteria;
 
-    let history = use_get_when::<Vec<HistoryEntryDto>>({
-        let run_id = run_id.clone();
-        move || run_id.clone().map(|id| client::run_history(id))
+    // What the fetches below read, as signals: their closures are made once,
+    // so values captured from the first render would keep listing the first
+    // sheet's history after the route moves to another sheet.
+    let mut fetch_for = use_signal(|| (run_id.clone(), is_criteria, project_for_criteria.clone()));
+    let now = (run_id.clone(), is_criteria, project_for_criteria.clone());
+    if *fetch_for.peek() != now {
+        fetch_for.set(now);
+    }
+    let history = use_get_when::<Vec<HistoryEntryDto>>(move || {
+        fetch_for.read().0.clone().map(client::run_history)
     });
 
     // Refetch the list whenever the shared criteria document saves a new revision.
@@ -89,17 +103,13 @@ pub fn HistoryTree() -> Element {
             criteria_rev.set(rev);
         }
     }));
-    let criteria = use_get_when::<suite_analysis::dto::CriteriaDto>({
-        let project_for_criteria = project_for_criteria.clone();
-        move || {
-            let _ = criteria_rev();
-            if !is_criteria {
-                return None;
-            }
-            project_for_criteria
-                .clone()
-                .map(client::project_criteria)
+    let criteria = use_get_when::<suite_analysis::dto::CriteriaDto>(move || {
+        let _ = criteria_rev();
+        let (_, is_criteria, project) = fetch_for.read().clone();
+        if !is_criteria {
+            return None;
         }
+        project.map(client::project_criteria)
     });
 
     let entries: Vec<HistoryEntryDto> = if is_criteria {
