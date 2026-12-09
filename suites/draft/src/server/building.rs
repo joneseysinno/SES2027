@@ -20,10 +20,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Edge, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 
 use super::DraftService;
+use super::store::{self, Ref, Stored, r};
 use crate::dto::*;
 use crate::kinds;
 use crate::tree::canvas::EditorView;
@@ -112,6 +113,39 @@ struct ViewRec {
     tree: NodeRef,
     #[serde(default)]
     view: EditorView,
+}
+
+const IN_TREE: Ref = r("tree", store::refs::IN_TREE, "node", "tree", true);
+const NODE_IN: Ref = r("tree", kinds::NODE_IN, "node", "tree", false);
+const TREE_OF: Ref = r("project", kinds::TREE_OF, "tree", "project", false);
+
+impl Stored for LibraryRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::DRAFT_LIBRARY;
+    const REFS: &'static [Ref] = &[store::CREATED_BY, store::UPDATED_BY];
+}
+impl Stored for TreeRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::BUILDING_TREE;
+    const REFS: &'static [Ref] = &[TREE_OF, store::UPDATED_BY];
+}
+impl Stored for NodeRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::TREE_NODE;
+    const REFS: &'static [Ref] = &[NODE_IN];
+}
+impl Stored for ValueRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::TREE_VALUE;
+    const REFS: &'static [Ref] = &[NODE_IN];
+}
+impl Stored for RegionRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::TREE_REGION;
+    const REFS: &'static [Ref] = &[IN_TREE];
+}
+impl Stored for DetailRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::TREE_DETAIL;
+    const REFS: &'static [Ref] = &[IN_TREE];
+}
+impl Stored for ViewRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::EDITOR_VIEW;
+    const REFS: &'static [Ref] = &[IN_TREE];
 }
 
 trait HasTree {
@@ -365,8 +399,7 @@ impl DraftService {
             })
             .collect();
         let mut own: Vec<LibraryEntry> = self
-            .graph
-            .list_json::<LibraryRec>(spaces::DRAFT_LIBRARY)?
+            .library_recs()?
             .into_iter()
             .filter_map(|(id, r)| {
                 Some(LibraryEntry {
@@ -408,7 +441,7 @@ impl DraftService {
                 t.key
             )));
         }
-        for (id, r) in self.graph.list_json::<LibraryRec>(spaces::DRAFT_LIBRARY)? {
+        for (id, r) in self.library_recs()? {
             if Some(id) != except && r.template.is_some_and(|x| x.key == t.key) {
                 return Err(SesError::Conflict(format!(
                     "The library already has a template with key {}",
@@ -437,7 +470,11 @@ impl DraftService {
             updated_at: now,
         };
         let id = self.graph.alloc_node(spaces::DRAFT_LIBRARY)?;
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![
+            store::put(id, &rec)?,
+            Op::Link(store::edge(&store::CREATED_BY, id, p.person)),
+            Op::Link(store::edge(&store::UPDATED_BY, id, p.person)),
+        ])?;
         self.changes.changed(crate::keys::LIBRARY, now as u64);
         Ok(LibraryEntry {
             id: Some(id),
@@ -453,8 +490,7 @@ impl DraftService {
         if id.space != spaces::DRAFT_LIBRARY.id {
             return Err(SesError::Invalid("That is not a library template".into()));
         }
-        self.graph
-            .get_json(&id)?
+        store::read::<LibraryRec>(self.graph.as_ref(), id)?
             .ok_or_else(|| SesError::NotFound("Library template not found".into()))
     }
 
@@ -479,7 +515,9 @@ impl DraftService {
         rec.revision += 1;
         rec.updated_by = Some(p.person);
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        let mut ops = vec![store::put(id, &rec)?];
+        store::set(self.graph.as_ref(), &store::UPDATED_BY, id, Some(p.person), &mut ops)?;
+        self.graph.apply(ops)?;
         self.changes
             .changed(crate::keys::LIBRARY, rec.updated_at as u64);
         Ok(LibraryEntry {
@@ -500,7 +538,7 @@ impl DraftService {
         self.load_library(id)?;
         let mut ops: Vec<Op> = self
             .graph
-            .edges_at(&id, Some(kinds::PLACED_FROM))?
+            .edges_at(&id, None)?
             .into_iter()
             .map(|e| Op::Unlink(e.id))
             .collect();
@@ -513,31 +551,13 @@ impl DraftService {
     // --- building tree ----------------------------------------------------
 
     fn tree_node(&self, project: NodeRef) -> SesResult<Option<(NodeRef, TreeRec)>> {
-        for id in self
-            .graph
-            .find(spaces::BUILDING_TREE, "project", &project.to_string())?
-        {
-            if let Some(r) = self.graph.get_json::<TreeRec>(&id)?
-                && r.project == project
-            {
-                return Ok(Some((id, r)));
-            }
-        }
-        Ok(None)
+        Ok(store::under::<TreeRec>(self.graph.as_ref(), project, &TREE_OF)?
+            .into_iter()
+            .next())
     }
 
     fn node_recs(&self, tree: NodeRef) -> SesResult<Vec<(NodeRef, NodeRec)>> {
-        let mut v = Vec::new();
-        for n in self
-            .graph
-            .find(spaces::TREE_NODE, "tree", &tree.to_string())?
-        {
-            if let Some(r) = self.graph.get_json::<NodeRec>(&n)?
-                && r.tree == tree
-            {
-                v.push((n, r));
-            }
-        }
+        let mut v = store::under::<NodeRec>(self.graph.as_ref(), tree, &NODE_IN)?;
         v.sort_by(|a, b| {
             a.1.order
                 .cmp(&b.1.order)
@@ -547,7 +567,7 @@ impl DraftService {
     }
 
     /// The records of one tree in a space (found by their `tree` field).
-    fn recs<T: serde::de::DeserializeOwned + HasTree>(
+    fn recs<T: Stored + HasTree>(
         &self,
         space: ses_ports::SpaceDecl,
         tree: NodeRef,
@@ -559,20 +579,21 @@ impl DraftService {
             .collect())
     }
 
-    fn rec_ids<T: serde::de::DeserializeOwned + HasTree>(
+    fn rec_ids<T: Stored + HasTree>(
         &self,
         space: ses_ports::SpaceDecl,
         tree: NodeRef,
     ) -> SesResult<Vec<(NodeRef, T)>> {
-        let mut v = Vec::new();
-        for n in self.graph.find(space, "tree", &tree.to_string())? {
-            if let Some(r) = self.graph.get_json::<T>(&n)?
-                && r.tree() == tree
-            {
-                v.push((n, r));
-            }
-        }
-        Ok(v)
+        debug_assert_eq!(space.id, T::SPACE.id);
+        let by = T::REFS[0];
+        Ok(store::under::<T>(self.graph.as_ref(), tree, &by)?
+            .into_iter()
+            .filter(|(_, r)| r.tree() == tree)
+            .collect())
+    }
+
+    fn library_recs(&self) -> SesResult<Vec<(NodeRef, LibraryRec)>> {
+        store::all(self.graph.as_ref())
     }
 
     fn view_of(&self, tree: NodeRef) -> SesResult<Option<(NodeRef, ViewRec)>> {
@@ -670,7 +691,7 @@ impl DraftService {
         }
         for (k, n) in t.nodes.iter().enumerate() {
             let r = node_of[&n.id];
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 r,
                 &NodeRec {
                     tree,
@@ -712,7 +733,7 @@ impl DraftService {
                 None => self.graph.alloc_node(spaces::TREE_VALUE)?,
             };
             value_of.insert(v.id.clone(), r);
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 r,
                 &ValueRec {
                     tree,
@@ -771,6 +792,11 @@ impl DraftService {
         // Regions: one record each, and one hyperedge to its members.
         let old_regions = self.rec_ids::<RegionRec>(spaces::TREE_REGION, tree)?;
         for (n, _) in &old_regions {
+            for e in self.graph.edges_at(n, Some(store::refs::IN_TREE))? {
+                if unlinked.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
             for e in self.graph.edges_at(n, Some(kinds::REGION))? {
                 if unlinked.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
@@ -784,7 +810,7 @@ impl DraftService {
                 None => self.graph.alloc_node(spaces::TREE_REGION)?,
             };
             region_of.insert(g.id.clone());
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 r,
                 &RegionRec {
                     tree,
@@ -792,6 +818,7 @@ impl DraftService {
                     order: k as u32,
                 },
             )?);
+            ops.push(Op::Link(store::edge(&IN_TREE, r, tree)));
             let mut ends = vec![Endpoint::new("region", r)];
             for m in &g.members {
                 if let Some(n) = node_of.get(m) {
@@ -811,6 +838,11 @@ impl DraftService {
         // Detail nodes: one record each, and one hyperedge to the members.
         let old_details = self.rec_ids::<DetailRec>(spaces::TREE_DETAIL, tree)?;
         for (n, _) in &old_details {
+            for e in self.graph.edges_at(n, Some(store::refs::IN_TREE))? {
+                if unlinked.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
             for e in self.graph.edges_at(n, Some(kinds::DETAIL_AT))? {
                 if unlinked.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
@@ -824,7 +856,7 @@ impl DraftService {
                 None => self.graph.alloc_node(spaces::TREE_DETAIL)?,
             };
             detail_of.insert(d.id.clone());
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 r,
                 &DetailRec {
                     tree,
@@ -832,6 +864,7 @@ impl DraftService {
                     order: k as u32,
                 },
             )?);
+            ops.push(Op::Link(store::edge(&IN_TREE, r, tree)));
             let mut ends = vec![Endpoint::new("detail", r)];
             for m in &d.at {
                 if let Some(n) = node_of.get(m) {
@@ -977,15 +1010,20 @@ impl DraftService {
         if let Some(view) = body.view {
             let at = match self.view_of(id)? {
                 Some((n, _)) => n,
-                None => self.graph.alloc_node(spaces::EDITOR_VIEW)?,
+                None => {
+                    let n = self.graph.alloc_node(spaces::EDITOR_VIEW)?;
+                    ops.push(Op::Link(store::edge(&IN_TREE, n, id)));
+                    n
+                }
             };
-            ops.push(Op::put_json(at, &ViewRec { tree: id, view })?);
+            ops.push(store::put(at, &ViewRec { tree: id, view })?);
         }
         rec.assembly = t.assembly.clone();
         rec.revision += 1;
         rec.updated_by = Some(p.person);
         rec.updated_at = now;
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(store::put(id, &rec)?);
+        store::set(self.graph.as_ref(), &store::UPDATED_BY, id, Some(p.person), &mut ops)?;
         self.graph.apply(ops)?;
         self.changes
             .changed(&crate::keys::tree(project), rec.revision as u64);
@@ -1038,4 +1076,17 @@ impl DraftService {
             .ok_or_else(|| SesError::NotFound(format!("No sheet {number}")))?;
         Ok(crate::tree::svg::page_svg(page, None))
     }
+}
+
+pub(super) fn legacy_converters() -> Vec<ses_ports::migrate::Converter> {
+    use super::legacy::of;
+    vec![
+        of::<LibraryRec>(),
+        of::<TreeRec>(),
+        of::<NodeRec>(),
+        of::<ValueRec>(),
+        of::<RegionRec>(),
+        of::<DetailRec>(),
+        of::<ViewRec>(),
+    ]
 }

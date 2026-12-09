@@ -8,7 +8,18 @@
 use std::time::{Duration, Instant};
 
 use ses_graph::GraphDb;
-use ses_ports::{Endpoint, Graph, NewEdge, Op, SpaceDecl};
+use ses_ports::{Endpoint, Graph, NewEdge, NodeRef, Op, SpaceDecl, Tag};
+
+const CODE: u32 = Tag::FIRST_KEY;
+
+/// A record the way suites store big shapes: keyed CBOR (ADR 0036).
+fn rec(node: NodeRef, value: serde_json::Value, tags: Vec<Tag>) -> Op {
+    Op::Put {
+        node,
+        payload: ses_ports::cbor::keyed::encode(&value).unwrap(),
+        tags,
+    }
+}
 
 const PROJECT: SpaceDecl = SpaceDecl::new(4, "project");
 const PERSON: SpaceDecl = SpaceDecl::new(1, "person");
@@ -31,28 +42,27 @@ fn main() {
     let project = g.alloc_node(PROJECT).unwrap();
     let person = g.alloc_node(PERSON).unwrap();
     g.apply(vec![
-        Op::put_json(
+        rec(
             project,
-            &serde_json::json!({"code": "WCS250", "name": "Bench"}),
-        )
-        .unwrap(),
-        Op::put_json(person, &serde_json::json!({"name": "A"})).unwrap(),
+            serde_json::json!({"code": "WCS250", "name": "Bench"}),
+            vec![Tag::text(CODE, "WCS250")],
+        ),
+        rec(person, serde_json::json!({"name": "A"}), vec![]),
     ])
     .unwrap();
 
-    // A time entry the way the project suite saves one today: a JSON record
-    // plus a link to its project and person.
+    // A time entry: a CBOR record (its project and person are edges in SES;
+    // here only the payload cost is timed).
     let n = 300;
     let t = Instant::now();
     let mut entries = Vec::new();
     for i in 0..n {
         let e = g.alloc_node(ENTRY).unwrap();
-        let rec = serde_json::json!({
-            "project": project.to_string(), "person": person.to_string(),
+        let body = serde_json::json!({
             "date": "2026-12-04", "minutes": 60 + i, "note": "bench", "billable": true,
             "status": "draft", "updated_at": 1_796_000_000i64
         });
-        g.apply(vec![Op::put_json(e, &rec).unwrap()]).unwrap();
+        g.apply(vec![rec(e, body, vec![])]).unwrap();
         entries.push(e);
     }
     println!("apply: put one node        {} (x{n})", per(t.elapsed(), n));
@@ -82,7 +92,7 @@ fn main() {
                 node: *e,
                 version: v,
             },
-            Op::put_json(*e, &serde_json::json!({"minutes": 90})).unwrap(),
+            rec(*e, serde_json::json!({"minutes": 90}), vec![]),
         ])
         .unwrap();
     }
@@ -109,21 +119,18 @@ fn main() {
     println!("list {n}                   {}", per(t.elapsed(), 1));
 
     let t = Instant::now();
-    g.find(PROJECT, "code", "WCS250").unwrap();
-    println!("find (first, builds index) {}", per(t.elapsed(), 1));
-    let t = Instant::now();
     for _ in 0..1000 {
-        g.find(PROJECT, "code", "WCS250").unwrap();
+        g.find_tag(PROJECT, Tag::text(CODE, "WCS250")).unwrap();
     }
     println!(
-        "find (indexed)             {} (x1000)",
+        "find_tag                   {} (x1000)",
         per(t.elapsed(), 1000)
     );
 
     // Bulk: one command with many nodes.
     let t = Instant::now();
     let ops: Vec<Op> = (0..5000)
-        .map(|i| Op::put_json(g.alloc_node(ENTRY).unwrap(), &serde_json::json!({"i": i})).unwrap())
+        .map(|i| rec(g.alloc_node(ENTRY).unwrap(), serde_json::json!({"i": i}), vec![]))
         .collect();
     g.apply(ops).unwrap();
     println!("apply: 5000 puts, one cmd  {}", per(t.elapsed(), 1));

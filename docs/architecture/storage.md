@@ -34,7 +34,6 @@ of the same id, and a delete is a tombstone revision.
 | `version` | count of revisions since the last tombstone |
 | `list(space)` | live ids from the catalog, then `fetch` each |
 | `find_tag(space, tag)` | catalog tag index, built at open from the claims' own tags (no payload read) |
-| `find(space, field, value)` | legacy: catalog field index over JSON payloads (built on first use); goes with ADR 0036 |
 | `edges_at(node)` | `incident(node)`, then `fetch` each edge claim |
 | `edge(id)` | `fetch(id)`, latest revision |
 | `apply(ops)` | check all, build all claims, assert, one commit; seal if links changed; update catalog |
@@ -54,7 +53,7 @@ see feedback F-3, F-6 and R-2 for what would remove it.
 * relationships are readable right after every apply (150 rounds of link and unlink);
 * steps inside one command see each other (put then delete, update then unlink);
 * an id belongs to one space for life;
-* `find` follows updates and deletes;
+* `find_tag` follows updates and deletes;
 * session logs are retired as commits pile up;
 * 10,000 nodes list and reopen.
 
@@ -89,3 +88,12 @@ the record (`nodes`, e.g. a plan's cards). Both get content-addressed ids
 (`link_id`, `content_id`), so replaying several revisions of one record
 keeps what is unchanged, removes what a later revision dropped, and never
 makes duplicates. Edge attributes are part of a link's content address.
+
+Two body encodings (both behind the same CBOR envelope):
+
+* numbered fields (`#[n(0)]`), for small stable records (people, projects,
+  invoices, plan cards, prefs);
+* keyed CBOR (`ses_ports::cbor::Keyed<T>` as a field), for big serde shapes
+  owned by `ses-criteria`, `ses-calc` and calculators that keep growing:
+  the record carries its key names once, values refer to them by number,
+  and serde defaults read older copies.

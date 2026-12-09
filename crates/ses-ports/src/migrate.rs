@@ -120,3 +120,23 @@ impl Converter {
         })
     }
 }
+
+/// The body [`keep_keyed`] writes: the old record, whole, as keyed CBOR.
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub struct Kept {
+    #[n(0)]
+    pub rec: crate::cbor::Keyed<serde_json::Value>,
+}
+
+impl crate::graph::Record for Kept {}
+
+/// Converter for a space nothing reads any more (a retired feature): the
+/// record is kept whole, as keyed CBOR instead of JSON text, so no data is
+/// lost and no JSON is left. Use as `Converter { space, convert: keep_keyed }`.
+pub fn keep_keyed(_: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
+    Converter::check::<serde_json::Value, Kept>(
+        bytes,
+        |j| Kept { rec: crate::cbor::Keyed(j) },
+        |b| b.rec.0.clone(),
+    )
+}

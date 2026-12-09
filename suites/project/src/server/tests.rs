@@ -33,7 +33,7 @@ fn person(w: &World, name: &str, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
         .apply(vec![
-            Op::put_json(node, &serde_json::json!({ "name": name })).unwrap(),
+            Op::Put { node, payload: vec![0], tags: vec![] },
         ])
         .unwrap();
     Principal {

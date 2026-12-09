@@ -13,6 +13,9 @@
 
 use crate::graph::{GraphError, GraphResult};
 
+pub mod keyed;
+pub use keyed::Keyed;
+
 /// First byte of every CBOR payload (JSON starts with `{`, `[`, `"`, a
 /// digit, `t`, `f` or `n`).
 pub const MARK: u8 = 0xC5;

@@ -1,22 +1,26 @@
 //! Guardrail for ADR 0036: JSON is never a store in SES.
 //!
 //! The JSON door in the graph port (`Op::put_json`, `get_json`,
-//! `get_json_versioned`, `list_json`) is being removed suite by suite. Until
-//! it is gone, every file that still calls it is listed with its count in
-//! `json-store-allowlist.txt`. This test fails when:
+//! `get_json_versioned`, `list_json`, the JSON field `find`) is gone. This
+//! test keeps it gone:
 //!
-//! * a file not on the list starts calling it (store a CBOR record, tags and
-//!   links instead: see `docs/architecture/storage.md`), or
-//! * a listed file calls it more often than listed, or
-//! * a listed file calls it less often: lower the number (or drop the line)
-//!   so the list can only shrink.
+//! * the graph port and `ses-graph` never turn a payload into or out of
+//!   JSON (payloads are CBOR: `ses_ports::cbor`, numbered fields or keyed);
+//! * nothing brings the old helpers back under their old names.
+//!
+//! JSON stays fine at the edges: API bodies, exports, and the `legacy`
+//! converters that read old ledgers once.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-const CALLS: [&str; 4] = ["put_json(", "get_json(", "get_json_versioned(", "list_json"];
-/// Where the methods are defined.
-const DEFINED_IN: &str = "crates/ses-ports/src/graph.rs";
+const OLD_DOOR: [&str; 4] = ["put_json(", "get_json(", "get_json_versioned(", "list_json"];
+
+/// Files that must never touch `serde_json` on a payload.
+const NO_JSON: [&str; 3] = [
+    "crates/ses-ports/src/graph.rs",
+    "crates/ses-graph/src/lib.rs",
+    "crates/ses-graph/src/catalog.rs",
+];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
@@ -40,66 +44,33 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn count(text: &str) -> usize {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .map(|l| CALLS.iter().map(|c| l.matches(c).count()).sum::<usize>())
-        .sum()
+fn code_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.lines().filter(|l| !l.trim_start().starts_with("//"))
 }
 
 #[test]
-fn no_new_json_store() {
+fn the_json_door_stays_closed() {
     let root = root();
     let mut files = Vec::new();
     for top in ["crates", "suites", "calcs"] {
         walk(&root.join(top), &mut files);
     }
-    let mut found = BTreeMap::new();
+    let mut problems = Vec::new();
     for f in files {
         let rel = f.strip_prefix(&root).unwrap().to_string_lossy().replace('\\', "/");
-        if rel == DEFINED_IN || rel.ends_with("tests/no_new_json_store.rs") {
+        if rel.ends_with("tests/no_new_json_store.rs") {
             continue;
         }
-        let n = count(&std::fs::read_to_string(&f).unwrap());
-        if n > 0 {
-            found.insert(rel, n);
+        let text = std::fs::read_to_string(&f).unwrap();
+        for l in code_lines(&text) {
+            if let Some(c) = OLD_DOOR.iter().find(|c| l.contains(*c)) {
+                problems.push(format!(
+                    "{rel}: `{c}` is back. Store a CBOR record with links and tags (ADR 0036)."
+                ));
+            }
         }
-    }
-
-    let list = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("json-store-allowlist.txt"),
-    )
-    .unwrap();
-    let allowed: BTreeMap<String, usize> = list
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .map(|l| {
-            let (path, n) = l.rsplit_once(' ').expect("`<path> <count>`");
-            (path.trim().to_string(), n.parse().expect("count"))
-        })
-        .collect();
-
-    let mut problems = Vec::new();
-    for (path, n) in &found {
-        match allowed.get(path) {
-            None => problems.push(format!(
-                "{path}: {n} new JSON store call(s). Store a CBOR record with links and tags instead (ADR 0036)."
-            )),
-            Some(a) if n > a => problems.push(format!(
-                "{path}: {n} JSON store calls, allow-list says {a}. Do not add more (ADR 0036)."
-            )),
-            Some(a) if n < a => problems.push(format!(
-                "{path}: down to {n} from {a}. Lower its line in crates/ses-ports/json-store-allowlist.txt."
-            )),
-            _ => {}
-        }
-    }
-    for path in allowed.keys() {
-        if !found.contains_key(path) {
-            problems.push(format!(
-                "{path}: no JSON store calls left. Remove its line from crates/ses-ports/json-store-allowlist.txt."
-            ));
+        if NO_JSON.contains(&rel.as_str()) && code_lines(&text).any(|l| l.contains("serde_json")) {
+            problems.push(format!("{rel}: the storage layer must not read or write JSON."));
         }
     }
     assert!(problems.is_empty(), "\n{}\n", problems.join("\n"));

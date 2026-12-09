@@ -17,6 +17,23 @@ use crate::kinds;
 
 use super::AnalysisService;
 
+mod legacy;
+mod record;
+
+pub use legacy::converters;
+
+/// The criteria at `node`, with its author from the `criteria.author` edge.
+fn read_criteria(graph: &dyn Graph, node: NodeRef) -> SesResult<Option<CriteriaRec>> {
+    let Some(bytes) = graph.get(&node)? else {
+        return Ok(None);
+    };
+    let body = record::decode_criteria(node, &bytes)?;
+    let author = graph
+        .follow(&node, record::AUTHOR, "person")?
+        .ok_or_else(|| SesError::Internal(format!("criteria {node} has no author")))?;
+    Ok(Some(body.view(author)))
+}
+
 /// On-disk criteria node. `site` may still be the legacy flat blob; hazard
 /// slices prefer top-level fields when present.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -220,7 +237,10 @@ fn load_surfaces(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<BuildingSur
         let Some(sid) = edge.role("surface") else {
             continue;
         };
-        if let Some(s) = graph.get_json::<SurfaceRec>(&sid)? {
+        if let Some(bytes) = graph.get(&sid)? {
+            let s = ses_ports::cbor::decode::<record::SurfaceBody>(&bytes)
+                .map_err(|e| SesError::Internal(format!("surface {sid} could not be read: {e}")))?
+                .view();
             surfaces.push(BuildingSurface {
                 id: s.id,
                 name: s.name,
@@ -836,8 +856,7 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
         return Ok(DesignCriteria::default());
     };
-    let rec: CriteriaRec = graph
-        .get_json(&node)?
+    let rec: CriteriaRec = read_criteria(graph, node)?
         .ok_or_else(|| SesError::Internal("criteria node is empty".into()))?;
     let surfaces = load_surfaces(graph, &node)?;
     let mut criteria = criteria_from_rec(rec, surfaces);
@@ -1093,7 +1112,7 @@ impl AnalysisService {
             let Some(older) = older.filter(|o| seen.insert(*o)) else {
                 break;
             };
-            if self.graph.get_json::<CriteriaRec>(&older)?.is_none() {
+            if self.graph.get(&older)?.is_none() {
                 break;
             }
             self.in_place_history(&older, false, &mut out)?;
@@ -1211,7 +1230,7 @@ impl AnalysisService {
         // Not once a calc has read it: its `calc.input` edge must keep pointing
         // at exactly the criteria it was designed for.
         if let Some(old) = previous {
-            if let Some(prev) = self.graph.get_json::<CriteriaRec>(&old)? {
+            if let Some(prev) = read_criteria(self.graph.as_ref(), old)? {
                 let same_session =
                     prev.author == p.person && now - prev.updated_at < crate::SESSION_GAP_MS;
                 let used_by_a_run = ses_calc_store::used_as_input(self.graph.as_ref(), &old)?;
@@ -1232,7 +1251,7 @@ impl AnalysisService {
                         author: p.person,
                         updated_at: now,
                     };
-                    let mut ops = vec![Op::put_json(old, &rec)?];
+                    let mut ops = vec![Op::put_record(old, &record::CriteriaBody::of(&rec))?];
                     for edge in self.graph.edges_at(&old, Some(kinds::SURFACE))? {
                         ops.push(Op::Unlink(edge.id));
                         if let Some(sid) = edge.role("surface") {
@@ -1269,7 +1288,10 @@ impl AnalysisService {
             updated_at: now,
         };
 
-        let mut ops = vec![Op::put_json(node, &rec)?];
+        let mut ops = vec![
+            Op::put_record(node, &record::CriteriaBody::of(&rec))?,
+            Op::Link(record::author_edge(node, p.person)),
+        ];
         if let Some(old) = previous {
             for edge in self.graph.edges_at(&project, Some(kinds::CRITERIA))? {
                 ops.push(Op::Unlink(edge.id));
@@ -1318,11 +1340,13 @@ impl AnalysisService {
         // older copy is shown with the surfaces and blocks the node has now.
         let surfaces = load_surfaces(self.graph.as_ref(), node)?;
         let blocks = load_blocks(self.graph.as_ref(), node)?;
+        // The author is not shown here; every copy of one node has the same.
+        let author = self.graph.follow(node, record::AUTHOR, "person")?.unwrap_or(*node);
         let mut copies: Vec<CriteriaRec> = self
             .graph
             .history(node)?
             .iter()
-            .filter_map(|b| serde_json::from_slice(b).ok())
+            .filter_map(|b| record::decode_criteria(*node, b).ok().map(|c| c.view(author)))
             .collect();
         if skip_latest {
             copies.pop();
@@ -1403,7 +1427,7 @@ impl AnalysisService {
                 serves: surface.serves.clone(),
                 loads: surface.loads.clone(),
             };
-            ops.push(Op::put_json(sid, &srec)?);
+            ops.push(Op::put_record(sid, &record::SurfaceBody::of(&srec))?);
             ops.push(Op::Link(NewEdge::new(
                 kinds::SURFACE,
                 vec![

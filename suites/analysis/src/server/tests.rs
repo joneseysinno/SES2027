@@ -58,7 +58,7 @@ fn world() -> World {
 fn person(w: &World, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
-        .apply(vec![Op::put_json(node, &json!({})).unwrap()])
+        .apply(vec![Op::Put { node, payload: vec![0], tags: vec![] }])
         .unwrap();
     Principal {
         person: node,
@@ -70,7 +70,7 @@ fn person(w: &World, roles: &[Role]) -> Principal {
 
 fn project_with(w: &World, members: &[&Principal]) -> NodeRef {
     let project = w.graph.alloc_node(spaces::PROJECT).unwrap();
-    let mut ops = vec![Op::put_json(project, &json!({ "code": "P" })).unwrap()];
+    let mut ops = vec![Op::Put { node: project, payload: vec![0], tags: vec![] }];
     for m in members {
         ops.push(Op::Link(NewEdge::new(
             shared_kinds::MEMBER,

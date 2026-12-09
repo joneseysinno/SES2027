@@ -244,36 +244,6 @@ impl GraphDb {
         }
         Ok(())
     }
-
-    fn find_field(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
-        self.check_declared(space.id)?;
-        if let Some(index) = self.catalog.read().field(space.id, field) {
-            return Ok(index.lookup(value));
-        }
-        // First search on this field: build its index under the command lock
-        // so no apply slips in between the scan and the insert.
-        let _guard = self.lock.lock();
-        if let Some(index) = self.catalog.read().field(space.id, field) {
-            return Ok(index.lookup(value));
-        }
-        let nodes = self.catalog.read().live(space.id);
-        let rows = nodes
-            .into_iter()
-            .map(|node| {
-                let value = self
-                    .latest_payload(&node)
-                    .and_then(|p| catalog::parse(&p))
-                    .and_then(|v| catalog::field_value(&v, field));
-                (node, value)
-            })
-            .collect();
-        let mut catalog = self.catalog.write();
-        catalog.add_field(space.id, field, rows);
-        Ok(catalog
-            .field(space.id, field)
-            .map(|i| i.lookup(value))
-            .unwrap_or_default())
-    }
 }
 
 pub(crate) fn storage(e: impl std::fmt::Display) -> GraphError {
@@ -326,10 +296,6 @@ impl Graph for GraphDb {
             .into_iter()
             .filter_map(|n| self.latest_payload(&n).map(|p| (n, p)))
             .collect())
-    }
-
-    fn find(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
-        self.find_field(space, field, value)
     }
 
     fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {

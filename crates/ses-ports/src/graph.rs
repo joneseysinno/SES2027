@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 
 use crate::node::{NodeRef, SpaceDecl};
 
@@ -123,18 +123,6 @@ pub enum Op {
 }
 
 impl Op {
-    /// Legacy: a record stored as JSON text. Being removed (ADR 0036); no new
-    /// caller may use it (`tests/no_new_json_store.rs`). Use
-    /// [`Op::put_record`].
-    pub fn put_json<T: Serialize>(node: NodeRef, value: &T) -> GraphResult<Op> {
-        let payload = serde_json::to_vec(value).map_err(|e| GraphError::Codec(e.to_string()))?;
-        Ok(Op::Put {
-            node,
-            payload,
-            tags: Vec::new(),
-        })
-    }
-
     /// Store `value` as compact CBOR (see [`crate::cbor`]), with no tags.
     pub fn put_cbor<T: minicbor::Encode<()>>(node: NodeRef, value: &T) -> GraphResult<Op> {
         Ok(Op::Put {
@@ -250,14 +238,6 @@ pub trait Graph: Send + Sync {
     /// narrows the set.
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>>;
 
-    /// Legacy: nodes in `space` whose indexed JSON field equals `value`.
-    /// Goes with the JSON records (ADR 0036); use [`Graph::find_tag`] or an
-    /// edge.
-    ///
-    /// Indexed fields are top-level JSON scalars and one nested object level
-    /// (dotted names such as `site.city`). Arrays are not indexed.
-    fn find(&self, space: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>>;
-
     /// Live nodes in `space` whose claim carries `tag` (see [`Op::put_record`]).
     /// Payloads are never read. Text tags are hashes: see [`Tag`].
     fn find_tag(&self, space: SpaceDecl, tag: Tag) -> GraphResult<Vec<NodeRef>>;
@@ -283,15 +263,6 @@ pub trait Graph: Send + Sync {
 
 /// Typed helpers over any [`Graph`], including `dyn Graph`.
 pub trait GraphExt: Graph {
-    fn get_json<T: DeserializeOwned>(&self, node: &NodeRef) -> GraphResult<Option<T>> {
-        match self.get(node)? {
-            None => Ok(None),
-            Some(bytes) => serde_json::from_slice(&bytes)
-                .map(Some)
-                .map_err(|e| GraphError::Codec(e.to_string())),
-        }
-    }
-
     /// A node stored with [`Op::put_cbor`].
     fn get_cbor<T>(&self, node: &NodeRef) -> GraphResult<Option<T>>
     where
@@ -328,27 +299,6 @@ pub trait GraphExt: Graph {
         Ok(out)
     }
 
-    /// The node and its [`Graph::version`], read under one lock.
-    fn get_json_versioned<T: DeserializeOwned>(
-        &self,
-        node: &NodeRef,
-    ) -> GraphResult<Option<(T, u64)>> {
-        let _lock = self.command();
-        let Some(value) = self.get_json(node)? else {
-            return Ok(None);
-        };
-        Ok(Some((value, self.version(node)?)))
-    }
-
-    fn list_json<T: DeserializeOwned>(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, T)>> {
-        let mut out = Vec::new();
-        for (node, bytes) in self.list(space)? {
-            let value = serde_json::from_slice(&bytes)
-                .map_err(|e| GraphError::Codec(format!("{node}: {e}")))?;
-            out.push((node, value));
-        }
-        Ok(out)
-    }
 
     /// The node playing `role` on the first edge of `kind` that touches `node`,
     /// never `node` itself. (On a chain such as newer -> older, the edge that
