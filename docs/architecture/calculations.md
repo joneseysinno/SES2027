@@ -173,9 +173,12 @@ calculator needs no hand-written form. The retaining wall is the pilot
   just sets the value; override it when inputs are tied together (picking a
   soil preset, a wall type that implies a pressure mode). The form never
   holds such rules, so every platform gets the same behaviour.
-* **Layout**: the method may hint `Layout { columns, sketch: Top | Side }`;
-  a page can pass its own `layout` to `CalcForm` to override it. Groups a
-  layout leaves out are appended, never hidden.
+* **Layout**: the method may still record `Layout { columns, sketch }` as
+  data, and a page may pass its own `layout` to `CalcForm`. The screen does
+  not use it to place groups side by side. Groups stack in schema order,
+  each one a collapsible pod. The sketch is a full-width drawing above
+  them. Inputs sit in one centered column, one field per row (ADR 0029).
+  A group the description leaves out of `columns` is still shown.
 * **Server**: `GET /api/calc/methods/{id}/schema` and
   `POST /api/calc/methods/{id}/sketch` (body: input JSON) serve the same
   descriptions, for the web and mobile shells.

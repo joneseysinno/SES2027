@@ -66,6 +66,22 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     until the library editor exists, add a missing one to the `.code` import
     file, never code text, `?` if unsure.
 
+12. **Analysis sheets share one layout.** Criteria sheets and calculator
+    workbenches in `suites/analysis-ui` (not the code library browser, and
+    not project, plan, invoice, or codes):
+    * The page scrolls. A pod does not: it grows with its content, and the
+      page moves. Do not put vertical overflow on a pod. A formula wider
+      than the page may still scroll sideways.
+    * A pod collapses to its header (title and commands). It starts open.
+      Collapse is not saved. Pass `collapsible: true` and `stack: true` on
+      `ses_ui::Pod`.
+    * Everything in a pod is one vertical stack. A drawing, graph, or table
+      goes in `ses_ui::Wide` and spans the pod. Inputs go in `ses_ui::Inputs`:
+      one centered column, one field per row.
+    * Do not add `pod-grid`, `pod-grid3`, `row2`, `ff-grid`, or a side-by-side
+      calc column on an analysis sheet. Other suites keep `Fields` and `Row`.
+    See [ADR 0029](docs/decisions/0029-analysis-sheet-layout.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

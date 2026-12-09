@@ -1,8 +1,8 @@
 //! Pieces shared by the desktop shell and every suite's UI, so a new suite
 //! looks and behaves like the others without copying code.
 //!
-//! - Layout: [`Suite`], [`Ribbon`], [`Stage`], [`Page`], [`Pod`], [`Row`],
-//!   [`Fields`], [`Commands`], [`Button`], [`Table`].
+//! - Layout: [`Suite`], [`Ribbon`], [`Stage`], [`Page`], [`Pod`], [`Wide`],
+//!   [`Inputs`], [`Row`], [`Fields`], [`Commands`], [`Button`], [`Table`].
 //! - Data: [`use_get`], [`use_get_when`], [`use_projects`], [`use_directory`].
 //! - Saving: [`use_doc`] opens a shared, auto-saving document from the
 //!   [`DocStore`]; [`SaveStatus`] shows where the save stands. The only save
@@ -52,8 +52,8 @@ pub use fields::{
 pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use layout::{
-    Button, Commands, Fields, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink, Row, Stage,
-    Suite, Table, bump_generation, button_class, use_page_generation, use_sheet,
+    Button, Commands, Fields, Inputs, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
+    Row, Stage, Suite, Table, Wide, bump_generation, button_class, use_page_generation, use_sheet,
 };
 pub use scope::{
     is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,

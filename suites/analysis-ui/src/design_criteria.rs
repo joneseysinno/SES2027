@@ -5,23 +5,22 @@
 
 use dioxus::prelude::*;
 use serde::Deserialize;
-use ses_criteria::{
-    Adoption, BuildingSurface, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory,
-    SheetPod, SiteClass, SoilSource, SurfaceKind, SurfaceLoad, WindExposure,
-    apply_presumptive_soil, evaluate_building_loads, evaluate_site_sheet, evaluate_snow,
-    soil_class_label,
-};
 use ses_calc_ui::SketchView;
+use ses_criteria::{
+    Adoption, BuildingSurface, DesignCriteria, LiveLoadOccupancy, LoadType, RiskCategory, SheetPod,
+    SiteClass, SoilSource, SurfaceKind, SurfaceLoad, WindExposure, apply_presumptive_soil,
+    evaluate_building_loads, evaluate_site_sheet, evaluate_snow, soil_class_label,
+};
 use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Page, Pod, ProjectSelect, Tone,
-    bump_generation, use_action, use_api, use_get_when, use_page_generation, use_project_scope,
-    use_sheet,
+    Banner, Button, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, ProjectSelect, Tone,
+    Wide, bump_generation, use_action, use_api, use_get_when, use_page_generation,
+    use_project_scope, use_sheet,
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
 
-use super::criteria_save::{use_project_criteria, ProjectCriteriaSave};
+use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::history::HistoryRestore;
 
 #[derive(Deserialize)]
@@ -59,12 +58,15 @@ pub(super) fn status_commands(save: ProjectCriteriaSave) -> Element {
     save.status_bar()
 }
 
-pub(super) fn project_picker(save: ProjectCriteriaSave, scope: Option<ReadSignal<String>>) -> Element {
+pub(super) fn project_picker(
+    save: ProjectCriteriaSave,
+    scope: Option<ReadSignal<String>>,
+) -> Element {
     if scope.is_some() {
         return rsx! {};
     }
     rsx! {
-        Pod { title: "Project",
+        Pod { collapsible: true, stack: true, title: "Project",
             ProjectSelect { value: save.picked, active_only: true }
         }
     }
@@ -106,9 +108,7 @@ pub(super) const SHEET_CSS: &str = r#"
 .sheet-pod .cite { white-space: nowrap; }
 .sheet-pod .verify { color: var(--warn, #a60); font-weight: 600; margin-left: 4px; }
 .sheet-pod .notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #666); font-size: 12px; }
-.pod-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.pod-grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
-.snow-views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.snow-views { display: flex; flex-direction: column; gap: 12px; }
 .snow-views figure { margin: 0; }
 .snow-views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
 "#;
@@ -118,6 +118,7 @@ pub(super) const SHEET_CSS: &str = r#"
 #[component]
 pub fn SheetPodView(pod: SheetPod) -> Element {
     rsx! {
+        Wide {
         div { class: "sheet-pod",
             table {
                 tbody {
@@ -147,12 +148,16 @@ pub fn SheetPodView(pod: SheetPod) -> Element {
                 }
             }
         }
+        }
     }
 }
 
 /// Set Is from the adopted edition's table when it has one (ASCE 7-16).
 fn sync_snow_is(c: &mut DesignCriteria) {
-    if let Ok(is) = c.frame().lookup("ASCE 7", "Is", &[c.site.risk_category.id()]) {
+    if let Ok(is) = c
+        .frame()
+        .lookup("ASCE 7", "Is", &[c.site.risk_category.id()])
+    {
         c.snow.snow_is = is.value;
     }
 }
@@ -270,7 +275,9 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 latitude: c.site.latitude,
                 longitude: c.site.longitude,
             };
-            if body.address.trim().is_empty() && (body.latitude.is_none() || body.longitude.is_none()) {
+            if body.address.trim().is_empty()
+                && (body.latitude.is_none() || body.longitude.is_none())
+            {
                 return action.fail("Enter an address, or latitude and longitude.");
             }
             let exposure = c.wind_site.wind_exposure.id().to_string();
@@ -319,9 +326,15 @@ pub fn SiteCriteriaWorkbench() -> Element {
         project_state.as_deref(),
     );
     let site_subtitle = if utah {
-        format!("Values for the building site · {} · Utah amendments", c.adoption.base().label())
+        format!(
+            "Values for the building site · {} · Utah amendments",
+            c.adoption.base().label()
+        )
     } else {
-        format!("Values for the building site · {}", c.adoption.base().label())
+        format!(
+            "Values for the building site · {}",
+            c.adoption.base().label()
+        )
     };
 
     rsx! {
@@ -337,7 +350,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "Location and code",
+            Pod { collapsible: true, stack: true, title: "Location and code",
                 label { class: "field",
                     span { "Adopted code" }
                     select {
@@ -373,7 +386,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         },
                     }
                 }
-                div { class: "pod-grid3",
+                Inputs {
                     EngineerInput { label: "Latitude", value: c.site.latitude, optional: true,
                         on_value: opt(|cr, v| cr.site.latitude = v) }
                     EngineerInput { label: "Longitude", value: c.site.longitude, optional: true,
@@ -382,7 +395,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         summary: "Sets the wind ground elevation factor Ke.",
                         on_value: opt(|cr, v| cr.site.elevation_ft = v) }
                 }
-                div { class: "pod-grid",
+                Inputs {
                     label { class: "field",
                         span { "Risk Category" }
                         select {
@@ -424,7 +437,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            Pod { title: "From the site coordinates",
+            Pod { collapsible: true, stack: true, title: "From the site coordinates",
                 p { class: "muted", "Ground elevation (USGS) and the topographic factor Kzt from the terrain around the site (USGS 3DEP), as proposals to accept. Uses latitude and longitude when entered, otherwise the address. Takes up to half a minute." }
                 Commands {
                     Button { busy: action.busy(), onclick: do_fill, "Fill from coordinates" }
@@ -433,8 +446,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     super::site_data_view::SiteDataPanel { sheet: d, proposals: proposals.clone(), on_accept }
                 }
             }
-            Pod { title: "Snow",
-                div { class: "pod-grid",
+            Pod { collapsible: true, stack: true, title: "Snow",
+                Inputs {
                     EngineerInput { label: "Ground snow pg", unit: "psf", value: Some(c.snow.ground_snow_psf),
                         summary: if uses_w2 { "Risk-targeted: read it for this Risk Category from the ASCE Hazard Tool.".to_string() } else { String::new() },
                         on_value: num(|cr, v| cr.snow.ground_snow_psf = v) }
@@ -445,8 +458,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            Pod { title: "Wind",
-                div { class: "pod-grid3",
+            Pod { collapsible: true, stack: true, title: "Wind",
+                Inputs {
                     EngineerInput { label: "Basic wind speed V", unit: "mph", value: Some(c.wind_site.wind_speed_mph),
                         on_value: num(|cr, v| cr.wind_site.wind_speed_mph = v) }
                     label { class: "field",
@@ -468,14 +481,14 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         on_value: num(|cr, v| cr.wind_site.kzt = v) }
                 }
             }
-            Pod { title: "Seismic",
+            Pod { collapsible: true, stack: true, title: "Seismic",
                 p { class: "muted", "Design values come from the USGS service for the address, Risk Category and site class above, and are frozen on save." }
                 Commands {
                     Button { busy: action.busy(), onclick: do_lookup, "Look up seismic (USGS)" }
                 }
             }
-            Pod { title: "Soil",
-                div { class: "pod-grid",
+            Pod { collapsible: true, stack: true, title: "Soil",
+                Inputs {
                     label { class: "field",
                         span { "Values from" }
                         select {
@@ -526,7 +539,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         }
                     }
                 }
-                div { class: "pod-grid3",
+                Inputs {
                     EngineerInput { label: "Allowable bearing", unit: "psf", value: Some(c.materials.soil_bearing_psf),
                         on_value: num(|cr, v| cr.materials.soil_bearing_psf = v) }
                     EngineerInput { label: "Lateral bearing", unit: "pcf", value: c.soil.lateral_bearing_pcf, optional: true,
@@ -556,8 +569,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
                     }
                 }
             }
-            Pod { title: "Rain and ice",
-                div { class: "pod-grid3",
+            Pod { collapsible: true, stack: true, title: "Rain and ice",
+                Inputs {
                     EngineerInput { label: "Rainfall intensity (15 min)", unit: "in/h", value: c.rain_ice.rain_intensity_in_hr, optional: true,
                         on_value: opt(|cr, v| cr.rain_ice.rain_intensity_in_hr = v) }
                     EngineerInput { label: "Ice thickness", unit: "in", value: c.rain_ice.ice_thickness_in, optional: true,
@@ -566,8 +579,8 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         on_value: opt(|cr, v| cr.rain_ice.ice_wind_mph = v) }
                 }
             }
-            Pod { title: "Materials (shared with every calculator)",
-                div { class: "pod-grid",
+            Pod { collapsible: true, stack: true, title: "Materials (shared with every calculator)",
+                Inputs {
                     EngineerInput { label: "Concrete f′c", unit: "psi", value: Some(c.materials.concrete_fc_psi),
                         summary: "Office default 2500 psi for everything unless the project calls for more.",
                         on_value: num(|cr, v| cr.materials.concrete_fc_psi = v) }
@@ -586,11 +599,11 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 None => rsx! { EmptyState { message: "Enter site values to see the sheet." } },
                 Some(s) => rsx! {
                     for pod in s.pods.iter().cloned() {
-                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod }
                         }
                     }
-                    Pod { title: "Assumptions",
+                    Pod { collapsible: true, stack: true, title: "Assumptions",
                         ul { class: "muted assumptions",
                             for a in s.assumptions.iter() {
                                 li { "{a}" }
@@ -634,9 +647,9 @@ pub fn SnowCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "Roof factors",
+            Pod { collapsible: true, stack: true, title: "Roof factors",
                 p { class: "muted", "Ground snow pg and Risk Category are on the Site criteria sheet." }
-                div { class: "pod-grid3",
+                Inputs {
                     EngineerInput {
                         label: "Exposure factor Ce", value: Some(c.snow.snow_ce),
                         on_value: move |v: Option<f64>| if let Some(v) = v {
@@ -680,11 +693,12 @@ pub fn SnowCriteriaWorkbench() -> Element {
             match sheet {
                 None => rsx! { EmptyState { message: "Enter snow values to see the sheet." } },
                 Some(s) => rsx! {
-                    Pod { title: "Roof snow",
+                    Pod { collapsible: true, stack: true, title: "Roof snow",
                         SheetPodView { pod: SheetPod { id: "roof_snow".into(), title: "Roof snow".into(), lines: s.lines.clone(), notes: vec![] } }
                     }
                     if !s.views.is_empty() {
-                        Pod { title: "Snow on the building",
+                        Pod { collapsible: true, stack: true, title: "Snow on the building",
+                            Wide {
                             div { class: "snow-views",
                                 for v in s.views.iter() {
                                     figure { key: "{v.id}",
@@ -693,14 +707,15 @@ pub fn SnowCriteriaWorkbench() -> Element {
                                     }
                                 }
                             }
+                            }
                         }
                     }
                     for pod in s.pods.iter() {
-                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod: pod.clone() }
                         }
                     }
-                    Pod { title: "Assumptions",
+                    Pod { collapsible: true, stack: true, title: "Assumptions",
                         ul { class: "muted assumptions",
                             for a in s.assumptions.iter() {
                                 li { "{a}" }
@@ -720,7 +735,9 @@ pub fn BuildingLoadsWorkbench() -> Element {
     let action = use_action();
     let generation = use_page_generation();
     use_history_restore(save, generation);
-    let preview = use_sheet(generation, move || evaluate_building_loads(&save.criteria()));
+    let preview = use_sheet(generation, move || {
+        evaluate_building_loads(&save.criteria())
+    });
     let sheet = preview().ok();
     let c = save.criteria();
     let on_commit = move |_| save.save_now();
@@ -737,7 +754,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "Building surfaces",
+            Pod { collapsible: true, stack: true, title: "Building surfaces",
                 Commands {
                     Button {
                         // Replaces the surfaces only. It used to replace the
@@ -862,7 +879,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
             }
         }
         Page { title: "Sheet",
-            Pod { title: "Building loads",
+            Pod { collapsible: true, stack: true, title: "Building loads",
                 match sheet {
                     None => rsx! { EmptyState { message: "Add surfaces to see live loads." } },
                     Some(s) if s.surfaces.is_empty() => rsx! { EmptyState { message: "No building surfaces yet." } },

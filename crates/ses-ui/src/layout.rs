@@ -1,7 +1,9 @@
 //! Layout containers every screen is built from.
 //!
 //! A suite owns a ribbon of its pages and a stage that holds one or more
-//! pages. A page holds pods; a pod holds fields, a table, or commands.
+//! pages. A page scrolls. A pod grows with its content. Analysis sheets
+//! stack that content and center inputs (`Wide`, `Inputs`); other suites
+//! still use [`Row`] and [`Fields`].
 
 mod button;
 mod commands;
@@ -23,7 +25,7 @@ pub use commands::Commands;
 pub use fields::Fields;
 pub use live::{bump_generation, use_page_generation, use_sheet};
 pub use page::Page;
-pub use pod::Pod;
+pub use pod::{Inputs, Pod, Wide};
 pub use ribbon::Ribbon;
 pub use ribbon_button::RibbonButton;
 pub use ribbon_group::RibbonGroup;
