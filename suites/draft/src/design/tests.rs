@@ -678,3 +678,172 @@ fn splitting_a_repeat_makes_one_copy_its_own_record() {
     assert!(d.split("P4", 1).is_err());
     assert!(d.split("P4", 3).is_err());
 }
+
+// --- shapes by name (ADR 0031) ------------------------------------------
+
+fn member(
+    on: Option<&str>,
+    z: Length,
+    a: [Length; 2],
+    b: [Length; 2],
+    height: Length,
+    shape: &str,
+) -> Made {
+    Made::Member {
+        on: on.map(String::from),
+        plane: world(LVec3::new(Length::ZERO, Length::ZERO, z)),
+        a,
+        b,
+        height,
+        shape: shape.into(),
+    }
+}
+
+#[test]
+fn a_shape_body_is_its_real_outline() {
+    let mut d = base();
+    d.parts[0].body = Body::Section {
+        shape: "W12x26".into(),
+        length: "10'".into(),
+        along: Axis::X,
+    };
+    let s = d.solve();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    let sh = &s.shapes[0];
+    assert_eq!(
+        sh.hi,
+        [
+            ft(10).quanta(),
+            Length::from_in_f64(6.49).quanta(),
+            Length::from_in_f64(12.2).quanta()
+        ]
+    );
+    let pieces = sh.pieces();
+    assert_eq!(pieces.len(), 1);
+    let Prim::Extrusion { outer, .. } = &pieces[0].prim else {
+        panic!()
+    };
+    assert_eq!(outer.len(), 12);
+    // The piece's box lands in the part's box.
+    let (lo, hi) = pieces[0].bounds();
+    assert!(lo.x > -1.0 && lo.y > -1.0 && lo.z > -1.0, "{lo:?}");
+    assert!((hi.x - sh.hi[0] as f64).abs() < 2.0, "{hi:?}");
+    assert!((hi.z - sh.hi[2] as f64).abs() < 2.0, "{hi:?}");
+    // Tubes are hollow; round ones too; a lumber size works.
+    d.parts[0].body = Body::Section {
+        shape: "HSS6x6x1/4".into(),
+        length: "8'".into(),
+        along: Axis::Z,
+    };
+    let p = d.solve().shapes[0].pieces();
+    assert_eq!((p.len(), p[1].cut), (2, true));
+    d.parts[0].body = Body::Section {
+        shape: "HSS6.625x.280".into(),
+        length: "8'".into(),
+        along: Axis::Y,
+    };
+    let s = d.solve();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    let p = s.shapes[0].pieces();
+    assert!(matches!(p[0].prim, Prim::Cylinder { .. }));
+    let (lo, hi) = p[0].bounds();
+    assert!(lo.min_element() > -2.0, "{lo:?}");
+    assert!((hi.y - ft(8).quanta() as f64).abs() < 2.0, "{hi:?}");
+    d.parts[0].body = Body::Section {
+        shape: "W12x99".into(),
+        length: "8'".into(),
+        along: Axis::X,
+    };
+    assert!(d.solve().flags[0].message.contains("no shape named"));
+}
+
+#[test]
+fn the_member_tool_makes_beams_and_columns() {
+    let mut d = base();
+    // A 2x10 lying on P1's top from (0, 1') to (3', 1').
+    let said = d
+        .apply(&member(
+            Some("P1"),
+            ft(1),
+            [Length::ZERO, ft(1)],
+            [ft(3), ft(1)],
+            Length::ZERO,
+            "2x10",
+        ))
+        .unwrap();
+    assert_eq!(said, "P2 2x10 sits on the top of P1");
+    let p2 = &d.parts[1];
+    assert_eq!(
+        p2.body,
+        Body::Section {
+            shape: "2x10".into(),
+            length: "3'-0\"".into(),
+            along: Axis::X
+        }
+    );
+    assert_eq!(p2.material, "DF-L No. 2 lumber");
+    let s = d.solve();
+    let q = |l: Length| l.quanta();
+    let half = Length::inch_fraction(3, 4);
+    assert_eq!(s.poses[1].pos, [0, q(ft(1)) - q(half), q(ft(1))]);
+    // An HSS column standing at (2', 1'), 8' high, centred on the point.
+    d.apply(&member(
+        Some("P1"),
+        ft(1),
+        [ft(2), ft(1)],
+        [ft(2), ft(1)],
+        ft(8),
+        "HSS4x4x1/4",
+    ))
+    .unwrap();
+    let s = d.solve();
+    let two = Length::inches(2).quanta();
+    assert_eq!(s.poses[2].pos, [q(ft(2)) - two, q(ft(1)) - two, q(ft(1))]);
+    assert_eq!(s.shapes[2].hi[2], q(ft(8)));
+    assert_eq!(d.parts[2].name, "Column 1");
+    // The beam runs up to the column and shortens.
+    d.parts[1].rels = vec![Relate {
+        kind: RelKind::UpTo,
+        own: Face::Right,
+        to: "P3".into(),
+        face: Face::Left,
+        offset: String::new(),
+        locked: false,
+        source: Source::Typed,
+    }];
+    let s = d.solve();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    assert_eq!(s.shapes[1].hi[0], q(ft(2)) - two);
+    // A name that is not a shape is refused.
+    assert!(
+        d.apply(&member(
+            Some("P1"),
+            ft(1),
+            [Length::ZERO; 2],
+            [ft(1), Length::ZERO],
+            Length::ZERO,
+            "W12x27"
+        ))
+        .unwrap_err()
+        .contains("No shape named")
+    );
+}
+
+#[test]
+fn the_first_member_runs_along_the_design_axes() {
+    let mut d = Design::default();
+    d.apply(&member(
+        None,
+        Length::ZERO,
+        [ft(1), ft(1)],
+        [ft(1), ft(9)],
+        Length::ZERO,
+        "W8x10",
+    ))
+    .unwrap();
+    assert!(matches!(
+        d.parts[0].body,
+        Body::Section { along: Axis::Y, .. }
+    ));
+    assert_eq!(d.solve().shapes[0].hi[1], ft(8).quanta());
+}

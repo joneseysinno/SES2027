@@ -103,9 +103,9 @@ impl GroupLevel {
 #[serde(rename_all = "snake_case")]
 pub enum Axis {
     #[default]
-    X,
-    Y,
-    Z,
+    X = 0,
+    Y = 1,
+    Z = 2,
 }
 
 impl Axis {
@@ -212,6 +212,16 @@ pub enum Body {
     Profile {
         outer: Vec<[String; 2]>,
         depth: String,
+    },
+    /// A shape by name (`W12x26`, `HSS6x6x1/4`, `L4x4x1/2`, `2x10`; see
+    /// `ses_shapes`) running `length` along its own x, y or z (ADR 0031).
+    /// Along x or y its depth stands up (+z) and its width is across;
+    /// along z (a column) its width is along x and its depth along y.
+    Section {
+        shape: String,
+        length: String,
+        #[serde(default)]
+        along: Axis,
     },
 }
 
@@ -489,6 +499,35 @@ pub enum Sized {
         outer: Vec<[Length; 2]>,
         depth: Length,
     },
+    Section {
+        section: Box<ses_shapes::Section>,
+        length: Length,
+        along: Axis,
+    },
+}
+
+/// The frame that turns a section's own (across, up, length) into a
+/// part's frame, for each way it can run.
+fn section_frame(along: Axis, length: Length, back: Length) -> Frame {
+    let c = |a: [f64; 3]| DVec3::from_array(a);
+    let (m, pos) = match along {
+        // across -> y, up -> z, length -> x
+        Axis::X => (
+            DMat3::from_cols(c([0.0, 1.0, 0.0]), c([0.0, 0.0, 1.0]), c([1.0, 0.0, 0.0])),
+            LVec3::new(-back, Length::ZERO, Length::ZERO),
+        ),
+        // across -> x, up -> z, length -> -y (from the far end)
+        Axis::Y => (
+            DMat3::from_cols(c([1.0, 0.0, 0.0]), c([0.0, 0.0, 1.0]), c([0.0, -1.0, 0.0])),
+            LVec3::new(Length::ZERO, length + back, Length::ZERO),
+        ),
+        // across -> x, up -> y, length -> z
+        Axis::Z => (
+            DMat3::IDENTITY,
+            LVec3::new(Length::ZERO, Length::ZERO, -back),
+        ),
+    };
+    Frame::new(DQuat::from_mat3(&m).normalize(), pos)
 }
 
 /// A part's worked-out body, holes and box.
@@ -550,6 +589,78 @@ impl Shape {
         let at = |x: Length, y: Length, z: Length| ses_view::scene::at(LVec3::new(x, y, z));
         let half = |l: Length| Length::from_quanta(l.quanta() / 2);
         match &self.body {
+            Sized::Section {
+                section,
+                length,
+                along,
+            } => {
+                let inch = |v: f64| Length::from_in_f64(v);
+                let pts = |c: &[[f64; 2]]| -> Vec<[Length; 2]> {
+                    c.iter().map(|p| [inch(p[0]), inch(p[1])]).collect()
+                };
+                // A cut runs a little past both ends, so no skin is left.
+                let past = Length::inch_fraction(1, 4);
+                let whole = section_frame(*along, *length, Length::ZERO);
+                let long = section_frame(*along, *length, past);
+                let mut out = Vec::new();
+                match section.outline.corners() {
+                    Some((outer, inner)) => {
+                        out.push(Piece::add(
+                            Prim::Extrusion {
+                                outer: pts(&outer),
+                                holes: vec![],
+                                depth: *length,
+                            },
+                            whole,
+                        ));
+                        if let Some(inner) = inner {
+                            let mut cut = Piece::add(
+                                Prim::Extrusion {
+                                    outer: pts(&inner),
+                                    holes: vec![],
+                                    depth: *length + past + past,
+                                },
+                                long,
+                            );
+                            cut.cut = true;
+                            out.push(cut);
+                        }
+                    }
+                    None => {
+                        let ses_shapes::Outline::Round { od, t } = section.outline else {
+                            return out;
+                        };
+                        let c = inch(od / 2.0);
+                        let shift = |f: Frame, z: Length| {
+                            let mut f = f;
+                            f.pos = f.pos
+                                + LVec3::from_q(
+                                    f.rot
+                                        * DVec3::new(
+                                            c.quanta() as f64,
+                                            c.quanta() as f64,
+                                            z.quanta() as f64,
+                                        ),
+                                );
+                            f
+                        };
+                        out.push(Piece::add(
+                            Prim::Cylinder { r: c, h: *length },
+                            shift(whole, Length::ZERO),
+                        ));
+                        let mut cut = Piece::add(
+                            Prim::Cylinder {
+                                r: inch(od / 2.0 - t),
+                                h: *length + past + past,
+                            },
+                            shift(long, Length::ZERO),
+                        );
+                        cut.cut = true;
+                        out.push(cut);
+                    }
+                }
+                out
+            }
             Sized::Block(s) if self.holes.is_empty() => vec![Piece::add(
                 Prim::Box {
                     half: [half(s[0]), half(s[1]), half(s[2])],
@@ -608,6 +719,7 @@ impl Shape {
             Sized::Block(s) => s[axis] = l,
             Sized::Rod { length, .. } if axis == 2 => *length = l,
             Sized::Profile { depth, .. } if axis == 2 => *depth = l,
+            Sized::Section { length, along, .. } if *along as usize == axis => *length = l,
             _ => return Err("only its length (top or bottom) can change".into()),
         }
         self.hi[axis] = self.lo[axis] + size;
@@ -692,6 +804,32 @@ impl Design {
         };
         let q = |l: Length| l.quanta();
         let (body, lo, hi) = match &p.body {
+            Body::Section {
+                shape,
+                length,
+                along,
+            } => {
+                let section = ses_shapes::find(shape).ok_or_else(|| {
+                    format!("no shape named \"{shape}\" (try W12x26, HSS6x6x1/4, 2x10)")
+                })?;
+                let l = pos(length)?;
+                let (w, d) = section.outline.size();
+                let (w, d) = (Length::from_in_f64(w), Length::from_in_f64(d));
+                let hi = match along {
+                    Axis::X => [q(l), q(w), q(d)],
+                    Axis::Y => [q(w), q(l), q(d)],
+                    Axis::Z => [q(w), q(d), q(l)],
+                };
+                (
+                    Sized::Section {
+                        section: Box::new(section),
+                        length: l,
+                        along: *along,
+                    },
+                    [0; 3],
+                    hi,
+                )
+            }
             Body::Block { x, y, z } => {
                 let s = [pos(x)?, pos(y)?, pos(z)?];
                 (Sized::Block(s), [0; 3], s.map(q))
@@ -724,8 +862,8 @@ impl Design {
         };
         let mut holes = Vec::new();
         for h in &p.holes {
-            if matches!(body, Sized::Rod { .. }) {
-                return Err("holes go through blocks and profiles (not rods yet)".into());
+            if matches!(body, Sized::Rod { .. } | Sized::Section { .. }) {
+                return Err("holes go through blocks and profiles (not rods or shapes yet)".into());
             }
             holes.push(([len(&h.at[0])?, len(&h.at[1])?], pos(&h.d)?));
         }
@@ -1600,6 +1738,14 @@ impl Design {
                 mode,
                 offset,
             } => self.relate_made(&solved, part, own, to, their, *mode, *offset),
+            Made::Member {
+                on,
+                plane,
+                a,
+                b,
+                height,
+                shape,
+            } => self.add_member(&solved, on.as_deref(), plane, *a, *b, *height, shape),
             Made::Copy { of } => self
                 .copy(of)
                 .map(|c| format!("{c} is a copy of {of}, beside it")),
@@ -1722,6 +1868,136 @@ impl Design {
             Some(pl) => format!("{id} sits on the {} of {}", pl.face.name(), pl.on),
             None => format!("{id} starts the design"),
         };
+        self.parts.push(Part {
+            id,
+            name: format!("{kind} {}", count + 1),
+            role: String::new(),
+            material,
+            group: None,
+            body,
+            holes: vec![],
+            place,
+            repeat: None,
+            rels: vec![],
+        });
+        Ok(said)
+    }
+
+    /// The Member tool: a shape lying from `a` to `b` on the plane (depth
+    /// standing up off the face, centred on the line), or standing at `a`
+    /// `height` high (a column, centred on the point).
+    #[allow(clippy::too_many_arguments)]
+    fn add_member(
+        &mut self,
+        solved: &Solved,
+        on: Option<&str>,
+        plane: &DrawPlane,
+        a: [Length; 2],
+        b: [Length; 2],
+        height: Length,
+        shape: &str,
+    ) -> Result<String, String> {
+        let section = ses_shapes::find(shape).ok_or_else(|| {
+            format!("No shape named \"{shape}\" (try W12x26, HSS6x6x1/4, L4x4x1/2, 2x10)")
+        })?;
+        let (w, d) = section.outline.size();
+        let (w, d) = (
+            Length::from_in_f64(w).quanta(),
+            Length::from_in_f64(d).quanta(),
+        );
+        let target = match on {
+            Some(k) => Some(self.target(solved, k)?),
+            None => self
+                .parts
+                .iter()
+                .position(|p| p.place.is_none())
+                .map(|i| (i, &solved.poses[i], &solved.shapes[i])),
+        };
+        let pose = target.map(|t| *t.1).unwrap_or(Pose::START);
+        let (o, u, v) = local_plane(&pose, plane)?;
+        let n = cross(u, v);
+        let at = |p: [Length; 2]| add(o, add(scale(u, p[0].quanta()), scale(v, p[1].quanta())));
+        let (pa, pb) = (at(a), at(b));
+        // Its own x (the way it runs, or across for a column) and length.
+        let standing = !height.is_zero();
+        let (x, length) = if standing {
+            (u, height.quanta().abs())
+        } else {
+            let run = sub(pb, pa);
+            (
+                run.map(i64::signum),
+                run.iter().map(|c| c.abs()).sum::<i64>(),
+            )
+        };
+        if length == 0 {
+            return Err("Give it a length".into());
+        }
+        if x.iter().map(|c| c.abs()).sum::<i64>() != 1 {
+            return Err("Draw it along the grid".into());
+        }
+        let y = cross(n, x);
+        // Its corner: centred across the line (or on the point).
+        let corner = if standing {
+            sub(pa, add(scale(x, w / 2), scale(y, d / 2)))
+        } else {
+            sub(pa, scale(y, w / 2))
+        };
+        let along = if standing { Axis::Z } else { Axis::X };
+        let mut body = Body::Section {
+            shape: section.name.clone(),
+            length: exact(Length::from_quanta(length)),
+            along,
+        };
+        let id = self.next_id("P");
+        let place = match target {
+            Some((t, _, tshape)) => {
+                // A column's own z is the face's normal and its x the
+                // plane's u: the same frame as a lying one, turned.
+                Some(place_on(
+                    &self.parts[t].id,
+                    tshape,
+                    corner,
+                    x,
+                    n,
+                    Source::Drawn,
+                )?)
+            }
+            None => {
+                // The first part: the design's own axes, so it must run
+                // along them.
+                if n != [0, 0, 1] {
+                    return Err("Draw the first member on the floor grid".into());
+                }
+                if !standing && x[1] != 0 {
+                    body = Body::Section {
+                        shape: section.name.clone(),
+                        length: exact(Length::from_quanta(length)),
+                        along: Axis::Y,
+                    };
+                }
+                None
+            }
+        };
+        let kind = match section.family {
+            ses_shapes::Family::Lumber => "Lumber",
+            _ if standing => "Column",
+            _ => "Beam",
+        };
+        let material = default_material(section.family).to_string();
+        let said = match &place {
+            Some(pl) => format!(
+                "{id} {} sits on the {} of {}",
+                section.name,
+                pl.face.name(),
+                pl.on
+            ),
+            None => format!("{id} {} starts the design", section.name),
+        };
+        let count = self
+            .parts
+            .iter()
+            .filter(|p| p.name.starts_with(kind))
+            .count();
         self.parts.push(Part {
             id,
             name: format!("{kind} {}", count + 1),
@@ -1959,10 +2235,24 @@ fn local_plane(pose: &Pose, plane: &DrawPlane) -> Result<(I3, I3, I3), String> {
     Ok((o, axis(u)?, axis(v)?))
 }
 
+/// What a new member is made of until someone says otherwise.
+fn default_material(f: ses_shapes::Family) -> &'static str {
+    use ses_shapes::Family::*;
+    match f {
+        W | HP => "A992",
+        Hss | HssRound => "A500 Gr C",
+        Pipe => "A53 Gr B",
+        S | M | C | MC | L => "A36",
+        Lumber => "DF-L No. 2 lumber",
+    }
+}
+
 fn tone_of(material: &str) -> Tone {
     let m = material.to_ascii_lowercase();
     let has = |w: &[&str]| w.iter().any(|x| m.contains(x));
-    if has(&["steel", "a36", "a572", "a992", "a500", "a514", "plate"]) {
+    if has(&[
+        "steel", "a36", "a572", "a992", "a500", "a514", "a53", "plate",
+    ]) {
         Tone::Steel
     } else if has(&[
         "wood", "spf", "df-l", "doug", "lvl", "glulam", "lumber", "ply", "osb",

@@ -316,7 +316,7 @@ impl DraftWindow {
     }
 
     /// Choose what a left click does: "look", "block", "rod", "sketch",
-    /// "hole" or "place".
+    /// "hole", "place", "relate" or "member".
     pub fn set_tool(&self, name: &str) -> bool {
         let Some(tool) = Tool::from_name(name) else {
             return false;
@@ -324,6 +324,13 @@ impl DraftWindow {
         self.state.borrow_mut().controls.set_tool(tool);
         queue(&self.state);
         true
+    }
+
+    /// The Member tool's shape by name (`W12x26`, `2x10`); the host checks
+    /// the name when the member is made.
+    pub fn set_shape(&self, name: &str) {
+        self.state.borrow_mut().controls.maker.shape = name.trim().to_string();
+        queue(&self.state);
     }
 
     /// The tool out now.
