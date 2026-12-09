@@ -82,6 +82,20 @@ Rules: a group never stores where it is; it moves by its base part (the one
 part in it related to something outside it). A group only goes into a bigger
 one. A repeat is one record; copies are new records.
 
+## Flush, up to, centred (ADR 0029)
+
+| Need | Use |
+| --- | --- |
+| A joist between two beams | `Part::rels`: left `flush` with beam A's right, right `up_to` beam B's left |
+| Line up middles | `RelKind::Centred` |
+| Relate in the window | Relate tool (A): click a face, type an offset (optional), click a face of another part; M cycles the kind (`Made::Relate`) |
+| Break one copy out of a repeat | `Design::split(key, k)`; panel "Split copy" |
+| Stored as | `draft.relates` edges (part, to; kind, own, face, offset, order) |
+
+Rules: the place comes first (which face it sits on); relationships pin one
+more direction or a size each, in order. The offset is off the other face.
+
+
 ## 3D mouse (ADR 0027)
 
 The desktop app reads a 3Dconnexion SpaceMouse from USB
