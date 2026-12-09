@@ -44,6 +44,35 @@ pub enum NailingZoneMode {
     TwoZone,
 }
 
+/// Which ASD factor turns the 10-minute nominal shear into the earth
+/// allowable. SDPWS 2021 4.1.4 covers wind (2.0) and seismic (2.8) only;
+/// soil is the engineer's call (aj 2026-12-09: wind basis by default).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EarthBasis {
+    /// vn/2.0 × CD_perm/CD_short: earth as a sustained, non-seismic load.
+    #[default]
+    Wind,
+    /// vn/2.8 × CD_perm/CD_short: conservative.
+    Seismic,
+}
+
+impl EarthBasis {
+    pub fn omega(self) -> f64 {
+        match self {
+            Self::Wind => 2.0,
+            Self::Seismic => 2.8,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Wind => "wind basis vn/2.0 × 0.9/1.6",
+            Self::Seismic => "seismic basis vn/2.8 × 0.9/1.6 (conservative)",
+        }
+    }
+}
+
 /// Kind of lateral load on the diaphragm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -252,6 +281,10 @@ pub struct WoodDiaphragmInput {
     #[serde(default)]
     pub chord_splices: Vec<ChordSplice>,
 
+    /// ASD basis for the earth allowable (default wind, vn/2.0).
+    #[serde(default)]
+    pub earth_basis: EarthBasis,
+
     /// Seismic collector overstrength Ω0 (default 1.0).
     #[serde(default = "one")]
     pub omega0: f64,
@@ -324,6 +357,7 @@ impl Default for WoodDiaphragmInput {
             chord_e_psi: None,
             openings: Vec::new(),
             chord_splices: Vec::new(),
+            earth_basis: EarthBasis::Wind,
             omega0: 1.0,
             torsionally_irregular: false,
             multi_story: false,
@@ -669,11 +703,12 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     };
     let entry = lookup(key)?;
     let (vn_adj, v_allow_w, v_allow_e) = asd_capacities(entry.vn, g);
-    let v_allow_h = earth_allowable(vn_adj, cd_perm, cd_short);
+    let omega_h = input.earth_basis.omega();
+    let v_allow_h = earth_allowable(vn_adj, omega_h, cd_perm, cd_short);
     let zone_b = if input.zone_mode == NailingZoneMode::TwoZone {
         let entry_b = lookup(Key { spacing: input.zone_b_spacing.unwrap_or(NailSpacing::S6), ..key })?;
         let (vn_b, w_b, e_b) = asd_capacities(entry_b.vn, g);
-        Some((w_b, e_b, earth_allowable(vn_b, cd_perm, cd_short)))
+        Some((w_b, e_b, earth_allowable(vn_b, omega_h, cd_perm, cd_short)))
     } else {
         None
     };
@@ -988,9 +1023,20 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let (cap_step, _) = sheathing_capacity_step(&entry, g);
     steps.push(cap_step);
     for (has, label, n_, v_d, v_a, formula, title) in [
-        (has_w, "Wind", "3.2", v_wind_plf, v_allow_w, "v_allow,wind = vn,adj / 2.0; demand from 0.6W", "ASD reduction factor 2.0 for wind"),
-        (has_e, "Seismic", "3.3", v_seis_plf, v_allow_e, "v_allow,seis = vn,adj / 2.8; demand from 0.7E", "ASD reduction factor 2.8 for seismic"),
-        (has_h, "Earth", "3.4", v_earth_plf, v_allow_h, "v_allow,earth = (vn,adj / 2.8) × (CD_perm / CD_short); demand from 1.0H", "ASD reduction for permanent earth pressure"),
+        (has_w, "Wind", "3.2", v_wind_plf, v_allow_w, "v_allow,wind = vn,adj / 2.0; demand from 0.6W".to_string(), "ASD reduction factor 2.0 for wind"),
+        (has_e, "Seismic", "3.3", v_seis_plf, v_allow_e, "v_allow,seis = vn,adj / 2.8; demand from 0.7E".to_string(), "ASD reduction factor 2.8 for seismic"),
+        (
+            has_h,
+            "Earth",
+            "3.4",
+            v_earth_plf,
+            v_allow_h,
+            format!(
+                "v_allow,earth = (vn,adj / {omega_h:.1}) × (CD_perm / CD_short) = ({vn_adj:.0} / {omega_h:.1}) × ({cd_perm} / {cd_short}), {}; demand from 1.0H",
+                input.earth_basis.label()
+            ),
+            "ASD reduction for permanent earth pressure (basis chosen by the engineer; SDPWS 4.1.4 gives 2.0 wind, 2.8 seismic)",
+        ),
     ] {
         if !has {
             continue;
@@ -1253,7 +1299,14 @@ mod tests {
         assert!((r.v_seismic_plf - 56.0 * 40.0 / 60.0).abs() < 0.1);
         assert!((r.vn_plf - 810.0).abs() < 1.0);
         assert!((r.v_allow_seismic_plf - 810.0 / 2.8).abs() < 0.1);
-        assert!((r.v_allow_earth_plf - 810.0 / 2.8 * 0.9 / 1.6).abs() < 0.1);
+        // Earth on the wind basis by default (aj's practice), seismic on request.
+        assert!((r.v_allow_earth_plf - 810.0 / 2.0 * 0.9 / 1.6).abs() < 0.1);
+        let seis = evaluate(&WoodDiaphragmInput {
+            earth_basis: EarthBasis::Seismic,
+            ..WoodDiaphragmInput::simple_example()
+        })
+        .unwrap();
+        assert!((seis.v_allow_earth_plf - 810.0 / 2.8 * 0.9 / 1.6).abs() < 0.1);
         // M = 72·40²/8 = 14400 lb-ft; T = 480 lb.
         assert!((r.chord_force_lb - 480.0).abs() < 0.5, "{}", r.chord_force_lb);
         assert!(r.passes);

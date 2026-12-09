@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -14,6 +14,7 @@
     "depth_ft": 30.0,
     "distribution": "flexible",
     "earth": [],
+    "earth_basis": "wind",
     "framing_face": "two_inch",
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
@@ -520,7 +521,7 @@
           "title": "Open-front / cantilever"
         }
       ],
-      "v_allow_earth_plf": 162.72321428571428,
+      "v_allow_earth_plf": 227.8125,
       "v_allow_seismic_plf": 289.2857142857143,
       "v_allow_wind_plf": 405.0,
       "v_earth_plf": 0.0,

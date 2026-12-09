@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -17,13 +17,14 @@
       {
         "add_plf": 0.0,
         "from_ft": 0.0,
-        "gamma_pcf": 90.0,
+        "gamma_pcf": 150.0,
         "h_ft": 6.0,
         "q_psf": 0.0,
         "span_ft": 9.0,
         "to_ft": 30.0
       }
     ],
+    "earth_basis": "wind",
     "framing_face": "two_inch",
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
@@ -117,13 +118,13 @@
         "Connections, net section at bolts, CLT, and lumber sheathing are not designed.",
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
-      "chord_force_lb": 1631.25,
+      "chord_force_lb": 2531.25,
       "collector_forces_lb": [
-        652.5,
-        2550.0,
+        1012.5,
+        3750.0,
         0.0
       ],
-      "collector_left_lb": 652.5,
+      "collector_left_lb": 1012.5,
       "collector_right_lb": 0.0,
       "combos": [
         {
@@ -152,90 +153,90 @@
         },
         {
           "basis": "flexible",
-          "chord_lb": 1350.0,
+          "chord_lb": 2250.0,
           "name": "1.0H",
-          "ratio": 0.8296296296296296,
+          "ratio": 0.9876543209876543,
           "reactions_lb": [
-            5400.0,
-            5400.0,
+            9000.0,
+            9000.0,
             0.0
           ],
-          "v_max_plf": 180.0
+          "v_max_plf": 300.0
         },
         {
           "basis": "flexible",
-          "chord_lb": 1631.25,
+          "chord_lb": 2531.25,
           "name": "0.6W + 1.0H",
-          "ratio": 0.4027777777777778,
+          "ratio": 0.625,
           "reactions_lb": [
-            6525.0,
-            7650.0,
+            10125.0,
+            11250.0,
             1125.0
           ],
-          "v_max_plf": 217.5
+          "v_max_plf": 337.5
         },
         {
           "basis": "flexible",
-          "chord_lb": 528.75,
+          "chord_lb": 1068.75,
           "name": "0.6H − 0.6W",
-          "ratio": 0.13055555555555556,
+          "ratio": 0.2638888888888889,
           "reactions_lb": [
-            2115.0,
-            990.0,
+            4275.0,
+            3150.0,
             -1125.0
           ],
-          "v_max_plf": 70.5
+          "v_max_plf": 142.5
         },
         {
           "basis": "flexible",
-          "chord_lb": 1558.6875,
+          "chord_lb": 2458.6875,
           "name": "0.7E + 1.0H",
-          "ratio": 0.5388055555555555,
+          "ratio": 0.8499166666666667,
           "reactions_lb": [
-            6234.75,
-            7069.5,
+            9834.75,
+            10669.5,
             834.75
           ],
-          "v_max_plf": 207.825
+          "v_max_plf": 327.825
         },
         {
           "basis": "flexible",
-          "chord_lb": 601.3125,
+          "chord_lb": 1141.3125,
           "name": "0.6H − 0.7E",
-          "ratio": 0.2078611111111111,
+          "ratio": 0.3945277777777778,
           "reactions_lb": [
-            2405.25,
-            1570.5,
+            4565.25,
+            3730.5,
             -834.75
           ],
-          "v_max_plf": 80.175
+          "v_max_plf": 152.175
         }
       ],
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.021568892045454546,
-      "demand_capacity_ratio": 0.8296296296296296,
+      "demand_capacity_ratio": 0.9876543209876543,
       "distribution": "flexible",
       "ga_kip_in": 15.0,
       "governing_combination": "1.0H",
       "lines": [
         {
-          "collector_lb": 652.5,
+          "collector_lb": 1012.5,
           "governing": "0.6W + 1.0H (flexible)",
           "label": "A",
-          "reaction_lb": 6525.0,
+          "reaction_lb": 10125.0,
           "rigidity": 24.0,
           "wall_length_ft": 24.0,
-          "wall_shear_plf": 271.875,
+          "wall_shear_plf": 421.875,
           "x_ft": 0.0
         },
         {
-          "collector_lb": 2550.0,
+          "collector_lb": 3750.0,
           "governing": "0.6W + 1.0H (flexible)",
           "label": "B",
-          "reaction_lb": 7650.0,
+          "reaction_lb": 11250.0,
           "rigidity": 10.0,
           "wall_length_ft": 10.0,
-          "wall_shear_plf": 765.0,
+          "wall_shear_plf": 1125.0,
           "x_ft": 30.0
         },
         {
@@ -288,8 +289,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "Totals: W = 7500 lb; E = 4770 lb; H = 10800 lb",
-          "subst": "L = 60.0 ft; W = 30.0 ft; wall lines A at 0.0, B at 30.0, C at 60.0; W: 25.0 psf × 5.0 ft + 0 = 125.0 plf; E: 0.150 × (15.0 psf × 30.0 ft + 80 plf) = 79.5 plf; H: 90 pcf × 6.00³ / (6 × 9.00) + 0 psf × 6.00² / (2 × 9.00) + 0 = 360.0 plf",
+          "result": "Totals: W = 7500 lb; E = 4770 lb; H = 18000 lb",
+          "subst": "L = 60.0 ft; W = 30.0 ft; wall lines A at 0.0, B at 30.0, C at 60.0; W: 25.0 psf × 5.0 ft + 0 = 125.0 plf; E: 0.150 × (15.0 psf × 30.0 ft + 80 plf) = 79.5 plf; H: 150 pcf × 6.00³ / (6 × 9.00) + 0 psf × 6.00² / (2 × 9.00) + 0 = 600.0 plf",
           "title": "Diaphragm geometry and loads"
         },
         {
@@ -317,7 +318,7 @@
               "title": "Accidental torsion"
             }
           ],
-          "result": "Governing 1.0H (flexible): R = A 5400, B 5400, C 0 lb",
+          "result": "Governing 1.0H (flexible): R = A 9000, B 9000, C 0 lb",
           "subst": "Rigidity k = A 24.0, B 10.0, C 30.0; x_R = —",
           "title": "Load to the wall lines"
         },
@@ -334,8 +335,8 @@
               "title": "Sheathed wood-frame diaphragms — beam analogy"
             }
           ],
-          "result": "Chord force T = 1631 lb (largest over combinations)",
-          "subst": "Wind 0.6W v = 37.5 plf; seismic 0.7E v = 27.8 plf; earth 1.0H v = 180.0 plf",
+          "result": "Chord force T = 2531 lb (largest over combinations)",
+          "subst": "Wind 0.6W v = 37.5 plf; seismic 0.7E v = 27.8 plf; earth 1.0H v = 300.0 plf",
           "title": "Unit shear and chord force"
         },
         {
@@ -442,10 +443,10 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.8296296296296296,
-            "text": "180.0 / 217.0 = 0.83"
+            "ratio": 0.9876543209876543,
+            "text": "300.0 / 303.8 = 0.99"
           },
-          "formula": "v_allow,earth = (vn,adj / 2.8) × (CD_perm / CD_short); demand from 1.0H",
+          "formula": "v_allow,earth = (vn,adj / 2.0) × (CD_perm / CD_short) = (1080 / 2.0) × (0.9 / 1.6), wind basis vn/2.0 × 0.9/1.6; demand from 1.0H",
           "n": "3.4",
           "note": "",
           "refs": [
@@ -453,18 +454,18 @@
               "confirm": true,
               "loc": "SDPWS 2021 4.1.4",
               "source": "Awc",
-              "title": "ASD reduction for permanent earth pressure"
+              "title": "ASD reduction for permanent earth pressure (basis chosen by the engineer; SDPWS 4.1.4 gives 2.0 wind, 2.8 seismic)"
             }
           ],
-          "result": "D/C = 0.83",
-          "subst": "v_demand = 180.0 plf; v_allow = 217.0 plf",
+          "result": "D/C = 0.99",
+          "subst": "v_demand = 300.0 plf; v_allow = 303.8 plf",
           "title": "Earth unit shear (ASD)"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.3,
-            "text": "provided 4.00 ft ≥ required 1.20 ft"
+            "ratio": 0.9000000000000004,
+            "text": "provided 4.00 ft ≥ required 3.60 ft"
           },
           "formula": "Zone A covers every x where v(x) > v_allow of the Zone B schedule, measured from the nearest wall line",
           "n": "3.5",
@@ -477,8 +478,8 @@
               "title": "Boundary nailing zones"
             }
           ],
-          "result": "1.20 ft required",
-          "subst": "required = 1.20 ft; provided = 4.00 ft",
+          "result": "3.60 ft required",
+          "subst": "required = 3.60 ft; provided = 4.00 ft",
           "title": "Nailing Zone A length"
         },
         {
@@ -494,15 +495,15 @@
               "title": "Collector elements and connections"
             }
           ],
-          "result": "Governing collector force 2550 lb",
-          "subst": "Wall-line collectors: A 652 lb, B 2550 lb, C 0 lb; Ω0 = 1",
+          "result": "Governing collector force 3750 lb",
+          "subst": "Wall-line collectors: A 1012 lb, B 3750 lb, C 0 lb; Ω0 = 1",
           "title": "Collector forces"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.1432806324110672,
-            "text": "P / P' = 0.14"
+            "ratio": 0.22233201581027667,
+            "text": "P / P' = 0.22"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.2",
@@ -528,14 +529,14 @@
             }
           ],
           "result": "P' = 11385 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 1631 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 2531 lb",
           "title": "Chord gross-section tension / compression"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.22397891963109354,
-            "text": "P / P' = 0.22"
+            "ratio": 0.32938076416337286,
+            "text": "P / P' = 0.33"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.3",
@@ -561,7 +562,7 @@
             }
           ],
           "result": "P' = 11385 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 2550 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 3750 lb",
           "title": "Collector gross-section tension / compression"
         },
         {
@@ -622,29 +623,29 @@
           "title": "Open-front / cantilever"
         }
       ],
-      "v_allow_earth_plf": 216.96428571428572,
+      "v_allow_earth_plf": 303.75,
       "v_allow_seismic_plf": 385.7142857142857,
       "v_allow_wind_plf": 540.0,
-      "v_earth_plf": 180.0,
+      "v_earth_plf": 300.0,
       "v_seismic_plf": 27.825,
       "v_wind_plf": 37.5,
       "vn_plf": 1080.0,
-      "zone_a_required_ft": 1.2
+      "zone_a_required_ft": 3.6000000000000014
     },
     "governing": [
       {
         "label": "Diaphragm",
-        "ratio": 0.8296296296296296,
+        "ratio": 0.9876543209876543,
         "ok": true
       },
       {
         "label": "Sheathing",
-        "ratio": 0.8296296296296296,
+        "ratio": 0.9876543209876543,
         "ok": true
       },
       {
         "label": "Zone A",
-        "ratio": 0.3,
+        "ratio": 0.9000000000000004,
         "ok": true
       },
       {
@@ -654,12 +655,12 @@
       },
       {
         "label": "Chord",
-        "ratio": 0.1432806324110672,
+        "ratio": 0.22233201581027667,
         "ok": true
       },
       {
         "label": "Collector",
-        "ratio": 0.22397891963109354,
+        "ratio": 0.32938076416337286,
         "ok": true
       }
     ],
