@@ -40,6 +40,7 @@ crates/ses-wgpu       drafting window GPU side (wgpu): grid shader, renderer, of
 crates/ses-wgpu-web   drafting window in a browser/webview (wasm, WebGPU); built pkg/ served by ses-server
 crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims
 crates/ses-check      shared calculation language (sheets, load cases, material traits)
+crates/ses-building   the one catalog of the building: systems, assemblies, elements, parts
 crates/ses-criteria   IBC / IRC / ASCE 7 design criteria and load combinations
 crates/ses-concrete   ACI 318-19 section capacity
 crates/ses-wood       AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear walls

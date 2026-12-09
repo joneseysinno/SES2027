@@ -1,13 +1,16 @@
-//! The building as connected parts (ADR 0013).
+//! The building's systems, stored under their older name (ADR 0013, ADR 0034).
 //!
-//! A part describes one feature: a foundation, a floor, one wall (one per
-//! side, so an L or an odd shape is just more walls), a roof, or a post
-//! line. A part holds only what is true of it alone. **Where it is comes
-//! from its relationships**: walls sit on a floor, a roof sits on walls, a
-//! porch roof is attached to a wall 1 ft below the eave, a garage
-//! foundation is beside the house foundation. Only a root foundation has a
-//! position of its own, and only when it is locked (`at`); otherwise it is
-//! at the origin.
+//! A foundation, a floor, one wall (one per side, so an L is more walls),
+//! a roof, a beam, or a post line is a system: the structure the forces
+//! act on. [`PartKind::thing`] says which [`ses_building::Thing`] that is.
+//! A header, a window, or a joist is not one of these records. Criteria
+//! (the site and the building specifics) determines the forces on a system
+//! and does not define a second wall. A system holds only what is true of
+//! it alone. **Where it is comes from its relationships**: walls sit on a
+//! floor, a roof sits on walls, a porch roof is attached to a wall 1 ft
+//! below the eave, a garage foundation is beside the house foundation.
+//! Only a root foundation has a position of its own, and only when it is
+//! locked (`at`); otherwise it is at the origin.
 //!
 //! [`Structure::resolve`] walks the relationships and gives every part a
 //! box: plan rectangle, bottom and top elevation, and the number of stories
@@ -128,7 +131,9 @@ impl FoundationForm {
     }
 }
 
-/// What a part is, and the numbers that belong to it alone.
+/// Which system this record is, and the numbers that belong to it alone.
+/// The stored name is still `kind` (ADR 0013). The catalog name is
+/// [`ses_building::Thing`], from [`PartKind::thing`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PartKind {
@@ -213,6 +218,19 @@ pub enum PartKind {
 }
 
 impl PartKind {
+    /// The one catalog entry for this system. A header is never a `PartKind`.
+    pub fn thing(&self) -> ses_building::Thing {
+        match self {
+            Self::Foundation { .. } => ses_building::Thing::Foundation,
+            Self::Footing { .. } => ses_building::Thing::Footing,
+            Self::Floor { .. } => ses_building::Thing::Floor,
+            Self::Wall { .. } => ses_building::Thing::Wall,
+            Self::Roof { .. } => ses_building::Thing::Roof,
+            Self::Beam { .. } => ses_building::Thing::Beam,
+            Self::Posts { .. } => ses_building::Thing::PostLine,
+        }
+    }
+
     pub fn label(&self) -> &'static str {
         match self {
             Self::Foundation { .. } => "Foundation",
@@ -831,6 +849,40 @@ impl Structure {
 mod tests {
     use super::*;
     use crate::geometry::{BuildingGeometry, steps};
+    use ses_building::{Rank, Thing};
+
+    #[test]
+    fn every_stored_system_is_a_system_in_the_catalog() {
+        let kinds = [
+            PartKind::Foundation {
+                form: FoundationForm::Slab,
+                length: 1.0,
+                width: 1.0,
+                top_ft: 0.0,
+                at: None,
+            },
+            PartKind::Footing { width_ft: 1.0, thickness_ft: 1.0, bottom_ft: 1.0 },
+            PartKind::Floor { thickness_ft: 1.0 },
+            PartKind::Wall { side: Side::South, height_ft: 9.0, parapet_ft: 0.0 },
+            PartKind::Roof {
+                form: RoofForm::Gable,
+                pitch: 6.0,
+                ridge: Axis::X,
+                reversed: false,
+                heel_ft: 0.0,
+                overhang: Overhangs::default(),
+                surface: None,
+            },
+            PartKind::Beam { depth_ft: 1.0 },
+            PartKind::posts(2),
+        ];
+        for kind in &kinds {
+            assert_eq!(kind.thing().rank(), Rank::System, "{}", kind.label());
+        }
+        assert_eq!(kinds[3].thing(), Thing::Wall);
+        assert_eq!(kinds[5].thing(), Thing::Beam);
+        assert_eq!(kinds[6].thing(), Thing::PostLine);
+    }
 
     fn house() -> Structure {
         let mut s = Structure::default();

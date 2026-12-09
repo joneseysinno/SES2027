@@ -16,6 +16,7 @@ crates fit together. Then:
 | [architecture/units.md](architecture/units.md) | You store, print, type or compare a length, or draw a grid. |
 | [architecture/drafting-window.md](architecture/drafting-window.md) | You work on the drafting window: camera, grid, picking, snapping, the WebGPU renderer and its wasm build. |
 | [architecture/calculations.md](architecture/calculations.md) | You add or change a calculator, or show calculations in a suite. |
+| [architecture/building.md](architecture/building.md) | You add a wall, a beam, a header, an opening, or any other part of the building. One catalog. |
 | [codes/README.md](codes/README.md) | You cite a code clause, need a code coefficient, or add an edition. [codes/verify.md](codes/verify.md) is the check list. |
 | [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
 

@@ -148,3 +148,29 @@ fn every_template_cite_is_in_the_code_library() {
         }
     }
 }
+
+#[test]
+fn derived_members_name_a_catalog_thing() {
+    use ses_building::{Rank, Thing};
+    assert_eq!(MemberKind::Header.thing(), Thing::Header);
+    assert_eq!(MemberKind::Header.thing().rank(), Rank::Element);
+    assert_eq!(MemberKind::Doubled.thing(), Thing::Joist);
+    assert_eq!(MemberKind::Tail.thing(), Thing::Joist);
+    assert_eq!(MemberKind::Beam.thing(), Thing::Beam);
+    assert_eq!(MemberKind::Beam.thing().rank(), Rank::System);
+    assert_eq!(MemberKind::Trimmer.thing(), Thing::Trimmer);
+    for kind in [
+        MemberKind::Joist,
+        MemberKind::Doubled,
+        MemberKind::Trimmer,
+        MemberKind::Header,
+        MemberKind::Tail,
+        MemberKind::Rim,
+        MemberKind::Blocking,
+        MemberKind::Beam,
+    ] {
+        let _ = kind.thing();
+    }
+    assert_eq!(LayerKind::Sheathing.thing(), Some(Thing::Sheathing));
+    assert_eq!(LayerKind::Other.thing(), None);
+}

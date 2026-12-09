@@ -8,6 +8,7 @@ publish.workspace = true
 description = "Framing systems: floor templates with layers, details and rules, expanded into members, checked, scheduled and drawn"
 
 [dependencies]
+ses-building = { workspace = true }
 ses-calc = { workspace = true }
 ses-wood = { workspace = true }
 serde = { workspace = true }

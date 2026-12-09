@@ -400,6 +400,9 @@ impl LiveLoadOccupancy {
     }
 }
 
+/// A load category on a criteria surface: the dead and live that help
+/// determine the forces. `Wall` here is the exterior-wall load, not the
+/// wall system (`ses_building::Thing::Wall`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceKind {

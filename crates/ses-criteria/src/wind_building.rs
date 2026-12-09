@@ -4,7 +4,8 @@
 //! directional procedure (Ch. 27) otherwise (both are shown), and
 //! components and cladding pressures (Ch. 30). Coefficients and
 //! equations come from the adopted edition in the code library; Rust only
-//! picks cases and adds up forces.
+//! picks cases and adds up forces. The blocks are the roof systems'
+//! projection. This sheet does not declare a wall or a roof of its own.
 
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Item, Sketch, View};

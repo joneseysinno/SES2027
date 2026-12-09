@@ -1,10 +1,13 @@
 //! The building as one node tree, placed by relationships (ADR 0018).
 //!
-//! The top of the tree is the building of ADR 0013 (`ses_criteria::parts`):
+//! The top of the tree is the building's systems (ADR 0013, ADR 0034):
 //! foundations, floors, walls, roofs, beams and post lines, placed by `on`,
-//! `attached`, `held` and `beside`. Under each of those assemblies hang its
-//! elements (rims, joists, beams, headers, studs, plates, trusses, rafters),
-//! layers (sheathing) and parts (one piece: a ply).
+//! `attached`, `held` and `beside`. They are still stored as
+//! `ses_criteria::parts` until those nodes are split from the criteria
+//! document. What a node is in the one catalog is [`Kind::thing`]. Under a
+//! system hang its elements (rims, joists, headers, studs, plates, trusses,
+//! rafters, openings) and parts (one piece: a ply). Sheathing and finish
+//! are covering elements; the solver still places them as a layer.
 //!
 //! No node stores where it is. A node has a parent (what it belongs to) and
 //! sizes; **relationships** between named faces place it:
@@ -192,6 +195,28 @@ impl Kind {
             Kind::Sheathing | Kind::Finish => Level::Layer,
             Kind::Ply => Level::Part,
             _ => Level::Element,
+        }
+    }
+
+    /// The one catalog entry. A beam here is the beam system. A header is
+    /// an element of the wall or floor it belongs to. Sheathing is an
+    /// element even though [`Kind::level`] places it as a layer.
+    pub fn thing(self) -> ses_building::Thing {
+        match self {
+            Kind::Rim => ses_building::Thing::Rim,
+            Kind::Joist => ses_building::Thing::Joist,
+            Kind::Beam => ses_building::Thing::Beam,
+            Kind::Header => ses_building::Thing::Header,
+            Kind::Blocking => ses_building::Thing::Blocking,
+            Kind::Plate => ses_building::Thing::Plate,
+            Kind::Stud => ses_building::Thing::Stud,
+            Kind::Truss => ses_building::Thing::Truss,
+            Kind::Rafter => ses_building::Thing::Rafter,
+            Kind::Post => ses_building::Thing::Post,
+            Kind::Sheathing => ses_building::Thing::Sheathing,
+            Kind::Finish => ses_building::Thing::Finish,
+            Kind::Ply => ses_building::Thing::Ply,
+            Kind::Opening => ses_building::Thing::Opening,
         }
     }
 }
