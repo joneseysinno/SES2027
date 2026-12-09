@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{WindMethod, evaluate_wind_building};
 use ses_ui::{
-    Banner, EmptyState, EngineerInput, Page, Pod, Tone, bump_generation, use_action,
+    Banner, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation, use_action,
     use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -45,9 +45,9 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "Building wind",
+            Pod { collapsible: true, stack: true, title: "Building wind",
                 p { class: "muted", "Wind speed, exposure, Kzt and elevation are on Site criteria; blocks on Building geometry." }
-                div { class: "pod-grid3",
+                Inputs {
                     label { class: "field",
                         span { "Enclosure (Table 26.13-1)" }
                         select {
@@ -93,12 +93,14 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                         Banner { tone: Tone::Warn, message: s.notes.join(" ") }
                     }
                     for v in s.views.iter() {
-                        Pod { key: "{v.id}", title: v.title.clone(),
-                            SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                        Pod { collapsible: true, stack: true, key: "{v.id}", title: v.title.clone(),
+                            Wide {
+                                SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                            }
                         }
                     }
                     for pod in s.pods.iter() {
-                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod: pod.clone() }
                         }
                     }

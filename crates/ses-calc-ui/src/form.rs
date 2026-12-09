@@ -1,25 +1,23 @@
 //! A calculator's input screen generated from its description
 //! (`ses_calc::Schema`): one widget per input chosen by its kind, groups in
-//! the method's layout, live governing ratios beside the groups that drive
-//! them, and the method's parametric sketch with click-to-focus both ways.
+//! one stack of collapsible pods, live governing ratios on the group header,
+//! and the method's parametric sketch with click-to-focus both ways.
 //!
 //! Nothing here knows a particular calculator. The page owns the input JSON
 //! and applies each edit through the method (`Method::edit`), so rules that
 //! tie inputs together stay in the method, and the same description renders
 //! on every platform.
 
-
-
 use crate::SketchView;
 
 use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::Governing;
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace};
+use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema};
 use ses_calc::sketch::Sketch;
 use ses_calc::units::{convert, metric as metric_unit};
 
-use ses_ui::{Citation, EngineerInput};
+use ses_ui::{Citation, EngineerInput, Inputs, Pod, Wide};
 
 const CSS: &str = r#"
 .cf { display: flex; flex-direction: column; gap: 14px; }
@@ -27,12 +25,6 @@ const CSS: &str = r#"
 .cf-bar .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
 .cf-bar .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
 .cf-bar .seg button.on { background: var(--accent, #2b6cb0); color: #fff; }
-.cf-cols { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
-.cf-col { flex: 1 1 340px; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-.cf-group { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 10px 12px; background: var(--panel, transparent); }
-.cf-group > header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-.cf-group > header h4 { margin: 0; font-size: 14px; flex: 1 1 auto; }
-.cf-group > p.note { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
 .cf-chip { font-size: 11px; border: 1px solid var(--line, #ccc); border-radius: 10px; padding: 1px 7px; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background .12s; }
 .cf-chip.bad { color: #c0392b; border-color: #c0392b; }
 .cf-chip.lit { background: var(--accent, #2b6cb0); color: #fff; border-color: transparent; }
@@ -100,7 +92,10 @@ pub fn CalcForm(
 
     let lit_path = hovered().or(focused());
     let lit_spec = lit_path.as_deref().and_then(|p| schema.input(p)).cloned();
-    let lit_checks: Vec<String> = lit_spec.as_ref().map(|s| s.drives.clone()).unwrap_or_default();
+    let lit_checks: Vec<String> = lit_spec
+        .as_ref()
+        .map(|s| s.drives.clone())
+        .unwrap_or_default();
     let problems = schema.validate(&value);
     let hidden_advanced = schema
         .inputs
@@ -108,18 +103,9 @@ pub fn CalcForm(
         .filter(|i| i.advanced && i.applies(&value))
         .count();
 
-    // Columns: the method's layout, with any group it forgot appended.
-    let layout = layout.as_ref().or(schema.layout.as_ref());
-    let mut columns: Vec<Vec<String>> = match layout {
-        Some(l) if !l.columns.is_empty() => l.columns.clone(),
-        _ => vec![schema.groups.iter().map(|g| g.id.clone()).collect()],
-    };
-    for g in &schema.groups {
-        if !columns.iter().flatten().any(|id| id == &g.id) {
-            columns.last_mut().expect("one column").push(g.id.clone());
-        }
-    }
-    let place = layout.map(|l| l.sketch).unwrap_or_default();
+    // Groups stack in schema order. `layout` (columns, sketch side) stays on
+    // the method as data; this screen does not place groups side by side.
+    let _layout = layout.as_ref().or(schema.layout.as_ref());
 
     let pick = move |path: String| {
         more.set(true);
@@ -165,25 +151,28 @@ pub fn CalcForm(
                 (g, lit)
             })
             .collect();
+        let chips_el = rsx! {
+            for (c , lit) in chips {
+                span {
+                    class: match (lit, c.ok) {
+                        (true, _) => "cf-chip lit",
+                        (false, false) => "cf-chip bad",
+                        _ => "cf-chip",
+                    },
+                    title: "Governing {c.label} ratio (demand / capacity)",
+                    "{c.label} {pct(c.ratio)}"
+                }
+            }
+        };
         rsx! {
-            section { class: "cf-group", key: "{g.id}",
-                header {
-                    h4 { "{g.label}" }
-                    for (c , lit) in chips {
-                        span {
-                            class: match (lit, c.ok) {
-                                (true, _) => "cf-chip lit",
-                                (false, false) => "cf-chip bad",
-                                _ => "cf-chip",
-                            },
-                            title: "Governing {c.label} ratio (demand / capacity)",
-                            "{c.label} {pct(c.ratio)}"
-                        }
-                    }
-                }
-                if let Some(note) = &g.note {
-                    p { class: "note", "{note}" }
-                }
+            Pod {
+                key: "{g.id}",
+                collapsible: true,
+                stack: true,
+                title: g.label.clone(),
+                note: g.note.clone(),
+                commands: chips_el,
+                Inputs {
                 for spec in rows {
                     InputRow {
                         key: "{spec.path}",
@@ -197,17 +186,10 @@ pub fn CalcForm(
                         on_edit: move |e| on_edit.call(e),
                     }
                 }
+                }
             }
         }
     };
-
-    let groups_of = |ids: &Vec<String>| -> Vec<Group> {
-        ids.iter()
-            .filter_map(|id| schema.groups.iter().find(|g| &g.id == id))
-            .cloned()
-            .collect()
-    };
-    let last = columns.len().saturating_sub(1);
 
     rsx! {
         style { {CSS} }
@@ -220,20 +202,13 @@ pub fn CalcForm(
                 }
                 span { "Stored in US units; SI is shown and typed, then converted." }
             }
-            if place == SketchPlace::Top {
-                {sketch_el.clone()}
-            }
-            div { class: "cf-cols",
-                for (ix , col) in columns.iter().enumerate() {
-                    div { class: "cf-col", key: "{ix}",
-                        if place == SketchPlace::Side && ix == last {
-                            {sketch_el.clone()}
-                        }
-                        for g in groups_of(col) {
-                            {render_group(&g)}
-                        }
-                    }
+            if let Some(sketch_el) = sketch_el {
+                Pod { collapsible: true, stack: true, title: "Drawing",
+                    Wide { {sketch_el} }
                 }
+            }
+            for g in schema.groups.iter() {
+                {render_group(g)}
             }
             if hidden_advanced > 0 {
                 button {
@@ -266,12 +241,26 @@ fn InputRow(
         None => spec.label.clone(),
     };
     let widget = match &spec.kind {
-        Kind::Number { unit, min, max, optional, .. } => {
-            let shown_unit = if metric { metric_unit(unit).to_string() } else { unit.clone() };
+        Kind::Number {
+            unit,
+            min,
+            max,
+            optional,
+            ..
+        } => {
+            let shown_unit = if metric {
+                metric_unit(unit).to_string()
+            } else {
+                unit.clone()
+            };
             let to_shown = |v: f64| convert(v, unit, &shown_unit).unwrap_or(v);
             let shown = value.as_f64().map(to_shown);
             let limits = match (min, max) {
-                (Some(a), Some(b)) => format!("Between {} and {} {shown_unit}.", nice(to_shown(*a)), nice(to_shown(*b))),
+                (Some(a), Some(b)) => format!(
+                    "Between {} and {} {shown_unit}.",
+                    nice(to_shown(*a)),
+                    nice(to_shown(*b))
+                ),
                 (Some(a), None) => format!("At least {} {shown_unit}.", nice(to_shown(*a))),
                 (None, Some(b)) => format!("At most {} {shown_unit}.", nice(to_shown(*b))),
                 (None, None) => String::new(),

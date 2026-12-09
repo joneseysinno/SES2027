@@ -679,7 +679,7 @@ fn splitting_a_repeat_makes_one_copy_its_own_record() {
     assert!(d.split("P4", 3).is_err());
 }
 
-// --- shapes by name (ADR 0030) ------------------------------------------
+// --- shapes by name (ADR 0031) ------------------------------------------
 
 fn member(
     on: Option<&str>,

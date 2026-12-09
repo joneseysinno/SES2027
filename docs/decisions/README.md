@@ -47,4 +47,5 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0027](0027-parts-from-scratch-and-a-3d-mouse.md) | Parts made from scratch in the drafting window; a 3D mouse | Accepted 2026-12-08 |
 | [0028](0028-assemblies-and-systems-from-elements.md) | Assemblies and systems made from elements; copies and repeats | Accepted 2026-12-08 |
 | [0029](0029-flush-up-to-centred-relationships.md) | Flush, up to and centred: relationships after a part's place; splitting a repeat | Accepted 2026-12-09 |
-| [0030](0030-shapes-as-part-bodies.md) | Steel shapes and lumber as part bodies; the Member tool | Accepted 2026-12-09 |
+| [0030](0030-analysis-sheet-layout.md) | Analysis sheets: the page scrolls, pods collapse, inputs sit in one centered column | Accepted 2026-12-09 |
+| [0031](0031-shapes-as-part-bodies.md) | Steel shapes and lumber as part bodies; the Member tool | Accepted 2026-12-09 |

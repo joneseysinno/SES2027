@@ -1,17 +1,17 @@
 //! Wood shear wall calculator workbench.
 
-use dioxus::prelude::*;
-use ses_ui::{
-    Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone, bump_generation,
-    use_page_generation, use_sheet,
-};
-use suite_analysis::dto::*;
 use calc_wood_lateral::shearwall::{
     CommonNail, DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, FramingFace,
     GypsumEdgeSpacing, GypsumFastener, GypsumOrientation, GypsumThickness, ID, LumberLayout,
     Nominal, Opening, PanelGrade, PanelMaterial, PanelThickness, PlasterFastener, PlasterSpacing,
     SheathingFace, Species, Step, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
 };
+use dioxus::prelude::*;
+use ses_ui::{
+    Banner, Button, Commands, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide,
+    bump_generation, use_page_generation, use_sheet,
+};
+use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
@@ -42,13 +42,11 @@ const CSS: &str = r#"
 .wsw .check em { margin-left: auto; font-style: normal; }
 .wsw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
 .wsw .field select { width: 100%; box-sizing: border-box; }
-.wsw .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .wsw .listitem { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .wsw label.chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
 "#;
 
-const REVIEW_NOTICE: &str =
-    "Design aid only. Confirm tabulated values and citations against the printed SDPWS / NDS before relying on these results.";
+const REVIEW_NOTICE: &str = "Design aid only. Confirm tabulated values and citations against the printed SDPWS / NDS before relying on these results.";
 
 #[component]
 pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
@@ -150,8 +148,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             div { class: "wsw",
                 style { {CSS} }
-                Pod { title: "Method",
-                    Fields {
+                Pod { collapsible: true, stack: true, title: "Method",
+                    Inputs {
                         div { class: "field",
                             label { "Design method" }
                             select {
@@ -178,8 +176,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Geometry",
-                    div { class: "row2",
+                Pod { collapsible: true, stack: true, title: "Geometry",
+                    Inputs {
                         EngineerInput {
                             label: "Wall length L", unit: "ft", value: Some(i.length_ft),
                             on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().length_ft = x; },
@@ -191,10 +189,10 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Openings",
+                Pod { collapsible: true, stack: true, title: "Openings",
                     for (idx, o) in i.openings.clone().into_iter().enumerate() {
                         div { class: "listitem", key: "{idx}",
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "x from left", unit: "ft", value: Some(o.x_ft),
                                     on_value: move |v: Option<f64>| {
@@ -208,7 +206,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                                     },
                                 }
                             }
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "Sill height", unit: "ft", value: Some(o.sill_ft),
                                     on_value: move |v: Option<f64>| {
@@ -246,8 +244,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Loads (strength-level)",
-                    div { class: "row2",
+                Pod { collapsible: true, stack: true, title: "Loads (strength-level)",
+                    Inputs {
                         EngineerInput {
                             label: "Wind W", unit: "lb", value: Some(i.wind_lb),
                             on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().wind_lb = x; },
@@ -264,14 +262,14 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Side A sheathing",
+                Pod { collapsible: true, stack: true, title: "Side A sheathing",
                     SheathingEditor {
                         face: i.side_a.clone(),
                         on_change: move |f| { inp.write().side_a = f; },
                     }
                 }
 
-                Pod { title: "Side B sheathing (optional)",
+                Pod { collapsible: true, stack: true, title: "Side B sheathing (optional)",
                     label { class: "chk",
                         input {
                             r#type: "checkbox",
@@ -295,8 +293,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "End post",
-                    Fields {
+                Pod { collapsible: true, stack: true, title: "End post",
+                    Inputs {
                         div { class: "field",
                             label { "Species" }
                             select {
@@ -326,7 +324,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         }
                     }
-                    div { class: "row2",
+                    Inputs {
                         EngineerInput {
                             label: "Plies", value: Some(i.end_post_plies as f64),
                             on_value: move |v: Option<f64>| if let Some(x) = v {
@@ -345,13 +343,13 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Anchorage",
+                Pod { collapsible: true, stack: true, title: "Anchorage",
                     EngineerInput {
                         label: "Anchorage slip Δa", unit: "in", value: Some(i.delta_a_in),
                         summary: "Zero ignores hold-down slip in Eq. 4.3-1.",
                         on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().delta_a_in = x; },
                     }
-                    div { class: "row2",
+                    Inputs {
                         EngineerInput {
                             label: "Bolt allowable", unit: "lb", optional: true, value: i.bolt_allowable_lb,
                             on_value: move |v: Option<f64>| { inp.write().bolt_allowable_lb = v; },
@@ -363,8 +361,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Drift (optional)",
-                    div { class: "row2",
+                Pod { collapsible: true, stack: true, title: "Drift (optional)",
+                    Inputs {
                         EngineerInput {
                             label: "Cd", optional: true, value: i.cd,
                             on_value: move |v: Option<f64>| { inp.write().cd = v; },
@@ -380,7 +378,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Examples",
+                Pod { collapsible: true, stack: true, title: "Examples",
                     Commands {
                         Button {
                             onclick: move |_| inp.set(WoodShearwallInput::simple_example()),
@@ -421,7 +419,8 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                 }
             },
             div { class: "wsw",
-                Pod { title: "Result",
+                Pod { collapsible: true, stack: true, title: "Result",
+                    Wide {
                     if let Some(e) = preview_error.clone() {
                         Banner { tone: Tone::Bad, message: e }
                     }
@@ -434,6 +433,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                                 WoodShearwallResultView { result: result.clone() }
                             },
                         }
+                    }
                     }
                 }
             }
@@ -453,7 +453,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
     let face = std::rc::Rc::new(face);
 
     rsx! {
-        Fields {
+        Inputs {
             div { class: "field",
                 label { "Material" }
                 select {
@@ -506,7 +506,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
             SheathingFace::WoodStructuralPanel {
                 grade, material, thickness, nail, spacing, face: framing, blocked, inside_face_holdown,
             } => rsx! {
-                Fields {
+                Inputs {
                     div { class: "field",
                         label { "Panel grade" }
                         select {
@@ -672,7 +672,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                 }
             },
             SheathingFace::Gypsum { thickness, fastener, edge_spacing, blocked, orientation } => rsx! {
-                Fields {
+                Inputs {
                     div { class: "field",
                         label { "Thickness" }
                         select {
@@ -766,7 +766,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                 }
             },
             SheathingFace::Fiberboard { thickness, spacing } => rsx! {
-                Fields {
+                Inputs {
                     div { class: "field",
                         label { "Thickness" }
                         select {
@@ -811,7 +811,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                 }
             },
             SheathingFace::Plaster { fastener, spacing } => rsx! {
-                Fields {
+                Inputs {
                     div { class: "field",
                         label { "Fastener" }
                         select {
@@ -851,7 +851,7 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                 }
             },
             SheathingFace::Lumber { layout } => rsx! {
-                Fields {
+                Inputs {
                     div { class: "field",
                         label { "Layout" }
                         select {
@@ -901,13 +901,40 @@ fn WoodShearwallOnePage(result: WoodShearwallResult, chips: Vec<RatioChip>) -> E
 fn summary_rows(result: &WoodShearwallResult) -> Vec<(String, String)> {
     let mut rows = vec![
         ("Method".into(), result.method.label().into()),
-        ("Demand/capacity".into(), format!("{:.2}", result.demand_capacity_ratio)),
+        (
+            "Demand/capacity".into(),
+            format!("{:.2}", result.demand_capacity_ratio),
+        ),
         ("vn,adj".into(), format!("{:.0} plf", result.vn_plf)),
-        ("Wind unit shear".into(), format!("{:.1} / {:.1} plf", result.v_wind_plf, result.v_allow_wind_plf)),
-        ("Seismic unit shear".into(), format!("{:.1} / {:.1} plf", result.v_seismic_plf, result.v_allow_seismic_plf)),
-        ("Holdown tension".into(), format!("{:.0} lb", result.governing_tension_lb)),
-        ("Chord compression".into(), format!("{:.0} lb", result.governing_compression_lb)),
-        ("δ wind / seismic".into(), format!("{:.4} / {:.4} in", result.deflection_wind_in, result.deflection_seismic_in)),
+        (
+            "Wind unit shear".into(),
+            format!(
+                "{:.1} / {:.1} plf",
+                result.v_wind_plf, result.v_allow_wind_plf
+            ),
+        ),
+        (
+            "Seismic unit shear".into(),
+            format!(
+                "{:.1} / {:.1} plf",
+                result.v_seismic_plf, result.v_allow_seismic_plf
+            ),
+        ),
+        (
+            "Holdown tension".into(),
+            format!("{:.0} lb", result.governing_tension_lb),
+        ),
+        (
+            "Chord compression".into(),
+            format!("{:.0} lb", result.governing_compression_lb),
+        ),
+        (
+            "δ wind / seismic".into(),
+            format!(
+                "{:.4} / {:.4} in",
+                result.deflection_wind_in, result.deflection_seismic_in
+            ),
+        ),
     ];
     if let Some(c) = result.co {
         rows.insert(2, ("Co".into(), format!("{c:.3}")));
@@ -942,7 +969,9 @@ fn wood_shearwall_report_html(
     });
     match view {
         ResultView::OnePage => {
-            h.push_str("<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>");
+            h.push_str(
+                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
+            );
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",

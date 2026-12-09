@@ -6,26 +6,26 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{Axis, Block, DesignCriteria, RoofForm, evaluate_geometry};
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Page, Pod, Tone, bump_generation,
-    use_action, use_page_generation, use_project_scope, use_sheet,
+    Banner, Button, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
+    bump_generation, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
 
-use super::criteria_save::{use_project_criteria, ProjectCriteriaSave};
-use super::parts_editor::PartsEditor;
+use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
+use super::parts_editor::PartsEditor;
 
 const GEOMETRY_CSS: &str = r#"
 .block-card { border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .block-card.picked { border-color: var(--accent, #36c); }
-.views { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; }
+.views { display: flex; flex-direction: column; gap: 12px; }
 .views figure { margin: 0; }
 .views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
 .parts-list { margin: 8px 0; }
 .parts-list > summary { cursor: pointer; color: var(--muted, #666); }
-.parts-outline { font-size: 12px; margin: 4px 0 0 16px; padding: 0; columns: 2 320px; }
+.parts-outline { font-size: 12px; margin: 4px 0 0 16px; padding: 0; }
 "#;
 
 /// The next free block id (`b1`, `b2`...).
@@ -87,7 +87,11 @@ fn block_num(
 
 /// `/building/blocks/3/length` -> 3.
 fn picked_block(path: &str) -> Option<usize> {
-    path.strip_prefix("/building/blocks/")?.split('/').next()?.parse().ok()
+    path.strip_prefix("/building/blocks/")?
+        .split('/')
+        .next()?
+        .parse()
+        .ok()
 }
 
 #[component]
@@ -107,8 +111,12 @@ pub fn GeometryCriteriaWorkbench() -> Element {
     // describe; a porch, overhangs or a heel would be lost (ADR 0013).
     let simple = c.building.block_editable();
     let outline = c.building.parts.outline();
-    let surfaces: Vec<(String, String)> =
-        c.surfaces.iter().filter(|s| s.kind == ses_criteria::SurfaceKind::Roof).map(|s| (s.id.clone(), s.name.clone())).collect();
+    let surfaces: Vec<(String, String)> = c
+        .surfaces
+        .iter()
+        .filter(|s| s.kind == ses_criteria::SurfaceKind::Roof)
+        .map(|s| (s.id.clone(), s.name.clone()))
+        .collect();
 
     rsx! {
         style { {SHEET_CSS} }
@@ -137,7 +145,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
             }
             if simple { details { class: "parts-list",
                 summary { "Or enter simple boxes as blocks" }
-                Pod { title: "Blocks",
+                Pod { collapsible: true, stack: true, title: "Blocks",
                 p { class: "muted",
                     "Enter the building as rectangles in plan (x east, y north, from the south-west corner). "
                     "Where a block sits against a taller one the step is found for you; roof snow drifts read it."
@@ -163,7 +171,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                     div {
                         key: "{b.id}",
                         class: if picked_i == Some(i) { "block-card picked" } else { "block-card" },
-                        div { class: "pod-grid3",
+                        Inputs {
                             label { class: "field",
                                 span { "Name ({b.id})" }
                                 input {
@@ -207,7 +215,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                                 }
                             }
                         }
-                        div { class: "pod-grid3",
+                        Inputs {
                             {block_num(save, generation, i, "x (west edge)", b.x, |b, v| b.x = v)}
                             {block_num(save, generation, i, "y (south edge)", b.y, |b, v| b.y = v)}
                             {block_num(save, generation, i, "Eave height", b.eave_ft, |b, v| b.eave_ft = v)}
@@ -274,7 +282,8 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                         Banner { tone: Tone::Bad, message: s.problems.join(" ") }
                     }
                     if !s.views.is_empty() {
-                        Pod { title: "Drawings",
+                        Pod { collapsible: true, stack: true, title: "Drawings",
+                            Wide {
                             div { class: "views",
                                 for v in s.views.iter() {
                                     figure { key: "{v.id}",
@@ -287,14 +296,15 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                                     }
                                 }
                             }
+                            }
                         }
                     }
                     for pod in s.pods.iter() {
-                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod: pod.clone() }
                         }
                     }
-                    Pod { title: "Assumptions",
+                    Pod { collapsible: true, stack: true, title: "Assumptions",
                         ul { class: "muted assumptions",
                             for a in s.assumptions.iter() {
                                 li { "{a}" }

@@ -1,4 +1,4 @@
-# 0030 Steel shapes and lumber as part bodies; the Member tool
+# 0031 Steel shapes and lumber as part bodies; the Member tool
 
 Status: Accepted 2026-12-09 (step 8; aj: "next step" after ADR 0029, which
 named real shapes as the next pick).

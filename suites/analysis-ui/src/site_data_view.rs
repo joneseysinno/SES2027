@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::site_data::{SiteDataSheet, SiteProposal, current};
 use ses_criteria::{DesignCriteria, DirectionKzt};
-use ses_ui::Button;
+use ses_ui::{Button, Wide};
 
 /// Proposals with `current` and `accepted` taken from the draft being
 /// edited (the server's copy is the last save).
@@ -16,7 +16,9 @@ pub fn live_proposals(sheet: &SiteDataSheet, c: &DesignCriteria) -> Vec<SiteProp
         .cloned()
         .map(|mut p| {
             p.current = current(c, &p.key);
-            p.accepted = p.current.is_some_and(|v| (v - p.value).abs() <= 1e-9 * v.abs().max(1.0));
+            p.accepted = p
+                .current
+                .is_some_and(|v| (v - p.value).abs() <= 1e-9 * v.abs().max(1.0));
             p
         })
         .collect()
@@ -39,8 +41,20 @@ fn day(ms: i64) -> String {
 }
 
 fn fmt(v: f64, unit: &str) -> String {
-    let n = if v.abs() >= 100.0 { format!("{v:.0}") } else if unit == "°" { format!("{v:.6}") } else { format!("{v:.2}") };
-    if unit.is_empty() { n } else if unit == "°" { format!("{n}°") } else { format!("{n} {unit}") }
+    let n = if v.abs() >= 100.0 {
+        format!("{v:.0}")
+    } else if unit == "°" {
+        format!("{v:.6}")
+    } else {
+        format!("{v:.2}")
+    };
+    if unit.is_empty() {
+        n
+    } else if unit == "°" {
+        format!("{n}°")
+    } else {
+        format!("{n} {unit}")
+    }
 }
 
 #[component]
@@ -49,11 +63,18 @@ pub fn SiteDataPanel(
     proposals: Vec<SiteProposal>,
     on_accept: EventHandler<Vec<(String, f64)>>,
 ) -> Element {
-    let pending: Vec<(String, f64)> = proposals.iter().filter(|p| !p.accepted).map(|p| (p.key.clone(), p.value)).collect();
+    let pending: Vec<(String, f64)> = proposals
+        .iter()
+        .filter(|p| !p.accepted)
+        .map(|p| (p.key.clone(), p.value))
+        .collect();
     let where_ = if sheet.matched_address.is_empty() {
         format!("{:.6}, {:.6}", sheet.lat, sheet.lon)
     } else {
-        format!("{} ({:.6}, {:.6})", sheet.matched_address, sheet.lat, sheet.lon)
+        format!(
+            "{} ({:.6}, {:.6})",
+            sheet.matched_address, sheet.lat, sheet.lon
+        )
     };
     let topo = sheet.topo.clone();
     rsx! {
@@ -146,6 +167,7 @@ pub fn SiteDataPanel(
             }
             details {
                 summary { "Ground profiles (check the pick before accepting Kzt)" }
+                Wide {
                 div { class: "snow-views",
                     for v in sheet.views.iter() {
                         figure { key: "{v.id}",
@@ -153,6 +175,7 @@ pub fn SiteDataPanel(
                             SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
                         }
                     }
+                }
                 }
             }
         }
@@ -162,9 +185,19 @@ pub fn SiteDataPanel(
 #[component]
 fn DirectionRow(d: DirectionKzt, governing: bool) -> Element {
     let f = d.feature.clone();
-    let cell = |v: Option<f64>, dp: usize| v.map(|v| format!("{v:.dp$}")).unwrap_or_else(|| "—".into());
-    let failed: Vec<String> = d.checks.iter().filter(|c| !c.ok).map(|c| format!("{}: {}", c.label, c.text)).collect();
-    let why = if failed.is_empty() { d.note.clone() } else { failed.join("; ") };
+    let cell =
+        |v: Option<f64>, dp: usize| v.map(|v| format!("{v:.dp$}")).unwrap_or_else(|| "—".into());
+    let failed: Vec<String> = d
+        .checks
+        .iter()
+        .filter(|c| !c.ok)
+        .map(|c| format!("{}: {}", c.label, c.text))
+        .collect();
+    let why = if failed.is_empty() {
+        d.note.clone()
+    } else {
+        failed.join("; ")
+    };
     rsx! {
         tr { class: if governing { "governs" } else { "" },
             td { "{d.from.id()}" }

@@ -1,4 +1,4 @@
-//! Shapes you pick by name (ADR 0030): AISC steel shapes and dressed
+//! Shapes you pick by name (ADR 0031): AISC steel shapes and dressed
 //! lumber. Each has an outline (what the drafting window draws) and
 //! section properties (what a check will use).
 //!

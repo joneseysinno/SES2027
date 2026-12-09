@@ -1,16 +1,17 @@
 //! Wood diaphragm calculator workbench.
 
+use calc_wood_lateral::diaphragm::{
+    CommonNail, FramingFace, ID, LineLoad, LineLoadKind, LoadEntryMode, NailSpacing,
+    NailingZoneMode, Nominal, Opening, PanelCase, PanelGrade, PanelMaterial, PanelThickness,
+    Species, Step, WallLine, WallSegment, WoodDiaphragmInput, WoodDiaphragmResult,
+    evaluate_wood_diaphragm,
+};
 use dioxus::prelude::*;
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone, bump_generation,
-    use_page_generation, use_sheet,
+    Banner, Button, Commands, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide,
+    bump_generation, use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
-use calc_wood_lateral::diaphragm::{
-    CommonNail, FramingFace, ID, LineLoad, LineLoadKind, LoadEntryMode, NailSpacing, NailingZoneMode,
-    Nominal, Opening, PanelCase, PanelGrade, PanelMaterial, PanelThickness, Species, Step, WallLine,
-    WallSegment, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
-};
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
@@ -41,7 +42,6 @@ const CSS: &str = r#"
 .wd .check em { margin-left: auto; font-style: normal; }
 .wd .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
 .wd .field select { width: 100%; box-sizing: border-box; }
-.wd .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .wd .listitem { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .wd label.chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
 "#;
@@ -146,8 +146,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             div { class: "wd",
                 style { {CSS} }
-                Pod { title: "Geometry",
-                    div { class: "row2",
+                Pod { collapsible: true, stack: true, title: "Geometry",
+                    Inputs {
                         EngineerInput {
                             label: "Depth W", unit: "ft", value: Some(i.depth_ft),
                             on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().depth_ft = x; },
@@ -160,11 +160,11 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Wall lines",
+                Pod { collapsible: true, stack: true, title: "Wall lines",
                     p { class: "muted", "Position x from the left end. Add segments for the collector on each line." }
                     for (idx, line) in i.wall_lines.clone().into_iter().enumerate() {
                         div { class: "listitem", key: "WL{idx}",
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "x", unit: "ft", value: Some(line.x_ft),
                                     on_value: move |v: Option<f64>| {
@@ -182,7 +182,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                 }
                             }
                             for (sidx, seg) in line.segments.clone().into_iter().enumerate() {
-                                div { class: "row2", key: "S{idx}-{sidx}",
+                                Inputs { key: "S{idx}-{sidx}",
                                     EngineerInput {
                                         label: "y", unit: "ft", value: Some(seg.y_ft),
                                         on_value: move |v: Option<f64>| {
@@ -243,8 +243,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Line loads",
-                    Fields {
+                Pod { collapsible: true, stack: true, title: "Line loads",
+                    Inputs {
                         div { class: "field",
                             label { "Entry mode" }
                             select {
@@ -260,7 +260,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     p { class: "muted", "Strength-level W and E; earth H at service. The solver builds the ASD combinations." }
                     for (idx, load) in i.line_loads.clone().into_iter().enumerate() {
                         div { class: "listitem", key: "LL{idx}",
-                            Fields {
+                            Inputs {
                                 div { class: "field",
                                     label { "Type" }
                                     select {
@@ -284,7 +284,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                     }
                                 }
                             }
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "Intensity", unit: if i.load_mode == LoadEntryMode::Psf { "psf" } else { "plf" },
                                     value: Some(load.intensity),
@@ -302,7 +302,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                     "Remove"
                                 }
                             }
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "Left tip", unit: "lb", value: Some(load.tip_left_lb),
                                     on_value: move |v: Option<f64>| {
@@ -342,8 +342,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Sheathing and nailing",
-                    Fields {
+                Pod { collapsible: true, stack: true, title: "Sheathing and nailing",
+                    Inputs {
                         div { class: "field",
                             label { "Panel grade" }
                             select {
@@ -461,8 +461,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                         }
                     }
                     if i.zone_mode == NailingZoneMode::TwoZone {
-                        div { class: "row2",
-                            Fields {
+                        Inputs {
+                            Inputs {
                                 div { class: "field",
                                     label { "Zone B spacing" }
                                     select {
@@ -489,8 +489,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Framing and chords",
-                    Fields {
+                Pod { collapsible: true, stack: true, title: "Framing and chords",
+                    Inputs {
                         div { class: "field",
                             label { "Species" }
                             select {
@@ -520,7 +520,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         }
                     }
-                    div { class: "row2",
+                    Inputs {
                         EngineerInput {
                             label: "Omega0 (collector)", value: Some(i.omega0),
                             summary: "Seismic collector overstrength. Use 1.0 when the ASCE 7 light-frame exception applies.",
@@ -533,10 +533,10 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Openings",
+                Pod { collapsible: true, stack: true, title: "Openings",
                     for (idx, o) in i.openings.clone().into_iter().enumerate() {
                         div { class: "listitem", key: "{idx}",
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "x from left", unit: "ft", value: Some(o.x_ft),
                                     on_value: move |v: Option<f64>| {
@@ -550,7 +550,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                     },
                                 }
                             }
-                            div { class: "row2",
+                            Inputs {
                                 EngineerInput {
                                     label: "Width", unit: "ft", value: Some(o.width_ft),
                                     on_value: move |v: Option<f64>| {
@@ -576,7 +576,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Open front (seismic)",
+                Pod { collapsible: true, stack: true, title: "Open front (seismic)",
                     label { class: "chk",
                         input {
                             r#type: "checkbox",
@@ -593,7 +593,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                         }
                         " More than one story"
                     }
-                    div { class: "row2",
+                    Inputs {
                         EngineerInput {
                             label: "Cd", optional: true, value: i.cd,
                             on_value: move |v: Option<f64>| { inp.write().cd = v; },
@@ -603,7 +603,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                             on_value: move |v: Option<f64>| { inp.write().ie = v; },
                         }
                     }
-                    div { class: "row2",
+                    Inputs {
                         EngineerInput {
                             label: "Allowable drift", unit: "in", optional: true, value: i.allowable_drift_in,
                             on_value: move |v: Option<f64>| { inp.write().allowable_drift_in = v; },
@@ -615,7 +615,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Examples",
+                Pod { collapsible: true, stack: true, title: "Examples",
                     Commands {
                         Button {
                             onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()),
@@ -652,7 +652,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 }
             },
             div { class: "wd",
-                Pod { title: "Result",
+                Pod { collapsible: true, stack: true, title: "Result",
+                    Wide {
                     if let Some(e) = preview_error.clone() {
                         Banner { tone: Tone::Bad, message: e }
                     }
@@ -670,6 +671,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                 WoodDiaphragmResultView { result: result.clone() }
                             },
                         }
+                    }
                     }
                 }
             }
@@ -712,7 +714,10 @@ fn wood_diaphragm_report_html(
     h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
     h.push_str(&esc(title));
     h.push_str(" — wood diaphragm</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}.step{margin-bottom:10px}.mono{font-family:Consolas,monospace}</style></head><body>");
-    h.push_str(&format!("<h1>{}</h1><p>Wood diaphragm (SDPWS 2021 / NDS 2024, ASD)</p>", esc(title)));
+    h.push_str(&format!(
+        "<h1>{}</h1><p>Wood diaphragm (SDPWS 2021 / NDS 2024, ASD)</p>",
+        esc(title)
+    ));
     h.push_str(if result.passes {
         "<p class=\"ok\">PASSES</p>"
     } else {
@@ -720,7 +725,9 @@ fn wood_diaphragm_report_html(
     });
     match view {
         ResultView::OnePage => {
-            h.push_str("<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>");
+            h.push_str(
+                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
+            );
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
