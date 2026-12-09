@@ -7,8 +7,8 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{SurfaceKind, WeightComponent, evaluate_seismic_building};
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Page, Pod, Tone, bump_generation, use_action,
-    use_page_generation, use_project_scope, use_sheet,
+    Banner, Button, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
+    bump_generation, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
 
@@ -46,7 +46,9 @@ pub fn SeismicBuildingWorkbench() -> Element {
     let action = use_action();
     let generation = use_page_generation();
     use_history_restore(save, generation);
-    let preview = use_sheet(generation, move || evaluate_seismic_building(&save.criteria()));
+    let preview = use_sheet(generation, move || {
+        evaluate_seismic_building(&save.criteria())
+    });
     let sheet = preview().ok();
     let c = save.criteria();
     let frame = c.frame();
@@ -55,11 +57,18 @@ pub fn SeismicBuildingWorkbench() -> Element {
     let structures = frame.lookup_rows("ASCE 7", "Ctp");
     let sb = c.seismic_building.clone();
     let of_kind = |k: SurfaceKind| -> Vec<(String, String)> {
-        c.surfaces.iter().filter(|s| s.kind == k).map(|s| (s.id.clone(), format!("{} ({} psf)", s.name, s.dead_psf))).collect()
+        c.surfaces
+            .iter()
+            .filter(|s| s.kind == k)
+            .map(|s| (s.id.clone(), format!("{} ({} psf)", s.name, s.dead_psf)))
+            .collect()
     };
     let floors = of_kind(SurfaceKind::Floor);
     let walls = of_kind(SurfaceKind::Wall);
-    let level_choices: Vec<f64> = sheet.as_ref().map(|s| s.levels.iter().map(|l| l.elevation_ft).collect()).unwrap_or_default();
+    let level_choices: Vec<f64> = sheet
+        .as_ref()
+        .map(|s| s.levels.iter().map(|l| l.elevation_ft).collect())
+        .unwrap_or_default();
     let on_commit = move |_| save.save_now();
 
     rsx! {
@@ -76,9 +85,9 @@ pub fn SeismicBuildingWorkbench() -> Element {
             on_commit,
             generation,
             {project_picker(save, scope)}
-            Pod { title: "System and procedure",
+            Pod { collapsible: true, stack: true, title: "System and procedure",
                 p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; blocks on Building geometry; dead loads on Building loads." }
-                div { class: "pod-grid",
+                Inputs {
                     label { class: "field",
                         span { "Seismic force-resisting system (Table 12.2-1)" }
                         select {
@@ -168,11 +177,13 @@ pub fn SeismicBuildingWorkbench() -> Element {
                         Banner { tone: Tone::Warn, message: s.notes.join(" ") }
                     }
                     for v in s.views.iter() {
-                        Pod { key: "{v.id}", title: v.title.clone(),
-                            SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                        Pod { collapsible: true, stack: true, key: "{v.id}", title: v.title.clone(),
+                            Wide {
+                                SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                            }
                         }
                     }
-                    Pod { title: "Seismic weight",
+                    Pod { collapsible: true, stack: true, title: "Seismic weight",
                         Commands {
                             Button {
                                 onclick: move |_| {
@@ -365,7 +376,7 @@ pub fn SeismicBuildingWorkbench() -> Element {
                         }
                     }
                     for pod in s.pods.iter().filter(|p| p.id != "weight") {
-                        Pod { key: "{pod.id}", title: pod.title.clone(),
+                        Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod: pod.clone() }
                         }
                     }

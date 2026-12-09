@@ -1,13 +1,13 @@
 //! Crane pad calculator workbench: inputs on the left page, result on the right.
 
+use calc_crane_pad::parse_crane_pad;
+use calc_crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use dioxus::prelude::*;
 use ses_ui::{
-    Banner, EmptyState, Fields, KeyValue, NumberField, Page, Pod, Tone, bump_generation,
+    Banner, EmptyState, Inputs, KeyValue, NumberField, Page, Pod, Tone, Wide, bump_generation,
     use_page_generation, use_sheet,
 };
-use calc_crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use suite_analysis::dto::*;
-use calc_crane_pad::parse_crane_pad;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
@@ -145,8 +145,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             },
             on_commit,
             generation,
-            Pod { title: "Inputs",
-                Fields {
+            Pod { collapsible: true, stack: true, title: "Inputs",
+                Inputs {
                     NumberField { label: "Outrigger reaction (kips)", value: reaction }
                     NumberField { label: "Allowable pressure (psf)", value: allowable }
                     NumberField { label: "Pad length (ft)", value: length }
@@ -177,7 +177,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                     },
                 }
             },
-            Pod { title: "Result",
+            Pod { collapsible: true, stack: true, title: "Result",
+                Wide {
                 match &live_result {
                     None => rsx! { EmptyState { message: "Enter the inputs to see the check." } },
                     Some(result) => rsx! {
@@ -193,6 +194,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                             },
                         }
                     },
+                }
                 }
             }
         }
@@ -285,7 +287,10 @@ fn crane_pad_report_html(
     h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
     h.push_str(&esc(title));
     h.push_str(" — crane pad</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}</style></head><body>");
-    h.push_str(&format!("<h1>{}</h1><p>Crane pad bearing check</p>", esc(title)));
+    h.push_str(&format!(
+        "<h1>{}</h1><p>Crane pad bearing check</p>",
+        esc(title)
+    ));
     let pass = if result.passes {
         "<p class=\"ok\">PASSES</p>"
     } else {
@@ -294,7 +299,9 @@ fn crane_pad_report_html(
     h.push_str(pass);
     match view {
         ResultView::OnePage => {
-            h.push_str("<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>");
+            h.push_str(
+                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
+            );
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
