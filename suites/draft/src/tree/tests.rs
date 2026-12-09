@@ -1,5 +1,22 @@
 use super::rickert::{part_named, rickert};
 use super::*;
+use ses_building::{Rank, Thing};
+
+#[test]
+fn every_tree_kind_names_one_catalog_thing() {
+    assert_eq!(Kind::Header.thing(), Thing::Header);
+    assert_eq!(Kind::Header.thing().rank(), Rank::Element);
+    assert_eq!(Kind::Beam.thing(), Thing::Beam);
+    assert_eq!(Kind::Beam.thing().rank(), Rank::System);
+    assert_eq!(Kind::Opening.thing(), Thing::Opening);
+    assert_eq!(Kind::Ply.thing(), Thing::Ply);
+    assert_eq!(Kind::Ply.thing().rank(), Rank::Part);
+    assert_eq!(Kind::Sheathing.thing().rank(), Rank::Element);
+    for kind in Kind::ALL {
+        let _ = kind.thing();
+    }
+    assert_eq!(draw::Level::Floor.thing(), Thing::Floor);
+}
 
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol

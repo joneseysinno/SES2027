@@ -6,7 +6,9 @@
 //! case applies and draws the snow at its depth on a section.
 //!
 //! Drawings show snow as depth (load / γ) on the building section, so the
-//! picture is the snow profile the loads describe.
+//! picture is the snow profile the loads describe. The roofs are the
+//! building's roof systems, read through the block projection. This sheet
+//! does not declare a roof of its own.
 
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};

@@ -92,6 +92,16 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     passes `locked: save.locked()` to `CalcForm`. See
     [ADR 0033](docs/decisions/0033-one-input-component.md).
 
+14. **The building has one catalog.** A wall, floor, roof, or foundation is a
+    system. A header, window, joist, trimmer, or king is an element. A ply
+    is a part. Name them with `ses_building::Thing`; the rank comes from
+    `Thing::rank`. Criteria is the site and the building specifics that
+    determine the forces. It does not define a second wall. A sheet, a
+    template, or a check reads the catalog. It does not declare its own
+    part, element, or member kind. See
+    [docs/architecture/building.md](docs/architecture/building.md) and
+    [ADR 0034](docs/decisions/0034-one-building-catalog.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

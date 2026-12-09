@@ -1,0 +1,43 @@
+# The building
+
+One catalog, [`ses_building`](../../crates/ses-building/src/lib.rs). Why:
+[decision 0034](../decisions/0034-one-building-catalog.md).
+
+## The words
+
+| Word | What it is |
+| --- | --- |
+| Criteria | The site and the building specifics that determine the forces: location, ground snow, wind speed, exposure, seismic hazard, site class, risk category, enclosure, the seismic force-resisting choice, materials, and the dead and live load of a surface. |
+| System | A wall, a floor, a roof, a foundation, a footing, a load-path beam, a post line. The forces act on a system. |
+| Assembly | One way a system is built. A template fills an assembly. |
+| Element | One member: a header, a trimmer, a king, a joist, a window, a door, a stud. |
+| Part | One piece of an element: a ply. |
+
+A wall is a system. A header is an element of that wall. Criteria determines the force on the wall. The header is sized from that force. The header is stored once.
+
+The seismic sheet's field named system is a building specific (a row of ASCE 7 Table 12.2-1). It stays in criteria. It is not the wall.
+
+A surface's `Wall` load is the exterior-wall dead and live load. It is not the wall system.
+
+## What already exists
+
+The catalog is the name. Older stores still use their own enums, and each one maps onto a `Thing`. The map is exhaustive, so a new variant does not compile until it names a catalog entry.
+
+| Store | Rust type | What a new kind must do |
+| --- | --- | --- |
+| Systems saved with criteria | `ses_criteria::parts::PartKind` | `PartKind::thing` |
+| Drafting tree | `suite_draft::tree::Kind` | `Kind::thing` |
+| Drafting groups | `suite_draft::design::GroupLevel` | `GroupLevel::rank` |
+| Derived framing | `ses_framing::MemberKind`, `LayerKind` | `thing` |
+| Scene place tree | `ses_view::scene::Level` | `Level::rank` |
+| A plan read from a PDF | `ses_plan_read::OpeningKind` | `OpeningKind::thing` |
+
+A block on the snow, wind, and seismic sheets is a projection of the roof systems (`Structure::blocks`). Those sheets do not declare a roof. A diaphragm opening and a shear-wall opening are check geometry for a method. An opening in the building is `Thing::Opening`.
+
+A doubled joist and a tail joist are both `Thing::Joist`. The doubling and the cut are roles of that joist, not new kinds. `MemberKind::Beam` is the beam system, shown on the framing plan. It is not a second beam.
+
+## Adding a thing
+
+Add it to `ses_building::Thing` and to `Thing::rank`. Then map the store that already has it. A sheet that needs a header uses `Thing::Header`. It does not add `struct Header` for the building.
+
+King studs are in the catalog so the wall-window template can name them. No store writes one yet.

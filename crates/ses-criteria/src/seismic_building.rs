@@ -3,7 +3,9 @@
 //! simplified alternative (12.14). The building's weight comes from the
 //! blocks (Building geometry) and the surfaces' dead loads (Building
 //! loads); every coefficient and equation from the adopted edition in the
-//! code library.
+//! code library. Weight comes from the systems' projection and from the
+//! criteria surface loads. This sheet does not declare a wall or a floor
+//! of its own.
 
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Item, Sketch, View};

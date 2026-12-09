@@ -5132,6 +5132,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-building"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ses-calc"
 version = "0.1.0"
 dependencies = [
@@ -5229,6 +5236,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+ "ses-building",
  "ses-calc",
  "ses-check",
  "ses-codes",
@@ -5268,6 +5276,7 @@ dependencies = [
  "minicbor",
  "serde",
  "serde_json",
+ "ses-building",
  "ses-calc",
  "ses-codes",
  "ses-wood",
@@ -5293,6 +5302,7 @@ version = "0.1.0"
 dependencies = [
  "lopdf",
  "serde",
+ "ses-building",
 ]
 
 [[package]]
@@ -5395,6 +5405,7 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "serde",
+ "ses-building",
  "ses-units",
 ]
 
@@ -5759,6 +5770,7 @@ dependencies = [
  "glam",
  "serde",
  "serde_json",
+ "ses-building",
  "ses-criteria",
  "ses-framing",
  "ses-graph",

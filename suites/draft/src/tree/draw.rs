@@ -23,11 +23,25 @@ use crate::expr::ft_in;
 /// The tab for every roof.
 pub const ROOFS: &str = "@roofs";
 
+/// Which system a storey tab shows. Not a new kind, and not
+/// [`ses_building::Rank`]: a foundation tab, a floor tab, or the roofs.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Level {
     Foundation,
     Floor,
     Roof,
+}
+
+impl Level {
+    /// The system this tab is about. A floor tab is the floor system, not
+    /// a second floor.
+    pub fn thing(self) -> ses_building::Thing {
+        match self {
+            Level::Foundation => ses_building::Thing::Foundation,
+            Level::Floor => ses_building::Thing::Floor,
+            Level::Roof => ses_building::Thing::Roof,
+        }
+    }
 }
 
 /// One storey tab: a foundation, a floor (with the walls on it) or the

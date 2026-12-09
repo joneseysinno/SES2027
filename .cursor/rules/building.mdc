@@ -1,0 +1,13 @@
+---
+description: The building is one catalog of systems, elements, and parts
+globs: crates/ses-building/**/*.rs,crates/ses-criteria/**/*.rs,crates/ses-framing/**/*.rs,crates/ses-view/**/*.rs,crates/ses-plan-read/**/*.rs,crates/ses-wood/**/*.rs,suites/draft/**/*.rs,suites/analysis/**/*.rs,suites/analysis-ui/**/*.rs
+alwaysApply: false
+---
+
+See @docs/architecture/building.md and @docs/decisions/0034-one-building-catalog.md.
+
+- A wall, floor, roof, or foundation is a system. A header, window, joist, trimmer, or king is an element. A ply is a part. Name it with `ses_building::Thing`. The rank is `Thing::rank()`.
+- Criteria is the site and the building specifics that determine the forces. A criteria sheet does not declare a wall, a roof, or an opening of its own. Load sheets read the block projection of the roof systems.
+- Do not add a new `PartKind`, `Kind`, `MemberKind`, or `struct Header` / `struct Opening` for the building. Add a `Thing`, then map the store that already has it (`thing()` or `rank()`).
+- A doubled joist and a tail joist are `Thing::Joist`. A framing beam is `Thing::Beam`, the beam system, not a second beam.
+- A diaphragm or shear-wall opening is check geometry. The building's opening is `Thing::Opening`.

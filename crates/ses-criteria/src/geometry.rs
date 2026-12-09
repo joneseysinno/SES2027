@@ -1,11 +1,11 @@
-//! Building geometry for the building criteria sheets: a few blocks.
+//! A projection of the roof systems for the load sheets.
 //!
-//! A block is a rectangle in plan with an eave height and a roof form. That
-//! is enough for roof snow (slope, drifts at steps, sliding), wind (mean
-//! roof height, zone widths) and seismic (story heights) on the buildings
-//! the office designs, and quick to enter. Where two blocks touch at
-//! different heights there is a [`Step`]: the server stores it as a
-//! `part.adjoins` hyperedge, and it is what produces drifts and sliding
+//! A block is a rectangle in plan with an eave height and a roof form,
+//! made from the roof systems (`Structure::blocks`). Roof snow, wind, and
+//! seismic read this projection so they share one picture. They do not
+//! declare a wall, a roof, or an opening of their own. Where two blocks
+//! touch at different heights there is a [`Step`]: the server stores it as
+//! a `part.adjoins` hyperedge, and it is what produces drifts and sliding
 //! snow. Nobody enters a drift by hand.
 //!
 //! Plan axes: x east, y north, feet. Drawings are [`ses_calc::sketch`]
