@@ -20,6 +20,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/methods", get(methods))
         .route("/methods/{id}/schema", get(schema))
         .route("/methods/{id}/sketch", post(sketch))
+        .route("/methods/{id}/views", post(views))
         .route("/projects/{id}/nodes", get(list).post(create))
         .route("/nodes/{id}", get(get_node).put(save).delete(delete))
         .route("/nodes/{id}/history", get(history))
@@ -48,6 +49,14 @@ async fn sketch(
     Json(input): Json<serde_json::Value>,
 ) -> Result<Json<ses_calc::Sketch>, SesError> {
     blocking(s, move |st| st.sketch(&id, &input)).await
+}
+
+async fn views(
+    State(s): S,
+    Path(id): Path<String>,
+    Json(input): Json<serde_json::Value>,
+) -> Result<Json<Vec<ses_calc::sketch::View>>, SesError> {
+    blocking(s, move |st| st.views(&id, &input)).await
 }
 
 async fn list(

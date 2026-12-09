@@ -16,7 +16,7 @@ use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::Governing;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace};
-use ses_calc::sketch::Sketch;
+use ses_calc::sketch::{Sketch, View};
 use ses_calc::units::{convert, metric as metric_unit};
 
 use ses_ui::{Citation, EngineerInput};
@@ -50,6 +50,8 @@ const CSS: &str = r#"
 .cf-table td { padding: 2px 4px; }
 .cf-table td input, .cf-table td select { width: 100%; box-sizing: border-box; }
 .cf-more { align-self: flex-start; }
+.cf-view { margin: 0 0 8px; }
+.cf-view figcaption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
 "#;
 
 /// Element id of an input's row, so a sketch click can focus it.
@@ -88,6 +90,9 @@ pub fn CalcForm(
     #[props(default)]
     governing: Vec<Governing>,
     #[props(default)] sketch: Option<Sketch>,
+    /// Named pictures; a group whose `view` names one draws it at its top.
+    #[props(default)]
+    views: Vec<View>,
     /// A page's own arrangement, overriding the method's layout hint. Group
     /// ids it leaves out still show, appended to the last column.
     #[props(default)]
@@ -153,7 +158,12 @@ pub fn CalcForm(
             .filter(|i| i.applies(&value) && (more() || !i.advanced))
             .cloned()
             .collect();
-        if rows.is_empty() {
+        let picture = g
+            .view
+            .as_ref()
+            .and_then(|id| views.iter().find(|v| &v.id == id))
+            .cloned();
+        if rows.is_empty() && picture.is_none() {
             return rsx! {};
         }
         let chips: Vec<(Governing, bool)> = schema
@@ -183,6 +193,12 @@ pub fn CalcForm(
                 }
                 if let Some(note) = &g.note {
                     p { class: "note", "{note}" }
+                }
+                if let Some(v) = picture {
+                    figure { class: "cf-view",
+                        SketchView { sketch: v.sketch, highlight: lit_path.clone(), on_pick: pick }
+                        figcaption { "{v.title}" }
+                    }
                 }
                 for spec in rows {
                     InputRow {
@@ -464,15 +480,19 @@ fn TableCell(
                 }
             }
         }
-        Kind::Number { .. } => {
+        Kind::Number { optional, .. } => {
             let shown = value.as_f64().map(nice).unwrap_or_default();
+            let optional = *optional;
             rsx! {
                 input {
                     r#type: "text",
                     inputmode: "decimal",
                     value: "{shown}",
+                    placeholder: if optional { "—" } else { "" },
                     onchange: move |e| {
-                        if let Ok(x) = ses_ui::evaluate_expression(&e.value(), "") {
+                        if optional && e.value().trim().is_empty() {
+                            on_edit.call((path.clone(), Value::Null));
+                        } else if let Ok(x) = ses_ui::evaluate_expression(&e.value(), "") {
                             on_edit.call((path.clone(), serde_json::json!(x)));
                         }
                     },

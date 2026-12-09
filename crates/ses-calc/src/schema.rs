@@ -83,6 +83,9 @@ pub struct Group {
     pub note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<When>,
+    /// Id of a picture (`Method::views`) drawn at the top of this group.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<String>,
 }
 
 impl Group {
@@ -92,7 +95,13 @@ impl Group {
             label: label.into(),
             note: None,
             when: None,
+            view: None,
         }
+    }
+
+    pub fn view(mut self, id: &str) -> Self {
+        self.view = Some(id.into());
+        self
     }
 
     pub fn note(mut self, note: &str) -> Self {

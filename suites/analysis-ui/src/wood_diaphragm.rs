@@ -1,15 +1,16 @@
 //! Wood diaphragm calculator workbench.
 
 use dioxus::prelude::*;
+use ses_calc::Method;
+use ses_calc_ui::CalcForm;
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, Fields, KeyValue, Page, Pod, Tone, bump_generation,
-    use_page_generation, use_sheet,
+    Banner, Button, Commands, KeyValue, Page, Pod, Tone, bump_generation, use_page_generation,
+    use_sheet,
 };
 use suite_analysis::dto::*;
 use calc_wood_lateral::diaphragm::{
-    CommonNail, FramingFace, ID, LineLoad, LineLoadKind, LoadEntryMode, NailSpacing, NailingZoneMode,
-    Nominal, Opening, PanelCase, PanelGrade, PanelMaterial, PanelThickness, Species, Step, WallLine,
-    WallSegment, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
+    ID, Step, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
+    schema as diaphragm_schema, views,
 };
 
 use super::history::HistoryRestore;
@@ -52,6 +53,9 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
     let action = save.action();
 
     let mut inp = use_signal(WoodDiaphragmInput::simple_example);
+    // The input screen is derived from the method's description (schema +
+    // pictures), the same one the API serves to other platforms.
+    let schema = use_hook(diaphragm_schema);
     let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let generation = use_page_generation();
@@ -146,485 +150,27 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             div { class: "wd",
                 style { {CSS} }
-                Pod { title: "Geometry",
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Depth W", unit: "ft", value: Some(i.depth_ft),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().depth_ft = x; },
+                CalcForm {
+                    schema: schema.clone(),
+                    value: serde_json::to_value(&i).unwrap_or_default(),
+                    governing: live_result.as_ref().map(calc_wood_lateral::diaphragm::governing).unwrap_or_default(),
+                    views: views(&i),
+                    on_edit: move |(path, val): (String, serde_json::Value)| {
+                        let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
+                        WoodDiaphragm.edit(&mut v, &path, val);
+                        if let Ok(next) = serde_json::from_value::<WoodDiaphragmInput>(v) {
+                            inp.set(next);
                         }
-                        EngineerInput {
-                            label: "Length", unit: "ft", value: Some(i.length_ft),
-                            summary: "Overall length along the load. Wall lines sit on this length; overhang beyond the first and last line is a cantilever.",
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().length_ft = x; },
-                        }
-                    }
+                    },
                 }
-
-                Pod { title: "Wall lines",
-                    p { class: "muted", "Position x from the left end. Add segments for the collector on each line." }
-                    for (idx, line) in i.wall_lines.clone().into_iter().enumerate() {
-                        div { class: "listitem", key: "WL{idx}",
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "x", unit: "ft", value: Some(line.x_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v {
-                                            if let Some(line) = inp.write().wall_lines.get_mut(idx) {
-                                                line.x_ft = x;
-                                            }
-                                        }
-                                    },
-                                }
-                                Button {
-                                    small: true, danger: true,
-                                    onclick: move |_| { let _ = inp.write().wall_lines.remove(idx); },
-                                    "Remove line"
-                                }
-                            }
-                            for (sidx, seg) in line.segments.clone().into_iter().enumerate() {
-                                div { class: "row2", key: "S{idx}-{sidx}",
-                                    EngineerInput {
-                                        label: "y", unit: "ft", value: Some(seg.y_ft),
-                                        on_value: move |v: Option<f64>| {
-                                            if let Some(x) = v {
-                                                if let Some(line) = inp.write().wall_lines.get_mut(idx) {
-                                                    if let Some(seg) = line.segments.get_mut(sidx) {
-                                                        seg.y_ft = x;
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    }
-                                    EngineerInput {
-                                        label: "Length", unit: "ft", value: Some(seg.length_ft),
-                                        on_value: move |v: Option<f64>| {
-                                            if let Some(x) = v {
-                                                if let Some(line) = inp.write().wall_lines.get_mut(idx) {
-                                                    if let Some(seg) = line.segments.get_mut(sidx) {
-                                                        seg.length_ft = x;
-                                                    }
-                                                }
-                                            }
-                                        },
-                                    }
-                                    Button {
-                                        small: true, danger: true,
-                                        onclick: move |_| {
-                                            if let Some(line) = inp.write().wall_lines.get_mut(idx) {
-                                                let _ = line.segments.remove(sidx);
-                                            }
-                                        },
-                                        "Remove"
-                                    }
-                                }
-                            }
-                            Commands {
-                                Button {
-                                    small: true,
-                                    onclick: move |_| {
-                                        if let Some(line) = inp.write().wall_lines.get_mut(idx) {
-                                            line.segments.push(WallSegment { y_ft: 0.0, length_ft: 10.0 });
-                                        }
-                                    },
-                                    "+ Segment"
-                                }
-                            }
-                        }
-                    }
-                    Commands {
-                        Button {
-                            small: true,
-                            onclick: move |_| {
-                                let x = inp.read().wall_lines.last().map(|l| l.x_ft + 20.0).unwrap_or(0.0);
-                                inp.write().wall_lines.push(WallLine { x_ft: x, segments: Vec::new() });
-                            },
-                            "+ Wall line"
-                        }
-                    }
+                if let Some(e) = preview_error.clone() {
+                    Banner { tone: Tone::Bad, message: e }
                 }
-
-                Pod { title: "Line loads",
-                    Fields {
-                        div { class: "field",
-                            label { "Entry mode" }
-                            select {
-                                value: match i.load_mode { LoadEntryMode::Plf => "plf", LoadEntryMode::Psf => "psf" },
-                                onchange: move |e| {
-                                    inp.write().load_mode = if e.value() == "psf" { LoadEntryMode::Psf } else { LoadEntryMode::Plf };
-                                },
-                                option { value: "plf", "plf along length" }
-                                option { value: "psf", "psf over plan (× depth)" }
-                            }
-                        }
-                    }
-                    p { class: "muted", "Strength-level W and E; earth H at service. The solver builds the ASD combinations." }
-                    for (idx, load) in i.line_loads.clone().into_iter().enumerate() {
-                        div { class: "listitem", key: "LL{idx}",
-                            Fields {
-                                div { class: "field",
-                                    label { "Type" }
-                                    select {
-                                        value: match load.kind {
-                                            LineLoadKind::Wind => "wind",
-                                            LineLoadKind::Seismic => "seismic",
-                                            LineLoadKind::Earth => "earth",
-                                        },
-                                        onchange: move |e| {
-                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
-                                                load.kind = match e.value().as_str() {
-                                                    "seismic" => LineLoadKind::Seismic,
-                                                    "earth" => LineLoadKind::Earth,
-                                                    _ => LineLoadKind::Wind,
-                                                };
-                                            }
-                                        },
-                                        option { value: "wind", "Wind W" }
-                                        option { value: "seismic", "Seismic E" }
-                                        option { value: "earth", "Earth H" }
-                                    }
-                                }
-                            }
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "Intensity", unit: if i.load_mode == LoadEntryMode::Psf { "psf" } else { "plf" },
-                                    value: Some(load.intensity),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v {
-                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
-                                                load.intensity = x;
-                                            }
-                                        }
-                                    },
-                                }
-                                Button {
-                                    small: true, danger: true,
-                                    onclick: move |_| { let _ = inp.write().line_loads.remove(idx); },
-                                    "Remove"
-                                }
-                            }
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "Left tip", unit: "lb", value: Some(load.tip_left_lb),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v {
-                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
-                                                load.tip_left_lb = x;
-                                            }
-                                        }
-                                    },
-                                }
-                                EngineerInput {
-                                    label: "Right tip", unit: "lb", value: Some(load.tip_right_lb),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v {
-                                            if let Some(load) = inp.write().line_loads.get_mut(idx) {
-                                                load.tip_right_lb = x;
-                                            }
-                                        }
-                                    },
-                                }
-                            }
-                        }
-                    }
-                    Commands {
-                        Button {
-                            small: true,
-                            onclick: move |_| {
-                                inp.write().line_loads.push(LineLoad {
-                                    kind: LineLoadKind::Wind,
-                                    intensity: 0.0,
-                                    tip_left_lb: 0.0,
-                                    tip_right_lb: 0.0,
-                                });
-                            },
-                            "+ Line load"
-                        }
-                    }
-                }
-
-                Pod { title: "Sheathing and nailing",
-                    Fields {
-                        div { class: "field",
-                            label { "Panel grade" }
-                            select {
-                                value: match i.panel_grade { PanelGrade::StructuralI => "si", PanelGrade::RatedSheathing => "rs" },
-                                onchange: move |e| {
-                                    inp.write().panel_grade = if e.value() == "si" { PanelGrade::StructuralI } else { PanelGrade::RatedSheathing };
-                                },
-                                option { value: "si", "Structural I" }
-                                option { value: "rs", "Rated Sheathing" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Panel material" }
-                            select {
-                                value: match i.panel_material { PanelMaterial::Osb => "osb", PanelMaterial::Plywood => "ply" },
-                                onchange: move |e| {
-                                    inp.write().panel_material = if e.value() == "osb" { PanelMaterial::Osb } else { PanelMaterial::Plywood };
-                                },
-                                option { value: "osb", "OSB" }
-                                option { value: "ply", "Plywood" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Thickness" }
-                            select {
-                                value: match i.thickness {
-                                    PanelThickness::T3_8 => "3_8", PanelThickness::T7_16 => "7_16",
-                                    PanelThickness::T15_32 => "15_32", PanelThickness::T19_32 => "19_32",
-                                },
-                                onchange: move |e| {
-                                    inp.write().thickness = match e.value().as_str() {
-                                        "3_8" => PanelThickness::T3_8,
-                                        "7_16" => PanelThickness::T7_16,
-                                        "19_32" => PanelThickness::T19_32,
-                                        _ => PanelThickness::T15_32,
-                                    };
-                                },
-                                option { value: "3_8", "3/8" }
-                                option { value: "7_16", "7/16" }
-                                option { value: "15_32", "15/32" }
-                                option { value: "19_32", "19/32" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Nail" }
-                            select {
-                                value: match i.nail { CommonNail::N6d => "6d", CommonNail::N8d => "8d", CommonNail::N10d => "10d" },
-                                onchange: move |e| {
-                                    inp.write().nail = match e.value().as_str() {
-                                        "6d" => CommonNail::N6d, "8d" => CommonNail::N8d, _ => CommonNail::N10d,
-                                    };
-                                },
-                                option { value: "6d", "6d common" }
-                                option { value: "8d", "8d common" }
-                                option { value: "10d", "10d common" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Panel case" }
-                            select {
-                                value: match i.panel_case {
-                                    PanelCase::Case1 => "1", PanelCase::Case2 => "2", PanelCase::Case3 => "3",
-                                    PanelCase::Case4 => "4", PanelCase::Case5 => "5", PanelCase::Case6 => "6",
-                                },
-                                onchange: move |e| {
-                                    inp.write().panel_case = match e.value().as_str() {
-                                        "2" => PanelCase::Case2, "3" => PanelCase::Case3, "4" => PanelCase::Case4,
-                                        "5" => PanelCase::Case5, "6" => PanelCase::Case6, _ => PanelCase::Case1,
-                                    };
-                                },
-                                option { value: "1", "Case 1" } option { value: "2", "Case 2" }
-                                option { value: "3", "Case 3" } option { value: "4", "Case 4" }
-                                option { value: "5", "Case 5" } option { value: "6", "Case 6" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Framing face" }
-                            select {
-                                value: match i.framing_face { FramingFace::TwoInch => "2", FramingFace::ThreeInch => "3" },
-                                onchange: move |e| {
-                                    inp.write().framing_face = if e.value() == "3" { FramingFace::ThreeInch } else { FramingFace::TwoInch };
-                                },
-                                option { value: "2", "2 in nominal" }
-                                option { value: "3", "3 in nominal" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Boundary nail spacing" }
-                            select {
-                                value: spacing_id(i.boundary_spacing),
-                                onchange: move |e| { inp.write().boundary_spacing = parse_spacing(&e.value()); },
-                                option { value: "6", "6 in" } option { value: "4", "4 in" }
-                                option { value: "2_5", "2-1/2 in" } option { value: "2", "2 in" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Blocking" }
-                            select {
-                                value: if i.blocked { "blocked" } else { "unblocked" },
-                                onchange: move |e| { inp.write().blocked = e.value() == "blocked"; },
-                                option { value: "blocked", "Blocked" }
-                                option { value: "unblocked", "Unblocked" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Nailing zones" }
-                            select {
-                                value: match i.zone_mode { NailingZoneMode::Uniform => "u", NailingZoneMode::TwoZone => "z" },
-                                onchange: move |e| {
-                                    inp.write().zone_mode = if e.value() == "z" { NailingZoneMode::TwoZone } else { NailingZoneMode::Uniform };
-                                },
-                                option { value: "u", "Uniform" }
-                                option { value: "z", "Two zones (A/B)" }
-                            }
-                        }
-                    }
-                    if i.zone_mode == NailingZoneMode::TwoZone {
-                        div { class: "row2",
-                            Fields {
-                                div { class: "field",
-                                    label { "Zone B spacing" }
-                                    select {
-                                        value: spacing_id(i.zone_b_spacing.unwrap_or(NailSpacing::S6)),
-                                        onchange: move |e| { inp.write().zone_b_spacing = Some(parse_spacing(&e.value())); },
-                                        option { value: "6", "6 in" } option { value: "4", "4 in" }
-                                        option { value: "2_5", "2-1/2 in" } option { value: "2", "2 in" }
-                                    }
-                                }
-                            }
-                            EngineerInput {
-                                label: "Zone A length", unit: "ft", value: Some(i.zone_a_length_ft),
-                                on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().zone_a_length_ft = x; },
-                            }
-                        }
-                    }
-                    label { class: "chk",
-                        input {
-                            r#type: "checkbox",
-                            checked: i.high_load,
-                            onchange: move |e| inp.write().high_load = e.checked(),
-                        }
-                        " High-load (two rows, Table 4.2C)"
-                    }
-                }
-
-                Pod { title: "Framing and chords",
-                    Fields {
-                        div { class: "field",
-                            label { "Species" }
-                            select {
-                                value: match i.framing_species { Species::DougFirLarch => "dfl", Species::Spf => "spf" },
-                                onchange: move |e| {
-                                    inp.write().framing_species = if e.value() == "spf" { Species::Spf } else { Species::DougFirLarch };
-                                },
-                                option { value: "dfl", "Douglas Fir-Larch" }
-                                option { value: "spf", "Spruce-Pine-Fir" }
-                            }
-                        }
-                        div { class: "field",
-                            label { "Chord / collector size" }
-                            select {
-                                value: match i.chord_nominal {
-                                    Nominal::N2x4 => "2x4", Nominal::N2x6 => "2x6", Nominal::N2x8 => "2x8",
-                                    Nominal::N2x10 => "2x10", Nominal::N2x12 => "2x12", Nominal::N4x4 => "4x4",
-                                },
-                                onchange: move |e| {
-                                    inp.write().chord_nominal = match e.value().as_str() {
-                                        "2x4" => Nominal::N2x4, "2x8" => Nominal::N2x8, "2x10" => Nominal::N2x10,
-                                        "2x12" => Nominal::N2x12, "4x4" => Nominal::N4x4, _ => Nominal::N2x6,
-                                    };
-                                },
-                                option { value: "2x4", "2x4" } option { value: "2x6", "2x6" } option { value: "2x8", "2x8" }
-                                option { value: "2x10", "2x10" } option { value: "2x12", "2x12" } option { value: "4x4", "4x4" }
-                            }
-                        }
-                    }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Omega0 (collector)", value: Some(i.omega0),
-                            summary: "Seismic collector overstrength. Use 1.0 when the ASCE 7 light-frame exception applies.",
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().omega0 = x; },
-                        }
-                        EngineerInput {
-                            label: "Hole area", unit: "in2", value: Some(i.chord_hole_area_in2),
-                            on_value: move |v: Option<f64>| if let Some(x) = v { inp.write().chord_hole_area_in2 = x; },
-                        }
-                    }
-                }
-
-                Pod { title: "Openings",
-                    for (idx, o) in i.openings.clone().into_iter().enumerate() {
-                        div { class: "listitem", key: "{idx}",
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "x from left", unit: "ft", value: Some(o.x_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(o) = inp.write().openings.get_mut(idx) { o.x_ft = x; } }
-                                    },
-                                }
-                                EngineerInput {
-                                    label: "Length", unit: "ft", value: Some(o.length_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(o) = inp.write().openings.get_mut(idx) { o.length_ft = x; } }
-                                    },
-                                }
-                            }
-                            div { class: "row2",
-                                EngineerInput {
-                                    label: "Width", unit: "ft", value: Some(o.width_ft),
-                                    on_value: move |v: Option<f64>| {
-                                        if let Some(x) = v { if let Some(o) = inp.write().openings.get_mut(idx) { o.width_ft = x; } }
-                                    },
-                                }
-                                Button {
-                                    small: true, danger: true,
-                                    onclick: move |_| { let _ = inp.write().openings.remove(idx); },
-                                    "Remove"
-                                }
-                            }
-                        }
-                    }
-                    Commands {
-                        Button {
-                            small: true,
-                            onclick: move |_| {
-                                inp.write().openings.push(Opening { x_ft: 10.0, length_ft: 8.0, width_ft: 8.0, y_ft: 0.0 });
-                            },
-                            "+ Opening"
-                        }
-                    }
-                }
-
-                Pod { title: "Open front (seismic)",
-                    label { class: "chk",
-                        input {
-                            r#type: "checkbox",
-                            checked: i.torsionally_irregular,
-                            onchange: move |e| inp.write().torsionally_irregular = e.checked(),
-                        }
-                        " Torsionally irregular"
-                    }
-                    label { class: "chk",
-                        input {
-                            r#type: "checkbox",
-                            checked: i.multi_story,
-                            onchange: move |e| inp.write().multi_story = e.checked(),
-                        }
-                        " More than one story"
-                    }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Cd", optional: true, value: i.cd,
-                            on_value: move |v: Option<f64>| { inp.write().cd = v; },
-                        }
-                        EngineerInput {
-                            label: "Ie", optional: true, value: i.ie,
-                            on_value: move |v: Option<f64>| { inp.write().ie = v; },
-                        }
-                    }
-                    div { class: "row2",
-                        EngineerInput {
-                            label: "Allowable drift", unit: "in", optional: true, value: i.allowable_drift_in,
-                            on_value: move |v: Option<f64>| { inp.write().allowable_drift_in = v; },
-                        }
-                        EngineerInput {
-                            label: "Wall deflection", unit: "in", optional: true, value: i.wall_deflection_in,
-                            on_value: move |v: Option<f64>| { inp.write().wall_deflection_in = v; },
-                        }
-                    }
-                }
-
                 Pod { title: "Examples",
                     Commands {
-                        Button {
-                            onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()),
-                            "Simple example"
-                        }
-                        Button {
-                            onclick: move |_| inp.set(WoodDiaphragmInput::open_front_example()),
-                            "Open-front example"
-                        }
+                        Button { onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()), "Simple roof" }
+                        Button { onclick: move |_| inp.set(WoodDiaphragmInput::three_lines_earth_example()), "Three lines, partial basement" }
+                        Button { onclick: move |_| inp.set(WoodDiaphragmInput::open_front_example()), "Open front" }
                     }
                 }
             }
@@ -757,7 +303,7 @@ fn wood_diaphragm_report_html(
                  <tr><td>Seismic unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
                  <tr><td>Earth unit shear</td><td class=\"r\">{:.1} / {:.1} plf</td></tr>\
                  <tr><td>Chord force</td><td class=\"r\">{:.0} lb</td></tr>\
-                 <tr><td>Collector L / R</td><td class=\"r\">{:.0} / {:.0} lb</td></tr>\
+                 <tr><td>Distribution</td><td class=\"r\">{}</td></tr>\
                  <tr><td>Δ simple</td><td class=\"r\">{:.4} in</td></tr>\
                  <tr><td>Δ cantilever</td><td class=\"r\">{:.4} in</td></tr></table>",
                 result.demand_capacity_ratio,
@@ -771,11 +317,23 @@ fn wood_diaphragm_report_html(
                 result.v_earth_plf,
                 result.v_allow_earth_plf,
                 result.chord_force_lb,
-                result.collector_left_lb,
-                result.collector_right_lb,
+                esc(result.distribution.label()),
                 result.deflection_simple_in,
                 result.deflection_cantilever_in
             ));
+            h.push_str("<h2>Wall lines</h2><table><tr><th>Line</th><th>x</th><th>Reaction</th><th>From</th><th>Collector</th><th>Wall v</th></tr>");
+            for l in &result.lines {
+                h.push_str(&format!(
+                    "<tr><td>{}</td><td class=\"r\">{:.1} ft</td><td class=\"r\">{:.0} lb</td><td>{}</td><td class=\"r\">{:.0} lb</td><td class=\"r\">{}</td></tr>",
+                    esc(&l.label),
+                    l.x_ft,
+                    l.reaction_lb,
+                    esc(&l.governing),
+                    l.collector_lb,
+                    l.wall_shear_plf.map(|v| format!("{v:.0} plf")).unwrap_or_else(|| "—".into())
+                ));
+            }
+            h.push_str("</table>");
             if view == ResultView::DetailResults {
                 h.push_str("<h2>Calculation sheet</h2>");
                 for s in &result.steps {
@@ -826,24 +384,6 @@ fn wood_diaphragm_report_html(
     h
 }
 
-fn spacing_id(s: NailSpacing) -> &'static str {
-    match s {
-        NailSpacing::S6 => "6",
-        NailSpacing::S4 => "4",
-        NailSpacing::S2_5 => "2_5",
-        NailSpacing::S2 => "2",
-    }
-}
-
-fn parse_spacing(v: &str) -> NailSpacing {
-    match v {
-        "4" => NailSpacing::S4,
-        "2_5" => NailSpacing::S2_5,
-        "2" => NailSpacing::S2,
-        _ => NailSpacing::S6,
-    }
-}
-
 #[component]
 pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
     let verdict_class = if result.passes {
@@ -871,10 +411,51 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
             ("Seismic unit shear".into(), format!("{:.1} / {:.1} plf", result.v_seismic_plf, result.v_allow_seismic_plf)),
             ("Earth unit shear".into(), format!("{:.1} / {:.1} plf", result.v_earth_plf, result.v_allow_earth_plf)),
             ("Chord force".into(), format!("{:.0} lb", result.chord_force_lb)),
-            ("Collector L / R".into(), format!("{:.0} / {:.0} lb", result.collector_left_lb, result.collector_right_lb)),
+            ("Distribution".into(), result.distribution.label().to_string()),
             ("Δ simple".into(), format!("{:.4} in", result.deflection_simple_in)),
             ("Δ cantilever".into(), format!("{:.4} in", result.deflection_cantilever_in)),
         ] }
+
+        h3 { style: "margin-top:14px", "Wall lines" }
+        p { class: "muted", "The largest ASD force each line takes, over every combination (and both bases for the envelope). Wall unit shear is what the shear walls on the line must carry." }
+        table { class: "checks",
+            thead { tr { th { "Line" } th { "x" } th { "Rigidity" } th { "Walls" } th { "Reaction" } th { "From" } th { "Collector" } th { "Wall v" } } }
+            tbody {
+                for l in result.lines.iter() {
+                    tr { key: "{l.label}",
+                        td { "{l.label}" }
+                        td { class: "num", "{l.x_ft:.1} ft" }
+                        td { class: "num", "{l.rigidity:.1}" }
+                        td { class: "num", "{l.wall_length_ft:.1} ft" }
+                        td { class: "num", "{l.reaction_lb:.0} lb" }
+                        td { "{l.governing}" }
+                        td { class: "num", "{l.collector_lb:.0} lb" }
+                        td { class: "num", {l.wall_shear_plf.map(|v| format!("{v:.0} plf")).unwrap_or_else(|| "—".into())} }
+                    }
+                }
+            }
+        }
+
+        h3 { style: "margin-top:14px", "Combinations" }
+        table { class: "checks",
+            thead { tr {
+                th { "Combination" } th { "Basis" }
+                for l in result.lines.iter() { th { key: "{l.label}", "R {l.label}" } }
+                th { "v max" } th { "Chord" } th { "Sheathing D/C" }
+            } }
+            tbody {
+                for (ix, c) in result.combos.iter().enumerate() {
+                    tr { key: "{ix}", class: if c.ratio > 1.0 { "ng" } else { "" },
+                        td { "{c.name}" }
+                        td { "{c.basis}" }
+                        for (k, r) in c.reactions_lb.iter().enumerate() { td { key: "{k}", class: "num", "{r:.0}" } }
+                        td { class: "num", "{c.v_max_plf:.1} plf" }
+                        td { class: "num", "{c.chord_lb:.0} lb" }
+                        td { class: "num", "{c.ratio:.2}" }
+                    }
+                }
+            }
+        }
 
         h3 { style: "margin-top:14px", "Checks" }
         if checks.is_empty() {

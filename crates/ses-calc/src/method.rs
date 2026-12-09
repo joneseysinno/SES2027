@@ -95,6 +95,13 @@ pub trait Method: Send + Sync {
         None
     }
 
+    /// Named pictures of `input` (plan, free body diagram, a section), each
+    /// shown inside the form group whose `view` names it. Like `sketch`:
+    /// cheap, never fails, draws what it can.
+    fn views(&self, _input: &Value) -> Vec<crate::sketch::View> {
+        Vec::new()
+    }
+
     /// Apply one field edit from a generated form. The default writes the
     /// value at `path`; a method overrides it when an edit implies others
     /// (switching wall type changes the usual earth pressure; editing a soil

@@ -46,3 +46,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0026](0026-single-curtain-cantilever-stems.md) | Cantilever stems may have one curtain (11.7.2.3 exception); designer picks | Accepted 2026-12-08 |
 | [0027](0027-parts-from-scratch-and-a-3d-mouse.md) | Parts made from scratch in the drafting window; a 3D mouse | Accepted 2026-12-08 |
 | [0028](0028-assemblies-and-systems-from-elements.md) | Assemblies and systems made from elements; copies and repeats | Accepted 2026-12-08 |
+| [0031](0031-wood-diaphragm-derived-page.md) | Wood diaphragm: loads by source, wall lines linked by label, flexible or rigid, derived page with pictures | Accepted 2026-12-09 |

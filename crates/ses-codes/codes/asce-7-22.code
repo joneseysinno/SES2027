@@ -471,6 +471,11 @@ tab 12.2-1 | Design coefficients and factors for seismic force-resisting systems
   row A.17_light_frame_other_sheathing | 2 2.5 2
   note A.17 is light-frame walls with shear panels of all other materials; verify the row numbers
 sec 12.3 | Diaphragm flexibility, configuration irregularities, and redundancy
+sec 12.3.1 | Diaphragm flexibility ?
+sec 12.3.1.1 | Flexible diaphragm condition ?
+  note light-frame wood structural panel diaphragms may be idealized flexible where topping is at most 1-1/2 in nonstructural concrete and each line of vertical elements meets the allowable story drift
+sec 12.3.1.3 | Calculated flexible diaphragm condition ?
+  note flexible where the maximum in-plane diaphragm deflection is more than two times the average story drift of the adjoining vertical elements under the same lateral load
 sec 12.3.4 | Redundancy
 sec 12.4 | Seismic load effects and combinations
 sec 12.4.2 | Seismic load effect
@@ -525,6 +530,10 @@ sec 12.8.3 | Vertical distribution of seismic forces
   golden T=1.5 -> k=1.5
   golden T=3 -> k=2
   note Fx = Cvx V with Cvx = wx hx^k over the sum of wi hi^k; k interpolates from 1 at 0.5 s to 2 at 2.5 s
+sec 12.8.4 | Horizontal distribution of forces ?
+sec 12.8.4.1 | Inherent torsion ?
+sec 12.8.4.2 | Accidental torsion ?
+  note mass displaced 5% of the building dimension perpendicular to the force; check 7-22 exceptions for when it is required
 sec 12.10 | Diaphragms, chords, and collectors
 sec 12.10.1.1 | Diaphragm design forces
 sec 12.10.2.1 | Collector elements requiring load combinations with overstrength

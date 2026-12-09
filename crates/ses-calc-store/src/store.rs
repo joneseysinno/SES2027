@@ -185,6 +185,13 @@ impl CalcStore {
             .ok_or_else(|| SesError::NotFound(format!("{} draws no sketch.", m.name())))
     }
 
+    /// The method's named pictures of `input` (empty when it draws none).
+    pub fn views(&self, method: &str, input: &Value) -> SesResult<Vec<ses_calc::sketch::View>> {
+        let m = self.registry.find(method).map_err(calc_error)?;
+        check_input(input)?;
+        Ok(m.views(input))
+    }
+
     // --- commands --------------------------------------------------------
 
     /// Run a method for a project and keep the result as a new calc node.

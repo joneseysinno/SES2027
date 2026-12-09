@@ -1,6 +1,14 @@
 //! Wood structural panel diaphragm design per SDPWS 2021 (NDS 2024 §1.1.1.4).
+//!
+//! One load direction per run. Loads are entered by what makes them (wind
+//! pressure × tributary height, a seismic coefficient × weight, soil behind a
+//! wall that the diaphragm props), over all or part of the length, plus point
+//! loads. Any number of wall lines resist them; the share each line takes is
+//! flexible (tributary), rigid (rigidity + torsion) or the envelope of both
+//! ([`lines`]).
 
 mod checks;
+pub mod lines;
 mod statics;
 mod tables;
 
@@ -9,9 +17,10 @@ pub use checks::{
     deflection_cantilever_point, deflection_cantilever_uniform, deflection_simple, earth_allowable,
     load_duration_factors,
 };
+pub use lines::{Distribution, Loads, Piece, Point, Station};
 pub use statics::{
-    ChordSplice, Geometry, LoadCaseForce, MultiBayResult, Opening, StaticsResult, WallLine,
-    WallSegment, analyze, analyze_multi_bay, bay_geometries, collector_force, net_depth, reactions,
+    ChordSplice, Geometry, LoadCaseForce, MultiBayResult, Opening, StaticsResult, analyze,
+    analyze_multi_bay, bay_geometries, collector_force, net_depth, reactions,
     zone_a_length_simple,
 };
 pub use tables::{
@@ -30,21 +39,12 @@ use tables::LookupKey as Key;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum LoadEntryMode {
-    /// Uniform load in plf along the span.
-    Plf,
-    /// Uniform pressure in psf over the plan (converted as w = psf × depth).
-    Psf,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
 pub enum NailingZoneMode {
     Uniform,
     TwoZone,
 }
 
-/// Kind of lateral line load on the diaphragm.
+/// Kind of lateral load on the diaphragm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum LineLoadKind {
@@ -63,27 +63,156 @@ impl LineLoadKind {
     }
 }
 
-/// One uniform line load (and optional tip concentrations) with a load type.
+/// Wind on the walls this diaphragm props: `w = p·h + extra` (strength-level
+/// W, plf along the length), from `from_ft` to `to_ft` (blank: the whole length).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct LineLoad {
+pub struct WindLoad {
+    /// Net design wind pressure on the wall (windward + leeward), psf.
+    pub p_psf: f64,
+    /// Tributary height of wall (and parapet) that the diaphragm carries, ft.
+    pub h_ft: f64,
+    /// Any other wind line load, plf.
+    #[serde(default)]
+    pub add_plf: f64,
+    #[serde(default)]
+    pub from_ft: Option<f64>,
+    #[serde(default)]
+    pub to_ft: Option<f64>,
+}
+
+impl WindLoad {
+    pub fn w_plf(&self) -> f64 {
+        self.p_psf * self.h_ft + self.add_plf
+    }
+}
+
+/// Seismic inertia of the diaphragm level: `w = Cp·(q_D·W + w_walls)`
+/// (strength-level E, plf along the length).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SeismicLoad {
+    /// Diaphragm force coefficient Fpx/wpx (or Cs), strength level.
+    pub coef: f64,
+    /// Dead load of the floor or roof, psf of plan (times the depth W).
+    pub dead_psf: f64,
+    /// Weight of walls that move with this strip, lb per ft of length.
+    #[serde(default)]
+    pub wall_plf: f64,
+    #[serde(default)]
+    pub from_ft: Option<f64>,
+    #[serde(default)]
+    pub to_ft: Option<f64>,
+}
+
+impl SeismicLoad {
+    pub fn w_plf(&self, depth_ft: f64) -> f64 {
+        self.coef * (self.dead_psf * depth_ft + self.wall_plf)
+    }
+}
+
+/// Soil against a wall that spans from its base (a slab or footing) up to this
+/// diaphragm: the diaphragm takes the wall's top reaction,
+/// `R = γ·h³/(6·L) + q·h²/(2·L) + extra` (service H, plf along the length).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EarthLoad {
+    /// Equivalent fluid pressure (at-rest for a wall propped at the top), pcf.
+    pub gamma_pcf: f64,
+    /// Retained height of soil above the wall's base support, ft.
+    pub h_ft: f64,
+    /// Wall span from the base support to this diaphragm, ft.
+    pub span_ft: f64,
+    /// Uniform lateral pressure from surcharge over the retained height, psf.
+    #[serde(default)]
+    pub q_psf: f64,
+    /// Any other earth line load (for example a retaining wall run's top reaction), plf.
+    #[serde(default)]
+    pub add_plf: f64,
+    #[serde(default)]
+    pub from_ft: Option<f64>,
+    #[serde(default)]
+    pub to_ft: Option<f64>,
+}
+
+impl EarthLoad {
+    pub fn w_plf(&self) -> Result<f64, CalcError> {
+        if self.h_ft <= 0.0 && self.q_psf == 0.0 {
+            return Ok(self.add_plf);
+        }
+        if !(self.span_ft > 0.0) {
+            return Err(CalcError::Invalid("Earth: the wall span must be greater than zero".into()));
+        }
+        if self.h_ft > self.span_ft + 1e-9 {
+            return Err(CalcError::Invalid(
+                "Earth: the retained height cannot exceed the wall span to the diaphragm".into(),
+            ));
+        }
+        let h = self.h_ft.max(0.0);
+        Ok(self.gamma_pcf * h.powi(3) / (6.0 * self.span_ft)
+            + self.q_psf * h * h / (2.0 * self.span_ft)
+            + self.add_plf)
+    }
+}
+
+/// A concentrated load at `x_ft` (a drag strut, a cantilevered bay's reaction).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PointLoad {
     pub kind: LineLoadKind,
-    /// Strength-level intensity, psf or plf per the sheet's load_mode.
-    pub intensity: f64,
+    pub p_lb: f64,
+    pub x_ft: f64,
+}
+
+/// One resisting wall line at `x_ft` from the left end.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WallLine {
+    /// Grid name (A, B, 1, 2...). Blank takes A, B, C... by order entered.
     #[serde(default)]
-    pub tip_left_lb: f64,
+    pub label: String,
+    pub x_ft: f64,
+    /// Relative rigidity for a rigid diaphragm. Blank: total shear wall
+    /// length on the line (the full depth when the line has no segments).
     #[serde(default)]
-    pub tip_right_lb: f64,
+    pub rigidity: Option<f64>,
+}
+
+/// A shear wall on a wall line, named by the line's label (a link, not nesting).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WallSegment {
+    #[serde(default)]
+    pub line: String,
+    /// Start along the wall line from the bottom chord, ft.
+    pub y_ft: f64,
+    pub length_ft: f64,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodDiaphragmInput {
+    /// Depth between chords (the wall-line direction), ft.
     pub depth_ft: f64,
     /// Overall length along the load direction, ft.
     pub length_ft: f64,
 
-    pub load_mode: LoadEntryMode,
     #[serde(default)]
-    pub line_loads: Vec<LineLoad>,
+    pub distribution: Distribution,
+    /// Rigid only: add ±5% accidental torsion to seismic.
+    #[serde(default = "default_true")]
+    pub accidental_torsion: bool,
+
+    #[serde(default)]
+    pub wall_lines: Vec<WallLine>,
+    #[serde(default)]
+    pub wall_segments: Vec<WallSegment>,
+
+    #[serde(default)]
+    pub wind: Vec<WindLoad>,
+    #[serde(default)]
+    pub seismic: Vec<SeismicLoad>,
+    #[serde(default)]
+    pub earth: Vec<EarthLoad>,
+    #[serde(default)]
+    pub point_loads: Vec<PointLoad>,
 
     pub panel_grade: PanelGrade,
     pub panel_material: PanelMaterial,
@@ -100,7 +229,7 @@ pub struct WoodDiaphragmInput {
     /// Zone B (lighter) spacing when two-zone. Ignored for uniform.
     #[serde(default)]
     pub zone_b_spacing: Option<NailSpacing>,
-    /// User-entered Zone A length from each support, ft. Checked against required.
+    /// User-entered Zone A length from each wall line, ft. Checked against required.
     #[serde(default)]
     pub zone_a_length_ft: f64,
 
@@ -121,8 +250,6 @@ pub struct WoodDiaphragmInput {
     #[serde(default)]
     pub openings: Vec<Opening>,
     #[serde(default)]
-    pub wall_lines: Vec<WallLine>,
-    #[serde(default)]
     pub chord_splices: Vec<ChordSplice>,
 
     /// Seismic collector overstrength Ω0 (default 1.0).
@@ -139,6 +266,8 @@ pub struct WoodDiaphragmInput {
     pub ie: Option<f64>,
     #[serde(default)]
     pub allowable_drift_in: Option<f64>,
+    /// Average drift of the wall lines under the same load, in. Used for the
+    /// open-front drift check and to tell flexible from rigid (12.3.1.3).
     #[serde(default)]
     pub wall_deflection_in: Option<f64>,
 }
@@ -147,26 +276,34 @@ fn one() -> f64 {
     1.0
 }
 
+/// A, B, ... Z, then 27, 28...
+pub fn default_label(i: usize) -> String {
+    if i < 26 {
+        ((b'A' + i as u8) as char).to_string()
+    } else {
+        (i + 1).to_string()
+    }
+}
+
+fn line(x: f64) -> WallLine {
+    WallLine { label: String::new(), x_ft: x, rigidity: None }
+}
+
 impl Default for WoodDiaphragmInput {
     fn default() -> Self {
         Self {
             depth_ft: 30.0,
             length_ft: 40.0,
-            load_mode: LoadEntryMode::Plf,
-            line_loads: vec![
-                LineLoad {
-                    kind: LineLoadKind::Wind,
-                    intensity: 120.0,
-                    tip_left_lb: 0.0,
-                    tip_right_lb: 0.0,
-                },
-                LineLoad {
-                    kind: LineLoadKind::Seismic,
-                    intensity: 80.0,
-                    tip_left_lb: 0.0,
-                    tip_right_lb: 0.0,
-                },
-            ],
+            distribution: Distribution::Flexible,
+            accidental_torsion: true,
+            wall_lines: vec![line(0.0), line(40.0)],
+            wall_segments: Vec::new(),
+            // 20 psf × 6 ft = 120 plf.
+            wind: vec![WindLoad { p_psf: 20.0, h_ft: 6.0, add_plf: 0.0, from_ft: None, to_ft: None }],
+            // 0.2 × (10 psf × 30 ft + 100 plf) = 80 plf.
+            seismic: vec![SeismicLoad { coef: 0.2, dead_psf: 10.0, wall_plf: 100.0, from_ft: None, to_ft: None }],
+            earth: Vec::new(),
+            point_loads: Vec::new(),
             panel_grade: PanelGrade::RatedSheathing,
             panel_material: PanelMaterial::Osb,
             thickness: PanelThickness::T15_32,
@@ -186,16 +323,6 @@ impl Default for WoodDiaphragmInput {
             chord_hole_area_in2: 0.0,
             chord_e_psi: None,
             openings: Vec::new(),
-            wall_lines: vec![
-                WallLine {
-                    x_ft: 0.0,
-                    segments: Vec::new(),
-                },
-                WallLine {
-                    x_ft: 40.0,
-                    segments: Vec::new(),
-                },
-            ],
             chord_splices: Vec::new(),
             omega0: 1.0,
             torsionally_irregular: false,
@@ -219,41 +346,148 @@ impl WoodDiaphragmInput {
         Self {
             depth_ft: 40.0,
             length_ft: 32.0,
-            line_loads: vec![
-                LineLoad {
-                    kind: LineLoadKind::Wind,
-                    intensity: 100.0,
-                    tip_left_lb: 0.0,
-                    tip_right_lb: 0.0,
-                },
-                LineLoad {
-                    kind: LineLoadKind::Seismic,
-                    intensity: 180.0,
-                    tip_left_lb: 0.0,
-                    tip_right_lb: 0.0,
-                },
-            ],
-            blocked: true,
-            boundary_spacing: NailSpacing::S6,
-            wall_lines: vec![
-                WallLine {
-                    x_ft: 0.0,
-                    segments: vec![WallSegment {
-                        y_ft: 5.0,
-                        length_ft: 30.0,
-                    }],
-                },
-                WallLine {
-                    x_ft: 20.0,
-                    segments: vec![WallSegment {
-                        y_ft: 5.0,
-                        length_ft: 30.0,
-                    }],
-                },
+            wind: vec![WindLoad { p_psf: 20.0, h_ft: 5.0, add_plf: 0.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.3, dead_psf: 15.0, wall_plf: 0.0, from_ft: None, to_ft: None }],
+            wall_lines: vec![line(0.0), line(20.0)],
+            wall_segments: vec![
+                WallSegment { line: "A".into(), y_ft: 5.0, length_ft: 30.0 },
+                WallSegment { line: "B".into(), y_ft: 5.0, length_ft: 30.0 },
             ],
             ..Self::default()
         }
     }
+
+    /// A 60 ft floor over three wall lines with a partial basement wall
+    /// (soil on the first 30 ft) and wind on the whole length.
+    pub fn three_lines_earth_example() -> Self {
+        Self {
+            depth_ft: 30.0,
+            length_ft: 60.0,
+            wall_lines: vec![line(0.0), line(30.0), line(60.0)],
+            wall_segments: vec![
+                WallSegment { line: "A".into(), y_ft: 0.0, length_ft: 12.0 },
+                WallSegment { line: "A".into(), y_ft: 18.0, length_ft: 12.0 },
+                WallSegment { line: "B".into(), y_ft: 10.0, length_ft: 10.0 },
+                WallSegment { line: "C".into(), y_ft: 0.0, length_ft: 30.0 },
+            ],
+            wind: vec![WindLoad { p_psf: 25.0, h_ft: 5.0, add_plf: 0.0, from_ft: None, to_ft: None }],
+            seismic: vec![SeismicLoad { coef: 0.15, dead_psf: 15.0, wall_plf: 80.0, from_ft: None, to_ft: None }],
+            earth: vec![EarthLoad {
+                gamma_pcf: 60.0,
+                h_ft: 6.0,
+                span_ft: 9.0,
+                q_psf: 0.0,
+                add_plf: 0.0,
+                from_ft: Some(0.0),
+                to_ft: Some(30.0),
+            }],
+            ..Self::default()
+        }
+    }
+
+    /// Labels in input order (blank labels take A, B, C...).
+    pub fn labels(&self) -> Vec<String> {
+        self.wall_lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| if l.label.trim().is_empty() { default_label(i) } else { l.label.trim().to_string() })
+            .collect()
+    }
+
+    /// The loads of one kind as pieces and points (strength W/E, service H).
+    pub fn loads_of(&self, kind: LineLoadKind) -> Result<Loads, CalcError> {
+        let l = self.length_ft;
+        let span = |from: Option<f64>, to: Option<f64>, what: &str| -> Result<(f64, f64), CalcError> {
+            let a = from.unwrap_or(0.0);
+            let b = to.filter(|t| *t > 0.0).unwrap_or(l);
+            if !(a >= -1e-9 && b <= l + 1e-9 && b > a) {
+                return Err(CalcError::Invalid(format!(
+                    "{what}: from {a} ft to {b} ft must lie on the 0 to {l} ft length, from before to"
+                )));
+            }
+            Ok((a.max(0.0), b.min(l)))
+        };
+        let mut out = Loads::default();
+        match kind {
+            LineLoadKind::Wind => {
+                for w in &self.wind {
+                    let (a, b) = span(w.from_ft, w.to_ft, "Wind")?;
+                    out.pieces.push(Piece { x0: a, x1: b, w: w.w_plf() });
+                }
+            }
+            LineLoadKind::Seismic => {
+                for s in &self.seismic {
+                    let (a, b) = span(s.from_ft, s.to_ft, "Seismic")?;
+                    out.pieces.push(Piece { x0: a, x1: b, w: s.w_plf(self.depth_ft) });
+                }
+            }
+            LineLoadKind::Earth => {
+                for e in &self.earth {
+                    let (a, b) = span(e.from_ft, e.to_ft, "Earth")?;
+                    out.pieces.push(Piece { x0: a, x1: b, w: e.w_plf()? });
+                }
+            }
+        }
+        for p in self.point_loads.iter().filter(|p| p.kind == kind) {
+            if !(p.x_ft >= -1e-9 && p.x_ft <= l + 1e-9) {
+                return Err(CalcError::Invalid(format!("Point load at {} ft is off the length", p.x_ft)));
+            }
+            out.points.push(Point { x: p.x_ft.clamp(0.0, l), p: p.p_lb });
+        }
+        out.pieces.retain(|p| p.w != 0.0);
+        out.points.retain(|p| p.p != 0.0);
+        Ok(out)
+    }
+}
+
+/// Forces at one wall line, the largest over every combination.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LineResult {
+    pub label: String,
+    pub x_ft: f64,
+    /// Rigidity used (relative).
+    pub rigidity: f64,
+    /// Total shear wall length on the line, ft (0 when none entered).
+    pub wall_length_ft: f64,
+    /// Largest ASD reaction (the force into the line's walls), lb.
+    pub reaction_lb: f64,
+    /// Combination and basis that gave it.
+    pub governing: String,
+    pub collector_lb: f64,
+    /// Reaction / wall length, plf: the unit shear the shear walls see.
+    #[serde(default)]
+    pub wall_shear_plf: Option<f64>,
+}
+
+/// One ASD combination under one distribution basis.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ComboRow {
+    pub name: String,
+    pub basis: String,
+    /// Wall-line reactions in input order, lb.
+    pub reactions_lb: Vec<f64>,
+    pub v_max_plf: f64,
+    pub chord_lb: f64,
+    /// Sheathing demand / allowable.
+    pub ratio: f64,
+}
+
+/// The governing combination drawn as a free body: loads, wall-line
+/// reactions, and the shear and moment along the length.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FreeBody {
+    pub combo: String,
+    pub basis: String,
+    /// Wall lines, sorted by x.
+    pub xs: Vec<f64>,
+    pub labels: Vec<String>,
+    pub reactions: Vec<f64>,
+    pub loads: Loads,
+    pub stations: Vec<Station>,
+    #[serde(default)]
+    pub x_rigidity: Option<f64>,
+    #[serde(default)]
+    pub x_load: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -273,6 +507,8 @@ pub struct WoodDiaphragmResult {
     /// Name of the ASD combination that governed the reported D/C.
     #[serde(default)]
     pub governing_combination: String,
+    #[serde(default)]
+    pub distribution: Distribution,
     pub chord_force_lb: f64,
     /// Collector force at each wall line (same order as input wall_lines), lb.
     #[serde(default)]
@@ -284,53 +520,16 @@ pub struct WoodDiaphragmResult {
     pub deflection_simple_in: f64,
     pub deflection_cantilever_in: f64,
     pub zone_a_required_ft: f64,
+    /// Per wall line, input order.
+    #[serde(default)]
+    pub lines: Vec<LineResult>,
+    #[serde(default)]
+    pub combos: Vec<ComboRow>,
+    /// Drawn on the page; not stored (rebuilt from the inputs).
+    #[serde(skip)]
+    pub free_body: FreeBody,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
-}
-
-fn to_plf(mode: LoadEntryMode, value: f64, depth_ft: f64) -> f64 {
-    match mode {
-        LoadEntryMode::Plf => value,
-        LoadEntryMode::Psf => value * depth_ft,
-    }
-}
-
-fn sum_kind(input: &WoodDiaphragmInput, kind: LineLoadKind) -> LoadCaseForce {
-    let mut w = 0.0;
-    let mut tip_l = 0.0;
-    let mut tip_r = 0.0;
-    for l in &input.line_loads {
-        if l.kind == kind {
-            w += to_plf(input.load_mode, l.intensity, input.depth_ft);
-            tip_l += l.tip_left_lb;
-            tip_r += l.tip_right_lb;
-        }
-    }
-    LoadCaseForce {
-        w_plf: w,
-        tip_left_lb: tip_l,
-        tip_right_lb: tip_r,
-    }
-}
-
-fn scale_load(load: &LoadCaseForce, factor: f64) -> LoadCaseForce {
-    LoadCaseForce {
-        w_plf: factor * load.w_plf,
-        tip_left_lb: factor * load.tip_left_lb,
-        tip_right_lb: factor * load.tip_right_lb,
-    }
-}
-
-fn add_loads(a: &LoadCaseForce, b: &LoadCaseForce) -> LoadCaseForce {
-    LoadCaseForce {
-        w_plf: a.w_plf + b.w_plf,
-        tip_left_lb: a.tip_left_lb + b.tip_left_lb,
-        tip_right_lb: a.tip_right_lb + b.tip_right_lb,
-    }
-}
-
-fn load_nonzero(load: &LoadCaseForce) -> bool {
-    load.w_plf.abs() > 1e-12 || load.tip_left_lb.abs() > 1e-12 || load.tip_right_lb.abs() > 1e-12
 }
 
 #[derive(Clone, Copy)]
@@ -342,7 +541,7 @@ enum AllowKind {
 
 struct ComboSpec {
     name: &'static str,
-    /// Factor on strength-level wind.
+    /// Factor on strength-level wind (negative: wind opposes earth).
     f_w: f64,
     /// Factor on strength-level seismic.
     f_e: f64,
@@ -355,22 +554,108 @@ struct ComboSpec {
     omega_on_seis: bool,
 }
 
-pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcError> {
-    if input.wall_lines.len() < 2 {
-        return Err(CalcError::Invalid(
-            "At least two wall lines are required".into(),
-        ));
-    }
+#[derive(Clone, Copy, PartialEq)]
+enum Basis {
+    Flexible,
+    /// Rigid with accidental torsion of this sign (0: none).
+    Rigid(i8),
+}
 
-    let wind_str = sum_kind(input, LineLoadKind::Wind);
-    let seis_str = sum_kind(input, LineLoadKind::Seismic);
-    let earth_str = sum_kind(input, LineLoadKind::Earth);
+impl Basis {
+    fn name(self) -> &'static str {
+        match self {
+            Basis::Flexible => "flexible",
+            Basis::Rigid(0) => "rigid",
+            Basis::Rigid(s) if s > 0 => "rigid, +5% torsion",
+            Basis::Rigid(_) => "rigid, −5% torsion",
+        }
+    }
+}
+
+pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcError> {
+    let length = input.length_ft;
+    let depth = input.depth_ft;
+    if !(length.is_finite() && length > 0.0) {
+        return Err(CalcError::Invalid("Diaphragm length must be greater than zero".into()));
+    }
+    if !(depth.is_finite() && depth > 0.0) {
+        return Err(CalcError::Invalid("Depth must be greater than zero".into()));
+    }
+    let labels = input.labels();
+    for (i, a) in labels.iter().enumerate() {
+        if labels[..i].contains(a) {
+            return Err(CalcError::Invalid(format!("Two wall lines are named {a}")));
+        }
+    }
+    let input_xs: Vec<f64> = input.wall_lines.iter().map(|w| w.x_ft).collect();
+    let order = lines::sorted_lines(&input_xs)?;
+    if order[0].1 < -1e-9 || order[order.len() - 1].1 > length + 1e-9 {
+        return Err(CalcError::Invalid("Wall lines must lie on the diaphragm length".into()));
+    }
+    let n = order.len();
+    let xs: Vec<f64> = order.iter().map(|o| o.1).collect();
+    let sorted_labels: Vec<String> = order.iter().map(|o| labels[o.0].clone()).collect();
+
+    // Shear walls by line (each segment links to its line by label).
+    let mut segs: Vec<Vec<statics::WallSegment>> = vec![Vec::new(); n];
+    for s in &input.wall_segments {
+        let Some(i) = labels.iter().position(|l| l == s.line.trim()) else {
+            return Err(CalcError::Invalid(format!(
+                "A shear wall names line \"{}\", which is not a wall line ({})",
+                s.line,
+                labels.join(", ")
+            )));
+        };
+        segs[i].push(statics::WallSegment { y_ft: s.y_ft, length_ft: s.length_ft });
+    }
+    let wall_len: Vec<f64> = segs.iter().map(|v| v.iter().map(|s| s.length_ft).sum()).collect();
+    let k_input: Vec<f64> = input
+        .wall_lines
+        .iter()
+        .enumerate()
+        .map(|(i, w)| w.rigidity.unwrap_or(if wall_len[i] > 0.0 { wall_len[i] } else { depth }))
+        .collect();
+    let k_sorted: Vec<f64> = order.iter().map(|o| k_input[o.0]).collect();
+
+    let wind = input.loads_of(LineLoadKind::Wind)?;
+    let seis = input.loads_of(LineLoadKind::Seismic)?;
+    let earth = input.loads_of(LineLoadKind::Earth)?;
+    let has_w = !wind.is_empty();
+    let has_e = !seis.is_empty();
+    let has_h = !earth.is_empty();
+
+    for o in &input.openings {
+        if !(o.length_ft > 0.0 && o.width_ft > 0.0) {
+            return Err(CalcError::Invalid("Opening length and width must be greater than zero".into()));
+        }
+        if o.width_ft >= depth {
+            return Err(CalcError::Invalid("Opening width must be less than the diaphragm depth".into()));
+        }
+        if o.x_ft < 0.0 || o.x_ft + o.length_ft > length + 1e-9 {
+            return Err(CalcError::Invalid("Opening must lie within the diaphragm length".into()));
+        }
+        if xs.iter().any(|x| *x > o.x_ft + 1e-9 && *x < o.x_ft + o.length_ft - 1e-9) {
+            return Err(CalcError::Invalid("Opening must not cross a wall line".into()));
+        }
+    }
+    let net = |x: f64| -> f64 {
+        let open: f64 = input
+            .openings
+            .iter()
+            .filter(|o| x >= o.x_ft && x <= o.x_ft + o.length_ft)
+            .map(|o| o.width_ft)
+            .sum();
+        (depth - open).max(0.0)
+    };
+    let opening_edges: Vec<f64> = input
+        .openings
+        .iter()
+        .flat_map(|o| [o.x_ft, o.x_ft + o.length_ft / 2.0, o.x_ft + o.length_ft])
+        .collect();
 
     let (cd_perm, cd_short) = load_duration_factors().map_err(CalcError::Invalid)?;
-
     let v = values(input.framing_species, input.framing_grade);
     let g = input.g_override.unwrap_or(v.g);
-
     let key = Key {
         grade: input.panel_grade,
         material: input.panel_material,
@@ -385,187 +670,313 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     let entry = lookup(key)?;
     let (vn_adj, v_allow_w, v_allow_e) = asd_capacities(entry.vn, g);
     let v_allow_h = earth_allowable(vn_adj, cd_perm, cd_short);
+    let zone_b = if input.zone_mode == NailingZoneMode::TwoZone {
+        let entry_b = lookup(Key { spacing: input.zone_b_spacing.unwrap_or(NailSpacing::S6), ..key })?;
+        let (vn_b, w_b, e_b) = asd_capacities(entry_b.vn, g);
+        Some((w_b, e_b, earth_allowable(vn_b, cd_perm, cd_short)))
+    } else {
+        None
+    };
 
+    // ASCE 7-22 2.4.1 / 2.4.5: H at 1.0 where it adds to W or E, 0.6 where it
+    // resists them (it is permanent). Sign matters once loads are partial.
     let combos = [
-        ComboSpec {
-            name: "0.6W",
-            f_w: 0.6,
-            f_e: 0.0,
-            f_h: 0.0,
-            allow: AllowKind::Wind,
-            cd: cd_short,
-            omega_on_seis: false,
-        },
-        ComboSpec {
-            name: "0.7E",
-            f_w: 0.0,
-            f_e: 0.7,
-            f_h: 0.0,
-            allow: AllowKind::Seismic,
-            cd: cd_short,
-            omega_on_seis: true,
-        },
-        ComboSpec {
-            name: "1.0H",
-            f_w: 0.0,
-            f_e: 0.0,
-            f_h: 1.0,
-            allow: AllowKind::Earth,
-            cd: cd_perm,
-            omega_on_seis: false,
-        },
-        ComboSpec {
-            name: "0.6W + 1.0H",
-            f_w: 0.6,
-            f_e: 0.0,
-            f_h: 1.0,
-            allow: AllowKind::Wind,
-            cd: cd_short,
-            omega_on_seis: false,
-        },
-        ComboSpec {
-            name: "0.7E + 1.0H",
-            f_w: 0.0,
-            f_e: 0.7,
-            f_h: 1.0,
-            allow: AllowKind::Seismic,
-            cd: cd_short,
-            omega_on_seis: true,
-        },
+        ComboSpec { name: "0.6W", f_w: 0.6, f_e: 0.0, f_h: 0.0, allow: AllowKind::Wind, cd: cd_short, omega_on_seis: false },
+        ComboSpec { name: "0.7E", f_w: 0.0, f_e: 0.7, f_h: 0.0, allow: AllowKind::Seismic, cd: cd_short, omega_on_seis: true },
+        ComboSpec { name: "1.0H", f_w: 0.0, f_e: 0.0, f_h: 1.0, allow: AllowKind::Earth, cd: cd_perm, omega_on_seis: false },
+        ComboSpec { name: "0.6W + 1.0H", f_w: 0.6, f_e: 0.0, f_h: 1.0, allow: AllowKind::Wind, cd: cd_short, omega_on_seis: false },
+        ComboSpec { name: "0.6H − 0.6W", f_w: -0.6, f_e: 0.0, f_h: 0.6, allow: AllowKind::Wind, cd: cd_short, omega_on_seis: false },
+        ComboSpec { name: "0.7E + 1.0H", f_w: 0.0, f_e: 0.7, f_h: 1.0, allow: AllowKind::Seismic, cd: cd_short, omega_on_seis: true },
+        ComboSpec { name: "0.6H − 0.7E", f_w: 0.0, f_e: -0.7, f_h: 0.6, allow: AllowKind::Seismic, cd: cd_short, omega_on_seis: true },
     ];
+    let omega = if input.omega0.is_finite() && input.omega0 > 0.0 { input.omega0 } else { 1.0 };
+    let acc_t = 0.05 * length * seis.total().abs();
 
-    let omega = if input.omega0.is_finite() && input.omega0 > 0.0 {
-        input.omega0
-    } else {
-        1.0
+    // Reactions (sorted order) for a load set under one basis; `e_frac` is the
+    // seismic factor in the set (accidental torsion scales with it).
+    let share = |loads: &Loads, basis: Basis, e_frac: f64| -> Result<(Vec<f64>, Option<lines::RigidShare>), CalcError> {
+        match basis {
+            Basis::Flexible => Ok((lines::flexible_reactions(&xs, loads), None)),
+            Basis::Rigid(s) => {
+                let rs = lines::rigid_reactions(&xs, &k_sorted, loads, s as f64 * acc_t * e_frac.abs())?;
+                Ok((rs.reactions.clone(), Some(rs)))
+            }
+        }
+    };
+    let bases_for = |with_e: bool| -> Vec<Basis> {
+        let rigid: Vec<Basis> = if with_e && input.accidental_torsion {
+            vec![Basis::Rigid(1), Basis::Rigid(-1)]
+        } else {
+            vec![Basis::Rigid(0)]
+        };
+        match input.distribution {
+            Distribution::Flexible => vec![Basis::Flexible],
+            Distribution::Rigid => rigid,
+            Distribution::Envelope => std::iter::once(Basis::Flexible).chain(rigid).collect(),
+        }
+    };
+    let to_input_order = |r: &[f64]| -> Vec<f64> {
+        let mut out = vec![0.0; n];
+        for (j, o) in order.iter().enumerate() {
+            out[o.0] = r[j];
+        }
+        out
     };
 
-    let mut steps = Vec::new();
-    let mut gov = 0.0_f64;
     let mut passes = true;
+    let mut gov = 0.0_f64;
+    let mut gov_combo_ratio = -1.0_f64;
+    let mut governing_combination = String::from("—");
+    let mut free_body = FreeBody::default();
+    let mut chord_force = 0.0_f64;
+    let mut collector_forces = vec![0.0_f64; n];
+    let mut line_best: Vec<(f64, String)> = vec![(0.0, String::new()); n];
+    let mut zone_a_req = 0.0_f64;
+    let mut combo_rows = Vec::new();
+    let mut pure = [0.0_f64; 3]; // v for 0.6W, 0.7E, 1.0H
+    let mut rigid_note: Option<lines::RigidShare> = None;
 
-    // Pre-compute pure-case statics for reporting and deflection.
-    let st_wind = if load_nonzero(&wind_str) {
-        Some(analyze_multi_bay(
-            input.length_ft,
-            input.depth_ft,
-            &input.wall_lines,
-            &scale_load(&wind_str, 0.6),
-            &input.openings,
-        )?)
-    } else {
-        None
-    };
-    let st_seis = if load_nonzero(&seis_str) {
-        Some(analyze_multi_bay(
-            input.length_ft,
-            input.depth_ft,
-            &input.wall_lines,
-            &scale_load(&seis_str, 0.7),
-            &input.openings,
-        )?)
-    } else {
-        None
-    };
-    let st_earth = if load_nonzero(&earth_str) {
-        Some(analyze_multi_bay(
-            input.length_ft,
-            input.depth_ft,
-            &input.wall_lines,
-            &earth_str,
-            &input.openings,
-        )?)
-    } else {
-        None
-    };
-    let st_seis_str = if load_nonzero(&seis_str) {
-        Some(analyze_multi_bay(
-            input.length_ft,
-            input.depth_ft,
-            &input.wall_lines,
-            &seis_str,
-            &input.openings,
-        )?)
-    } else {
-        None
-    };
+    for combo in &combos {
+        if (combo.f_w != 0.0 && !has_w) || (combo.f_e != 0.0 && !has_e) || (combo.f_h != 0.0 && !has_h) {
+            continue;
+        }
+        let e_part = seis.scaled(combo.f_e);
+        let load = wind.scaled(combo.f_w).plus(&e_part).plus(&earth.scaled(combo.f_h));
+        if load.is_empty() {
+            continue;
+        }
+        let v_allow = match combo.allow {
+            AllowKind::Wind => v_allow_w,
+            AllowKind::Seismic => v_allow_e,
+            AllowKind::Earth => v_allow_h,
+        };
+        for basis in bases_for(combo.f_e != 0.0) {
+            let (r, rs) = share(&load, basis, combo.f_e)?;
+            if rigid_note.is_none() {
+                rigid_note = rs.clone();
+            }
+            let stations = lines::diagram(length, &xs, &r, &load, &opening_edges, 24);
+            let mut v_max = 0.0_f64;
+            let mut m_max = 0.0_f64;
+            for s in &stations {
+                let b = net(s.x);
+                let vu = if b > 0.0 { s.v.abs() / b } else { f64::INFINITY };
+                v_max = v_max.max(vu);
+                m_max = m_max.max(s.m.abs());
+            }
+            let mut drag = 0.0_f64;
+            for o in &input.openings {
+                let xm = o.x_ft + o.length_ft / 2.0;
+                let vb = lines::shear_at(&xs, &r, &load, xm, false).abs();
+                drag = drag.max(vb / depth * o.width_ft * (o.length_ft / 2.0));
+            }
+            if let Some((w_b, e_b, h_b)) = zone_b {
+                let allow_b = match combo.allow {
+                    AllowKind::Wind => w_b,
+                    AllowKind::Seismic => e_b,
+                    AllowKind::Earth => h_b,
+                };
+                for s in &stations {
+                    if s.v.abs() / net(s.x).max(1e-9) > allow_b + 1e-9 {
+                        let d = xs.iter().map(|x| (s.x - x).abs()).fold(f64::INFINITY, f64::min);
+                        zone_a_req = zone_a_req.max(d);
+                    }
+                }
+            }
 
-    let v_wind_plf = st_wind.as_ref().map(|s| s.v_max_plf).unwrap_or(0.0);
-    let v_seis_plf = st_seis.as_ref().map(|s| s.v_max_plf).unwrap_or(0.0);
-    let v_earth_plf = st_earth.as_ref().map(|s| s.v_max_plf).unwrap_or(0.0);
+            let sheath_r = if v_allow > 0.0 { v_max / v_allow } else if v_max > 0.0 { f64::INFINITY } else { 0.0 };
+            passes &= v_max <= 0.0 || sheath_r <= 1.0;
+            gov = gov.max(sheath_r);
+            let label = format!("{} ({})", combo.name, basis.name());
+            let mut combo_worst = sheath_r;
 
-    let wall_xs: Vec<f64> = {
-        let mut xs: Vec<_> = input.wall_lines.iter().map(|w| w.x_ft).collect();
-        xs.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        xs
-    };
-    let cant_l = wall_xs.first().copied().unwrap_or(0.0).max(0.0);
-    let cant_r = (input.length_ft - wall_xs.last().copied().unwrap_or(input.length_ft)).max(0.0);
+            let force_chord = (m_max / depth).max(drag);
+            chord_force = chord_force.max(force_chord);
+            let chord = check_chord_or_collector("Chord", "4.2", &ChordCheckInput {
+                species: input.framing_species,
+                grade: input.framing_grade,
+                nominal: input.chord_nominal,
+                hole_area_in2: input.chord_hole_area_in2,
+                force_lb: force_chord,
+                g_override: input.g_override,
+                cd: combo.cd,
+            });
+            passes &= chord.passes;
+            gov = gov.max(chord.ratio);
+            combo_worst = combo_worst.max(chord.ratio);
 
+            let r_in = to_input_order(&r);
+            let r_e_in = if combo.omega_on_seis && omega != 1.0 && !e_part.is_empty() {
+                Some(to_input_order(&share(&e_part, basis, combo.f_e)?.0))
+            } else {
+                None
+            };
+            for i in 0..n {
+                let mut r_line = r_in[i];
+                if let Some(re) = &r_e_in {
+                    r_line = (r_line - re[i]) + re[i] * omega;
+                }
+                if r_in[i].abs() > line_best[i].0.abs() + 1e-9 {
+                    line_best[i] = (r_in[i], label.clone());
+                }
+                let f = collector_force(depth, r_line, &segs[i])?;
+                collector_forces[i] = collector_forces[i].max(f);
+                let coll = check_chord_or_collector("Collector", "4.3", &ChordCheckInput {
+                    species: input.framing_species,
+                    grade: input.framing_grade,
+                    nominal: input.chord_nominal,
+                    hole_area_in2: input.chord_hole_area_in2,
+                    force_lb: f,
+                    g_override: input.g_override,
+                    cd: combo.cd,
+                });
+                passes &= coll.passes;
+                gov = gov.max(coll.ratio);
+                combo_worst = combo_worst.max(coll.ratio);
+            }
+
+            match combo.name {
+                "0.6W" => pure[0] = pure[0].max(v_max),
+                "0.7E" => pure[1] = pure[1].max(v_max),
+                "1.0H" => pure[2] = pure[2].max(v_max),
+                _ => {}
+            }
+            if combo_worst > gov_combo_ratio {
+                gov_combo_ratio = combo_worst;
+                governing_combination = combo.name.to_string();
+                free_body = FreeBody {
+                    combo: combo.name.to_string(),
+                    basis: basis.name().to_string(),
+                    xs: xs.clone(),
+                    labels: sorted_labels.clone(),
+                    reactions: r.clone(),
+                    loads: load.clone(),
+                    stations: stations.clone(),
+                    x_rigidity: rs.as_ref().map(|s| s.x_r),
+                    x_load: load.centroid(),
+                };
+            }
+            combo_rows.push(ComboRow {
+                name: combo.name.to_string(),
+                basis: basis.name().to_string(),
+                reactions_lb: r_in,
+                v_max_plf: v_max,
+                chord_lb: force_chord,
+                ratio: sheath_r,
+            });
+        }
+    }
+    let [v_wind_plf, v_seis_plf, v_earth_plf] = pure;
+
+    // ---- steps -------------------------------------------------------------
+    let mut steps = Vec::new();
+    let mut load_lines: Vec<String> = Vec::new();
+    for w in &input.wind {
+        load_lines.push(format!("W: {:.1} psf × {:.1} ft + {:.0} = {:.1} plf", w.p_psf, w.h_ft, w.add_plf, w.w_plf()));
+    }
+    for s in &input.seismic {
+        load_lines.push(format!(
+            "E: {:.3} × ({:.1} psf × {:.1} ft + {:.0} plf) = {:.1} plf",
+            s.coef, s.dead_psf, depth, s.wall_plf, s.w_plf(depth)
+        ));
+    }
+    for e in &input.earth {
+        load_lines.push(format!(
+            "H: {:.0} pcf × {:.2}³ / (6 × {:.2}) + {:.0} psf × {:.2}² / (2 × {:.2}) + {:.0} = {:.1} plf",
+            e.gamma_pcf, e.h_ft, e.span_ft, e.q_psf, e.h_ft, e.span_ft, e.add_plf, e.w_plf().unwrap_or(0.0)
+        ));
+    }
+    for p in &input.point_loads {
+        load_lines.push(format!("{}: P = {:.0} lb at x = {:.1} ft", p.kind.label(), p.p_lb, p.x_ft));
+    }
     steps.push(Step {
         n: "1.1".into(),
-        title: "Diaphragm geometry and ASD loads".into(),
+        title: "Diaphragm geometry and loads".into(),
         refs: vec![
             awc_confirm("NDS 2024 1.1.1.4", "Diaphragm design per SDPWS"),
-            awc_confirm(
-                "ASCE 7-22 2.4.1",
-                "ASD combinations including wind and earth pressure H",
-            ),
+            awc_confirm("ASCE 7-22 2.4.1", "ASD combinations including wind and earth pressure H"),
             awc_confirm("ASCE 7-22 2.4.5", "ASD combinations with seismic load effects"),
+            awc_confirm("ASCE 7-22 12.10.1.1", "Diaphragm design forces"),
             awc_confirm("NDS 2024 Table 2.3.2", "Load duration factor"),
         ],
-        formula: "w_ASD = 0.6W, 0.7E, 1.0H and combinations; CD from Table 2.3.2".into(),
+        formula: "W = p·h; E = Cp·(q_D·W + w_walls); H = γh³/(6L) + qh²/(2L) (top reaction of a wall spanning from its base to the diaphragm)".into(),
         subst: format!(
-            "W = {:.1} plf; E = {:.1} plf; H = {:.1} plf; L = {:.1} ft; W_depth = {:.1} ft; wall lines at {}; CD_perm = {cd_perm}; CD_short = {cd_short}",
-            wind_str.w_plf,
-            seis_str.w_plf,
-            earth_str.w_plf,
-            input.length_ft,
-            input.depth_ft,
-            wall_xs
-                .iter()
-                .map(|x| format!("{x:.1}"))
-                .collect::<Vec<_>>()
-                .join(", ")
+            "L = {length:.1} ft; W = {depth:.1} ft; wall lines {}; {}",
+            sorted_labels.iter().zip(&xs).map(|(l, x)| format!("{l} at {x:.1}")).collect::<Vec<_>>().join(", "),
+            if load_lines.is_empty() { "no loads".into() } else { load_lines.join("; ") }
         ),
         result: format!(
-            "ASD w_wind = {:.1}; w_seis = {:.1}; w_earth = {:.1} plf",
-            0.6 * wind_str.w_plf,
-            0.7 * seis_str.w_plf,
-            earth_str.w_plf
+            "Totals: W = {:.0} lb; E = {:.0} lb; H = {:.0} lb",
+            wind.total(), seis.total(), earth.total()
         ),
         check: None,
-        note: "One load direction per run. Swap length and depth for the orthogonal direction. Earth uses permanent CD = 0.9; wind and seismic use CD = 1.6.".into(),
+        note: "Combinations: 0.6W, 0.7E, 1.0H, 0.6W + 1.0H, 0.7E + 1.0H, and 0.6H − 0.6W / 0.6H − 0.7E where wind or seismic acts against the soil. CD = 0.9 for earth alone, 1.6 otherwise. Seismic Cp is the diaphragm force coefficient Fpx/wpx (12.10.1.1 bounds it between 0.2 and 0.4 SDS·Ie); enter it from the seismic sheet.".into(),
+    });
+
+    let dist_note = match input.distribution {
+        Distribution::Flexible => "Flexible: each load goes to the wall lines either side of it (simple spans; overhangs as cantilevers). Typical for wood structural panels (ASCE 7-22 12.3.1.1).".to_string(),
+        Distribution::Rigid | Distribution::Envelope => {
+            let mut s = String::from("Rigid: R_i = V·k_i/Σk + T·k_i·d_i/J, d_i = x_i − x_R, J = Σk·d², T = V·(x_load − x_R)");
+            if input.accidental_torsion && has_e {
+                s.push_str(&format!(" ± 0.05·L·V_E (accidental, ±{acc_t:.0} lb-ft at 1.0E)"));
+            }
+            s.push_str(". Walls in the other direction are not counted in J (conservative for these lines).");
+            if input.distribution == Distribution::Envelope {
+                s.push_str(" Envelope: every force is the larger of flexible and rigid.");
+            }
+            s
+        }
+    };
+    steps.push(Step {
+        n: "1.2".into(),
+        title: "Load to the wall lines".into(),
+        refs: vec![
+            awc_confirm("ASCE 7-22 12.3.1", "Diaphragm flexibility"),
+            awc_confirm("ASCE 7-22 12.8.4.1", "Inherent torsion"),
+            awc_confirm("ASCE 7-22 12.8.4.2", "Accidental torsion"),
+        ],
+        formula: input.distribution.label().into(),
+        subst: format!(
+            "Rigidity k = {}; x_R = {}",
+            sorted_labels.iter().zip(&k_sorted).map(|(l, k)| format!("{l} {k:.1}")).collect::<Vec<_>>().join(", "),
+            rigid_note.as_ref().map(|r| format!("{:.2} ft", r.x_r)).unwrap_or_else(|| "—".into())
+        ),
+        result: format!(
+            "Governing {} ({}): R = {} lb",
+            free_body.combo,
+            free_body.basis,
+            free_body.labels.iter().zip(&free_body.reactions).map(|(l, r)| format!("{l} {r:.0}")).collect::<Vec<_>>().join(", ")
+        ),
+        check: None,
+        note: dist_note,
     });
 
     steps.push(Step {
-        n: "1.2".into(),
+        n: "1.3".into(),
         title: "Unit shear and chord force".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 4.2",
-            "Sheathed wood-frame diaphragms — beam analogy",
-        )],
-        formula: "v = V / b_net; T = M / W; each bay is a simple span between wall lines".into(),
+        refs: vec![awc_confirm("SDPWS 2021 4.2", "Sheathed wood-frame diaphragms — beam analogy")],
+        formula: "V(x) = ΣR left of x − load left of x; v = V / b_net; M(x) likewise; T = M / W".into(),
         subst: format!(
-            "Wind ASD v = {v_wind_plf:.1} plf; Seismic ASD v = {v_seis_plf:.1} plf; Earth v = {v_earth_plf:.1} plf"
+            "Wind 0.6W v = {v_wind_plf:.1} plf; seismic 0.7E v = {v_seis_plf:.1} plf; earth 1.0H v = {v_earth_plf:.1} plf"
         ),
-        result: format!(
-            "Unit shear wind {v_wind_plf:.1} / seismic {v_seis_plf:.1} / earth {v_earth_plf:.1} plf"
-        ),
+        result: format!("Chord force T = {chord_force:.0} lb (largest over combinations)"),
         check: None,
-        note: String::new(),
+        note: "Openings reduce the net depth b_net where they sit and add drag at their edges.".into(),
     });
 
     // Aspect ratio on each bay.
-    let bays = bay_geometries(input.length_ft, input.depth_ft, &input.wall_lines)?;
+    let statics_lines: Vec<statics::WallLine> =
+        xs.iter().map(|x| statics::WallLine { x_ft: *x, segments: Vec::new() }).collect();
+    let bays = bay_geometries(length, depth, &statics_lines)?;
     for (i, bay) in bays.iter().enumerate() {
         let mut aspect = check_aspect(&bay.geom, input.blocked);
         aspect.n = format!("2.{}", i + 1);
         aspect.title = format!(
-            "Diaphragm aspect ratio — bay {} ({:.1} to {:.1} ft)",
-            i + 1,
-            bay.global_left_ft + bay.geom.left_support_x(),
-            bay.global_left_ft + bay.geom.right_support_x()
+            "Diaphragm aspect ratio — bay {}–{} ({:.1} to {:.1} ft)",
+            sorted_labels[i],
+            sorted_labels[i + 1],
+            xs[i],
+            xs[i + 1]
         );
         if let Some(c) = &aspect.check {
             passes &= c.ok;
@@ -574,217 +985,27 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         steps.push(aspect);
     }
 
-    // Sheathing capacity + per-case demands (pure cases for the summary table).
     let (cap_step, _) = sheathing_capacity_step(&entry, g);
     steps.push(cap_step);
-
-    let mut step_i = 2_u32;
-    if load_nonzero(&wind_str) {
+    for (has, label, n_, v_d, v_a, formula, title) in [
+        (has_w, "Wind", "3.2", v_wind_plf, v_allow_w, "v_allow,wind = vn,adj / 2.0; demand from 0.6W", "ASD reduction factor 2.0 for wind"),
+        (has_e, "Seismic", "3.3", v_seis_plf, v_allow_e, "v_allow,seis = vn,adj / 2.8; demand from 0.7E", "ASD reduction factor 2.8 for seismic"),
+        (has_h, "Earth", "3.4", v_earth_plf, v_allow_h, "v_allow,earth = (vn,adj / 2.8) × (CD_perm / CD_short); demand from 1.0H", "ASD reduction for permanent earth pressure"),
+    ] {
+        if !has {
+            continue;
+        }
         let (s, r, ok) = sheathing_demand_step(&SheathingDemand {
-            label: "Wind",
-            step_n: "3.2",
-            v_demand_plf: v_wind_plf,
-            v_allow_plf: v_allow_w,
-            formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
-            ref_title: "ASD reduction factor 2.0 for wind",
+            label,
+            step_n: n_,
+            v_demand_plf: v_d,
+            v_allow_plf: v_a,
+            formula,
+            ref_title: title,
         });
         steps.push(s);
         passes &= ok;
         gov = gov.max(r);
-        step_i = 3;
-    }
-    if load_nonzero(&seis_str) {
-        let (s, r, ok) = sheathing_demand_step(&SheathingDemand {
-            label: "Seismic",
-            step_n: "3.3",
-            v_demand_plf: v_seis_plf,
-            v_allow_plf: v_allow_e,
-            formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
-            ref_title: "ASD reduction factor 2.8 for seismic",
-        });
-        steps.push(s);
-        passes &= ok;
-        gov = gov.max(r);
-        step_i = 4;
-    }
-    if load_nonzero(&earth_str) {
-        let (s, r, ok) = sheathing_demand_step(&SheathingDemand {
-            label: "Earth",
-            step_n: "3.4",
-            v_demand_plf: v_earth_plf,
-            v_allow_plf: v_allow_h,
-            formula: "v_allow,earth = (vn,adj / 2.0) × (CD_perm / CD_short); demand from 1.0H",
-            ref_title: "ASD reduction for permanent earth pressure",
-        });
-        steps.push(s);
-        passes &= ok;
-        gov = gov.max(r);
-        step_i = 5;
-    }
-    let _ = step_i;
-
-    // Evaluate every applicable combination for governing D/C (sheathing, chord, collector).
-    let mut governing_combination = String::from("—");
-    let mut gov_combo_ratio = 0.0_f64;
-    let mut chord_force = 0.0_f64;
-    let mut collector_forces = vec![0.0; input.wall_lines.len()];
-    let mut zone_a_req = 0.0_f64;
-
-    for combo in &combos {
-        let need_w = combo.f_w != 0.0;
-        let need_e = combo.f_e != 0.0;
-        let need_h = combo.f_h != 0.0;
-        if need_w && !load_nonzero(&wind_str) {
-            continue;
-        }
-        if need_e && !load_nonzero(&seis_str) {
-            continue;
-        }
-        if need_h && !load_nonzero(&earth_str) {
-            continue;
-        }
-        // Skip empty.
-        if !need_w && !need_e && !need_h {
-            continue;
-        }
-
-        let mut load = LoadCaseForce {
-            w_plf: 0.0,
-            tip_left_lb: 0.0,
-            tip_right_lb: 0.0,
-        };
-        if need_w {
-            load = add_loads(&load, &scale_load(&wind_str, combo.f_w));
-        }
-        if need_e {
-            load = add_loads(&load, &scale_load(&seis_str, combo.f_e));
-        }
-        if need_h {
-            load = add_loads(&load, &scale_load(&earth_str, combo.f_h));
-        }
-        if !load_nonzero(&load) {
-            continue;
-        }
-
-        let st = analyze_multi_bay(
-            input.length_ft,
-            input.depth_ft,
-            &input.wall_lines,
-            &load,
-            &input.openings,
-        )?;
-
-        let v_allow = match combo.allow {
-            AllowKind::Wind => v_allow_w,
-            AllowKind::Seismic => v_allow_e,
-            AllowKind::Earth => v_allow_h,
-        };
-        let sheath_r = if v_allow > 0.0 {
-            st.v_max_plf / v_allow
-        } else if st.v_max_plf > 0.0 {
-            f64::INFINITY
-        } else {
-            0.0
-        };
-        passes &= st.v_max_plf <= 0.0 || sheath_r <= 1.0;
-        gov = gov.max(sheath_r);
-        if sheath_r >= gov_combo_ratio {
-            gov_combo_ratio = sheath_r;
-            governing_combination = combo.name.to_string();
-        }
-
-        // Zone A from this combination's demand vs Zone B allowable of same kind.
-        if input.zone_mode == NailingZoneMode::TwoZone {
-            let space_b = input.zone_b_spacing.unwrap_or(NailSpacing::S6);
-            let key_b = Key {
-                spacing: space_b,
-                ..key
-            };
-            let entry_b = lookup(key_b)?;
-            let (vn_b, allow_w_b, allow_e_b) = asd_capacities(entry_b.vn, g);
-            let allow_h_b = earth_allowable(vn_b, cd_perm, cd_short);
-            let allow_b = match combo.allow {
-                AllowKind::Wind => allow_w_b,
-                AllowKind::Seismic => allow_e_b,
-                AllowKind::Earth => allow_h_b,
-            };
-            for (bay, _) in &st.bays {
-                let need = zone_a_length_simple(bay.geom.span_ft, st.v_max_plf, allow_b);
-                zone_a_req = zone_a_req.max(need);
-            }
-        }
-
-        let force_chord = st.chord_force_lb.max(st.opening_drag_lb);
-        chord_force = chord_force.max(force_chord);
-        let chord = check_chord_or_collector(
-            "Chord",
-            "4.2",
-            &ChordCheckInput {
-                species: input.framing_species,
-                grade: input.framing_grade,
-                nominal: input.chord_nominal,
-                hole_area_in2: input.chord_hole_area_in2,
-                force_lb: force_chord,
-                g_override: input.g_override,
-                cd: combo.cd,
-            },
-        );
-        // Only keep the governing chord step later; still accumulate pass/fail.
-        passes &= chord.passes;
-        gov = gov.max(chord.ratio);
-        if chord.ratio >= gov_combo_ratio {
-            gov_combo_ratio = chord.ratio;
-            governing_combination = combo.name.to_string();
-        }
-
-        // Collectors: seismic share scaled by Ω0 when the combo includes E.
-        for (i, line) in input.wall_lines.iter().enumerate() {
-            let mut r_line = st.reactions_lb[i];
-            if combo.omega_on_seis && omega != 1.0 {
-                // Split reaction into seismic vs non-seismic by re-analyzing parts.
-                let mut load_seis_only = LoadCaseForce {
-                    w_plf: 0.0,
-                    tip_left_lb: 0.0,
-                    tip_right_lb: 0.0,
-                };
-                if need_e {
-                    load_seis_only = scale_load(&seis_str, combo.f_e);
-                }
-                if load_nonzero(&load_seis_only) {
-                    let st_s = analyze_multi_bay(
-                        input.length_ft,
-                        input.depth_ft,
-                        &input.wall_lines,
-                        &load_seis_only,
-                        &input.openings,
-                    )?;
-                    let r_s = st_s.reactions_lb[i];
-                    let r_other = r_line - r_s;
-                    r_line = r_other + r_s * omega;
-                }
-            }
-            let f = collector_force(input.depth_ft, r_line, &line.segments)?;
-            collector_forces[i] = f64::max(collector_forces[i], f);
-            let coll = check_chord_or_collector(
-                "Collector",
-                "4.3",
-                &ChordCheckInput {
-                    species: input.framing_species,
-                    grade: input.framing_grade,
-                    nominal: input.chord_nominal,
-                    hole_area_in2: input.chord_hole_area_in2,
-                    force_lb: f,
-                    g_override: input.g_override,
-                    cd: combo.cd,
-                },
-            );
-            passes &= coll.passes;
-            gov = gov.max(coll.ratio);
-            if coll.ratio >= gov_combo_ratio {
-                gov_combo_ratio = coll.ratio;
-                governing_combination = combo.name.to_string();
-            }
-        }
     }
 
     if input.zone_mode == NailingZoneMode::TwoZone {
@@ -797,30 +1018,20 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             0.0
         };
         passes &= ok;
-        gov = gov.max(if zone_a_req > 0.0 {
-            ratio.min(10.0)
-        } else {
-            0.0
-        });
+        gov = gov.max(if zone_a_req > 0.0 { ratio.min(10.0) } else { 0.0 });
         steps.push(Step {
             n: "3.5".into(),
             title: "Nailing Zone A length".into(),
             refs: vec![awc_confirm("SDPWS 2021 4.2", "Boundary nailing zones")],
-            formula: "x_A = (L/2)(1 − v_B,allow / v_max) on a triangular shear diagram".into(),
-            subst: format!(
-                "required = {:.2} ft; provided = {:.2} ft",
-                zone_a_req, input.zone_a_length_ft
-            ),
+            formula: "Zone A covers every x where v(x) > v_allow of the Zone B schedule, measured from the nearest wall line".into(),
+            subst: format!("required = {:.2} ft; provided = {:.2} ft", zone_a_req, input.zone_a_length_ft),
             result: format!("{zone_a_req:.2} ft required"),
             check: Some(Check {
                 ok,
-                text: format!(
-                    "provided {:.2} ft ≥ required {:.2} ft",
-                    input.zone_a_length_ft, zone_a_req
-                ),
+                text: format!("provided {:.2} ft ≥ required {:.2} ft", input.zone_a_length_ft, zone_a_req),
                 ratio: Some(ratio),
             }),
-            note: "Zone A uses the tighter boundary spacing of this run; Zone B uses the lighter schedule. Required length is the max over bays and applicable ASD combinations.".into(),
+            note: "Read off the shear diagram of every combination and basis, so partial loads and overhangs are covered.".into(),
         });
     }
 
@@ -828,204 +1039,152 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
     steps.push(Step {
         n: "4.1".into(),
         title: "Collector forces".into(),
-        refs: vec![awc_confirm(
-            "ASCE 7-22 12.10.2.1",
-            "Collector elements and connections",
-        )],
+        refs: vec![awc_confirm("ASCE 7-22 12.10.2.1", "Collector elements and connections")],
         formula: "F(y) = (R/W)·y − Σ wall share; seismic share × Ω0".into(),
         subst: format!(
-            "Wall-line collectors (lb): {}; Ω0 = {omega}; governing combo {}",
-            collector_forces
-                .iter()
-                .map(|f| format!("{f:.0}"))
-                .collect::<Vec<_>>()
-                .join(", "),
-            governing_combination
+            "Wall-line collectors: {}; Ω0 = {omega}",
+            labels.iter().zip(&collector_forces).map(|(l, f)| format!("{l} {f:.0} lb")).collect::<Vec<_>>().join(", ")
         ),
         result: format!("Governing collector force {collector_force_lb:.0} lb"),
         check: None,
         note: "ASCE 7-22 §12.10.2.1 light-frame exception is noted but not applied automatically. Enter Ω0 = 1 when the exception applies.".into(),
     });
 
-    // Report chord / collector checks at the governing force with the shortest CD that
-    // can apply (ten-minute unless only earth is present).
-    let report_cd = if load_nonzero(&wind_str) || load_nonzero(&seis_str) {
-        cd_short
-    } else {
-        cd_perm
+    let report_cd = if has_w || has_e { cd_short } else { cd_perm };
+    let chord_input = |force: f64| ChordCheckInput {
+        species: input.framing_species,
+        grade: input.framing_grade,
+        nominal: input.chord_nominal,
+        hole_area_in2: input.chord_hole_area_in2,
+        force_lb: force,
+        g_override: input.g_override,
+        cd: report_cd,
     };
-    let chord = check_chord_or_collector(
-        "Chord",
-        "4.2",
-        &ChordCheckInput {
-            species: input.framing_species,
-            grade: input.framing_grade,
-            nominal: input.chord_nominal,
-            hole_area_in2: input.chord_hole_area_in2,
-            force_lb: chord_force,
-            g_override: input.g_override,
-            cd: report_cd,
-        },
-    );
-    steps.push(chord.step);
+    steps.push(check_chord_or_collector("Chord", "4.2", &chord_input(chord_force)).step);
+    steps.push(check_chord_or_collector("Collector", "4.3", &chord_input(collector_force_lb)).step);
 
-    let collector = check_chord_or_collector(
-        "Collector",
-        "4.3",
-        &ChordCheckInput {
-            species: input.framing_species,
-            grade: input.framing_grade,
-            nominal: input.chord_nominal,
-            hole_area_in2: input.chord_hole_area_in2,
-            force_lb: collector_force_lb,
-            g_override: input.g_override,
-            cd: report_cd,
-        },
-    );
-    steps.push(collector.step);
-
-    // Deflection
-    let e = input.chord_e_psi.unwrap_or(v.e);
-    let area = SawnSection::from_nominal(input.chord_nominal).area - input.chord_hole_area_in2;
-    let area = area.max(0.1);
-
-    let mut defl_simple = 0.0_f64;
-    let mut v_defl_w = 0.0_f64;
-    let mut v_defl_e = 0.0_f64;
-    if let Some(st) = &st_wind {
-        for (bay, bay_st) in &st.bays {
-            let v = bay_st.v_left_plf.max(bay_st.v_right_plf);
-            v_defl_w = v_defl_w.max(v);
-            defl_simple = defl_simple.max(deflection_simple(
-                v,
-                bay.geom.span_ft,
-                bay.geom.depth_ft,
-                e,
-                area,
-                entry.ga,
-                &input.chord_splices,
-            ));
+    // ---- deflection (flexible beam per bay; SDPWS 4.2-1 to 4.2-3) -----------
+    let e_mod = input.chord_e_psi.unwrap_or(v.e);
+    let area = (SawnSection::from_nominal(input.chord_nominal).area - input.chord_hole_area_in2).max(0.1);
+    let deflections = |loads: &Loads| -> (f64, f64) {
+        if loads.is_empty() {
+            return (0.0, 0.0);
         }
-    }
-    if let Some(st) = &st_seis_str {
-        for (bay, bay_st) in &st.bays {
-            let v = bay_st.v_left_plf.max(bay_st.v_right_plf);
-            v_defl_e = v_defl_e.max(v);
-            defl_simple = defl_simple.max(deflection_simple(
-                v,
-                bay.geom.span_ft,
-                bay.geom.depth_ft,
-                e,
-                area,
-                entry.ga,
-                &input.chord_splices,
-            ));
+        let r = lines::flexible_reactions(&xs, loads);
+        let mut simple = 0.0_f64;
+        for j in 0..n - 1 {
+            let va = lines::shear_at(&xs, &r, loads, xs[j], false).abs();
+            let vb = lines::shear_at(&xs, &r, loads, xs[j + 1], true).abs();
+            let vu = va.max(vb) / depth;
+            simple = simple.max(deflection_simple(vu, xs[j + 1] - xs[j], depth, e_mod, area, entry.ga, &input.chord_splices));
         }
-    }
-
-    let mut defl_cant = 0.0_f64;
-    for &(l_prime, w_asd, w_str, tip_asd, tip_str) in &[
-        (
-            cant_l,
-            0.6 * wind_str.w_plf,
-            seis_str.w_plf,
-            0.6 * wind_str.tip_left_lb,
-            seis_str.tip_left_lb,
-        ),
-        (
-            cant_r,
-            0.6 * wind_str.w_plf,
-            seis_str.w_plf,
-            0.6 * wind_str.tip_right_lb,
-            seis_str.tip_right_lb,
-        ),
-    ] {
-        if l_prime <= 0.0 {
-            continue;
-        }
-        let v_u_w = w_asd * l_prime / input.depth_ft;
-        let v_u_e = w_str * l_prime / input.depth_ft;
-        defl_cant = defl_cant
-            .max(deflection_cantilever_uniform(
-                v_u_w,
-                l_prime,
-                input.depth_ft,
-                e,
-                area,
-                entry.ga,
-                &input.chord_splices,
-            ))
-            .max(deflection_cantilever_uniform(
-                v_u_e,
-                l_prime,
-                input.depth_ft,
-                e,
-                area,
-                entry.ga,
-                &input.chord_splices,
-            ));
-        for &p in &[tip_asd, tip_str] {
-            if p.abs() > 0.0 {
-                let v_tip = p.abs() / input.depth_ft;
-                defl_cant = defl_cant.max(deflection_cantilever_point(
-                    v_tip,
-                    l_prime,
-                    input.depth_ft,
-                    e,
-                    area,
-                    entry.ga,
-                    &input.chord_splices,
-                ));
+        let mut cant = 0.0_f64;
+        for (a, b) in [(0.0, xs[0]), (xs[n - 1], length)] {
+            let lp = b - a;
+            if lp <= 1e-9 {
+                continue;
             }
+            let uni: f64 = loads
+                .pieces
+                .iter()
+                .map(|p| p.w * ((p.x1.min(b) - p.x0.max(a)).max(0.0)))
+                .sum();
+            let pts: f64 = loads.points.iter().filter(|p| p.x >= a - 1e-9 && p.x <= b + 1e-9).map(|p| p.p).sum();
+            let mut d = 0.0;
+            if uni.abs() > 0.0 {
+                d += deflection_cantilever_uniform(uni.abs() / depth, lp, depth, e_mod, area, entry.ga, &input.chord_splices);
+            }
+            if pts.abs() > 0.0 {
+                d += deflection_cantilever_point(pts.abs() / depth, lp, depth, e_mod, area, entry.ga, &[]);
+            }
+            cant = cant.max(d);
         }
-    }
-
+        (simple, cant)
+    };
+    let (dw_s, dw_c) = deflections(&wind.scaled(0.6));
+    let (de_s, de_c) = deflections(&seis);
+    let defl_simple = dw_s.max(de_s);
+    let defl_cant = dw_c.max(de_c);
     steps.push(Step {
         n: "5.1".into(),
         title: "Diaphragm deflection (three-term)".into(),
-        refs: vec![awc_confirm(
-            "SDPWS 2021 Table 4.2.3",
-            "Diaphragm deflection equations",
-        )],
-        formula: "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]".into(),
-        subst: format!(
-            "E = {e:.0} psi; A = {area:.2} in²; Ga = {:.1}; v_wind = {v_defl_w:.1}; v_seis (strength) = {v_defl_e:.1}",
-            entry.ga
+        refs: vec![awc_confirm("SDPWS 2021 Table 4.2.3", "Diaphragm deflection equations")],
+        formula: "Δ = 5vL³/(8EAW) + 0.25vL/(1000Ga) + Σ(xΔc)/(2W)  [Eq. 4.2-1]; cantilevers Eq. 4.2-2 / 4.2-3".into(),
+        subst: format!("E = {e_mod:.0} psi; A = {area:.2} in²; Ga = {:.1} kip/in", entry.ga),
+        result: format!(
+            "Bays: Δ_wind = {dw_s:.4} in, Δ_seismic = {de_s:.4} in; overhangs: Δ_wind = {dw_c:.4} in, Δ_seismic = {de_c:.4} in"
         ),
-        result: format!("Simple-span Δ = {defl_simple:.4} in; cantilever Δ = {defl_cant:.4} in"),
         check: None,
-        note: "Wind deflection uses ASD unit shear (0.6W). Seismic deflection uses strength-level E. No code drift limit is applied on the simple span unless open-front drift inputs are provided.".into(),
+        note: "Each bay as a simple span with the flexible (tributary) shear. Wind uses 0.6W; seismic uses strength-level E, as drift is checked at strength.".into(),
     });
 
-    // Open-front uses a synthetic Geometry with the end cantilevers.
-    let open_geom = Geometry {
-        depth_ft: input.depth_ft,
-        span_ft: (wall_xs.last().copied().unwrap_or(0.0) - wall_xs.first().copied().unwrap_or(0.0))
-            .max(1e-9),
-        cantilever_left_ft: cant_l,
-        cantilever_right_ft: cant_r,
+    // Flexible or rigid? (ASCE 7-22 12.3.1.3)
+    let mdd = if has_e { de_s.max(de_c) } else { dw_s.max(dw_c) };
+    let (flex_text, flex_note) = match input.wall_deflection_in.filter(|d| *d > 0.0) {
+        Some(adve) => {
+            let ratio = mdd / adve;
+            (
+                format!("δ_MDD / ADVE = {mdd:.3} / {adve:.3} = {ratio:.2}"),
+                if ratio > 2.0 {
+                    "More than 2: calculated flexible. Flexible distribution fits.".to_string()
+                } else {
+                    "Not more than 2: not calculated flexible. Unless 12.3.1.1 lets you idealize it as flexible, use rigid or the envelope.".to_string()
+                },
+            )
+        }
+        None => (
+            format!("δ_MDD = {mdd:.3} in; enter the walls' average drift to compare"),
+            "Light-frame wood panel diaphragms may be idealized flexible when topping is at most 1-1/2 in of nonstructural concrete and each wall line meets the allowable story drift (12.3.1.1). Otherwise compare δ_MDD with 2 × ADVE (12.3.1.3).".to_string(),
+        ),
     };
-    let open = check_open_front(
-        &open_geom,
-        &OpenFrontInput {
-            seismic_present: load_nonzero(&seis_str),
-            torsionally_irregular: input.torsionally_irregular,
-            multi_story: input.multi_story,
-            cd: input.cd,
-            ie: input.ie,
-            allowable_drift_in: input.allowable_drift_in,
-            wall_deflection_in: input.wall_deflection_in,
-            diaphragm_deflection_in: defl_cant.max(defl_simple),
-        },
-    );
+    steps.push(Step {
+        n: "5.2".into(),
+        title: "Flexible or rigid?".into(),
+        refs: vec![
+            awc_confirm("ASCE 7-22 12.3.1.1", "Flexible diaphragm condition"),
+            awc_confirm("ASCE 7-22 12.3.1.3", "Calculated flexible diaphragm condition"),
+        ],
+        formula: "Flexible when δ_MDD > 2 × ADVE".into(),
+        subst: flex_text,
+        result: format!("This run uses: {}", input.distribution.label()),
+        check: None,
+        note: flex_note,
+    });
+
+    let open_geom = Geometry {
+        depth_ft: depth,
+        span_ft: (xs[n - 1] - xs[0]).max(1e-9),
+        cantilever_left_ft: xs[0].max(0.0),
+        cantilever_right_ft: (length - xs[n - 1]).max(0.0),
+    };
+    let open = check_open_front(&open_geom, &OpenFrontInput {
+        seismic_present: has_e,
+        torsionally_irregular: input.torsionally_irregular,
+        multi_story: input.multi_story,
+        cd: input.cd,
+        ie: input.ie,
+        allowable_drift_in: input.allowable_drift_in,
+        wall_deflection_in: input.wall_deflection_in,
+        diaphragm_deflection_in: defl_cant.max(defl_simple),
+    });
     steps.extend(open.steps);
     if open.applies {
         passes &= open.passes;
         gov = gov.max(open.governing_ratio);
     }
 
-    let collector_left = collector_forces.first().copied().unwrap_or(0.0);
-    let collector_right = collector_forces.last().copied().unwrap_or(0.0);
+    let lines_out: Vec<LineResult> = (0..n)
+        .map(|i| LineResult {
+            label: labels[i].clone(),
+            x_ft: input.wall_lines[i].x_ft,
+            rigidity: k_input[i],
+            wall_length_ft: wall_len[i],
+            reaction_lb: line_best[i].0,
+            governing: line_best[i].1.clone(),
+            collector_lb: collector_forces[i],
+            wall_shear_plf: (wall_len[i] > 0.0).then(|| line_best[i].0.abs() / wall_len[i]),
+        })
+        .collect();
 
     Ok(WoodDiaphragmResult {
         passes,
@@ -1039,21 +1198,27 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
         v_allow_seismic_plf: v_allow_e,
         v_allow_earth_plf: v_allow_h,
         governing_combination,
+        distribution: input.distribution,
         chord_force_lb: chord_force,
+        collector_left_lb: collector_forces.first().copied().unwrap_or(0.0),
+        collector_right_lb: collector_forces.last().copied().unwrap_or(0.0),
         collector_forces_lb: collector_forces,
-        collector_left_lb: collector_left,
-        collector_right_lb: collector_right,
         deflection_simple_in: defl_simple,
         deflection_cantilever_in: defl_cant,
         zone_a_required_ft: zone_a_req,
+        lines: lines_out,
+        combos: combo_rows,
+        free_body,
         steps,
         assumptions: vec![
-            "Flexible-diaphragm beam analogy: each bay between wall lines is a simple span; end overhangs are cantilevers.".into(),
+            format!("Distribution: {}.", input.distribution.label()),
+            "Beam analogy (SDPWS 4.2): shear and moment come from equilibrium with the wall-line reactions; unit shear v = V/b_net, chord T = M/W.".into(),
             "One load direction per run; swap length and depth for the orthogonal direction.".into(),
-            "ASD combinations: 0.6W, 0.7E, 1.0H, 0.6W+1.0H, 0.7E+1.0H (ASCE 7-22 §2.4). Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.0)×(0.9/1.6) (earth).".into(),
+            "ASD combinations per ASCE 7-22 §2.4 with H at 1.0 where it adds and 0.6 where it resists. Sheathing allowables vn/2.0 (wind), vn/2.8 (seismic), (vn/2.8)×(0.9/1.6) (earth, the AWC/PWF basis).".into(),
+            "Earth is the top reaction of a wall spanning from a pinned base to this diaphragm (triangular soil plus uniform surcharge pressure).".into(),
             "Earth pressure uses permanent load duration CD = 0.9 (NDS Table 2.3.2); wind and seismic use CD = 1.6. The shortest duration in a combination governs lumber checks.".into(),
             "Table vn and Ga values are transcribed aids and carry confirm flags until checked against the printed SDPWS.".into(),
-            "Connections, net section at bolts, torsion, CLT, and lumber sheathing are not designed.".into(),
+            "Connections, net section at bolts, CLT, and lumber sheathing are not designed.".into(),
             "Design aid only. A licensed engineer must review before relying on these values.".into(),
         ],
     })
@@ -1066,70 +1231,90 @@ mod tests {
     #[test]
     fn simple_example_runs() {
         let r = evaluate(&WoodDiaphragmInput::simple_example()).unwrap();
-        assert!(r.vn_plf > 0.0);
-        assert!(r.v_allow_seismic_plf > 0.0);
-        assert!(!r.steps.is_empty());
         // 40×30 ft, 120 plf W / 80 plf E → ASD 0.6W=72, 0.7E=56
-        // v = wL/(2W): wind 72*40/(60)=48 plf; seis 56*40/60≈37.3 plf
-        assert!((r.v_wind_plf - 48.0).abs() < 0.1);
+        // v = wL/(2W): wind 72*40/60 = 48 plf; seis 56*40/60 ≈ 37.3 plf
+        assert!((r.v_wind_plf - 48.0).abs() < 0.1, "{}", r.v_wind_plf);
         assert!((r.v_seismic_plf - 56.0 * 40.0 / 60.0).abs() < 0.1);
-        assert!((r.vn_plf - 810.0).abs() < 1.0); // DF-L G=0.50, no species cut
+        assert!((r.vn_plf - 810.0).abs() < 1.0);
         assert!((r.v_allow_seismic_plf - 810.0 / 2.8).abs() < 0.1);
-        assert!((r.v_allow_earth_plf - 810.0 / 2.0 * 0.9 / 1.6).abs() < 0.1);
+        assert!((r.v_allow_earth_plf - 810.0 / 2.8 * 0.9 / 1.6).abs() < 0.1);
+        // M = 72·40²/8 = 14400 lb-ft; T = 480 lb.
+        assert!((r.chord_force_lb - 480.0).abs() < 0.5, "{}", r.chord_force_lb);
         assert!(r.passes);
+        assert_eq!(r.lines.len(), 2);
+        assert!((r.lines[0].reaction_lb - 1440.0).abs() < 0.5);
     }
 
     #[test]
     fn open_front_example_runs() {
         let r = evaluate(&WoodDiaphragmInput::open_front_example()).unwrap();
-        assert!(r.deflection_cantilever_in >= 0.0);
+        assert!(r.deflection_cantilever_in > 0.0);
     }
 
     #[test]
-    fn earth_alone_uses_permanent_allowable() {
+    fn earth_from_soil_is_the_wall_top_reaction() {
+        let e = EarthLoad { gamma_pcf: 60.0, h_ft: 6.0, span_ft: 9.0, q_psf: 0.0, add_plf: 0.0, from_ft: None, to_ft: None };
+        assert!((e.w_plf().unwrap() - 60.0 * 216.0 / 54.0).abs() < 1e-9);
         let mut inp = WoodDiaphragmInput::simple_example();
-        inp.line_loads = vec![LineLoad {
-            kind: LineLoadKind::Earth,
-            intensity: 100.0,
-            tip_left_lb: 0.0,
-            tip_right_lb: 0.0,
-        }];
+        inp.wind.clear();
+        inp.seismic.clear();
+        inp.earth = vec![EarthLoad { add_plf: 100.0, h_ft: 0.0, ..e }];
         let r = evaluate(&inp).unwrap();
-        // v = 100*40/(2*30) = 66.667 plf
         assert!((r.v_earth_plf - 100.0 * 40.0 / 60.0).abs() < 0.1);
-        assert!((r.v_wind_plf).abs() < 1e-9);
-        assert!(r.governing_combination.contains('H'));
-        let allow = 810.0 / 2.0 * 0.9 / 1.6;
-        assert!(r.v_earth_plf / allow < 1.0);
+        assert_eq!(r.governing_combination, "1.0H");
     }
 
     #[test]
     fn three_wall_lines_reduce_shear() {
         let mut inp = WoodDiaphragmInput::simple_example();
         inp.length_ft = 60.0;
-        inp.wall_lines = vec![
-            WallLine {
-                x_ft: 0.0,
-                segments: vec![],
-            },
-            WallLine {
-                x_ft: 30.0,
-                segments: vec![],
-            },
-            WallLine {
-                x_ft: 60.0,
-                segments: vec![],
-            },
-        ];
-        inp.line_loads = vec![LineLoad {
-            kind: LineLoadKind::Wind,
-            intensity: 100.0,
-            tip_left_lb: 0.0,
-            tip_right_lb: 0.0,
-        }];
+        inp.wall_lines = vec![line(0.0), line(30.0), line(60.0)];
+        inp.seismic.clear();
+        inp.wind = vec![WindLoad { p_psf: 0.0, h_ft: 0.0, add_plf: 100.0, from_ft: None, to_ft: None }];
         let r = evaluate(&inp).unwrap();
         // Each bay 30 ft: v = 0.6*100*30/(2*30) = 30 plf
         assert!((r.v_wind_plf - 30.0).abs() < 0.1);
         assert_eq!(r.collector_forces_lb.len(), 3);
+        assert!((r.lines[1].reaction_lb - 1800.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn partial_earth_loads_the_first_bay_only_when_flexible() {
+        let inp = WoodDiaphragmInput { wind: vec![], seismic: vec![], ..WoodDiaphragmInput::three_lines_earth_example() };
+        let r = evaluate(&inp).unwrap();
+        assert!(r.lines[2].reaction_lb.abs() < 1e-6, "{:?}", r.lines);
+        let rigid = evaluate(&WoodDiaphragmInput { distribution: Distribution::Rigid, ..inp.clone() }).unwrap();
+        // Rigid: line C (stiffest, 30 ft of wall) picks some up through the diaphragm.
+        assert!(rigid.lines[2].reaction_lb.abs() > 1.0);
+        let env = evaluate(&WoodDiaphragmInput { distribution: Distribution::Envelope, ..inp }).unwrap();
+        for i in 0..3 {
+            assert!(env.lines[i].reaction_lb.abs() + 1e-6 >= r.lines[i].reaction_lb.abs());
+            assert!(env.lines[i].reaction_lb.abs() + 1e-6 >= rigid.lines[i].reaction_lb.abs());
+        }
+    }
+
+    #[test]
+    fn rigid_seismic_adds_accidental_torsion() {
+        let base = WoodDiaphragmInput { distribution: Distribution::Rigid, wind: vec![], ..WoodDiaphragmInput::simple_example() };
+        let with = evaluate(&base).unwrap();
+        let without = evaluate(&WoodDiaphragmInput { accidental_torsion: false, ..base }).unwrap();
+        assert!(with.lines[0].reaction_lb > without.lines[0].reaction_lb + 1.0);
+    }
+
+    #[test]
+    fn segments_link_to_lines_by_label() {
+        let mut inp = WoodDiaphragmInput::open_front_example();
+        inp.wall_segments[0].line = "Q".into();
+        assert!(evaluate(&inp).is_err());
+    }
+
+    #[test]
+    fn free_body_balances() {
+        let r = evaluate(&WoodDiaphragmInput::three_lines_earth_example()).unwrap();
+        let fb = &r.free_body;
+        let sum_r: f64 = fb.reactions.iter().sum();
+        assert!((sum_r - fb.loads.total()).abs() < 1e-6);
+        let last = fb.stations.last().unwrap();
+        assert!(last.v.abs() < 1e-6 && last.m.abs() < 1e-3, "{last:?}");
     }
 }
