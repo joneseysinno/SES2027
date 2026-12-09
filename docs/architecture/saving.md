@@ -96,9 +96,9 @@ they are still typing. Use `use_doc_form(doc)`:
 
 ```rust
 let form = use_doc_form(doc);              // render only once doc.get() is Some
-input { value: "{form.value.read().phone}",
-        oninput: move |e| form.value.write().phone = e.value(),
-        onchange: move |_| form.commit() } // onchange fires on leaving the field
+EngineerInput { label: "Phone", text: form.value.read().phone.clone(),
+        on_text: move |t| form.value.write().phone = t,
+        on_commit: move |_| form.commit() } // fires on leaving the field
 ```
 
 When the document changes underneath (a tidied save, someone else's save),
@@ -106,6 +106,25 @@ only the fields that changed there are copied into the form (`ses_ui::rebase`),
 so whatever you are typing stays. Examples: `project-ui/src/contacts.rs`,
 `invoice-ui/src/rates.rs` (a rate is typed as text and stored once it reads as
 money).
+
+### Calculator workbenches: follow the document
+
+A workbench edits a local `inp` signal (the sketch, the generated form and
+the examples all write it) and `PageSave::track` hands it to the run's
+`Doc`. It must also take what comes back: call
+`save.use_follow(inp, generation, to_input)` once. It does two things:
+
+* When the stored copy changes (a save came back with linked values filled
+  in, someone else saved, a history restore), it is merged into `inp` with
+  `ses_ui::rebase` (base = the copy the page last took, mine = `inp`,
+  theirs = the document), so edits still waiting are kept.
+* When the page unmounts, the last edit is handed to the `Doc` and sent at
+  once. Effects run after render, so without this the keystroke typed just
+  before clicking away never reached the store.
+
+Inputs the server overwrites from `Method::links` are shown locked
+(`CalcForm { locked: save.locked() }`): typing into them could only be
+undone by the next save.
 
 ### Server-side edits: `doc.command`
 
@@ -205,6 +224,16 @@ If the command changes a document that is open (an assembly), use
   above a `use_signal` breaks hook order when `x` comes and goes.
 * Timers go through `ses_ui::sleep`, which works on desktop (tokio) and web
   (gloo-timers). Do not call `tokio::time` from UI code.
+
+* **An input's `value` attribute is volatile.** Dioxus writes `value` (and
+  `checked`, `selected`) into the element on *every* render, even when the
+  string did not change. A text box rendered as `value: "{x}"` while
+  someone types is overwritten whenever a render lands with an older `x`:
+  fast typing loses characters (`4000` stored as `400`) and a field can
+  jump back to a stored value. Use `ses_ui::EngineerInput` for every typed
+  entry: it has no `value` attribute (first text from `initial_value`,
+  later text written only while the box is not focused). See
+  [ADR 0033](../decisions/0033-one-input-component.md).
 
 ## Still open
 

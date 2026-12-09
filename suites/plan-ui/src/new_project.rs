@@ -6,8 +6,8 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 use ses_ports::{NodeRef, ProjectBasics, Role};
 use ses_ui::{
-    Badge, Button, Commands, Field, Fields, KeyValue, Page, Pod, RequireRole, TextArea,
-    TextInput, Tone, project_path, today, use_action, use_api, use_get, use_get_when,
+    Badge, Button, Commands, EngineerInput, Field, Fields, KeyValue, Page, Pod, RequireRole,
+    TextArea, TextInput, Tone, project_path, today, use_action, use_api, use_get, use_get_when,
     use_principal,
 };
 use suite_plan::client;
@@ -86,7 +86,8 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
     let templates = use_get::<Vec<TemplateDto>>(|| client::templates(false));
     let clients = use_get::<Vec<ClientLite>>(|| "/api/project/clients".to_string());
 
-    let mut picked_template = use_signal(move || initial.map(|i| i.to_string()).unwrap_or_default());
+    let mut picked_template =
+        use_signal(move || initial.map(|i| i.to_string()).unwrap_or_default());
     let mut picked_client = use_signal(String::new);
     let new_client = use_signal(String::new);
     let mut prefix = use_signal(String::new);
@@ -149,7 +150,10 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
         }
     });
     let next = use_get_when::<NextCode>(move || {
-        let p: String = prefix().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let p: String = prefix()
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .collect();
         (!p.is_empty()).then(|| format!("/api/project/next-code/{p}"))
     });
     use_effect(move || {
@@ -231,7 +235,11 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
     });
     let known_codes = move || -> Vec<String> {
         let mut c: Vec<String> = match &*clients.read() {
-            Some(Ok(list)) => list.iter().map(|c| c.code.clone()).filter(|c| !c.is_empty()).collect(),
+            Some(Ok(list)) => list
+                .iter()
+                .map(|c| c.code.clone())
+                .filter(|c| !c.is_empty())
+                .collect(),
             _ => Vec::new(),
         };
         c.sort();
@@ -257,7 +265,7 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
                         }
                     }
                     Field { label: "Job starts", style: "max-width:200px",
-                        input { r#type: "date", value: "{start}", oninput: move |e| start.set(e.value()) }
+                        EngineerInput { compact: true, kind: "date", text: start(), on_text: move |t: String| start.set(t) }
                     }
                 }
                 if let Some(t) = chosen.clone() {
@@ -284,26 +292,26 @@ fn NewProjectForm(initial: Option<NodeRef>) -> Element {
                 }
                 Fields {
                     Field { label: "Client code", style: "max-width:140px",
-                        input { value: "{prefix}", placeholder: "INDH", list: "plan-client-codes",
-                            oninput: move |e| prefix.set(e.value().to_ascii_uppercase()) }
+                        EngineerInput { compact: true, text: prefix(), placeholder: "INDH", list: "plan-client-codes",
+                            on_text: move |t: String| prefix.set(t.to_ascii_uppercase()) }
                         datalist { id: "plan-client-codes",
                             for c in known_codes() { option { key: "{c}", value: "{c}" } }
                         }
                     }
                     Field { label: "Project code", style: "max-width:160px",
-                        input { class: "mono", value: "{code}", placeholder: "WCS251",
-                            oninput: move |e| { code_touched.set(true); code.set(e.value()); } }
+                        EngineerInput { compact: true, class: "mono", text: code(), placeholder: "WCS251",
+                            on_text: move |t: String| { code_touched.set(true); code.set(t); } }
                     }
                     TextInput { label: "Project title", value: name, placeholder: "Bailey Residence" }
                 }
                 Fields {
                     Field { label: "Project type", style: "max-width:200px",
-                        input { value: "{category}", placeholder: "house", oninput: move |e| category.set(e.value()) }
+                        EngineerInput { compact: true, text: category(), placeholder: "house", on_text: move |t: String| category.set(t) }
                     }
                     TextInput { label: "Project address", value: address, placeholder: "1038 E. Majestic Lane" }
                     TextInput { label: "City / county", value: city, placeholder: "Erda" }
                     Field { label: "State", style: "max-width:90px",
-                        input { value: "{state}", placeholder: "UT", oninput: move |e| state.set(e.value().to_ascii_uppercase()) }
+                        EngineerInput { compact: true, text: state(), placeholder: "UT", on_text: move |t: String| state.set(t.to_ascii_uppercase()) }
                     }
                 }
                 if let Some(c) = contact().filter(|c| !c.address.is_empty() || !c.city.is_empty()) {

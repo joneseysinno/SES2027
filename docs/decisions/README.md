@@ -50,3 +50,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0030](0030-analysis-sheet-layout.md) | Analysis sheets: the page scrolls, pods collapse, inputs sit in one centered column | Accepted 2026-12-09 |
 | [0031](0031-shapes-as-part-bodies.md) | Steel shapes and lumber as part bodies; the Member tool | Accepted 2026-12-09 |
 | [0032](0032-wood-diaphragm-derived-page.md) | Wood diaphragm: loads by source, wall lines linked by label, flexible or rigid, derived page with pictures | Accepted 2026-12-09 |
+| [0033](0033-one-input-component.md) | One input component for every typed entry; pages follow the saved document | Accepted 2026-12-09 |

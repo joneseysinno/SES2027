@@ -359,13 +359,15 @@ fn PropRow(prop: draw::Prop, can: bool, project: NodeRef) -> Element {
     rsx! {
         label { class: "dv-prop",
             span { "{prop.label}" }
-            input { value: "{trim(prop.value)}", title: "{hint}", disabled: !can,
-                onchange: move |e: FormEvent| {
-                    if let (Ok(v), Some(doc)) = (e.value().trim().parse::<f64>(), doc) {
+            ses_ui::EngineerInput { compact: true, value: Some(prop.value), unit: if prop.unit == "ft" { "ft" } else { "" },
+                title: "{hint}", disabled: !can, live: false,
+                on_value: move |v: Option<f64>| {
+                    // Lengths read like any other (38'-6", 462 in); unreadable
+                    // text stays red in the box instead of being ignored.
+                    if let (Some(v), Some(doc)) = (v, doc) {
                         building_edit(doc, project, prop.part.clone(), prop.key.clone(), v);
                     }
-                }
-            }
+                } }
             span { class: "muted", "{shown}" }
             if !prop.note.is_empty() { span { class: "dv-note", "{prop.note}" } }
         }

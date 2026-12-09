@@ -8,13 +8,15 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ses_ports::client::ApiClient;
 use ses_ports::NodeRef;
-use ses_ui::{Action, Doc, DocSpec, SaveState, Stored, use_action, use_api, use_doc, use_project_scope};
+use ses_ports::client::ApiClient;
+use ses_ui::{
+    Action, Doc, DocSpec, SaveState, Stored, use_action, use_api, use_doc, use_project_scope,
+};
 use suite_analysis::client;
 use suite_analysis::dto::{NewRun, RunDto, SaveRun};
 
-use super::tree::{bump_analysis_tree, AnalysisTreeTick};
+use super::tree::{AnalysisTreeTick, bump_analysis_tree};
 use super::{calculator_path, engineering_path, run_path};
 
 /// What a saved run stores from the page: its title and inputs. The server
@@ -42,7 +44,10 @@ fn run_spec(id: String) -> DocSpec<RunDraft> {
             async move {
                 let run: RunDto = api.get(&client::run(&id)).await?;
                 let revision = run.revision;
-                Ok(Stored { doc: run.into(), revision })
+                Ok(Stored {
+                    doc: run.into(),
+                    revision,
+                })
             }
         },
         move |api, draft: RunDraft, rev| {
@@ -56,7 +61,10 @@ fn run_spec(id: String) -> DocSpec<RunDraft> {
                 // store then reloads and merges.
                 let run = client::update_run_at(&api, &id, rev, &body).await?;
                 let revision = run.revision;
-                Ok(Stored { doc: run.into(), revision })
+                Ok(Stored {
+                    doc: run.into(),
+                    revision,
+                })
             }
         },
     )
@@ -69,8 +77,12 @@ pub struct PageSave {
     pub run_id: Signal<Option<String>>,
     /// Project picker when the workbench is outside a project.
     pub picked: Signal<String>,
-    /// Last snapshot handed to [`PageSave::track`].
+    /// Last snapshot handed to [`PageSave::track`] (or taken from the
+    /// document by [`PageSave::use_follow`]).
     live: Signal<Option<Value>>,
+    /// Inputs that read a project value (calc links): JSON pointer and why
+    /// they cannot be typed on this page. Filled by the calc status strip.
+    pub linked: Signal<Vec<(String, String)>>,
     pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
@@ -99,7 +111,10 @@ impl PageSave {
                 // The title alone may have changed.
                 let title = self.title.peek().clone();
                 if doc.peek().map(|d| d.title != title).unwrap_or(false) {
-                    doc.set(RunDraft { title, input: input.clone() });
+                    doc.set(RunDraft {
+                        title,
+                        input: input.clone(),
+                    });
                 }
             }
             return;
@@ -109,6 +124,92 @@ impl PageSave {
             let title = self.title.peek().clone();
             doc.set(RunDraft { title, input });
         }
+    }
+
+    /// Keep the page's own input copy in step with the saved document.
+    ///
+    /// A workbench edits its own `inp` signal and hands it over with
+    /// [`PageSave::track`]. The document can also move without the page:
+    /// the server copies linked project values in on save, someone else
+    /// saves, a command (link, upgrade) answers new inputs, or the page was
+    /// opened from a copy fetched before the last edit reached the server.
+    /// Without this the page would keep showing (and later send back) its
+    /// old copy: the "value snaps back" bug. Call once, unconditionally, right
+    /// after the `track` effect.
+    ///
+    /// When the document's input differs from what the page last handed over,
+    /// it is folded in with a three-way merge (base = what we last handed
+    /// over, mine = the page now, theirs = the document), so a keystroke that
+    /// has not been handed over yet is kept.
+    ///
+    /// It also hands the last edit over when the page closes. Edits reach the
+    /// document from an effect (`track`), and effects run after the next
+    /// render; leave the page straight after typing and the page is gone
+    /// before that render, so the last keystroke was never saved. `to_input`
+    /// turns the page's copy into the saved input (`None` while incomplete).
+    pub fn use_follow<T>(
+        &self,
+        mut inp: Signal<T>,
+        generation: Signal<u64>,
+        to_input: impl Fn(&T) -> Option<Value> + 'static,
+    ) where
+        T: Clone + PartialEq + Serialize + serde::de::DeserializeOwned + 'static,
+    {
+        let doc = self.doc;
+        let mut live = self.live;
+        {
+            let doc = doc;
+            use_drop(move || {
+                let Some(doc) = doc else { return };
+                let Ok(now) = inp.try_peek() else { return };
+                let Some(input) = to_input(&now) else { return };
+                drop(now);
+                // Compare as the page would write it, so a stored copy that
+                // only differs in spelling (a missing default) is not a change.
+                let Some(d) = doc.peek() else { return };
+                let stored = serde_json::from_value::<T>(d.input.clone())
+                    .ok()
+                    .and_then(|t| to_input(&t));
+                if stored.as_ref() != Some(&input) {
+                    doc.set(RunDraft {
+                        title: d.title,
+                        input,
+                    });
+                }
+                // Send now rather than after the quiet time: the page is gone.
+                doc.flush();
+            });
+        }
+        use_effect(use_reactive!(|doc| {
+            let Some(doc) = doc else { return };
+            let Some(draft) = doc.get() else { return };
+            let Some(theirs) = normalize::<T>(&draft.input) else {
+                return;
+            };
+            let base = live.peek().as_ref().and_then(normalize::<T>);
+            if base.as_ref() == Some(&theirs) {
+                return;
+            }
+            let Ok(mine) = serde_json::to_value(&*inp.peek()) else {
+                return;
+            };
+            let merged = match base {
+                Some(base) => ses_ui::rebase(&base, &mine, &theirs),
+                None => theirs.clone(),
+            };
+            live.set(Some(theirs));
+            if let Ok(next) = serde_json::from_value::<T>(merged) {
+                if *inp.peek() != next {
+                    inp.set(next);
+                    ses_ui::bump_generation(generation);
+                }
+            }
+        }));
+    }
+
+    /// The linked inputs as [`ses_calc_ui::CalcForm`] wants them.
+    pub fn locked(&self) -> Vec<(String, String)> {
+        (self.linked)()
     }
 
     /// Send now (the input page lost focus).
@@ -257,6 +358,7 @@ pub fn use_page_save(
     let mut run_id = use_signal(|| None::<String>);
     let picked = use_signal(String::new);
     let mut live = use_signal(|| None::<Value>);
+    let linked = use_signal(Vec::<(String, String)>::new);
     let mut seeded_key = use_signal(|| None::<Option<String>>);
 
     let seed_id = seed.map(|r| r.id.to_string());
@@ -273,13 +375,10 @@ pub fn use_page_save(
         seeded_key.set(Some(seed_id.clone()));
     }
 
-    let doc = use_doc(
-        seed_id.as_ref().map(suite_analysis::keys::run),
-        {
-            let id = seed_id.clone().unwrap_or_default();
-            move || run_spec(id)
-        },
-    );
+    let doc = use_doc(seed_id.as_ref().map(suite_analysis::keys::run), {
+        let id = seed_id.clone().unwrap_or_default();
+        move || run_spec(id)
+    });
 
     // Refresh the engineering tree after each save (the title may have changed).
     let mut last_state = use_signal(|| None::<SaveState>);
@@ -298,11 +397,67 @@ pub fn use_page_save(
         run_id,
         picked,
         live,
+        linked,
         doc,
         calculator,
         api,
         action,
         scope,
         tree_tick,
+    }
+}
+
+/// `value` read as `T` and written back, so two inputs compare equal when
+/// they mean the same thing (a missing field that has a default, `2` vs `2.0`).
+fn normalize<T>(value: &Value) -> Option<Value>
+where
+    T: Serialize + serde::de::DeserializeOwned,
+{
+    let typed: T = serde_json::from_value(value.clone()).ok()?;
+    serde_json::to_value(typed).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+    struct Wall {
+        height: f64,
+        fc: f64,
+        #[serde(default)]
+        cover: f64,
+    }
+
+    #[test]
+    fn a_server_side_value_is_taken_and_an_unsent_keystroke_kept() {
+        // Handed over: fc 3500. Server stored the linked 2500. Meanwhile the
+        // person typed a new height that is not handed over yet.
+        let base = normalize::<Wall>(&json!({"height": 10.0, "fc": 3500.0})).unwrap();
+        let theirs = normalize::<Wall>(&json!({"height": 10.0, "fc": 2500.0})).unwrap();
+        let mine = serde_json::to_value(Wall {
+            height: 12.0,
+            fc: 3500.0,
+            cover: 0.0,
+        })
+        .unwrap();
+        let merged: Wall = serde_json::from_value(ses_ui::rebase(&base, &mine, &theirs)).unwrap();
+        assert_eq!(
+            merged,
+            Wall {
+                height: 12.0,
+                fc: 2500.0,
+                cover: 0.0
+            }
+        );
+    }
+
+    #[test]
+    fn a_missing_defaulted_field_is_not_a_change() {
+        assert_eq!(
+            normalize::<Wall>(&json!({"height": 10, "fc": 2500})),
+            normalize::<Wall>(&json!({"height": 10.0, "fc": 2500.0, "cover": 0.0})),
+        );
     }
 }

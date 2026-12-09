@@ -13,7 +13,7 @@ mod text_input;
 
 pub use checkbox::Checkbox;
 pub use cite::Citation;
-pub use engineer_input::EngineerInput;
+pub use engineer_input::{EngineerInput, read_number};
 pub use engineer_output::EngineerOutput;
 pub use field::Field;
 pub use number_field::NumberField;

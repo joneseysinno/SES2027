@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 
-use crate::{Button, Commands};
+use crate::{Button, Commands, EngineerInput};
 
 /// A button that opens a one-line input (a reason, a new password) and hands
 /// the text to `on_submit`.
@@ -20,8 +20,9 @@ pub fn InputButton(
     if open() {
         rsx! {
             Commands {
-                input { class: "inline-input", r#type: "{input_type}", value: "{text}", placeholder,
-                    oninput: move |e| text.set(e.value()) }
+                EngineerInput { compact: true, kind: input_type.clone(), text: text(),
+                    placeholder: placeholder.clone().unwrap_or_default(),
+                    on_text: move |t: String| text.set(t) }
                 Button { primary: true, danger, small, busy,
                     onclick: move |_| {
                         let value = text();

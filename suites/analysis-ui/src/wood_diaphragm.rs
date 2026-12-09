@@ -1,5 +1,9 @@
 //! Wood diaphragm calculator workbench.
 
+use calc_wood_lateral::diaphragm::{
+    ID, Step, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
+    schema as diaphragm_schema, views,
+};
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc_ui::CalcForm;
@@ -8,10 +12,6 @@ use ses_ui::{
     use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
-use calc_wood_lateral::diaphragm::{
-    ID, Step, WoodDiaphragm, WoodDiaphragmInput, WoodDiaphragmResult, evaluate_wood_diaphragm,
-    schema as diaphragm_schema, views,
-};
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
@@ -93,6 +93,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
             save.track(serde_json::to_value(&snapshot).ok());
         });
     }
+    save.use_follow(inp, generation, |i| serde_json::to_value(i).ok());
 
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         let save = save.clone();
@@ -152,6 +153,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 style { {CSS} }
                 CalcForm {
                     schema: schema.clone(),
+                        locked: save.locked(),
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: live_result.as_ref().map(calc_wood_lateral::diaphragm::governing).unwrap_or_default(),
                     views: views(&i),
@@ -260,7 +262,10 @@ fn wood_diaphragm_report_html(
     h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
     h.push_str(&esc(title));
     h.push_str(" — wood diaphragm</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}.step{margin-bottom:10px}.mono{font-family:Consolas,monospace}</style></head><body>");
-    h.push_str(&format!("<h1>{}</h1><p>Wood diaphragm (SDPWS 2021 / NDS 2024, ASD)</p>", esc(title)));
+    h.push_str(&format!(
+        "<h1>{}</h1><p>Wood diaphragm (SDPWS 2021 / NDS 2024, ASD)</p>",
+        esc(title)
+    ));
     h.push_str(if result.passes {
         "<p class=\"ok\">PASSES</p>"
     } else {
@@ -268,7 +273,9 @@ fn wood_diaphragm_report_html(
     });
     match view {
         ResultView::OnePage => {
-            h.push_str("<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>");
+            h.push_str(
+                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
+            );
             for c in chips {
                 h.push_str(&format!(
                     "<tr><td>{}</td><td class=\"r\">{}</td></tr>",

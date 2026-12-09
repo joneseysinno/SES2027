@@ -250,18 +250,16 @@ pub fn SeismicBuildingWorkbench() -> Element {
                                         key: "added-{comp.id}",
                                         class: "added",
                                         td {
-                                            input {
-                                                class: "name-in",
-                                                value: "{comp.name}",
-                                                oninput: move |e| {
-                                                    let v = e.value();
+                                            EngineerInput {
+                                                compact: true,
+                                                text: comp.name.clone(),
+                                                live: false,
+                                                on_text: move |v: String| {
                                                     save.edit(|cr| {
                                                         if let Some(c) = cr.seismic_building.components.get_mut(i) {
                                                             c.name = v;
                                                         }
                                                     });
-                                                },
-                                                onchange: move |_| {
                                                     bump_generation(generation);
                                                     save.save_now();
                                                 },
@@ -288,36 +286,34 @@ pub fn SeismicBuildingWorkbench() -> Element {
                                             }
                                         }
                                         td { class: "num",
-                                            input {
-                                                value: comp.psf.map(|v| format!("{v}")).unwrap_or_default(),
-                                                oninput: move |e| {
-                                                    let v = e.value().parse::<f64>().ok();
+                                            EngineerInput {
+                                                compact: true,
+                                                optional: true,
+                                                unit: "psf",
+                                                value: comp.psf,
+                                                on_value: move |v: Option<f64>| {
                                                     save.edit(|cr| {
                                                         if let Some(c) = cr.seismic_building.components.get_mut(i) {
                                                             c.psf = v;
                                                         }
                                                     });
-                                                },
-                                                onchange: move |_| {
                                                     bump_generation(generation);
-                                                    save.save_now();
                                                 },
                                             }
                                         }
                                         td { class: "num",
-                                            input {
-                                                value: comp.area_ft2.map(|v| format!("{v}")).unwrap_or_default(),
-                                                oninput: move |e| {
-                                                    let v = e.value().parse::<f64>().ok();
+                                            EngineerInput {
+                                                compact: true,
+                                                optional: true,
+                                                unit: "ft²",
+                                                value: comp.area_ft2,
+                                                on_value: move |v: Option<f64>| {
                                                     save.edit(|cr| {
                                                         if let Some(c) = cr.seismic_building.components.get_mut(i) {
                                                             c.area_ft2 = v;
                                                         }
                                                     });
-                                                },
-                                                onchange: move |_| {
                                                     bump_generation(generation);
-                                                    save.save_now();
                                                 },
                                             }
                                         }

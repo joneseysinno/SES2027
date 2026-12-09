@@ -373,18 +373,15 @@ pub fn SiteCriteriaWorkbench() -> Element {
                         "Utah Chapter 16 amendments apply (site in Utah)."
                     }
                 }
-                label { class: "field",
-                    span { "Address" }
-                    input {
-                        value: "{c.site.address}",
-                        oninput: move |e| {
-                            let v = e.value();
-                            save.edit(|cr| {
-                                cr.site.address = v;
-                            });
-                            bump_generation(generation);
-                        },
-                    }
+                EngineerInput {
+                    label: "Address",
+                    text: c.site.address.clone(),
+                    on_text: move |v: String| {
+                        save.edit(|cr| {
+                            cr.site.address = v;
+                        });
+                        bump_generation(generation);
+                    },
                 }
                 Inputs {
                     EngineerInput { label: "Latitude", value: c.site.latitude, optional: true,
@@ -526,16 +523,14 @@ pub fn SiteCriteriaWorkbench() -> Element {
                             }
                         }
                     } else {
-                        label { class: "field",
-                            span { "Report" }
-                            input {
-                                value: "{c.soil.report}",
-                                placeholder: "Firm, report number, date",
-                                oninput: move |e| {
-                                    save.edit(|cr| cr.soil.report = e.value());
-                                    bump_generation(generation);
-                                },
-                            }
+                        EngineerInput {
+                            label: "Report",
+                            text: c.soil.report.clone(),
+                            placeholder: "Firm, report number, date",
+                            on_text: move |v: String| {
+                                save.edit(|cr| cr.soil.report = v);
+                                bump_generation(generation);
+                            },
                         }
                     }
                 }
@@ -791,20 +786,17 @@ pub fn BuildingLoadsWorkbench() -> Element {
                     div {
                         key: "{s.id}",
                         style: "border:1px solid var(--line);border-radius:6px;padding:8px;margin-bottom:8px;",
-                        label { class: "field",
-                            span { "Name" }
-                            input {
-                                value: "{s.name}",
-                                oninput: move |e| {
-                                    let v = e.value();
-                                    save.edit(|cr| {
-                                        if let Some(surf) = cr.surfaces.get_mut(i) {
-                                            surf.name = v;
-                                        }
-                                    });
-                                    bump_generation(generation);
-                                },
-                            }
+                        EngineerInput {
+                            label: "Name",
+                            text: s.name.clone(),
+                            on_text: move |v: String| {
+                                save.edit(|cr| {
+                                    if let Some(surf) = cr.surfaces.get_mut(i) {
+                                        surf.name = v;
+                                    }
+                                });
+                                bump_generation(generation);
+                            },
                         }
                         EngineerInput {
                             label: "Dead", unit: "psf", value: Some(s.dead_psf),

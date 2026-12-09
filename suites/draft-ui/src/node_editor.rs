@@ -364,17 +364,16 @@ fn AssemblyCard(
             for (k, v) in nums.clone() {
                 label { key: "{k}", class: "field",
                     span { "{k}" }
-                    input { value: "{v}", disabled: !can,
-                        onchange: { let k = k.clone(); let asm = asm.clone(); move |e: FormEvent| { let (k, asm, v) = (k.clone(), asm.clone(), e.value()); edit.call(ed(move |t| { t.assembly.entry(asm.clone()).or_default().insert(k.clone(), v.clone()); })) } }
-                    }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", v), disabled: !can, live: false, on_text: { let k = k.clone(); let asm = asm.clone(); move |__t: String| { let (k, asm, v) = (k.clone(), asm.clone(), __t.clone()); edit.call(ed(move |t| { t.assembly.entry(asm.clone()).or_default().insert(k.clone(), v.clone()); })) } } }
                 }
             }
             if can {
                 label { class: "field",
                     span { "Add a number" }
-                    input { placeholder: "name=value, e.g. joist_d=14", value: "{new_key}", oninput: move |e| new_key.set(e.value()),
-                        onchange: { let asm = asm.clone(); move |e: FormEvent| {
-                            if let Some((k, v)) = e.value().split_once('=') {
+                    ses_ui::EngineerInput { compact: true, placeholder: "name=value, e.g. joist_d=14", text: new_key(), on_text: move |t: String| new_key.set(t),
+                        on_commit: { let asm = asm.clone(); move |_| {
+                            let typed = new_key.peek().clone();
+                            if let Some((k, v)) = typed.split_once('=') {
                                 let (k, v, asm) = (k.trim().to_string(), v.trim().to_string(), asm.clone());
                                 edit.call(ed(move |t| { t.assembly.entry(asm.clone()).or_default().insert(k.clone(), v.clone()); }));
                                 new_key.set(String::new());
@@ -423,8 +422,8 @@ fn AssemblyCard(
             if children > 0 {
                 h4 { "Save this framing to the company library" }
                 div { class: "ne-inline",
-                    input { placeholder: "key, e.g. floor-tji-14-16", value: "{tpl_key}", oninput: move |e| tpl_key.set(e.value()) }
-                    input { placeholder: "name", value: "{tpl_name}", oninput: move |e| tpl_name.set(e.value()) }
+                    ses_ui::EngineerInput { compact: true, placeholder: "key, e.g. floor-tji-14-16", text: format!("{}", tpl_key), on_text: move |__t: String| tpl_key.set(__t.clone()) }
+                    ses_ui::EngineerInput { compact: true, placeholder: "name", text: format!("{}", tpl_name), on_text: move |__t: String| tpl_name.set(__t.clone()) }
                     Button { small: true, onclick: { let asm = asm.clone(); let b = building.clone(); let t = tree.clone(); move |_| {
                         match Template::from_assembly(&t, &b, &asm, &tpl_key(), &tpl_name()) {
                             Ok(template) => {
@@ -487,7 +486,7 @@ fn NodeCard(
         rsx! {
             label { class: "field",
                 span { "{label}" }
-                input { value: "{value}", disabled: !can, onchange: move |e: FormEvent| { let v = e.value(); set_node(std::rc::Rc::new(move |n: &mut Node| f(n, v.clone()))) } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", value), disabled: !can, live: false, on_text: move |__t: String| { let v = __t.clone(); set_node(std::rc::Rc::new(move |n: &mut Node| f(n, v.clone()))) } }
             }
         }
     };
@@ -527,7 +526,7 @@ fn NodeCard(
             for (k, v) in n.params.clone() {
                 label { key: "p{k}", class: "field",
                     span { "{k}" }
-                    input { value: "{v}", disabled: !can, onchange: { let set_node = set_node.clone(); let k = k.clone(); move |e: FormEvent| { let (k, v) = (k.clone(), e.value()); set_node(std::rc::Rc::new(move |n: &mut Node| { n.params.insert(k.clone(), v.clone()); })) } } }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", v), disabled: !can, live: false, on_text: { let set_node = set_node.clone(); let k = k.clone(); move |__t: String| { let (k, v) = (k.clone(), __t.clone()); set_node(std::rc::Rc::new(move |n: &mut Node| { n.params.insert(k.clone(), v.clone()); })) } } }
                 }
             }
         }
@@ -658,7 +657,7 @@ pub(crate) fn RelRow(
         rsx! {
             label { class: "ne-num",
                 span { "{label}" }
-                input { value: "{value}", disabled: !can, onchange: move |e: FormEvent| { let v = e.value(); set(std::rc::Rc::new(move |l: &mut Link| f(&mut l.rel, v.clone()))) } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", value), disabled: !can, live: false, on_text: move |__t: String| { let v = __t.clone(); set(std::rc::Rc::new(move |l: &mut Link| f(&mut l.rel, v.clone()))) } }
             }
         }
     };

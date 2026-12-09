@@ -484,19 +484,16 @@ pub fn PartsEditor(
                             rsx! {
                                 h4 { "{part.kind.label()}" }
                                 Inputs {
-                                label { class: "field",
-                                    span { "Name" }
-                                    input {
-                                        value: "{part.name}",
-                                        oninput: {
+                                EngineerInput {
+                                    label: "Name",
+                                    text: part.name.clone(),
+                                    on_text: {
+                                        let id = id.clone();
+                                        move |v: String| {
                                             let id = id.clone();
-                                            move |e: FormEvent| {
-                                                let v = e.value();
-                                                let id = id.clone();
-                                                edit_parts(save, generation, move |s| if let Some(p) = s.parts.iter_mut().find(|p| p.id == id) { p.name = v });
-                                            }
-                                        },
-                                    }
+                                            edit_parts(save, generation, move |s| if let Some(p) = s.parts.iter_mut().find(|p| p.id == id) { p.name = v });
+                                        }
+                                    },
                                 }
                                 {kind_fields(save, generation, id.clone(), part.kind.clone())}
                                 }
@@ -762,30 +759,32 @@ fn kind_fields(
             let id2 = id.clone();
             rsx! {
                 Inputs {
-                    label { class: "field",
-                        span { "Number of posts" }
-                        input {
-                            r#type: "number", min: "1", step: "1",
-                            value: "{count}",
-                            disabled: !bays_ft.is_empty(),
-                            onchange: {
-                                let id = id.clone();
-                                move |e: FormEvent| {
-                                    let n = e.value().trim().parse::<u32>().unwrap_or(2).max(1);
-                                    set_kind(save, generation, id.clone(), move |k| if let PartKind::Posts { count, .. } = k { *count = n });
-                                }
-                            },
-                        }
+                    EngineerInput {
+                        label: "Number of posts",
+                        value: Some(count as f64),
+                        integer: true,
+                        disabled: !bays_ft.is_empty(),
+                        restrictions: "A whole number, 1 or more. Set by the spacing list when one is given.",
+                        on_value: {
+                            let id = id.clone();
+                            move |v: Option<f64>| {
+                                let Some(v) = v else { return };
+                                let n = (v.max(1.0)) as u32;
+                                set_kind(save, generation, id.clone(), move |k| if let PartKind::Posts { count, .. } = k { *count = n });
+                            }
+                        },
                     }
                     {field("Base above grade (deck top)", "ft", base_ft, |k, v| if let PartKind::Posts { base_ft, .. } = k { *base_ft = v })}
                 }
-                label { class: "field",
-                    span { "Spacing, post to post (ft, comma separated; blank = equal)" }
-                    input {
-                        value: "{spacing}",
-                        placeholder: "e.g. 10.94, 15.27, 10.94",
-                        onchange: move |e: FormEvent| {
-                            let bays: Vec<f64> = e.value().split([',', ' ', ';']).filter_map(|t| t.trim().parse::<f64>().ok()).filter(|v| *v > 0.0).collect();
+                EngineerInput {
+                    label: "Spacing, post to post (ft, comma separated; blank = equal)",
+                    text: spacing.clone(),
+                    placeholder: "e.g. 10.94, 15.27, 10.94",
+                    live: false,
+                    on_text: move |t: String| {
+                            // Each bay reads like any other length: 10.94, 10'-11.3", 131.3 in.
+                            let parts: Vec<&str> = if t.contains([',', ';']) { t.split([',', ';']).collect() } else { t.split_whitespace().collect() };
+                            let bays: Vec<f64> = parts.into_iter().filter_map(|t| ses_ui::read_number(t, "ft", false).ok()).filter(|v| *v > 0.0).collect();
                             set_kind(save, generation, id2.clone(), move |k| if let PartKind::Posts { count, bays_ft, .. } = k {
                                 if !bays.is_empty() {
                                     *count = bays.len() as u32 + 1;
@@ -793,7 +792,6 @@ fn kind_fields(
                                 *bays_ft = bays;
                             });
                         },
-                    }
                 }
                 p { class: "muted", "Posts are placed under what they hold. Stand them on a floor or deck part to take its height as their base, or on a footing for pads or screws under each post." }
             }

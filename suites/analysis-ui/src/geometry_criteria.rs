@@ -172,15 +172,10 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                         key: "{b.id}",
                         class: if picked_i == Some(i) { "block-card picked" } else { "block-card" },
                         Inputs {
-                            label { class: "field",
-                                span { "Name ({b.id})" }
-                                input {
-                                    value: "{b.name}",
-                                    oninput: move |e| {
-                                        let v = e.value();
-                                        edit_block(save, generation, i, |b| b.name = v);
-                                    },
-                                }
+                            EngineerInput {
+                                label: format!("Name ({})", b.id),
+                                text: b.name.clone(),
+                                on_text: move |v: String| edit_block(save, generation, i, |b| b.name = v),
                             }
                             label { class: "field",
                                 span { "Roof" }

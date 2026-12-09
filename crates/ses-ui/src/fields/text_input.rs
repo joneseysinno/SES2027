@@ -1,9 +1,10 @@
 use dioxus::prelude::*;
 
-use super::Field;
+use super::EngineerInput;
 
-/// A one-line text input. `kind` is the HTML input type (`text`, `date`,
-/// `email`, `password`).
+/// A one-line text box writing into a form signal. It is an
+/// [`EngineerInput`] in text mode, so it behaves like every other box in SES.
+/// `kind` is the HTML input type (`text`, `date`, `email`, `password`).
 #[component]
 pub fn TextInput(
     label: String,
@@ -13,9 +14,13 @@ pub fn TextInput(
     autocomplete: Option<String>,
 ) -> Element {
     rsx! {
-        Field { label,
-            input { r#type: "{kind}", value: "{value}", placeholder, autocomplete,
-                oninput: move |e| value.set(e.value()) }
+        EngineerInput {
+            label,
+            text: value(),
+            on_text: move |t: String| value.set(t),
+            kind,
+            placeholder: placeholder.unwrap_or_default(),
+            autocomplete,
         }
     }
 }

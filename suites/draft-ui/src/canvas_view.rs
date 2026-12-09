@@ -526,7 +526,7 @@ pub fn RegionCard(
         p { class: "muted", "A region (higraph blob): a set of nodes that may overlap other regions. Membership never moves a node." }
         div { class: "ne-fields",
             label { class: "field", span { "Name" }
-                input { value: "{r.name}", disabled: !can, onchange: { let set = set.clone(); move |e: FormEvent| { let v = e.value(); set(Rc::new(move |r: &mut Region| r.name = v.clone())) } } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", r.name), disabled: !can, live: false, on_text: { let set = set.clone(); move |__t: String| { let v = __t.clone(); set(Rc::new(move |r: &mut Region| r.name = v.clone())) } } }
             }
             label { class: "field", span { "Kind" }
                 select { value: "{r.kind.label()}", disabled: !can,
@@ -606,10 +606,10 @@ pub fn FunctionCard(
         p { class: "muted", "A function node: other nodes read it by its id, {v.id}. Drag a value onto it to add an input." }
         div { class: "ne-fields",
             label { class: "field", span { "Name" }
-                input { value: "{v.name}", disabled: !can, onchange: { let set = set.clone(); move |e: FormEvent| { let x = e.value(); set(Rc::new(move |v: &mut ValueNode| v.name = x.clone())) } } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", v.name), disabled: !can, live: false, on_text: { let set = set.clone(); move |__t: String| { let x = __t.clone(); set(Rc::new(move |v: &mut ValueNode| v.name = x.clone())) } } }
             }
             label { class: "field", span { "Formula (inches)" }
-                input { value: "{v.formula}", disabled: !can, onchange: { let set = set.clone(); move |e: FormEvent| { let x = e.value(); set(Rc::new(move |v: &mut ValueNode| v.formula = x.clone())) } } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", v.formula), disabled: !can, live: false, on_text: { let set = set.clone(); move |__t: String| { let x = __t.clone(); set(Rc::new(move |v: &mut ValueNode| v.formula = x.clone())) } } }
             }
         }
         p { b { "= " }
@@ -711,10 +711,10 @@ pub fn DetailCard(
                 }
             }
             label { class: "field", span { "Name (optional)" }
-                input { value: "{d.name}", disabled: !can, onchange: { let set = set.clone(); move |e: FormEvent| { let v = e.value(); set(Rc::new(move |d: &mut DetailNode| d.name = v.clone())) } } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", d.name), disabled: !can, live: false, on_text: { let set = set.clone(); move |__t: String| { let v = __t.clone(); set(Rc::new(move |d: &mut DetailNode| d.name = v.clone())) } } }
             }
             label { class: "field", span { "Fastener (blank = library)" }
-                input { value: "{d.fastener}", placeholder: "{lib.map(|x| x.fastener).unwrap_or_default()}", disabled: !can, onchange: { let set = set.clone(); move |e: FormEvent| { let v = e.value(); set(Rc::new(move |d: &mut DetailNode| d.fastener = v.clone())) } } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", d.fastener), placeholder: "{lib.map(|x| x.fastener).unwrap_or_default()}", disabled: !can, live: false, on_text: { let set = set.clone(); move |__t: String| { let v = __t.clone(); set(Rc::new(move |d: &mut DetailNode| d.fastener = v.clone())) } } }
             }
         }
         if let Some(x) = lib {

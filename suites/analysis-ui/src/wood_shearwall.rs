@@ -91,6 +91,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
             save.track(serde_json::to_value(&snapshot).ok());
         });
     }
+    save.use_follow(inp, generation, |i| serde_json::to_value(i).ok());
 
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         let save = save.clone();

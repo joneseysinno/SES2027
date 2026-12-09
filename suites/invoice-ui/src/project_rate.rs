@@ -1,7 +1,7 @@
 use dioxus::prelude::*;
 use ses_ui::{
-    Action, Button, Commands, EmptyState, Page, Pod, Stat, fmt_money, parse_money, reload, show,
-    use_action, use_api, use_get, use_principal,
+    Action, Button, Commands, EmptyState, EngineerInput, Page, Pod, Stat, fmt_money, parse_money,
+    reload, show, use_action, use_api, use_get, use_principal,
 };
 
 use suite_invoice::client;
@@ -26,7 +26,15 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
                 return action.fail("Enter the rate as a number such as 125 or 125.50.");
             };
             action.run(async move {
-                client::set_rate(&api, id, &SetRate { hourly_rate: value, ..Default::default() }).await?;
+                client::set_rate(
+                    &api,
+                    id,
+                    &SetRate {
+                        hourly_rate: value,
+                        ..Default::default()
+                    },
+                )
+                .await?;
                 text.set(String::new());
                 reload(rate);
                 Ok(())
@@ -46,7 +54,7 @@ pub fn ProjectRatePage(id: ReadSignal<String>) -> Element {
                 })}
                 if me.can_manage_billing() {
                     Commands {
-                        input { style: "width:140px", inputmode: "decimal", value: "{text}", placeholder: "0.00", oninput: move |e| text.set(e.value()) }
+                        EngineerInput { compact: true, style: "width:140px", text: text(), placeholder: "0.00", on_text: move |t: String| text.set(t) }
                         Button { primary: true, busy: action.busy(), onclick: save, "Set default rate" }
                     }
                 }
@@ -82,7 +90,13 @@ fn ClassRates(id: String, action: Action, on_change: EventHandler<()>) -> Elemen
 }
 
 #[component]
-fn ClassRow(id: String, line: ProjectRateLine, manage: bool, action: Action, on_change: EventHandler<()>) -> Element {
+fn ClassRow(
+    id: String,
+    line: ProjectRateLine,
+    manage: bool,
+    action: Action,
+    on_change: EventHandler<()>,
+) -> Element {
     let api = use_api();
     let mut text = use_signal(String::new);
     let class = line.class.clone();
@@ -98,7 +112,7 @@ fn ClassRow(id: String, line: ProjectRateLine, manage: bool, action: Action, on_
             if manage {
                 td {
                     Commands {
-                        input { style: "width:100px", inputmode: "decimal", placeholder: "0.00", value: "{text}", oninput: move |e| text.set(e.value()) }
+                        EngineerInput { compact: true, style: "width:100px", placeholder: "0.00", text: text(), on_text: move |t: String| text.set(t) }
                         Button { small: true, busy: action.busy(),
                             onclick: move |_| {
                                 let Some(value) = parse_money(&text()) else {

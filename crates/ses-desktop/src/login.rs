@@ -1,6 +1,6 @@
 use dioxus::prelude::*;
 use ses_ports::client::ApiClient;
-use ses_ui::{Banner, Tone};
+use ses_ui::{Banner, EngineerInput, Tone};
 
 use crate::{AuthState, settings};
 
@@ -48,21 +48,18 @@ pub fn LoginPage(notice: Option<String>) -> Element {
                 if let Some(message) = error() {
                     Banner { tone: Tone::Bad, message }
                 }
-                label { class: "field", span { "Email" }
-                    input {
-                        r#type: "email", autofocus: true, value: "{email}",
-                        autocomplete: "username",
-                        oninput: move |e| email.set(e.value()),
-                    } }
-                label { class: "field", span { "Password" }
-                    input {
-                        r#type: "password", value: "{password}",
-                        autocomplete: "current-password",
-                        oninput: move |e| password.set(e.value()),
-                    } }
+                EngineerInput {
+                    label: "Email", kind: "email", autofocus: true, text: email(),
+                    autocomplete: "username",
+                    on_text: move |t: String| email.set(t),
+                }
+                EngineerInput {
+                    label: "Password", kind: "password", text: password(),
+                    autocomplete: "current-password",
+                    on_text: move |t: String| password.set(t),
+                }
                 if show_server() {
-                    label { class: "field", span { "Server address" }
-                        input { value: "{server}", oninput: move |e| server.set(e.value()) } }
+                    EngineerInput { label: "Server address", text: server(), on_text: move |t: String| server.set(t) }
                 }
                 button { class: "btn primary", r#type: "submit", disabled: busy(),
                     if busy() { "Signing in…" } else { "Sign in" }

@@ -1,10 +1,9 @@
 //! Crane pad calculator workbench: inputs on the left page, result on the right.
 
-use calc_crane_pad::parse_crane_pad;
 use calc_crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use dioxus::prelude::*;
 use ses_ui::{
-    Banner, EmptyState, Inputs, KeyValue, NumberField, Page, Pod, Tone, Wide, bump_generation,
+    Banner, EmptyState, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide, bump_generation,
     use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
@@ -17,17 +16,43 @@ use super::result_views::{
     AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
 };
 
+/// The crane pad inputs as typed: each blank until entered. Same field
+/// names as [`CranePadInput`], so the saved input reads straight into it.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct CranePadDraft {
+    #[serde(default)]
+    outrigger_reaction_kips: Option<f64>,
+    #[serde(default)]
+    pad_length_ft: Option<f64>,
+    #[serde(default)]
+    pad_width_ft: Option<f64>,
+    #[serde(default)]
+    allowable_pressure_psf: Option<f64>,
+    #[serde(default)]
+    pad_self_weight_kips: Option<f64>,
+}
+
+impl CranePadDraft {
+    /// The calculator's input once every required value is there.
+    fn complete(&self) -> Option<CranePadInput> {
+        Some(CranePadInput {
+            outrigger_reaction_kips: self.outrigger_reaction_kips?,
+            pad_length_ft: self.pad_length_ft?,
+            pad_width_ft: self.pad_width_ft?,
+            allowable_pressure_psf: self.allowable_pressure_psf?,
+            pad_self_weight_kips: self.pad_self_weight_kips.unwrap_or(0.0),
+        })
+    }
+}
+
 /// Two-page workbench for the crane pad check.
 #[component]
 pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
     let save = use_page_save(ID, "Crane pad bearing check", seed.as_ref());
     let action = save.action();
 
-    let mut reaction = use_signal(String::new);
-    let mut length = use_signal(String::new);
-    let mut width = use_signal(String::new);
-    let mut allowable = use_signal(String::new);
-    let mut self_weight = use_signal(|| "0".to_string());
+    // The page's copy of the inputs: blank until typed (`None`).
+    let mut inp = use_signal(CranePadDraft::default);
     let mut seeded_from = use_signal(|| None::<String>);
     let view = use_signal(|| ResultView::DetailSummary);
     let generation = use_page_generation();
@@ -44,12 +69,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
         if seeded_from() == Some(id.clone()) {
             return;
         }
-        if let Ok(input) = serde_json::from_value::<CranePadInput>(run.input.clone()) {
-            reaction.set(input.outrigger_reaction_kips.to_string());
-            length.set(input.pad_length_ft.to_string());
-            width.set(input.pad_width_ft.to_string());
-            allowable.set(input.allowable_pressure_psf.to_string());
-            self_weight.set(input.pad_self_weight_kips.to_string());
+        if let Ok(draft) = serde_json::from_value::<CranePadDraft>(run.input.clone()) {
+            inp.set(draft);
             bump_generation(generation);
         }
         seeded_from.set(Some(id));
@@ -60,16 +81,13 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
         use_effect(move || {
             let _ = (save.title)();
             let _ = (save.picked)();
-            let parsed = parse_crane_pad(
-                &reaction(),
-                &length(),
-                &width(),
-                &allowable(),
-                &self_weight(),
-            );
-            save.track(parsed.ok().and_then(|i| serde_json::to_value(&i).ok()));
+            let input = inp().complete();
+            save.track(input.and_then(|i| serde_json::to_value(&i).ok()));
         });
     }
+    save.use_follow(inp, generation, |d: &CranePadDraft| {
+        d.complete().and_then(|i| serde_json::to_value(i).ok())
+    });
 
     if let Some(HistoryRestore(mut restore)) = try_use_context::<HistoryRestore>() {
         let save = save.clone();
@@ -77,12 +95,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             let Some(entry) = restore() else {
                 return;
             };
-            if let Ok(input) = serde_json::from_value::<CranePadInput>(entry.input.clone()) {
-                reaction.set(input.outrigger_reaction_kips.to_string());
-                length.set(input.pad_length_ft.to_string());
-                width.set(input.pad_width_ft.to_string());
-                allowable.set(input.allowable_pressure_psf.to_string());
-                self_weight.set(input.pad_self_weight_kips.to_string());
+            if let Ok(draft) = serde_json::from_value::<CranePadDraft>(entry.input.clone()) {
+                inp.set(draft);
                 bump_generation(generation);
                 save.restore_from_history(entry.title.clone(), entry.input.clone());
             }
@@ -91,15 +105,8 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
     }
 
     let preview = use_sheet(generation, move || {
-        let parsed = parse_crane_pad(
-            &reaction(),
-            &length(),
-            &width(),
-            &allowable(),
-            &self_weight(),
-        );
-        parsed
-            .ok()
+        inp()
+            .complete()
             .map(|i| evaluate_crane_pad(&i).map_err(|e| e.to_string()))
             .and_then(|r| r.ok())
     });
@@ -125,13 +132,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                     on_duplicate: {
                         let save = save.clone();
                         move |_| {
-                            if let Ok(input) = parse_crane_pad(
-                                &reaction(),
-                                &length(),
-                                &width(),
-                                &allowable(),
-                                &self_weight(),
-                            ) {
+                            if let Some(input) = inp().complete() {
                                 save.duplicate(serde_json::to_value(&input).unwrap_or_default());
                             }
                         }
@@ -147,11 +148,22 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             generation,
             Pod { collapsible: true, stack: true, title: "Inputs",
                 Inputs {
-                    NumberField { label: "Outrigger reaction (kips)", value: reaction }
-                    NumberField { label: "Allowable pressure (psf)", value: allowable }
-                    NumberField { label: "Pad length (ft)", value: length }
-                    NumberField { label: "Pad width (ft)", value: width }
-                    NumberField { label: "Pad self weight (kips)", value: self_weight }
+                    EngineerInput { label: "Outrigger reaction", unit: "kips", optional: true,
+                        value: inp().outrigger_reaction_kips,
+                        on_value: move |v| inp.write().outrigger_reaction_kips = v }
+                    EngineerInput { label: "Allowable pressure", unit: "psf", optional: true,
+                        value: inp().allowable_pressure_psf,
+                        locked: save.locked().into_iter().find(|(p, _)| p == "/allowable_pressure_psf").map(|(_, why)| why),
+                        on_value: move |v| inp.write().allowable_pressure_psf = v }
+                    EngineerInput { label: "Pad length", unit: "ft", optional: true,
+                        value: inp().pad_length_ft,
+                        on_value: move |v| inp.write().pad_length_ft = v }
+                    EngineerInput { label: "Pad width", unit: "ft", optional: true,
+                        value: inp().pad_width_ft,
+                        on_value: move |v| inp.write().pad_width_ft = v }
+                    EngineerInput { label: "Pad self weight", unit: "kips", optional: true,
+                        value: inp().pad_self_weight_kips,
+                        on_value: move |v| inp.write().pad_self_weight_kips = v }
                 }
             }
         }

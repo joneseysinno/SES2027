@@ -4,9 +4,9 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Button, ClickableRow, Commands, ConfirmButton, DocForm, DocSpec, Field, Fields, Page,
-    Pod, Stat, Stats, Stored, Table, Tone, files, reload, show, use_action, use_api, use_doc,
-    use_doc_form, use_get, use_principal,
+    Badge, Button, ClickableRow, Commands, ConfirmButton, DocForm, DocSpec, EngineerInput, Field,
+    Fields, Page, Pod, Stat, Stats, Stored, Table, Tone, files, reload, show, use_action, use_api,
+    use_doc, use_doc_form, use_get, use_principal,
 };
 
 use crate::projects::NewProjectForm;
@@ -147,9 +147,9 @@ pub fn ContactsPage() -> Element {
                     }
                     Pod {
                         div { class: "contact-filters",
-                            input { class: "search", r#type: "search",
+                EngineerInput { compact: true, class: "search", kind: "search",
                                 placeholder: "Search name, person, code, email, phone, city…",
-                                value: "{query}", oninput: move |e| query.set(e.value()) }
+                                text: query(), on_text: move |t: String| query.set(t) }
                             div { class: "chips",
                                 button { class: if picked.is_none() { "chip active" } else { "chip" },
                                     onclick: move |_| role.set(None), "All" }
@@ -350,9 +350,9 @@ fn ContactInput(
     let value = field.get(&form.read());
     rsx! {
         Field { label: field.label().to_string(), style,
-            input { r#type: "{kind}", value: "{value}", placeholder,
-                oninput: move |e| field.set(&mut form.write(), &e.value()),
-                onchange: move |_| if let Some(c) = on_commit { c.call(()) } }
+            EngineerInput { compact: true, kind, text: value, placeholder: placeholder.unwrap_or_default(),
+                on_text: move |t: String| field.set(&mut form.write(), &t),
+                on_commit: move |_| if let Some(c) = on_commit { c.call(()) } }
         }
     }
 }
@@ -362,13 +362,19 @@ fn contact_spec(id: NodeRef) -> DocSpec<ContactFields> {
     DocSpec::new(
         move |api| async move {
             let c: ClientDto = api.get(&client::contact(id)).await?;
-            Ok(Stored { revision: c.version, doc: c.info })
+            Ok(Stored {
+                revision: c.version,
+                doc: c.info,
+            })
         },
         move |api, info: ContactFields, version| async move {
             // Refused (409) if someone else saved this contact first; the
             // store then reloads and merges field by field.
             let c = client::update_client_at(&api, id, version, &info).await?;
-            Ok(Stored { revision: c.version, doc: c.info })
+            Ok(Stored {
+                revision: c.version,
+                doc: c.info,
+            })
         },
     )
 }
@@ -377,7 +383,9 @@ fn contact_spec(id: NodeRef) -> DocSpec<ContactFields> {
 /// where the save is.
 #[component]
 fn ContactEditor(id: NodeRef, on_saved: EventHandler<()>) -> Element {
-    let doc = use_doc(Some(suite_project::keys::contact(id)), move || contact_spec(id));
+    let doc = use_doc(Some(suite_project::keys::contact(id)), move || {
+        contact_spec(id)
+    });
     let Some(doc) = doc else { return rsx! {} };
     // Tell the page (title, badge) when a new version is stored.
     let revision = doc.revision();
@@ -468,57 +476,57 @@ fn ContactFieldsBlock(
         }
     };
     rsx! {
-        Fields {
-            ContactInput { form, field: ContactField::Name, placeholder: "Business, or the person's name", on_commit }
-            ContactInput { form, field: ContactField::ContactPerson, placeholder: "Who you talk to", on_commit }
-            Field { label: "Type",
-                select {
-                    value: "{current.role.id()}",
-                    onchange: move |e| {
-                        if let Some(r) = ContactRole::ALL.into_iter().find(|r| r.id() == e.value()) {
-                            form.write().role = r;
-                            commit();
+            Fields {
+                ContactInput { form, field: ContactField::Name, placeholder: "Business, or the person's name", on_commit }
+                ContactInput { form, field: ContactField::ContactPerson, placeholder: "Who you talk to", on_commit }
+                Field { label: "Type",
+                    select {
+                        value: "{current.role.id()}",
+                        onchange: move |e| {
+                            if let Some(r) = ContactRole::ALL.into_iter().find(|r| r.id() == e.value()) {
+                                form.write().role = r;
+                                commit();
+                            }
+                        },
+                        for r in ContactRole::ALL {
+                            option { key: "{r.id()}", value: "{r.id()}", selected: r == current.role, "{r.label()}" }
                         }
-                    },
-                    for r in ContactRole::ALL {
-                        option { key: "{r.id()}", value: "{r.id()}", selected: r == current.role, "{r.label()}" }
                     }
                 }
+                ContactInput { form, field: ContactField::Code, placeholder: "WCS", style: "max-width:130px", on_commit }
             }
-            ContactInput { form, field: ContactField::Code, placeholder: "WCS", style: "max-width:130px", on_commit }
-        }
-        if offer_code {
-            div { class: "hint",
-                "Client code starts this contact's project numbers ({suggestion}101, {suggestion}102 …). "
-                Button { small: true, ghost: true,
-                    onclick: move |_| {
-                        let code = suggest_code(&form.peek().name);
-                        form.write().code = code;
-                        commit();
-                    },
-                    "Use {suggestion}"
+            if offer_code {
+                div { class: "hint",
+                    "Client code starts this contact's project numbers ({suggestion}101, {suggestion}102 …). "
+                    Button { small: true, ghost: true,
+                        onclick: move |_| {
+                            let code = suggest_code(&form.peek().name);
+                            form.write().code = code;
+                            commit();
+                        },
+                        "Use {suggestion}"
+                    }
+                    " Homeowners usually share a code such as INDH."
                 }
-                " Homeowners usually share a code such as INDH."
+            }
+            Fields {
+                ContactInput { form, field: ContactField::Phone, placeholder: "801-555-1234", kind: "tel", on_commit }
+                ContactInput { form, field: ContactField::Cell, kind: "tel", on_commit }
+                ContactInput { form, field: ContactField::Email, kind: "email", on_commit }
+                ContactInput { form, field: ContactField::Email2, kind: "email", on_commit }
+            }
+            Fields {
+                ContactInput { form, field: ContactField::Address, on_commit }
+                ContactInput { form, field: ContactField::City, on_commit }
+                ContactInput { form, field: ContactField::State, style: "max-width:90px", on_commit }
+                ContactInput { form, field: ContactField::Zip, style: "max-width:110px", on_commit }
+            }
+            Field { label: "Notes",
+    EngineerInput { compact: true, multiline: true, text: current.notes.clone(),
+                    on_text: move |t: String| form.write().notes = t,
+                    on_commit: move |_| commit() }
             }
         }
-        Fields {
-            ContactInput { form, field: ContactField::Phone, placeholder: "801-555-1234", kind: "tel", on_commit }
-            ContactInput { form, field: ContactField::Cell, kind: "tel", on_commit }
-            ContactInput { form, field: ContactField::Email, kind: "email", on_commit }
-            ContactInput { form, field: ContactField::Email2, kind: "email", on_commit }
-        }
-        Fields {
-            ContactInput { form, field: ContactField::Address, on_commit }
-            ContactInput { form, field: ContactField::City, on_commit }
-            ContactInput { form, field: ContactField::State, style: "max-width:90px", on_commit }
-            ContactInput { form, field: ContactField::Zip, style: "max-width:110px", on_commit }
-        }
-        Field { label: "Notes",
-            textarea { value: "{current.notes}",
-                oninput: move |e| form.write().notes = e.value(),
-                onchange: move |_| commit() }
-        }
-    }
 }
 
 #[cfg(test)]

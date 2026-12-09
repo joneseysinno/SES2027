@@ -115,13 +115,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
     rsx! {
         div { class: "dw3-side",
             div { class: "dw3-head",
-                input {
-                    r#type: "text",
-                    value: "{d.name}",
-                    disabled: !can,
-                    style: "font-weight: 600; width: 180px;",
-                    onchange: move |e| { let v = e.value(); edit(Box::new(move |d| d.name = v)); },
-                }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", d.name), disabled: !can, style: "font-weight: 600; width: 180px;", live: false, on_text: move |__t: String| { let v = __t.clone(); edit(Box::new(move |d| d.name = v)); } }
                 {doc.status_bar()}
             }
             if d.parts.is_empty() {
@@ -139,14 +133,8 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
             h4 { "Values" }
             for (i, v) in d.values.iter().enumerate() {
                 div { class: "dw3-row", key: "v{i}",
-                    input {
-                        value: "{v.name}", disabled: !can,
-                        onchange: move |e| { let s = e.value(); edit(Box::new(move |d| if let Some(v) = d.values.get_mut(i) { v.name = s })); },
-                    }
-                    input {
-                        value: "{v.formula}", disabled: !can, placeholder: "3/4\" or t * 2",
-                        onchange: move |e| { let s = e.value(); edit(Box::new(move |d| if let Some(v) = d.values.get_mut(i) { v.formula = s })); },
-                    }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", v.name), disabled: !can, live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| if let Some(v) = d.values.get_mut(i) { v.name = s })); } }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", v.formula), disabled: !can, placeholder: "3/4\" or t * 2", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| if let Some(v) = d.values.get_mut(i) { v.formula = s })); } }
                 }
             }
             if can {
@@ -200,11 +188,9 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                             }
                             div { class: "dw3-row",
                                 span { "name" }
-                                input { value: "{p.name}", disabled: !can,
-                                    onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].name = s)); } }
+                                ses_ui::EngineerInput { compact: true, text: format!("{}", p.name), disabled: !can, live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| d.parts[i].name = s)); } }
                                 span { "material" }
-                                input { value: "{p.material}", disabled: !can, placeholder: "A36, SPF #2, concrete",
-                                    onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].material = s)); } }
+                                ses_ui::EngineerInput { compact: true, text: format!("{}", p.material), disabled: !can, placeholder: "A36, SPF #2, concrete", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| d.parts[i].material = s)); } }
                                 span { "in" }
                                 select { disabled: !can,
                                     onchange: move |e| { let s = e.value(); edit(Box::new(move |d| d.parts[i].group = (!s.is_empty()).then_some(s))); },
@@ -218,10 +204,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                                 for (name, value) in fields {
                                     label { key: "{name}",
                                         span { class: "dw3-note", "{name}" }
-                                        input { value: "{value}", disabled: !can || name == "corners",
-                                            list: if name == "shape" { "dw3-shapes-panel" } else { "" },
-                                            title: if name == "shape" { "W12x26, HSS6x6x1/4, L4x4x1/2, C10x15.3, Pipe4STD, 2x10, 6x6" } else if name == "along" { "x, y or z" } else { "" },
-                                            onchange: move |e| { let s = e.value(); edit(Box::new(move |d| set_body(&mut d.parts[i].body, name, s))); } }
+                                        ses_ui::EngineerInput { compact: true, text: format!("{}", value), disabled: !can || name == "corners", list: (if name == "shape" { "dw3-shapes-panel" } else { "" }).to_string(), title: if name == "shape" { "W12x26, HSS6x6x1/4, L4x4x1/2, C10x15.3, Pipe4STD, 2x10, 6x6" } else if name == "along" { "x, y or z" } else { "" }, live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| set_body(&mut d.parts[i].body, name, s))); } }
                                     }
                                 }
                             }
@@ -295,10 +278,8 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                             div { class: "dw3-row",
                                 span { "name" }
                                 div { style: "display: flex; gap: 4px;",
-                                    input { value: "{g.name}", disabled: !can, placeholder: "name",
-                                        onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.groups[k].name = s)); } }
-                                    input { value: "{g.kind}", disabled: !can, placeholder: "beam, lug, floor",
-                                        onchange: move |ev| { let s = ev.value(); edit(Box::new(move |d| d.groups[k].kind = s)); } }
+                                    ses_ui::EngineerInput { compact: true, text: format!("{}", g.name), disabled: !can, placeholder: "name", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| d.groups[k].name = s)); } }
+                                    ses_ui::EngineerInput { compact: true, text: format!("{}", g.kind), disabled: !can, placeholder: "beam, lug, floor", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |d| d.groups[k].kind = s)); } }
                                 }
                                 span { "in" }
                                 select { disabled: !can || bigger.is_empty(),
@@ -326,10 +307,7 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
             }
             if can {
                 div { style: "display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap;",
-                    input {
-                        value: "{group_name}", placeholder: "Name",
-                        oninput: move |e| group_name.set(e.value()),
-                    }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", group_name), placeholder: "Name", on_text: move |__t: String| group_name.set(__t.clone()) }
                     select {
                         onchange: move |e| if let Some(l) = GroupLevel::from_name(&e.value()) { level.set(l) },
                         for l in GroupLevel::ALL {
@@ -388,11 +366,10 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
             div { class: "dw3-row",
                 span { "repeat" }
                 div { style: "display: flex; gap: 4px; align-items: center;",
-                    input { r#type: "number", min: "1", value: "{r.count}", disabled: !can, style: "width: 56px;",
-                        onchange: move |e| { let n: u32 = e.value().parse().unwrap_or(1).max(1); edit(Box::new(move |r| if let Some(r) = r { r.count = n })); } }
+                    ses_ui::EngineerInput { compact: true, integer: true, value: Some(r.count as f64), disabled: !can, style: "width: 56px;", live: false,
+                        on_value: move |v: Option<f64>| { let Some(v) = v else { return }; let n = v.max(1.0) as u32; edit(Box::new(move |r| if let Some(r) = r { r.count = n })); } }
                     span { class: "dw3-note", "×" }
-                    input { value: "{r.spacing}", disabled: !can, style: "width: 70px;", placeholder: "16\"",
-                        onchange: move |e| { let s = e.value(); edit(Box::new(move |r| if let Some(r) = r { r.spacing = s })); } }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", r.spacing), disabled: !can, style: "width: 70px;", placeholder: "16\"", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |r| if let Some(r) = r { r.spacing = s })); } }
                     select { disabled: !can,
                         onchange: move |e| { let a = Axis::from_name(&e.value()).unwrap_or_default(); edit(Box::new(move |r| if let Some(r) = r { r.along = a })); },
                         for a in Axis::ALL {
@@ -403,9 +380,9 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
                         button { class: "dw-chip", onclick: move |_| edit(Box::new(|r| *r = None)), "×" }
                     }
                     if can && r.count > 1 {
-                        input { r#type: "number", min: "1", max: "{r.count - 1}", style: "width: 48px;",
+                        ses_ui::EngineerInput { compact: true, integer: true, style: "width: 48px;",
                             title: "which copy (1 = the first after the original)",
-                            value: "{split_k}", oninput: move |e| split_k.set(e.value().parse().unwrap_or(1)) }
+                            value: Some(split_k() as f64), on_value: move |v: Option<f64>| if let Some(v) = v { split_k.set((v.max(1.0) as u32).min(r.count.saturating_sub(1).max(1)) as _) } }
                         button { class: "dw-chip", title: "make that copy a part (or group) of its own, where it is",
                             onclick: move |_| {
                                 let k = key.peek().clone();
@@ -472,15 +449,12 @@ fn PlaceRow(
             }
             span { "at" }
             div { style: "display: flex; gap: 4px;",
-                input { value: "{place.at[0]}", disabled: !can || place.locked,
-                    onchange: move |e| { let s = e.value(); edit(Box::new(move |pl| pl.at[0] = s)); } }
-                input { value: "{place.at[1]}", disabled: !can || place.locked,
-                    onchange: move |e| { let s = e.value(); edit(Box::new(move |pl| pl.at[1] = s)); } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", place.at[0]), disabled: !can || place.locked, live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |pl| pl.at[0] = s)); } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", place.at[1]), disabled: !can || place.locked, live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |pl| pl.at[1] = s)); } }
             }
             span { "gap" }
             div { style: "display: flex; gap: 6px; align-items: center;",
-                input { value: "{place.gap}", disabled: !can || place.locked, style: "width: 70px;",
-                    onchange: move |e| { let s = e.value(); edit(Box::new(move |pl| pl.gap = s)); } }
+                ses_ui::EngineerInput { compact: true, text: format!("{}", place.gap), disabled: !can || place.locked, style: "width: 70px;", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(Box::new(move |pl| pl.gap = s)); } }
                 select { disabled: !can || place.locked, title: "quarter turns",
                     onchange: move |e| { let t: u8 = e.value().parse().unwrap_or(0); edit(Box::new(move |pl| pl.turn = t)); },
                     for t in 0..4u8 {
@@ -559,8 +533,7 @@ fn RelRows(
                         },
                         for o in others.iter() { option { value: "{o}", selected: *o == r.to, "{o}" } }
                     }
-                    input { value: "{r.offset}", disabled: !can || r.locked, placeholder: "offset", style: "width: 60px;",
-                        onchange: move |e| { let s = e.value(); edit(k, Box::new(move |r| r.offset = s)); } }
+                    ses_ui::EngineerInput { compact: true, text: format!("{}", r.offset), disabled: !can || r.locked, placeholder: "offset", style: "width: 60px;", live: false, on_text: move |__t: String| { let s = __t.clone(); edit(k, Box::new(move |r| r.offset = s)); } }
                     if can {
                         button { class: "dw-chip",
                             onclick: move |_| doc.edit(move |dto| { if let Some(p) = dto.design.parts.get_mut(i) && k < p.rels.len() { p.rels.remove(k); } }),

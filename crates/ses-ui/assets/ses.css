@@ -438,6 +438,22 @@ table.mapping select { max-width: 320px; }
 .eng-refs .src { font-weight: 600; color: var(--info-text); min-width: 70px; }
 .eng-refs .loc { min-width: 80px; color: var(--muted); }
 .eng-refs .title { flex: 1 1 140px; }
+.eng-slot.text { flex: 1 1 60%; }
+.eng-slot.text .eng-box { width: 100%; max-width: none; field-sizing: fixed; }
+.eng.multiline .eng-head { align-items: flex-start; }
+.eng.multiline .eng-slot.text { flex-basis: 100%; }
+.eng-box.text { font-variant-numeric: normal; }
+textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }
+.eng-box.bad { border-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
+.eng-box.locked { background: var(--neutral-bg); color: var(--muted); cursor: not-allowed; }
+.eng-link { font-style: normal; font-size: 11px; color: var(--info-text); background: var(--info-bg); border-radius: 999px; padding: 0 6px; }
+.eng-why { margin-top: 4px; font-size: 12px; color: var(--bad); }
+.eng-locked { margin: 0 0 6px; color: var(--info-text); }
+.eng-cell { display: block; }
+.eng-cell .eng-slot { display: flex; width: 100%; }
+.eng-cell .eng-box { width: 100%; max-width: none; field-sizing: fixed; min-width: 7ch; }
+.eng-cell .eng-box.page-header-title { max-width: 320px; }
+.eng-cell .eng-box.mono { font-family: Consolas, "Cascadia Mono", monospace; }
 .eng-strip { display: flex; flex-direction: column; gap: 0; margin-bottom: 12px; }
 
 /* --- planning suite ------------------------------------------------------ */

@@ -1,8 +1,9 @@
 use dioxus::prelude::*;
 
-use super::Field;
+use super::EngineerInput;
 
-/// A number typed as text, with the decimal keypad on touch screens.
+/// A number typed as text into a form signal (the form parses it on submit,
+/// e.g. money). An [`EngineerInput`] in text mode with the decimal keypad.
 #[component]
 pub fn NumberField(
     label: String,
@@ -10,9 +11,11 @@ pub fn NumberField(
     placeholder: Option<String>,
 ) -> Element {
     rsx! {
-        Field { label,
-            input { inputmode: "decimal", value: "{value}", placeholder,
-                oninput: move |e| value.set(e.value()) }
+        EngineerInput {
+            label,
+            text: value(),
+            on_text: move |t: String| value.set(t),
+            placeholder: placeholder.unwrap_or_default(),
         }
     }
 }
