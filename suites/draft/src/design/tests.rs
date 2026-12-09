@@ -457,11 +457,13 @@ fn a_repeat_is_one_record_drawn_many_times() {
         count: 3,
         spacing: "16".into(),
         along: Axis::X,
+        skip: vec![],
     });
     d.parts[0].repeat = Some(Repeat {
         count: 2,
         spacing: "3'".into(),
         along: Axis::Y,
+        skip: vec![],
     });
     let s = d.solve();
     let i16 = Length::inches(16).quanta();
@@ -480,6 +482,7 @@ fn a_repeat_is_one_record_drawn_many_times() {
         count: 2,
         spacing: "10'".into(),
         along: Axis::Z,
+        skip: vec![],
     });
     let s = d.solve();
     assert_eq!(s.copies[1].len(), 5);
@@ -488,4 +491,190 @@ fn a_repeat_is_one_record_drawn_many_times() {
     d.groups[k].repeat.as_mut().unwrap().spacing = "lots".into();
     let s = d.solve();
     assert!(s.flags.iter().any(|f| f.message.contains("repeat spacing")));
+}
+
+// --- flush, up to, centred; splitting a repeat (ADR 0029) -----------------
+
+/// A 10' x 2' x 1' slab (P1); beams P2 and P3, 1' x 2' x 1', on its top
+/// at 0 and 9'; a 1' cube P4 on its top at 3'.
+fn bay() -> Design {
+    let mut d = Design {
+        name: "Bay".into(),
+        ..Design::default()
+    };
+    let blk = |x: &str, y: &str, z: &str| Body::Block {
+        x: x.into(),
+        y: y.into(),
+        z: z.into(),
+    };
+    let on = |at: &str| Place {
+        on: "P1".into(),
+        face: Face::Top,
+        at: [at.into(), "0".into()],
+        gap: String::new(),
+        turn: 0,
+        flip: false,
+        locked: false,
+        source: Source::Typed,
+    };
+    let part = |id: &str, body: Body, place: Option<Place>| Part {
+        id: id.into(),
+        name: String::new(),
+        role: String::new(),
+        material: String::new(),
+        group: None,
+        body,
+        holes: vec![],
+        place,
+        repeat: None,
+        rels: vec![],
+    };
+    d.parts.push(part("P1", blk("10'", "2'", "1'"), None));
+    d.parts
+        .push(part("P2", blk("1'", "2'", "1'"), Some(on("0"))));
+    d.parts
+        .push(part("P3", blk("1'", "2'", "1'"), Some(on("9'"))));
+    d.parts
+        .push(part("P4", blk("1'", "1'", "1'"), Some(on("3'"))));
+    d
+}
+
+fn rel(kind: RelKind, own: Face, to: &str, face: Face) -> Relate {
+    Relate {
+        kind,
+        own,
+        to: to.into(),
+        face,
+        offset: String::new(),
+        locked: false,
+        source: Source::Typed,
+    }
+}
+
+#[test]
+fn a_joist_between_two_beams_follows_them() {
+    let mut d = bay();
+    d.parts[3].rels = vec![
+        rel(RelKind::Flush, Face::Left, "P2", Face::Right),
+        rel(RelKind::UpTo, Face::Right, "P3", Face::Left),
+    ];
+    let s = d.solve();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    let q = |l: Length| l.quanta();
+    assert_eq!(s.poses[3].pos, [q(ft(1)), 0, q(ft(1))]);
+    assert_eq!(s.shapes[3].hi[0], q(ft(8)));
+    // Move the far beam: the joist gets shorter, still between them.
+    d.parts[2].place.as_mut().unwrap().at[0] = "8'".into();
+    let s = d.solve();
+    assert_eq!(s.shapes[3].hi[0], q(ft(7)));
+    assert_eq!(s.poses[3].pos[0], q(ft(1)));
+    // An offset leaves a gap at the far end.
+    d.parts[3].rels[1].offset = "1/2\"".into();
+    let s = d.solve();
+    assert_eq!(
+        s.shapes[3].hi[0],
+        q(ft(7)) - Length::inch_fraction(1, 2).quanta()
+    );
+}
+
+#[test]
+fn up_to_from_the_low_side_keeps_the_far_face() {
+    let mut d = bay();
+    // P4's left runs up to P2's right: it grows back to 1', its right
+    // stays at 4'.
+    d.parts[3].rels = vec![rel(RelKind::UpTo, Face::Left, "P2", Face::Right)];
+    let s = d.solve();
+    let q = |l: Length| l.quanta();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    assert_eq!(s.poses[3].pos[0], q(ft(1)));
+    assert_eq!(s.shapes[3].hi[0], q(ft(3)));
+}
+
+#[test]
+fn centred_and_refusals() {
+    let mut d = bay();
+    d.parts[3].rels = vec![rel(RelKind::Centred, Face::Front, "P1", Face::Front)];
+    let s = d.solve();
+    assert!(s.flags.is_empty(), "{:?}", s.flags);
+    assert_eq!(s.poses[3].pos[1], Length::inches(6).quanta());
+    // Flush along the face it sits on would lift it off: flagged.
+    d.parts[3].rels = vec![rel(RelKind::Flush, Face::Bottom, "P2", Face::Bottom)];
+    let s = d.solve();
+    assert!(s.flags[0].message.contains("lift it off"), "{:?}", s.flags);
+    // Faces that are not parallel.
+    d.parts[3].rels = vec![rel(RelKind::Flush, Face::Left, "P2", Face::Front)];
+    assert!(d.solve().flags[0].message.contains("not parallel"));
+    // A circle through a relationship is seen.
+    d.parts[3].rels = vec![rel(RelKind::Flush, Face::Left, "P2", Face::Right)];
+    assert!(d.depends_on("P4", "P2"));
+}
+
+#[test]
+fn the_relate_tool_proposal_becomes_a_relationship() {
+    let mut d = bay();
+    let x_plane = |x: Length| DrawPlane {
+        zero: LVec3::new(x, Length::ZERO, ft(1)),
+        u: [0.0, 1.0, 0.0],
+        v: [0.0, 0.0, 1.0],
+    };
+    let said = d
+        .apply(&Made::Relate {
+            part: "P4".into(),
+            own: x_plane(ft(4)),
+            to: "P3".into(),
+            their: x_plane(ft(9)),
+            mode: RelMode::UpTo,
+            offset: Length::ZERO,
+        })
+        .unwrap();
+    assert_eq!(said, "P4's right runs up to the left of P3");
+    assert_eq!(d.parts[3].rels.len(), 1);
+    assert_eq!(d.solve().shapes[3].hi[0], ft(6).quanta());
+    // The part the design starts from is not moved by relationships.
+    assert!(
+        d.apply(&Made::Relate {
+            part: "P1".into(),
+            own: x_plane(ft(10)),
+            to: "P3".into(),
+            their: x_plane(ft(10)),
+            mode: RelMode::Flush,
+            offset: Length::ZERO,
+        })
+        .unwrap_err()
+        .contains("where the design starts")
+    );
+    // Nor round in a circle.
+    let e = d
+        .apply(&Made::Relate {
+            part: "P3".into(),
+            own: x_plane(ft(9)),
+            to: "P4".into(),
+            their: x_plane(ft(9)),
+            mode: RelMode::Flush,
+            offset: Length::ZERO,
+        })
+        .unwrap_err();
+    assert!(e.contains("circle"), "{e}");
+}
+
+#[test]
+fn splitting_a_repeat_makes_one_copy_its_own_record() {
+    let mut d = bay();
+    d.parts[3].repeat = Some(Repeat {
+        count: 3,
+        spacing: "2'".into(),
+        along: Axis::X,
+        skip: vec![],
+    });
+    let id = d.split("P4", 1).unwrap();
+    assert_eq!(id, "P5");
+    let s = d.solve();
+    let q = |l: Length| l.quanta();
+    assert_eq!(s.poses[4].pos, [q(ft(5)), 0, q(ft(1))]);
+    assert_eq!(d.parts[4].place.as_ref().unwrap().at[0], "5'-0\"");
+    assert_eq!(d.parts[3].repeat.as_ref().unwrap().skip, vec![1]);
+    assert_eq!(s.copies[3], vec![[q(ft(4)), 0, 0]]);
+    assert!(d.parts[4].repeat.is_none());
+    assert!(d.split("P4", 1).is_err());
+    assert!(d.split("P4", 3).is_err());
 }

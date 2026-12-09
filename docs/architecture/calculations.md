@@ -172,7 +172,8 @@ calculator needs no hand-written form. The retaining wall is the pilot
   focusing the field highlights it. `warnings` are drawn under it.
 * **Pictures in pods** (`Method::views` → `Vec<View>`): named sketches
   (a plan, a free body diagram, a section). A group with `view: Some(id)`
-  draws that picture at its top, so the picture sits in the pod whose
+  draws that picture full width (`Wide`) at the top of its pod, above the
+  inputs, so the picture sits in the pod whose
   inputs it shows; a group with a view but no inputs still shows. The
   wood diaphragm is the first page built this way (ADR 0031). A view may
   evaluate the method (the free body needs reactions); keep it cheap.
@@ -180,9 +181,12 @@ calculator needs no hand-written form. The retaining wall is the pilot
   just sets the value; override it when inputs are tied together (picking a
   soil preset, a wall type that implies a pressure mode). The form never
   holds such rules, so every platform gets the same behaviour.
-* **Layout**: the method may hint `Layout { columns, sketch: Top | Side }`;
-  a page can pass its own `layout` to `CalcForm` to override it. Groups a
-  layout leaves out are appended, never hidden.
+* **Layout**: the method may still record `Layout { columns, sketch }` as
+  data, and a page may pass its own `layout` to `CalcForm`. The screen does
+  not use it to place groups side by side. Groups stack in schema order,
+  each one a collapsible pod. The sketch is a full-width drawing above
+  them. Inputs sit in one centered column, one field per row (ADR 0030).
+  A group the description leaves out of `columns` is still shown.
 * **Server**: `GET /api/calc/methods/{id}/schema`,
   `POST /api/calc/methods/{id}/sketch` and `POST /api/calc/methods/{id}/views`
   (body: input JSON) serve the same

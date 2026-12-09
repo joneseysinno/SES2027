@@ -34,7 +34,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use glam::{DMat3, DQuat, DVec3};
 use serde::{Deserialize, Serialize};
 use ses_units::{Length, System, exact};
-use ses_view::make::{DrawPlane, Made, Outline, plane_axes};
+use ses_view::make::{DrawPlane, Made, Outline, RelMode, plane_axes};
 use ses_view::scene::{Level as SceneLevel, Node, Piece, Prim, Scene, Tone};
 use ses_view::{Frame, LVec3};
 
@@ -133,6 +133,10 @@ pub struct Repeat {
     pub spacing: String,
     #[serde(default)]
     pub along: Axis,
+    /// Copies split out into records of their own (1 = the first copy
+    /// after the original).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skip: Vec<u32>,
 }
 
 /// Parts that act as one, at a level: an element (a beam of flanges and a
@@ -257,6 +261,69 @@ pub struct Place {
     pub source: Source,
 }
 
+/// What a second relationship pins (ADR 0029).
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RelKind {
+    /// Its face lies in the other part's face (plus the offset): it slides
+    /// over without changing size.
+    #[default]
+    Flush,
+    /// Its face runs up to the other part's face (plus the offset): it
+    /// changes size, the far side stays. Flush at one end and up to at the
+    /// other is "between".
+    UpTo,
+    /// Its middle, across the face and the face opposite, lines up with
+    /// the other part's middle (plus the offset).
+    Centred,
+}
+
+impl RelKind {
+    pub const ALL: [RelKind; 3] = [RelKind::Flush, RelKind::UpTo, RelKind::Centred];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            RelKind::Flush => "flush",
+            RelKind::UpTo => "up_to",
+            RelKind::Centred => "centred",
+        }
+    }
+
+    /// Words for people.
+    pub fn words(self) -> &'static str {
+        match self {
+            RelKind::Flush => "flush with",
+            RelKind::UpTo => "runs up to",
+            RelKind::Centred => "centred on",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<RelKind> {
+        RelKind::ALL.into_iter().find(|k| k.name() == s)
+    }
+}
+
+/// A relationship after a part's place: one of its faces and a face of
+/// another part, flush, up to, or centred, with an offset. It pins one
+/// more direction (or a size); the place still says which face it sits on.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Relate {
+    pub kind: RelKind,
+    /// Its own face.
+    pub own: Face,
+    /// The other part.
+    pub to: String,
+    /// The other part's face (square to `own`).
+    pub face: Face,
+    /// Along the other face's outward direction (0 = in it).
+    #[serde(default)]
+    pub offset: String,
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default)]
+    pub source: Source,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Part {
     /// "P1": unique in the design, no spaces.
@@ -278,6 +345,9 @@ pub struct Part {
     pub place: Option<Place>,
     #[serde(default)]
     pub repeat: Option<Repeat>,
+    /// Relationships after its place, applied in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rels: Vec<Relate>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -517,6 +587,33 @@ impl Shape {
         }
     }
 
+    /// Move one face out by `d` (in by a negative `d`), the opposite face
+    /// staying; the box is kept at its own zero. A rod or profile only
+    /// changes its length (z).
+    pub fn grow(&mut self, f: Face, d: i64) -> Result<(), String> {
+        let axis = match f {
+            Face::Left | Face::Right => 0,
+            Face::Front | Face::Back => 1,
+            Face::Bottom | Face::Top => 2,
+        };
+        let size = self.hi[axis] - self.lo[axis] + d;
+        if size <= 0 {
+            return Err(format!(
+                "it would be {} long",
+                exact(Length::from_quanta(size))
+            ));
+        }
+        let l = Length::from_quanta(size);
+        match &mut self.body {
+            Sized::Block(s) => s[axis] = l,
+            Sized::Rod { length, .. } if axis == 2 => *length = l,
+            Sized::Profile { depth, .. } if axis == 2 => *depth = l,
+            _ => return Err("only its length (top or bottom) can change".into()),
+        }
+        self.hi[axis] = self.lo[axis] + size;
+        Ok(())
+    }
+
     fn hole_list(&self) -> Vec<([Length; 2], Length)> {
         self.holes
             .iter()
@@ -650,7 +747,7 @@ impl Design {
             lo: [0; 3],
             hi: [Length::inches(1).quanta(); 3],
         };
-        let shapes: Vec<Shape> = self
+        let mut shapes: Vec<Shape> = self
             .parts
             .iter()
             .map(|p| {
@@ -694,8 +791,19 @@ impl Design {
                 };
                 let Some(t) = self.part(&pl.on) else { continue };
                 let Some(tp) = poses[t] else { continue };
+                // Every part it relates to is worked out first.
+                let ready = self.parts[i].rels.iter().all(|r| match self.part(&r.to) {
+                    Some(k) => poses[k].is_some(),
+                    None => true,
+                });
+                if !ready {
+                    continue;
+                }
                 match self.pose_on(pl, &tp, &shapes[t], &shapes[i], &env) {
-                    Ok(p) => poses[i] = Some(p),
+                    Ok(mut p) => {
+                        self.relate_all(i, &mut p, &mut shapes, &poses, &env, &mut flags);
+                        poses[i] = Some(p);
+                    }
                     Err(e) => {
                         flags.push(Flag {
                             part: self.parts[i].id.clone(),
@@ -774,7 +882,10 @@ impl Design {
         };
         let dir = rot.map(|m| mv(m, axis)).unwrap_or(axis);
         let n = (r.count as usize).min(MAX_COPIES);
-        (0..n as i64).map(|k| scale(dir, sp * k)).collect()
+        (0..n as i64)
+            .filter(|k| !r.skip.contains(&(*k as u32)))
+            .map(|k| scale(dir, sp * k))
+            .collect()
     }
 
     /// Where each part's repeats are drawn: its own repeat, times the
@@ -828,6 +939,111 @@ impl Design {
                 local
             })
             .collect()
+    }
+
+    /// Apply a part's relationships after its place, in order. What cannot
+    /// be done is flagged and left out.
+    fn relate_all(
+        &self,
+        i: usize,
+        pose: &mut Pose,
+        shapes: &mut [Shape],
+        poses: &[Option<Pose>],
+        env: &expr::Env,
+        flags: &mut Vec<Flag>,
+    ) {
+        let sits = mv(pose.rot, [0, 0, 1]);
+        let id = &self.parts[i].id;
+        for r in &self.parts[i].rels {
+            let res = match self.part(&r.to) {
+                None => Err(format!("{} is not in this design", r.to)),
+                Some(t) if t == i => Err("a part cannot relate to itself".into()),
+                Some(t) => match poses[t] {
+                    Some(tp) => {
+                        let ts = shapes[t].clone();
+                        self.relate(r, pose, &mut shapes[i], &tp, &ts, sits, env)
+                    }
+                    None => Err(format!("{} is not placed yet", r.to)),
+                },
+            };
+            if let Err(e) = res {
+                flags.push(Flag {
+                    part: id.clone(),
+                    message: format!(
+                        "{id}: its {} {} the {} of {}: {e}",
+                        r.own.name(),
+                        r.kind.words(),
+                        r.face.name(),
+                        r.to
+                    ),
+                });
+            }
+        }
+    }
+
+    /// One relationship: move (flush, centred) or resize (up to) the part.
+    #[allow(clippy::too_many_arguments)]
+    fn relate(
+        &self,
+        r: &Relate,
+        pose: &mut Pose,
+        own: &mut Shape,
+        tp: &Pose,
+        ts: &Shape,
+        sits: I3,
+        env: &expr::Env,
+    ) -> Result<(), String> {
+        let off = self
+            .length_in(&r.offset, env)
+            .map(|l| l.quanta())
+            .map_err(|e| format!("offset \"{}\": {e}", r.offset))?;
+        let fo = own.face(r.own);
+        let ft = ts.face(r.face);
+        let n_o = mv(pose.rot, fo.n);
+        let n_t = mv(tp.rot, ft.n);
+        if dot(n_o, n_t).abs() != 1 {
+            return Err("those faces are not parallel".into());
+        }
+        let along_sits = dot(n_o, sits) != 0;
+        let goal = add(tp.apply(ft.corner), scale(n_t, off));
+        let d = dot(sub(goal, pose.apply(fo.corner)), n_o);
+        match r.kind {
+            RelKind::Flush | RelKind::Centred if along_sits => {
+                return Err(
+                    "that would lift it off the face it sits on (use the place's gap)".into(),
+                );
+            }
+            RelKind::Flush => pose.pos = add(pose.pos, scale(n_o, d)),
+            RelKind::Centred => {
+                let mid = |p: &Pose, sh: &Shape| {
+                    let (mut lo, mut hi) = (i64::MAX, i64::MIN);
+                    for c in 0..8 {
+                        let pt = [
+                            if c & 1 == 0 { sh.lo[0] } else { sh.hi[0] },
+                            if c & 2 == 0 { sh.lo[1] } else { sh.hi[1] },
+                            if c & 4 == 0 { sh.lo[2] } else { sh.hi[2] },
+                        ];
+                        let v = dot(p.apply(pt), n_o);
+                        lo = lo.min(v);
+                        hi = hi.max(v);
+                    }
+                    lo + hi
+                };
+                let twice = mid(tp, ts) - mid(pose, own) + 2 * off * dot(n_t, n_o);
+                pose.pos = add(pose.pos, scale(n_o, twice.div_euclid(2)));
+            }
+            RelKind::UpTo => {
+                if dot(n_o, sits) == -1 {
+                    return Err("that is the face it sits on; relate its far face".into());
+                }
+                own.grow(r.own, d)?;
+                if fo.n.iter().sum::<i64>() < 0 {
+                    // Its low side moved: keep its corner at its own zero.
+                    pose.pos = add(pose.pos, scale(n_o, d));
+                }
+            }
+        }
+        Ok(())
     }
 
     /// The pose of a part placed by `pl` on a part at `target`.
@@ -1004,17 +1220,22 @@ impl Design {
         }
     }
 
-    /// Does `part`'s chain of relationships reach `other`?
+    /// Does `part`'s chain of relationships (its place and the rest) reach
+    /// `other`?
     pub fn depends_on(&self, part: &str, other: &str) -> bool {
-        let mut at = part.to_string();
+        let mut todo = vec![part.to_string()];
         let mut seen = BTreeSet::new();
-        while seen.insert(at.clone()) {
+        while let Some(at) = todo.pop() {
             if at == other {
                 return true;
             }
-            match self.part(&at).and_then(|i| self.parts[i].place.as_ref()) {
-                Some(pl) => at = pl.on.clone(),
-                None => return false,
+            if !seen.insert(at.clone()) {
+                continue;
+            }
+            if let Some(i) = self.part(&at) {
+                let p = &self.parts[i];
+                todo.extend(p.place.iter().map(|pl| pl.on.clone()));
+                todo.extend(p.rels.iter().map(|r| r.to.clone()));
             }
         }
         false
@@ -1120,6 +1341,76 @@ impl Design {
     /// related to the same part as the original's, shifted along by the
     /// original's own size so they sit side by side. Answers the copy's id.
     pub fn copy(&mut self, key: &str) -> Result<String, String> {
+        self.copy_by(key, None)
+    }
+
+    /// Split copy `k` (1 = the first after the original) out of a part's or
+    /// group's repeat into records of its own, where it was drawn. The
+    /// repeat skips it from then on.
+    pub fn split(&mut self, key: &str, k: u32) -> Result<String, String> {
+        let r = match self.part(key) {
+            Some(i) => self.parts[i].repeat.clone(),
+            None => self
+                .group_at(key)
+                .ok_or_else(|| format!("{key} is not in this design"))
+                .map(|g| self.groups[g].repeat.clone())?,
+        }
+        .ok_or_else(|| format!("{key} does not repeat"))?;
+        if k == 0 || k >= r.count {
+            return Err(format!(
+                "{key} has copies 1 to {} (0 is the original)",
+                r.count - 1
+            ));
+        }
+        if r.skip.contains(&k) {
+            return Err(format!("Copy {k} of {key} is already split out"));
+        }
+        let solved = self.solve();
+        let env = self.env(&mut Vec::new());
+        let sp = self
+            .length_in(&r.spacing, &env)
+            .map_err(|e| format!("spacing \"{}\": {e}", r.spacing))?
+            .quanta();
+        let rot = match self.part(key) {
+            Some(i) => solved.poses[i].rot,
+            None => solved.poses[self.base_part(key)?].rot,
+        };
+        let axis = match r.along {
+            Axis::X => [1, 0, 0],
+            Axis::Y => [0, 1, 0],
+            Axis::Z => [0, 0, 1],
+        };
+        let shift = scale(mv(rot, axis), sp * k as i64);
+        let id = self.copy_by(key, Some(shift))?;
+        let set = |rep: &mut Option<Repeat>| {
+            if let Some(rep) = rep {
+                rep.skip.push(k);
+                rep.skip.sort_unstable();
+            }
+        };
+        match self.part(key) {
+            Some(i) => set(&mut self.parts[i].repeat),
+            None => {
+                if let Some(g) = self.group_at(key) {
+                    set(&mut self.groups[g].repeat);
+                }
+            }
+        }
+        // The split copy is one thing, not another pattern.
+        match self.part(&id) {
+            Some(i) => self.parts[i].repeat = None,
+            None => {
+                if let Some(g) = self.group_at(&id) {
+                    self.groups[g].repeat = None;
+                }
+            }
+        }
+        Ok(id)
+    }
+
+    /// Copy shifted by `shift` (in the design's frame), or beside the
+    /// original when None.
+    fn copy_by(&mut self, key: &str, shift: Option<I3>) -> Result<String, String> {
         let solved = self.solve();
         let env = self.env(&mut Vec::new());
         let (parts, groups, base, top_parent): (Vec<usize>, Vec<usize>, usize, Option<String>) =
@@ -1162,13 +1453,17 @@ impl Design {
         }
         let map = |k: &String| ids.get(k).cloned().unwrap_or_else(|| k.clone());
         // Which way "along" is, and how far: the original's size that way.
-        let (dir, base_place) = match &self.parts[base].place {
+        let (dir, base_place, frame) = match &self.parts[base].place {
             Some(pl) => {
                 let t = self
                     .part(&pl.on)
                     .ok_or_else(|| format!("{} sits on a missing part", self.parts[base].id))?;
                 let f = solved.shapes[t].face(pl.face);
-                (mv(solved.poses[t].rot, f.u), pl.clone())
+                (
+                    mv(solved.poses[t].rot, f.u),
+                    pl.clone(),
+                    (solved.poses[t].rot, f),
+                )
             }
             None => (
                 mv(solved.poses[base].rot, [1, 0, 0]),
@@ -1182,6 +1477,10 @@ impl Design {
                     locked: false,
                     source: Source::Typed,
                 },
+                (
+                    solved.poses[base].rot,
+                    solved.shapes[base].face(Face::Bottom),
+                ),
             ),
         };
         let mut lo = i64::MAX;
@@ -1199,13 +1498,28 @@ impl Design {
                 hi = hi.max(d);
             }
         }
-        let width = hi - lo;
-        let at0 = self
-            .length_in(&base_place.at[0], &env)
-            .map(|l| l.quanta())
-            .unwrap_or(0);
+        let shift = shift.unwrap_or(scale(dir, hi - lo));
+        // The shift in the face's own directions.
+        let (rot, f) = frame;
+        let s_t = mv(transpose(rot), shift);
+        let q = |t: &str| self.length_in(t, &env).map(|l| l.quanta()).unwrap_or(0);
+        let l = Length::from_quanta;
+        // Only what moves is retyped (a formula elsewhere stays).
         let mut new_base = base_place.clone();
-        new_base.at[0] = exact(Length::from_quanta(at0 + width));
+        for (k, d) in [dot(s_t, f.u), dot(s_t, f.v)].into_iter().enumerate() {
+            if d != 0 {
+                new_base.at[k] = exact(l(q(&base_place.at[k]) + d));
+            }
+        }
+        let dn = dot(s_t, f.n);
+        if dn != 0 {
+            let gap = q(&base_place.gap) + dn;
+            new_base.gap = if gap == 0 {
+                String::new()
+            } else {
+                exact(l(gap))
+            };
+        }
         new_base.source = Source::Typed;
         new_base.locked = false;
         let top = map(&key.to_string());
@@ -1237,6 +1551,10 @@ impl Design {
             } else {
                 p.group.as_ref().map(map)
             };
+            for r in &mut p.rels {
+                r.to = map(&r.to);
+                r.locked = false;
+            }
             p.id = map(&p.id);
             self.parts.push(p);
         }
@@ -1252,6 +1570,7 @@ impl Design {
             if p.place.as_ref().is_some_and(|pl| pl.on == id) {
                 p.place = gone.place.clone();
             }
+            p.rels.retain(|r| r.to != id);
         }
     }
 
@@ -1273,6 +1592,14 @@ impl Design {
                 plane,
                 at,
             } => self.sit_on(&solved, part, on, plane, *at),
+            Made::Relate {
+                part,
+                own,
+                to,
+                their,
+                mode,
+                offset,
+            } => self.relate_made(&solved, part, own, to, their, *mode, *offset),
             Made::Copy { of } => self
                 .copy(of)
                 .map(|c| format!("{c} is a copy of {of}, beside it")),
@@ -1405,6 +1732,7 @@ impl Design {
             holes: vec![],
             place,
             repeat: None,
+            rels: vec![],
         });
         Ok(said)
     }
@@ -1433,6 +1761,104 @@ impl Design {
             d: exact(d),
         });
         Ok(format!("A hole through {on}"))
+    }
+
+    /// The face of a part a picked plane lies on.
+    fn face_at(&self, solved: &Solved, i: usize, plane: &DrawPlane) -> Result<Face, String> {
+        let (pose, shape) = (&solved.poses[i], &solved.shapes[i]);
+        let (o, u, v) = local_plane(pose, plane)?;
+        let n = cross(u, v);
+        Face::ALL
+            .into_iter()
+            .map(|k| (k, shape.face(k)))
+            .filter(|(_, f)| dot(f.n, n).abs() == 1)
+            .min_by_key(|(_, f)| dot(f.n, sub(o, f.corner)).abs())
+            .map(|(k, _)| k)
+            .ok_or_else(|| "Click a flat face square to the part".to_string())
+    }
+
+    /// The Relate tool: a face of `part` (or of a group's base part) and a
+    /// face of `to`.
+    #[allow(clippy::too_many_arguments)]
+    fn relate_made(
+        &mut self,
+        solved: &Solved,
+        part: &str,
+        own: &DrawPlane,
+        to: &str,
+        their: &DrawPlane,
+        mode: RelMode,
+        offset: Length,
+    ) -> Result<String, String> {
+        let a = match self.part(part) {
+            Some(a) => a,
+            None if self.group_at(part).is_some() => {
+                if self.within(to, part) {
+                    return Err(format!("{to} is part of {part}; pick a face outside it"));
+                }
+                self.base_part(part)?
+            }
+            None => return Err(format!("{part} is not in this design")),
+        };
+        let mover = self.parts[a].id.clone();
+        let (t, _, _) = self.target(solved, to)?;
+        if a == t {
+            return Err("Pick a face of another part".into());
+        }
+        if self.parts[a].place.is_none() {
+            return Err(format!(
+                "{mover} is where the design starts; relate the other part to it instead"
+            ));
+        }
+        if self.depends_on(to, &mover) {
+            return Err(format!(
+                "{to} is placed from {mover}, so they cannot be related that way round (a circle)"
+            ));
+        }
+        if self.parts[a].place.as_ref().is_some_and(|p| p.locked) {
+            return Err(format!("{mover}'s place is locked"));
+        }
+        // Their face, and its own face square to it on the moving part.
+        let face = self.face_at(solved, t, their)?;
+        let own_face = self.face_at(solved, a, own)?;
+        let kind = match mode {
+            RelMode::Flush => RelKind::Flush,
+            RelMode::UpTo => RelKind::UpTo,
+            RelMode::Centred => RelKind::Centred,
+        };
+        let r = Relate {
+            kind,
+            own: own_face,
+            to: to.to_string(),
+            face,
+            offset: if offset.is_zero() {
+                String::new()
+            } else {
+                exact(offset)
+            },
+            locked: false,
+            source: Source::Drawn,
+        };
+        // Try it: refuse what cannot be done rather than store a flag.
+        let mut trial = self.clone();
+        let rels = &mut trial.parts[a].rels;
+        // One relationship per own face: a new one replaces the old.
+        rels.retain(|x| x.own != own_face);
+        rels.push(r.clone());
+        let before = self.solve().flags.len();
+        let after = trial.solve();
+        if after.flags.len() > before
+            && let Some(f) = after.flags.iter().rev().find(|f| f.part == mover)
+        {
+            return Err(f.message.clone());
+        }
+        *self = trial;
+        Ok(format!(
+            "{mover}'s {} {} the {} of {to}",
+            own_face.name(),
+            kind.words(),
+            face.name()
+        ))
     }
 
     fn sit_on(

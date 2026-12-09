@@ -7,8 +7,8 @@
 
 use calc_retaining_wall::rebar::Bar;
 use calc_retaining_wall::{
-    BaseFixity, Curtain, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace, MATH_CSS,
-    RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
+    BaseFixity, Curtain, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace,
+    MATH_CSS, RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html,
     load_presets, loads_svg, one_page_html, presets, schedule_html, sdc_requires_seismic_earth,
     section_detail_html, step_html, text_html,
@@ -19,8 +19,8 @@ use ses_calc::Method;
 use ses_calc_ui::CalcForm;
 use ses_criteria::DesignCriteria;
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, EngineerOutput, Page, Pod, Tone, bump_generation,
-    use_page_generation, use_project_scope, use_sheet,
+    Banner, Button, Commands, EngineerInput, EngineerOutput, Inputs as InputColumn, Page, Pod,
+    Tone, Wide, bump_generation, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::*;
 
@@ -39,12 +39,11 @@ const CSS: &str = r#"
 .rw-view .seg { display: inline-flex; border: 1px solid var(--line, #ccc); border-radius: 6px; overflow: hidden; }
 .rw-view .seg button { border: 0; background: transparent; padding: 3px 10px; cursor: pointer; font: inherit; color: inherit; }
 .rw-view .seg button.on { background: var(--accent, #2b6cb0); color: #fff; }
-.rw .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rw .field input, .rw .field select { width: 100%; box-sizing: border-box; }
 .rw .loadline { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .rw .loadline .head { display: flex; gap: 6px; margin-bottom: 6px; }
 .rw .loadline .head input { flex: 1; }
-.rw .loadline .body { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+.rw .loadline .body { display: flex; flex-direction: column; gap: 6px; width: min(28rem, 100%); margin-inline: auto; margin-bottom: 6px; }
 .rw .addrow { display: flex; flex-wrap: wrap; gap: 6px; }
 .rw .svg svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
 .rw .one-page { display: flex; flex-direction: column; gap: 12px; }
@@ -261,7 +260,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         },
                     }
-                    Pod { title: "Examples",
+                    Pod { collapsible: true, stack: true, title: "Examples",
                         Commands {
                             Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
                             Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
@@ -271,7 +270,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 }
             } else {
             div { class: "rw",
-                Pod { title: "Wall",
+                Pod { collapsible: true, stack: true, title: "Wall",
                     label { class: "field",
                         span { "Wall type" }
                         select {
@@ -425,7 +424,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         }
                     } else {
-                        div { class: "row2",
+                        InputColumn {
                             label { class: "field",
                                 span { "Base restraint" }
                                 select {
@@ -454,7 +453,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Soil",
+                Pod { collapsible: true, stack: true, title: "Soil",
                     label { class: "field",
                         span { "Soil type" }
                         select {
@@ -633,7 +632,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Materials and cover",
+                Pod { collapsible: true, stack: true, title: "Materials and cover",
                     EngineerInput {
                         label: "f′c",
                         unit: "psi",
@@ -695,7 +694,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Reinforcement what-if",
+                Pod { collapsible: true, stack: true, title: "Reinforcement what-if",
                     note: "Leave a size on Designer and a spacing blank to let the designer choose. Anything you set is held, the rest is designed around it, and every check reruns against it.".to_string(),
                     LayerPick {
                         label: "Stem bars, soil face",
@@ -724,7 +723,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             on_change: move |o| inp.write().design.overrides.footing_top = o,
                         }
                     }
-                    div { class: "row2",
+                    InputColumn {
                         BarPick {
                             label: "Footing longitudinal",
                             value: i.design.overrides.long_bar,
@@ -751,7 +750,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Loads", note: "A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together.".to_string(),
+                Pod { collapsible: true, stack: true, title: "Loads", note: "A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together.".to_string(),
                     for (idx, l) in i.loads.lines.iter().cloned().enumerate() {
                         LoadRow {
                             key: "{idx}",
@@ -787,7 +786,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
 
-                Pod { title: "Examples",
+                Pod { collapsible: true, stack: true, title: "Examples",
                     Commands {
                         Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
                         Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
@@ -844,6 +843,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
             },
+            Pod { collapsible: true, stack: true, title: "Result",
+                Wide {
             div { class: "rw",
                 Banner { tone: if result.designed { Tone::Ok } else { Tone::Bad }, message: result.message.clone() }
                 for s in result.sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)) {
@@ -875,6 +876,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             div { class: "svg", dangerous_inner_html: loads_svg(&result.wall, &result.sheet) }
                         }
                     },
+                }
+            }
                 }
             }
         }
@@ -1080,7 +1083,7 @@ fn LayerPick(
     on_change: EventHandler<LayerOverride>,
 ) -> Element {
     rsx! {
-        div { class: "row2",
+        InputColumn {
             BarPick {
                 label,
                 value: value.bar,

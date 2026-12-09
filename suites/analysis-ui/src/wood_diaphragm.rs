@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc_ui::CalcForm;
 use ses_ui::{
-    Banner, Button, Commands, KeyValue, Page, Pod, Tone, bump_generation, use_page_generation,
-    use_sheet,
+    Banner, Button, Commands, KeyValue, Page, Pod, Tone, Wide, bump_generation,
+    use_page_generation, use_sheet,
 };
 use suite_analysis::dto::*;
 use calc_wood_lateral::diaphragm::{
@@ -166,7 +166,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 if let Some(e) = preview_error.clone() {
                     Banner { tone: Tone::Bad, message: e }
                 }
-                Pod { title: "Examples",
+                Pod { collapsible: true, stack: true, title: "Examples",
                     Commands {
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::simple_example()), "Simple roof" }
                         Button { onclick: move |_| inp.set(WoodDiaphragmInput::three_lines_earth_example()), "Three lines, partial basement" }
@@ -198,7 +198,8 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 }
             },
             div { class: "wd",
-                Pod { title: "Result",
+                Pod { collapsible: true, stack: true, title: "Result",
+                    Wide {
                     if let Some(e) = preview_error.clone() {
                         Banner { tone: Tone::Bad, message: e }
                     }
@@ -216,6 +217,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                                 WoodDiaphragmResultView { result: result.clone() }
                             },
                         }
+                    }
                     }
                 }
             }

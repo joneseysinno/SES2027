@@ -4,21 +4,21 @@
 //! floor's system, so every edit re-frames the floor.
 
 use dioxus::prelude::*;
-use ses_calc_ui::SketchView;
 use ses_calc::sketch::{Fill, Item, Sketch, Stroke};
+use ses_calc_ui::SketchView;
 use ses_criteria::{PlanProposal, Structure};
-use ses_plan_read::PlanView;
 use ses_framing::rec::{joist_code, parse_joist};
-use ses_framing::{Connection, Level, OFFICE, details_for, fasteners, framing_plan, library, lumber, template};
-use ses_ui::{Banner, Button, Commands, EngineerInput, Pod, Tone, bump_generation};
+use ses_framing::{
+    Connection, Level, OFFICE, details_for, fasteners, framing_plan, library, lumber, template,
+};
+use ses_plan_read::PlanView;
+use ses_ui::{Banner, Button, Commands, EngineerInput, Inputs, Pod, Tone, Wide, bump_generation};
 use ses_wood::joist::{IJOISTS, JoistSection};
 use ses_wood::section::Nominal;
 
 use super::criteria_save::ProjectCriteriaSave;
 
 pub const FRAMING_CSS: &str = r#"
-.ff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 12px; align-items: end; }
-.ff-details { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(220px, 2fr); gap: 4px 12px; font-size: 13px; align-items: center; }
 .ff-verify { color: #a60; font-size: 11px; }
 .ff-ok { color: #393; }
 .ff-bad { color: #b33; font-weight: 600; }
@@ -36,7 +36,15 @@ fn edit(save: ProjectCriteriaSave, generation: Signal<u64>, f: impl FnOnce(&mut 
 
 /// Joists offered for a floor: the office I-joists and DF-L No.2 lumber.
 fn joist_choices() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = IJOISTS.iter().map(|j| (joist_code(&JoistSection::ijoist(j.key)), j.label.to_string())).collect();
+    let mut out: Vec<(String, String)> = IJOISTS
+        .iter()
+        .map(|j| {
+            (
+                joist_code(&JoistSection::ijoist(j.key)),
+                j.label.to_string(),
+            )
+        })
+        .collect();
     for n in [Nominal::N2x8, Nominal::N2x10, Nominal::N2x12] {
         let j = JoistSection::sawn(n);
         out.push((joist_code(&j), j.label()));
@@ -49,7 +57,11 @@ fn ratio_class(r: f64) -> &'static str {
 }
 
 #[component]
-pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) -> Element {
+pub fn FloorFramingPanel(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    part: String,
+) -> Element {
     let c = save.criteria();
     let s = c.building.parts.clone();
     let system = s.system(&part).cloned();
@@ -57,7 +69,7 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
 
     let Some(system) = system else {
         return rsx! {
-            Pod { title: "Framing",
+            Pod { collapsible: true, stack: true, title: "Framing",
                 p { class: "muted", "No framing called out on this floor. Pick a floor template to frame it, check the joists and draw the framing plan." }
                 Commands {
                     for t in lib.iter() {
@@ -91,8 +103,8 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
 
     rsx! {
         style { {FRAMING_CSS} }
-        Pod { title: format!("Framing: {} {}", if system.mark.is_empty() { t.mark } else { system.mark.as_str() }, t.name),
-            div { class: "ff-grid",
+        Pod { collapsible: true, stack: true, title: format!("Framing: {} {}", if system.mark.is_empty() { t.mark } else { system.mark.as_str() }, t.name),
+            Inputs {
                 label { class: "field",
                     span { "Template" }
                     select {
@@ -219,11 +231,14 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                     }
                 }
             }
-            Pod { title: "Framing plan",
-                SketchView { sketch: framing_plan(&f, &OFFICE).sketch, on_pick: move |_: String| {} }
+            Pod { collapsible: true, stack: true, title: "Framing plan",
+                Wide {
+                    SketchView { sketch: framing_plan(&f, &OFFICE).sketch, on_pick: move |_: String| {} }
+                }
                 p { class: "pe-legend", "Dashed: joists (office standard). Solid: rims, blocking and built-up members. Shaded: beams." }
             }
-            Pod { title: "Joist checks",
+            Pod { collapsible: true, stack: true, title: "Joist checks",
+                Wide {
                 table { class: "checks",
                     thead { tr { th { "Group" } th { "Section" } th { "Span, ft" } th { "Count" } th { "Reaction, lb" } th { "Ratio" } th { "Governs" } } }
                     tbody {
@@ -249,9 +264,9 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                     }
                 }
             }
-            Pod { title: "Details",
+            Pod { collapsible: true, stack: true, title: "Details",
                 p { class: "muted", "Swap a detail and the fastener schedule and load path follow." }
-                div { class: "ff-details",
+                Inputs {
                     for conn in Connection::ALL {
                         {
                             let used = system.detail_for(conn.id(), t.detail(conn)).to_string();
@@ -286,8 +301,10 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                         }
                     }
                 }
+                }
             }
-            Pod { title: "Lumber list",
+            Pod { collapsible: true, stack: true, title: "Lumber list",
+                Wide {
                 table { class: "checks",
                     thead { tr { th { "Item" } th { "Stock" } th { "Pieces" } } }
                     tbody {
@@ -296,9 +313,11 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                         }
                     }
                 }
+                }
                 p { class: "muted", "Rim: {t.rim}. Blocking: {t.blocking}. Beams are designed and ordered on their own." }
             }
-            Pod { title: "Fastener schedule",
+            Pod { collapsible: true, stack: true, title: "Fastener schedule",
+                Wide {
                 table { class: "checks",
                     thead { tr { th { "Connection" } th { "Detail" } th { "Fastener" } th { "Places" } th { "Qty (est.)" } th { "Source" } } }
                     tbody {
@@ -314,9 +333,10 @@ pub fn FloorFramingPanel(save: ProjectCriteriaSave, generation: Signal<u64>, par
                         }
                     }
                 }
+                }
             }
             if !f.evidence.is_empty() || !f.cites.is_empty() {
-                Pod { title: "Where the numbers come from",
+                Pod { collapsible: true, stack: true, title: "Where the numbers come from",
                     ul { class: "ff-evidence",
                         for (i, e) in f.evidence.iter().enumerate() {
                             li { key: "e{i}", "{e.what}: {e.sheet}. {e.note}" }
@@ -349,20 +369,59 @@ fn plan_sketch(v: &PlanView) -> Sketch {
         let (nx, ny) = (-dy / len * h, dx / len * h);
         items.push(Item::Region {
             id: w.id.clone(),
-            points: vec![[w.a[0] + nx, w.a[1] + ny], [w.b[0] + nx, w.b[1] + ny], [w.b[0] - nx, w.b[1] - ny], [w.a[0] - nx, w.a[1] - ny]],
+            points: vec![
+                [w.a[0] + nx, w.a[1] + ny],
+                [w.b[0] + nx, w.b[1] + ny],
+                [w.b[0] - nx, w.b[1] - ny],
+                [w.a[0] - nx, w.a[1] - ny],
+            ],
             fill: Fill::Structure,
         });
-        items.push(Item::Label { id: format!("{}-l", w.id), at: [(w.a[0] + w.b[0]) / 2.0 + nx * 3.0, (w.a[1] + w.b[1]) / 2.0 + ny * 3.0], text: w.id.clone(), input: None });
+        items.push(Item::Label {
+            id: format!("{}-l", w.id),
+            at: [
+                (w.a[0] + w.b[0]) / 2.0 + nx * 3.0,
+                (w.a[1] + w.b[1]) / 2.0 + ny * 3.0,
+            ],
+            text: w.id.clone(),
+            input: None,
+        });
     }
     for (i, st) in v.stairs.iter().enumerate() {
-        items.push(Item::Region { id: format!("stair{i}"), points: vec![[st.x0, st.y0], [st.x1, st.y0], [st.x1, st.y1], [st.x0, st.y1]], fill: Fill::Soil });
-        items.push(Item::Label { id: format!("stair{i}-l"), at: [(st.x0 + st.x1) / 2.0, (st.y0 + st.y1) / 2.0], text: "Stair".into(), input: None });
+        items.push(Item::Region {
+            id: format!("stair{i}"),
+            points: vec![
+                [st.x0, st.y0],
+                [st.x1, st.y0],
+                [st.x1, st.y1],
+                [st.x0, st.y1],
+            ],
+            fill: Fill::Soil,
+        });
+        items.push(Item::Label {
+            id: format!("stair{i}-l"),
+            at: [(st.x0 + st.x1) / 2.0, (st.y0 + st.y1) / 2.0],
+            text: "Stair".into(),
+            input: None,
+        });
     }
     let o = &v.outline;
-    for (a, b) in [([o.x0, o.y0], [o.x1, o.y0]), ([o.x1, o.y0], [o.x1, o.y1]), ([o.x1, o.y1], [o.x0, o.y1]), ([o.x0, o.y1], [o.x0, o.y0])] {
-        items.push(Item::Line { a, b, stroke: Stroke::Hidden });
+    for (a, b) in [
+        ([o.x0, o.y0], [o.x1, o.y0]),
+        ([o.x1, o.y0], [o.x1, o.y1]),
+        ([o.x1, o.y1], [o.x0, o.y1]),
+        ([o.x0, o.y1], [o.x0, o.y0]),
+    ] {
+        items.push(Item::Line {
+            a,
+            b,
+            stroke: Stroke::Hidden,
+        });
     }
-    Sketch { items, warnings: vec![] }
+    Sketch {
+        items,
+        warnings: vec![],
+    }
 }
 
 /// Read a plan PDF and put its interior walls and stairs into the floor's
@@ -378,7 +437,9 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
     let mut read_files = {
         let part = part.clone();
         move |list: Vec<dioxus::html::FileData>| {
-            let Some(file) = list.into_iter().next() else { return };
+            let Some(file) = list.into_iter().next() else {
+                return;
+            };
             let part = part.clone();
             busy.set(true);
             spawn(async move {
@@ -393,8 +454,11 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
                         let views: Vec<(String, PlanView)> = sheets
                             .iter()
                             .flat_map(|sh| {
-                                let label = sh.number().unwrap_or_else(|| format!("Page {}", sh.page));
-                                ses_plan_read::plans(sh, &Default::default()).into_iter().map(move |v| (label.clone(), v))
+                                let label =
+                                    sh.number().unwrap_or_else(|| format!("Page {}", sh.page));
+                                ses_plan_read::plans(sh, &Default::default())
+                                    .into_iter()
+                                    .map(move |v| (label.clone(), v))
                             })
                             .collect();
                         if views.is_empty() {
@@ -403,7 +467,13 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
                             return;
                         }
                         let only: Vec<PlanView> = views.iter().map(|(_, v)| v.clone()).collect();
-                        let best = save.criteria().building.parts.plan_for(&part, &only).and_then(|b| views.iter().position(|(_, v)| v == b)).unwrap_or(0);
+                        let best = save
+                            .criteria()
+                            .building
+                            .parts
+                            .plan_for(&part, &only)
+                            .and_then(|b| views.iter().position(|(_, v)| v == b))
+                            .unwrap_or(0);
                         pick.set(best);
                         error.set(None);
                         set.set(Some(ReadSet { file: name, views }));
@@ -418,10 +488,12 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
     };
 
     let chosen = set().and_then(|r| r.views.get(pick()).cloned());
-    let proposal: Option<Result<PlanProposal, String>> = chosen.as_ref().map(|(sheet, v)| s.propose_from_plan(&part, v, sheet));
+    let proposal: Option<Result<PlanProposal, String>> = chosen
+        .as_ref()
+        .map(|(sheet, v)| s.propose_from_plan(&part, v, sheet));
 
     rsx! {
-        Pod { title: "Read walls and stairs from a plan",
+        Pod { collapsible: true, stack: true, title: "Read walls and stairs from a plan",
             p { class: "muted", "A plan PDF exported from CAD keeps its layers and lines. Its interior walls become the walls standing on this floor (joists double under walls running with them) and its stair becomes the stair opening. Nothing changes until you accept." }
             Commands {
                 input { r#type: "file", accept: ".pdf", onchange: move |e| read_files(e.files()) }
@@ -443,7 +515,9 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
                 }
             }
             if let Some((_, v)) = chosen.clone() {
-                SketchView { sketch: plan_sketch(&v), on_pick: move |_: String| {} }
+                Wide {
+                    SketchView { sketch: plan_sketch(&v), on_pick: move |_: String| {} }
+                }
                 p { class: "pe-legend",
                     "{v.exterior().count()} exterior walls, {v.interior().count()} interior walls, {v.stairs.len()} stair(s), read at {v.scale_text}. "
                     "Interior: "

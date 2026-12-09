@@ -5,15 +5,18 @@
 
 use dioxus::prelude::*;
 use ses_criteria::parts::starters;
-use ses_criteria::{Axis, FoundationForm, Link, Overhangs, PartKind, Porch, Relation, RoofForm, Side, Structure};
-use ses_ui::{Banner, Button, Commands, ConfirmButton, EngineerInput, Pod, Tone, bump_generation};
-
+use ses_criteria::{
+    Axis, FoundationForm, Link, Overhangs, PartKind, Porch, Relation, RoofForm, Side, Structure,
+};
+use ses_ui::{
+    Banner, Button, Commands, ConfirmButton, EngineerInput, Inputs, Pod, Tone, Wide,
+    bump_generation,
+};
 
 use super::criteria_save::ProjectCriteriaSave;
 
 pub const PARTS_CSS: &str = r#"
-.pe { display: grid; grid-template-columns: minmax(320px, 3fr) minmax(280px, 2fr); gap: 12px; align-items: start; }
-.pe-graph svg { width: 100%; height: auto; max-height: 560px; display: block; background: var(--panel, #fafafa); border: 1px solid var(--line, #ddd); border-radius: 6px; }
+.pe-graph svg { width: 100%; height: auto; display: block; background: var(--panel, #fafafa); border: 1px solid var(--line, #ddd); border-radius: 6px; }
 .pe-node rect { stroke: #888; stroke-width: 1; rx: 5; cursor: pointer; }
 .pe-node.sel rect { stroke: var(--accent, #36c); stroke-width: 3; }
 .pe-node text { pointer-events: none; }
@@ -59,7 +62,11 @@ fn kind_class(k: &PartKind) -> &'static str {
 }
 
 fn short(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    }
 }
 
 /// Node positions: one row per rank, highest rank on top, parts in entry
@@ -78,7 +85,10 @@ pub fn layout(s: &Structure) -> (std::collections::HashMap<String, (f64, f64)>, 
         let used = row.len() as f64 * (W + GAP_X) - GAP_X;
         let x0 = (width - used) / 2.0;
         for (i, id) in row.iter().enumerate() {
-            pos.insert(id.to_string(), (x0 + i as f64 * (W + GAP_X), GAP_X + r as f64 * (H + GAP_Y)));
+            pos.insert(
+                id.to_string(),
+                (x0 + i as f64 * (W + GAP_X), GAP_X + r as f64 * (H + GAP_Y)),
+            );
         }
     }
     let height = GAP_X * 2.0 + rows.len() as f64 * (H + GAP_Y) - GAP_Y;
@@ -87,14 +97,23 @@ pub fn layout(s: &Structure) -> (std::collections::HashMap<String, (f64, f64)>, 
 
 /// The parts that sit on the same supports as `wall` (its story's walls).
 fn story_walls(s: &Structure, wall: &str) -> Vec<String> {
-    let under: Vec<String> = s.connections(wall).into_iter().filter(|c| c.label == "sits on").map(|c| c.other).collect();
+    let under: Vec<String> = s
+        .connections(wall)
+        .into_iter()
+        .filter(|c| c.label == "sits on")
+        .map(|c| c.other)
+        .collect();
     if under.is_empty() {
         return vec![wall.to_string()];
     }
     s.parts
         .iter()
         .filter(|p| matches!(p.kind, PartKind::Wall { .. }))
-        .filter(|p| s.connections(&p.id).iter().any(|c| c.label == "sits on" && under.contains(&c.other)))
+        .filter(|p| {
+            s.connections(&p.id)
+                .iter()
+                .any(|c| c.label == "sits on" && under.contains(&c.other))
+        })
         .map(|p| p.id.clone())
         .collect()
 }
@@ -104,8 +123,16 @@ fn story_walls(s: &Structure, wall: &str) -> Vec<String> {
 /// foundation on a footing). Returns the new part to select.
 fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> {
     let sel_kind = sel.and_then(|id| s.part(id)).map(|p| p.kind.clone());
-    let floors = s.parts.iter().filter(|p| matches!(p.kind, PartKind::Floor { .. })).count();
-    let roofs = s.parts.iter().filter(|p| matches!(p.kind, PartKind::Roof { .. })).count();
+    let floors = s
+        .parts
+        .iter()
+        .filter(|p| matches!(p.kind, PartKind::Floor { .. }))
+        .count();
+    let roofs = s
+        .parts
+        .iter()
+        .filter(|p| matches!(p.kind, PartKind::Roof { .. }))
+        .count();
     let new = match what {
         "porch_set" => {
             let wall = sel.filter(|_| matches!(sel_kind, Some(PartKind::Wall { .. })))?;
@@ -114,26 +141,90 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
                 .links
                 .iter()
                 .find_map(|l| match l {
-                    Link::On { upper, lower } if lower.iter().any(|x| x == wall) => match s.part(upper).map(|p| &p.kind) {
-                        Some(PartKind::Roof { heel_ft, .. }) => Some(*heel_ft),
-                        _ => None,
-                    },
+                    Link::On { upper, lower } if lower.iter().any(|x| x == wall) => {
+                        match s.part(upper).map(|p| &p.kind) {
+                            Some(PartKind::Roof { heel_ft, .. }) => Some(*heel_ft),
+                            _ => None,
+                        }
+                    }
                     _ => None,
                 })
                 .unwrap_or(0.0);
-            return s.add_porch(wall, &Porch { heel_ft: heel, ..Porch::default() }).ok().map(|(roof, _, _)| roof);
+            return s
+                .add_porch(
+                    wall,
+                    &Porch {
+                        heel_ft: heel,
+                        ..Porch::default()
+                    },
+                )
+                .ok()
+                .map(|(roof, _, _)| roof);
         }
         "walls4" => {
-            let on = sel.filter(|_| matches!(sel_kind, Some(PartKind::Floor { .. } | PartKind::Foundation { .. })))?;
+            let on = sel.filter(|_| {
+                matches!(
+                    sel_kind,
+                    Some(PartKind::Floor { .. } | PartKind::Foundation { .. })
+                )
+            })?;
             let label = format!("Wall {}", floors.max(1));
             return s.add_walls(on, 9.0, &label).into_iter().next();
         }
-        "footing" => s.add("Footing", PartKind::Footing { width_ft: 1.67, thickness_ft: 0.83, bottom_ft: 3.0 }),
-        "foundation" => s.add("Foundation", PartKind::Foundation { form: FoundationForm::Slab, length: 40.0, width: 30.0, top_ft: 0.0, at: None }),
-        "floor" => s.add(&format!("Floor {}", floors + 1), PartKind::Floor { thickness_ft: 1.0 }),
-        "wall" => s.add("Wall", PartKind::Wall { side: Side::South, height_ft: 9.0, parapet_ft: 0.0 }),
-        "roof" => s.add(if roofs == 0 { "Roof" } else { "Roof 2" }, PartKind::Roof { form: RoofForm::Gable, pitch: 6.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) }),
-        "porch" => s.add("Porch roof", PartKind::Roof { form: RoofForm::Mono, pitch: 4.0, ridge: Axis::X, reversed: false, heel_ft: 0.0, overhang: Overhangs::default(), surface: Some("roof".into()) }),
+        "footing" => s.add(
+            "Footing",
+            PartKind::Footing {
+                width_ft: 1.67,
+                thickness_ft: 0.83,
+                bottom_ft: 3.0,
+            },
+        ),
+        "foundation" => s.add(
+            "Foundation",
+            PartKind::Foundation {
+                form: FoundationForm::Slab,
+                length: 40.0,
+                width: 30.0,
+                top_ft: 0.0,
+                at: None,
+            },
+        ),
+        "floor" => s.add(
+            &format!("Floor {}", floors + 1),
+            PartKind::Floor { thickness_ft: 1.0 },
+        ),
+        "wall" => s.add(
+            "Wall",
+            PartKind::Wall {
+                side: Side::South,
+                height_ft: 9.0,
+                parapet_ft: 0.0,
+            },
+        ),
+        "roof" => s.add(
+            if roofs == 0 { "Roof" } else { "Roof 2" },
+            PartKind::Roof {
+                form: RoofForm::Gable,
+                pitch: 6.0,
+                ridge: Axis::X,
+                reversed: false,
+                heel_ft: 0.0,
+                overhang: Overhangs::default(),
+                surface: Some("roof".into()),
+            },
+        ),
+        "porch" => s.add(
+            "Porch roof",
+            PartKind::Roof {
+                form: RoofForm::Mono,
+                pitch: 4.0,
+                ridge: Axis::X,
+                reversed: false,
+                heel_ft: 0.0,
+                overhang: Overhangs::default(),
+                surface: Some("roof".into()),
+            },
+        ),
         "beam" => s.add("Beam", PartKind::Beam { depth_ft: 1.0 }),
         "posts" => s.add("Posts", PartKind::posts(2)),
         _ => return None,
@@ -141,20 +232,44 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
     if let (Some(sel), Some(k)) = (sel, sel_kind) {
         let new_kind = s.part(&new).map(|p| p.kind.clone());
         match (new_kind, k) {
-            (Some(PartKind::Floor { .. } | PartKind::Roof { form: RoofForm::Gable | RoofForm::Hip | RoofForm::Flat, .. }), PartKind::Wall { .. }) => {
+            (
+                Some(
+                    PartKind::Floor { .. }
+                    | PartKind::Roof {
+                        form: RoofForm::Gable | RoofForm::Hip | RoofForm::Flat,
+                        ..
+                    },
+                ),
+                PartKind::Wall { .. },
+            ) => {
                 for w in story_walls(s, sel) {
                     s.sit_on(&new, &w);
                 }
             }
-            (Some(PartKind::Roof { form: RoofForm::Mono, .. }), PartKind::Wall { .. }) => {
+            (
+                Some(PartKind::Roof {
+                    form: RoofForm::Mono,
+                    ..
+                }),
+                PartKind::Wall { .. },
+            ) => {
                 let _ = s.connect(&new, Relation::AttachedTo, sel);
             }
-            (Some(PartKind::Wall { .. } | PartKind::Floor { .. }), PartKind::Floor { .. } | PartKind::Foundation { .. }) => s.sit_on(&new, sel),
+            (
+                Some(PartKind::Wall { .. } | PartKind::Floor { .. }),
+                PartKind::Floor { .. } | PartKind::Foundation { .. },
+            ) => s.sit_on(&new, sel),
             (Some(PartKind::Foundation { .. }), PartKind::Footing { .. }) => s.sit_on(&new, sel),
-            (Some(PartKind::Footing { .. }), PartKind::Foundation { .. } | PartKind::Posts { .. }) => {
+            (
+                Some(PartKind::Footing { .. }),
+                PartKind::Foundation { .. } | PartKind::Posts { .. },
+            ) => {
                 let _ = s.connect(sel, Relation::SitsOn, &new);
             }
-            (Some(PartKind::Beam { .. } | PartKind::Posts { .. }), PartKind::Roof { .. } | PartKind::Beam { .. }) => {
+            (
+                Some(PartKind::Beam { .. } | PartKind::Posts { .. }),
+                PartKind::Roof { .. } | PartKind::Beam { .. },
+            ) => {
                 let _ = s.connect(sel, Relation::HeldBy, &new);
             }
             _ => {}
@@ -163,7 +278,12 @@ fn add_part(s: &mut Structure, what: &str, sel: Option<&str>) -> Option<String> 
     Some(new)
 }
 
-fn num(label: &'static str, unit: &'static str, value: f64, set: impl Fn(f64) + 'static) -> Element {
+fn num(
+    label: &'static str,
+    unit: &'static str,
+    value: f64,
+    set: impl Fn(f64) + 'static,
+) -> Element {
     rsx! {
         EngineerInput {
             label: label, unit: unit, value: Some(value),
@@ -173,7 +293,11 @@ fn num(label: &'static str, unit: &'static str, value: f64, set: impl Fn(f64) + 
 }
 
 #[component]
-pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems: Vec<String>) -> Element {
+pub fn PartsEditor(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    problems: Vec<String>,
+) -> Element {
     let mut sel = use_signal(|| None::<String>);
     let mut target = use_signal(String::new);
     let mut rel = use_signal(|| "on".to_string());
@@ -210,13 +334,22 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
             }
             Link::Beside { part, host, .. } => {
                 if let (Some(a), Some(b)) = (pos.get(part), pos.get(host)) {
-                    lines.push((a.0 + W / 2.0, a.1 + H / 2.0, b.0 + W / 2.0, b.1 + H / 2.0, "pe-bes"));
+                    lines.push((
+                        a.0 + W / 2.0,
+                        a.1 + H / 2.0,
+                        b.0 + W / 2.0,
+                        b.1 + H / 2.0,
+                        "pe-bes",
+                    ));
                 }
             }
         }
     }
     let selected = sel_id.as_deref().and_then(|id| s.part(id)).cloned();
-    let framed_floor = selected.as_ref().filter(|p| matches!(p.kind, PartKind::Floor { .. })).map(|p| p.id.clone());
+    let framed_floor = selected
+        .as_ref()
+        .filter(|p| matches!(p.kind, PartKind::Floor { .. }))
+        .map(|p| p.id.clone());
     let others: Vec<(String, String)> = s
         .parts
         .iter()
@@ -226,7 +359,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
 
     rsx! {
         style { {PARTS_CSS} }
-        Pod { title: "Parts",
+        Pod { collapsible: true, stack: true, title: "Parts",
             p { class: "muted",
                 "Build the building from parts and connect them: roof on its walls, walls on a floor, floor on walls or the foundation, foundation on its footing. "
                 "A porch roof is attached to a wall and held by a beam and posts. Only sizes and heights are typed; where things are comes from the connections."
@@ -312,7 +445,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
             if !problems.is_empty() {
                 Banner { tone: Tone::Bad, message: problems.join(" ") }
             }
-            div { class: "pe",
+            Wide {
                 div { class: "pe-graph",
                     if !s.is_empty() {
                         svg { view_box: "0 0 {width} {height}", xmlns: "http://www.w3.org/2000/svg", role: "img",
@@ -340,7 +473,8 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                         }
                     }
                 }
-                div { class: "pe-panel",
+            }
+            div { class: "pe-panel",
                     match selected {
                         None => rsx! { p { class: "muted", "Select a part in the graph." } },
                         Some(part) => {
@@ -349,6 +483,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                             let name_of = |o: &str| s.part(o).map(|p| p.name.clone()).unwrap_or_else(|| o.to_string());
                             rsx! {
                                 h4 { "{part.kind.label()}" }
+                                Inputs {
                                 label { class: "field",
                                     span { "Name" }
                                     input {
@@ -364,6 +499,7 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                                     }
                                 }
                                 {kind_fields(save, generation, id.clone(), part.kind.clone())}
+                                }
                                 h4 { "Connections" }
                                 ul { class: "pe-conn",
                                     for (k, cn) in conns.iter().enumerate() {
@@ -443,7 +579,6 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
                         }
                     }
                 }
-            }
             if let Some(part) = framed_floor {
                 super::framing_panel::FloorFramingPanel { key: "{part}", save, generation, part: part.clone() }
             }
@@ -452,7 +587,12 @@ pub fn PartsEditor(save: ProjectCriteriaSave, generation: Signal<u64>, problems:
 }
 
 /// Change part `id`'s kind data.
-fn set_kind(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, f: impl FnOnce(&mut PartKind) + 'static) {
+fn set_kind(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    id: String,
+    f: impl FnOnce(&mut PartKind) + 'static,
+) {
     edit_parts(save, generation, move |s| {
         if let Some(p) = s.parts.iter_mut().find(|p| p.id == id) {
             f(&mut p.kind);
@@ -461,12 +601,19 @@ fn set_kind(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, f: i
 }
 
 /// The inputs of one part, by kind.
-fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, kind: PartKind) -> Element {
+fn kind_fields(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    id: String,
+    kind: PartKind,
+) -> Element {
     let field = {
         let id = id.clone();
         move |label: &'static str, unit: &'static str, value: f64, f: fn(&mut PartKind, f64)| {
             let id = id.clone();
-            num(label, unit, value, move |v| set_kind(save, generation, id.clone(), move |k| f(k, v)))
+            num(label, unit, value, move |v| {
+                set_kind(save, generation, id.clone(), move |k| f(k, v))
+            })
         }
     };
     let pick = {
@@ -480,7 +627,13 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
         }
     };
     match kind {
-        PartKind::Foundation { form, length, width, top_ft, .. } => rsx! {
+        PartKind::Foundation {
+            form,
+            length,
+            width,
+            top_ft,
+            ..
+        } => rsx! {
             label { class: "field",
                 span { "Type" }
                 select {
@@ -491,14 +644,18 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
                     }
                 }
             }
-            div { class: "pod-grid3",
+            Inputs {
                 {field("Length (along x)", "ft", length, |k, v| if let PartKind::Foundation { length, .. } = k { *length = v.max(1.0) })}
                 {field("Width (along y)", "ft", width, |k, v| if let PartKind::Foundation { width, .. } = k { *width = v.max(1.0) })}
                 {field("Top above grade", "ft", top_ft, |k, v| if let PartKind::Foundation { top_ft, .. } = k { *top_ft = v })}
             }
         },
-        PartKind::Footing { width_ft, thickness_ft, bottom_ft } => rsx! {
-            div { class: "pod-grid3",
+        PartKind::Footing {
+            width_ft,
+            thickness_ft,
+            bottom_ft,
+        } => rsx! {
+            Inputs {
                 {field("Width", "ft", width_ft, |k, v| if let PartKind::Footing { width_ft, .. } = k { *width_ft = v.max(0.0) })}
                 {field("Thickness", "ft", thickness_ft, |k, v| if let PartKind::Footing { thickness_ft, .. } = k { *thickness_ft = v.max(0.0) })}
                 {field("Bottom below grade", "ft", bottom_ft, |k, v| if let PartKind::Footing { bottom_ft, .. } = k { *bottom_ft = v.max(0.0) })}
@@ -507,7 +664,11 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
         PartKind::Floor { thickness_ft } => rsx! {
             {field("Floor depth", "ft", thickness_ft, |k, v| if let PartKind::Floor { thickness_ft } = k { *thickness_ft = v.max(0.0) })}
         },
-        PartKind::Wall { side, height_ft, parapet_ft } => rsx! {
+        PartKind::Wall {
+            side,
+            height_ft,
+            parapet_ft,
+        } => rsx! {
             label { class: "field",
                 span { "Side" }
                 select {
@@ -520,22 +681,35 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
                     }
                 }
             }
-            div { class: "pod-grid3",
+            Inputs {
                 {field("Height (floor to plate)", "ft", height_ft, |k, v| if let PartKind::Wall { height_ft, .. } = k { *height_ft = v.max(0.0) })}
                 {field("Parapet", "ft", parapet_ft, |k, v| if let PartKind::Wall { parapet_ft, .. } = k { *parapet_ft = v.max(0.0) })}
             }
         },
-        PartKind::Roof { form, pitch, ridge, heel_ft, overhang, .. } => {
+        PartKind::Roof {
+            form,
+            pitch,
+            ridge,
+            heel_ft,
+            overhang,
+            ..
+        } => {
             let (end_sides, eave_sides) = match ridge {
                 Axis::X => ("east and west", "north and south"),
                 Axis::Y => ("north and south", "east and west"),
             };
-            let rake = match ridge { Axis::X => overhang.east, Axis::Y => overhang.north };
-            let eave = match ridge { Axis::X => overhang.north, Axis::Y => overhang.east };
+            let rake = match ridge {
+                Axis::X => overhang.east,
+                Axis::Y => overhang.north,
+            };
+            let eave = match ridge {
+                Axis::X => overhang.north,
+                Axis::Y => overhang.east,
+            };
             let id2 = id.clone();
             let id3 = id.clone();
             rsx! {
-                div { class: "pod-grid3",
+                Inputs {
                     label { class: "field",
                         span { "Form" }
                         select {
@@ -564,7 +738,7 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
                     {num("Overhang, eaves", "ft", eave, move |v| { let id = id3.clone(); edit_parts(save, generation, move |s| s.set_eaves(&id, v.max(0.0))) })}
                 }
                 p { class: "muted", "Gable ends face {end_sides}; eaves face {eave_sides}. Each side on its own:" }
-                div { class: "pod-grid3",
+                Inputs {
                     {field("North", "ft", overhang.north, |k, v| if let PartKind::Roof { overhang, .. } = k { overhang.north = v.max(0.0) })}
                     {field("South", "ft", overhang.south, |k, v| if let PartKind::Roof { overhang, .. } = k { overhang.south = v.max(0.0) })}
                     {field("East", "ft", overhang.east, |k, v| if let PartKind::Roof { overhang, .. } = k { overhang.east = v.max(0.0) })}
@@ -575,11 +749,19 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
         PartKind::Beam { depth_ft } => rsx! {
             {field("Depth", "ft", depth_ft, |k, v| if let PartKind::Beam { depth_ft } = k { *depth_ft = v.max(0.0) })}
         },
-        PartKind::Posts { count, bays_ft, base_ft } => {
-            let spacing = bays_ft.iter().map(|v| format!("{}", (v * 10000.0).round() / 10000.0)).collect::<Vec<_>>().join(", ");
+        PartKind::Posts {
+            count,
+            bays_ft,
+            base_ft,
+        } => {
+            let spacing = bays_ft
+                .iter()
+                .map(|v| format!("{}", (v * 10000.0).round() / 10000.0))
+                .collect::<Vec<_>>()
+                .join(", ");
             let id2 = id.clone();
             rsx! {
-                div { class: "pod-grid3",
+                Inputs {
                     label { class: "field",
                         span { "Number of posts" }
                         input {
@@ -623,7 +805,11 @@ fn kind_fields(save: ProjectCriteriaSave, generation: Signal<u64>, id: String, k
 fn porch_ends(s: &Structure, roof: &str) -> f64 {
     match (s.free_side(roof), s.part(roof).map(|p| &p.kind)) {
         (Some(side), Some(PartKind::Roof { overhang, .. })) => {
-            let end = if side.axis() == Axis::X { Side::North } else { Side::East };
+            let end = if side.axis() == Axis::X {
+                Side::North
+            } else {
+                Side::East
+            };
             overhang.get(end)
         }
         _ => 0.0,
@@ -631,13 +817,32 @@ fn porch_ends(s: &Structure, roof: &str) -> f64 {
 }
 
 /// The numbers of relationship `i`, shown on the part it places.
-fn link_fields(save: ProjectCriteriaSave, generation: Signal<u64>, s: &Structure, i: usize, id: &str) -> Element {
+fn link_fields(
+    save: ProjectCriteriaSave,
+    generation: Signal<u64>,
+    s: &Structure,
+    i: usize,
+    id: &str,
+) -> Element {
     let edit = move |f: fn(&mut Link, f64)| {
-        move |v: f64| edit_parts(save, generation, move |s| if let Some(l) = s.links.get_mut(i) { f(l, v) })
+        move |v: f64| {
+            edit_parts(save, generation, move |s| {
+                if let Some(l) = s.links.get_mut(i) {
+                    f(l, v)
+                }
+            })
+        }
     };
     match s.links.get(i) {
-        Some(Link::Attached { part, below_eave_ft, depth_ft, from_ft, width_ft, .. }) if part == id => rsx! {
-            div { class: "pod-grid3",
+        Some(Link::Attached {
+            part,
+            below_eave_ft,
+            depth_ft,
+            from_ft,
+            width_ft,
+            ..
+        }) if part == id => rsx! {
+            Inputs {
                 {num("High edge below top of wall", "ft", *below_eave_ft, edit(|l, v| if let Link::Attached { below_eave_ft, .. } = l { *below_eave_ft = v }))}
                 {num("Projects out", "ft", *depth_ft, edit(|l, v| if let Link::Attached { depth_ft, .. } = l { *depth_ft = v.max(0.0) }))}
                 {num("Starts along wall", "ft", *from_ft, edit(|l, v| if let Link::Attached { from_ft, .. } = l { *from_ft = v.max(0.0) }))}
@@ -653,7 +858,12 @@ fn link_fields(save: ProjectCriteriaSave, generation: Signal<u64>, s: &Structure
             }
             p { class: "muted", "Projects out = wall face to the beam line. The roof surface at the wall is the wall top plus the roof's heel, so give the porch the main roof's heel to meet its eave." }
         },
-        Some(Link::Beside { part, side, offset_ft, .. }) if part == id => {
+        Some(Link::Beside {
+            part,
+            side,
+            offset_ft,
+            ..
+        }) if part == id => {
             let side = *side;
             rsx! {
                 label { class: "field",
@@ -695,25 +905,59 @@ mod tests {
         let mut s = starters::one_story();
         // A roof added with a wall selected sits on that story's four walls.
         let r = add_part(&mut s, "roof", Some("wall1")).unwrap();
-        assert_eq!(s.connections(&r).iter().filter(|c| c.label == "sits on").count(), 4);
+        assert_eq!(
+            s.connections(&r)
+                .iter()
+                .filter(|c| c.label == "sits on")
+                .count(),
+            4
+        );
         // A porch roof added on a wall is attached to it; a beam under it holds it.
         let p = add_part(&mut s, "porch", Some("wall3")).unwrap();
-        assert!(s.connections(&p).iter().any(|c| c.label == "attached to" && c.other == "wall3"));
+        assert!(
+            s.connections(&p)
+                .iter()
+                .any(|c| c.label == "attached to" && c.other == "wall3")
+        );
         let b = add_part(&mut s, "beam", Some(&p)).unwrap();
-        assert!(s.connections(&p).iter().any(|c| c.label == "held by" && c.other == b));
+        assert!(
+            s.connections(&p)
+                .iter()
+                .any(|c| c.label == "held by" && c.other == b)
+        );
         add_part(&mut s, "posts", Some(&b)).unwrap();
         assert!(s.resolve().flags.is_empty(), "{:?}", s.resolve().flags);
         // A whole porch in one click on a wall, meeting the roof's heel.
         let mut s2 = starters::rickert();
-        let wall = s2.parts.iter().find(|p| p.name == "Knee wall east").unwrap().id.clone();
+        let wall = s2
+            .parts
+            .iter()
+            .find(|p| p.name == "Knee wall east")
+            .unwrap()
+            .id
+            .clone();
         let roof = add_part(&mut s2, "porch_set", Some(&wall)).unwrap();
         assert!(s2.resolve().flags.is_empty(), "{:?}", s2.resolve().flags);
-        assert!(matches!(s2.part(&roof).unwrap().kind, PartKind::Roof { heel_ft, .. } if heel_ft == 0.5));
-        assert_eq!(s2.parts.iter().filter(|p| p.name.starts_with("East porch")).count(), 4);
-        assert!(add_part(&mut s2, "porch_set", Some(&roof)).is_none(), "needs a wall");
+        assert!(
+            matches!(s2.part(&roof).unwrap().kind, PartKind::Roof { heel_ft, .. } if heel_ft == 0.5)
+        );
+        assert_eq!(
+            s2.parts
+                .iter()
+                .filter(|p| p.name.starts_with("East porch"))
+                .count(),
+            4
+        );
+        assert!(
+            add_part(&mut s2, "porch_set", Some(&roof)).is_none(),
+            "needs a wall"
+        );
         // Four walls need a floor.
         assert!(add_part(&mut s, "walls4", Some("wall1")).is_none());
-        assert_eq!(add_part(&mut s, "walls4", Some("floor1")).as_deref(), Some("wall5"));
+        assert_eq!(
+            add_part(&mut s, "walls4", Some("floor1")).as_deref(),
+            Some("wall5")
+        );
     }
 }
 
@@ -725,7 +969,9 @@ mod preview {
 
     #[test]
     fn preview_svg() {
-        let Ok(path) = std::env::var("SES_PARTS_SVG") else { return };
+        let Ok(path) = std::env::var("SES_PARTS_SVG") else {
+            return;
+        };
         let s = starters::rickert();
         let (pos, w, h) = layout(&s);
         let fill = |k: &PartKind| match kind_class(k) {
@@ -735,26 +981,57 @@ mod preview {
             "roof" => "#f6e3d3",
             _ => "#e5f0df",
         };
-        let mut out = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{}' style='background:#fafafa;font-family:sans-serif'>", w * 1.2);
-        let c = |id: &str, top: bool| pos.get(id).map(|(x, y)| (x + W / 2.0, if top { *y } else { y + H }));
+        let mut out = format!(
+            "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 {w} {h}' width='{}' style='background:#fafafa;font-family:sans-serif'>",
+            w * 1.2
+        );
+        let c = |id: &str, top: bool| {
+            pos.get(id)
+                .map(|(x, y)| (x + W / 2.0, if top { *y } else { y + H }))
+        };
         for l in &s.links {
             let (pairs, style): (Vec<(&String, &String)>, &str) = match l {
-                Link::On { upper, lower } => (lower.iter().map(|lo| (upper, lo)).collect(), "stroke='#666'"),
-                Link::Attached { part, host, .. } => (vec![(part, host)], "stroke='#b55' stroke-width='1.5' stroke-dasharray='6 4'"),
-                Link::Held { part, support } => (vec![(part, support)], "stroke='#393' stroke-width='1.5' stroke-dasharray='2 3'"),
+                Link::On { upper, lower } => (
+                    lower.iter().map(|lo| (upper, lo)).collect(),
+                    "stroke='#666'",
+                ),
+                Link::Attached { part, host, .. } => (
+                    vec![(part, host)],
+                    "stroke='#b55' stroke-width='1.5' stroke-dasharray='6 4'",
+                ),
+                Link::Held { part, support } => (
+                    vec![(part, support)],
+                    "stroke='#393' stroke-width='1.5' stroke-dasharray='2 3'",
+                ),
                 Link::Beside { .. } => (vec![], ""),
             };
             for (a, b) in pairs {
                 if let (Some(a), Some(b)) = (c(a, false), c(b, true)) {
-                    out += &format!("<line x1='{}' y1='{}' x2='{}' y2='{}' {style}/>", a.0, a.1, b.0, b.1);
+                    out += &format!(
+                        "<line x1='{}' y1='{}' x2='{}' y2='{}' {style}/>",
+                        a.0, a.1, b.0, b.1
+                    );
                 }
             }
         }
         for p in &s.parts {
             let (x, y) = pos[&p.id];
-            out += &format!("<rect x='{x}' y='{y}' width='{W}' height='{H}' rx='5' fill='{}' stroke='#888'/>", fill(&p.kind));
-            out += &format!("<text x='{}' y='{}' font-size='12' text-anchor='middle'>{}</text>", x + W / 2.0, y + 16.0, short(&p.name, 20));
-            out += &format!("<text x='{}' y='{}' font-size='10' fill='#666' text-anchor='middle'>{}</text>", x + W / 2.0, y + 31.0, p.kind.label());
+            out += &format!(
+                "<rect x='{x}' y='{y}' width='{W}' height='{H}' rx='5' fill='{}' stroke='#888'/>",
+                fill(&p.kind)
+            );
+            out += &format!(
+                "<text x='{}' y='{}' font-size='12' text-anchor='middle'>{}</text>",
+                x + W / 2.0,
+                y + 16.0,
+                short(&p.name, 20)
+            );
+            out += &format!(
+                "<text x='{}' y='{}' font-size='10' fill='#666' text-anchor='middle'>{}</text>",
+                x + W / 2.0,
+                y + 31.0,
+                p.kind.label()
+            );
         }
         out += "</svg>";
         std::fs::write(path, out).unwrap();

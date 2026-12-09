@@ -71,13 +71,14 @@ enum Source {
     Design(NodeRef),
 }
 
-const TOOLS: [(&str, &str, &str); 6] = [
+const TOOLS: [(&str, &str, &str); 7] = [
     ("look", "Look", "Esc"),
     ("block", "Block", "B"),
     ("rod", "Rod", "R"),
     ("sketch", "Sketch", "S"),
     ("hole", "Hole", "H"),
     ("place", "Place", "P"),
+    ("relate", "Relate", "A"),
 ];
 
 pub(crate) fn design_spec(id: NodeRef) -> DocSpec<DesignDto> {
@@ -388,6 +389,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "G grid · Z zero follows/pinned · U units · O ortho · T top · L loupe · F home"
                     br {}
                     "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
+                    br {}
+                    "Relate (A): click a face, then a face of another part · M flush / up to / centred · type an offset first"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },

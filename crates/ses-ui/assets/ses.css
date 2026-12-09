@@ -230,6 +230,8 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .pod {
   background: var(--card); border: 1px solid var(--line); border-radius: 8px;
   padding: 16px 18px; margin-bottom: 16px;
+  /* A pod grows with its content. The page scrolls; the pod does not. */
+  overflow: visible; height: auto;
 }
 .pod-header {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -237,7 +239,25 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 }
 .pod-header:empty { display: none; margin: 0; }
 .pod-header:has(> :only-child:empty) { display: none; margin: 0; }
+.pod.is-collapsed .pod-header { margin-bottom: 0; }
+.pod.is-collapsed .pod-body { display: none; }
+.pod-toggle {
+  display: inline-flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0;
+  margin: 0; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.pod-toggle h2 { margin: 0; }
+.pod-chevron { flex: none; width: 0.8em; color: var(--muted); font-size: 12px; line-height: 1; }
 .pod-note { color: var(--muted); margin-bottom: 10px; }
+.pod-stack { display: flex; flex-direction: column; gap: 12px; overflow: visible; }
+.pod-wide { width: 100%; min-width: 0; }
+.pod-inputs {
+  width: min(28rem, 100%); margin-inline: auto;
+  display: flex; flex-direction: column; align-items: stretch;
+}
+.pod-inputs > * { width: 100%; max-width: 100%; min-width: 0; }
+.pod-inputs > span { display: block; }
+.pod-inputs select, .pod-inputs input, .pod-inputs textarea { box-sizing: border-box; }
 .row { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
 .commands { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
