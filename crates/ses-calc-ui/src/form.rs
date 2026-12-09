@@ -41,6 +41,8 @@ const CSS: &str = r#"
 .cf-table th { text-align: left; font-weight: 600; font-size: 12px; color: var(--muted); padding: 2px 4px; }
 .cf-table td { padding: 2px 4px; }
 .cf-table td input, .cf-table td select { width: 100%; box-sizing: border-box; }
+.cf-table td input.cf-cell-bad { border-color: #c0392b; background: rgba(192,57,43,.06); }
+.cf-table td .cf-cell-why { font-size: 11px; color: #c0392b; }
 .cf-more { align-self: flex-start; }
 .cf-view { margin: 0 0 8px; }
 .cf-view figcaption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
@@ -321,6 +323,12 @@ fn InputRow(
                                 on_edit.call((p.clone(), o.value.clone()));
                             }
                         },
+                        // A value that is none of the choices (blank, or from an
+                        // older save) shows as "Choose..." so that every real
+                        // choice is a change and reaches the page.
+                        if !options.iter().any(|o| o.value == value) {
+                            option { value: "", selected: true, disabled: true, "Choose…" }
+                        }
                         for (ix , o) in options.iter().enumerate() {
                             option { value: "{ix}", selected: o.value == value, "{o.label}" }
                         }
@@ -388,9 +396,9 @@ fn InputRow(
                                     title: "Remove this row",
                                     onclick: {
                                         let p = path.clone();
-                                        let mut rows = rows.clone();
+                                        let rows = rows.clone();
                                         move |_| {
-                                            let mut r = std::mem::take(&mut rows);
+                                            let mut r = rows.clone();
                                             if ix < r.len() {
                                                 r.remove(ix);
                                             }
@@ -466,28 +474,65 @@ fn TableCell(
                             on_edit.call((path.clone(), o.value.clone()));
                         }
                     },
+                    if !options.iter().any(|o| o.value == value) {
+                        option { value: "", selected: true, disabled: true, "Choose…" }
+                    }
                     for (ix , o) in options.iter().enumerate() {
                         option { value: "{ix}", selected: o.value == value, "{o.label}" }
                     }
                 }
             }
         }
-        Kind::Number { optional, .. } => {
+        Kind::Number { optional, unit, .. } => {
             let shown = value.as_f64().map(nice).unwrap_or_default();
             let optional = *optional;
+            let unit = unit.clone();
+            // What was typed and why it was not taken. A cell never drops an
+            // entry silently: it keeps the text, turns red and says why.
+            // Kept with the value it was typed over, so loading an example or
+            // undoing clears it.
+            let mut bad = use_signal(|| None::<(String, String, Value)>);
+            let now = value.clone();
+            let shown_bad = bad().filter(|b| b.2 == value);
+            let (text, class, title) = match shown_bad.clone() {
+                Some((typed, why, _)) => (typed, "cf-cell-bad", why),
+                None => (shown, "", String::new()),
+            };
             rsx! {
                 input {
                     r#type: "text",
                     inputmode: "decimal",
-                    value: "{shown}",
+                    class,
+                    title,
+                    value: "{text}",
                     placeholder: if optional { "—" } else { "" },
                     onchange: move |e| {
-                        if optional && e.value().trim().is_empty() {
+                        let typed = e.value();
+                        if optional && typed.trim().is_empty() {
+                            bad.set(None);
                             on_edit.call((path.clone(), Value::Null));
-                        } else if let Ok(x) = ses_ui::evaluate_expression(&e.value(), "") {
-                            on_edit.call((path.clone(), serde_json::json!(x)));
+                            return;
+                        }
+                        // Parse in the column's unit, so 25', 25 ft and 300 in
+                        // all mean 25 ft in a ft column.
+                        let parsed = match ses_ui::evaluate_expression(&typed, &unit) {
+                            // A unit the parser does not know: take a plain number.
+                            Err(e) if e.starts_with("Unknown field unit") => {
+                                ses_ui::evaluate_expression(&typed, "")
+                            }
+                            other => other,
+                        };
+                        match parsed {
+                            Ok(x) => {
+                                bad.set(None);
+                                on_edit.call((path.clone(), serde_json::json!(x)));
+                            }
+                            Err(why) => bad.set(Some((typed, why, now.clone()))),
                         }
                     },
+                }
+                if let Some((_, why, _)) = shown_bad {
+                    div { class: "cf-cell-why", "{why}" }
                 }
             }
         }

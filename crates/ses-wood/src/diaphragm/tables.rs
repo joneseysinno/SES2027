@@ -219,6 +219,17 @@ fn lookup_blocked(key: LookupKey) -> Result<TableEntry, CalcError> {
     let grade = key.grade;
     let _ = grade;
 
+    // 2 in face with 2 or 2-1/2 in spacing is not listed (needs 3 in face).
+    // Checked first, so the message says what to change.
+    if key.face == FramingFace::TwoInch
+        && matches!(key.spacing, NailSpacing::S2 | NailSpacing::S2_5)
+    {
+        return Err(CalcError::Invalid(format!(
+            "{} nailing needs 3 in nominal framing at panel edges (SDPWS Table 4.2A): set Framing width to 3 in nominal",
+            key.spacing.label()
+        )));
+    }
+
     // (thickness, nail, face, spacing) -> (vn, ga_osb, ga_ply)
     let row = match (
         key.thickness,
@@ -338,16 +349,6 @@ fn lookup_blocked(key: LookupKey) -> Result<TableEntry, CalcError> {
             )));
         }
     };
-
-    // 2 in face with 2 or 2-1/2 in spacing is not listed (needs 3 in face).
-    if key.face == FramingFace::TwoInch
-        && matches!(key.spacing, NailSpacing::S2 | NailSpacing::S2_5)
-    {
-        return Err(CalcError::Invalid(
-            "2 in and 2-1/2 in boundary nail spacing requires 3 in nominal framing face (SDPWS Table 4.2A)"
-                .into(),
-        ));
-    }
 
     let ga = match key.material {
         PanelMaterial::Osb => row.1,

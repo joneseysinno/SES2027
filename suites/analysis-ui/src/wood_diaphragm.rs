@@ -428,7 +428,7 @@ pub fn WoodDiaphragmResultView(result: WoodDiaphragmResult) -> Element {
                         td { "{l.label}" }
                         td { class: "num", "{l.x_ft:.1} ft" }
                         td { class: "num", "{l.rigidity:.1}" }
-                        td { class: "num", "{l.wall_length_ft:.1} ft" }
+                        td { class: "num", {if l.wall_length_ft > 0.0 { format!("{:.1} ft", l.wall_length_ft) } else { "—".into() }} }
                         td { class: "num", "{l.reaction_lb:.0} lb" }
                         td { "{l.governing}" }
                         td { class: "num", "{l.collector_lb:.0} lb" }

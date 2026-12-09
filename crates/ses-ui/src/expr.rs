@@ -163,6 +163,7 @@ fn known_dim_name(d: Dims) -> Option<&'static str> {
         (1, 0, 0, 0) => Some("ft"),
         (1, 0, -2, 0) => Some("g"), // acceleration
         (0, 1, -2, 0) => Some("plf"), // force / length ≈ M T^-2 when L cancelled
+        (1, 1, -2, 0) => Some("lb"),
         (-1, 1, -2, 0) => Some("psf"),
         (-2, 1, -2, 0) => Some("pcf"),
         (0, 0, 0, 1) => Some("deg"),
@@ -193,6 +194,12 @@ const LENGTH: Dims = Dims {
 };
 const PRESSURE: Dims = Dims {
     length: -1,
+    mass: 1,
+    time: -2,
+    angle: 0,
+};
+const FORCE: Dims = Dims {
+    length: 1,
     mass: 1,
     time: -2,
     angle: 0,
@@ -237,6 +244,16 @@ fn lookup_unit(token: &str) -> Option<UnitDef> {
             name: "in",
             si_per: INCH,
             dims: LENGTH,
+        }),
+        "lb" | "lbs" => Some(UnitDef {
+            name: "lb",
+            si_per: LBF,
+            dims: FORCE,
+        }),
+        "kip" | "kips" => Some(UnitDef {
+            name: "kip",
+            si_per: 1000.0 * LBF,
+            dims: FORCE,
         }),
         "psf" => Some(UnitDef {
             name: "psf",
@@ -729,6 +746,17 @@ mod tests {
         assert_eq!(ev("abs(-2.5)"), 2.5);
         assert!((ev("pi") - std::f64::consts::PI).abs() < 1e-12);
         assert!((ev("2*pi") - 2.0 * std::f64::consts::PI).abs() < 1e-12);
+    }
+
+    #[test]
+    fn table_cells_in_feet_and_pounds() {
+        // A wall line typed the way engineers write it (wood diaphragm table).
+        for src in ["25", "25'", "25 ft", "300 in", "20' + 60in"] {
+            assert!((evaluate(src, "ft").unwrap() - 25.0).abs() < 1e-9, "{src}");
+        }
+        assert!((evaluate("2.5 kip", "lb").unwrap() - 2500.0).abs() < 1e-9);
+        assert!((evaluate("1200 lbs", "lb").unwrap() - 1200.0).abs() < 1e-9);
+        assert!(evaluate("25 psf", "ft").is_err());
     }
 
     #[test]
