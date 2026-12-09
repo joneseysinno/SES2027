@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/ses-ports",
     "crates/ses-units",
+    "crates/ses-shapes",
     "crates/ses-view",
     "crates/ses-wgpu",
     "crates/ses-wgpu-web",
@@ -86,6 +87,7 @@ ses-concrete = { path = "crates/ses-concrete" }
 ses-soil = { path = "crates/ses-soil" }
 ses-wood = { path = "crates/ses-wood" }
 ses-steel = { path = "crates/ses-steel" }
+ses-shapes = { path = "crates/ses-shapes" }
 ses-cfs = { path = "crates/ses-cfs" }
 ses-ui = { path = "crates/ses-ui" }
 suite-project = { path = "suites/project", default-features = false }

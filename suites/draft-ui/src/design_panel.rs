@@ -24,6 +24,15 @@ fn body_fields(b: &Body) -> Vec<(&'static str, String)> {
             ("depth", depth.clone()),
             ("corners", outer.len().to_string()),
         ],
+        Body::Section {
+            shape,
+            length,
+            along,
+        } => vec![
+            ("shape", shape.clone()),
+            ("length", length.clone()),
+            ("along", along.name().to_string()),
+        ],
     }
 }
 
@@ -35,6 +44,13 @@ fn set_body(b: &mut Body, field: &str, v: String) {
         (Body::Rod { d, .. }, "⌀") => *d = v,
         (Body::Rod { length, .. }, "length") => *length = v,
         (Body::Profile { depth, .. }, "depth") => *depth = v,
+        (Body::Section { shape, .. }, "shape") => *shape = v,
+        (Body::Section { length, .. }, "length") => *length = v,
+        (Body::Section { along, .. }, "along") => {
+            if let Some(a) = Axis::from_name(v.trim()) {
+                *along = a
+            }
+        }
         _ => {}
     }
 }
@@ -117,6 +133,9 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                 div { class: "dw3-flag", "⚠ {f.message}" }
             }
 
+            datalist { id: "dw3-shapes-panel",
+                for h in ses_shapes::suggest("", 2000) { option { value: "{h}" } }
+            }
             h4 { "Values" }
             for (i, v) in d.values.iter().enumerate() {
                 div { class: "dw3-row", key: "v{i}",
@@ -200,6 +219,8 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                                     label { key: "{name}",
                                         span { class: "dw3-note", "{name}" }
                                         input { value: "{value}", disabled: !can || name == "corners",
+                                            list: if name == "shape" { "dw3-shapes-panel" } else { "" },
+                                            title: if name == "shape" { "W12x26, HSS6x6x1/4, L4x4x1/2, C10x15.3, Pipe4STD, 2x10, 6x6" } else if name == "along" { "x, y or z" } else { "" },
                                             onchange: move |e| { let s = e.value(); edit(Box::new(move |d| set_body(&mut d.parts[i].body, name, s))); } }
                                     }
                                 }

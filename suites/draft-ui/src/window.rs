@@ -39,6 +39,7 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-tools { position: absolute; left: 10px; top: 8px; display: flex; gap: 4px; flex-wrap: wrap; }
 .dw3-tools button { font-size: 12px; padding: 3px 9px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.16); background: rgba(20,22,27,0.85); color: #d7dce5; cursor: pointer; }
 .dw3-tools button.on { background: #f0b545; color: #17191d; border-color: #f0b545; }
+.dw3-shape { font-size: 12px; width: 120px; padding: 3px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,0.25); background: rgba(20,22,27,0.9); color: #eef2f8; }
 .dw3-tools button kbd { opacity: 0.6; font-size: 10px; margin-left: 4px; }
 .dw3-note { color: var(--muted, #7a8494); font-size: 12px; }
 .dw3-said { position: absolute; left: 10px; bottom: 28px; font-size: 12px; color: #f0c675; pointer-events: none; }
@@ -71,7 +72,7 @@ enum Source {
     Design(NodeRef),
 }
 
-const TOOLS: [(&str, &str, &str); 7] = [
+const TOOLS: [(&str, &str, &str); 8] = [
     ("look", "Look", "Esc"),
     ("block", "Block", "B"),
     ("rod", "Rod", "R"),
@@ -79,6 +80,7 @@ const TOOLS: [(&str, &str, &str); 7] = [
     ("hole", "Hole", "H"),
     ("place", "Place", "P"),
     ("relate", "Relate", "A"),
+    ("member", "Member", "W"),
 ];
 
 pub(crate) fn design_spec(id: NodeRef) -> DocSpec<DesignDto> {
@@ -122,6 +124,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let mut started = use_signal(|| false);
     let mut source = use_signal(|| Source::Building);
     let mut tool = use_signal(|| "look".to_string());
+    let mut shape = use_signal(|| "W12x26".to_string());
     let mut said = use_signal(String::new);
     let mut picked = use_signal(String::new);
     let mut device = use_signal(|| None::<String>);
@@ -379,6 +382,30 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                 kbd { "{key}" }
                             }
                         }
+                        if tool() == "member" {
+                            {
+                                let known = ses_shapes::find(&shape()).is_some();
+                                let hints = ses_shapes::suggest(&shape(), 40);
+                                rsx! {
+                                    input {
+                                        class: "dw3-shape",
+                                        list: "dw3-shapes",
+                                        value: "{shape}",
+                                        title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" },
+                                        style: if known { "" } else { "border-color: #e0605a;" },
+                                        oninput: move |e| {
+                                            let v = e.value();
+                                            let lit = serde_json::to_string(&v).unwrap_or_default();
+                                            document::eval(&win_js(&format!("set_shape({lit})")));
+                                            shape.set(v);
+                                        },
+                                    }
+                                    datalist { id: "dw3-shapes",
+                                        for h in hints { option { value: "{h}" } }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 div { class: "dw3-keys",
@@ -391,6 +418,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
                     br {}
                     "Relate (A): click a face, then a face of another part · M flush / up to / centred · type an offset first"
+                    br {}
+                    "Member (W): pick a shape, click the start and the end (or type a length) · V: a standing column, click and type its height"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },

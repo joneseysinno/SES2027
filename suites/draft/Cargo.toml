@@ -17,6 +17,7 @@ ses-ports = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 ses-units = { workspace = true }
+ses-shapes = { workspace = true }
 ses-view = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }
