@@ -46,3 +46,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0026](0026-single-curtain-cantilever-stems.md) | Cantilever stems may have one curtain (11.7.2.3 exception); designer picks | Accepted 2026-12-08 |
 | [0027](0027-parts-from-scratch-and-a-3d-mouse.md) | Parts made from scratch in the drafting window; a 3D mouse | Accepted 2026-12-08 |
 | [0028](0028-assemblies-and-systems-from-elements.md) | Assemblies and systems made from elements; copies and repeats | Accepted 2026-12-08 |
+| [0029](0029-flush-up-to-centred-relationships.md) | Flush, up to and centred: relationships after a part's place; splitting a repeat | Accepted 2026-12-09 |

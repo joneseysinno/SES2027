@@ -15,6 +15,9 @@
 //! | S     | sketch: click the corners of a profile, close it, then depth  |
 //! | H     | hole: the centre on a part's face, then the diameter          |
 //! | P     | place: click a part, then the face and point it sits on       |
+//! | A     | relate: click a part's face, then another part's face (M: flush, up to, centred) |
+//! | Tab   | from the picked part to its element, assembly, system         |
+//! | C     | copy what is picked                                           |
 //! | Esc   | clear what is typed, then the step, then back to looking      |
 //!
 //! While a tool is out, typing a length (`4'-6`, `300mm`, `2', 3'6`) and
@@ -44,16 +47,56 @@ pub enum Tool {
     Hole,
     /// Relate a part to another: it sits on the face you click.
     Place,
+    /// Relate a face of a part to a face of another: flush, up to, centred
+    /// (ADR 0029).
+    Relate,
+}
+
+/// What the Relate tool proposes (M cycles).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelMode {
+    #[default]
+    Flush,
+    UpTo,
+    Centred,
+}
+
+impl RelMode {
+    pub fn name(self) -> &'static str {
+        match self {
+            RelMode::Flush => "flush",
+            RelMode::UpTo => "up_to",
+            RelMode::Centred => "centred",
+        }
+    }
+
+    pub fn words(self) -> &'static str {
+        match self {
+            RelMode::Flush => "flush with",
+            RelMode::UpTo => "runs up to",
+            RelMode::Centred => "centred on",
+        }
+    }
+
+    fn next(self) -> RelMode {
+        match self {
+            RelMode::Flush => RelMode::UpTo,
+            RelMode::UpTo => RelMode::Centred,
+            RelMode::Centred => RelMode::Flush,
+        }
+    }
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [
+    pub const ALL: [Tool; 7] = [
         Tool::Look,
         Tool::Block,
         Tool::Rod,
         Tool::Sketch,
         Tool::Hole,
         Tool::Place,
+        Tool::Relate,
     ];
 
     pub fn name(self) -> &'static str {
@@ -64,6 +107,7 @@ impl Tool {
             Tool::Sketch => "sketch",
             Tool::Hole => "hole",
             Tool::Place => "place",
+            Tool::Relate => "relate",
         }
     }
 
@@ -78,6 +122,7 @@ impl Tool {
             "s" | "S" => Tool::Sketch,
             "h" | "H" => Tool::Hole,
             "p" | "P" => Tool::Place,
+            "a" | "A" => Tool::Relate,
             _ => return None,
         })
     }
@@ -90,6 +135,7 @@ impl Tool {
             Tool::Sketch => "Sketch",
             Tool::Hole => "Hole",
             Tool::Place => "Place",
+            Tool::Relate => "Relate",
         }
     }
 }
@@ -181,6 +227,16 @@ pub enum Made {
     /// Copy what is picked (a part, or a group and everything in it), the
     /// copy beside it (C).
     Copy { of: String },
+    /// A face of `part` (on `own`) and a face of `to` (on `their`): flush,
+    /// up to or centred, `offset` off the other face (ADR 0029).
+    Relate {
+        part: String,
+        own: DrawPlane,
+        to: String,
+        their: DrawPlane,
+        mode: RelMode,
+        offset: Length,
+    },
 }
 
 /// A line the window draws over the scene (sketches, rubber bands).
@@ -217,6 +273,8 @@ enum Step {
     },
     /// Place: the part (or, after Tab, the group) to move.
     Chosen { part: usize },
+    /// Relate: the part (or group) and the face clicked on it.
+    Relating { part: usize, own: WorkPlane },
 }
 
 /// The tool, its step, the measurements box, and what is ready to send.
@@ -230,6 +288,9 @@ pub struct Maker {
     pub message: Option<String>,
     /// The snapped cursor on the step's plane.
     hover: Option<[Length; 2]>,
+    /// What the Relate tool proposes, and the offset typed for it.
+    pub rel: RelMode,
+    rel_offset: Length,
     /// The part Tab started climbing from, to come back to after the
     /// biggest group.
     leaf: Option<usize>,
@@ -439,6 +500,47 @@ impl Controls {
                     Step::Idle
                 }
             },
+            (Tool::Relate, Step::Idle) => match self.pick(px) {
+                Some(hit) => {
+                    self.picked = Some(hit.node);
+                    match self.scene.as_ref() {
+                        Some(sc) => Step::Relating {
+                            part: hit.node,
+                            own: sc.face_plane(&hit),
+                        },
+                        None => Step::Idle,
+                    }
+                }
+                None => {
+                    self.maker.message = Some("Click a face of the part to relate".into());
+                    Step::Idle
+                }
+            },
+            (Tool::Relate, Step::Relating { part, own }) => match self.pick(px) {
+                Some(hit) if !self.inside(hit.node, part) => {
+                    let their = self.scene.as_ref().map(|sc| sc.face_plane(&hit));
+                    match (self.key_of(part), self.key_of(hit.node), their) {
+                        (Some(p), Some(to), Some(their)) => {
+                            self.maker.out.push(Made::Relate {
+                                part: p,
+                                own: DrawPlane::of(&own),
+                                to,
+                                their: DrawPlane::of(&their),
+                                mode: self.maker.rel,
+                                offset: self.maker.rel_offset,
+                            });
+                            self.maker.rel_offset = Length::ZERO;
+                            Step::Idle
+                        }
+                        _ => Step::Relating { part, own },
+                    }
+                }
+                Some(_) => {
+                    self.maker.message = Some("Click a face of another part".into());
+                    Step::Relating { part, own }
+                }
+                None => Step::Relating { part, own },
+            },
             (Tool::Place, Step::Chosen { part }) => match self.pick(px) {
                 Some(hit) if hit.node != part => self.sit_on(part, px, hit),
                 Some(_) => {
@@ -543,6 +645,22 @@ impl Controls {
         Step::Idle
     }
 
+    /// Is node `i` the node `top`, or inside it?
+    fn inside(&self, i: usize, top: usize) -> bool {
+        let Some(sc) = self.scene.as_ref() else {
+            return false;
+        };
+        let mut at = Some(i);
+        for _ in 0..=sc.nodes.len() {
+            match at {
+                Some(k) if k == top => return true,
+                Some(k) => at = sc.nodes.get(k).and_then(|n| n.parent).map(|p| p as usize),
+                None => return false,
+            }
+        }
+        false
+    }
+
     /// Tab: from the picked part to its element, assembly, system, and
     /// back to the part. The Place tool then moves what is picked. True
     /// when something was picked (so Tab is ours).
@@ -562,7 +680,7 @@ impl Controls {
             None => self.maker.leaf.unwrap_or(i),
         };
         self.picked = Some(next);
-        if let Step::Chosen { part } = &mut self.maker.step {
+        if let Step::Chosen { part } | Step::Relating { part, .. } = &mut self.maker.step {
             *part = next;
         }
         true
@@ -596,6 +714,10 @@ impl Controls {
         let typing = !self.maker.typed.is_empty();
         if key == "Tab" && !typing {
             return self.climb();
+        }
+        if matches!(key, "m" | "M") && !typing && self.maker.tool == Tool::Relate {
+            self.maker.rel = self.maker.rel.next();
+            return true;
         }
         if matches!(key, "c" | "C")
             && !typing
@@ -733,6 +855,14 @@ impl Controls {
                 }
             }
             (_, Step::Height { base, outline, .. }) => self.finish(base, outline, vals[0]),
+            (Tool::Relate, s) => {
+                self.maker.rel_offset = vals[0];
+                self.maker.message = Some(format!(
+                    "offset {}",
+                    Format::default_for(self.grid.system).format(vals[0])
+                ));
+                s
+            }
             (_, s) => {
                 self.maker.message = Some("Click first, then type a size".into());
                 s
@@ -844,6 +974,27 @@ impl Controls {
             }
             (Step::Idle, Tool::Hole) => "click the hole's centre on a face".into(),
             (Step::Idle, Tool::Place) => "click the part to place".into(),
+            (Step::Idle, Tool::Relate) => format!(
+                "{} · click a face of the part to relate · M changes",
+                m.rel.words()
+            ),
+            (Step::Relating { part, .. }, _) => {
+                let what = self
+                    .scene
+                    .as_ref()
+                    .and_then(|s| s.nodes.get(*part))
+                    .map(|n| n.label.clone())
+                    .unwrap_or_default();
+                let off = if m.rel_offset.is_zero() {
+                    String::new()
+                } else {
+                    format!(" + {}", f.format(m.rel_offset))
+                };
+                format!(
+                    "{what}: this face {}{off} the face you click next · M changes · type an offset · Tab: its group",
+                    m.rel.words()
+                )
+            }
             (Step::Chosen { part }, _) => {
                 let what = self
                     .scene
@@ -1193,6 +1344,49 @@ mod tests {
             panic!("{made:?}")
         };
         assert_eq!((part.as_str(), on.as_str()), ("E1", "P1"));
+    }
+
+    #[test]
+    fn the_relate_tool_proposes_a_face_to_a_face() {
+        let mut c = controls();
+        c.set_scene(Scene {
+            name: "s".into(),
+            up: [0.0, 0.0, 1.0],
+            nodes: vec![block("P1", 0), block("P2", 5)],
+            notes: vec![],
+        });
+        assert!(c.key("a"));
+        assert_eq!(c.maker.tool, Tool::Relate);
+        assert!(c.key("m"));
+        assert_eq!(c.maker.rel, RelMode::UpTo);
+        let p2 = LVec3::new(Length::feet(6), Length::feet(1), Length::feet(2));
+        let p1 = LVec3::new(Length::feet(1), Length::feet(1), Length::feet(2));
+        {
+            let at = c.camera.project(p2).unwrap();
+            click(&mut c, at);
+        }
+        assert!(c.tool_chip().unwrap().contains("runs up to"));
+        typed(&mut c, "3");
+        {
+            let at = c.camera.project(p1).unwrap();
+            click(&mut c, at);
+        }
+        let made = c.take_made();
+        let Made::Relate {
+            part,
+            to,
+            mode,
+            offset,
+            own,
+            ..
+        } = &made[0]
+        else {
+            panic!("{made:?}")
+        };
+        assert_eq!((part.as_str(), to.as_str()), ("P2", "P1"));
+        assert_eq!(*mode, RelMode::UpTo);
+        assert_eq!(*offset, Length::inches(3));
+        assert_eq!(own.zero.z, Length::feet(2));
     }
 
     #[test]

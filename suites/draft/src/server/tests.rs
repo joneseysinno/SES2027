@@ -878,9 +878,20 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
         count: 2,
         spacing: "10'".into(),
         along: crate::design::Axis::X,
+        skip: vec![],
     });
     assert_eq!(a, "A1");
     design.parts[1].material = "A36".into();
+    // The lug's left side 2" in from the plate's left (ADR 0029).
+    design.parts[1].rels.push(crate::design::Relate {
+        kind: crate::design::RelKind::Flush,
+        own: Face::Left,
+        to: "P1".into(),
+        face: Face::Left,
+        offset: "-2\"".into(),
+        locked: false,
+        source: crate::design::Source::Typed,
+    });
     let saved = w
         .draft
         .save_design(
@@ -917,6 +928,13 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert_eq!(edges[0].attr("face"), Some("top"));
     let raw: serde_json::Value = w.graph.get_json(&parts[1]).unwrap().unwrap();
     assert!(raw.get("place").is_none_or(|v| v.is_null()), "{raw}");
+    let rel: Vec<_> = w
+        .graph
+        .edges_at(&parts[1], Some(crate::kinds::RELATES))
+        .unwrap();
+    assert_eq!(rel.len(), 1);
+    assert_eq!(rel[0].attr("kind"), Some("flush"));
+    assert!(raw.get("rels").is_none(), "{raw}");
     // The element is in the assembly by an edge too.
     let groups: Vec<NodeRef> = w
         .graph

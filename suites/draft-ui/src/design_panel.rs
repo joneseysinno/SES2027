@@ -11,7 +11,9 @@ use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use ses_ui::Doc;
-use suite_draft::design::{Axis, Body, Design, Face, GroupLevel, Place, Repeat, Source, Value};
+use suite_draft::design::{
+    Axis, Body, Design, Face, GroupLevel, Place, RelKind, Relate, Repeat, Source, Value,
+};
 use suite_draft::dto::DesignDto;
 
 fn body_fields(b: &Body) -> Vec<(&'static str, String)> {
@@ -209,7 +211,8 @@ pub fn DesignPanel(doc: Doc<DesignDto>, picked: String) -> Element {
                             match place {
                                 None => rsx! { div { class: "dw3-note", "Starts the design (everything else is related to it)." } },
                                 Some(pl) => rsx! {
-                                    PlaceRow { doc, index: i, place: pl, others, can }
+                                    PlaceRow { doc, index: i, place: pl, others: others.clone(), can }
+                                    RelRows { doc, index: i, rels: p.rels.clone(), others, can }
                                 },
                             }
                         }
@@ -342,6 +345,7 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
     // A Copy handle on the key, so every handler can use it. Rows are
     // keyed by id, so a row's key never changes.
     let key = use_signal(|| of.clone());
+    let mut split_k = use_signal(|| 1u32);
     let edit = move |f: RepeatEdit| {
         let k = key.peek().clone();
         doc.edit(move |dto| {
@@ -354,7 +358,7 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
         None => rsx! {
             if can {
                 button { class: "dw-chip", title: "one record, many copies (joists at 16\" o.c.)",
-                    onclick: move |_| edit(Box::new(|r| *r = Some(Repeat { count: 2, spacing: "16\"".into(), along: Axis::X }))),
+                    onclick: move |_| edit(Box::new(|r| *r = Some(Repeat { count: 2, spacing: "16\"".into(), along: Axis::X, skip: vec![] }))),
                     "+ repeat"
                 }
             }
@@ -376,6 +380,19 @@ fn RepeatRow(doc: Doc<DesignDto>, of: String, repeat: Option<Repeat>, can: bool)
                     }
                     if can {
                         button { class: "dw-chip", onclick: move |_| edit(Box::new(|r| *r = None)), "×" }
+                    }
+                    if can && r.count > 1 {
+                        input { r#type: "number", min: "1", max: "{r.count - 1}", style: "width: 48px;",
+                            title: "which copy (1 = the first after the original)",
+                            value: "{split_k}", oninput: move |e| split_k.set(e.value().parse().unwrap_or(1)) }
+                        button { class: "dw-chip", title: "make that copy a part (or group) of its own, where it is",
+                            onclick: move |_| {
+                                let k = key.peek().clone();
+                                let n = *split_k.peek();
+                                doc.edit(move |dto| { let _ = dto.design.split(&k, n); });
+                            },
+                            "Split copy"
+                        }
                     }
                 }
             }
@@ -462,6 +479,96 @@ fn PlaceRow(
                         } }
                     "lock"
                 }
+            }
+        }
+    }
+}
+
+/// A part's relationships after its place: its face flush with, running up
+/// to, or centred on another part's face, with an offset (ADR 0029).
+#[component]
+fn RelRows(
+    doc: Doc<DesignDto>,
+    index: usize,
+    rels: Vec<Relate>,
+    others: Vec<String>,
+    can: bool,
+) -> Element {
+    let i = index;
+    let edit = move |k: usize, f: Box<dyn FnOnce(&mut Relate)>| {
+        doc.edit(move |dto| {
+            if let Some(r) = dto.design.parts.get_mut(i).and_then(|p| p.rels.get_mut(k)) {
+                f(r);
+                r.source = Source::Typed;
+            }
+        });
+    };
+    let first = others.first().cloned();
+    rsx! {
+        for (k, r) in rels.iter().enumerate() {
+            div { class: "dw3-row", key: "r{k}",
+                span { "its" }
+                div { style: "display: flex; gap: 4px; flex-wrap: wrap; align-items: center;",
+                    select { disabled: !can || r.locked,
+                        onchange: move |e| { let s = e.value(); edit(k, Box::new(move |r| if let Some(f) = Face::from_name(&s) { r.own = f })); },
+                        for f in Face::ALL { option { value: "{f.name()}", selected: f == r.own, "{f.name()}" } }
+                    }
+                    select { disabled: !can || r.locked,
+                        onchange: move |e| { let s = e.value(); edit(k, Box::new(move |r| if let Some(x) = RelKind::from_name(&s) { r.kind = x })); },
+                        for x in RelKind::ALL { option { value: "{x.name()}", selected: x == r.kind, "{x.words()}" } }
+                    }
+                    span { "the" }
+                    select { disabled: !can || r.locked,
+                        onchange: move |e| { let s = e.value(); edit(k, Box::new(move |r| if let Some(f) = Face::from_name(&s) { r.face = f })); },
+                        for f in Face::ALL { option { value: "{f.name()}", selected: f == r.face, "{f.name()}" } }
+                    }
+                    span { "of" }
+                    select { disabled: !can || r.locked,
+                        onchange: move |e| {
+                            let s = e.value();
+                            doc.edit(move |dto| {
+                                let me = dto.design.parts[i].id.clone();
+                                if !dto.design.depends_on(&s, &me)
+                                    && let Some(r) = dto.design.parts[i].rels.get_mut(k)
+                                {
+                                    r.to = s;
+                                    r.source = Source::Typed;
+                                }
+                            });
+                        },
+                        for o in others.iter() { option { value: "{o}", selected: *o == r.to, "{o}" } }
+                    }
+                    input { value: "{r.offset}", disabled: !can || r.locked, placeholder: "offset", style: "width: 60px;",
+                        onchange: move |e| { let s = e.value(); edit(k, Box::new(move |r| r.offset = s)); } }
+                    if can {
+                        button { class: "dw-chip",
+                            onclick: move |_| doc.edit(move |dto| { if let Some(p) = dto.design.parts.get_mut(i) && k < p.rels.len() { p.rels.remove(k); } }),
+                            "×"
+                        }
+                    }
+                }
+            }
+        }
+        if can && let Some(to) = first {
+            button { class: "dw-chip", title: "flush, up to or centred on another part's face",
+                onclick: move |_| {
+                    let to = to.clone();
+                    doc.edit(move |dto| {
+                        let me = dto.design.parts[i].id.clone();
+                        if !dto.design.depends_on(&to, &me) {
+                            dto.design.parts[i].rels.push(Relate {
+                                kind: RelKind::Flush,
+                                own: Face::Left,
+                                to,
+                                face: Face::Left,
+                                offset: String::new(),
+                                locked: false,
+                                source: Source::Typed,
+                            });
+                        }
+                    });
+                },
+                "+ relationship"
             }
         }
     }

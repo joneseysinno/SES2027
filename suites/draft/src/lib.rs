@@ -96,8 +96,14 @@ pub mod kinds {
     /// two lengths separated by `|`), `gap`, `turn`, `flip`, `locked`,
     /// `source`.
     pub const SITS_ON: &str = "draft.sits_on";
-    /// design part (tail, role `part`) - its element.
+    /// A part or group (`member`, tail) - the group it is in (`group`).
+    /// ADR 0027 designs used roles `part` and `element`.
     pub const MEMBER_OF: &str = "draft.member_of";
+    /// A relationship after a part's place (ADR 0029): the part (`part`,
+    /// tail) and the part it relates to (`to`). Attrs `kind` (flush,
+    /// up_to, centred), `own` and `face` (face names), `offset`, `order`,
+    /// `locked`, `source`.
+    pub const RELATES: &str = "draft.relates";
 }
 
 #[cfg(test)]
