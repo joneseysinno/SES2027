@@ -1,7 +1,31 @@
 use std::collections::HashSet;
 
 use super::*;
-use ses_ports::{Endpoint, Graph as _, GraphExt, NewEdge};
+use ses_ports::{Endpoint, Graph as _, NewEdge};
+
+/// Test payloads: any bytes do (the graph never reads them), so these
+/// fixtures use JSON text, which is also what old ledgers held for the
+/// migration tests.
+trait PutTest {
+    fn put_test<T: serde::Serialize>(node: NodeRef, value: &T) -> GraphResult<Op>;
+}
+impl PutTest for Op {
+    fn put_test<T: serde::Serialize>(node: NodeRef, value: &T) -> GraphResult<Op> {
+        Ok(Op::Put { node, payload: serde_json::to_vec(value).unwrap(), tags: Vec::new() })
+    }
+}
+trait GetTest: ses_ports::Graph {
+    fn get_test<T: serde::de::DeserializeOwned>(&self, node: &NodeRef) -> GraphResult<Option<T>> {
+        Ok(self.get(node)?.map(|b| serde_json::from_slice(&b).unwrap()))
+    }
+    fn get_test_versioned<T: serde::de::DeserializeOwned>(
+        &self,
+        node: &NodeRef,
+    ) -> GraphResult<Option<(T, u64)>> {
+        Ok(self.get_test(node)?.map(|v| (v, self.version(node).unwrap())))
+    }
+}
+impl<G: ses_ports::Graph + ?Sized> GetTest for G {}
 
 const THING: SpaceDecl = SpaceDecl::new(20, "thing");
 const OTHER: SpaceDecl = SpaceDecl::new(21, "other");
@@ -14,7 +38,7 @@ fn open(dir: &tempfile::TempDir) -> GraphDb {
 
 fn put(g: &GraphDb, space: SpaceDecl, text: &str) -> NodeRef {
     let node = g.alloc_node(space).unwrap();
-    g.apply(vec![Op::put_json(node, &text).unwrap()]).unwrap();
+    g.apply(vec![Op::put_test(node, &text).unwrap()]).unwrap();
     node
 }
 
@@ -25,10 +49,10 @@ fn nodes_round_trip_and_survive_reopen() {
     {
         let g = open(&dir);
         a = put(&g, THING, "hello");
-        assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("hello"));
+        assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("hello"));
     }
     let g = open(&dir);
-    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("hello"));
+    assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("hello"));
     g.apply(vec![Op::Delete { node: a }]).unwrap();
     assert!(g.get(&a).unwrap().is_none());
 }
@@ -38,8 +62,8 @@ fn updating_a_node_replaces_the_payload() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
     let a = put(&g, THING, "one");
-    g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
-    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("two"));
+    g.apply(vec![Op::put_test(a, &"two").unwrap()]).unwrap();
+    assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("two"));
     assert_eq!(g.list(THING).unwrap().len(), 1);
 }
 
@@ -50,8 +74,8 @@ fn history_keeps_every_payload_since_the_last_delete() {
     {
         let g = open(&dir);
         a = put(&g, THING, "one");
-        g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
-        g.apply(vec![Op::put_json(a, &"three").unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &"two").unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &"three").unwrap()]).unwrap();
     }
     let g = open(&dir);
     let texts = |g: &GraphDb| -> Vec<String> {
@@ -64,7 +88,7 @@ fn history_keeps_every_payload_since_the_last_delete() {
     assert_eq!(texts(&g), ["one", "two", "three"], "survives reopen, oldest first");
     g.apply(vec![Op::Delete { node: a }]).unwrap();
     assert!(texts(&g).is_empty());
-    g.apply(vec![Op::put_json(a, &"again").unwrap()]).unwrap();
+    g.apply(vec![Op::put_test(a, &"again").unwrap()]).unwrap();
     assert_eq!(texts(&g), ["again"], "a delete starts the history over");
 }
 
@@ -77,7 +101,7 @@ fn many_nodes_with_large_addresses_stay_distinct() {
     for i in 0..300 {
         let n = g.alloc_node(THING).unwrap();
         assert!(nodes.insert(n));
-        ops.push(Op::put_json(n, &i).unwrap());
+        ops.push(Op::put_test(n, &i).unwrap());
     }
     g.apply(ops).unwrap();
     assert_eq!(g.list(THING).unwrap().len(), 300);
@@ -160,7 +184,7 @@ fn a_hub_node_keeps_every_edge() {
     let mut spokes = Vec::new();
     for i in 0..400 {
         let s = g.alloc_node(OTHER).unwrap();
-        ops.push(Op::put_json(s, &i).unwrap());
+        ops.push(Op::put_test(s, &i).unwrap());
         spokes.push(s);
     }
     g.apply(ops).unwrap();
@@ -206,13 +230,13 @@ fn a_failed_command_leaves_nothing_behind() {
         attrs: Default::default(),
     };
     let result = g.apply(vec![
-        Op::put_json(existing, &"after").unwrap(),
-        Op::put_json(fresh, &"new").unwrap(),
+        Op::put_test(existing, &"after").unwrap(),
+        Op::put_test(fresh, &"new").unwrap(),
         Op::UpdateEdge(bogus_edge),
     ]);
     assert!(result.is_err());
     assert_eq!(
-        g.get_json::<String>(&existing).unwrap().as_deref(),
+        g.get_test::<String>(&existing).unwrap().as_deref(),
         Some("before")
     );
     assert!(g.get(&fresh).unwrap().is_none());
@@ -223,7 +247,7 @@ fn undeclared_spaces_and_clashing_ids_are_rejected() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
     let stranger = NodeRef::new(50, 5);
-    assert!(g.apply(vec![Op::put_json(stranger, &1).unwrap()]).is_err());
+    assert!(g.apply(vec![Op::put_test(stranger, &1).unwrap()]).is_err());
     assert!(g.declare(&[SpaceDecl::new(20, "different")]).is_err());
     assert!(g.declare(&[SpaceDecl::new(99, "thing")]).is_err());
     assert!(g.declare(&[SpaceDecl::new(0, "zero")]).is_err());
@@ -239,7 +263,7 @@ fn command_lock_is_reentrant() {
     let g = open(&dir);
     let _held = g.command();
     let n = g.alloc_node(THING).unwrap();
-    g.apply(vec![Op::put_json(n, &1).unwrap()]).unwrap();
+    g.apply(vec![Op::put_test(n, &1).unwrap()]).unwrap();
 }
 
 #[test]
@@ -253,8 +277,8 @@ fn stress_membership_lookup_is_reliable() {
         let person = db.alloc_node(spaces::PERSON).unwrap();
         let project = db.alloc_node(spaces::PROJECT).unwrap();
         db.apply(vec![
-            Op::put_json(person, &i).unwrap(),
-            Op::put_json(project, &i).unwrap(),
+            Op::put_test(person, &i).unwrap(),
+            Op::put_test(project, &i).unwrap(),
             Op::Link(
                 NewEdge::new(
                     "project.member",
@@ -281,24 +305,6 @@ fn stress_membership_lookup_is_reliable() {
 }
 
 #[test]
-fn find_indexes_top_level_and_nested_scalars() {
-    let dir = tempfile::tempdir().unwrap();
-    let g = open(&dir);
-    let a = g.alloc_node(THING).unwrap();
-    g.apply(vec![
-        Op::put_json(
-            a,
-            &serde_json::json!({ "code": "WCS101", "site": { "city": "Logan" } }),
-        )
-        .unwrap(),
-    ])
-    .unwrap();
-    assert_eq!(g.find(THING, "code", "WCS101").unwrap(), vec![a]);
-    assert_eq!(g.find(THING, "site.city", "Logan").unwrap(), vec![a]);
-    assert!(g.find(THING, "code", "OTHER").unwrap().is_empty());
-}
-
-#[test]
 fn versions_count_puts_and_survive_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let a;
@@ -308,17 +314,15 @@ fn versions_count_puts_and_survive_reopen() {
         assert_eq!(g.version(&fresh).unwrap(), 0);
         a = put(&g, THING, "one");
         assert_eq!(g.version(&a).unwrap(), 1);
-        g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &"two").unwrap()]).unwrap();
         assert_eq!(g.version(&a).unwrap(), 2);
     }
     let g = open(&dir);
     assert_eq!(g.version(&a).unwrap(), 2);
     assert_eq!(
-        g.get_json_versioned::<String>(&a).unwrap(),
+        g.get_test_versioned::<String>(&a).unwrap(),
         Some(("two".to_string(), 2))
     );
-    // A version is not a findable field.
-    assert!(g.find(THING, "ses.version", "2").unwrap().is_empty());
 }
 
 #[test]
@@ -328,27 +332,27 @@ fn expect_refuses_a_stale_write_and_writes_nothing() {
     let a = put(&g, THING, "one");
     let b = put(&g, THING, "b");
     // Someone else saves first.
-    g.apply(vec![Op::put_json(a, &"theirs").unwrap()]).unwrap();
+    g.apply(vec![Op::put_test(a, &"theirs").unwrap()]).unwrap();
     let err = g
         .apply(vec![
-            Op::put_json(b, &"b2").unwrap(),
+            Op::put_test(b, &"b2").unwrap(),
             Op::Expect {
                 node: a,
                 version: 1,
             },
-            Op::put_json(a, &"mine").unwrap(),
+            Op::put_test(a, &"mine").unwrap(),
         ])
         .unwrap_err();
     assert!(matches!(err, GraphError::Stale(_)));
-    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("theirs"));
-    assert_eq!(g.get_json::<String>(&b).unwrap().as_deref(), Some("b"));
+    assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("theirs"));
+    assert_eq!(g.get_test::<String>(&b).unwrap().as_deref(), Some("b"));
     // The current version goes through.
     g.apply(vec![
         Op::Expect {
             node: a,
             version: 2,
         },
-        Op::put_json(a, &"mine").unwrap(),
+        Op::put_test(a, &"mine").unwrap(),
     ])
     .unwrap();
     assert_eq!(g.version(&a).unwrap(), 3);
@@ -359,7 +363,7 @@ fn expect_refuses_a_stale_write_and_writes_nothing() {
             node: c,
             version: 0,
         },
-        Op::put_json(c, &"new").unwrap(),
+        Op::put_test(c, &"new").unwrap(),
     ])
     .unwrap();
     assert!(
@@ -377,7 +381,7 @@ fn a_failed_command_puts_versions_back() {
     let g = open(&dir);
     let a = put(&g, THING, "one");
     let err = g.apply(vec![
-        Op::put_json(a, &"two").unwrap(),
+        Op::put_test(a, &"two").unwrap(),
         Op::UpdateEdge(ses_ports::Edge {
             id: ses_ports::EdgeId(42),
             kind: "nope".into(),
@@ -386,7 +390,7 @@ fn a_failed_command_puts_versions_back() {
         }),
     ]);
     assert!(err.is_err());
-    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("one"));
+    assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("one"));
     assert_eq!(g.version(&a).unwrap(), 1);
 }
 
@@ -479,10 +483,10 @@ fn everything_survives_reopen() {
                 Op::Delete { node: gone },
             ])
             .unwrap()[0];
-        g.apply(vec![Op::put_json(a, &"a2").unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &"a2").unwrap()]).unwrap();
     }
     let g = open(&dir);
-    assert_eq!(g.get_json::<String>(&a).unwrap().as_deref(), Some("a2"));
+    assert_eq!(g.get_test::<String>(&a).unwrap().as_deref(), Some("a2"));
     assert_eq!(g.version(&a).unwrap(), 2);
     assert!(g.get(&gone).unwrap().is_none());
     assert_eq!(g.version(&gone).unwrap(), 0);
@@ -497,7 +501,7 @@ fn delete_then_put_starts_the_version_again() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
     let a = put(&g, THING, "one");
-    g.apply(vec![Op::put_json(a, &"two").unwrap()]).unwrap();
+    g.apply(vec![Op::put_test(a, &"two").unwrap()]).unwrap();
     g.apply(vec![Op::Delete { node: a }]).unwrap();
     assert_eq!(g.version(&a).unwrap(), 0);
     assert!(g.list(THING).unwrap().is_empty());
@@ -506,7 +510,7 @@ fn delete_then_put_starts_the_version_again() {
             node: a,
             version: 0,
         },
-        Op::put_json(a, &"three").unwrap(),
+        Op::put_test(a, &"three").unwrap(),
     ])
     .unwrap();
     assert_eq!(g.version(&a).unwrap(), 1);
@@ -521,7 +525,7 @@ fn steps_in_one_command_see_each_other() {
     let b = put(&g, OTHER, "b");
     // Put then Delete in one command: the node ends deleted.
     g.apply(vec![
-        Op::put_json(a, &"tmp").unwrap(),
+        Op::put_test(a, &"tmp").unwrap(),
         Op::Delete { node: a },
     ])
     .unwrap();
@@ -551,31 +555,9 @@ fn an_id_belongs_to_one_space() {
     let g = open(&dir);
     let a = put(&g, THING, "a");
     let clash = NodeRef::new(OTHER.id, a.id);
-    assert!(g.apply(vec![Op::put_json(clash, &"b").unwrap()]).is_err());
+    assert!(g.apply(vec![Op::put_test(clash, &"b").unwrap()]).is_err());
     assert!(g.get(&clash).unwrap().is_none());
     assert_eq!(g.version(&clash).unwrap(), 0);
-}
-
-#[test]
-fn find_follows_updates_and_deletes() {
-    let dir = tempfile::tempdir().unwrap();
-    let g = open(&dir);
-    let a = g.alloc_node(THING).unwrap();
-    g.apply(vec![
-        Op::put_json(a, &serde_json::json!({ "code": "A", "n": 3 })).unwrap(),
-    ])
-    .unwrap();
-    assert_eq!(g.find(THING, "code", "A").unwrap(), vec![a]);
-    assert_eq!(g.find(THING, "n", "3").unwrap(), vec![a]);
-    g.apply(vec![
-        Op::put_json(a, &serde_json::json!({ "code": "B" })).unwrap(),
-    ])
-    .unwrap();
-    assert!(g.find(THING, "code", "A").unwrap().is_empty());
-    assert_eq!(g.find(THING, "code", "B").unwrap(), vec![a]);
-    assert!(g.find(THING, "n", "3").unwrap().is_empty());
-    g.apply(vec![Op::Delete { node: a }]).unwrap();
-    assert!(g.find(THING, "code", "B").unwrap().is_empty());
 }
 
 #[test]
@@ -618,7 +600,7 @@ fn ten_thousand_nodes_list_and_reopen() {
             let ops = (0..n / 10)
                 .map(|i| {
                     let node = g.alloc_node(THING).unwrap();
-                    Op::put_json(node, &serde_json::json!({ "i": chunk * 1000 + i })).unwrap()
+                    Op::put_test(node, &serde_json::json!({ "i": chunk * 1000 + i })).unwrap()
                 })
                 .collect();
             g.apply(ops).unwrap();
@@ -630,9 +612,8 @@ fn ten_thousand_nodes_list_and_reopen() {
     let opened = started.elapsed();
     let started = std::time::Instant::now();
     assert_eq!(g.list(THING).unwrap().len(), n);
-    assert_eq!(g.find(THING, "i", "4321").unwrap().len(), 1);
     eprintln!(
-        "10k nodes: reopen {opened:?}, list + first find {:?}",
+        "10k nodes: reopen {opened:?}, list {:?}",
         started.elapsed()
     );
 }
@@ -835,11 +816,11 @@ fn copy_convert_replays_history_converts_json_and_keeps_ids_and_links() {
         gone = g.alloc_node(THING).unwrap();
         other = put(&g, OTHER, "kept as is");
         let j = |n: &str, e: &str| serde_json::json!({ "name": n, "email": e });
-        g.apply(vec![Op::put_json(a, &j("A", "a@x.co")).unwrap()]).unwrap();
-        g.apply(vec![Op::put_json(a, &j("A2", "a@x.co")).unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &j("A", "a@x.co")).unwrap()]).unwrap();
+        g.apply(vec![Op::put_test(a, &j("A2", "a@x.co")).unwrap()]).unwrap();
         g.apply(vec![
-            Op::put_json(b, &j("B", "b@x.co")).unwrap(),
-            Op::put_json(gone, &j("G", "g@x.co")).unwrap(),
+            Op::put_test(b, &j("B", "b@x.co")).unwrap(),
+            Op::put_test(gone, &j("G", "g@x.co")).unwrap(),
         ])
         .unwrap();
         edge = g
@@ -911,7 +892,7 @@ fn a_conversion_that_would_lose_data_stops_the_migration() {
     {
         let g = open(&old_dir);
         let a = g.alloc_node(THING).unwrap();
-        g.apply(vec![Op::put_json(a, &serde_json::json!({"name": "A", "email": "a@x.co"})).unwrap()])
+        g.apply(vec![Op::put_test(a, &serde_json::json!({"name": "A", "email": "a@x.co"})).unwrap()])
             .unwrap();
     }
     let err = migrate::copy_convert(

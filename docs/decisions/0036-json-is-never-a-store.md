@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Steps 1 to 5 and the migration engine done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). All six steps and the migration engine done 2026-12-09. JSON is no longer a store anywhere in SES.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -185,3 +185,33 @@ Step 5 (calcs, criteria, surfaces):
   criteria with history, criteria values, calc nodes with history, links
   and upgrade previews. The guardrail list now holds only drafting and
   ses-graph's own tests.
+
+Step 6 (drafting, then the door closes):
+
+* Every drafting record (assembly, library entry, tree, tree node, value,
+  region, detail, view, design, design part, group) goes through one
+  generic `draft::store`: a `Stored` trait names its space and its
+  reference fields (`Ref`). On write the reference fields are taken out of
+  the body and become edges; on read they are filled back from the edges.
+  The body is keyed CBOR. New edges: `draft.created_by`,
+  `draft.updated_by`, `draft.in_tree` (regions, details and views belong
+  to their tree by a link, not a field).
+* Retired spaces 30 and 31 (old drawings) are re-encoded as keyed CBOR
+  as they are, so nothing is dropped and no JSON is left.
+* `Op::put_json`, `Graph::find`, `get_json`, `get_json_versioned`,
+  `list_json`, ses-graph's JSON field index and the allow-list are deleted.
+  The guardrail test now fails on any of those names, and on any
+  `serde_json` use inside the graph port, ses-graph or its catalog.
+* `ses-server migrate` ends by scanning every space and reports
+  "JSON left in the new database: none" (or the spaces that still hold it).
+* Lists under an owner come back in node-id order, as the old JSON scan
+  did, so ties in later sorts (two designs both named "New design") keep
+  their order.
+* Check on a copy of aj's whole ledger: verify clean, 237 links made from
+  record fields, 52 plan cards split out, JSON left: none, ledger 14 MB
+  to 11 MB. 116 API reads answered identically by the old and new servers,
+  across every suite (the drafting reads added: library, starters, tree,
+  building, scene, assemblies with relations, scene and view, designs).
+  The only differences are `/api/me/prefs` (new in step 1) and the
+  `millis` timing field in assembly relations, which is measured on read.
+

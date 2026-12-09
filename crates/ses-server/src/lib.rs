@@ -62,6 +62,7 @@ pub fn converters() -> Vec<ses_ports::migrate::Converter> {
     out.extend(suite_plan::server::converters());
     out.extend(ses_calc_store::converters());
     out.extend(suite_analysis::server::converters());
+    out.extend(suite_draft::server::converters());
     out
 }
 

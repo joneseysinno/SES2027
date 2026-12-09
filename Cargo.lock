@@ -5773,6 +5773,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "glam",
+ "minicbor",
  "serde",
  "serde_json",
  "ses-building",

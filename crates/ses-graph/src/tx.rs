@@ -205,7 +205,7 @@ impl GraphDb {
         let mut catalog = self.catalog.write();
         for effect in effects {
             match effect {
-                Effect::Put(node, payload, tags) => catalog.put(node, &payload, &tags),
+                Effect::Put(node, _payload, tags) => catalog.put(node, &tags),
                 Effect::Delete(node) => catalog.delete(node),
             }
         }

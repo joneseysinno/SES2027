@@ -44,6 +44,19 @@ pub fn run(data_dir: &Path, dry_run: bool) -> Result<String, String> {
         ));
     }
     let mut out = format!("{report}verified: every node, version and relationship matches.\n");
+    // Anything still JSON anywhere (a space with no converter)?
+    {
+        use ses_ports::Graph as _;
+        let g = ses_graph::GraphDb::open(&next).map_err(|e| e.to_string())?;
+        g.declare(&spaces).map_err(|e| e.to_string())?;
+        let left = ses_graph::migrate::json_left(&g, &spaces).map_err(|e| e.to_string())?;
+        if left.is_empty() {
+            out.push_str("JSON left in the new database: none.\n");
+        } else {
+            let list: Vec<String> = left.iter().map(|(s, n)| format!("{} ({n})", s.name)).collect();
+            out.push_str(&format!("JSON left in the new database: {}\n", list.join(", ")));
+        }
+    }
     if dry_run {
         std::fs::remove_dir_all(&next).map_err(|e| e.to_string())?;
         out.push_str("dry run: nothing changed.\n");

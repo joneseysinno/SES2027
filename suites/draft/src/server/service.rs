@@ -16,7 +16,7 @@ use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ActivityLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, ProjectAccess,
+    ActivityLog, Endpoint, Graph, NewEdge, NodeRef, Op, Principal, ProjectAccess,
     ProjectWork, SesError, SesResult, now_ms, spaces,
 };
 
@@ -31,9 +31,11 @@ use crate::slice;
 use crate::starters;
 use crate::view;
 
+use super::store::{self, Stored};
+
 #[derive(Serialize, Deserialize, Clone)]
 pub(super) struct AssemblyRec {
-    /// Indexed: assemblies are found by project.
+    /// The `draft.assembly_of` edge (see `store.rs`).
     pub(super) project: NodeRef,
     pub(super) assembly: Assembly,
     #[serde(default)]
@@ -46,6 +48,20 @@ pub(super) struct AssemblyRec {
     pub(super) created_at: i64,
     #[serde(default)]
     pub(super) updated_at: i64,
+}
+
+impl Stored for AssemblyRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::DRAFT_ASSEMBLY;
+    const REFS: &'static [store::Ref] = &[
+        store::r("project", kinds::ASSEMBLY_OF, "assembly", "project", false),
+        store::CREATED_BY,
+    ];
+}
+
+impl DraftService {
+    fn all_assemblies(&self) -> SesResult<Vec<(NodeRef, AssemblyRec)>> {
+        store::all(self.graph.as_ref())
+    }
 }
 
 impl AssemblyRec {
@@ -164,8 +180,7 @@ impl DraftService {
         if id.space != spaces::DRAFT_ASSEMBLY.id {
             return Err(SesError::Invalid("That is not an assembly".into()));
         }
-        self.graph
-            .get_json(&id)?
+        store::read::<AssemblyRec>(self.graph.as_ref(), id)?
             .ok_or_else(|| SesError::NotFound("Assembly not found".into()))
     }
 
@@ -217,15 +232,10 @@ impl DraftService {
     pub fn list(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<AssemblySummary>> {
         self.access(p, project)?;
         let mut out = Vec::new();
-        for id in self
-            .graph
-            .find(spaces::DRAFT_ASSEMBLY, "project", &project.to_string())?
+        for (id, rec) in
+            store::under::<AssemblyRec>(self.graph.as_ref(), project, &AssemblyRec::REFS[0])?
         {
-            if let Some(rec) = self.graph.get_json::<AssemblyRec>(&id)?
-                && rec.project == project
-            {
-                out.push(rec.summary(id));
-            }
+            out.push(rec.summary(id));
         }
         out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         Ok(out)
@@ -273,7 +283,8 @@ impl DraftService {
         };
         let id = self.graph.alloc_node(spaces::DRAFT_ASSEMBLY)?;
         self.graph.apply(vec![
-            Op::put_json(id, &rec)?,
+            store::put(id, &rec)?,
+            Op::Link(store::edge(&store::CREATED_BY, id, p.person)),
             Op::Link(NewEdge::new(
                 kinds::ASSEMBLY_OF,
                 vec![
@@ -318,7 +329,7 @@ impl DraftService {
         rec.assembly.check().map_err(SesError::Invalid)?;
         rec.revision += 1;
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(vec![store::put(id, &rec)?])?;
         self.forget(id);
         self.changes
             .changed(&crate::keys::assembly(id), rec.revision as u64);
@@ -605,8 +616,7 @@ impl DraftService {
         // Make sure every assembly the caller can see is in the index.
         let mut names: HashMap<NodeRef, (String, NodeRef)> = HashMap::new();
         for (other, orec) in self
-            .graph
-            .list_json::<AssemblyRec>(spaces::DRAFT_ASSEMBLY)?
+            .all_assemblies()?
         {
             if !self
                 .work
@@ -651,4 +661,8 @@ impl DraftService {
         }
         Ok(out)
     }
+}
+
+pub(super) fn legacy_converters() -> Vec<ses_ports::migrate::Converter> {
+    vec![super::legacy::of::<AssemblyRec>()]
 }

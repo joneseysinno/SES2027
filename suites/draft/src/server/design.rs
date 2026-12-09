@@ -14,11 +14,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    Edge, Endpoint, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Edge, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
 use ses_units::System;
 
 use super::DraftService;
+use super::store::{self, Ref, Stored, r};
 use crate::design::{Design, Face, Group, Part, Place, RelKind, Relate, Source, Value};
 use crate::dto::*;
 use crate::kinds;
@@ -58,6 +59,22 @@ struct GroupRec {
     #[serde(flatten)]
     group: Group,
     order: u32,
+}
+
+const DESIGN_OF: Ref = r("project", kinds::DESIGN_OF, "design", "project", false);
+const IN_DESIGN: Ref = r("design", kinds::IN_DESIGN, "node", "design", false);
+
+impl Stored for DesignRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::DESIGN;
+    const REFS: &'static [Ref] = &[DESIGN_OF, store::UPDATED_BY];
+}
+impl Stored for PartRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::DESIGN_PART;
+    const REFS: &'static [Ref] = &[IN_DESIGN];
+}
+impl Stored for GroupRec {
+    const SPACE: ses_ports::SpaceDecl = spaces::DESIGN_ELEMENT;
+    const REFS: &'static [Ref] = &[IN_DESIGN];
 }
 
 fn member_edge(member: NodeRef, group: NodeRef) -> NewEdge {
@@ -182,39 +199,18 @@ impl DraftService {
         if id.space != spaces::DESIGN.id {
             return Err(bad("That is not a design"));
         }
-        self.graph
-            .get_json(&id)?
+        store::read::<DesignRec>(self.graph.as_ref(), id)?
             .ok_or_else(|| SesError::NotFound("Design not found".into()))
     }
 
     fn design_parts(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, PartRec)>> {
-        let mut out = Vec::new();
-        for n in self
-            .graph
-            .find(spaces::DESIGN_PART, "design", &id.to_string())?
-        {
-            if let Some(r) = self.graph.get_json::<PartRec>(&n)?
-                && r.design == id
-            {
-                out.push((n, r));
-            }
-        }
+        let mut out = store::under::<PartRec>(self.graph.as_ref(), id, &IN_DESIGN)?;
         out.sort_by_key(|(_, r)| r.order);
         Ok(out)
     }
 
     fn design_groups(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, GroupRec)>> {
-        let mut out = Vec::new();
-        for n in self
-            .graph
-            .find(spaces::DESIGN_ELEMENT, "design", &id.to_string())?
-        {
-            if let Some(r) = self.graph.get_json::<GroupRec>(&n)?
-                && r.design == id
-            {
-                out.push((n, r));
-            }
-        }
+        let mut out = store::under::<GroupRec>(self.graph.as_ref(), id, &IN_DESIGN)?;
         out.sort_by_key(|(_, r)| r.order);
         Ok(out)
     }
@@ -293,23 +289,16 @@ impl DraftService {
     pub fn list_designs(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<DesignSummary>> {
         self.access(p, project)?;
         let mut out = Vec::new();
-        for n in self
-            .graph
-            .find(spaces::DESIGN, "project", &project.to_string())?
-        {
-            if let Some(r) = self.graph.get_json::<DesignRec>(&n)?
-                && r.project == project
-            {
-                out.push(DesignSummary {
-                    id: n,
-                    name: r.name.clone(),
-                    parts: self.design_parts(n)?.len(),
-                    revision: r.revision,
-                    updated_at: r.updated_at,
-                });
-            }
+        for (n, r) in store::under::<DesignRec>(self.graph.as_ref(), project, &DESIGN_OF)? {
+            out.push(DesignSummary {
+                id: n,
+                name: r.name.clone(),
+                parts: self.design_parts(n)?.len(),
+                revision: r.revision,
+                updated_at: r.updated_at,
+            });
         }
-        out.sort_by(|a, b| a.name.cmp(&b.name));
+        out.sort_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
         Ok(out)
     }
 
@@ -340,7 +329,8 @@ impl DraftService {
             updated_at: now,
         };
         self.graph.apply(vec![
-            Op::put_json(id, &rec)?,
+            store::put(id, &rec)?,
+            Op::Link(store::edge(&store::UPDATED_BY, id, p.person)),
             Op::Link(NewEdge::new(
                 kinds::DESIGN_OF,
                 vec![
@@ -476,7 +466,7 @@ impl DraftService {
             let n = group_of[&g.id];
             let mut bare = g.clone();
             bare.parent = None;
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 n,
                 &GroupRec {
                     design: id,
@@ -509,7 +499,7 @@ impl DraftService {
             bare.place = None;
             bare.group = None;
             bare.rels = vec![];
-            ops.push(Op::put_json(
+            ops.push(store::put(
                 n,
                 &PartRec {
                     design: id,
@@ -553,7 +543,8 @@ impl DraftService {
         rec.revision += 1;
         rec.updated_by = Some(p.person);
         rec.updated_at = now_ms();
-        ops.push(Op::put_json(id, &rec)?);
+        ops.push(store::put(id, &rec)?);
+        store::set(self.graph.as_ref(), &store::UPDATED_BY, id, Some(p.person), &mut ops)?;
         self.graph.apply(ops)?;
         self.changes
             .changed(&crate::keys::design(id), rec.revision as u64);
@@ -587,4 +578,9 @@ impl DraftService {
         self.note(rec.project, p, &format!("Removed design {}", rec.name));
         Ok(())
     }
+}
+
+pub(super) fn legacy_converters() -> Vec<ses_ports::migrate::Converter> {
+    use super::legacy::of;
+    vec![of::<DesignRec>(), of::<PartRec>(), of::<GroupRec>()]
 }

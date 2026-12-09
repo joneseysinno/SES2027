@@ -126,9 +126,6 @@ impl Graph for FlakyGraph {
     fn list(&self, s: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
         self.inner.list(s)
     }
-    fn find(&self, s: SpaceDecl, field: &str, value: &str) -> GraphResult<Vec<NodeRef>> {
-        self.inner.find(s, field, value)
-    }
     fn find_tag(&self, s: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
         self.inner.find_tag(s, tag)
     }

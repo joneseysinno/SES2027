@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use ses_graph::GraphDb;
 use ses_ports::{
-    Graph, GraphExt, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Role, SesError, SuiteMeta,
+    Graph, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Role, SesError, SuiteMeta,
     spaces,
 };
 use suite_project::ProjectSuite;
@@ -40,7 +40,7 @@ fn person(w: &World, name: &str, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
         .apply(vec![
-            Op::put_json(node, &serde_json::json!({ "name": name })).unwrap(),
+            Op::Put { node, payload: vec![0], tags: vec![] },
         ])
         .unwrap();
     Principal {
@@ -415,10 +415,7 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
         "every node, relationship and number reads back"
     );
     // One node per element; relationships are edges, not fields.
-    let tree_nodes = w
-        .graph
-        .list_json::<serde_json::Value>(spaces::TREE_NODE)
-        .unwrap();
+    let tree_nodes = stored(&w, spaces::TREE_NODE);
     assert_eq!(tree_nodes.len(), tree.nodes.len());
     for (_, v) in &tree_nodes {
         for k in ["x", "y", "z", "at", "links", "rels"] {
@@ -474,9 +471,7 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
         .unwrap();
     assert_eq!(again.tree, smaller);
     assert_eq!(
-        w.graph
-            .list_json::<serde_json::Value>(spaces::TREE_NODE)
-            .unwrap()
+        stored(&w, spaces::TREE_NODE)
             .len(),
         smaller.nodes.len()
     );
@@ -641,10 +636,7 @@ fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
     assert_eq!(saved.tree, tree);
     assert_eq!(saved.view, view);
     // The region is one hyperedge from the region to its tree-node members.
-    let regions = w
-        .graph
-        .list_json::<serde_json::Value>(spaces::TREE_REGION)
-        .unwrap();
+    let regions = stored(&w, spaces::TREE_REGION);
     assert_eq!(regions.len(), 1);
     let edges = w
         .graph
@@ -656,10 +648,7 @@ fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
         Some("floor1.sheathing floor1.rimS floor1")
     );
     // Value links are edges: the header reads beam1, the function reads two nodes.
-    let values = w
-        .graph
-        .list_json::<serde_json::Value>(spaces::TREE_VALUE)
-        .unwrap();
+    let values = stored(&w, spaces::TREE_VALUE);
     assert_eq!(values.len(), 1);
     let reads = w
         .graph
@@ -667,10 +656,7 @@ fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
         .unwrap();
     assert_eq!(reads.len(), 2);
     // Pins live on the view, not on any tree node.
-    for (_, v) in w
-        .graph
-        .list_json::<serde_json::Value>(spaces::TREE_NODE)
-        .unwrap()
+    for (_, v) in stored(&w, spaces::TREE_NODE)
     {
         assert!(!v.to_string().contains("900"), "{v}");
     }
@@ -692,9 +678,7 @@ fn regions_function_nodes_value_links_and_the_view_are_graph_records() {
     assert_eq!(again.view, view);
     assert!(again.tree.regions.is_empty());
     assert!(
-        w.graph
-            .list_json::<serde_json::Value>(spaces::TREE_REGION)
-            .unwrap()
+        stored(&w, spaces::TREE_REGION)
             .is_empty()
     );
 }
@@ -751,10 +735,7 @@ fn details_are_graph_records_and_the_drawing_view_changes_the_building() {
         .unwrap();
     assert_eq!(saved.tree.details, tree.details);
     // One record, one hyperedge to the members it joins.
-    let details = w
-        .graph
-        .list_json::<serde_json::Value>(spaces::TREE_DETAIL)
-        .unwrap();
+    let details = stored(&w, spaces::TREE_DETAIL);
     assert_eq!(details.len(), 1);
     let edges = w
         .graph
@@ -911,10 +892,7 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert!(matches!(back.design.parts[0].body, Body::Block { .. }));
 
     // The place is an edge between the two part nodes, not a field.
-    let parts: Vec<NodeRef> = w
-        .graph
-        .find(spaces::DESIGN_PART, "design", &d.id.to_string())
-        .unwrap();
+    let parts: Vec<NodeRef> = in_design(&w, spaces::DESIGN_PART, d.id);
     assert_eq!(parts.len(), 2);
     let edges: Vec<_> = parts
         .iter()
@@ -926,7 +904,7 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
         .collect();
     assert!(!edges.is_empty());
     assert_eq!(edges[0].attr("face"), Some("top"));
-    let raw: serde_json::Value = w.graph.get_json(&parts[1]).unwrap().unwrap();
+    let raw = super::store::raw(&w.graph.get(&parts[1]).unwrap().unwrap()).unwrap();
     assert!(raw.get("place").is_none_or(|v| v.is_null()), "{raw}");
     let rel: Vec<_> = w
         .graph
@@ -936,10 +914,7 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert_eq!(rel[0].attr("kind"), Some("flush"));
     assert!(raw.get("rels").is_none(), "{raw}");
     // The element is in the assembly by an edge too.
-    let groups: Vec<NodeRef> = w
-        .graph
-        .find(spaces::DESIGN_ELEMENT, "design", &d.id.to_string())
-        .unwrap();
+    let groups: Vec<NodeRef> = in_design(&w, spaces::DESIGN_ELEMENT, d.id);
     assert_eq!(groups.len(), 2);
     let ins: usize = groups
         .iter()
@@ -953,7 +928,7 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     // E1 is in A1 (seen from both ends), and P1 and P2 are in E1.
     assert_eq!(ins, 4);
     for n in &groups {
-        let raw: serde_json::Value = w.graph.get_json(n).unwrap().unwrap();
+        let raw = super::store::raw(&w.graph.get(n).unwrap().unwrap()).unwrap();
         assert!(raw.get("parent").is_none_or(|v| v.is_null()), "{raw}");
     }
 
@@ -989,9 +964,32 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     w.draft.delete_design(&dft, d.id).unwrap();
     assert!(w.draft.list_designs(&eng, project).unwrap().is_empty());
     assert!(
-        w.graph
-            .find(spaces::DESIGN_PART, "design", &d.id.to_string())
-            .unwrap()
+        in_design(&w, spaces::DESIGN_PART, d.id)
             .is_empty()
     );
+}
+
+/// The stored records of a space, as plain values.
+fn stored(w: &World, space: ses_ports::SpaceDecl) -> Vec<(NodeRef, serde_json::Value)> {
+    w.graph
+        .list(space)
+        .unwrap()
+        .into_iter()
+        .map(|(n, b)| (n, super::store::raw(&b).expect("a drafting record")))
+        .collect()
+}
+
+/// A design's parts or groups (by their `draft.in_design` edges).
+fn in_design(w: &World, space: ses_ports::SpaceDecl, design: NodeRef) -> Vec<NodeRef> {
+    let mut out: Vec<NodeRef> = w
+        .graph
+        .edges_at(&design, Some(crate::kinds::IN_DESIGN))
+        .unwrap()
+        .into_iter()
+        .filter_map(|e| e.role("node"))
+        .filter(|n| n.space == space.id)
+        .collect();
+    out.sort();
+    out.dedup();
+    out
 }
