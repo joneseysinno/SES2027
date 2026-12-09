@@ -2,6 +2,10 @@
 //! and its walls (paired wall lines become one wall with a centerline and
 //! a thickness), stairs, doors and windows. Coordinates are ft from the
 //! south-west corner of the plan's main outline, north up.
+//!
+//! A `PlanWall` is a proposal of a wall system (`ses_building::Thing::Wall`).
+//! A door or a window on it is `OpeningKind::thing`. Accepting the proposal
+//! writes those things. This reader does not keep a wall of its own.
 
 use serde::Serialize;
 
@@ -56,6 +60,18 @@ pub const MIN_WALL_LEN: f64 = 1.0;
 pub enum OpeningKind {
     Door,
     Window,
+}
+
+impl OpeningKind {
+    /// The element this mark proposes. Framing answers either with a
+    /// header, trimmers, and kings. The door and the window stay different
+    /// elements because the architect sees them differently.
+    pub fn thing(self) -> ses_building::Thing {
+        match self {
+            OpeningKind::Door => ses_building::Thing::Door,
+            OpeningKind::Window => ses_building::Thing::Opening,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -666,6 +682,13 @@ fn main_outline(walls: &[PlanWall]) -> ([f64; 4], [f64; 2]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_on_a_plan_is_an_opening_element() {
+        assert_eq!(OpeningKind::Window.thing(), ses_building::Thing::Opening);
+        assert_eq!(OpeningKind::Door.thing(), ses_building::Thing::Door);
+        assert_eq!(OpeningKind::Window.thing().rank(), ses_building::Rank::Element);
+    }
 
     #[test]
     fn layer_names_match_loosely() {

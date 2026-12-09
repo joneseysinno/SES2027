@@ -20,7 +20,9 @@ use crate::frame::Frame;
 use crate::lvec::LVec3;
 use crate::pick::{Field, PartRef};
 
-/// Where a node sits in the place tree.
+/// Where a node sits in the place tree. The same four ranks as
+/// [`ses_building::Rank`]. This enum stays so a scene's JSON keeps the
+/// variant names it already sends (`"System"`, not `"system"`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Level {
     System,
@@ -28,6 +30,17 @@ pub enum Level {
     Element,
     #[default]
     Part,
+}
+
+impl Level {
+    pub fn rank(self) -> ses_building::Rank {
+        match self {
+            Level::System => ses_building::Rank::System,
+            Level::Assembly => ses_building::Rank::Assembly,
+            Level::Element => ses_building::Rank::Element,
+            Level::Part => ses_building::Rank::Part,
+        }
+    }
 }
 
 /// What it is made of, for its colour.

@@ -13,6 +13,7 @@ server = ["ses-ports/server", "dep:axum", "dep:tracing"]
 client = ["ses-ports/client"]
 
 [dependencies]
+ses-building = { workspace = true }
 ses-ports = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }

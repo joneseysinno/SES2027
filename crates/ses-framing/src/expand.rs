@@ -31,11 +31,25 @@ pub enum MemberKind {
     Tail,
     Rim,
     Blocking,
-    /// An interior support line (designed on its own).
+    /// An interior support line (the beam system, designed on its own).
     Beam,
 }
 
 impl MemberKind {
+    /// The catalog thing this derived member shows. A doubled joist and a
+    /// tail joist are both [`ses_building::Thing::Joist`]: the doubling and
+    /// the cut are roles, not new kinds. The beam is the beam system.
+    pub fn thing(self) -> ses_building::Thing {
+        match self {
+            Self::Joist | Self::Doubled | Self::Tail => ses_building::Thing::Joist,
+            Self::Trimmer => ses_building::Thing::Trimmer,
+            Self::Header => ses_building::Thing::Header,
+            Self::Rim => ses_building::Thing::Rim,
+            Self::Blocking => ses_building::Thing::Blocking,
+            Self::Beam => ses_building::Thing::Beam,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Joist => "Joist",
@@ -105,6 +119,8 @@ pub struct DetailUse {
     pub ratio: Option<f64>,
 }
 
+/// How serious a finding is. Not a place in the building
+/// ([`ses_building::Rank`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {

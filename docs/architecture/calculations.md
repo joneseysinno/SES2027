@@ -146,7 +146,7 @@ A method can describe its inputs (`Method::schema`) and draw itself from
 them (`Method::sketch`). `ses-calc-ui` turns that into the screen, so a new
 calculator needs no hand-written form. The retaining wall is the pilot
 (`calcs/retaining-wall/src/describe.rs`). Its hand-built "Classic" screen
-was removed in ADR 0034; the generated form is the only input screen.
+was removed in ADR 0035; the generated form is the only input screen.
 
 * **`Schema`** (`ses_calc::schema`): `groups` (id, label, note, `when`) and
   `inputs`. Each `InputSpec` is self-describing: `path` (JSON pointer into

@@ -307,7 +307,7 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
 
     for (name, wall) in [
         // The examples carry hand-test sizes; the run checks *your* sizes,
-        // so start from the optimizer's (as a new sheet does, ADR 0034).
+        // so start from the optimizer's (as a new sheet does, ADR 0035).
         ("Cantilever", rw::Inputs::cantilever_example().with_optimized_sizes()),
         ("Basement", rw::Inputs::default().with_optimized_sizes()),
     ] {

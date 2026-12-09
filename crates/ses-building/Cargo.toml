@@ -1,0 +1,11 @@
+[package]
+name = "ses-building"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The one catalog of the building: systems, assemblies, elements, and parts"
+
+[dependencies]
+serde = { workspace = true }

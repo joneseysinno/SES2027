@@ -53,8 +53,8 @@ pub struct Support {
     pub mark: String,
 }
 
-/// A hole through the floor (stair, chase), in ft from the floor's
-/// south-west corner.
+/// A hole through the floor system (stair, chase), in ft from the floor's
+/// south-west corner. The element is [`ses_building::Thing::Opening`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     pub name: String,
@@ -64,8 +64,9 @@ pub struct Opening {
     pub y1: f64,
 }
 
-/// An interior wall standing on this floor, as a line in ft from the
-/// floor's south-west corner.
+/// An interior wall system standing on this floor, as a line in ft from
+/// the floor's south-west corner. It is [`ses_building::Thing::Wall`],
+/// recorded here by the line the plan showed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WallAbove {
     pub name: String,

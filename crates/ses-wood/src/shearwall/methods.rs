@@ -23,6 +23,9 @@ impl DesignMethod {
     }
 }
 
+/// An opening in a shear-wall check. Check geometry for the method, not
+/// a window element. A window in the building is
+/// `ses_building::Thing::Opening` on the wall system.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     /// Distance from left end of wall to left edge of opening, ft.

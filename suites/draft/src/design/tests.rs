@@ -1,5 +1,13 @@
 use super::*;
+use ses_building::Rank;
 use ses_view::make::DrawPlane;
+
+#[test]
+fn a_group_level_is_a_catalog_rank() {
+    assert_eq!(GroupLevel::System.rank(), Rank::System);
+    assert_eq!(GroupLevel::Assembly.rank(), Rank::Assembly);
+    assert_eq!(GroupLevel::Element.rank(), Rank::Element);
+}
 
 fn ft(n: i64) -> Length {
     Length::feet(n)

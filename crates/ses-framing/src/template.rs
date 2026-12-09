@@ -20,6 +20,21 @@ pub enum LayerKind {
     Other,
 }
 
+impl LayerKind {
+    /// The catalog thing this layer is. `Other` is unnamed and must be
+    /// given a [`ses_building::Thing`] before it is stored as a member.
+    pub fn thing(self) -> Option<ses_building::Thing> {
+        match self {
+            Self::Finish => Some(ses_building::Thing::Finish),
+            Self::Sheathing => Some(ses_building::Thing::Sheathing),
+            Self::Joists => Some(ses_building::Thing::Joist),
+            Self::Insulation => Some(ses_building::Thing::Insulation),
+            Self::Ceiling => Some(ses_building::Thing::Ceiling),
+            Self::Other => None,
+        }
+    }
+}
+
 /// One layer of the build-up, top down.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Layer {

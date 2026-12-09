@@ -1,4 +1,4 @@
-# 0034 Retaining wall: your design is the sheet, the optimized design rides beside it; a page follows the run it shows
+# 0035 Retaining wall: your design is the sheet, the optimized design rides beside it; a page follows the run it shows
 
 Status: Accepted 2026-12-09 (aj: "changed the footing size but the result
 still calculated it and made it huge. 24 ft footing when a 3 ft should have

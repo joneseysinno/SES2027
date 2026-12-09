@@ -96,6 +96,10 @@ impl GroupLevel {
             GroupLevel::System => SceneLevel::System,
         }
     }
+
+    pub fn rank(self) -> ses_building::Rank {
+        self.scene().rank()
+    }
 }
 
 /// One of a part's own axes.

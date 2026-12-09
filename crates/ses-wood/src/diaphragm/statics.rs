@@ -4,7 +4,9 @@
 use serde::{Deserialize, Serialize};
 use ses_check::CalcError;
 
-/// Rectangular opening in the diaphragm plan.
+/// Rectangular opening in a diaphragm check. Check geometry for the
+/// method, not an opening element. An opening in the building is
+/// `ses_building::Thing::Opening`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Opening {
     /// Distance from the left free edge (or left end of the plan) to the near edge of the opening, ft.

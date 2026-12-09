@@ -1,8 +1,10 @@
-//! Framing systems (ADR 0015). A floor calls out a template ("F1": 11 7/8"
+//! Framing (ADR 0015). A floor system calls out a template ("F1": 11 7/8"
 //! I-joists at 16 in, its layers, details and rules); the floor stores only
 //! that call and what it changes. Members, details, checks, the lumber list,
-//! the fastener schedule and the framing plan are all derived, so an edit
-//! anywhere re-frames, re-checks and redraws the floor.
+//! the fastener schedule and the framing plan are derived views of
+//! [`ses_building::Thing`]s, so an edit anywhere re-frames, re-checks and
+//! redraws the floor. A derived header is [`ses_building::Thing::Header`].
+//! It is not a second header.
 
 pub mod detail;
 pub mod expand;
