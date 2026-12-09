@@ -96,8 +96,13 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             zones.zone_mode = calc_wood_lateral::diaphragm::NailingZoneMode::TwoZone;
             zones.zone_b_spacing = Some(calc_wood_lateral::diaphragm::NailSpacing::S6);
             zones.zone_a_length_ft = 4.0;
-            zones.earth[0].gamma_pcf = 90.0;
+            zones.earth[0].gamma_pcf = 150.0;
             out.push(Case::new("two_zone", to(zones)));
+            // The same basement on the conservative seismic earth basis.
+            out.push(Case::new(
+                "earth_seismic_basis",
+                to(In { earth_basis: calc_wood_lateral::diaphragm::EarthBasis::Seismic, ..In::three_lines_earth_example() }),
+            ));
         }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat

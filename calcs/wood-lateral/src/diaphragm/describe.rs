@@ -212,6 +212,18 @@ pub fn schema() -> Schema {
         )
         .help("γ: equivalent fluid pressure (at rest, since the diaphragm stops the wall top from moving). Soil h: retained height above the wall's base support. Wall L: base support to this diaphragm. q: lateral pressure from surcharge. The top reaction is γh³/(6L) + qh²/(2L).")
         .code(asce("2.4.1", "Basic combinations")),
+        InputSpec::new(
+            "/earth_basis",
+            "Earth allowable basis",
+            "earth",
+            Kind::choice(&[
+                ("wind", "Wind basis: vn/2.0 × 0.9/1.6"),
+                ("seismic", "Seismic basis: vn/2.8 × 0.9/1.6 (conservative)"),
+            ]),
+        )
+        .help("SDPWS 4.1.4 gives the ASD factor for wind (2.0) and seismic (2.8) only; soil is your call. 0.9/1.6 moves the 10-minute table value to permanent duration (NDS Table 2.3.2).")
+        .code(sdpws("4.1.4", "Shear capacity"))
+        .drives(GOV),
         table(
             "/point_loads",
             "Point loads",

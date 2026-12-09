@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -24,6 +24,7 @@
         "to_ft": null
       }
     ],
+    "earth_basis": "wind",
     "framing_face": "two_inch",
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
@@ -87,7 +88,7 @@
           "basis": "flexible",
           "chord_lb": 666.6666666666666,
           "name": "1.0H",
-          "ratio": 0.40969364426154553,
+          "ratio": 0.2926383173296754,
           "reactions_lb": [
             2000.0,
             2000.0
@@ -97,7 +98,7 @@
       ],
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.0,
-      "demand_capacity_ratio": 0.40969364426154553,
+      "demand_capacity_ratio": 0.3333333333333333,
       "distribution": "flexible",
       "ga_kip_in": 25.0,
       "governing_combination": "1.0H",
@@ -253,10 +254,10 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.40969364426154553,
-            "text": "66.7 / 162.7 = 0.41"
+            "ratio": 0.2926383173296754,
+            "text": "66.7 / 227.8 = 0.29"
           },
-          "formula": "v_allow,earth = (vn,adj / 2.8) × (CD_perm / CD_short); demand from 1.0H",
+          "formula": "v_allow,earth = (vn,adj / 2.0) × (CD_perm / CD_short) = (810 / 2.0) × (0.9 / 1.6), wind basis vn/2.0 × 0.9/1.6; demand from 1.0H",
           "n": "3.4",
           "note": "",
           "refs": [
@@ -264,11 +265,11 @@
               "confirm": true,
               "loc": "SDPWS 2021 4.1.4",
               "source": "Awc",
-              "title": "ASD reduction for permanent earth pressure"
+              "title": "ASD reduction for permanent earth pressure (basis chosen by the engineer; SDPWS 4.1.4 gives 2.0 wind, 2.8 seismic)"
             }
           ],
-          "result": "D/C = 0.41",
-          "subst": "v_demand = 66.7 plf; v_allow = 162.7 plf",
+          "result": "D/C = 0.29",
+          "subst": "v_demand = 66.7 plf; v_allow = 227.8 plf",
           "title": "Earth unit shear (ASD)"
         },
         {
@@ -412,7 +413,7 @@
           "title": "Open-front / cantilever"
         }
       ],
-      "v_allow_earth_plf": 162.72321428571428,
+      "v_allow_earth_plf": 227.8125,
       "v_allow_seismic_plf": 289.2857142857143,
       "v_allow_wind_plf": 405.0,
       "v_earth_plf": 66.66666666666667,
@@ -424,12 +425,12 @@
     "governing": [
       {
         "label": "Diaphragm",
-        "ratio": 0.40969364426154553,
+        "ratio": 0.3333333333333333,
         "ok": true
       },
       {
         "label": "Sheathing",
-        "ratio": 0.40969364426154553,
+        "ratio": 0.2926383173296754,
         "ok": true
       },
       {

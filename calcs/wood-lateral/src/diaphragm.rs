@@ -9,7 +9,7 @@ pub const ID: &str = "wood_diaphragm";
 
 pub use ses_check::{Check, CodeRef, Source, Step};
 pub use ses_wood::diaphragm::{
-    ChordSplice, ComboRow, CommonNail, Distribution, EarthLoad, FramingFace, FreeBody,
+    ChordSplice, ComboRow, CommonNail, Distribution, EarthBasis, EarthLoad, FramingFace, FreeBody,
     LineLoadKind, LineResult, NailSpacing, NailingZoneMode, Opening, PanelCase, PanelGrade,
     PanelMaterial, PanelThickness, PointLoad, SeismicLoad, WallLine, WallSegment, WindLoad,
     WoodDiaphragmInput, WoodDiaphragmResult, default_label, evaluate as evaluate_wood_diaphragm,
@@ -68,7 +68,9 @@ impl Method for WoodDiaphragm {
     fn version(&self) -> MethodVersion {
         // 3.0.0 (2026-12-09): Zone A and Open front get their own ratios,
         // and a Zone B denser than Zone A fails. Inputs are unchanged.
-        MethodVersion::new(3, 0, 0)
+        // 4.0.0 (2026-12-09): earth allowable basis is a choice, default the
+        // wind basis vn/2.0 × 0.9/1.6 (2.0/3.0 used vn/2.8 for everyone).
+        MethodVersion::new(4, 0, 0)
     }
 
     fn blank(&self) -> Value {
@@ -84,7 +86,8 @@ impl Method for WoodDiaphragm {
         if from < MethodVersion::new(2, 0, 0) {
             v = migrate_v1_1_to_v2_0(v)?;
         }
-        // 2.0 -> 3.0: same input.
+        // 2.0 -> 3.0 -> 4.0: same input. 4.0 adds earth_basis, which reads
+        // as the wind basis when absent (aj's practice, and what 1.x used).
         Ok(v)
     }
 
@@ -545,8 +548,9 @@ mod tests {
     fn two_zones_fill_and_respond() {
         let mut i = WoodDiaphragmInput::three_lines_earth_example();
         i.boundary_spacing = NailSpacing::S4;
-        // Earth shear between the 6 in (163 plf) and 4 in (217 plf) capacities.
-        i.earth[0].gamma_pcf = 90.0;
+        // Earth shear (300 plf) between the 6 in (228 plf) and 4 in (304 plf)
+        // capacities on the default wind basis.
+        i.earth[0].gamma_pcf = 150.0;
         let n = apply(&i, "/zone_mode", serde_json::json!("two_zone"));
         assert_eq!(n.zone_b_spacing, Some(NailSpacing::S6), "Zone B filled with the next lighter");
         assert!(n.zone_a_length_ft >= 1.0, "Zone A length filled: {}", n.zone_a_length_ft);
@@ -556,8 +560,9 @@ mod tests {
 
         // A short Zone A fails; tightening Zone B shortens what is needed.
         let short = apply(&n, "/zone_a_length_ft", serde_json::json!(0.5));
-        let z6 = chip(&evaluate_wood_diaphragm(&short).unwrap(), "Zone A");
-        assert!(z6 > 1.0, "{z6}");
+        let rr = evaluate_wood_diaphragm(&short).unwrap();
+        let z6 = chip(&rr, "Zone A");
+        assert!(z6 > 1.0, "{z6} earth {} / {} req {}", rr.v_earth_plf, rr.v_allow_earth_plf, rr.zone_a_required_ft);
         let mut tighter = short.clone();
         tighter.boundary_spacing = NailSpacing::S2_5;
         tighter.framing_face = FramingFace::ThreeInch;

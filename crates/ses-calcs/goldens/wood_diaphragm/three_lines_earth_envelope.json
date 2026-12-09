@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -24,6 +24,7 @@
         "to_ft": 30.0
       }
     ],
+    "earth_basis": "wind",
     "framing_face": "two_inch",
     "framing_grade": "No2",
     "framing_species": "DougFirLarch",
@@ -190,7 +191,7 @@
           "basis": "flexible",
           "chord_lb": 900.0,
           "name": "1.0H",
-          "ratio": 0.7374485596707819,
+          "ratio": 0.5267489711934157,
           "reactions_lb": [
             3600.0,
             3600.0,
@@ -202,7 +203,7 @@
           "basis": "rigid",
           "chord_lb": 1600.0,
           "name": "1.0H",
-          "ratio": 0.9832647462277092,
+          "ratio": 0.7023319615912208,
           "reactions_lb": [
             4800.0,
             1200.0,
@@ -333,10 +334,10 @@
       ],
       "deflection_cantilever_in": 0.0,
       "deflection_simple_in": 0.013618892045454545,
-      "demand_capacity_ratio": 0.9832647462277092,
+      "demand_capacity_ratio": 0.7339820662768031,
       "distribution": "envelope",
       "ga_kip_in": 25.0,
-      "governing_combination": "1.0H",
+      "governing_combination": "0.7E + 1.0H",
       "lines": [
         {
           "collector_lb": 669.4736842105262,
@@ -437,7 +438,7 @@
               "title": "Accidental torsion"
             }
           ],
-          "result": "Governing 1.0H (rigid): R = A 4800, B 1200, C 1200 lb",
+          "result": "Governing 0.7E + 1.0H (rigid, −5% torsion): R = A 6370, B 1733, C 2436 lb",
           "subst": "Rigidity k = A 24.0, B 10.0, C 30.0; x_R = 32.81 ft",
           "title": "Load to the wall lines"
         },
@@ -562,10 +563,10 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.9832647462277092,
-            "text": "160.0 / 162.7 = 0.98"
+            "ratio": 0.7023319615912208,
+            "text": "160.0 / 227.8 = 0.70"
           },
-          "formula": "v_allow,earth = (vn,adj / 2.8) × (CD_perm / CD_short); demand from 1.0H",
+          "formula": "v_allow,earth = (vn,adj / 2.0) × (CD_perm / CD_short) = (810 / 2.0) × (0.9 / 1.6), wind basis vn/2.0 × 0.9/1.6; demand from 1.0H",
           "n": "3.4",
           "note": "",
           "refs": [
@@ -573,11 +574,11 @@
               "confirm": true,
               "loc": "SDPWS 2021 4.1.4",
               "source": "Awc",
-              "title": "ASD reduction for permanent earth pressure"
+              "title": "ASD reduction for permanent earth pressure (basis chosen by the engineer; SDPWS 4.1.4 gives 2.0 wind, 2.8 seismic)"
             }
           ],
-          "result": "D/C = 0.98",
-          "subst": "v_demand = 160.0 plf; v_allow = 162.7 plf",
+          "result": "D/C = 0.70",
+          "subst": "v_demand = 160.0 plf; v_allow = 227.8 plf",
           "title": "Earth unit shear (ASD)"
         },
         {
@@ -721,7 +722,7 @@
           "title": "Open-front / cantilever"
         }
       ],
-      "v_allow_earth_plf": 162.72321428571428,
+      "v_allow_earth_plf": 227.8125,
       "v_allow_seismic_plf": 289.2857142857143,
       "v_allow_wind_plf": 405.0,
       "v_earth_plf": 160.0,
@@ -733,12 +734,12 @@
     "governing": [
       {
         "label": "Diaphragm",
-        "ratio": 0.9832647462277092,
+        "ratio": 0.7339820662768031,
         "ok": true
       },
       {
         "label": "Sheathing",
-        "ratio": 0.9832647462277092,
+        "ratio": 0.7023319615912208,
         "ok": true
       },
       {

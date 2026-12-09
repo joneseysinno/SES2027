@@ -32,8 +32,10 @@ Decision (method 2.0.0, major: numbers change):
   diaphragm deflection with 2 × the wall-line drift (ASCE 7-22 12.3.1.3).
 * **Combinations** add `0.6H − 0.6W` and `0.6H − 0.7E` (H at 0.6 where it
   resists, ASCE 7-22 2.4) since partial loads make sign matter.
-* **Earth allowable fixed**: `(vn/2.8)×(0.9/1.6)`, the AWC/PWF basis
-  (seismic nominal × 0.281). 1.1 used vn/2.0, 1.4 times that basis.
+* **Earth allowable**: 2.0 changed it to `(vn/2.8)×(0.9/1.6)` and called
+  the earlier vn/2.0 a bug. That was wrong: no provision requires 2.8 for
+  soil. See the 4.0.0 addendum below; the basis is now the engineer's
+  choice, wind (vn/2.0) by default.
 * **Zone A** is read off the shear diagram (every x where v exceeds the
   Zone B allowable), not a triangle formula.
 * **The page is derived**: the input screen is `CalcForm` built from
@@ -82,3 +84,21 @@ desktop app before fixing:
 
 Version 3.0.0 because ratios and one pass/fail changed; the input is the
 same, so 2.0 → 3.0 migration is the identity.
+
+## Addendum 2026-12-09: earth allowable basis is a choice (method 4.0.0)
+
+aj pushed back on 2.0's earth allowable. SDPWS 2021 4.1.4 gives the ASD
+factor ΩD = 2.0 for wind and 2.8 for seismic and says nothing about soil.
+The 2.8 came from an inference about the old PWF basis (the seismic
+nominal × 0.281), not from a provision, and calling the earlier vn/2.0 a
+bug was a mistake. aj's practice treats earth as a sustained, non-seismic
+load: vn/2.0 for the ASD factor, times 0.9/1.6 to move the 10-minute table
+value to permanent duration (NDS Table 2.3.2).
+
+* New input `earth_basis` in the Earth pod: **wind** `vn/2.0 × 0.9/1.6`
+  (default) or **seismic** `vn/2.8 × 0.9/1.6` (conservative).
+* Step 3.4 shows the chosen factor with the numbers substituted, and the
+  Zone A length uses the same basis for Zone B's earth allowable.
+* 4.0.0 because the default earth allowable rises by 1.4 against 2.0/3.0.
+  The input migrates unchanged (an absent `earth_basis` reads as wind, which
+  is also what 1.x used); saved runs go through the reviewed upgrade.

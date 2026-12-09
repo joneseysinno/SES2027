@@ -14,20 +14,18 @@ pub fn asd_capacities(vn: f64, g: f64) -> (f64, f64, f64) {
     (vn_adj, vn_adj / 2.0, vn_adj / 2.8)
 }
 
-/// Permanent (earth) ASD capacity: `(vn/2.8)×(CD_permanent / CD_ten_minutes)`.
+/// Permanent (earth) ASD capacity: `(vn/ΩD)×(CD_permanent / CD_ten_minutes)`.
 ///
-/// SDPWS nominal unit shear is on a 10-minute basis. The AWC / PWF basis for
-/// soil loads is the *seismic* nominal value times 0.281 = (0.9/1.6)/2.0.
-/// SDPWS 2015 tabulated vs and vw = 1.4 vs with ΩD = 2.0 for both; SDPWS 2021
-/// tabulates one vn (= the old vw) and keeps seismic ASD unchanged by using
-/// ΩD = 2.8, so the old vs = vn/1.4 and the soil allowable is
-/// `(vn/1.4)×0.281 = (vn/2.8)×(0.9/1.6)`. (Up to method 1.1 this used vn/2.0,
-/// which is 1.4 times the PWF basis.)
-pub fn earth_allowable(vn_adj: f64, cd_permanent: f64, cd_ten_minutes: f64) -> f64 {
-    if cd_ten_minutes <= 0.0 {
+/// SDPWS nominal unit shear is on a 10-minute (short) basis; 0.9/1.6 moves
+/// it to permanent duration (NDS Table 2.3.2). SDPWS 2021 4.1.4 gives ΩD =
+/// 2.0 for wind and 2.8 for seismic and says nothing about soil, so the
+/// engineer picks the basis (`EarthBasis`): wind (2.0, the office default,
+/// earth as a sustained non-seismic load) or seismic (2.8, conservative).
+pub fn earth_allowable(vn_adj: f64, omega_d: f64, cd_permanent: f64, cd_ten_minutes: f64) -> f64 {
+    if cd_ten_minutes <= 0.0 || omega_d <= 0.0 {
         return 0.0;
     }
-    (vn_adj / 2.8) * (cd_permanent / cd_ten_minutes)
+    (vn_adj / omega_d) * (cd_permanent / cd_ten_minutes)
 }
 
 /// NDS Table 2.3.2 load-duration factors used by the diaphragm.
@@ -397,7 +395,7 @@ pub struct SheathingDemand {
     pub step_n: &'static str,
     pub v_demand_plf: f64,
     pub v_allow_plf: f64,
-    pub formula: &'static str,
+    pub formula: String,
     pub ref_title: &'static str,
 }
 
@@ -439,7 +437,7 @@ pub fn sheathing_demand_step(d: &SheathingDemand) -> (Step, f64, bool) {
             n: d.step_n.into(),
             title: format!("{} unit shear (ASD)", d.label),
             refs: vec![awc_confirm("SDPWS 2021 4.1.4", d.ref_title)],
-            formula: d.formula.into(),
+            formula: d.formula.clone(),
             subst: format!(
                 "v_demand = {:.1} plf; v_allow = {:.1} plf",
                 d.v_demand_plf, d.v_allow_plf
@@ -476,7 +474,7 @@ pub fn sheathing_steps(
         step_n: "3.2",
         v_demand_plf: v_wind_plf,
         v_allow_plf: v_wind_allow,
-        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W",
+        formula: "v_allow,wind = vn,adj / 2.0; demand from 0.6W".into(),
         ref_title: "ASD reduction factor 2.0 for wind",
     });
     steps.push(sw);
@@ -485,7 +483,7 @@ pub fn sheathing_steps(
         step_n: "3.3",
         v_demand_plf: v_seis_plf,
         v_allow_plf: v_seis_allow,
-        formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E",
+        formula: "v_allow,seis = vn,adj / 2.8; demand from 0.7E".into(),
         ref_title: "ASD reduction factor 2.8 for seismic",
     });
     steps.push(se);
