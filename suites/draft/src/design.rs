@@ -214,7 +214,7 @@ pub enum Body {
         depth: String,
     },
     /// A shape by name (`W12x26`, `HSS6x6x1/4`, `L4x4x1/2`, `2x10`; see
-    /// `ses_shapes`) running `length` along its own x, y or z (ADR 0031).
+    /// `ses_shapes`) running `length` along its own x, y or z (ADR 0032).
     /// Along x or y its depth stands up (+z) and its width is across;
     /// along z (a column) its width is along x and its depth along y.
     Section {

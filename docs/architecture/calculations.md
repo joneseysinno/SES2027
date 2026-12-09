@@ -154,7 +154,8 @@ calculator needs no hand-written form. The retaining wall is the pilot
   min, max, optional }`, `Choice`, `Toggle`, `Text`, `Table { columns }`),
   `advanced` (behind "More inputs"), `when` (visibility condition on another
   input), `code` (clause refs), `sketch` (the drawing item that shows it) and
-  `drives` (labels of the governing checks it moves).
+  `drives` (labels of the governing checks it moves). An optional table
+  number column (`optional: true`) clears to null when emptied.
 * **Code clauses** are `ClauseRef { code, loc, title }` with an `address()`
   of `code:{code}/{loc}`. Today that is text for the info pane. When the
   design codes become graph nodes, the address is what an input will link
@@ -169,6 +170,13 @@ calculator needs no hand-written form. The retaining wall is the pilot
   dimensions, arrows and labels in model units (ft, y up). An item that
   shows an input names its path; clicking it focuses the field, and
   focusing the field highlights it. `warnings` are drawn under it.
+* **Pictures in pods** (`Method::views` → `Vec<View>`): named sketches
+  (a plan, a free body diagram, a section). A group with `view: Some(id)`
+  draws that picture full width (`Wide`) at the top of its pod, above the
+  inputs, so the picture sits in the pod whose
+  inputs it shows; a group with a view but no inputs still shows. The
+  wood diaphragm is the first page built this way (ADR 0032). A view may
+  evaluate the method (the free body needs reactions); keep it cheap.
 * **`Method::edit(&mut Value, path, new)`** applies one edit. The default
   just sets the value; override it when inputs are tied together (picking a
   soil preset, a wall type that implies a pressure mode). The form never
@@ -179,8 +187,9 @@ calculator needs no hand-written form. The retaining wall is the pilot
   each one a collapsible pod. The sketch is a full-width drawing above
   them. Inputs sit in one centered column, one field per row (ADR 0030).
   A group the description leaves out of `columns` is still shown.
-* **Server**: `GET /api/calc/methods/{id}/schema` and
-  `POST /api/calc/methods/{id}/sketch` (body: input JSON) serve the same
+* **Server**: `GET /api/calc/methods/{id}/schema`,
+  `POST /api/calc/methods/{id}/sketch` and `POST /api/calc/methods/{id}/views`
+  (body: input JSON) serve the same
   descriptions, for the web and mobile shells.
 * `schema.validate(&input)` returns the problems the form shows per field
   (limits, missing required values). It does not replace the method's own

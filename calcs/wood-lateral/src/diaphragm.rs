@@ -9,15 +9,41 @@ pub const ID: &str = "wood_diaphragm";
 
 pub use ses_check::{Check, CodeRef, Source, Step};
 pub use ses_wood::diaphragm::{
-    ChordSplice, CommonNail, FramingFace, LineLoad, LineLoadKind, LoadEntryMode, NailSpacing,
-    NailingZoneMode, Opening, PanelCase, PanelGrade, PanelMaterial, PanelThickness, WallLine,
-    WallSegment, WoodDiaphragmInput, WoodDiaphragmResult, evaluate as evaluate_wood_diaphragm,
+    ChordSplice, ComboRow, CommonNail, Distribution, EarthLoad, FramingFace, FreeBody,
+    LineLoadKind, LineResult, NailSpacing, NailingZoneMode, Opening, PanelCase, PanelGrade,
+    PanelMaterial, PanelThickness, PointLoad, SeismicLoad, WallLine, WallSegment, WindLoad,
+    WoodDiaphragmInput, WoodDiaphragmResult, default_label, evaluate as evaluate_wood_diaphragm,
 };
+
+mod describe;
+pub use describe::{schema, views};
 pub use ses_wood::{Grade, Nominal, Species};
 
 /// The diaphragm ratio the page header shows and QC reads.
 pub fn governing(result: &WoodDiaphragmResult) -> Vec<Governing> {
-    vec![Governing::new("Diaphragm", result.demand_capacity_ratio, result.passes)]
+    let mut out = vec![Governing::new("Diaphragm", result.demand_capacity_ratio, result.passes)];
+    let parts: [(&str, fn(&str) -> bool); 4] = [
+        ("Sheathing", |n| n.starts_with("3.")),
+        ("Aspect", |n| n.starts_with("2.")),
+        ("Chord", |n| n == "4.2"),
+        ("Collector", |n| n == "4.3"),
+    ];
+    for (label, of) in parts {
+        let worst = result
+            .steps
+            .iter()
+            .filter(|s| of(&s.n))
+            .filter_map(|s| s.check.as_ref())
+            .filter_map(|c| c.ratio.map(|r| (r, c.ok)))
+            .fold(None::<(f64, bool)>, |acc, (r, ok)| match acc {
+                Some((a, aok)) if a >= r => Some((a, aok)),
+                _ => Some((r, ok)),
+            });
+        if let Some((r, ok)) = worst {
+            out.push(Governing::new(label, r, ok));
+        }
+    }
+    out
 }
 
 pub struct WoodDiaphragm;
@@ -32,11 +58,11 @@ impl Method for WoodDiaphragm {
     }
 
     fn description(&self) -> &'static str {
-        "Wood structural panel diaphragm (SDPWS 2021 / NDS 2024), ASD wind, seismic, and earth."
+        "Wood structural panel diaphragm (SDPWS 2021 / NDS 2024): wind, seismic and earth over any number of wall lines, flexible, rigid or both."
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 1, 0)
+        MethodVersion::new(2, 0, 0)
     }
 
     fn blank(&self) -> Value {
@@ -49,7 +75,25 @@ impl Method for WoodDiaphragm {
         if from < MethodVersion::new(1, 1, 0) {
             v = migrate_v1_0_to_v1_1(v)?;
         }
+        if from < MethodVersion::new(2, 0, 0) {
+            v = migrate_v1_1_to_v2_0(v)?;
+        }
         Ok(v)
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn sketch(&self, input: &Value) -> Option<ses_calc::Sketch> {
+        let i: WoodDiaphragmInput = serde_json::from_value(input.clone()).ok()?;
+        Some(describe::plan(&i))
+    }
+
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        serde_json::from_value::<WoodDiaphragmInput>(input.clone())
+            .map(|i| describe::views(&i))
+            .unwrap_or_default()
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
@@ -155,6 +199,68 @@ fn migrate_v1_0_to_v1_1(input: Value) -> Result<Value, CalcError> {
     Ok(Value::Object(obj))
 }
 
+/// 1.1 → 2.0: typed `line_loads` (plf or psf×depth, with tip loads) become
+/// wind / seismic / earth rows (their plf kept as the row's extra plf) and
+/// point loads at the ends; each wall line gets a label and its nested
+/// segments move to `wall_segments`, linked to the line by that label.
+/// Numbers change in 2.0 (earth allowable on the seismic basis, ASCE 7 H at
+/// 0.6 where it resists), hence the major bump.
+fn migrate_v1_1_to_v2_0(input: Value) -> Result<Value, CalcError> {
+    let Value::Object(mut obj) = input else {
+        return Err(CalcError::Invalid("wood_diaphragm migrate expected an object".into()));
+    };
+    let depth = obj.get("depth_ft").and_then(Value::as_f64).unwrap_or(30.0);
+    let length = obj.get("length_ft").and_then(Value::as_f64).unwrap_or(40.0);
+    let psf = obj.get("load_mode").and_then(Value::as_str) == Some("psf");
+    let mut wind = Vec::new();
+    let mut seismic = Vec::new();
+    let mut earth = Vec::new();
+    let mut points = Vec::new();
+    if let Some(Value::Array(loads)) = obj.remove("line_loads") {
+        for l in loads {
+            let kind = l.get("kind").and_then(Value::as_str).unwrap_or("wind").to_string();
+            let x = l.get("intensity").and_then(Value::as_f64).unwrap_or(0.0);
+            let w = if psf { x * depth } else { x };
+            match kind.as_str() {
+                "seismic" => seismic.push(serde_json::json!({ "coef": 1.0, "dead_psf": 0.0, "wall_plf": w })),
+                "earth" => earth.push(serde_json::json!({ "gamma_pcf": 0.0, "h_ft": 0.0, "span_ft": 0.0, "add_plf": w })),
+                _ => wind.push(serde_json::json!({ "p_psf": 0.0, "h_ft": 0.0, "add_plf": w })),
+            }
+            for (key, at) in [("tip_left_lb", 0.0), ("tip_right_lb", length)] {
+                let p = l.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+                if p != 0.0 {
+                    points.push(serde_json::json!({ "kind": kind, "p_lb": p, "x_ft": at }));
+                }
+            }
+        }
+    }
+    obj.remove("load_mode");
+    let mut segments = Vec::new();
+    if let Some(Value::Array(lines)) = obj.get_mut("wall_lines") {
+        for (i, line) in lines.iter_mut().enumerate() {
+            let Value::Object(m) = line else { continue };
+            let label = default_label(i);
+            m.entry("label").or_insert(Value::String(label.clone()));
+            if let Some(Value::Array(segs)) = m.remove("segments") {
+                for s in segs {
+                    segments.push(serde_json::json!({
+                        "line": label,
+                        "y_ft": s.get("y_ft").and_then(Value::as_f64).unwrap_or(0.0),
+                        "length_ft": s.get("length_ft").and_then(Value::as_f64).unwrap_or(0.0),
+                    }));
+                }
+            }
+        }
+    }
+    obj.insert("wall_segments".into(), Value::Array(segments));
+    obj.insert("wind".into(), Value::Array(wind));
+    obj.insert("seismic".into(), Value::Array(seismic));
+    obj.insert("earth".into(), Value::Array(earth));
+    obj.insert("point_loads".into(), Value::Array(points));
+    obj.entry("distribution").or_insert(Value::String("flexible".into()));
+    Ok(Value::Object(obj))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -206,11 +312,10 @@ mod tests {
         assert_eq!(parsed.wall_lines.len(), 2);
         assert!((parsed.wall_lines[0].x_ft - 0.0).abs() < 1e-9);
         assert!((parsed.wall_lines[1].x_ft - 40.0).abs() < 1e-9);
-        assert_eq!(parsed.line_loads.len(), 2);
-        assert_eq!(parsed.line_loads[0].kind, LineLoadKind::Wind);
-        assert!((parsed.line_loads[0].intensity - 120.0).abs() < 1e-9);
-        assert_eq!(parsed.line_loads[1].kind, LineLoadKind::Seismic);
-        assert!((parsed.line_loads[1].intensity - 80.0).abs() < 1e-9);
+        assert_eq!(parsed.wind.len(), 1);
+        assert!((parsed.wind[0].w_plf() - 120.0).abs() < 1e-9);
+        assert_eq!(parsed.seismic.len(), 1);
+        assert!((parsed.seismic[0].w_plf(30.0) - 80.0).abs() < 1e-9);
         let r = evaluate_wood_diaphragm(&parsed).unwrap();
         assert!((r.v_wind_plf - 48.0).abs() < 0.1);
     }
@@ -247,6 +352,76 @@ mod tests {
         assert!((parsed.length_ft - 32.0).abs() < 1e-9);
         assert!((parsed.wall_lines[0].x_ft - 0.0).abs() < 1e-9);
         assert!((parsed.wall_lines[1].x_ft - 20.0).abs() < 1e-9);
-        assert_eq!(parsed.wall_lines[0].segments.len(), 1);
+        assert_eq!(parsed.wall_segments.len(), 2);
+        assert_eq!(parsed.wall_segments[1].line, "B");
+        assert!(evaluate_wood_diaphragm(&parsed).is_ok());
+    }
+
+    #[test]
+    fn migrate_v1_1_moves_loads_tips_and_segments() {
+        let old = serde_json::json!({
+            "depth_ft": 20.0, "length_ft": 50.0, "load_mode": "psf",
+            "line_loads": [
+                { "kind": "earth", "intensity": 5.0, "tip_left_lb": 0.0, "tip_right_lb": 300.0 },
+                { "kind": "wind", "intensity": 2.0 }
+            ],
+            "wall_lines": [
+                { "x_ft": 0.0, "segments": [{ "y_ft": 0.0, "length_ft": 8.0 }] },
+                { "x_ft": 25.0, "segments": [] },
+                { "x_ft": 50.0, "segments": [{ "y_ft": 2.0, "length_ft": 6.0 }] }
+            ],
+            "blocked": true, "panel_grade": "rated_sheathing", "panel_material": "osb",
+            "thickness": "t15_32", "nail": "n10d", "panel_case": "case1", "framing_face": "two_inch",
+            "boundary_spacing": "s6", "zone_mode": "uniform", "framing_species": "DougFirLarch",
+            "chord_nominal": "N2x6", "omega0": 1.0
+        });
+        let v = WoodDiaphragm.migrate(MethodVersion::new(1, 1, 0), old).unwrap();
+        let i: WoodDiaphragmInput = serde_json::from_value(v).unwrap();
+        assert!((i.earth[0].w_plf().unwrap() - 100.0).abs() < 1e-9);
+        assert!((i.wind[0].w_plf() - 40.0).abs() < 1e-9);
+        assert_eq!(i.point_loads.len(), 1);
+        assert!((i.point_loads[0].x_ft - 50.0).abs() < 1e-9);
+        assert_eq!(i.labels(), vec!["A", "B", "C"]);
+        assert_eq!(i.wall_segments.len(), 2);
+        assert_eq!(i.wall_segments[1].line, "C");
+        assert!(evaluate_wood_diaphragm(&i).is_ok());
+    }
+
+    #[test]
+    fn every_schema_path_is_in_the_input() {
+        let s = schema();
+        let v = serde_json::to_value(WoodDiaphragmInput::three_lines_earth_example()).unwrap();
+        for spec in &s.inputs {
+            let at = v.pointer(&spec.path);
+            assert!(at.is_some(), "{} not in the input", spec.path);
+            if let ses_calc::schema::Kind::Table { columns, blank } = &spec.kind {
+                for c in columns {
+                    assert!(blank.pointer(&c.path).is_some(), "{}{} not in the blank row", spec.path, c.path);
+                }
+                let mut rows = at.unwrap().as_array().cloned().unwrap_or_default();
+                rows.push(blank.clone());
+                let mut probe = v.clone();
+                ses_calc::schema::set(&mut probe, &spec.path, Value::Array(rows));
+                serde_json::from_value::<WoodDiaphragmInput>(probe)
+                    .unwrap_or_else(|e| panic!("blank row of {} does not parse: {e}", spec.path));
+            }
+        }
+        assert!(s.validate(&v).is_empty(), "{:?}", s.validate(&v));
+    }
+
+    #[test]
+    fn every_example_draws_its_pictures() {
+        for i in [
+            WoodDiaphragmInput::simple_example(),
+            WoodDiaphragmInput::open_front_example(),
+            WoodDiaphragmInput::three_lines_earth_example(),
+        ] {
+            let v = views(&i);
+            assert_eq!(v.len(), 3);
+            assert!(!v[0].sketch.items.is_empty());
+            assert!(!v[1].sketch.items.is_empty(), "{:?}", v[1].sketch.warnings);
+        }
+        let v = views(&WoodDiaphragmInput::three_lines_earth_example());
+        assert!(v[2].sketch.items.len() > 5);
     }
 }

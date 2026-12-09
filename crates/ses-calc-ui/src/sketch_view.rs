@@ -12,6 +12,7 @@ const CSS: &str = r#"
 .sk .r-soil { fill: #e3cfa6; stroke: none; opacity: .75; }
 .sk .r-structure { fill: #5d6670; stroke: #333; }
 .sk .r-snow { fill: #cfe3f7; stroke: #6a9cc9; opacity: .9; }
+.sk .r-diagram { fill: #f4d9b0; stroke: #b9770e; opacity: .85; }
 .sk .l-ground { stroke: #7a5b2e; }
 .sk .l-outline { stroke: #333; }
 .sk .l-hidden { stroke: #777; stroke-dasharray: 4 3; }
@@ -83,6 +84,7 @@ pub fn SketchView(
                 Fill::Soil => "r-soil",
                 Fill::Structure => "r-structure",
                 Fill::Snow => "r-snow",
+                Fill::Diagram => "r-diagram",
             };
             rsx! { polygon { key: "{ix}", class: cls, stroke_width: f(sw), points: d.join(" ") } }
         }

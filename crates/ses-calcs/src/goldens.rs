@@ -66,41 +66,29 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             to(calc_wood_lateral::WoodShearwallInput::simple_example()),
         )),
         "wood_diaphragm" => {
-            out.push(Case::new(
-                "simple",
-                to(calc_wood_lateral::WoodDiaphragmInput::simple_example()),
-            ));
-            let mut earth = calc_wood_lateral::WoodDiaphragmInput::simple_example();
-            earth.line_loads = vec![calc_wood_lateral::diaphragm::LineLoad {
-                kind: calc_wood_lateral::diaphragm::LineLoadKind::Earth,
-                intensity: 100.0,
-                tip_left_lb: 0.0,
-                tip_right_lb: 0.0,
-            }];
+            use calc_wood_lateral::diaphragm::{Distribution, EarthLoad, WindLoad, WoodDiaphragmInput as In};
+            out.push(Case::new("simple", to(In::simple_example())));
+            // Earth alone: a known top reaction of 100 plf.
+            let earth = In {
+                wind: vec![],
+                seismic: vec![],
+                earth: vec![EarthLoad { gamma_pcf: 0.0, h_ft: 0.0, span_ft: 0.0, q_psf: 0.0, add_plf: 100.0, from_ft: None, to_ft: None }],
+                ..In::simple_example()
+            };
             out.push(Case::new("earth", to(earth)));
-            let mut three = calc_wood_lateral::WoodDiaphragmInput::simple_example();
-            three.length_ft = 60.0;
-            three.wall_lines = vec![
-                calc_wood_lateral::diaphragm::WallLine {
-                    x_ft: 0.0,
-                    segments: vec![],
-                },
-                calc_wood_lateral::diaphragm::WallLine {
-                    x_ft: 30.0,
-                    segments: vec![],
-                },
-                calc_wood_lateral::diaphragm::WallLine {
-                    x_ft: 60.0,
-                    segments: vec![],
-                },
-            ];
-            three.line_loads = vec![calc_wood_lateral::diaphragm::LineLoad {
-                kind: calc_wood_lateral::diaphragm::LineLoadKind::Wind,
-                intensity: 100.0,
-                tip_left_lb: 0.0,
-                tip_right_lb: 0.0,
-            }];
+            let mut three = In::three_lines_earth_example();
+            three.seismic.clear();
+            three.earth.clear();
+            three.wall_segments.clear();
+            three.wind = vec![WindLoad { p_psf: 0.0, h_ft: 0.0, add_plf: 100.0, from_ft: None, to_ft: None }];
             out.push(Case::new("three_walls", to(three)));
+            // Partial basement soil, wind and seismic over three lines, flexible and envelope.
+            out.push(Case::new("three_lines_earth", to(In::three_lines_earth_example())));
+            out.push(Case::new(
+                "three_lines_earth_envelope",
+                to(In { distribution: Distribution::Envelope, ..In::three_lines_earth_example() }),
+            ));
+            out.push(Case::new("open_front", to(In::open_front_example())));
         }
         "snow_criteria" => {
             // A two-story block with a gable roof sliding onto a flat

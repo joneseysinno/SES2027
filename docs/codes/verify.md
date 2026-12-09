@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1037 provisions, 215 equations (each with golden cases), 635 table rows.
+Library: 12 editions, 1043 provisions, 215 equations (each with golden cases), 635 table rows.
 
 ## ASCE 7-16
 
@@ -70,7 +70,13 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **11.4.6** Design response spectrum: number or title; change: multi-period design spectrum from the hazard tool governs; two-period shape retained for some uses
 - **Table 11.8-1** Site coefficient FPGA: number or title
 - **Table 12.2-1** Design coefficients and factors for seismic force-resisting systems: row `A.15_light_frame_wood_wsp` → Rsys, Omega0, Cd = 6.5, 3, 4; row `A.16_light_frame_cfs_wsp` → Rsys, Omega0, Cd = 6.5, 3, 4
+- **12.3.1** Diaphragm flexibility: number or title
+- **12.3.1.1** Flexible diaphragm condition: number or title
+- **12.3.1.3** Calculated flexible diaphragm condition: number or title
 - **12.7.2** Effective seismic weight: number or title; change: 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level
+- **12.8.4** Horizontal distribution of forces: number or title
+- **12.8.4.1** Inherent torsion: number or title
+- **12.8.4.2** Accidental torsion: number or title
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title

@@ -14,16 +14,20 @@ pub fn asd_capacities(vn: f64, g: f64) -> (f64, f64, f64) {
     (vn_adj, vn_adj / 2.0, vn_adj / 2.8)
 }
 
-/// Permanent (earth) ASD capacity: wind allowable × (CD_permanent / CD_ten_minutes).
+/// Permanent (earth) ASD capacity: `(vn/2.8)×(CD_permanent / CD_ten_minutes)`.
 ///
-/// SDPWS nominal unit shear is on a 10-minute basis. AWC / PWF commentary
-/// reduces seismic nominal by 0.281 = (0.9/1.6)/2.0 for soil; with the 2021
-/// unified vn (wind basis) that is `(vn/2.0)×(0.9/1.6)`.
+/// SDPWS nominal unit shear is on a 10-minute basis. The AWC / PWF basis for
+/// soil loads is the *seismic* nominal value times 0.281 = (0.9/1.6)/2.0.
+/// SDPWS 2015 tabulated vs and vw = 1.4 vs with ΩD = 2.0 for both; SDPWS 2021
+/// tabulates one vn (= the old vw) and keeps seismic ASD unchanged by using
+/// ΩD = 2.8, so the old vs = vn/1.4 and the soil allowable is
+/// `(vn/1.4)×0.281 = (vn/2.8)×(0.9/1.6)`. (Up to method 1.1 this used vn/2.0,
+/// which is 1.4 times the PWF basis.)
 pub fn earth_allowable(vn_adj: f64, cd_permanent: f64, cd_ten_minutes: f64) -> f64 {
     if cd_ten_minutes <= 0.0 {
         return 0.0;
     }
-    (vn_adj / 2.0) * (cd_permanent / cd_ten_minutes)
+    (vn_adj / 2.8) * (cd_permanent / cd_ten_minutes)
 }
 
 /// NDS Table 2.3.2 load-duration factors used by the diaphragm.

@@ -95,7 +95,7 @@ one. A repeat is one record; copies are new records.
 Rules: the place comes first (which face it sits on); relationships pin one
 more direction or a size each, in order. The offset is off the other face.
 
-## Shapes (ADR 0031)
+## Shapes (ADR 0032)
 
 | Need | Use |
 | --- | --- |

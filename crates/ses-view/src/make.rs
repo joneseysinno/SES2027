@@ -51,7 +51,7 @@ pub enum Tool {
     /// Relate a face of a part to a face of another: flush, up to, centred
     /// (ADR 0029).
     Relate,
-    /// A shape by name from one point to another, or standing (ADR 0031).
+    /// A shape by name from one point to another, or standing (ADR 0032).
     Member,
 }
 
@@ -246,7 +246,7 @@ pub enum Made {
     },
     /// A member of `shape` on the plane from `a` to `b` (a beam, lying on
     /// the face), or standing at `a` `height` off the face (a column) when
-    /// `height` is not zero (ADR 0031).
+    /// `height` is not zero (ADR 0032).
     Member {
         on: Option<String>,
         plane: DrawPlane,

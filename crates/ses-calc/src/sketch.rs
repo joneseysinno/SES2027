@@ -113,6 +113,8 @@ pub enum Fill {
     Structure,
     /// Snow on a roof (balanced, drift, sliding), drawn at its depth.
     Snow,
+    /// A force diagram (shear, moment, a load block or a pressure).
+    Diagram,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
