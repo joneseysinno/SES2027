@@ -82,3 +82,10 @@ database that still holds JSON in that space; `ses-server migrate` (with
 the server stopped) replays the ledger into a fresh one, converting, and
 keeps the old one as `ledger.json-era-<time>`. `--dry-run` checks
 everything and changes nothing. See `crates/ses-graph/src/migrate.rs`.
+
+A converter answers, per old revision, the new body and tags, the
+relationships the old fields implied (`links`) and any nodes split out of
+the record (`nodes`, e.g. a plan's cards). Both get content-addressed ids
+(`link_id`, `content_id`), so replaying several revisions of one record
+keeps what is unchanged, removes what a later revision dropped, and never
+makes duplicates. Edge attributes are part of a link's content address.

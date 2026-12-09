@@ -5,6 +5,10 @@ mod pdf;
 mod rates;
 mod routes;
 mod service;
+mod store;
+mod legacy;
+
+pub use legacy::converters;
 
 pub use pdf::Company;
 pub use routes::router;

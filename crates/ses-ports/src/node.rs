@@ -198,8 +198,14 @@ pub mod spaces {
 
     // A person's own UI preferences (ADR 0036), one CBOR node per person,
     // tied to them by a `prefs.of` edge. Kept in the graph, not in a file on
-    // one machine, so they follow the person. Next free id: 42.
+    // one machine, so they follow the person.
     pub const PERSON_PREFS: SpaceDecl = SpaceDecl::new(41, "person_prefs");
+
+    // One card of a project's plan (ADR 0036): its schedule and checklist as
+    // a CBOR body; `plan.item` (item, plan, task) ties it to its plan and
+    // task, `plan.depends` (item, on) to the tasks it waits for. The id is a
+    // content address of (plan, task). Next free id: 43.
+    pub const PLAN_ITEM: SpaceDecl = SpaceDecl::new(42, "plan_item");
 }
 
 #[cfg(test)]

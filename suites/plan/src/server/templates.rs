@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
-use ses_ports::{GraphExt, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, Tag, now_ms, spaces};
 
 use crate::dto::*;
 use crate::schedule::{make_key, problems};
 use crate::starters;
 
 use super::service::{PlanService, TemplateRec, can_edit_templates};
+use super::store::{self, Persist};
 
 /// Tidy what a person typed: trim, give unnamed keys a key from the name,
 /// drop blank checklist lines and repeated dependencies.
@@ -89,14 +90,14 @@ impl PlanService {
         for (key, body) in starters::all() {
             if !self
                 .graph
-                .find(spaces::PLAN_TEMPLATE, "starter", key)?
+                .find_tag(spaces::PLAN_TEMPLATE, Tag::text(store::tag::STARTER, key))?
                 .is_empty()
             {
                 continue;
             }
             let id = self.graph.alloc_node(spaces::PLAN_TEMPLATE)?;
             let now = now_ms();
-            ops.push(Op::put_json(
+            ops.extend(store::template_ops(
                 id,
                 &TemplateRec {
                     body,
@@ -120,8 +121,7 @@ impl PlanService {
     pub fn list_templates(&self, p: &Principal, archived: bool) -> SesResult<Vec<TemplateDto>> {
         let order: Vec<&str> = starters::all().iter().map(|(k, _)| *k).collect();
         let mut list: Vec<(NodeRef, TemplateRec)> = self
-            .graph
-            .list_json::<TemplateRec>(spaces::PLAN_TEMPLATE)?
+            .list_templates_raw()?
             .into_iter()
             .filter(|(_, r)| archived || !r.archived)
             .collect();
@@ -167,8 +167,17 @@ impl PlanService {
             updated_at: now,
         };
         let id = self.graph.alloc_node(spaces::PLAN_TEMPLATE)?;
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        let mut ops = store::template_ops(id, &rec)?;
+        ops.push(Op::Link(store::edge(
+            store::refs::TEMPLATE_BY,
+            &[("template", id), ("person", p.person)],
+        )));
+        self.graph.apply(ops)?;
         Ok(self.template_dto(p, id, &rec))
+    }
+
+    fn list_templates_raw(&self) -> SesResult<Vec<(NodeRef, TemplateRec)>> {
+        TemplateRec::list(&*self.graph)
     }
 
     pub fn update_template(
@@ -183,7 +192,7 @@ impl PlanService {
         let mut rec: TemplateRec = self.load(id, spaces::PLAN_TEMPLATE, "template")?;
         rec.body = body;
         rec.updated_at = now_ms();
-        self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+        self.graph.apply(store::template_ops(id, &rec)?)?;
         Ok(self.template_dto(p, id, &rec))
     }
 
@@ -210,8 +219,7 @@ impl PlanService {
     /// `Copy of X`, then `Copy of X (2)` ...
     fn free_copy_name(&self, name: &str) -> SesResult<String> {
         let taken: BTreeSet<String> = self
-            .graph
-            .list_json::<TemplateRec>(spaces::PLAN_TEMPLATE)?
+            .list_templates_raw()?
             .into_iter()
             .map(|(_, r)| r.body.name.to_ascii_lowercase())
             .collect();
@@ -237,7 +245,7 @@ impl PlanService {
         if rec.archived != archived {
             rec.archived = archived;
             rec.updated_at = now_ms();
-            self.graph.apply(vec![Op::put_json(id, &rec)?])?;
+            self.graph.apply(store::template_ops(id, &rec)?)?;
         }
         Ok(self.template_dto(p, id, &rec))
     }

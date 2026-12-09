@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use rust_decimal_macros::dec;
-use serde_json::json;
 use ses_graph::GraphDb;
 use ses_ports::{
     ActivityLog, BillableLine, BillableTime, Draw, Edge, EdgeId, Graph, GraphResult, Guard,
@@ -220,7 +219,7 @@ fn world() -> World {
 fn who(w: &World, roles: &[Role]) -> Principal {
     let node = w.graph.alloc_node(spaces::PERSON).unwrap();
     w.graph
-        .apply(vec![Op::put_json(node, &json!({})).unwrap()])
+        .apply(vec![Op::Put { node, payload: vec![0], tags: vec![] }])
         .unwrap();
     Principal {
         person: node,

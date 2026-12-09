@@ -14,9 +14,11 @@ pub const DEPARTMENTS: &[&str] = &[
 
 /// One stage of a job (Intake, Design, Drafting, Field ...). `key` is stable
 /// inside one template or plan; `name` is what people read.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub struct Phase {
+    #[n(0)]
     pub key: String,
+    #[n(1)]
     pub name: String,
 }
 
@@ -30,36 +32,48 @@ impl Phase {
 }
 
 /// A task inside a template.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub struct TemplateTask {
     /// Stable within the template; dependencies name it.
+    #[n(0)]
     pub key: String,
+    #[n(1)]
     pub name: String,
     #[serde(default)]
+    #[n(2)]
     pub description: String,
     /// The `key` of its phase.
+    #[n(3)]
     pub phase: String,
+    #[n(4)]
     pub department: String,
     /// Earliest start, in working days after the job starts.
     #[serde(default)]
+    #[n(5)]
     pub offset: u32,
     /// Working days it takes (0 for a one-day milestone).
     #[serde(default = "one")]
+    #[n(6)]
     pub days: u32,
     /// Estimated hours of effort, for loading people (0 = no estimate).
     #[serde(default)]
+    #[n(7)]
     pub hours: u32,
     /// Keys of tasks that must finish first.
     #[serde(default)]
+    #[n(8)]
     pub depends_on: Vec<String>,
     /// Steps to tick off inside the task.
     #[serde(default)]
+    #[n(9)]
     pub checklist: Vec<String>,
     /// Which rate bills its time; empty means its department's.
     #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[n(10)]
     pub rate_class: String,
     /// Time on it is billable unless the template says otherwise.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
+    #[n(11)]
     pub billable: bool,
 }
 
@@ -76,14 +90,19 @@ fn is_true(b: &bool) -> bool {
 }
 
 /// Everything a person edits on a template.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(default)]
 pub struct TemplateBody {
+    #[n(0)]
     pub name: String,
+    #[n(1)]
     pub description: String,
     /// Project type it suits: suggested on the new project (house, ICF ...).
+    #[n(2)]
     pub category: String,
+    #[n(3)]
     pub phases: Vec<Phase>,
+    #[n(4)]
     pub tasks: Vec<TemplateTask>,
 }
 
@@ -154,13 +173,18 @@ pub struct ArchiveTemplate {
 }
 
 /// Where a task stands. `Done` mirrors the project suite's done flag.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(rename_all = "snake_case")]
+#[cbor(index_only)]
 pub enum Stage {
     #[default]
+    #[n(0)]
     Todo,
+    #[n(1)]
     Doing,
+    #[n(2)]
     Review,
+    #[n(3)]
     Done,
 }
 
@@ -192,17 +216,21 @@ impl Stage {
 
 /// A step inside a card. Time can be recorded against one step, so a card's
 /// hours split by what they were spent on.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub struct CheckItem {
     /// Stable inside its card; time entries name it. The server fills it in
     /// for new steps.
     #[serde(default)]
+    #[n(0)]
     pub key: String,
+    #[n(1)]
     pub text: String,
     #[serde(default)]
+    #[n(2)]
     pub done: bool,
     /// Bill this step at another type of work's rate (empty: the card's).
     #[serde(default)]
+    #[n(3)]
     pub rate_class: String,
 }
 

@@ -1,6 +1,6 @@
 # 0036 JSON is never a store
 
-Status: Accepted 2026-12-09 (aj). Steps 1, 2, 3 and the migration engine done 2026-12-09.
+Status: Accepted 2026-12-09 (aj). Steps 1 to 4 and the migration engine done 2026-12-09.
 
 Context: aj asked where SES still persists JSON. The JSON *database* went
 with ADR 0004 (ruvector + redb replaced by the infinite-db 0.5 ledger), but
@@ -126,3 +126,32 @@ Step 3b (project suite):
   clients, projects with members/tasks/activity/time, my time, approvals,
   timer, invoices) answered identically by the old server on the old
   ledger and the new server on the migrated one.
+
+Step 4 (invoice and plan suites):
+
+* Rates, the rate schedule, invoices, lines and payments are CBOR bodies
+  (`suites/invoice/src/server/store.rs`). Existing edges carry a rate's
+  project (`invoice.rate`), an invoice's project (`invoice.bills`) and a
+  line's time entry (`invoice.draws`); new edges carry who set a rate
+  (`invoice.set_by`), who last changed the schedule (`invoice.updated_by`),
+  who drew up an invoice (`invoice.created_by`) and who recorded a payment
+  (`invoice.recorded_by`). Reversing a payment unlinks all of its edges.
+* Templates are CBOR with a starter tag (seeding finds starters with
+  `find_tag`) and `plan.template_by` for the author.
+* A plan is no longer one document. The plan node keeps the templates
+  applied, start and phases; each card is its own node in space 42
+  `plan_item`, with id = content address of (plan, task), tied by the
+  hyperedge `plan.item` (item, plan, task). What a card waits for is
+  `plan.depends` (item, on) with attribute `n` keeping the order people
+  listed them in. Saving a plan writes the plan body and only the cards
+  and dependencies that changed. A plan is found from its project by
+  `plan.of`, not by a JSON field index.
+* The migration engine learned split-out nodes (`Converted::nodes`) and
+  keeps derived links as a set per record, so a later revision that drops
+  a dependency or a card removes it.
+* Check on a copy of aj's ledger: 6 template and 15 plan revisions
+  converted, 52 cards split out, 178 relationships made from old fields,
+  verify clean; 51 API reads (adding invoices, rates, the rate schedule,
+  templates, starters and each project's plan) answered identically by
+  the old and new servers. The guardrail list is down to 13 files and 90
+  calls.

@@ -11,9 +11,25 @@ use crate::node::{NodeRef, SpaceDecl};
 pub struct Converted {
     pub payload: Vec<u8>,
     pub tags: Vec<Tag>,
-    /// Written once per node (same id every revision). When a later revision
-    /// points elsewhere, the earlier relationship of that kind is removed.
+    /// The relationships this revision implies. Each gets a content-addressed
+    /// id ([`link_id`]), so one already made by an earlier revision of the
+    /// record is kept; one an earlier revision made that this one no longer
+    /// names is removed.
     pub links: Vec<NewEdge>,
+    /// Nodes split out of the old record (a plan's cards, say). The same
+    /// rule as `links`: written when new or changed, deleted when a later
+    /// revision no longer has them, and deleted with the record. Their ids
+    /// must be content addresses ([`content_id`]) so every revision names
+    /// the same node.
+    pub nodes: Vec<DerivedNode>,
+}
+
+/// A node a converter splits out of an old record.
+#[derive(Debug, Clone, PartialEq)]
+pub struct DerivedNode {
+    pub node: NodeRef,
+    pub payload: Vec<u8>,
+    pub tags: Vec<Tag>,
 }
 
 impl Converted {
@@ -21,6 +37,14 @@ impl Converted {
         self.links.push(edge);
         self
     }
+}
+
+/// A stable 128-bit id for `text` (never 0). For nodes whose identity is
+/// what they are about, such as "the card of task T on plan P".
+pub fn content_id(text: &str) -> u128 {
+    let a = fnv(0xcbf2_9ce4_8422_2325, text.as_bytes());
+    let b = fnv(0x6c62_272e_07bb_0142, text.as_bytes());
+    ((((a as u128) << 64) | b as u128)).max(1)
 }
 
 /// The id a converted relationship gets: a content address of its kind and
@@ -33,10 +57,14 @@ pub fn link_id(edge: &NewEdge) -> EdgeId {
         text.push('=');
         text.push_str(&e.node.to_string());
     }
-    let a = fnv(0xcbf2_9ce4_8422_2325, text.as_bytes());
-    let b = fnv(0x6c62_272e_07bb_0142, text.as_bytes());
+    for (k, v) in &edge.attrs {
+        text.push('|');
+        text.push_str(k);
+        text.push(':');
+        text.push_str(v);
+    }
     // Never 0 (reserved).
-    EdgeId((((a as u128) << 64) | b as u128).max(1))
+    EdgeId(content_id(&text))
 }
 
 fn fnv(seed: u64, bytes: &[u8]) -> u64 {
@@ -88,6 +116,7 @@ impl Converter {
             tags: decoded.tags(),
             payload,
             links: Vec::new(),
+            nodes: Vec::new(),
         })
     }
 }

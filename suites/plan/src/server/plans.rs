@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{
-    Endpoint, GraphExt, NewEdge, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, SesError,
+    Endpoint, NewEdge, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, SesError,
     SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
 };
 
@@ -12,16 +12,17 @@ use crate::schedule::{self, Item, fmt_date, make_key, parse_date, workdays_betwe
 use super::service::{
     ItemRec, PlanRec, PlanService, TemplateRec, can_edit_templates, clean_date, clean_text, today,
 };
+use super::store::{self, Persist};
 use super::templates::normalize;
 
 impl PlanService {
     fn find_plan(&self, project: NodeRef) -> SesResult<Option<(NodeRef, PlanRec)>> {
-        for node in self
-            .graph
-            .find(spaces::PLAN, "project", &project.to_string())?
-        {
-            if let Some(rec) = self.graph.get_json::<PlanRec>(&node)?
-                && rec.project == Some(project)
+        for edge in self.graph.edges_at(&project, Some(kinds::PLAN_OF))? {
+            if edge.role("project") != Some(project) {
+                continue;
+            }
+            if let Some(node) = edge.role("plan")
+                && let Some(rec) = PlanRec::read(&*self.graph, node)?
             {
                 return Ok(Some((node, rec)));
             }
@@ -52,19 +53,15 @@ impl PlanService {
         rec.updated_at = now_ms();
         let project = rec.project.expect("plans name their project");
         let (node, mut ops) = match node {
-            Some(n) => (n, vec![Op::put_json(n, &rec)?]),
+            Some(n) => (n, store::plan_ops(&*self.graph, n, &rec)?),
             None => {
                 let n = self.graph.alloc_node(spaces::PLAN)?;
-                (
-                    n,
-                    vec![
-                        Op::put_json(n, &rec)?,
-                        Op::Link(NewEdge::new(
-                            kinds::PLAN_OF,
-                            vec![Endpoint::new("plan", n), Endpoint::new("project", project)],
-                        )),
-                    ],
-                )
+                let mut ops = store::plan_ops(&*self.graph, n, &rec)?;
+                ops.push(Op::Link(NewEdge::new(
+                    kinds::PLAN_OF,
+                    vec![Endpoint::new("plan", n), Endpoint::new("project", project)],
+                )));
+                (n, ops)
             }
         };
         ops.extend(extra);
@@ -396,7 +393,7 @@ impl PlanService {
         rec.templates.push(body.name.clone());
 
         trec.used += 1;
-        let mut extra = vec![Op::put_json(req.template, &trec)?];
+        let mut extra = store::template_ops(req.template, &trec)?;
         let linked = match node {
             Some(n) => self
                 .graph

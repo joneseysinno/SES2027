@@ -2,7 +2,7 @@ use ses_ports::{NavItem, Principal, ProjectSection, SpaceDecl, SuiteMeta, spaces
 
 pub struct PlanSuite;
 
-const SPACES: &[SpaceDecl] = &[spaces::PLAN_TEMPLATE, spaces::PLAN];
+const SPACES: &[SpaceDecl] = &[spaces::PLAN_TEMPLATE, spaces::PLAN, spaces::PLAN_ITEM];
 
 impl SuiteMeta for PlanSuite {
     fn id(&self) -> &'static str {

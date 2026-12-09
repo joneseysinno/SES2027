@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ActivityLog, Graph, GraphExt, NodeRef, Principal, ProjectWork, SesError, SesResult, SpaceDecl,
+    ActivityLog, Graph, NodeRef, Principal, ProjectWork, SesError, SesResult, SpaceDecl,
 };
 
+use super::store::Persist;
 use crate::dto::*;
 use crate::schedule;
 
@@ -37,8 +38,10 @@ pub(super) struct TemplateRec {
     pub(super) updated_at: i64,
 }
 
-/// A project's plan: one document, so a whole plan reads and changes as one
-/// step. The project suite keeps each task's name, done flag and assignee.
+/// A project's plan, read and changed as one value (stored as a plan node
+/// plus one node per card, see `store.rs`). The project suite keeps each
+/// task's name, done flag and assignee. The serde shape is also the old
+/// JSON record, read only by `legacy.rs`.
 #[derive(Serialize, Deserialize, Clone, Default)]
 pub(super) struct PlanRec {
     /// Indexed: plans are found by project.
@@ -134,18 +137,16 @@ impl PlanService {
         }
     }
 
-    pub(super) fn load<T: serde::de::DeserializeOwned>(
+    pub(super) fn load<T: Persist>(
         &self,
         node: NodeRef,
         space: SpaceDecl,
         what: &str,
     ) -> SesResult<T> {
-        if node.space != space.id {
+        if node.space != space.id || space.id != T::SPACE.id {
             return Err(SesError::Invalid(format!("That is not a {what}")));
         }
-        self.graph
-            .get_json(&node)?
-            .ok_or_else(|| SesError::NotFound(format!("{what} not found")))
+        T::read(&*self.graph, node)?.ok_or_else(|| SesError::NotFound(format!("{what} not found")))
     }
 
     pub(super) fn note(&self, project: NodeRef, actor: &Principal, summary: &str) {

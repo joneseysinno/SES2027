@@ -14,13 +14,4 @@ suites/draft/src/server/building.rs 11
 suites/draft/src/server/design.rs 5
 suites/draft/src/server/service.rs 4
 suites/draft/src/server/tests.rs 10
-suites/invoice/src/server/invoices.rs 6
-suites/invoice/src/server/payments.rs 1
-suites/invoice/src/server/rates.rs 5
-suites/invoice/src/server/service.rs 1
-suites/invoice/src/server/tests.rs 1
-suites/plan/src/server/plans.rs 3
-suites/plan/src/server/service.rs 1
-suites/plan/src/server/templates.rs 6
-suites/plan/src/server/tests.rs 1
 suites/project/src/server/tests.rs 1

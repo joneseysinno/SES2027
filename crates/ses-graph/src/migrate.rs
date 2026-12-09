@@ -17,7 +17,7 @@
 //! records keep their own times (`created_at`, `updated_at`) as data.
 //! [`verify`] then compares the two ledgers node by node.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use infinite_db::{Claim, InfiniteDb};
@@ -46,6 +46,8 @@ pub struct Report {
     pub spaces: BTreeMap<u16, SpaceCount>,
     /// Relationships made from references that old records held as fields.
     pub derived_links: usize,
+    /// Nodes split out of old records (live at the end).
+    pub derived_nodes: usize,
     pub link_revisions: usize,
     pub live_links: usize,
     /// Claims in scopes SES does not own (left behind).
@@ -60,8 +62,8 @@ impl std::fmt::Display for Report {
         }
         writeln!(
             f,
-            "links: {} live, {} revisions replayed, {} made from record fields; {} other claims skipped",
-            self.live_links, self.link_revisions, self.derived_links, self.skipped
+            "links: {} live, {} revisions replayed, {} made from record fields; {} nodes split out of records; {} other claims skipped",
+            self.live_links, self.link_revisions, self.derived_links, self.derived_nodes, self.skipped
         )
     }
 }
@@ -95,8 +97,11 @@ pub fn copy_convert(
     let names: HashMap<u16, SpaceDecl> = spaces.iter().map(|s| (s.id, *s)).collect();
     let conv: HashMap<u16, &Converter> = converters.iter().map(|c| (c.space.id, c)).collect();
 
-    // Relationships made from record fields: (node, kind) -> current id.
-    let mut derived: HashMap<(NodeRef, String), EdgeId> = HashMap::new();
+    // Made from a record's latest converted revision: its relationships
+    // and the nodes split out of it.
+    let mut derived: HashMap<NodeRef, BTreeSet<EdgeId>> = HashMap::new();
+    let mut split: HashMap<NodeRef, BTreeMap<NodeRef, (Vec<u8>, Vec<ses_ports::Tag>)>> =
+        HashMap::new();
     let mut report = Report::default();
     let mut batch: Vec<Op> = Vec::new();
     let mut in_batch: HashSet<u128> = HashSet::new();
@@ -135,12 +140,12 @@ pub fn copy_convert(
             let count = report.spaces.entry(space).or_default();
             count.revisions += 1;
             if claim.tombstone() {
-                // A deleted node takes the relationships made for it along.
-                let gone: Vec<_> = derived.keys().filter(|(n, _)| *n == node).cloned().collect();
-                for key in gone {
-                    if let Some(id) = derived.remove(&key) {
-                        extra.push(Op::Unlink(id));
-                    }
+                // A deleted node takes what was made for it along.
+                for id in derived.remove(&node).unwrap_or_default() {
+                    extra.push(Op::Unlink(id));
+                }
+                for (n, _) in split.remove(&node).unwrap_or_default() {
+                    extra.push(Op::Delete { node: n });
                 }
                 Op::Delete { node }
             } else {
@@ -154,21 +159,45 @@ pub fn copy_convert(
                             ))
                         })?;
                         count.converted += 1;
+                        // Split-out nodes first: new relationships may end at them.
+                        let before = split.remove(&node).unwrap_or_default();
+                        let mut now = BTreeMap::new();
+                        for d in out.nodes {
+                            let same = before.get(&d.node) == Some(&(d.payload.clone(), d.tags.clone()));
+                            if !same {
+                                extra.push(Op::Put {
+                                    node: d.node,
+                                    payload: d.payload.clone(),
+                                    tags: d.tags.clone(),
+                                });
+                            }
+                            now.insert(d.node, (d.payload, d.tags));
+                        }
+                        let old_links = derived.remove(&node).unwrap_or_default();
+                        let mut new_links = BTreeSet::new();
                         for link in out.links {
                             let id = ses_ports::migrate::link_id(&link);
-                            let key = (node, link.kind.clone());
-                            match derived.get(&key) {
-                                Some(old) if *old == id => continue,
-                                Some(old) => extra.push(Op::Unlink(*old)),
-                                None => report.derived_links += 1,
+                            if !new_links.insert(id) || old_links.contains(&id) {
+                                continue;
                             }
-                            derived.insert(key, id);
                             extra.push(Op::LinkAs(ses_ports::Edge {
                                 id,
                                 kind: link.kind,
                                 endpoints: link.endpoints,
                                 attrs: link.attrs,
                             }));
+                        }
+                        for id in old_links.difference(&new_links) {
+                            extra.push(Op::Unlink(*id));
+                        }
+                        for gone in before.keys().filter(|n| !now.contains_key(n)) {
+                            extra.push(Op::Delete { node: *gone });
+                        }
+                        if !new_links.is_empty() {
+                            derived.insert(node, new_links);
+                        }
+                        if !now.is_empty() {
+                            split.insert(node, now);
                         }
                         Op::Put {
                             node,
@@ -201,6 +230,8 @@ pub fn copy_convert(
     for (space, count) in report.spaces.iter_mut() {
         count.live = dst.list(names[space])?.len();
     }
+    report.derived_links = derived.values().map(|s| s.len()).sum();
+    report.derived_nodes = split.values().map(|s| s.len()).sum();
     report.live_links = live_links(&claims);
     Ok(report)
 }

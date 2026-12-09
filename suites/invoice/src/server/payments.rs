@@ -1,10 +1,11 @@
-use ses_ports::{Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
 use time::Duration;
 
 use super::money::to_cents;
 use super::service::{
     InvoiceService, PaymentRec, Stored, fmt_balance, fmt_date, parse_date, today,
 };
+use super::store::{Persist, link, refs};
 use crate::dto::*;
 use crate::kinds;
 
@@ -72,11 +73,9 @@ impl InvoiceService {
             created_at: now_ms(),
         };
         self.graph.apply(vec![
-            Op::put_json(node, &pay)?,
-            Op::Link(NewEdge::new(
-                kinds::SETTLES,
-                vec![Endpoint::new("payment", node), Endpoint::new("invoice", id)],
-            )),
+            pay.body_op(node)?,
+            link(kinds::SETTLES, "payment", node, "invoice", id),
+            link(refs::RECORDED_BY, "payment", node, "person", p.person),
         ])?;
         self.get_invoice(p, id)
     }
@@ -100,8 +99,17 @@ impl InvoiceService {
             .into_iter()
             .find(|e| e.role("payment") == Some(payment))
             .ok_or_else(|| SesError::NotFound("That payment is not on this invoice.".into()))?;
-        self.graph
-            .apply(vec![Op::Unlink(edge.id), Op::Delete { node: payment }])?;
+        let mut ops: Vec<Op> = self
+            .graph
+            .edges_at(&payment, None)?
+            .into_iter()
+            .map(|e| Op::Unlink(e.id))
+            .collect();
+        if !ops.iter().any(|o| matches!(o, Op::Unlink(e) if *e == edge.id)) {
+            ops.push(Op::Unlink(edge.id));
+        }
+        ops.push(Op::Delete { node: payment });
+        self.graph.apply(ops)?;
         self.get_invoice(p, id)
     }
 }

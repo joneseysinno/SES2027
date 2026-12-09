@@ -5808,6 +5808,7 @@ name = "suite-invoice"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "minicbor",
  "printpdf",
  "rust_decimal",
  "rust_decimal_macros",
@@ -5836,6 +5837,7 @@ name = "suite-plan"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "minicbor",
  "serde",
  "serde_json",
  "ses-graph",
