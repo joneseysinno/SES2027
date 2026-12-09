@@ -26,7 +26,7 @@ pub mod soil;
 
 pub use calc::{Check, Group, Results, Step, analyze, analyze_for, combination_names};
 pub use cantilever::CantSummary;
-pub use design::{Solved, apply_overrides, design_summary, design_wall, solve};
+pub use design::{Solved, apply_overrides, check_yours, design_summary, design_wall, optimize, solve};
 pub use detail::{detail_svg, loads_svg};
 pub use fbd::{Fbd, fbd, fbd_svg, fbd_table_html};
 pub use inputs::*;
@@ -58,35 +58,68 @@ pub const ID: &str = "retaining_wall";
 ///    tries each layout and keeps the cheapest that passes.
 /// 8: one curtain at the soil face by default (two only when no single
 ///    curtain passes); the cheapest layout only when the engineer asks.
-pub const VERSION: u32 = 8;
+/// 9: the sheet is the engineer's design: the stem thickness and footing as
+///    entered, bars fixed by the engineer or picked by the designer for those
+///    sizes. The designer's own wall rides along as `optimized` for a side by
+///    side comparison. A footing search that fails shows the entered footing,
+///    not the largest size tried, and says why a gross bearing basis fails.
+///    A held stem thickness (`design.thickness`) from v8 moves into the
+///    entered thickness.
+pub const VERSION: u32 = 9;
 
-/// What a run stores: the criteria redesigned into a wall, and its calculation sheet.
+/// What a run stores: the engineer's wall checked, its calculation sheet,
+/// and the designer's own wall for comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RetainingWallResult {
-    /// True when a wall passing every check was found.
+    /// True when the engineer's wall passes every check.
     pub designed: bool,
-    /// One-line design summary, or why no design passes.
+    /// One-line summary, or what fails.
     pub message: String,
-    /// The designed wall (the sizes last tried when nothing passes).
+    /// The engineer's wall: sizes as entered, bars fixed or designed.
     pub wall: Inputs,
     /// The calculation sheet for `wall`.
     pub sheet: Results,
+    /// The designer's lightest passing wall (or why none passes). `None` on
+    /// results stored before version 9.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub optimized: Option<Box<DesignOption>>,
 }
 
-/// Redesign from the criteria and analyse the result.
+/// One designed wall and its sheet.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DesignOption {
+    pub designed: bool,
+    pub message: String,
+    pub wall: Inputs,
+    pub sheet: Results,
+}
+
+/// Check the engineer's wall and design the optimized one, and analyse both.
 ///
 /// `criteria` supplies the project Seismic Design Category (when a USGS
 /// snapshot is present) so category D/E/F can require a seismic earth-pressure method.
 pub fn evaluate_retaining_wall(input: &Inputs, criteria: &DesignCriteria) -> RetainingWallResult {
-    let solved = solve(input);
     let sdc = criteria.seismic.as_ref().map(|s| s.sdc.as_str());
-    let mut sheet = analyze_for(&solved.inputs, sdc);
-    finite(&mut sheet);
+    let sheet_for = |w: &Inputs| {
+        let mut sheet = analyze_for(w, sdc);
+        finite(&mut sheet);
+        sheet
+    };
+    let yours = check_yours(input);
+    let opt = optimize(input);
+    let opt_sheet = sheet_for(&opt.inputs);
+    let sheet = sheet_for(&yours.inputs);
     RetainingWallResult {
-        designed: solved.ok && sheet.all_ok,
-        message: solved.message,
-        wall: solved.inputs,
+        designed: yours.ok && sheet.all_ok,
+        message: yours.message,
+        wall: yours.inputs,
         sheet,
+        optimized: Some(Box::new(DesignOption {
+            designed: opt.ok && opt_sheet.all_ok,
+            message: opt.message,
+            wall: opt.inputs,
+            sheet: opt_sheet,
+        })),
     }
 }
 
@@ -199,8 +232,17 @@ impl Method for RetainingWall {
         LINKS
     }
 
+    /// v9: the sheet checks the entered stem thickness, so a thickness held
+    /// for the designer before v9 becomes the entered one.
+    fn migrate(&self, from: MethodVersion, mut input: Value) -> Result<Value, CalcError> {
+        if from < MethodVersion::legacy(9) {
+            migrate_held_thickness(&mut input);
+        }
+        Ok(input)
+    }
+
     fn blank(&self) -> Value {
-        serde_json::to_value(Inputs::cantilever_example())
+        serde_json::to_value(Inputs::cantilever_example().with_optimized_sizes())
             .unwrap_or(Value::Object(Default::default()))
     }
 
@@ -239,6 +281,22 @@ impl Method for RetainingWall {
         };
         match (soil, value.as_f64()) {
             (Some(which), Some(x)) => typed.soil.edit(which, x),
+            _ if path == "/soil/preset" => {
+                // A Bowles preset fills the soil values; "custom" keeps them.
+                let id = value.as_str().unwrap_or("custom").to_string();
+                match crate::soil::presets().into_iter().find(|p| p.id == id) {
+                    Some(p) => {
+                        typed.soil.description = format!("{} ({})", p.name, p.uscs);
+                        typed.soil.gamma = p.gamma;
+                        typed.soil.phi = p.phi;
+                        typed.soil.cohesion = p.cohesion;
+                        typed.soil.q_allow = p.q_allow;
+                        typed.soil.sources = None;
+                        typed.soil.preset = p.id;
+                    }
+                    None => typed.soil.preset = "custom".into(),
+                }
+            }
             _ if path == "/kind" => {
                 let Ok(kind) = serde_json::from_value::<WallType>(value) else {
                     return;
@@ -278,14 +336,64 @@ impl Method for RetainingWall {
     }
 }
 
+/// v8 → v9: `design.thickness` (held for the designer) becomes
+/// `wall.thickness`, the thickness your design is checked at, and the
+/// optimized design is left free to choose its own.
+fn migrate_held_thickness(input: &mut Value) {
+    let held = input.pointer("/design/thickness").and_then(Value::as_f64);
+    if let (Some(t), Some(wall)) = (held, input.get_mut("wall").and_then(Value::as_object_mut)) {
+        wall.insert("thickness".into(), Value::from(t));
+        if let Some(d) = input.get_mut("design").and_then(Value::as_object_mut) {
+            d.insert("thickness".into(), Value::Null);
+        }
+    }
+}
+
 #[cfg(test)]
 mod calculator_tests {
     use super::*;
 
     #[test]
+    fn v8_held_thickness_becomes_the_entered_one() {
+        let mut i = Inputs::default();
+        i.wall.thickness = 8.0;
+        i.design.thickness = Some(10.0);
+        let v = serde_json::to_value(&i).unwrap();
+        let m = RetainingWall.migrate(MethodVersion::legacy(8), v).unwrap();
+        let back: Inputs = serde_json::from_value(m).unwrap();
+        assert_eq!(back.wall.thickness, 10.0);
+        assert_eq!(back.design.thickness, None);
+        // Already v9: left alone.
+        let v = serde_json::to_value(&i).unwrap();
+        let m = RetainingWall.migrate(MethodVersion::legacy(9), v.clone()).unwrap();
+        assert_eq!(m, v);
+    }
+
+    #[test]
+    fn the_result_carries_your_design_and_the_optimized_one() {
+        let mut i = Inputs::default();
+        i.footing.width = 4.0;
+        i.footing.heel = 18.0;
+        let r = evaluate_retaining_wall(&i, &DesignCriteria::default());
+        assert_eq!(r.wall.footing.width, 4.0);
+        let o = r.optimized.as_ref().expect("optimized");
+        assert!(o.designed, "{}", o.message);
+        assert!(o.wall.footing.width < 4.0);
+        assert!(!o.sheet.steps.is_empty());
+        // Results stored before v9 have no optimized wall and still read.
+        let mut v = serde_json::to_value(&r).unwrap();
+        v.as_object_mut().unwrap().remove("optimized");
+        let old: RetainingWallResult = serde_json::from_value(v).unwrap();
+        assert!(old.optimized.is_none());
+    }
+
+    #[test]
     fn json_round_trip_for_both_wall_types() {
         let calc = RetainingWall;
-        for input in [Inputs::default(), Inputs::cantilever_example()] {
+        for input in [
+            Inputs::default().with_optimized_sizes(),
+            Inputs::cantilever_example().with_optimized_sizes(),
+        ] {
             let out = calc
                 .run(&serde_json::to_value(&input).unwrap(), &[])
                 .unwrap();

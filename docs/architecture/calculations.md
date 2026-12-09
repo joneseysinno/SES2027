@@ -145,8 +145,8 @@ tree adds "· stale", "· upgrade" or "· issued" to a leaf.
 A method can describe its inputs (`Method::schema`) and draw itself from
 them (`Method::sketch`). `ses-calc-ui` turns that into the screen, so a new
 calculator needs no hand-written form. The retaining wall is the pilot
-(`calcs/retaining-wall/src/describe.rs`; its page has a "Generated (pilot)"
-/ "Classic" switch while the two are compared).
+(`calcs/retaining-wall/src/describe.rs`). Its hand-built "Classic" screen
+was removed in ADR 0034; the generated form is the only input screen.
 
 * **`Schema`** (`ses_calc::schema`): `groups` (id, label, note, `when`) and
   `inputs`. Each `InputSpec` is self-describing: `path` (JSON pointer into
@@ -195,7 +195,7 @@ calculator needs no hand-written form. The retaining wall is the pilot
   (limits, missing required values). It does not replace the method's own
   checks in `evaluate`.
 
-Writing one: describe every input the classic screen had, give each a
+Writing one: describe every input the method reads, give each a
 clause where a code governs it, name the checks it drives with the exact
 `Governing` labels, and add tests that every path exists in `blank()` and
 every `sketch` id appears in the drawing (see the retaining wall's tests).

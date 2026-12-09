@@ -89,8 +89,16 @@ fn AnalysisSuite(selection: Selection) -> Element {
 
     let calculators = use_get::<Vec<CalculatorInfo>>(client::calculators);
 
-    let selection_for_fetch = selection.clone();
-    let run = use_get_when::<RunDto>(move || match &selection_for_fetch {
+    // The route's selection as a signal. A resource's closure is made once,
+    // on the first render: capturing `selection` there kept fetching the
+    // first run after the route moved to another one (Duplicate, or a click
+    // in the tree), so the page went on showing, and saving into, the run it
+    // was opened on while the tree marked the new one.
+    let mut fetch_selection = use_signal(|| selection.clone());
+    if *fetch_selection.peek() != selection {
+        fetch_selection.set(selection.clone());
+    }
+    let run = use_get_when::<RunDto>(move || match &*fetch_selection.read() {
         Selection::Run(id) => Some(client::run(id.clone())),
         _ => None,
     });
@@ -264,6 +272,14 @@ fn PodProjectPicker(picked: Signal<String>) -> Element {
     }
 }
 
+/// Each saved run gets its own workbench instance. Without a key, opening
+/// another run of the same calculator (Duplicate does that) reuses the open
+/// workbench: its effects and save handle were made for the first run, so
+/// edits and renames on the new page were saved into the old run.
+fn run_key(seeded: Option<&RunDto>) -> String {
+    seeded.map(|r| r.id.to_string()).unwrap_or_else(|| "new".into())
+}
+
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
         ses_criteria::ID
@@ -289,19 +305,23 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         }
         calc_crane_pad::ID => {
             let seed = seeded.cloned();
-            rsx! { CranePadWorkbench { seed } }
+            let key = run_key(seeded);
+            rsx! { CranePadWorkbench { key: "{key}", seed } }
         }
         calc_retaining_wall::ID => {
             let seed = seeded.cloned();
-            rsx! { RetainingWallWorkbench { seed } }
+            let key = run_key(seeded);
+            rsx! { RetainingWallWorkbench { key: "{key}", seed } }
         }
         calc_wood_lateral::diaphragm::ID => {
             let seed = seeded.cloned();
-            rsx! { WoodDiaphragmWorkbench { seed } }
+            let key = run_key(seeded);
+            rsx! { WoodDiaphragmWorkbench { key: "{key}", seed } }
         }
         calc_wood_lateral::shearwall::ID => {
             let seed = seeded.cloned();
-            rsx! { WoodShearwallWorkbench { seed } }
+            let key = run_key(seeded);
+            rsx! { WoodShearwallWorkbench { key: "{key}", seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

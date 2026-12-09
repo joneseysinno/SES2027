@@ -92,6 +92,15 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     passes `locked: save.locked()` to `CalcForm`. See
     [ADR 0033](docs/decisions/0033-one-input-component.md).
 
+14. **A hook closure never captures a value that can change.** Dioxus makes
+    the closure given to `use_resource`, `use_get`, `use_get_when`,
+    `use_memo` or `use_effect` once, on the first render. A prop or route
+    value captured there stays at its first value: the analysis page kept
+    fetching and saving the first run after Duplicate. Read such values from
+    a signal set on each render (or use `use_reactive!`), and give a
+    component that edits one record a `key` of that record's id. See
+    [ADR 0034](docs/decisions/0034-retaining-wall-your-design-and-optimized.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

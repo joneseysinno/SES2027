@@ -42,14 +42,40 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
     let mut out = vec![Case::new("blank", blank).bind("criteria", criteria.clone())];
     match id {
         "retaining_wall" => {
+            use calc_retaining_wall::{BaseFixity, Inputs, LateralMode, LoadKind, LoadLine, LoadPlace, Loads};
             out.push(
-                Case::new("propped", to(calc_retaining_wall::Inputs::default()))
+                Case::new("propped", to(Inputs::default().with_optimized_sizes()))
                     .bind("criteria", criteria.clone()),
             );
             out.push(
-                Case::new("cantilever_sdc_d", to(calc_retaining_wall::Inputs::cantilever_example()))
-                    .bind("criteria", sdc_d()),
+                Case::new(
+                    "cantilever_sdc_d",
+                    to(Inputs::cantilever_example().with_optimized_sizes()),
+                )
+                .bind("criteria", sdc_d()),
             );
+            // A normal basement wall with the engineer's 3 ft footing (aj, 2026-12-09).
+            let mut b = Inputs::default();
+            b.wall.height = 10.0;
+            b.wall.backfill = 9.5;
+            b.wall.thickness = 8.0;
+            b.wall.base = BaseFixity::Pinned;
+            b.wall.fc = 2500.0;
+            b.soil.gamma = 110.0;
+            b.soil.q_allow = 1500.0;
+            b.soil.lateral = LateralMode::EquivalentFluid;
+            b.soil.efp = 40.0;
+            b.loads = Loads {
+                lines: vec![
+                    LoadLine::new("Surcharge", LoadKind::Live, LoadPlace::Backfill, 40.0),
+                    LoadLine::new("Roof and floor", LoadKind::Dead, LoadPlace::WallTop, 594.0),
+                    LoadLine::new("Floor", LoadKind::Live, LoadPlace::WallTop, 480.0),
+                ],
+            };
+            b.footing.width = 3.0;
+            b.footing.thickness = 12.0;
+            b.footing.heel = 14.0;
+            out.push(Case::new("basement_3ft_footing", to(b)).bind("criteria", criteria.clone()));
         }
         "floor_joist" => {
             // Rickert main floor: 11 7/8" TJI at 16 in over the 17'-1 1/4" bay.

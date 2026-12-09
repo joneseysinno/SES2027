@@ -306,8 +306,10 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
     let project = project_with(&w, &[&eng]);
 
     for (name, wall) in [
-        ("Cantilever", rw::Inputs::cantilever_example()),
-        ("Basement", rw::Inputs::default()),
+        // The examples carry hand-test sizes; the run checks *your* sizes,
+        // so start from the optimizer's (as a new sheet does, ADR 0034).
+        ("Cantilever", rw::Inputs::cantilever_example().with_optimized_sizes()),
+        ("Basement", rw::Inputs::default().with_optimized_sizes()),
     ] {
         let input = serde_json::to_value(&wall).unwrap();
         let run = w
@@ -325,6 +327,8 @@ fn the_server_designs_both_kinds_of_retaining_wall() {
         assert_eq!(run.calculator_name, "Retaining wall");
         let out: rw::RetainingWallResult = serde_json::from_value(run.result).unwrap();
         assert!(out.designed, "{name}: {}", out.message);
+        let opt = out.optimized.as_ref().expect("the optimized design rides along");
+        assert!(opt.designed, "{name} optimized: {}", opt.message);
         assert!(!run.governing.is_empty(), "{name}: every method reports governing ratios");
         assert_eq!(out.wall.kind == WallType::Cantilever, name == "Cantilever");
     }

@@ -5,13 +5,11 @@
 //! (thickness unless fixed, bars, footing) with `calc_retaining_wall::solve`,
 //! the same function the server runs when the run is saved.
 
-use calc_retaining_wall::rebar::Bar;
 use calc_retaining_wall::{
-    BaseFixity, Curtain, ID, Inputs, LateralMode, LayerOverride, LoadKind, LoadLine, LoadPlace,
-    MATH_CSS, RetainingWallResult, SeismicMethod, Step, ValueSource, WallType, detail_results_html,
-    detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html,
-    load_presets, loads_svg, one_page_html, presets, schedule_html, sdc_requires_seismic_earth,
-    section_detail_html, step_html, text_html,
+    ID, Inputs, MATH_CSS, RetainingWallResult, Step, WallType, detail_results_html,
+    detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html, loads_svg,
+    one_page_html, schedule_html, sdc_requires_seismic_earth, section_detail_html, step_html,
+    text_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
 use dioxus::prelude::*;
@@ -19,7 +17,7 @@ use ses_calc::Method;
 use ses_calc_ui::CalcForm;
 use ses_criteria::DesignCriteria;
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, EngineerOutput, Inputs as InputColumn, Page, Pod,
+    Banner, Button, Commands, EngineerOutput, Page, Pod,
     Tone, Wide, bump_generation, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::*;
@@ -78,6 +76,8 @@ const CSS: &str = r#"
 .rw .check.ng { background: var(--bad-bg); color: var(--bad); }
 .rw .check em { margin-left: auto; font-style: normal; }
 .rw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
+.rw table.compare tr.diff td { background: var(--warn-bg, #fff6d6); }
+.rw table.compare th { font-weight: 600; }
 "#;
 
 /// Workbench for the retaining wall calculator. A saved run seeds the criteria;
@@ -88,11 +88,12 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     let save = use_page_save(ID, "Retaining wall", seed.as_ref());
     let action = save.action();
 
-    let mut inp = use_signal(Inputs::cantilever_example);
-    // Pilot: the input screen generated from the method's description.
-    let mut generated = use_signal(|| true);
+    // A new sheet starts from the cantilever example at the designer's sizes.
+    let mut inp = use_signal(|| Inputs::cantilever_example().with_optimized_sizes());
     let schema = use_hook(describe::schema);
     let view = use_signal(|| ResultView::DetailSummary);
+    // Which wall the results page (and Print) shows: yours, or the designer's.
+    let mut show_opt = use_signal(|| false);
     let mut seeded_from = use_signal(|| None::<String>);
     let mut criteria = use_signal(DesignCriteria::default);
     let generation = use_page_generation();
@@ -174,46 +175,42 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
     });
     let result = preview();
     let i = inp();
-    let linked_now = save.locked();
-    let locked_why = |p: &str| {
-        linked_now
-            .iter()
-            .find(|(q, _)| q == p)
-            .map(|(_, why)| why.clone())
-    };
     let ratio_chips = retaining_wall_ratios(&result.sheet);
+    let shown = match result.optimized.as_ref().filter(|_| show_opt()) {
+        Some(o) => RetainingWallResult {
+            designed: o.designed,
+            message: o.message.clone(),
+            wall: o.wall.clone(),
+            sheet: o.sheet.clone(),
+            optimized: None,
+        },
+        None => result.clone(),
+    };
+    let shown_chips = retaining_wall_ratios(&shown.sheet);
     let sdc = criteria.read().seismic.as_ref().map(|s| s.sdc.clone());
     let pgam = criteria.read().seismic.as_ref().map(|s| s.pgam);
-    let kh_summary = {
-        let hint = match pgam.filter(|p| *p > 0.0) {
-            Some(p) => format!(
-                " Prefill for this method: {:.3} g (⅔ × PGA_M = ⅔ × {:.3} g{}).",
-                i.soil.seismic.kh_from_pgam(p),
-                p,
-                if i.soil.seismic.yielding() {
-                    ", halved because the wall can yield"
-                } else {
-                    ""
-                }
-            ),
-            None => String::new(),
-        };
-        format!(
-            "Horizontal seismic coefficient as a fraction of g: ⅔ PGA_M for the design earthquake (ASCE 7 §11.4.5), halved for a wall that can slide or tilt a little (Mononobe–Okabe, Seed–Whitman: AASHTO 11.6.5.2.2). Use the geotechnical engineer's value where given.{hint}"
-        )
+    // The project's seismic category and a k_h prefill for the chosen method
+    // (⅔ PGA_M, halved for a wall that can yield).
+    let kh_prefill = pgam
+        .filter(|p| *p > 0.0 && i.soil.seismic.computes())
+        .map(|p| i.soil.seismic.kh_from_pgam(p))
+        .filter(|kh| (kh - i.soil.kh).abs() > 1e-9);
+    let seismic_note = match (&sdc, pgam) {
+        (Some(cat), Some(p)) if sdc_requires_seismic_earth(cat) => Some(format!(
+            "Project Seismic Design Category {cat} · PGA_M = {p:.3} g. IBC 1803.5.12 requires earthquake earth pressures: pick a method under Seismic earth pressure."
+        )),
+        (Some(cat), Some(p)) => Some(format!("Project Seismic Design Category {cat} · PGA_M = {p:.3} g.")),
+        (Some(cat), None) => Some(format!("Project Seismic Design Category {cat}.")),
+        _ => None,
     };
-
-    let cant = i.kind == WallType::Cantilever;
-    let soil_src = i.soil.sources();
-    let soil_choice = if i.soil.preset == "custom" {
-        if soil_src.every(ValueSource::Estimated) {
-            "custom-est".to_string()
-        } else {
-            "custom-report".to_string()
-        }
-    } else {
-        i.soil.preset.clone()
-    };
+    let seismic_note = seismic_note.map(|n| match kh_prefill {
+        Some(kh) => format!(
+            "{n} For {} the prefill is k_h = {kh:.3} g (⅔ PGA_M{}).",
+            i.soil.seismic.name(),
+            if i.soil.seismic.yielding() { ", halved because the wall can yield" } else { "" }
+        ),
+        None => n,
+    });
 
     let on_commit = {
         let save = save.clone();
@@ -246,568 +243,57 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             },
             on_commit,
             generation,
-            div { class: "rw-view",
-                span { "Inputs" }
-                div { class: "seg",
-                    button { r#type: "button", class: if generated() { "on" } else { "" }, onclick: move |_| generated.set(true), "Generated (pilot)" }
-                    button { r#type: "button", class: if !generated() { "on" } else { "" }, onclick: move |_| generated.set(false), "Classic" }
-                }
-            }
-            if generated() {
-                div { class: "rw",
-                    CalcForm {
-                        schema: schema.clone(),
-                        locked: save.locked(),
-                        value: serde_json::to_value(&i).unwrap_or_default(),
-                        governing: calc_retaining_wall::governing(&result.sheet),
-                        sketch: Some(describe::sketch(&i)),
-                        on_edit: move |(path, val): (String, serde_json::Value)| {
-                            let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
-                            RetainingWall.edit(&mut v, &path, val);
-                            if let Ok(next) = serde_json::from_value::<Inputs>(v) {
-                                inp.set(next);
-                            }
-                        },
-                    }
-                    Pod { collapsible: true, stack: true, title: "Examples",
-                        Commands {
-                            Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
-                            Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
-                            Button { onclick: move |_| inp.set(Inputs::default()), "Basement wall example" }
-                        }
-                    }
-                }
-            } else {
             div { class: "rw",
-                Pod { collapsible: true, stack: true, title: "Wall",
-                    label { class: "field",
-                        span { "Wall type" }
-                        select {
-                            onchange: move |e| {
-                                let kind = if e.value() == "cantilever" { WallType::Cantilever } else { WallType::Propped };
-                                if inp.peek().kind == kind { return; }
-                                // Each type has its usual pressure and bearing basis.
-                                inp.write().set_kind(kind);
-                            },
-                            option { value: "cantilever", selected: cant, "Cantilever retaining wall" }
-                            option { value: "propped", selected: !cant, "Supported at the top (basement wall)" }
-                        }
-                    }
-                    EngineerInput {
-                        label: if cant { "Stem height" } else { "Wall height ℓc" },
-                        unit: "ft",
-                        value: Some(i.wall.height),
-                        summary: if cant {
-                            "Height of the stem from the top of footing to the top of the wall."
-                        } else {
-                            "Clear height between lateral supports (top of footing to diaphragm)."
+                if let Some(o) = result.optimized.as_ref() {
+                    DesignCompare {
+                        yours: result.clone(),
+                        optimized: (**o).clone(),
+                        on_adopt: move |_| {
+                            let Some(o) = preview.peek().optimized.clone() else { return };
+                            inp.write().adopt_sizes(&o.wall);
+                            bump_generation(generation);
                         },
-                        restrictions: "Finite number in feet.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.height = v },
-                    }
-                    EngineerInput {
-                        label: "Soil height Hₛ",
-                        unit: "ft",
-                        value: Some(i.wall.backfill),
-                        summary: "Retained soil height above the top of footing.",
-                        restrictions: "Finite number in feet.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.backfill = v },
-                    }
-                    EngineerInput {
-                        label: "Wall thickness",
-                        unit: "in",
-                        value: i.design.thickness,
-                        optional: true,
-                        placeholder: "blank: designer picks",
-                        summary: "Wall thickness to keep. Leave blank so the designer chooses.",
-                        restrictions: "Blank, or a positive thickness in inches.",
-                        on_value: move |v: Option<f64>| {
-                            if v.is_none() || v.is_some_and(|x| x > 0.0) {
-                                inp.write().design.thickness = v;
-                            }
-                        },
-                    }
-                    label { class: "field",
-                        span { "Largest bar" }
-                        select {
-                            onchange: move |e| {
-                                if let Some(b) = e.value().parse::<u32>().ok().and_then(Bar::from_number) { inp.write().design.max_bar = b; }
-                            },
-                            for b in Bar::ALL.into_iter().filter(|b| b.number() >= 4) {
-                                option { value: "{b.number()}", selected: b == i.design.max_bar, "{b.label()}" }
-                            }
-                        }
-                    }
-                    if cant {
-                        label { class: "field",
-                            span { "Stem curtains" }
-                            select {
-                                onchange: move |e| {
-                                    let v = e.value();
-                                    let mut w = inp.write();
-                                    w.design.curtain_cheapest = v == "cheapest";
-                                    w.design.curtain = match v.as_str() {
-                                        "double" => Some(Curtain::Double),
-                                        "center" => Some(Curtain::Center),
-                                        _ => None,
-                                    };
-                                },
-                                option { value: "soil", selected: !i.design.curtain_cheapest && i.design.curtain.unwrap_or(Curtain::SoilFace) == Curtain::SoilFace, "One, at the soil face (default)" }
-                                option { value: "double", selected: !i.design.curtain_cheapest && i.design.curtain == Some(Curtain::Double), "Two curtains" }
-                                option { value: "center", selected: !i.design.curtain_cheapest && i.design.curtain == Some(Curtain::Center), "One, centered" }
-                                option { value: "cheapest", selected: i.design.curtain_cheapest, "Cheapest that passes (designer picks)" }
-                            }
-                        }
-                        p { class: "muted", "Designed: {i.wall.curtain.name().to_lowercase()}. ACI 318-19 11.7.2.3 lets a cantilever retaining wall have one curtain at any thickness." }
-                    }
-                    if cant {
-                        EngineerInput {
-                            label: "Backfill slope β",
-                            unit: "deg",
-                            value: Some(i.cant.slope),
-                            summary: "Backfill slope above the top of the wall, degrees from horizontal.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().cant.slope = v.max(0.0) },
-                        }
-                        EngineerInput {
-                            label: "Soil over the toe",
-                            unit: "ft",
-                            value: Some(i.cant.toe_soil),
-                            summary: "Depth of soil over the toe, above the top of footing. Counted on the footing; also gives passive resistance when passive is checked.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().cant.toe_soil = v.max(0.0) },
-                        }
-                        p { class: "subhead", "Base of the stem" }
-                        label { class: "inline-check",
-                            input { r#type: "checkbox", checked: i.cant.slab, onchange: move |e| inp.write().cant.slab = e.checked() }
-                            "Basement floor slab against the stem holds the base (pinned at the slab: no sliding)"
-                        }
-                        if i.cant.slab {
-                            EngineerInput {
-                                label: "Slab thickness (for the drawing)",
-                                unit: "in",
-                                value: Some(i.footing.slab),
-                                summary: "Interior slab-on-grade thickness. Drawn; it provides the sliding restraint.",
-                                restrictions: "Zero or greater.",
-                                on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().footing.slab = v.max(0.0) },
-                            }
-                        }
-                        EngineerInput {
-                            label: "FS overturning",
-                            unit: "",
-                            value: Some(i.cant.fs_overturning),
-                            summary: "Required safety factor against overturning about the toe.",
-                            restrictions: "Finite number; typically at least 1.5.",
-                            on_value: move |v| if let Some(v) = v { inp.write().cant.fs_overturning = v },
-                        }
-                        EngineerInput {
-                            label: if i.cant.slab { "FS sliding (before the slab)" } else { "FS sliding" },
-                            unit: "",
-                            value: Some(i.cant.fs_sliding),
-                            summary: "Required safety factor against sliding. When passive is counted, at least 2.0 is used if this is less.",
-                            restrictions: "Finite number; typically at least 1.5.",
-                            on_value: move |v| if let Some(v) = v { inp.write().cant.fs_sliding = v },
-                        }
-                        EngineerInput {
-                            label: "Base friction μ",
-                            unit: "",
-                            value: i.cant.friction,
-                            optional: true,
-                            placeholder: "blank: tan(⅔φ)",
-                            summary: "Base friction coefficient μ = tan δ. Leave blank to use tan(⅔φ).",
-                            restrictions: "Blank, or a finite friction coefficient.",
-                            on_value: move |v| inp.write().cant.friction = v,
-                        }
-                        EngineerInput {
-                            label: "Eccentricity of load on top (+ toward exposed face)",
-                            unit: "in",
-                            value: Some(i.cant.top_ecc),
-                            summary: "Eccentricity of the loads on top of the wall from the stem centreline. Positive toward the exposed (front) face, which adds to the soil moment.",
-                            restrictions: "Finite number in inches.",
-                            on_value: move |v| if let Some(v) = v { inp.write().cant.top_ecc = v },
-                        }
-                        if !i.cant.slab {
-                            label { class: "inline-check",
-                                input { r#type: "checkbox", checked: i.cant.passive, onchange: move |e| inp.write().cant.passive = e.checked() }
-                                "Count passive resistance in front of the toe (sliding FS then at least 2.0)"
-                            }
-                        }
-                    } else {
-                        InputColumn {
-                            label { class: "field",
-                                span { "Base restraint" }
-                                select {
-                                    onchange: move |e| inp.write().wall.base = if e.value() == "fixed" { BaseFixity::Fixed } else { BaseFixity::Pinned },
-                                    option { value: "pinned", selected: i.wall.base == BaseFixity::Pinned, "Pinned at the footing" }
-                                    option { value: "fixed", selected: i.wall.base == BaseFixity::Fixed, "Fixed: footing prevents rotation" }
-                                }
-                            }
-                            label { class: "field",
-                                span { "Bearing basis" }
-                                select {
-                                    onchange: move |e| inp.write().footing.gross_bearing = e.value() == "gross",
-                                    option { value: "net", selected: !i.footing.gross_bearing, "Net" }
-                                    option { value: "gross", selected: i.footing.gross_bearing, "Gross" }
-                                }
-                            }
-                        }
-                        EngineerInput {
-                            label: "Slab-on-grade",
-                            unit: "in",
-                            value: Some(i.footing.slab),
-                            summary: "Interior slab-on-grade thickness. Drawn; it provides the sliding restraint.",
-                            restrictions: "Finite number in inches.",
-                            on_value: move |v| if let Some(v) = v { inp.write().footing.slab = v },
-                        }
                     }
                 }
-
-                Pod { collapsible: true, stack: true, title: "Soil",
-                    label { class: "field",
-                        span { "Soil type" }
-                        select {
-                            onchange: move |e| {
-                                let id = e.value();
-                                let mut w = inp.write();
-                                if let Some(p) = presets().into_iter().find(|p| p.id == id) {
-                                    w.soil.preset = p.id.clone();
-                                    w.soil.description = format!("{} ({})", p.name, p.uscs);
-                                    w.soil.gamma = p.gamma;
-                                    w.soil.phi = p.phi;
-                                    w.soil.cohesion = p.cohesion;
-                                    w.soil.q_allow = p.q_allow;
-                                    w.soil.sources = None;
-                                } else {
-                                    let src = if id == "custom-est" { ValueSource::Estimated } else { ValueSource::Report };
-                                    w.soil.sources = Some(calc_retaining_wall::SoilSources::all(src));
-                                    w.soil.preset = "custom".into();
+                if let Some(note) = seismic_note.clone() {
+                    Pod { collapsible: true, stack: true, title: "Project seismic",
+                        p { class: "muted", "{note}" }
+                        if let Some(kh) = kh_prefill {
+                            Commands {
+                                Button {
+                                    small: true,
+                                    onclick: move |_| {
+                                        inp.write().soil.kh = kh;
+                                        bump_generation(generation);
+                                    },
+                                    "Use k_h = {kh:.3} g"
                                 }
-                            },
-                            optgroup { label: "General values (Bowles)",
-                                for p in presets() {
-                                    option { value: "{p.id}", selected: p.id == soil_choice, "{p.name} — {p.uscs}" }
-                                }
-                            }
-                            optgroup { label: "Entered values",
-                                option { value: "custom-report", selected: soil_choice == "custom-report", "Geotechnical report values" }
-                                option { value: "custom-est", selected: soil_choice == "custom-est", "Estimated by engineer" }
-                            }
-                        }
-                    }
-                    EngineerInput {
-                        label: "Unit weight γ",
-                        unit: "pcf",
-                        value: Some(i.soil.gamma),
-                        summary: "Soil unit weight used for earth pressure and bearing.",
-                        restrictions: "Finite number in pounds per cubic foot.",
-                        on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Gamma, v);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Friction angle φ",
-                        unit: "deg",
-                        value: Some(i.soil.phi),
-                        summary: "Effective friction angle of the retained soil.",
-                        restrictions: "Between 0 and 50 degrees.",
-                        on_value: move |v: Option<f64>| if let Some(v) = v {
-                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Phi, v.clamp(0.0, 50.0));
-                        },
-                    }
-                    EngineerInput {
-                        label: "Cohesion c",
-                        unit: "psf",
-                        value: Some(i.soil.cohesion),
-                        summary: "Soil cohesion used where the lateral-pressure model needs it.",
-                        restrictions: "Finite number in pounds per square foot.",
-                        on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(calc_retaining_wall::SoilValue::Cohesion, v);
-                        },
-                    }
-                    EngineerInput {
-                        label: "Allowable bearing qₐ",
-                        unit: "psf",
-                        value: Some(i.soil.q_allow),
-                        locked: locked_why("/soil/q_allow"),
-                        summary: "Allowable soil bearing pressure under the footing.",
-                        restrictions: "Finite number in pounds per square foot.",
-                        on_value: move |v| if let Some(v) = v {
-                            inp.write().soil.edit(calc_retaining_wall::SoilValue::QAllow, v);
-                        },
-                    }
-                    label { class: "field",
-                        span { "Lateral pressure" }
-                        select {
-                            onchange: move |e| inp.write().soil.lateral = match e.value().as_str() {
-                                "active" => LateralMode::Active,
-                                "efp" => LateralMode::EquivalentFluid,
-                                _ => LateralMode::AtRest,
-                            },
-                            option { value: "active", selected: i.soil.lateral == LateralMode::Active, "Rankine active, Kₐ (cantilever)" }
-                            option { value: "rest", selected: i.soil.lateral == LateralMode::AtRest, "At rest, K₀ (wall that cannot yield)" }
-                            option { value: "efp", selected: i.soil.lateral == LateralMode::EquivalentFluid, "Equivalent fluid pressure from report" }
-                        }
-                    }
-                    if i.soil.lateral == LateralMode::EquivalentFluid {
-                        EngineerInput {
-                            label: "Equivalent fluid pressure",
-                            unit: "pcf",
-                            value: Some(i.soil.efp),
-                            summary: "Equivalent fluid pressure from the geotechnical report, used when lateral pressure is set to EFP.",
-                            restrictions: "Finite number in pounds per cubic foot.",
-                            on_value: move |v| if let Some(v) = v { inp.write().soil.efp = v },
-                        }
-                    }
-                    EngineerInput {
-                        label: "Geotechnical report reference",
-                        text: i.soil.report.clone(),
-                        live: false,
-                        on_text: move |t: String| inp.write().soil.report = t,
-                    }
-                    p { class: "subhead", "Seismic earth pressure" }
-                    {
-                        let seismic_note = match (&sdc, pgam) {
-                            (Some(cat), Some(p)) if sdc_requires_seismic_earth(cat) => {
-                                format!("Project Seismic Design Category {cat} · PGA_M = {p:.3} g — IBC 1803.5.12 requires earthquake earth pressures.")
-                            }
-                            (Some(cat), Some(p)) => {
-                                format!("Project Seismic Design Category {cat} · PGA_M = {p:.3} g.")
-                            }
-                            (Some(cat), None) => format!("Project Seismic Design Category {cat}."),
-                            _ => "No project seismic snapshot loaded. Look up seismic on Design criteria to see SDC and PGA_M.".into(),
-                        };
-                        rsx! { p { class: "muted", "{seismic_note}" } }
-                    }
-                    label { class: "field",
-                        span { "Seismic earth-pressure method" }
-                        select {
-                            onchange: move |e| {
-                                let method = SeismicMethod::from_id(&e.value());
-                                let mut w = inp.write();
-                                let old = w.soil.seismic;
-                                w.soil.seismic = method;
-                                // Prefill k_h from PGA_M, and follow the method while
-                                // the value is still the previous method's prefill.
-                                if let Some(p) = pgam.filter(|p| *p > 0.0) {
-                                    let was_prefill = (w.soil.kh - old.kh_from_pgam(p)).abs() < 1e-9;
-                                    if method.computes() && (w.soil.kh <= 0.0 || was_prefill) {
-                                        w.soil.kh = method.kh_from_pgam(p);
-                                    }
-                                }
-                            },
-                            option { value: "none", selected: i.soil.seismic == SeismicMethod::None, "{SeismicMethod::None.name()}" }
-                            option { value: "mononobe_okabe", selected: i.soil.seismic == SeismicMethod::MononobeOkabe, "{SeismicMethod::MononobeOkabe.name()}" }
-                            option { value: "seed_whitman", selected: i.soil.seismic == SeismicMethod::SeedWhitman, "{SeismicMethod::SeedWhitman.name()}" }
-                            option { value: "wood", selected: i.soil.seismic == SeismicMethod::Wood, "{SeismicMethod::Wood.name()}" }
-                            option { value: "report_pressure", selected: i.soil.seismic == SeismicMethod::ReportPressure, "{SeismicMethod::ReportPressure.name()}" }
-                            option { value: "report_uniform", selected: i.soil.seismic == SeismicMethod::ReportUniform, "{SeismicMethod::ReportUniform.name()}" }
-                            option { value: "included", selected: i.soil.seismic == SeismicMethod::IncludedInReport, "{SeismicMethod::IncludedInReport.name()}" }
-                        }
-                    }
-                    if i.soil.seismic == SeismicMethod::ReportPressure {
-                        EngineerInput {
-                            label: "Seismic pressure from the report",
-                            unit: "psf/ft",
-                            value: Some(i.soil.seismic_coef),
-                            summary: "The report's seismic increment as a uniform pressure p = c·H (psf per ft of retained height), for example 10H or 16H. It is applied as a uniform block, resultant at H/2.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().soil.seismic_coef = v.max(0.0) },
-                        }
-                    }
-                    if i.soil.seismic == SeismicMethod::ReportUniform {
-                        EngineerInput {
-                            label: "Seismic pressure from the report",
-                            unit: "psf",
-                            value: Some(i.soil.seismic_psf),
-                            summary: "The report's seismic increment as a constant pressure, for example 150 psf. It is added to the static pressure as a uniform block over the retained height, resultant at H/2.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().soil.seismic_psf = v.max(0.0) },
-                        }
-                    }
-                    if i.soil.seismic.computes() {
-                        EngineerInput {
-                            label: "Horizontal seismic coefficient k_h",
-                            unit: "g",
-                            value: Some(i.soil.kh),
-                            summary: kh_summary.clone(),
-                            restrictions: "Greater than zero.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().soil.kh = v.max(0.0) },
-                        }
-                        label { class: "inline-check",
-                            input { r#type: "checkbox", checked: i.soil.inertia, onchange: move |e| inp.write().soil.inertia = e.checked() }
-                            if cant {
-                                "Add the inertia of the wall and the soil over the heel (AASHTO 11.6.5.1: two cases)"
-                            } else {
-                                "Add the inertia of the wall itself (k_h × wall weight, uniform over the height)"
                             }
                         }
                     }
                 }
-
-                Pod { collapsible: true, stack: true, title: "Materials and cover",
-                    EngineerInput {
-                        label: "f′c",
-                        unit: "psi",
-                        value: Some(i.wall.fc),
-                        locked: locked_why("/wall/fc"),
-                        summary: "Specified compressive strength of concrete.",
-                        restrictions: "Finite number in psi.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.fc = v },
-                    }
-                    EngineerInput {
-                        label: "f_y",
-                        unit: "psi",
-                        value: Some(i.wall.fy),
-                        locked: locked_why("/wall/fy"),
-                        summary: "Specified yield strength of reinforcement.",
-                        restrictions: "Finite number in psi.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.fy = v },
-                    }
-                    EngineerInput {
-                        label: if cant { "Cover, exposed face" } else { "Cover, interior face" },
-                        unit: "in",
-                        value: Some(i.wall.cover_inside),
-                        summary: "Clear cover to the interior-face (or exposed-face) vertical bars.",
-                        restrictions: "Finite number in inches.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.cover_inside = v },
-                    }
-                    EngineerInput {
-                        label: "Cover, soil face",
-                        unit: "in",
-                        value: Some(i.wall.cover_outside),
-                        summary: "Clear cover to the soil-face vertical bars.",
-                        restrictions: "Finite number in inches.",
-                        on_value: move |v| if let Some(v) = v { inp.write().wall.cover_outside = v },
-                    }
-                    EngineerInput {
-                        label: "Cover, footing bottom",
-                        unit: "in",
-                        value: Some(i.footing.cover),
-                        summary: "Clear cover to the footing bottom bars.",
-                        restrictions: "Finite number in inches.",
-                        on_value: move |v| if let Some(v) = v { inp.write().footing.cover = v },
-                    }
-                    if cant {
-                        EngineerInput {
-                            label: "Cover, footing top",
-                            unit: "in",
-                            value: Some(i.footing.top_cover),
-                            summary: "Clear cover to the footing top bars (heel of a cantilever wall).",
-                            restrictions: "Finite number in inches.",
-                            on_value: move |v| if let Some(v) = v { inp.write().footing.top_cover = v },
+                CalcForm {
+                    schema: schema.clone(),
+                    locked: save.locked(),
+                    value: serde_json::to_value(&i).unwrap_or_default(),
+                    governing: calc_retaining_wall::governing(&result.sheet),
+                    sketch: Some(describe::sketch(&i)),
+                    on_edit: move |(path, val): (String, serde_json::Value)| {
+                        let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
+                        RetainingWall.edit(&mut v, &path, val);
+                        if let Ok(next) = serde_json::from_value::<Inputs>(v) {
+                            inp.set(next);
                         }
-                    } else {
-                        EngineerInput {
-                            label: "Concrete unit weight",
-                            unit: "pcf",
-                            value: Some(i.wall.gamma_c),
-                            summary: "Unit weight of concrete used for self-weight.",
-                            restrictions: "Finite number in pounds per cubic foot.",
-                            on_value: move |v| if let Some(v) = v { inp.write().wall.gamma_c = v },
-                        }
-                    }
+                    },
                 }
-
-                Pod { collapsible: true, stack: true, title: "Reinforcement what-if",
-                    note: "Leave a size on Designer and a spacing blank to let the designer choose. Anything you set is held, the rest is designed around it, and every check reruns against it.".to_string(),
-                    LayerPick {
-                        label: "Stem bars, soil face",
-                        value: i.design.overrides.stem_soil,
-                        on_change: move |o| inp.write().design.overrides.stem_soil = o,
-                    }
-                    LayerPick {
-                        label: if cant { "Stem bars, exposed face" } else { "Wall bars, interior face" },
-                        value: i.design.overrides.stem_front,
-                        on_change: move |o| inp.write().design.overrides.stem_front = o,
-                    }
-                    LayerPick {
-                        label: "Horizontal bars, each face",
-                        value: i.design.overrides.horiz,
-                        on_change: move |o| inp.write().design.overrides.horiz = o,
-                    }
-                    LayerPick {
-                        label: "Footing bottom bars",
-                        value: i.design.overrides.footing_bottom,
-                        on_change: move |o| inp.write().design.overrides.footing_bottom = o,
-                    }
-                    if cant {
-                        LayerPick {
-                            label: "Footing top (heel) bars",
-                            value: i.design.overrides.footing_top,
-                            on_change: move |o| inp.write().design.overrides.footing_top = o,
-                        }
-                    }
-                    InputColumn {
-                        BarPick {
-                            label: "Footing longitudinal",
-                            value: i.design.overrides.long_bar,
-                            on_change: move |b| inp.write().design.overrides.long_bar = b,
-                        }
-                        EngineerInput {
-                            label: "number of bars",
-                            value: i.design.overrides.long_count.map(|n| n as f64),
-                            optional: true,
-                            placeholder: "designer",
-                            summary: "Number of continuous longitudinal footing bars. Blank: 0.0018 of the gross section, at least 3.",
-                            on_value: move |v: Option<f64>| {
-                                inp.write().design.overrides.long_count =
-                                    v.filter(|x| x.is_finite() && *x >= 1.0).map(|x| x.round() as u32);
-                            },
-                        }
-                    }
-                    if !i.design.overrides.is_empty() {
-                        Button {
-                            small: true,
-                            onclick: move |_| inp.write().design.overrides = Default::default(),
-                            "Clear what-if (let the designer choose every bar)"
-                        }
-                    }
-                }
-
-                Pod { collapsible: true, stack: true, title: "Loads", note: "A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together.".to_string(),
-                    for (idx, l) in i.loads.lines.iter().cloned().enumerate() {
-                        LoadRow {
-                            key: "{idx}",
-                            line: l,
-                            on_change: move |nl: LoadLine| { if let Some(x) = inp.write().loads.lines.get_mut(idx) { *x = nl; } },
-                            on_delete: move |_| { let mut w = inp.write(); if idx < w.loads.lines.len() { w.loads.lines.remove(idx); } },
-                        }
-                    }
-                    div { class: "addrow",
-                        for lp in load_presets() {
-                            Button { small: true, onclick: { let lp = lp.clone(); move |_| inp.write().loads.lines.push(lp.clone()) }, "+ {lp.title}" }
-                        }
-                    }
-                    if cant {
-                        p { class: "subhead", "Horizontal load at the top of the wall" }
-                        p { class: "muted", "Out-of-plane reaction of the wall above, as a point load at the top of the stem, strength level as ASCE 7 gives it. Checked in both directions." }
-                        EngineerInput {
-                            label: "Wind W",
-                            unit: "plf",
-                            value: Some(i.cant.wind_top),
-                            summary: "Out-of-plane wind from the wall or building above, strength level (ASCE 7 W), as a horizontal point load at the top of the stem.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().cant.wind_top = v.max(0.0) },
-                        }
-                        EngineerInput {
-                            label: "Seismic E",
-                            unit: "plf",
-                            value: Some(i.cant.seismic_top),
-                            summary: "Out-of-plane seismic load from above, strength level (ASCE 7 E), plf.",
-                            restrictions: "Zero or greater.",
-                            on_value: move |v: Option<f64>| if let Some(v) = v { inp.write().cant.seismic_top = v.max(0.0) },
-                        }
-                    }
-                }
-
                 Pod { collapsible: true, stack: true, title: "Examples",
+                    note: "Each example starts with the designer's sizes, so it passes as entered.".to_string(),
                     Commands {
-                        Button { onclick: move |_| inp.set(Inputs::cantilever_example()), "Cantilever example" }
-                        Button { onclick: move |_| inp.set(Inputs::basement_open_example()), "Basement wall open above" }
-                        Button { onclick: move |_| inp.set(Inputs::default()), "Basement wall example" }
+                        Button { onclick: move |_| { inp.set(Inputs::cantilever_example().with_optimized_sizes()); bump_generation(generation); }, "Cantilever example" }
+                        Button { onclick: move |_| { inp.set(Inputs::basement_open_example().with_optimized_sizes()); bump_generation(generation); }, "Basement wall open above" }
+                        Button { onclick: move |_| { inp.set(Inputs::default().with_optimized_sizes()); bump_generation(generation); }, "Basement wall example" }
                     }
                 }
-            }
             }
         }
         Page {
@@ -816,8 +302,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             commands: rsx! {
                 PrintCommand {
                     on_print: {
-                        let result = result.clone();
-                        let chips = ratio_chips.clone();
+                        let shown = shown.clone();
+                        let chips = shown_chips.clone();
                         move |_| {
                             let ratios: Vec<(String, f64, bool)> = chips
                                 .iter()
@@ -825,20 +311,20 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                                 .collect();
                             let html = match view() {
                                 ResultView::OnePage => one_page_html(
-                                    &result.wall,
-                                    &result.sheet,
-                                    &result.message,
+                                    &shown.wall,
+                                    &shown.sheet,
+                                    &shown.message,
                                     &ratios,
                                 ),
                                 ResultView::DetailSummary => detail_summary_html(
-                                    &result.wall,
-                                    &result.sheet,
-                                    &result.message,
+                                    &shown.wall,
+                                    &shown.sheet,
+                                    &shown.message,
                                 ),
                                 ResultView::DetailResults => detail_results_html(
-                                    &result.wall,
-                                    &result.sheet,
-                                    &result.message,
+                                    &shown.wall,
+                                    &shown.sheet,
+                                    &shown.message,
                                 ),
                             };
                             print_html(&html);
@@ -848,10 +334,10 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 Commands {
                     Button {
                         small: true,
-                        disabled: result.sheet.steps.is_empty(),
+                        disabled: shown.sheet.steps.is_empty(),
                         onclick: {
-                            let result = result.clone();
-                            move |_| print_html(&section_detail_html(&result.wall, &result.sheet))
+                            let shown = shown.clone();
+                            move |_| print_html(&section_detail_html(&shown.wall, &shown.sheet))
                         },
                         "Print section detail"
                     }
@@ -860,8 +346,17 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
             Pod { collapsible: true, stack: true, title: "Result",
                 Wide {
             div { class: "rw",
-                Banner { tone: if result.designed { Tone::Ok } else { Tone::Bad }, message: result.message.clone() }
-                for s in result.sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)) {
+                if result.optimized.is_some() {
+                    div { class: "rw-view",
+                        span { "Sheet for" }
+                        div { class: "seg",
+                            button { r#type: "button", class: if !show_opt() { "on" } else { "" }, onclick: move |_| show_opt.set(false), "Your design" }
+                            button { r#type: "button", class: if show_opt() { "on" } else { "" }, onclick: move |_| show_opt.set(true), "Optimized" }
+                        }
+                    }
+                }
+                Banner { tone: if shown.designed { Tone::Ok } else { Tone::Bad }, message: shown.message.clone() }
+                for s in shown.sheet.steps.iter().filter(|s| s.check.as_ref().is_some_and(|c| !c.ok)) {
                     Banner {
                         tone: Tone::Bad,
                         message: format!("{}: {}", s.title, s.check.as_ref().unwrap().text),
@@ -869,67 +364,30 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 match view() {
                     ResultView::OnePage => rsx! {
-                        OnePageView { result: result.clone(), chips: ratio_chips.clone() }
+                        OnePageView { result: shown.clone(), chips: shown_chips.clone() }
                     },
                     ResultView::DetailSummary => rsx! {
-                        if !result.sheet.steps.is_empty() {
-                            LeadDrawings { result: result.clone() }
-                            ResultOutputs { result: result.clone() }
+                        if !shown.sheet.steps.is_empty() {
+                            LeadDrawings { result: shown.clone() }
+                            ResultOutputs { result: shown.clone() }
                         }
-                        CalcSheet { result: result.clone(), detail: false }
+                        CalcSheet { result: shown.clone(), detail: false }
                     },
                     ResultView::DetailResults => rsx! {
-                        if !result.sheet.steps.is_empty() {
-                            ResultOutputs { result: result.clone() }
+                        if !shown.sheet.steps.is_empty() {
+                            ResultOutputs { result: shown.clone() }
                         }
-                        CalcSheet { result: result.clone(), detail: true }
-                        if !result.sheet.steps.is_empty() {
+                        CalcSheet { result: shown.clone(), detail: true }
+                        if !shown.sheet.steps.is_empty() {
                             h3 { class: "group", "Section detail and design diagrams" }
-                            div { class: "svg", dangerous_inner_html: detail_svg(&result.wall, &result.sheet) }
+                            div { class: "svg", dangerous_inner_html: detail_svg(&shown.wall, &shown.sheet) }
                             h3 { class: "group", "Loads on the wall" }
-                            div { class: "svg", dangerous_inner_html: loads_svg(&result.wall, &result.sheet) }
+                            div { class: "svg", dangerous_inner_html: loads_svg(&shown.wall, &shown.sheet) }
                         }
                     },
                 }
             }
                 }
-            }
-        }
-    }
-}
-
-#[component]
-fn LoadRow(
-    line: LoadLine,
-    on_change: EventHandler<LoadLine>,
-    on_delete: EventHandler<()>,
-) -> Element {
-    let (l1, l2, l3, l4) = (line.clone(), line.clone(), line.clone(), line.clone());
-    let place_unit = line.place.unit();
-    rsx! {
-        div { class: "loadline",
-            div { class: "head",
-                EngineerInput { compact: true, text: line.title.clone(), placeholder: "Title, e.g. Wall above", live: false,
-                    on_text: move |t: String| on_change.call(LoadLine { title: t, ..l1.clone() }) }
-                Button { small: true, danger: true, onclick: move |_| on_delete.call(()), "Remove" }
-            }
-            div { class: "body",
-                select {
-                    onchange: move |e| { if let Some(kind) = LoadKind::from_id(&e.value()) { on_change.call(LoadLine { kind, ..l2.clone() }); } },
-                    for k in LoadKind::ALL { option { value: "{k.id()}", selected: k == line.kind, "{k.name()} ({k.symbol()})" } }
-                }
-                select {
-                    onchange: move |e| { if let Some(place) = LoadPlace::from_id(&e.value()) { on_change.call(LoadLine { place, ..l3.clone() }); } },
-                    for p in LoadPlace::ALL { option { value: "{p.id()}", selected: p == line.place, "{p.name()}" } }
-                }
-            }
-            EngineerInput {
-                label: "Magnitude",
-                unit: place_unit,
-                value: Some(line.value),
-                summary: "plf on the wall top, or psf on the backfill. The kind sets the load factor.",
-                restrictions: "Finite number. Roof live and snow are never added together.",
-                on_value: move |v| if let Some(v) = v { on_change.call(LoadLine { value: v, ..l4.clone() }); },
             }
         }
     }
@@ -1073,55 +531,6 @@ fn LeadDrawings(result: RetainingWallResult) -> Element {
     }
 }
 
-/// A bar size the engineer may fix, or Designer.
-#[component]
-fn BarPick(label: String, value: Option<Bar>, on_change: EventHandler<Option<Bar>>) -> Element {
-    rsx! {
-        label { class: "field",
-            span { "{label}" }
-            select {
-                onchange: move |e| on_change.call(e.value().parse::<u32>().ok().and_then(Bar::from_number)),
-                option { value: "", selected: value.is_none(), "Designer" }
-                for b in Bar::ALL {
-                    option { value: "{b.number()}", selected: Some(b) == value, "{b.label()}" }
-                }
-            }
-        }
-    }
-}
-
-/// One bar layer the engineer may fix in part: size, spacing, or both.
-#[component]
-fn LayerPick(
-    label: String,
-    value: LayerOverride,
-    on_change: EventHandler<LayerOverride>,
-) -> Element {
-    rsx! {
-        InputColumn {
-            BarPick {
-                label,
-                value: value.bar,
-                on_change: move |b| on_change.call(LayerOverride { bar: b, ..value }),
-            }
-            EngineerInput {
-                label: "spacing",
-                unit: "in",
-                value: value.spacing,
-                optional: true,
-                placeholder: "designer",
-                summary: "Centre-to-centre spacing to hold. Blank lets the designer choose.",
-                restrictions: "Blank, or a positive spacing in inches.",
-                on_value: move |v: Option<f64>| {
-                    if v.is_none() || v.is_some_and(|x| x > 0.0) {
-                        on_change.call(LayerOverride { spacing: v, ..value });
-                    }
-                },
-            }
-        }
-    }
-}
-
 /// The cited calculation sheet: summary of checks, then every step by group.
 #[component]
 fn CalcSheet(result: RetainingWallResult, detail: bool) -> Element {
@@ -1226,6 +635,152 @@ fn StepCard(step: Step, detail: bool) -> Element {
                 }
             }
             if !step.note.is_empty() { p { class: "note", dangerous_inner_html: text_html(&step.note) } }
+        }
+    }
+}
+
+/// Feet and inches to the nearest half inch: 12'-6", 2'-0".
+fn ft_in(ft: f64) -> String {
+    let total = (ft * 24.0).round() / 2.0;
+    let feet = (total / 12.0).trunc();
+    let inches = total - feet * 12.0;
+    if inches.fract() == 0.0 {
+        format!("{feet:.0}'-{inches:.0}\"")
+    } else {
+        format!("{feet:.0}'-{inches:.1}\"")
+    }
+}
+
+fn num(x: f64) -> String {
+    calc_retaining_wall::rebar::trim(x)
+}
+
+/// One row of the comparison: what, yours, optimized.
+fn compare_rows(y: &Inputs, o: &Inputs, ys: &calc_retaining_wall::Results, os: &calc_retaining_wall::Results) -> Vec<(String, String, String)> {
+    let cant = y.kind == WallType::Cantilever;
+    let mut rows: Vec<(String, String, String)> = vec![];
+    let mut row = |what: &str, f: &dyn Fn(&Inputs) -> String| {
+        rows.push((what.to_string(), f(y), f(o)));
+    };
+    row("Stem thickness", &|d| format!("{} in.", num(d.wall.thickness)));
+    if cant {
+        row("Stem curtains", &|d| d.wall.curtain.name().to_string());
+    }
+    row("Footing width", &|d| ft_in(d.footing.width));
+    row("Footing thickness", &|d| format!("{} in.", num(d.footing.thickness)));
+    row("Past the soil face (heel)", &|d| format!("{} in.", num(d.footing.heel)));
+    row(if cant { "Toe" } else { "Past the interior face" }, &|d| {
+        format!("{} in.", num(d.footing.width * 12.0 - d.footing.heel - d.wall.thickness))
+    });
+    row("Vertical bars, soil face", &|d| d.wall.vert_outside.label());
+    if !cant || y.wall.curtain.is_double() || o.wall.curtain.is_double() {
+        row(if cant { "Vertical bars, exposed face" } else { "Vertical bars, interior face" }, &|d| {
+            if cant && d.wall.curtain.single() { "—".into() } else { d.wall.vert_inside.label() }
+        });
+    }
+    if y.wall.base_bars.is_some() || o.wall.base_bars.is_some() {
+        row("Extra base bars, soil face", &|d| d.wall.base_bars.map(|l| l.label()).unwrap_or_else(|| "—".into()));
+    }
+    row("Horizontal bars", &|d| d.wall.horiz.label());
+    row("Footing bottom bars", &|d| d.footing.bars.label());
+    if cant {
+        row("Footing top (heel) bars", &|d| d.footing.top_bars.label());
+    }
+    row("Footing longitudinal", &|d| format!("{} {}", d.footing.long_count, d.footing.long_bar.label()));
+    row("Concrete", &|d| {
+        format!("{:.2} ft³/ft", d.wall.thickness / 12.0 * d.wall.height + d.footing.width * d.footing.thickness / 12.0)
+    });
+    row("Reinforcing steel", &|d| format!("{:.1} lb/ft", calc_retaining_wall::steel_weight(d)));
+    // Demand / capacity, by the governing chips of each sheet.
+    let yc = retaining_wall_ratios(ys);
+    let oc = retaining_wall_ratios(os);
+    let mut labels: Vec<String> = yc.iter().map(|c| c.label.clone()).collect();
+    for c in &oc {
+        if !labels.contains(&c.label) {
+            labels.push(c.label.clone());
+        }
+    }
+    for l in labels {
+        let pick = |cs: &[super::ratios::RatioChip]| {
+            cs.iter()
+                .find(|c| c.label == l)
+                .map(|c| format!("{}{}", c.percent(), if c.bad() { " ✗" } else { "" }))
+                .unwrap_or_else(|| "—".into())
+        };
+        rows.push((format!("D/C {l}"), pick(&yc), pick(&oc)));
+    }
+    rows
+}
+
+/// Your design and the designer's, side by side: sizes, bars, D/C ratios.
+/// Your sizes are never changed by the designer; "Use optimized sizes"
+/// copies the designer's stem and footing into your inputs.
+#[component]
+fn DesignCompare(
+    yours: RetainingWallResult,
+    optimized: calc_retaining_wall::DesignOption,
+    on_adopt: EventHandler<()>,
+) -> Element {
+    let rows = compare_rows(&yours.wall, &optimized.wall, &yours.sheet, &optimized.sheet);
+    let same_sizes = {
+        let (a, b) = (&yours.wall, &optimized.wall);
+        a.wall.thickness == b.wall.thickness
+            && a.footing.width == b.footing.width
+            && a.footing.thickness == b.footing.thickness
+            && a.footing.heel == b.footing.heel
+    };
+    let status = |ok: bool, sheet: &calc_retaining_wall::Results| {
+        let n = sheet
+            .steps
+            .iter()
+            .filter(|s| s.check.as_ref().is_some_and(|c| !c.ok))
+            .count();
+        if ok {
+            "Passes".to_string()
+        } else if n > 0 {
+            format!("Fails {n} check{}", if n == 1 { "" } else { "s" })
+        } else {
+            "No design".to_string()
+        }
+    };
+    let ys = status(yours.designed, &yours.sheet);
+    let os = status(optimized.designed, &optimized.sheet);
+    rsx! {
+        Pod { collapsible: true, stack: true, title: "Your design and the optimized design",
+            note: "Your design keeps the stem and footing you entered and the bars you fixed; the designer picks only the bars left on Designer. The optimized design is the designer's lightest wall for the same criteria. The sheet and the ratio chips are for your design.".to_string(),
+            Wide {
+                table { class: "checks compare",
+                    thead {
+                        tr { th { "" } th { "Your design" } th { "Optimized" } }
+                    }
+                    tbody {
+                        tr { class: if yours.designed { "" } else { "ng" },
+                            td { strong { "Status" } }
+                            td { strong { "{ys}" } }
+                            td { "{os}" }
+                        }
+                        for (what, y, o) in rows {
+                            tr { key: "{what}", class: if y != o { "diff" } else { "" },
+                                td { "{what}" }
+                                td { class: "num", "{y}" }
+                                td { class: "num", "{o}" }
+                            }
+                        }
+                    }
+                }
+                p { class: "muted", "{yours.message}" }
+                if !optimized.designed {
+                    p { class: "muted", "Optimized: {optimized.message}" }
+                }
+                Commands {
+                    Button {
+                        small: true,
+                        disabled: same_sizes || !optimized.designed,
+                        onclick: move |_| on_adopt.call(()),
+                        "Use optimized sizes"
+                    }
+                }
+            }
         }
     }
 }

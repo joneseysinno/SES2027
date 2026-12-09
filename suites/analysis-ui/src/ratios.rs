@@ -69,7 +69,10 @@ mod tests {
 
     #[test]
     fn cantilever_example_reports_governing_ratios() {
-        let r = evaluate_retaining_wall(&Inputs::cantilever_example(), &DesignCriteria::default());
+        let r = evaluate_retaining_wall(
+            &Inputs::cantilever_example().with_optimized_sizes(),
+            &DesignCriteria::default(),
+        );
         assert!(r.designed, "{}", r.message);
         let chips = retaining_wall_ratios(&r.sheet);
         let labels: Vec<_> = chips.iter().map(|c| c.label.as_str()).collect();
