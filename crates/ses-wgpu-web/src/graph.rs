@@ -265,6 +265,12 @@ impl GraphView {
         queue(&self.state);
     }
 
+    /// The cut now, as JSON (`{"cut":"flat","plane":1}` or
+    /// `{"cut":"stacked","tilt":1.0}`), for saving a view.
+    pub fn cut(&self) -> String {
+        serde_json::to_string(&self.state.borrow().controls.eye.cut).unwrap_or_default()
+    }
+
     /// The picked node ("" for none).
     pub fn picked(&self) -> String {
         self.state

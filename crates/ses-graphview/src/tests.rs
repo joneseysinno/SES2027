@@ -564,3 +564,62 @@ mod controls {
         assert!(!c.key("q"));
     }
 }
+
+mod saved_views {
+    use ses_graph::GraphDb;
+    use ses_ports::{Graph, NoChanges, Op, SesError, spaces};
+
+    use crate::draw::Cut;
+    use crate::views::{SavedView, delete, list, save};
+    use crate::{AxisMap, AxisValue, SceneRequest};
+
+    #[test]
+    fn a_view_saves_reads_back_refuses_stale_copies_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = GraphDb::open(dir.path()).unwrap();
+        graph
+            .declare(&[spaces::PROJECT, spaces::GRAPH_VIEW])
+            .unwrap();
+        let project = graph.alloc_node(spaces::PROJECT).unwrap();
+        graph
+            .apply(vec![Op::Put {
+                node: project,
+                payload: b"{}".to_vec(),
+                tags: vec![],
+            }])
+            .unwrap();
+        let mut request = SceneRequest {
+            axes: AxisMap::xy("schedule", "task_status")
+                .with_plane("suite")
+                .sliced("check_status", AxisValue::rank(0, "Fails")),
+            ..SceneRequest::default()
+        };
+        request.open.insert(super::n(3));
+        request.pins.insert(super::n(4), [12.5, -3.0]);
+        request.hide.insert("billing".into());
+        let new = SavedView {
+            id: None,
+            name: " Schedule across suites ".into(),
+            request: request.clone(),
+            cut: Cut::Flat { plane: 2 },
+            version: 0,
+        };
+        let saved = save(&graph, &NoChanges, project, &new).unwrap();
+        assert_eq!(saved.name, "Schedule across suites");
+        assert_eq!(saved.request, request);
+        assert_eq!(list(&graph, project).unwrap(), vec![saved.clone()]);
+        // A second view with the same name is refused.
+        assert!(save(&graph, &NoChanges, project, &new).is_err());
+        // Edit from the saved copy; then the old copy is stale.
+        let mut edit = saved.clone();
+        edit.cut = Cut::Stacked { tilt: 0.5 };
+        let edited = save(&graph, &NoChanges, project, &edit).unwrap();
+        assert!(edited.version > saved.version);
+        assert!(matches!(
+            save(&graph, &NoChanges, project, &saved),
+            Err(SesError::Conflict(_))
+        ));
+        delete(&graph, &NoChanges, project, edited.id.unwrap()).unwrap();
+        assert!(list(&graph, project).unwrap().is_empty());
+    }
+}

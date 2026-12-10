@@ -71,8 +71,8 @@ drafting, calc store, plan) and mounts it at `/api/graph`:
   others are still drawn. Only when every source fails is it an error.
 
 The scene is built per request and never stored. Follow keys: the system
-store announces `system/project/{id}`, calcs `calc/node/{id}`. The plan
-suite does not announce yet.
+store announces `system/project/{id}`, calcs `calc/node/{id}`. Plans
+announce `plan/project/{id}`.
 
 ## Drawing (G4)
 
@@ -107,3 +107,11 @@ refuses anything not offered, then calls the owning source's
 `unlink` finds the edge in the sources' parts and asks its owner. Routes:
 `POST /api/graph/projects/{id}/offers` `{from,to}`, `.../links`
 `{kind,from,to}`, `.../unlink` `{edge}`.
+
+## Saved views
+
+`ses_graphview::views`: `list`, `save` (by name; refuses a second view of
+the same name and a save from an older version), `delete`. One CBOR node
+per view in space 46 `graph_view`, edge `graph_view.of` (view, project).
+A view is view state: anyone who can read the project may keep one.
+Change-feed key `graph/views/{project}`.

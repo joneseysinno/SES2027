@@ -218,9 +218,13 @@ pub mod spaces {
 
     // One head per project system (ADR 0037): its version is the system's
     // revision, checked with `Op::Expect` on every save. The id is a content
-    // address of the project. Do not `alloc_node` in this space. Next free
-    // id: 46.
+    // address of the project. Do not `alloc_node` in this space.
     pub const SYSTEM_HEAD: SpaceDecl = SpaceDecl::new(45, "system_head");
+
+    // A saved node editor view (ADR 0038): axes, cut, scope, pins, open
+    // cards and hidden suites as one CBOR record; `graph_view.of` (view,
+    // project) ties it to its project. Next free id: 47.
+    pub const GRAPH_VIEW: SpaceDecl = SpaceDecl::new(46, "graph_view");
 }
 
 #[cfg(test)]

@@ -1053,8 +1053,22 @@ async fn the_node_editor_draws_a_planned_project_and_sees_the_next_change() {
 
     let (status, _) = call(&h, Method::PATCH, &format!("/api/plan/tasks/{tid}"), Some(&token), Some(json!({ "stage": "done" }))).await;
     assert_eq!(status, StatusCode::OK);
-    let (_, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask)).await;
+    let (_, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask.clone())).await;
     assert_eq!(card(&reply), "Done");
+
+    // The view is kept by name and comes back the same.
+    let views = format!("/api/graph/projects/{pid}/views");
+    let view = json!({ "name": "Schedule", "request": ask, "cut": { "cut": "stacked", "tilt": 1.0 } });
+    let (status, saved) = call(&h, Method::POST, &views, Some(&token), Some(view)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["request"]["axes"]["x"], "schedule");
+    let (_, list) = call(&h, Method::GET, &views, Some(&token), None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
+    let vid = saved["id"].as_str().unwrap();
+    let (status, _) = call(&h, Method::DELETE, &format!("{views}/{vid}"), Some(&token), None).await;
+    assert!(status.is_success());
+    let (_, list) = call(&h, Method::GET, &views, Some(&token), None).await;
+    assert!(list.as_array().unwrap().is_empty());
 }
 
 #[tokio::test]

@@ -14,6 +14,9 @@
 //! that owns the link's kind applies its own rule. The picked card's
 //! links are listed with a button to take each away.
 //!
+//! Saved views: the axes, cut, open cards and hidden suites under a name,
+//! per project.
+//!
 //! Not a suite: it shows every suite's nodes and imports none of them.
 
 use std::collections::BTreeSet;
@@ -21,9 +24,13 @@ use std::collections::BTreeSet;
 use dioxus::document;
 use dioxus::prelude::*;
 use ses_graphview::controls::Said;
+use ses_graphview::draw::Cut;
+use ses_graphview::views::SavedView;
 use ses_graphview::{AxisDecl, AxisMap, DrawnLink, LinkDecl, SceneReply, SceneRequest};
 use ses_ports::{EdgeId, NodeRef};
-use ses_ui::{WindowRequest, use_action, use_api, use_doc_store, use_get, use_windows};
+use ses_ui::{
+    EngineerInput, WindowRequest, use_action, use_api, use_doc_store, use_get, use_windows,
+};
 
 const CANVAS: &str = "ses-graph-canvas";
 const LABELS: &str = "ses-graph-labels";
@@ -46,6 +53,14 @@ pub mod paths {
 
     pub fn links(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/links")
+    }
+
+    pub fn views(project: impl Display) -> String {
+        format!("/api/graph/projects/{project}/views")
+    }
+
+    pub fn view(project: impl Display, view: impl Display) -> String {
+        format!("/api/graph/projects/{project}/views/{view}")
     }
 
     pub fn unlink(project: impl Display) -> String {
@@ -165,9 +180,19 @@ pub fn GraphEditor(project: NodeRef) -> Element {
     let store = use_doc_store();
     let mut status = use_signal(|| Status::Loading);
     let mut started = use_signal(|| false);
-    let x = use_signal(|| "containment".to_string());
-    let y = use_signal(String::new);
-    let plane = use_signal(|| "suite".to_string());
+    let mut x = use_signal(|| "containment".to_string());
+    let mut y = use_signal(String::new);
+    let mut plane = use_signal(|| "suite".to_string());
+    let mut view_name = use_signal(String::new);
+    let mut views = {
+        let store = store.clone();
+        let api = api.clone();
+        use_resource(move || {
+            let api = api.clone();
+            let _ = store.changes();
+            async move { api.get::<Vec<SavedView>>(&paths::views(project)).await }
+        })
+    };
     let mut hide = use_signal(BTreeSet::<String>::new);
     let mut open = use_signal(BTreeSet::<NodeRef>::new);
     let mut picked = use_signal(|| None::<NodeRef>);
@@ -299,6 +324,79 @@ pub fn GraphEditor(project: NodeRef) -> Element {
             });
         }
     };
+    let save_view = {
+        let api = api.clone();
+        move |_| {
+            let name = view_name.peek().trim().to_string();
+            if name.is_empty() {
+                return;
+            }
+            let api = api.clone();
+            let existing = match &*views.peek() {
+                Some(Ok(list)) => list
+                    .iter()
+                    .find(|v| v.name.eq_ignore_ascii_case(&name))
+                    .cloned(),
+                _ => None,
+            };
+            let request = SceneRequest {
+                axes: axes(),
+                open: open.peek().clone(),
+                hide: hide.peek().clone(),
+                ..SceneRequest::default()
+            };
+            action.run(async move {
+                let mut ev = document::eval(&format!(
+                    "dioxus.send(window.sesGraph && window.sesGraph['{CANVAS}'] ? window.sesGraph['{CANVAS}'].cut() : '');"
+                ));
+                let cut = ev
+                    .recv::<String>()
+                    .await
+                    .ok()
+                    .and_then(|j| serde_json::from_str::<Cut>(&j).ok())
+                    .unwrap_or(Cut::Stacked { tilt: 1.0 });
+                let view = SavedView {
+                    id: existing.as_ref().and_then(|v| v.id),
+                    name,
+                    request,
+                    cut,
+                    version: existing.map_or(0, |v| v.version),
+                };
+                api.post::<_, SavedView>(&paths::views(project), &view).await?;
+                views.restart();
+                Ok(())
+            });
+        }
+    };
+    let mut apply_view = move |v: SavedView| {
+        let pick = |a: &Option<String>| a.clone().unwrap_or_default();
+        x.set(pick(&v.request.axes.x));
+        y.set(pick(&v.request.axes.y));
+        plane.set(pick(&v.request.axes.plane));
+        open.set(v.request.open.clone());
+        hide.set(v.request.hide.clone());
+        view_name.set(v.name.clone());
+        let call = match v.cut {
+            Cut::Flat { plane } => format!("set_cut('flat', {plane})"),
+            Cut::Stacked { tilt } => format!("set_cut('stacked', {tilt})"),
+        };
+        document::eval(&win_js(&call));
+    };
+    let delete_view = {
+        let api = api.clone();
+        move |id: NodeRef| {
+            let api = api.clone();
+            action.run(async move {
+                api.delete(&paths::view(project, id)).await?;
+                views.restart();
+                Ok(())
+            });
+        }
+    };
+    let saved: Vec<SavedView> = match &*views.read() {
+        Some(Ok(list)) => list.clone(),
+        _ => Vec::new(),
+    };
     let axis_select = |label: &'static str, mut sig: Signal<String>, list: Vec<AxisDecl>| {
         rsx! {
             label { "{label}"
@@ -363,6 +461,40 @@ pub fn GraphEditor(project: NodeRef) -> Element {
                 for m in missing {
                     span { class: "ge-note", "{m}" }
                 }
+            }
+            div { class: "ge-bar",
+                span { class: "muted", "Views" }
+                for v in saved {
+                    span { key: "{v.name}", class: "dw-chip",
+                        button {
+                            class: "dw-chip",
+                            onclick: {
+                                let v = v.clone();
+                                move |_| apply_view(v.clone())
+                            },
+                            "{v.name}"
+                        }
+                        if let Some(id) = v.id {
+                            button {
+                                class: "dw-chip",
+                                title: "Delete this view",
+                                onclick: {
+                                    let delete_view = delete_view.clone();
+                                    move |_| delete_view(id)
+                                },
+                                "✕"
+                            }
+                        }
+                    }
+                }
+                EngineerInput {
+                    compact: true,
+                    style: "width:180px",
+                    text: view_name(),
+                    placeholder: "View name",
+                    on_text: move |t: String| view_name.set(t),
+                }
+                button { class: "dw-chip", onclick: save_view, "Save view" }
             }
             if !picked_title.is_empty() {
                 div { class: "ge-bar",

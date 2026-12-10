@@ -50,6 +50,7 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
     // shows calculations. Things are not a suite's either (ADR 0037).
     out.extend_from_slice(ses_calc_store::SPACES);
     out.extend_from_slice(ses_system_store::SPACES);
+    out.push(spaces::GRAPH_VIEW);
     for suite in suites() {
         out.extend_from_slice(suite.spaces());
     }
@@ -209,7 +210,16 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
-        .nest("/graph", graph_view::router(graph_hub))
+        .nest(
+            "/graph",
+            graph_view::router(graph_hub.clone()).merge(graph_view::views_router(Arc::new(
+                graph_view::Views {
+                    hub: graph_hub,
+                    graph: graph.clone(),
+                    changes: changes.clone(),
+                },
+            ))),
+        )
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()

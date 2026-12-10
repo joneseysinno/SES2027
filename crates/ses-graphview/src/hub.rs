@@ -160,6 +160,11 @@ impl GraphHub {
         }
     }
 
+    /// `p` may read `project` (some source answers for them).
+    pub fn readable(&self, p: &Principal, project: NodeRef) -> SesResult<()> {
+        self.parts(p, project).map(|_| ())
+    }
+
     /// The link kinds a person may draw from `from` to `to`, best first.
     pub fn offers(
         &self,

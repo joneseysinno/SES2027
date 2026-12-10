@@ -5317,9 +5317,12 @@ dependencies = [
 name = "ses-graphview"
 version = "0.1.0"
 dependencies = [
+ "minicbor",
  "serde",
  "serde_json",
+ "ses-graph",
  "ses-ports",
+ "tempfile",
 ]
 
 [[package]]

@@ -23,7 +23,7 @@ use crate::metrics::{HEADER_H, PAD, PORT_H};
 use crate::scene::{Card, GraphScene, Rect, WireEnd};
 
 /// How the planes are cut to the screen.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case", tag = "cut")]
 pub enum Cut {
     /// One plane, face on.

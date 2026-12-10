@@ -23,6 +23,7 @@ mod build;
 pub mod controls;
 mod decl;
 pub mod draw;
+pub mod views;
 mod hub;
 mod layout;
 mod scene;

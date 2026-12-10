@@ -252,10 +252,14 @@ can start before it, on today's lenses.
   lists the change-feed keys to follow and any source that could not
   answer (the rest are still drawn). Tests: a calc's check status is an
   axis (unit); over HTTP a planned project draws its tasks and the next
-  scene shows a task moved to done. **Still open:** saved views as nodes
-  (space 36 generalised, with G5 editing), and the plan suite announcing
-  its saves on the change feed (today it does not, so a window reloads
-  planning only when it asks again).
+  scene shows a task moved to done. **Saved views and plan announcements
+  added 2026-12-10 (PR 51):** a view (axes, slice, scope, pins, open
+  cards, hidden suites, cut) is a CBOR node in a new space 46
+  `graph_view`, tied by `graph_view.of` to its project, saved by name
+  with a version check (`GET/POST /api/graph/projects/{id}/views`,
+  `DELETE .../views/{view}`); anyone who can read the project may keep
+  views. Space 36 stays the drafting tree's. The plan suite announces
+  `plan/project/{id}` on every save.
 * **G4. Draw it on WebGPU (flat slice and stacked suite planes, aj: both
   at first). Done 2026-12-10.** `ses_graphview::draw` (pure: eye with an
   oblique stacked cut or one plane face on, semantic zoom, portals named
