@@ -1,14 +1,15 @@
 ---
-description: Linking suites through the building (ADR 0037, proposed)
-globs: crates/ses-building/**/*.rs,crates/ses-building-store/**/*.rs,crates/ses-calc-store/**/*.rs,suites/draft/**/*.rs,suites/analysis/**/*.rs,suites/plan/**/*.rs,suites/project/**/*.rs
+description: One system core; domains are data (ADR 0037, proposed)
+globs: crates/ses-system/**/*.rs,crates/ses-system-store/**/*.rs,crates/ses-building/**/*.rs,crates/ses-calc-store/**/*.rs,suites/draft/**/*.rs,suites/analysis/**/*.rs,suites/plan/**/*.rs,suites/project/**/*.rs
 alwaysApply: false
 ---
 
-See @docs/plans/link-building-drafting-analysis.md and @docs/decisions/0037-building-is-the-hub.md.
+See @docs/plans/system-core.md, @docs/decisions/0037-systems-core.md and @docs/plans/relationship-vocabulary.md.
 
-- Work the plan one step (one PR) at a time, in order. Do not start a step until the one before it is merged.
-- The building is the hub. A suite links its own node TO a building thing; never add a field or edge on the building that names a suite.
-- A building thing keeps its NodeRef for life. Never delete and re-allocate system or element nodes on save; diff and upsert.
+- The app does not know whether it is a building or a suspension system. Never put a domain word (wall, beam, header, mat, turbine) in `ses-system` or `ses-system-store`. Kinds, types and view styles are data in libraries.
+- Work the plan one step (one PR) at a time, in order.
+- A thing keeps its NodeRef for life. Never delete and re-allocate things on save; diff and upsert.
+- Suites own views of things, never the things. A suite links its own node TO a thing; never add a field on a thing that names a suite.
 - A check is a calc node plus a `check.of` edge. Inputs come through ports recorded as `calc.input`; never copy geometry or loads into a calc's input by hand.
-- A CFS stud is `Thing::Stud` with material CFS. A spread footing is `Thing::Footing` with form spread. Do not add kinds for material or form.
-- A CFS check without a section table returns a flagged "not available" outcome. It never passes.
+- Material and form are properties, not kinds (a CFS stud is a stud; a spread footing is a footing).
+- A check without the data it needs (e.g. a CFS stud with no section table) returns a flagged "not available" outcome. It never passes.

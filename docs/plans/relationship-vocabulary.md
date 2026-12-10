@@ -110,17 +110,20 @@ The words differ by program, and the same word means opposite things
    `IfcRelConnectsPathElements` (AtPath). SES can then hand a model to
    Revit or Tekla without a translation table nobody maintains.
 
-## 5. How it fits the linking plan
+## 5. How it fits the system core plan
 
-The linking plan's edge names (`check.of`, `element.fills`,
-`template.applied`) are storage names, never shown. With this proposal:
-`element.fills` (element fills a template role) is renamed to
-`element.plays` so it cannot be confused with IFC *fills* (a window fills
-an opening). The UI shows "Type", "Part of", "Checked by".
+The [system core plan](system-core.md) stores each relationship as an
+edge whose kind is its meaning id (`rel.flush`, `rel.bears_on`), never a
+label. Storage names such as `check.of`, `thing.plays` and `type.applied`
+are never shown; the UI shows "Checked by", "Plays", "Type". The thing
+that plays a role is `thing.plays`, not *fills*, so it cannot be confused
+with IFC *fills* (a window fills an opening). The vocabulary table is
+data in the core, not in a domain library: relationships are the same for
+a building and a turbine.
 
 ## 6. Steps (for Cursor, after aj picks)
 
-1. `ses_building::vocab`: one table of relationship meanings: id, SES
+1. `ses_system::vocab`: one table of relationship meanings: id, SES
    word, synonyms, per-program label, IFC export name. Tests: every
    relationship in criteria parts, the tree and the drafting window maps
    to exactly one entry (exhaustive match, like `Thing`).

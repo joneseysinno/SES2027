@@ -1,0 +1,347 @@
+# Plan: one system core; buildings, crane mats and turbines are data on it
+
+Status: **Plan rev 2 (2026-12-10), waiting for aj's OK before Step 1.**
+Decision record: [ADR 0037](../decisions/0037-systems-core.md).
+Words: [relationship-vocabulary.md](relationship-vocabulary.md).
+
+## 0. The principle (aj, 2026-12-10)
+
+> A building should be a system that can be linked together. The system
+> can be anything: a building, a turbine engine, a crane mat, a suspension
+> system. That is the joy of the graph. We plan for specifics instead of
+> building the base to grow into and then building the specifics.
+>
+> **The app doesn't know if it is a building or a suspension system. It
+> controls what is linked and makes the analysis, drawing and reports
+> work.**
+
+So the app's code knows only: things, kinds, relationships, flows, types,
+roles, checks, views and links. Whether a thing is a header or a coil
+spring is **data** in the graph. The app's job is the links, and running
+the analysis, drawing and reports over whatever is linked.
+
+Rev 1 of this plan (a building store, building templates, building
+checks) is replaced. The building is the first **library** of kinds and
+types loaded into the core; a crane mat library is the second, to prove
+the core is general.
+
+This file is for Cursor (or any agent) to run one step at a time. Each
+step is one PR. Read [AGENTS.md](../../AGENTS.md) first; its rules win.
+
+---
+
+## 1. What aj asked for
+
+Link the node editor, drafting and analysis, so the beam someone works on
+is linked to its drawing, its calc and (later) its time. Make other suites
+(timer, invoicing) and other kinds of systems easy to add. Then templates
+for a building's main systems and elements: roof diaphragm (special case),
+walls (headers, lintels, wood and CFS studs), beams, columns, foundations
+(footings, spread footings, retaining walls as the stem wall of a footing).
+
+## 2. What SES has today (review, main at `8091e64`)
+
+### 2.1 Four separate models of "a thing made of things"
+
+| Store | Spaces | General or specific? |
+| --- | --- | --- |
+| `ses_criteria::parts::Structure` (parts editor) | 24, 28 | **Building only.** Closed `PartKind` enum; North/East sides; `on/attached/held/beside`. Stored *inside* the criteria document. |
+| `suite_draft::tree` (node editor, drawing view) | 32-37 | **Building only.** Stand-ins `$eave_a`, `$end_b`; North/South faces; `AppliesTo` = floor, roof, porch roof. |
+| `suite_draft::design` (drafting window) | 38-40 | **Already general.** Parts with a body, holes, free-text `kind` and `material`, a place and relationships (flush, up to, centered) on their *own* faces; groups at any level. The spreader bar and a joist floor use the same tools. |
+| `suite_draft::model` (field assemblies) | 20 | General (SDF fields), spreader bar. |
+
+`ses_building::Thing` (ADR 0034) is a **closed Rust enum** of 25 building
+words. It made the building agree with itself, but a turbine blade or a
+crane mat cannot be added without changing a shared crate. That is the
+"planning for specifics" aj is pointing at.
+
+### 2.2 Calculators
+
+`ses-calc` is already general: a `Method` has ports, links and an outcome;
+a calc node records what it read (`calc.input`, with the source's version)
+so a change marks it stale. A calc is linked to its **project**, never to
+the thing it checks. `PortKind::CaseLoads` exists, but no calc feeds
+another yet.
+
+### 2.3 Templates
+
+Two, both specific: `tree::library::Template` (subtree with building
+stand-ins, space 29) and `ses_framing::template` (floor build-ups in Rust
+code). Neither says which method checks which slot.
+
+### 2.4 What blocks linking
+
+SES has **no general store for things.** Each suite keeps its things
+inside its own document, so their ids live only as long as one save:
+
+1. Criteria saves delete and re-allocate every building part
+   (`drop_block_ops` + `block_ops`, `suites/analysis/src/server/criteria.rs`
+   ~711). Tree nodes name their parent by **string** for that reason.
+2. Design parts and groups are nodes, but `P1`/`E1` are strings inside
+   one design.
+3. `BuildingSource` passes the whole `Structure` as one JSON value.
+4. Kinds are Rust enums: the vocabulary of things is code, not data.
+
+## 3. The core
+
+```
+┌─────────────────────────── THE APP (knows no domain) ───────────────────────────┐
+│ Thing        a node: a kind, a level, a stable NodeRef for life                 │
+│ Kind         a node in a kind library: is-a links, the faces and ports it       │
+│              offers, what it may contain, which quantities it carries           │
+│ Relationship an edge between faces of things (flush, offset, up to, centered,   │
+│              pattern, lock, part of, hosted in ...)  -> places things            │
+│ Flow         an edge carrying a quantity port to port (force, torque, heat ...) │
+│              -> the order checks run in                                          │
+│ Type         a template: a reusable subtree of things, relationships and roles  │
+│ Role         a slot in a type; names the method that checks it                  │
+│ Check        a calc node linked to the thing(s) it checks                       │
+│ View         a drawing, schedule or report: a query over things + a style       │
+│ Link kind    any suite's node linked to a thing (task, time entry, invoice)     │
+└──────────────────────────────────────────────────────────────────────────────────┘
+       ▲ libraries (data)          ▲ methods (calcs/*)          ▲ view styles
+  building, lifting, later         beam, column, crane_pad,     S-sheets, framing plan,
+  mechanical, vehicle ...          retaining_wall ...           calc package, BOM
+```
+
+**Levels** are generic: system > assembly > element > part (ADR 0028
+already uses these in the drafting window). A system can hold systems (a
+building holds walls; an engine holds a turbine).
+
+### 3.1 Same core, four domains
+
+| Core | Building | Crane mat | Turbine engine | Suspension |
+| --- | --- | --- | --- | --- |
+| System | house, wall, roof | mat layout | engine, turbine | corner |
+| Element / part | stud, header / ply | timber mat / lamination | blade / root | spring / coil |
+| Relationship | flush, bears on, hosted in | abuts, centered on | concentric, part of | concentric |
+| Flow | gravity and lateral force | outrigger force to soil | torque, heat | wheel load |
+| Type | wall type W2: 2x6 @ 16 | 8x4 ft oak mat, 3 plies | stage 1 blade | coilover kit |
+| Role → check | `$header` → `beam` | `$mat` → `crane_pad` | `$blade` → later | `$spring` → later |
+| Views | plans, S-sheets, schedules | mat layout, bearing report | section, BOM | BOM |
+
+The building's load path (`part.on`, ADR 0013) is just its **force flow**.
+Generalised to "a flow of a quantity", the same wave-by-wave check runner
+works for outrigger → mat → soil, and later for torque down a shaft.
+
+### 3.2 Kinds are data with is-a (out of the box)
+
+A kind library is a **graph space**, like the code library (ADR 0007):
+content-addressed kind nodes with `kind.is_a` links.
+
+```
+thing
+ ├─ member ── beam ── header, lintel, rafter, joist, rim
+ │          └─ column ── post, king, trimmer, stud
+ ├─ plate ── sheathing, crane mat, ply
+ ├─ support ── footing (form: continuous | spread), stem wall
+ └─ void ── opening;  filler ── door, window
+```
+
+* A method says which kinds it checks (`beam` checks any `member/beam`),
+  so **a header and a lintel are checked by `beam` because they are
+  beams**. A new kind inherits checks, faces and views from its parents.
+* Material and form are properties, not kinds: a CFS stud is a `stud`
+  with material CFS; a spread footing is a `footing` with form spread.
+* A library can be imported at runtime from a file (like `.code`
+  imports), so a new domain needs no recompile. `ses_building::Thing`
+  becomes typed names for the building library's ids, for code that
+  wants them; the core and store see only `KindRef`.
+
+### 3.3 Faces and ports come from the kind
+
+Today faces are fixed lists (tree: North/East/Inside/...; window:
+bottom/top/left/...). In the core a **kind offers named faces**: a box
+body gives six local faces; a wall kind adds interior face, exterior
+face, centerline, start, end; a shaft adds axis. North and East are not
+faces: they belong to a **site frame** that a root system may be placed
+in. A turbine has no North. Ports are faces that carry a flow.
+
+### 3.4 Views make drawing and reports domain-free
+
+A view is a stored query ("things of kind `member/beam` in this system")
+plus a style from a library (framing plan, schedule columns, calc report
+layout). Sheets, schedules and the calc package are views, so the
+drawing and report code never names a header. A header schedule is "rows
+= things playing role `$header`, columns = mark, size, span, check ratio".
+
+## 4. Design details
+
+### 4.1 Store with stable ids
+
+* `crates/ses-system` (pure): Thing, KindRef, levels, Relationship, Flow,
+  Type, Role, View query; the placement solver lifted from
+  `suite_draft::design` and generalised to any level and kind-offered
+  faces; flow waves (topological, loops flagged).
+* `crates/ses-system-store` (server/client, like `ses-calc-store`): one
+  node per thing, **`NodeRef` for life**, diff-and-upsert saves (unchanged
+  records not re-put, so nothing goes stale for nothing), relationships
+  and flows as edges, `system.of` (root → project). Owner rules on its
+  server side. Every suite gets it from the composition root. **No suite
+  owns things; suites own views of things.**
+
+### 4.2 Relationship edges
+
+Edge kind = meaning id (`rel.flush`, `rel.offset`, `rel.up_to`,
+`rel.between`, `rel.centered`, `rel.pattern`, `rel.lock`, `rel.part_of`,
+`rel.hosted_in`, `rel.abuts`, `rel.mates`, `rel.bears_on`). Endpoints are
+things; the face is an attribute. Labels and synonyms per
+[relationship-vocabulary.md](relationship-vocabulary.md). One solver for
+the drafting window, the node editor and the drawing view.
+
+### 4.3 Flow edges
+
+`flow.<quantity>`, endpoints `from` port and `to` port (hyperedges
+allowed: one diaphragm, many wall lines), attrs for how it shares
+(tributary, stiffness, equal). A library says which relationships imply
+which flows ("`bears on` makes gravity force flow down"). Checks run in
+waves along flows, each wave in parallel.
+
+### 4.4 Types and roles
+
+A type (space 29 reused) has: **shape** (things + relationships against
+generic stand-ins `$host`, `$support`, `$end_a`...), **build-up** (layers:
+kind, thickness, quantities they add such as dead load), **roles** (role
+nodes, each naming a kind, a rule that makes it, and `role.checked_by` →
+method + how each input is fed: `span = geometry.clear_span`,
+`loads = flow.force in`, `fc = project value`) and **details**. Applying
+writes `type.applied` (attr version) and `thing.plays` (thing → role). A
+changed type flags its users; it never rewrites them.
+
+### 4.5 Checks
+
+Calc node + **`check.of`** (calc → thing(s), attr role). Inputs: geometry
+(from the solver, recorded at the thing's version), flow (quantity in
+through its ports, from upstream checks), project values (`calc.link`).
+One check per record (a 300-stud pattern is one check of the worst stud).
+Slots made when a type is applied; run on demand or "check all". Only
+engineers run or adopt; a check never writes geometry.
+
+### 4.6 Links for every other suite
+
+`ses_ports::LinkKind` declared through `SuiteMeta`; `Subjects::linked`
+groups `edges_at(thing)` by declared kind; a `ses_ui::Linked` panel shows
+"Checks · Details · Sheets · Tasks · Time" for the selected thing. Shared
+focus across desktop windows: select a thing anywhere and the other
+windows (and later the timer) follow.
+
+## 5. The building library (specifics, as data)
+
+Kinds: §3.2 tree plus building, foundation, floor, wall, roof, beam
+system, post line (systems). Quantities: gravity force (from `bears on`,
+down), lateral force (diaphragm → shear wall lines → hold-downs →
+footings). Site frame: North, grade.
+
+Types (`checked: None` until aj checks them; f'c from the project value,
+office default 2500 psi):
+
+| Type | Roles → method |
+| --- | --- |
+| Roof, trusses @ 24 | `$truss` (schedule only, by maker); system plays `diaphragm` → `wood_diaphragm` |
+| Roof, rafters | `$rafter`, `$ridge` → `beam`; system → `wood_diaphragm` |
+| Porch roof | `$rafter`, `$beam` → `beam` |
+| Wall, 2x6 @ 16 | `$stud` → `wall_stud` (new, NDS); `$header` → `beam`; `$king`, `$trimmer` → `column`; system → `wood_shearwall` |
+| Wall, CFS 600S @ 16 | same roles; CFS `wall_stud` says "not available" until `ses-cfs` has a section table (never a silent pass) |
+| Wall, ICF / CMU | `$lintel` → `beam` (concrete) |
+| Beam (GLB, LVL) | `$beam` → `beam` |
+| Post line | `$post` → `column`; `$footing` (spread) → `foundation` |
+| Continuous footing + stem wall | `$footing` → `foundation`; `$stem` → concrete wall |
+| Basement wall | `$stem` → `retaining_wall` (propped by the floor), reaction flows into `$footing` |
+
+**Roof diaphragm, the special case**: a role played by a *system* (roof or
+floor), checked through a hyperedge (`check.of` to the roof and every
+shear wall line under it). Its outputs are the lateral flow into each wall
+line's check.
+
+## 6. The lifting library (the proof)
+
+Kinds: crane, outrigger, outrigger pad, crane mat, soil; spreader bar,
+lug, sling. Flow: outrigger force → pad → mat → soil. Type: "8x4 ft oak
+mat, 3 plies". `$mat` → `crane_pad` (exists). **Rule for the whole plan:
+if the lifting library needs a change to app code, the core is wrong.**
+
+## 7. Steps (one PR each, in order)
+
+Every step: re-read `crates/ses-ports/src/node.rs` and
+`crates/ses-desktop/src/routes.rs`. Never `cargo fmt --all`.
+`CARGO_INCREMENTAL=0` in the cloud container. `cargo test --workspace`
+before the PR; `cargo test -p ses-calcs` if a method changed. Update the
+matching `docs/` file in the same PR. **No step may add a domain word
+(wall, beam, mat, header) to `ses-system` or `ses-system-store`;** a test
+greps for it.
+
+1. **Core model** (`crates/ses-system`). Things, kinds, levels,
+   relationships, flows, types, roles, view queries; solver lifted from
+   `suite_draft::design`; flow waves. Tests: a box-on-box design solves as
+   the drafting window does today; a flow loop is flagged; waves are right
+   on a 3-level chain.
+2. **Kind libraries as data.** New space (next free; 43 was free) for
+   content-addressed kinds with `kind.is_a`; file import; building and
+   lifting seed files. Tests: header is-a beam; a method for `beam`
+   accepts header and lintel; a kind added from a file needs no Rust
+   change.
+3. **System store, stable ids** (`crates/ses-system-store`). Tests: save
+   twice, change one thing: all `NodeRef`s stay, only its version moves;
+   delete one: only it and its edges go.
+4. **Drafting window on the store.** Design parts and groups (38-40)
+   become things; `P1`/`E1` become marks. Copy-and-convert migration (ADR
+   0036). Tests: spreader bar and joist floor reopen identical.
+5. **Building on the store.** Criteria parts (24) and the tree (32-37)
+   become things from the building library; criteria *links to* the
+   building; `BuildingSource` typed (no JSON) or retired; tree parents are
+   `NodeRef`s. Snow, wind, seismic read blocks (a projection). Tests: no
+   golden moves; Rickert draws the same; a criteria save keeps every
+   `NodeRef`.
+6. **Types and roles in the graph.** Type library (29), role space (new),
+   `type.applied`, `thing.plays`, `role.checked_by`. Convert tree and
+   framing templates; add §5 types. Tests: Rickert from converted types
+   draws the same; editing a type flags its users.
+7. **Checks linked to things.** `check.of`, geometry and flow ports,
+   slots on apply, `wall_stud` (wood; CFS flagged), checks found by kind.
+   Tests: header span = opening + bearing; changing the opening marks only
+   that header stale.
+8. **Flows run the checks.** Gravity and lateral flows, diaphragm
+   hyperedge, parallel waves. Tests: porch footing load = sum of its post
+   reactions; a roof snow change marks roof → beam → post → footing stale
+   in order.
+9. **Lifting library proof.** Crane mat system with `crane_pad`. **Done
+   only if no app code changed.**
+10. **Views.** Drawing view, node editor and S-sheets become view queries
+    + styles; status chips; derived schedules; calc package report as a
+    view. Tests: the header schedule rows equal the header checks; a crane
+    mat bearing report comes out with no new report code.
+11. **Links and the Linked panel**, shared focus, `work.about` from plan
+    items as the first non-engineering link.
+
+Next, not in this plan: timer `time.about`, invoice lines linked to the
+work they bill, RFIs, site visits, IFC export.
+
+## 8. Spaces and edge kinds
+
+Spaces (claim at the step after re-reading `node.rs`): `kind_library`
+(2), `system_thing` (3; or reuse 39/40 if the migration is simpler,
+decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
+
+| Edge kind | Endpoints | Step |
+| --- | --- | --- |
+| `kind.is_a` | kind → kind | 2 |
+| `system.of` | root thing → project | 3 |
+| `rel.*` | thing(face) → thing(face) | 1, 3 |
+| `flow.*` | port → port (hyperedge allowed) | 1, 3 |
+| `type.applied` | thing → type (attr version) | 6 |
+| `type.role`, `role.checked_by` | type → role; role (attrs method, inputs) | 6 |
+| `thing.plays` | thing → role | 6 |
+| `check.of` | calc → thing(s), attr role | 7 |
+| `work.about` | plan item / task → thing | 11 |
+
+## 9. Open questions for aj
+
+* **Q1.** Kinds as graph data with is-a (recommended) or Rust enums per
+  library (simpler now, every new kind a code change)?
+* **Q2.** May a drafter change geometry? Proposal: yes; touched checks go
+  stale; an engineer re-runs them before issue.
+* **Q3.** Check slots made when a type is applied (recommended) or only
+  when asked?
+* **Q4.** CFS stud section table to start with (SSMA catalog?).
+* **Q5.** Crane mat as the proof library, or the spreader bar, or
+  something else?

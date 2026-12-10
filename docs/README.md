@@ -18,7 +18,7 @@ crates fit together. Then:
 | [architecture/calculations.md](architecture/calculations.md) | You add or change a calculator, or show calculations in a suite. |
 | [architecture/building.md](architecture/building.md) | You add a wall, a beam, a header, an opening, or any other part of the building. One catalog. |
 | [codes/README.md](codes/README.md) | You cite a code clause, need a code coefficient, or add an edition. [codes/verify.md](codes/verify.md) is the check list. |
-| [plans/link-building-drafting-analysis.md](plans/link-building-drafting-analysis.md) | You link drafting, analysis or another suite to the building, or build templates for walls, beams, columns, foundations, roofs. Step-by-step plan (ADR 0037, proposed). |
+| [plans/system-core.md](plans/system-core.md) | You link drafting, analysis or another suite to things, add a kind of system (building, crane mat ...), or build types (templates). Step-by-step plan (ADR 0037, proposed). |
 | [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
 
 AI tools: [`AGENTS.md`](../AGENTS.md) at the repo root is the short version of
