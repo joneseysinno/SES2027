@@ -44,7 +44,7 @@ impl Converted {
 pub fn content_id(text: &str) -> u128 {
     let a = fnv(0xcbf2_9ce4_8422_2325, text.as_bytes());
     let b = fnv(0x6c62_272e_07bb_0142, text.as_bytes());
-    (((a as u128) << 64) | b as u128).max(1)
+    ((((a as u128) << 64) | b as u128)).max(1)
 }
 
 /// The id a converted relationship gets: a content address of its kind and
@@ -93,11 +93,7 @@ impl Converter {
     /// is refused unless `back(to(json))` serializes to the same JSON value
     /// as the stored one, so nothing the old record held can be dropped
     /// silently.
-    pub fn check<J, R>(
-        bytes: &[u8],
-        to: impl Fn(J) -> R,
-        back: impl Fn(&R) -> J,
-    ) -> Result<Converted, String>
+    pub fn check<J, R>(bytes: &[u8], to: impl Fn(J) -> R, back: impl Fn(&R) -> J) -> Result<Converted, String>
     where
         J: serde::de::DeserializeOwned + serde::Serialize,
         R: crate::graph::Record,
@@ -140,9 +136,7 @@ impl crate::graph::Record for Kept {}
 pub fn keep_keyed(_: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
     Converter::check::<serde_json::Value, Kept>(
         bytes,
-        |j| Kept {
-            rec: crate::cbor::Keyed(j),
-        },
+        |j| Kept { rec: crate::cbor::Keyed(j) },
         |b| b.rec.0.clone(),
     )
 }

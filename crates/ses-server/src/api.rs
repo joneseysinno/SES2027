@@ -10,8 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
 use axum::{Extension, Json, Router};
 use ses_ports::auth::{
-    LoginRequest, LoginResponse, NewPerson, PersonDto, Prefs, RefreshRequest, SetPassword,
-    TokenPair, UpdatePerson,
+    LoginRequest, LoginResponse, NewPerson, PersonDto, Prefs, RefreshRequest, SetPassword, TokenPair,
+    UpdatePerson,
 };
 use ses_ports::http::{blocking, blocking_raw};
 use ses_ports::{ExpectVersion, NodeRef, Principal, SesError, spaces};

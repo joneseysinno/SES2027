@@ -50,10 +50,7 @@ impl Auth {
             Op::put_record(node, &record)?,
             Op::Link(NewEdge::new(
                 SESSION_OF,
-                vec![
-                    Endpoint::new("session", node),
-                    Endpoint::new("person", person.0),
-                ],
+                vec![Endpoint::new("session", node), Endpoint::new("person", person.0)],
             )),
         ])?;
         let tokens = self.issue(person.0, node, &secret);
@@ -175,9 +172,7 @@ impl Auth {
         let mut revoked = Vec::new();
         // A person's sessions are the ones linked to them.
         for edge in self.graph.edges_at(&person, Some(SESSION_OF))? {
-            let Some(node) = edge.role("session") else {
-                continue;
-            };
+            let Some(node) = edge.role("session") else { continue };
             if Some(node) == except {
                 continue;
             }

@@ -103,9 +103,7 @@ pub trait ProjectWork: Send + Sync {
 
 /// What a stretch of time was for, beyond its task: the step inside the task
 /// and the rate that bills it. Time entries and timers both carry one.
-#[derive(
-    Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode,
-)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 #[serde(default)]
 pub struct WorkTag {
     /// A step inside the task (a plan checklist item's key). Empty means the
@@ -156,9 +154,7 @@ pub struct TaskTime {
 
 /// One run of a timer, in milliseconds since the Unix epoch. `end` is empty
 /// while it runs.
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, minicbor::Encode, minicbor::Decode)]
 pub struct Segment {
     #[n(0)]
     pub start: i64,

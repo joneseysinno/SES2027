@@ -9,9 +9,7 @@ use super::*;
 fn setup() -> (Auth, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    graph
-        .declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])
-        .unwrap();
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
     let auth = Auth::new(graph).unwrap();
     auth.ensure_admin("Admin@Example.com", Some("correct horse battery".into()))
         .unwrap();
@@ -259,17 +257,13 @@ fn directory_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     {
         let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-        graph
-            .declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])
-            .unwrap();
+        graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
         let auth = Auth::new(graph).unwrap();
         let boot = auth.ensure_admin("a@b.co", None).unwrap().unwrap();
         assert!(boot.generated_password.is_some());
     }
     let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
-    graph
-        .declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS])
-        .unwrap();
+    graph.declare(&[spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS]).unwrap();
     let auth = Auth::new(graph).unwrap();
     assert!(auth.ensure_admin("a@b.co", None).unwrap().is_none());
     assert_eq!(
@@ -298,16 +292,8 @@ fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
         let auth = Auth::new(graph.clone()).unwrap();
         auth.ensure_admin("a@b.co", Some("correct horse battery".into()))
             .unwrap();
-        person = auth
-            .login("a@b.co", "correct horse battery")
-            .unwrap()
-            .principal
-            .person;
-        assert_eq!(
-            auth.prefs(person).unwrap(),
-            Prefs::default(),
-            "nothing saved yet"
-        );
+        person = auth.login("a@b.co", "correct horse battery").unwrap().principal.person;
+        assert_eq!(auth.prefs(person).unwrap(), Prefs::default(), "nothing saved yet");
         let want = Prefs {
             hidden_home_dashboards: vec!["invoices".into()],
             version: 0,
@@ -330,10 +316,7 @@ fn prefs_are_a_cbor_node_linked_to_the_person_and_survive_a_restart() {
         assert_eq!(nodes.len(), 1);
         let (node, bytes) = &nodes[0];
         assert!(ses_ports::cbor::is_cbor(bytes), "stored as CBOR, not JSON");
-        assert!(
-            !bytes.windows(8).any(|w| w == b"hidden_h"),
-            "no field names stored"
-        );
+        assert!(!bytes.windows(8).any(|w| w == b"hidden_h"), "no field names stored");
         let edges = graph.edges_at(node, Some(prefs::PREFS_OF)).unwrap();
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].role("person"), Some(person));

@@ -19,16 +19,12 @@ use ses_graph::migrate::{copy_convert, verify};
 
 pub fn run(data_dir: &Path, dry_run: bool) -> Result<String, String> {
     if !data_dir.join(LEDGER_DIR).exists() {
-        return Err(format!(
-            "no database at {}",
-            data_dir.join(LEDGER_DIR).display()
-        ));
+        return Err(format!("no database at {}", data_dir.join(LEDGER_DIR).display()));
     }
     let next = data_dir.join("ledger.next");
     if next.exists() {
         // Left by a run that stopped part way; it was never in use.
-        std::fs::remove_dir_all(&next)
-            .map_err(|e| format!("cannot clear {}: {e}", next.display()))?;
+        std::fs::remove_dir_all(&next).map_err(|e| format!("cannot clear {}: {e}", next.display()))?;
     }
     std::fs::create_dir_all(&next).map_err(|e| e.to_string())?;
 
@@ -57,14 +53,8 @@ pub fn run(data_dir: &Path, dry_run: bool) -> Result<String, String> {
         if left.is_empty() {
             out.push_str("JSON left in the new database: none.\n");
         } else {
-            let list: Vec<String> = left
-                .iter()
-                .map(|(s, n)| format!("{} ({n})", s.name))
-                .collect();
-            out.push_str(&format!(
-                "JSON left in the new database: {}\n",
-                list.join(", ")
-            ));
+            let list: Vec<String> = left.iter().map(|(s, n)| format!("{} ({n})", s.name)).collect();
+            out.push_str(&format!("JSON left in the new database: {}\n", list.join(", ")));
         }
     }
     if dry_run {

@@ -140,9 +140,7 @@ fn write_value<W: Write>(
 }
 
 fn float(f: f64) -> Value {
-    Number::from_f64(f)
-        .map(Value::Number)
-        .unwrap_or(Value::Null)
+    Number::from_f64(f).map(Value::Number).unwrap_or(Value::Null)
 }
 
 fn read_value(d: &mut Decoder<'_>, keys: &[String]) -> Result<Value, DecodeError> {
@@ -185,9 +183,7 @@ fn read_value(d: &mut Decoder<'_>, keys: &[String]) -> Result<Value, DecodeError
             Value::Object(map)
         }
         other => {
-            return Err(DecodeError::message(format!(
-                "keyed value: unexpected {other}"
-            )));
+            return Err(DecodeError::message(format!("keyed value: unexpected {other}")));
         }
     })
 }
@@ -223,10 +219,7 @@ mod tests {
             "rows": [{"dead": 15, "live": 40.0}, {"dead": 10.25, "live": 40.0}],
             "nested": {"rows": [], "span": {"a": [1, [2, {"span": 3}]]}}
         });
-        let b = Body {
-            name: "beam".into(),
-            input: Keyed(v.clone()),
-        };
+        let b = Body { name: "beam".into(), input: Keyed(v.clone()) };
         let bytes = super::super::encode(&b).unwrap();
         let back: Body = super::super::decode(&bytes).unwrap();
         assert_eq!(back.input.0, v);
@@ -237,9 +230,7 @@ mod tests {
 
     #[test]
     fn repeated_keys_are_written_once_and_smaller_than_json() {
-        let rows: Vec<Value> = (0..50)
-            .map(|i| json!({"dead": i, "live": 40, "note": ""}))
-            .collect();
+        let rows: Vec<Value> = (0..50).map(|i| json!({"dead": i, "live": 40, "note": ""})).collect();
         let v = json!({ "rows": rows });
         let bytes = encode(&v).unwrap();
         let json_len = serde_json::to_vec(&v).unwrap().len();
