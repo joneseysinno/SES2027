@@ -143,11 +143,10 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     // Planning drives projects and tasks through the project suite's rules
     // (ProjectWork) and reports to the project feed (ActivityLog).
-    let plan = Arc::new(suite_plan::server::PlanService::new(
-        graph.clone(),
-        project.clone(),
-        project.clone(),
-    ));
+    let plan = Arc::new(
+        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone())
+            .with_changes(changes.clone()),
+    );
     let seeded = plan.seed_starters()?;
     if seeded > 0 {
         tracing::info!("added {seeded} starter project templates");

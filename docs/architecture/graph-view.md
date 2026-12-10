@@ -96,3 +96,14 @@ Window: `ses-wgpu-web` `start_graph(canvas, labels)`, `set_scene(json,
 fit)`, `on_said(f)` (`picked` / `toggle`), `key(k)`. Host:
 `ses-graph-ui::GraphWindow` (the **Graph** button on the drafting
 building screen).
+
+## Editing (G5)
+
+A wire drawn in the window is a proposal. `GraphHub::offers(from, to)`
+lists the `LinkDecl`s whose suite is `from`'s and whose `reaches` covers
+`to`'s suite (families such as `rel.*` are never offered). `GraphHub::link`
+refuses anything not offered, then calls the owning source's
+`GraphSource::link`, which applies its own permission and shape rules.
+`unlink` finds the edge in the sources' parts and asks its owner. Routes:
+`POST /api/graph/projects/{id}/offers` `{from,to}`, `.../links`
+`{kind,from,to}`, `.../unlink` `{edge}`.

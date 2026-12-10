@@ -382,11 +382,7 @@ mod drawing {
         let mut eye = Eye::new([1200.0, 800.0]);
         let all = draw(&s, &eye);
         // One sheet per plane, a card box per card, a thread between planes.
-        let sheets = all
-            .back
-            .iter()
-            .filter(|b| b.fill == palette::PLANE)
-            .count();
+        let sheets = all.back.iter().filter(|b| b.fill == palette::PLANE).count();
         assert_eq!(sheets, s.planes.len());
         assert!(all.segments.iter().any(|g| g.color == palette::THREAD));
         assert_eq!(all.hits.len(), s.cards.len());
@@ -443,7 +439,7 @@ mod drawing {
 }
 
 mod controls {
-    use super::{C, n, scene, world};
+    use super::{C, T, n, scene, world};
     use crate::AxisMap;
     use crate::controls::{Controls, Said};
     use crate::draw::Cut;
@@ -517,6 +513,40 @@ mod controls {
             c.pointer_up(at, t);
         }
         assert!(c.take_said().contains(&Said::Toggle { node: container }));
+    }
+
+    #[test]
+    fn dragging_from_one_card_to_another_proposes_a_wire() {
+        let mut c = ready();
+        let (a, b) = (centre_of(&mut c, C), centre_of(&mut c, T));
+        c.pointer_down(a, 0);
+        assert!(c.pointer_move([a[0] + 30.0, a[1] + 10.0]));
+        assert!(
+            c.drawing()
+                .segments
+                .iter()
+                .any(|s| s.color == crate::draw::palette::PICKED)
+        );
+        c.pointer_move(b);
+        assert!(c.pointer_up(b, 0.0));
+        assert_eq!(
+            c.take_said(),
+            [Said::Wire {
+                from: n(C),
+                to: n(T)
+            }]
+        );
+        assert!(
+            !c.drawing()
+                .segments
+                .iter()
+                .any(|s| s.color == crate::draw::palette::PICKED)
+        );
+        // Let go over empty space: nothing is proposed.
+        c.pointer_down(a, 0);
+        c.pointer_move([a[0] + 30.0, a[1] + 10.0]);
+        c.pointer_up([1.0, 1.0], 10.0);
+        assert!(c.take_said().is_empty());
     }
 
     #[test]

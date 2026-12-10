@@ -1056,3 +1056,57 @@ async fn the_node_editor_draws_a_planned_project_and_sees_the_next_change() {
     let (_, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask)).await;
     assert_eq!(card(&reply), "Done");
 }
+
+#[tokio::test]
+async fn a_wire_drawn_in_the_node_editor_goes_through_the_owning_suite() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, templates) = call(&h, Method::GET, "/api/plan/templates", Some(&token), None).await;
+    let wood = templates[0]["id"].as_str().unwrap();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Heritage Homes", "code": "HH" }))).await;
+    let (_, plan) = call(
+        &h,
+        Method::POST,
+        "/api/plan/projects",
+        Some(&token),
+        Some(json!({
+            "project": { "code": "HH103", "name": "Wired job", "client": client["id"], "category": "Wood" },
+            "template": wood,
+            "start": "2027-01-04",
+            "leads": []
+        })),
+    )
+    .await;
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    let tasks = plan["tasks"].as_array().unwrap();
+    // Two tasks with no order between them yet.
+    let free = tasks
+        .iter()
+        .find(|t| t["depends_on"].as_array().unwrap().is_empty() && t["id"] != tasks[0]["id"])
+        .unwrap_or(&tasks[tasks.len() - 1]);
+    let (a, b) = (tasks[0]["id"].as_str().unwrap(), free["id"].as_str().unwrap());
+
+    let (status, offers) = call(&h, Method::POST, &format!("/api/graph/projects/{pid}/offers"), Some(&token), Some(json!({ "from": a, "to": b }))).await;
+    assert_eq!(status, StatusCode::OK, "{offers}");
+    let kinds: Vec<&str> = offers.as_array().unwrap().iter().filter_map(|d| d["kind"].as_str()).collect();
+    assert!(kinds.contains(&"plan.depends"), "{offers}");
+    assert!(!kinds.contains(&"work.about"), "a task is about drafting or analysis, not a task: {offers}");
+
+    // Someone not on the project cannot draw.
+    let (_, _) = call(&h, Method::POST, "/api/people", Some(&token), Some(json!({ "name": "Rae", "email": "rae@ses.test", "password": "rae password 12", "roles": ["engineer"] }))).await;
+    let rae = login(&h, "rae@ses.test", "rae password 12").await;
+    let rae_token = rae["tokens"]["access"].as_str().unwrap().to_string();
+    let drawn = json!({ "kind": "plan.depends", "from": a, "to": b });
+    let (status, _) = call(&h, Method::POST, &format!("/api/graph/projects/{pid}/links"), Some(&rae_token), Some(drawn.clone())).await;
+    assert!(status == StatusCode::FORBIDDEN || status == StatusCode::NOT_FOUND, "{status}");
+    // An undeclared kind is refused.
+    let (status, _) = call(&h, Method::POST, &format!("/api/graph/projects/{pid}/links"), Some(&token), Some(json!({ "kind": "invoice.bills", "from": a, "to": b }))).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    let (status, body) = call(&h, Method::POST, &format!("/api/graph/projects/{pid}/links"), Some(&token), Some(drawn)).await;
+    assert!(status.is_success(), "{status} {body}");
+    let (_, plan) = call(&h, Method::GET, &format!("/api/plan/projects/{pid}"), Some(&token), None).await;
+    let after = plan["tasks"].as_array().unwrap().iter().find(|t| t["id"] == b).unwrap();
+    assert!(after["depends_on"].as_array().unwrap().iter().any(|d| d == a), "{after}");
+}

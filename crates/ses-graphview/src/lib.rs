@@ -35,7 +35,7 @@ pub use build::{Input, build};
 pub use decl::{
     AxisDecl, Badge, GraphPart, GraphSource, LinkDecl, NodeInfo, PortInfo, Tone, offer,
 };
-pub use hub::{GraphHub, SceneReply, SceneRequest};
+pub use hub::{DrawnLink, GraphHub, SceneReply, SceneRequest};
 pub use scene::{
     BlobMember, Card, Flag, GraphScene, Hub, Plane, Portal, Rect, SceneBlob, Wire, WireEnd,
 };

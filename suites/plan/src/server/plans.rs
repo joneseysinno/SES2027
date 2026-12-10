@@ -66,6 +66,7 @@ impl PlanService {
         };
         ops.extend(extra);
         self.graph.apply(ops)?;
+        self.announce(project);
         Ok(node)
     }
 
@@ -78,7 +79,7 @@ impl PlanService {
         }
     }
 
-    fn work_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
+    pub(super) fn work_access(&self, p: &Principal, project: NodeRef) -> SesResult<ProjectAccess> {
         let a = self.work.access(p, project)?;
         if a.work {
             Ok(a)

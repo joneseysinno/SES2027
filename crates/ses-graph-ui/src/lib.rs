@@ -6,7 +6,13 @@
 //! flat) and the suites shown, asks the server for the scene
 //! (`POST /api/graph/projects/{id}/scene`), and hands it to the window. It
 //! asks again whenever the change feed announces a save, so an edit in the
-//! drafting window or a plan shows here. It edits nothing yet (G5).
+//! drafting window or a plan shows here.
+//!
+//! Editing (G5): drag from one card to another to draw a wire. The server
+//! says which links may be drawn between the two (`offers`); one is sent
+//! at once, several are offered as buttons, none is explained. The suite
+//! that owns the link's kind applies its own rule. The picked card's
+//! links are listed with a button to take each away.
 //!
 //! Not a suite: it shows every suite's nodes and imports none of them.
 
@@ -14,9 +20,10 @@ use std::collections::BTreeSet;
 
 use dioxus::document;
 use dioxus::prelude::*;
-use ses_graphview::{AxisDecl, AxisMap, LinkDecl, SceneRequest};
-use ses_ports::NodeRef;
-use ses_ui::{WindowRequest, use_api, use_doc_store, use_get, use_windows};
+use ses_graphview::controls::Said;
+use ses_graphview::{AxisDecl, AxisMap, DrawnLink, LinkDecl, SceneReply, SceneRequest};
+use ses_ports::{EdgeId, NodeRef};
+use ses_ui::{WindowRequest, use_action, use_api, use_doc_store, use_get, use_windows};
 
 const CANVAS: &str = "ses-graph-canvas";
 const LABELS: &str = "ses-graph-labels";
@@ -31,6 +38,18 @@ pub mod paths {
 
     pub fn scene(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/scene")
+    }
+
+    pub fn offers(project: impl Display) -> String {
+        format!("/api/graph/projects/{project}/offers")
+    }
+
+    pub fn links(project: impl Display) -> String {
+        format!("/api/graph/projects/{project}/links")
+    }
+
+    pub fn unlink(project: impl Display) -> String {
+        format!("/api/graph/projects/{project}/unlink")
     }
 }
 
@@ -83,6 +102,17 @@ if (g) {{
 }}
 "#
     )
+}
+
+#[derive(serde::Serialize)]
+struct Ends {
+    from: NodeRef,
+    to: NodeRef,
+}
+
+#[derive(serde::Serialize)]
+struct Unlink {
+    edge: EdgeId,
 }
 
 #[derive(Clone, PartialEq)]
@@ -143,6 +173,11 @@ pub fn GraphEditor(project: NodeRef) -> Element {
     let mut picked = use_signal(|| None::<NodeRef>);
     let mut fitted = use_signal(|| None::<AxisMap>);
     let decls = use_get::<Declarations>(paths::declarations);
+    let action = use_action();
+    // A wire with more than one kind it could be: (from, to, kinds).
+    let mut choices = use_signal(Vec::<(NodeRef, NodeRef, LinkDecl)>::new);
+    let mut said = use_signal(String::new);
+    let wire_api = api.clone();
 
     let axes = move || {
         let pick = |s: String| (!s.is_empty()).then_some(s);
@@ -155,6 +190,7 @@ pub fn GraphEditor(project: NodeRef) -> Element {
     };
     let scene = {
         let store = store.clone();
+        let api = api.clone();
         use_resource(move || {
             let api = api.clone();
             let req = SceneRequest {
@@ -166,7 +202,7 @@ pub fn GraphEditor(project: NodeRef) -> Element {
             // Any save anywhere: ask again (the scene is cheap to build).
             let _ = store.changes();
             async move {
-                api.post::<_, serde_json::Value>(&paths::scene(project), &req)
+                api.post::<_, SceneReply>(&paths::scene(project), &req)
                     .await
             }
         })
@@ -175,8 +211,8 @@ pub fn GraphEditor(project: NodeRef) -> Element {
     // Hand each scene to the window; fit when the axes changed.
     use_effect(move || {
         let running = status() == Status::Running;
-        if let (true, Some(Ok(v))) = (running, &*scene.read()) {
-            let text = serde_json::to_string(v).unwrap_or_default();
+        if let (true, Some(Ok(reply))) = (running, &*scene.read()) {
+            let text = serde_json::to_string(reply).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
             let now = axes();
             let fit = fitted.peek().as_ref() != Some(&now);
@@ -195,24 +231,73 @@ pub fn GraphEditor(project: NodeRef) -> Element {
         _ => (Vec::new(), Vec::new()),
     };
     let missing: Vec<String> = match &*scene.read() {
-        Some(Ok(v)) => v["missing"]
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|m| m.as_str().map(String::from))
-                    .collect()
-            })
-            .unwrap_or_default(),
+        Some(Ok(r)) => r.missing.clone(),
         Some(Err(e)) => vec![e.to_string()],
         None => Vec::new(),
     };
     let counts = match &*scene.read() {
-        Some(Ok(v)) => format!(
+        Some(Ok(r)) => format!(
             "{} cards, {} wires",
-            v["scene"]["cards"].as_array().map_or(0, |a| a.len()),
-            v["scene"]["wires"].as_array().map_or(0, |a| a.len())
+            r.scene.cards.len(),
+            r.scene.wires.len()
         ),
         _ => String::new(),
+    };
+    // The picked card's wires: (edge, label, the other card's title).
+    fn title_of(r: &SceneReply, n: &NodeRef) -> String {
+        r.scene
+            .card(n)
+            .map(|c| c.title.clone())
+            .unwrap_or_else(|| n.to_string())
+    }
+    let (picked_title, picked_wires): (String, Vec<(EdgeId, String, String)>) =
+        match (&*scene.read(), picked()) {
+            (Some(Ok(r)), Some(p)) => (
+                title_of(r, &p),
+                r.scene
+                    .wires
+                    .iter()
+                    .filter(|w| w.from.card == p || w.to.card == p)
+                    .map(|w| {
+                        let other = if w.from.card == p {
+                            &w.to.card
+                        } else {
+                            &w.from.card
+                        };
+                        (w.edge, w.label.clone(), title_of(r, other))
+                    })
+                    .collect(),
+            ),
+            _ => (String::new(), Vec::new()),
+        };
+    let titles = move |a: NodeRef, b: NodeRef| -> (String, String) {
+        match &*scene.peek() {
+            Some(Ok(r)) => (title_of(r, &a), title_of(r, &b)),
+            _ => (a.to_string(), b.to_string()),
+        }
+    };
+    let draw_link = {
+        let api = api.clone();
+        move |d: DrawnLink| {
+            let api = api.clone();
+            choices.set(Vec::new());
+            action.run(async move {
+                api.post_unit(&paths::links(project), &d).await?;
+                said.set(String::new());
+                Ok(())
+            });
+        }
+    };
+    let remove_link = {
+        let api = api.clone();
+        move |edge: EdgeId| {
+            let api = api.clone();
+            action.run(async move {
+                api.post_unit(&paths::unlink(project), &Unlink { edge })
+                    .await?;
+                Ok(())
+            });
+        }
     };
     let axis_select = |label: &'static str, mut sig: Signal<String>, list: Vec<AxisDecl>| {
         rsx! {
@@ -259,11 +344,46 @@ pub fn GraphEditor(project: NodeRef) -> Element {
                     }
                 }
                 span { class: "muted", "{counts}" }
-                if let Some(p) = picked() {
-                    span { class: "muted", "picked {p}" }
+                for (from, to, d) in choices() {
+                    button {
+                        key: "{d.kind}",
+                        class: "dw-chip on",
+                        onclick: {
+                            let mut draw_link = draw_link.clone();
+                            let kind = d.kind.clone();
+                            move |_| draw_link(DrawnLink { kind: kind.clone(), from, to })
+                        },
+                        "{d.label}"
+                    }
                 }
+                if !said().is_empty() {
+                    span { class: "ge-note", "{said}" }
+                }
+                {action.error()}
                 for m in missing {
                     span { class: "ge-note", "{m}" }
+                }
+            }
+            if !picked_title.is_empty() {
+                div { class: "ge-bar",
+                    strong { "{picked_title}" }
+                    if picked_wires.is_empty() {
+                        span { class: "muted", "no links drawn here" }
+                    }
+                    for (edge, label, other) in picked_wires {
+                        span { key: "{edge.0}", class: "dw-chip",
+                            "{label} · {other} "
+                            button {
+                                class: "dw-chip",
+                                title: "Take this link away (the suite that owns it decides)",
+                                onclick: {
+                                    let remove_link = remove_link.clone();
+                                    move |_| remove_link(edge)
+                                },
+                                "✕"
+                            }
+                        }
+                    }
                 }
             }
             div { class: "ge-view",
@@ -275,6 +395,7 @@ pub fn GraphEditor(project: NodeRef) -> Element {
                         }
                         started.set(true);
                         let base = api_base.clone();
+                        let wire_api = wire_api.clone();
                         spawn(async move {
                             let mut ev = document::eval(&start_js(&base));
                             match ev.recv::<String>().await {
@@ -289,12 +410,52 @@ pub fn GraphEditor(project: NodeRef) -> Element {
                                 }
                             }
                             while let Ok(m) = ev.recv::<String>().await {
-                                match serde_json::from_str::<ses_graphview::controls::Said>(&m) {
-                                    Ok(ses_graphview::controls::Said::Picked { node }) => picked.set(node),
-                                    Ok(ses_graphview::controls::Said::Toggle { node }) => {
+                                match serde_json::from_str::<Said>(&m) {
+                                    Ok(Said::Picked { node }) => picked.set(node),
+                                    Ok(Said::Toggle { node }) => {
                                         let mut o = open.write();
                                         if !o.remove(&node) {
                                             o.insert(node);
+                                        }
+                                    }
+                                    Ok(Said::Wire { from, to }) => {
+                                        let (a, b) = titles(from, to);
+                                        // Either way round: a task about a
+                                        // thing, or a thing a task is about.
+                                        let mut found = Vec::new();
+                                        for (x, y) in [(from, to), (to, from)] {
+                                            if let Ok(list) = wire_api
+                                                .post::<_, Vec<LinkDecl>>(
+                                                    &paths::offers(project),
+                                                    &Ends { from: x, to: y },
+                                                )
+                                                .await
+                                            {
+                                                found.extend(list.into_iter().map(|d| (x, y, d)));
+                                            }
+                                        }
+                                        match found.len() {
+                                            0 => said.set(format!(
+                                                "Nothing links {a} and {b}: no suite declares that link."
+                                            )),
+                                            1 => {
+                                                let (x, y, d) = found.remove(0);
+                                                let api = wire_api.clone();
+                                                let r = api
+                                                    .post_unit(
+                                                        &paths::links(project),
+                                                        &DrawnLink { kind: d.kind.clone(), from: x, to: y },
+                                                    )
+                                                    .await;
+                                                said.set(match r {
+                                                    Ok(()) => format!("{a} · {} · {b}", d.label),
+                                                    Err(e) => e.to_string(),
+                                                });
+                                            }
+                                            _ => {
+                                                said.set(format!("{a} and {b}: pick the link"));
+                                                choices.set(found);
+                                            }
                                         }
                                     }
                                     Err(_) => {}

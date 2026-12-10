@@ -4,6 +4,7 @@
 //! * Drag empty space (or middle / right drag anywhere): pan.
 //! * Wheel: zoom about the pointer.
 //! * Click a card: pick it. Double-click: ask to open or close it.
+//! * Drag from a card to another card: propose a wire between them.
 //! * Keys: `F` fit, `S` stacked / flat, `[` `]` previous / next plane in
 //!   the flat cut, `T` tilt between face-on and the full oblique (stacked).
 
@@ -21,12 +22,27 @@ pub enum Said {
     Picked { node: Option<NodeRef> },
     /// Open or close this container (the host asks for a new scene).
     Toggle { node: NodeRef },
+    /// A wire was dragged from one card to another: the host asks the
+    /// server what may be drawn and sends the proposal.
+    Wire { from: NodeRef, to: NodeRef },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Drag {
-    Pan { from: [f64; 2], centre: [f64; 2] },
-    Maybe { at: [f64; 2], node: Option<NodeRef> },
+    Pan {
+        from: [f64; 2],
+        centre: [f64; 2],
+    },
+    Maybe {
+        at: [f64; 2],
+        node: Option<NodeRef>,
+    },
+    /// Dragging a wire out of `from`.
+    Wire {
+        from: NodeRef,
+        start: [f64; 2],
+        now: [f64; 2],
+    },
 }
 
 /// How far the pointer may move and still be a click, CSS px.
@@ -96,6 +112,21 @@ impl Controls {
             if let Some(p) = self.picked {
                 self.drawing.outline(p);
             }
+            if let Some(Drag::Wire { start, now, from }) = self.drag {
+                let depth = self
+                    .scene
+                    .as_ref()
+                    .and_then(|s| Some(s.planes.get(s.card(&from)?.plane)?.z))
+                    .unwrap_or(0.0);
+                let a = self.eye.to_canvas(start, depth);
+                let b = self.eye.to_canvas(now, depth);
+                self.drawing.segments.push(crate::draw::Segment {
+                    a: [a[0] as f32, a[1] as f32, depth as f32],
+                    b: [b[0] as f32, b[1] as f32, depth as f32],
+                    color: crate::draw::palette::PICKED,
+                    width_px: 2.5,
+                });
+            }
             self.dirty = false;
         }
         &self.drawing
@@ -133,14 +164,34 @@ impl Controls {
         match self.drag {
             Some(Drag::Maybe { at: from, node }) => {
                 let moved = (at[0] - from[0]).hypot(at[1] - from[1]) > CLICK_SLOP;
-                if moved && node.is_none() {
-                    self.drag = Some(Drag::Pan {
-                        from,
-                        centre: self.eye.centre,
-                    });
-                    return self.pointer_move(at);
+                match (moved, node) {
+                    (false, _) => false,
+                    (true, None) => {
+                        self.drag = Some(Drag::Pan {
+                            from,
+                            centre: self.eye.centre,
+                        });
+                        self.pointer_move(at)
+                    }
+                    (true, Some(n)) => {
+                        self.drag = Some(Drag::Wire {
+                            from: n,
+                            start: from,
+                            now: at,
+                        });
+                        self.dirty = true;
+                        true
+                    }
                 }
-                false
+            }
+            Some(Drag::Wire { from, start, .. }) => {
+                self.drag = Some(Drag::Wire {
+                    from,
+                    start,
+                    now: at,
+                });
+                self.dirty = true;
+                true
             }
             Some(Drag::Pan { from, centre }) => {
                 let z = self.eye.zoom;
@@ -160,6 +211,15 @@ impl Controls {
     /// `now` in ms (for double-clicks).
     pub fn pointer_up(&mut self, at: [f64; 2], now: f64) -> bool {
         let drag = self.drag.take();
+        if let Some(Drag::Wire { from, .. }) = drag {
+            self.dirty = true;
+            if let Some(to) = self.card_at(at)
+                && to != from
+            {
+                self.said.push(Said::Wire { from, to });
+            }
+            return true;
+        }
         let Some(Drag::Maybe { at: from, node }) = drag else {
             return false;
         };

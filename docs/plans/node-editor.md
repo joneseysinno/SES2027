@@ -269,10 +269,20 @@ can start before it, on today's lenses.
   in headless Chromium with WebGPU. **Not yet:** GPU text (MSDF), wire
   bundling and routing round cards, SDF smooth-union blobs (drawn as soft
   boxes), animated turns between axes.
-* **G5. Edit through proposals.** Wire, unwire, open, Tab into a card;
-  each edit goes to the owner's command. Tests: a wire from a task to a
-  wall creates `work.about` through the planning suite's rule; a reader
-  cannot.
+* **G5. Edit through proposals. Wires done 2026-12-10.** Drag from one
+  card to another: the window asks `POST /api/graph/projects/{id}/offers`
+  (both ways round) which declared links fit; one is sent at once, several
+  are offered as buttons, none is explained. `POST .../links` goes through
+  `GraphHub::link`, which checks the declaration and hands it to the
+  owning source's `GraphSource::link` (its own rule). `POST .../unlink`
+  takes a link away the same way. Planning owns `work.about` (a project
+  member ties a task to what it is about; one edge per pair) and
+  `plan.depends` (through `edit_task`, so circles are refused). The
+  picked card's links are listed with a button to take each away. Plan
+  saves are now announced (`plan/project/{id}`). Tests: a member wires,
+  a stranger cannot, an undeclared kind is refused (unit and HTTP).
+  **Not yet:** Tab into a card, pins, drafting and analysis drawing their
+  own kinds (`rel.*`, `calc.link`).
 * **G6. The three suites linked.** Checks, sheets, plan items around a
   thing; the suggested schedule from flow waves. Tests: on Rickert, the
   roof's card shows its checks, its sheets and its tasks; a footing task
