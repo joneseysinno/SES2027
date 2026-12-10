@@ -261,6 +261,42 @@ impl CalcStore {
         Ok(out)
     }
 
+    /// Every check slot in `project`, each with the check that fills it.
+    /// A slot is made when a type is applied; running a check of that
+    /// thing, as that role, fills it.
+    pub fn slots(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<SlotDto>> {
+        check_project_access(self.graph.as_ref(), p, project, false)?;
+        let Some(reader) = &self.things else {
+            return Ok(Vec::new());
+        };
+        let mut currents = Currents::new();
+        let mut out = Vec::new();
+        for (thing, role, method) in reader.expected(project)? {
+            let mut check = None;
+            let mut stale = false;
+            for edge in self.graph.edges_at(&thing, Some(kinds::CHECK_OF))? {
+                if edge.role("thing") != Some(thing) || edge.attr("role") != Some(role.as_str()) {
+                    continue;
+                }
+                let Some(id) = edge.role("check") else { continue };
+                let (proj, rec) = self.load(id)?;
+                if rec.calculator != method {
+                    continue;
+                }
+                stale = self.dto(id, proj, &rec, &mut currents)?.stale;
+                check = Some(id);
+            }
+            out.push(SlotDto {
+                thing,
+                role,
+                method,
+                check,
+                stale,
+            });
+        }
+        Ok(out)
+    }
+
     fn reads_of(&self, id: NodeRef) -> SesResult<Vec<ThingInput>> {
         let mut out = Vec::new();
         for edge in self.graph.edges_at(&id, Some(kinds::READS))? {

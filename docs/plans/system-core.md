@@ -418,7 +418,12 @@ greps for it.
    `NodeRef`s. Snow, wind, seismic read blocks (a projection). Tests: no
    golden moves; Rickert draws the same; a criteria save keeps every
    `NodeRef`.
-6. **Types and roles in the graph.** Type library (29), role space (new),
+6. **Types and roles in the graph. Core done 2026-12-10.** Types are space 47
+   (`type_def`), roles space 48 (`type_role`), not 29: the drafting
+   templates in 29 are a different shape. Done: `type.role`,
+   `type.applied`, `thing.plays`, apply with kind checks, check slots,
+   out-of-date users, §5 types as seed data. Still to do: convert the tree
+   and framing templates, Rickert from converted types, screens. Type library (29), role space (new),
    `type.applied`, `thing.plays`, `role.checked_by`. Convert tree and
    framing templates; add §5 types. Tests: Rickert from converted types
    draws the same; editing a type flags its users.

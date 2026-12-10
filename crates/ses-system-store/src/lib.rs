@@ -16,6 +16,7 @@
 
 mod record;
 mod store;
+pub mod types;
 mod view;
 
 pub use store::{Saved, Store};
@@ -24,7 +25,12 @@ pub use view::{SystemGraph, axes};
 use ses_ports::{SpaceDecl, spaces};
 
 /// The graph spaces this crate writes. The composition root declares them.
-pub const SPACES: &[SpaceDecl] = &[spaces::SYSTEM_THING, spaces::SYSTEM_HEAD];
+pub const SPACES: &[SpaceDecl] = &[
+    spaces::SYSTEM_THING,
+    spaces::SYSTEM_HEAD,
+    spaces::TYPE_DEF,
+    spaces::TYPE_ROLE,
+];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).
 pub mod keys {

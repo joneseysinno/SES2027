@@ -18,4 +18,10 @@ pub struct ThingRead {
 /// Reads things for checks. The system store implements it.
 pub trait ThingReader: Send + Sync {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ThingRead>;
+
+    /// The check slots of `project` (step 6): each thing that plays a role
+    /// a method checks, as (thing, role, method).
+    fn expected(&self, _project: NodeRef) -> SesResult<Vec<(NodeRef, String, String)>> {
+        Ok(Vec::new())
+    }
 }

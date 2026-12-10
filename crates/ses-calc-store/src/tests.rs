@@ -894,3 +894,85 @@ fn a_header_span_is_its_opening_plus_bearing_and_only_its_check_goes_stale() {
     assert_eq!(again.input["span_ft"], json!(8.25));
     assert!(!again.stale);
 }
+
+#[test]
+fn applying_a_type_makes_a_check_slot_that_a_check_fills() {
+    let w = World::new();
+    w.graph.declare(&[spaces::KIND_LIBRARY]).unwrap();
+    ses_system::import_seeds(w.graph.as_ref()).unwrap();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let saved = two_openings(&w, &eng, project);
+    let id = |key: &str| {
+        saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.props["key"] == key)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let t = ses_system::Type {
+        id: "wall-test".into(),
+        name: "Wall".into(),
+        stand_ins: vec![],
+        roles: vec![ses_system::Role {
+            name: "$header".into(),
+            kind: ses_system::KindRef::new("member/beam"),
+            makes: String::new(),
+            checked_by: Some("test.span".into()),
+            feeds: vec![],
+        }],
+        checked: false,
+    };
+    ses_system_store::types::save_type(w.graph.as_ref(), &t).unwrap();
+    let store_sys = ses_system_store::Store::new(w.graph.as_ref());
+    ses_system_store::types::apply(
+        &store_sys,
+        w.graph.as_ref(),
+        &eng,
+        project,
+        saved.revision,
+        "wall-test",
+        &id("wall"),
+        &[(id("h1"), "$header".into())],
+    )
+    .unwrap();
+    let store = CalcStore::new(
+        w.graph.clone(),
+        Arc::new(Registry::new().with(Span)),
+        w.feed.clone(),
+    )
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(
+        w.graph.clone(),
+        "drafting",
+    )));
+    let h1: NodeRef = id("h1").as_str().parse().unwrap();
+    let slots = store.slots(&eng, project).unwrap();
+    assert_eq!(slots.len(), 1, "only h1 plays a checked role");
+    assert_eq!((slots[0].thing, slots[0].check), (h1, None));
+    let c = store
+        .create_check(
+            &eng,
+            project,
+            NewCheck {
+                method: "test.span".into(),
+                title: String::new(),
+                input: None,
+                of: vec![CheckOf {
+                    thing: h1,
+                    role: "$header".into(),
+                }],
+                reads: vec![ThingInput {
+                    field: "/span_ft".into(),
+                    thing: h1,
+                    reading: "span".into(),
+                    unit: "ft".into(),
+                }],
+            },
+        )
+        .unwrap();
+    let slots = store.slots(&eng, project).unwrap();
+    assert_eq!((slots[0].check, slots[0].stale), (Some(c.id), false));
+}

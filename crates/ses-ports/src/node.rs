@@ -223,8 +223,16 @@ pub mod spaces {
 
     // A saved node editor view (ADR 0038): axes, cut, scope, pins, open
     // cards and hidden suites as one CBOR record; `graph_view.of` (view,
-    // project) ties it to its project. Next free id: 47.
+    // project) ties it to its project.
     pub const GRAPH_VIEW: SpaceDecl = SpaceDecl::new(46, "graph_view");
+
+    // Types (ADR 0037, system-core step 6): one content-addressed node per
+    // type id; its graph version is the type's version. Do not `alloc_node`.
+    pub const TYPE_DEF: SpaceDecl = SpaceDecl::new(47, "type_def");
+
+    // Roles of a type: one content-addressed node per (type, role name),
+    // tied by `type.role`. Do not `alloc_node`. Next free id: 49.
+    pub const TYPE_ROLE: SpaceDecl = SpaceDecl::new(48, "type_role");
 }
 
 #[cfg(test)]

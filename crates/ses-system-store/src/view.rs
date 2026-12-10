@@ -138,4 +138,11 @@ impl ses_ports::ThingReader for SystemGraph {
             from,
         })
     }
+
+    fn expected(&self, project: NodeRef) -> SesResult<Vec<(NodeRef, String, String)>> {
+        Ok(crate::types::expected(self.graph.as_ref(), project)?
+            .into_iter()
+            .map(|e| (e.thing, e.role, e.method))
+            .collect())
+    }
 }

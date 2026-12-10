@@ -41,6 +41,18 @@ pub struct CheckOf {
     pub role: String,
 }
 
+/// A check slot (system-core step 6): `thing` plays `role`, which
+/// `method` checks. `check` is the check that fills it, if one was run.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SlotDto {
+    pub thing: NodeRef,
+    pub role: String,
+    pub method: String,
+    pub check: Option<NodeRef>,
+    /// The check's inputs moved since it ran (false when there is none).
+    pub stale: bool,
+}
+
 /// A new check of things.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NewCheck {

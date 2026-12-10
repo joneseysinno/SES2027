@@ -156,6 +156,35 @@ charge). A tree node whose parent is a building part links to that part's
 node by `draft.child_of`. The tree's own nodes stay in spaces 32 to 37
 for now.
 
+## Types and roles (step 6)
+
+A type is a reusable shape with roles. Each role names the kind that may
+play it, the method that checks it and how its inputs are fed.
+[`ses_system_store::types`](../../crates/ses-system-store/src/types.rs)
+keeps them in the graph:
+
+* A type is one node in space 47 (`type_def`), content-addressed by its
+  id. Its graph version is the type's version: an edit to the type or to
+  any of its roles moves it, and an unchanged save writes nothing.
+* A role is one node in space 48 (`type_role`), content-addressed by type
+  and name, tied to its type by `type.role`.
+* `apply` writes, in one save, each player's `plays` field,
+  `thing.plays` (thing → role) and `type.applied` (thing → type, attr
+  `version`). A player's kind must be the role's kind or descend from it:
+  a header can play a `member/beam` role, and an opening cannot.
+* `out_of_date` lists the things a type was applied to at an older
+  version. Editing a type flags its users and never rewrites them.
+* `expected` lists the check slots: every thing that plays a role with a
+  method. The calc store's `slots` (`GET /api/calc/projects/{id}/slots`)
+  pairs each slot with the `check.of` check of that role, if one ran, and
+  says whether it is stale.
+
+The building types of plan §5 ship as data in
+[`kinds/building.types`](../../crates/ses-system/kinds/building.types)
+(`ses_system::parse_types`, `builtin_types`). The server writes each one
+once, unchecked. A type already in the graph is never overwritten, because
+an engineer may have checked it.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

@@ -30,6 +30,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/nodes/{id}/links/auto", post(auto_link))
         .route("/sources/{id}/dependents", get(dependents))
         .route("/projects/{id}/checks", post(create_check))
+        .route("/projects/{id}/slots", get(slots))
         .route("/things/{id}/checks", get(checks_of))
         .with_state(store)
 }
@@ -87,6 +88,14 @@ async fn create_check(
 ) -> Result<(StatusCode, Json<CalcNodeDto>), SesError> {
     let node = blocking_raw(s, move |st| st.create_check(&p, id, body)).await?;
     Ok((StatusCode::CREATED, Json(node)))
+}
+
+async fn slots(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<SlotDto>>, SesError> {
+    blocking(s, move |st| st.slots(&p, id)).await
 }
 
 async fn checks_of(

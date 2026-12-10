@@ -125,3 +125,14 @@ fn importing_twice_writes_nothing_and_a_dropped_parent_unlinks() {
     assert!(edges.iter().all(|edge| edge.role("child") != Some(node)));
     assert_eq!(graph.version(&node).unwrap(), 1);
 }
+
+#[test]
+fn the_building_types_read_and_name_known_kinds() {
+    let types = ses_system::builtin_types().unwrap();
+    assert!(types.len() >= 10);
+    assert!(types.iter().all(|t| !t.checked), "types start unchecked");
+    let wall = types.iter().find(|t| t.id == "wall/wood-2x6-16").unwrap();
+    let header = wall.roles.iter().find(|r| r.name == "$header").unwrap();
+    assert_eq!(header.checked_by.as_deref(), Some("beam"));
+    assert_eq!(header.feeds[0].source, "span");
+}

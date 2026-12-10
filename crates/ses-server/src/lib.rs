@@ -184,6 +184,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Ok(n) => tracing::info!("kind library: imported the built-in libraries ({n} graph ops)"),
         Err(e) => tracing::warn!("kind library not imported: {e}"),
     }
+    // Shipped types (step 6) are written once, unchecked; one already in the
+    // graph is never overwritten (an engineer may have checked it).
+    match ses_system_store::types::seed(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("types: wrote {n} built-in types"),
+        Err(e) => tracing::warn!("types not seeded: {e}"),
+    }
 
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
