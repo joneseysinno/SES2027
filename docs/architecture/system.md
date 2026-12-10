@@ -58,7 +58,20 @@ kind of its own. The building file and the lifting file ship in
 lifting file adds crane, outrigger, pad, spreader bar, lug, sling and
 soil, and uses `plate/crane-mat` from the building file.
 
-A thing id is a string until the store step keeps it as a `NodeRef` for life.
+A thing's id is its node in space `system_thing` (44), kept for the life
+of the thing. [`ses-system-store`](../../crates/ses-system-store/src/lib.rs)
+writes the record only when it changed, so an untouched thing keeps its
+version. A parent is a `thing.in` edge. A place is `rel.mates` (the face,
+the offset along it, the gap, the quarter turns, the flip, the lock). Any
+other relationship is its meaning id, and a flow is `flow.<quantity>`.
+The root's `system.of` edge points at the project, and every thing has
+`system.has` so the project can list them. Deleting a thing removes that
+node and the edges that touch it, and leaves the others alone. Drafting
+spaces 39 and 40 keep their records until that window is copied here.
+
+The pure model still carries string ids. A save allocates a node for an
+id that is not already one of this project's, then returns the model with
+those node ids filled in. Saving that model again writes nothing.
 
 ## Placement
 

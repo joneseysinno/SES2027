@@ -209,9 +209,13 @@ pub mod spaces {
 
     // Kind libraries (ADR 0037): one content-addressed node per kind path.
     // Parents are `kind.is_a` edges (roles `child` and `parent`), never
-    // fields on the record. Do not `alloc_node` in this space. Next free
-    // id: 44.
+    // fields on the record. Do not `alloc_node` in this space.
     pub const KIND_LIBRARY: SpaceDecl = SpaceDecl::new(43, "kind_library");
+
+    // Things (ADR 0037). One node per thing for its life. Drafting spaces
+    // 39 and 40 keep their own records until they are copied here. Next
+    // free id: 45.
+    pub const SYSTEM_THING: SpaceDecl = SpaceDecl::new(44, "system_thing");
 }
 
 #[cfg(test)]

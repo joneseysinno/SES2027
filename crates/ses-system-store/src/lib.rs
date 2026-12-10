@@ -1,0 +1,44 @@
+//! Things on the graph.
+//!
+//! One node per thing, kept for the life of the thing. A save writes a
+//! record only when it changed, so an untouched thing keeps its version.
+//! A parent, a place, a relationship and a flow are edges. The root's
+//! `system.of` edge points at the project. This crate has no domain words.
+//!
+//! Screens arrive with a later step. The key they will open is
+//! [`keys::of_project`].
+
+mod record;
+mod store;
+
+pub use store::{Saved, Store};
+
+use ses_ports::{SpaceDecl, spaces};
+
+/// The graph spaces this crate writes. The composition root declares them.
+pub const SPACES: &[SpaceDecl] = &[spaces::SYSTEM_THING];
+
+/// Document keys (see `ses_ui::use_doc` and the change feed).
+pub mod keys {
+    use std::fmt::Display;
+
+    /// The system saved for one project.
+    pub fn of_project(project: impl Display) -> String {
+        format!("system/project/{project}")
+    }
+}
+
+/// Edge kinds this crate writes. A relationship's kind is its
+/// [`ses_system::Meaning::id`]. A flow's kind is `flow.` plus the quantity.
+pub mod kinds {
+    /// Root thing (role `root`) to the project (role `project`).
+    pub const OF: &str = "system.of";
+    /// Every thing (role `thing`) to the project (role `project`).
+    pub const HAS: &str = "system.has";
+    /// Child thing (role `child`) to the thing that contains it (role `parent`).
+    pub const IN: &str = "thing.in";
+
+    pub fn flow(quantity: &str) -> String {
+        format!("flow.{quantity}")
+    }
+}

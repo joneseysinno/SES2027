@@ -5343,6 +5343,7 @@ dependencies = [
  "ses-graph",
  "ses-ports",
  "ses-system",
+ "ses-system-store",
  "sha2",
  "subtle",
  "suite-analysis",
@@ -5391,6 +5392,18 @@ dependencies = [
  "ses-building",
  "ses-graph",
  "ses-ports",
+ "ses-units",
+ "tempfile",
+]
+
+[[package]]
+name = "ses-system-store"
+version = "0.1.0"
+dependencies = [
+ "minicbor",
+ "ses-graph",
+ "ses-ports",
+ "ses-system",
  "ses-units",
  "tempfile",
 ]

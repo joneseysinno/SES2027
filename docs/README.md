@@ -19,7 +19,7 @@ crates fit together. Then:
 | [architecture/building.md](architecture/building.md) | You add a wall, a beam, a header, an opening, or any other part of the building. One catalog. |
 | [architecture/system.md](architecture/system.md) | You add a thing, a kind, a relationship, a flow, a type or a view. The app knows no domain. |
 | [codes/README.md](codes/README.md) | You cite a code clause, need a code coefficient, or add an edition. [codes/verify.md](codes/verify.md) is the check list. |
-| [plans/system-core.md](plans/system-core.md) | You link drafting, analysis or another suite to things, add a kind of system (building, crane mat ...), or build types (templates). Step-by-step plan (ADR 0037). Step 1 is in `ses-system`. |
+| [plans/system-core.md](plans/system-core.md) | You link drafting, analysis or another suite to things, add a kind of system (building, crane mat ...), or build types (templates). Step-by-step plan (ADR 0037). Steps 1–2 are in `ses-system`; the store is `ses-system-store`. |
 | [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
 
 AI tools: [`AGENTS.md`](../AGENTS.md) at the repo root is the short version of

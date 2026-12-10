@@ -1,7 +1,8 @@
 # Plan: one system core; buildings, crane mats and turbines are data on it
 
-Status: **Accepted (aj, 2026-12-10). Step 2 done** in `crates/ses-system`
-(kind libraries, space 43). Next is step 3 (the system store).
+Status: **Accepted (aj, 2026-12-10). Step 3 done.** The core and the kind
+libraries are in `crates/ses-system`. The store is `crates/ses-system-store`
+(space 44). Next is step 4 (the drafting window on the store).
 Decision record: [ADR 0037](../decisions/0037-systems-core.md).
 Words: [relationship-vocabulary.md](relationship-vocabulary.md).
 
@@ -391,9 +392,16 @@ greps for it.
    is-a `member/beam`; a method for that kind accepts a header and a
    lintel; a kind added from a file needs no Rust change; a second
    import writes nothing.
-3. **System store, stable ids** (`crates/ses-system-store`). Tests: save
-   twice, change one thing: all `NodeRef`s stay, only its version moves;
-   delete one: only it and its edges go.
+3. **System store, stable ids. Done 2026-12-10.** Space 44
+   (`system_thing`). Spaces 39 and 40 stay the drafting window's until
+   step 4 copies them; their records are a different shape. One node per
+   thing for life. A save puts a record only when it changed. Parent is
+   `thing.in`, membership is `system.has`, the root's `system.of` points
+   at the project, a place is `rel.mates`, other relationships use their
+   meaning id, and a flow is `flow.<quantity>`. Tests: save twice, change
+   one thing: every `NodeRef` stays and only its version moves; delete
+   one: only it and its edges go. A person who is not on the project
+   cannot read or write it.
 4. **Drafting window on the store.** Design parts and groups (38-40)
    become things; `P1`/`E1` become marks. Copy-and-convert migration (ADR
    0036). Tests: spreader bar and joist floor reopen identical.
@@ -451,14 +459,17 @@ core never carries a file format's names.
 
 ## 8. Spaces and edge kinds
 
-Spaces: `kind_library` is 43 (step 2). Still to claim, after re-reading
-`node.rs`: `project_template` (6b), `system_thing` (3; or reuse 39/40 if the migration is simpler,
-decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks). Next free id: 44.
+Spaces: `kind_library` is 43 (step 2). `system_thing` is 44 (step 3).
+Drafting spaces 39 and 40 stay until step 4 copies them into `system_thing`.
+Still to claim, after re-reading `node.rs`: `project_template` (6b),
+`type_role` (6). Reused: 29 (types), 9 (checks). Next free id: 45.
 
 | Edge kind | Endpoints | Step |
 | --- | --- | --- |
 | `kind.is_a` | kind → kind | 2 |
 | `system.of` | root thing → project | 3 |
+| `system.has` | thing → project | 3 |
+| `thing.in` | child → parent | 3 |
 | `rel.*` | thing(face) → thing(face) | 1, 3 |
 | `flow.*` | port → port (hyperedge allowed) | 1, 3 |
 | `type.applied` | thing → type (attr version) | 6 |

@@ -46,8 +46,9 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
         spaces::KIND_LIBRARY,
     ];
     // Calc nodes are not a suite's: they are shared by every suite that
-    // shows calculations.
+    // shows calculations. Things are not a suite's either (ADR 0037).
     out.extend_from_slice(ses_calc_store::SPACES);
+    out.extend_from_slice(ses_system_store::SPACES);
     for suite in suites() {
         out.extend_from_slice(suite.spaces());
     }
