@@ -185,6 +185,42 @@ The building types of plan §5 ship as data in
 once, unchecked. A type already in the graph is never overwritten, because
 an engineer may have checked it.
 
+## Flows run the checks (step 8)
+
+A library says which relationships make which flows, in a `.flows` file
+next to its kinds (`crates/ses-system/kinds/building.flows`):
+
+```text
+rel.bears_on    force     own>to     each
+rel.supports    force     to>own     each
+```
+
+`ses_system::derive_flows(model, rules)` turns a model's relationships
+into flows, one per (thing, quantity) with every end it reaches: a thing
+resting on two others is one flow with two ends. `each` gives every end the
+whole of what the source passes on (a reaction per support); `equal`
+divides it. The criteria building's save derives its flows this way, so a
+porch roof flows into the wall it hangs on and the post line holding it.
+
+A method says what it passes on with `Method::passes` (a quantity and a
+pointer into its result): `beam` passes its support reaction, `column`
+the load it takes down. A check reads what flows into its thing with the
+reading `flow.<quantity>` (a type's role feeds it: `feed /loads
+flow.force`). The calc store adds up each upstream check's pass, records
+each upstream check at its version (`flow:<field>#n`), and records an
+upstream thing with no check yet as lost, so the check stays stale until
+it is checked. A check is also stale while anything upstream of it is.
+
+`CalcStore::run_flows` (`POST /api/calc/projects/{id}/run`) re-runs the
+stale checks of a project along its flows: `ses_system::waves` orders the
+things, and each wave's checks run together on their own threads. A flow
+loop is reported and its checks are not run.
+
+Not yet: lateral flows (the diaphragm to its wall lines needs a
+relationship the building does not have yet), `tributary` and `stiffness`
+shares, and staleness when a new flow is added into a thing whose check
+already ran (re-run it, or run the project).
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

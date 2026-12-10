@@ -36,6 +36,11 @@ pub fn builtin() -> Result<Library, String> {
     ])
 }
 
+/// Which relationships make which flows, from every shipped library.
+pub fn builtin_flow_rules() -> Result<Vec<crate::FlowRule>, String> {
+    crate::parse_flow_rules(include_str!("../kinds/building.flows"))
+}
+
 /// The types shipped with the app (system-core step 6). Each starts
 /// unchecked. `ses-system-store` writes them.
 pub fn builtin_types() -> Result<Vec<crate::Type>, String> {

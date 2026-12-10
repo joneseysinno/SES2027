@@ -853,7 +853,11 @@ fn save_building(
         .filter(|(mark, _)| !structure.parts.iter().any(|p| &p.id == *mark))
         .map(|(_, id)| thing_node(id))
         .collect::<SesResult<_>>()?;
-    store.save_then(&who, project, saved.revision, Some(&root), &model, &saved.flows, |ids| {
+    // Force flows follow the relationships (the library's flow rules), so a
+    // post that bears on a footing passes its load to it.
+    let rules = ses_system::builtin_flow_rules().map_err(SesError::Internal)?;
+    let flows = ses_system::derive_flows(&model, &rules);
+    store.save_then(&who, project, saved.revision, Some(&root), &model, &flows, |ids| {
         let mut ops = ops;
         let node_of = |mark: &str| {
             mark_of

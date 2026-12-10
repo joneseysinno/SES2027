@@ -41,7 +41,7 @@ mod version;
 pub use fingerprint::{canonical, fingerprint};
 pub use method::{Inputs, Method, MethodInfo};
 pub use outcome::{Governing, Outcome, finite};
-pub use port::{LinkField, LinkFieldInfo, Port, PortInfo, PortKind};
+pub use port::{LinkField, LinkFieldInfo, Pass, Port, PortInfo, PortKind};
 pub use registry::Registry;
 pub use schema::Schema;
 pub use sketch::Sketch;

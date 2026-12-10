@@ -5169,6 +5169,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-calc",
+ "ses-check",
  "ses-codes",
  "ses-graph",
  "ses-ports",
