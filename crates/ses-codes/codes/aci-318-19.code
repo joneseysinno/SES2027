@@ -119,6 +119,16 @@ sym dcap δc/hw member.drift
 sym Ve Ve member.vu
 sym b12 b,12 section.b
 sym ndb n·db ratio.multiple
+sym ln ℓn section.lw
+sym Acw Acw section.aw
+sym Vdiag Vu,diag member.vu
+sym fce fce concrete.sigma
+sym betas βs stm.beta
+sym betan βn stm.beta
+sym betac βc stm.beta
+sym thmin θmin stm.angle
+sym Fnt Fnt stm.force
+sym rhomin_stm ρ,min rebar.rho
 sym phiv φ,v strength.phi
 sym flag applies ratio.flag
 
@@ -407,6 +417,14 @@ tab 18.10.6.5b | Tie spacing at an edge without a special element ?
   note s is the lesser of ndb times the smallest primary bar and smax (in). near: within max(lw, Mu/4Vu) above and below a critical section
 sec 18.10.7 | Coupling beams ?
   note a beam between wall piers. When the clear span over the depth is less than 4, diagonal reinforcement may be required. This sheet names the shape and does not design the diagonals
+sec 18.10.7.1 | Coupling beams with ln/h of 4 or more ?
+  note designed as special moment frame beams (18.6); 18.6.2.1(b) and (c) need not be met if lateral stability is shown
+sec 18.10.7.2 | Diagonal reinforcement for short, highly stressed coupling beams ?
+  expr Vdiag = 4*lambda*sqrt(fc)*Acw !ip
+  golden lambda=1 fc=2500 Acw=216 -> Vdiag=43200
+  note diagonal bars where ln/h < 2 and Vu > Vdiag, unless loss of the beam's stiffness and strength does not impair vertical load capacity, egress, or nonstructural components and their connections
+sec 18.10.7.3 | Other coupling beams ?
+  note diagonal bars per 18.10.7.4, or conventional per 18.6.3 to 18.6.5
 sec 18.10.8 | Wall piers ?
   note a vertical wall segment whose height over length is at least 2. This sheet names the shape. The column-like ties of a wall pier are not designed here
 
@@ -542,6 +560,38 @@ tab 22.6.5.2 | vc for two-way members without shear reinforcement
   golden beta_c=1 alpha_s=40 d=10 bo=160 lambda_s=1 lambda=1 fc=4000 -> vc=252.98
 
 ch 23 | Strut-and-tie method
+sec 23.2 | Design considerations
+sec 23.2.7 | Angle between a strut and a tie ?
+  expr thmin = 25
+  golden -> thmin=25
+sec 23.4 | Strength of struts
+eq 23.4.3 | Effective compressive strength of a strut ?
+  expr fce = 0.85*betac*betas*fc
+  golden betac=1 betas=0.75 fc=2500 -> fce=1593.75
+tab 23.4.3a | Strut coefficient betas ?
+  lookup location criteria -> betas
+  row boundary any | 1.0
+  row interior tension_member | 0.4
+  row interior satisfies_23_5 | 0.75
+  row interior other | 0.4
+sec 23.5 | Minimum distributed reinforcement
+sec 23.5.1 | Distributed reinforcement for interior struts with betas of 0.75 ?
+  expr rhomin_stm = 0.0025
+  golden -> rhomin_stm=0.0025
+  note orthogonal grid, each direction; spacing not over 12 in (23.5.2)
+sec 23.7 | Strength of ties ?
+  expr Fnt = As*fy !ip
+  golden As=0.62 fy=60000 -> Fnt=37200
+sec 23.8 | Reinforcement detailing of ties ?
+  note tie force developed at the point where the tie centroid leaves the extended nodal zone
+sec 23.9 | Strength of nodal zones
+tab 23.9.2 | Nodal zone coefficient betan ?
+  lookup node -> betan
+  row CCC | 1.0
+  row CCT | 0.80
+  row CTT | 0.60
+sec 23.11 | Earthquake-resistant design using the strut-and-tie method ?
+  note SDC D-F: fce of struts and nodes taken as 0.8 of the static value; ties developed for 1.25 fy (SES applies both; confirm against the printed code)
 
 ch 24 | Serviceability requirements
 sec 24.2 | Deflections due to service-level gravity loads

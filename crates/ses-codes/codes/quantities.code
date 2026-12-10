@@ -69,6 +69,9 @@ q strength.alpha_c | | Coefficient in the wall shear strength equation
 q concrete.sigma | psi | Extreme-fiber stress from factored loads on the gross section
 q ratio.flag | | One when a provision applies, otherwise zero
 q ratio.multiple | | A multiple of a bar diameter
+q stm.angle | deg | Angle between a strut and a tie at a node
+q stm.beta | | Strut or node strength coefficient
+q stm.force | lb | Force in a strut or a tie
 q member.lu | in | Unsupported length
 q member.lc | in | Effective length (k times unsupported length)
 q member.k | | Effective length factor

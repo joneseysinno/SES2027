@@ -115,6 +115,8 @@ pub enum Fill {
     Snow,
     /// A force diagram (shear, moment, a load block or a pressure).
     Diagram,
+    /// A hole through the member (a window or door), drawn open.
+    Opening,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +125,12 @@ pub enum Stroke {
     Ground,
     Outline,
     Hidden,
+    /// A reinforcing bar, drawn heavy.
+    Rebar,
+    /// A compression strut of a strut-and-tie model (dashed).
+    Strut,
+    /// A tension tie of a strut-and-tie model.
+    Tie,
 }
 
 impl Sketch {

@@ -59,3 +59,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0039](0039-special-structural-wall.md) | Special structural wall: one wall, typed demands, ACI 318-19 | Accepted 2026-12-10 |
 | [0040](0040-wall-openings-and-loads.md) | Special structural wall: derived shear and moment, openings, f′c flagged | Accepted 2026-12-10 |
 | [0041](0041-special-wall-boundary-triggers.md) | Special wall: boundary elements only where 18.10.6 triggers them; ordinary edges get 18.10.6.5 ties | Accepted 2026-12-10 |
+| [0042](0042-lintel-strut-and-tie-and-pictures.md) | Special wall lintels as strut-and-tie coupling beams; result pictures of forces, stresses and bars | Accepted 2026-12-10 |

@@ -3,6 +3,7 @@
 
 use calc_concrete_lateral::{
     ID, LoadSource, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step, detail_views,
+    result_views,
     evaluate, governing, schedule, schema, views,
 };
 use dioxus::prelude::*;
@@ -238,15 +239,15 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                         if let Some(result) = live_result.clone() {
                             match view() {
                                 ResultView::OnePage => rsx! {
-                                    WallPictures { input: i.clone() }
+                                    WallPictures { input: i.clone(), result: result.clone() }
                                     WallOnePage { result: result.clone(), chips: ratio_chips.clone() }
                                 },
                                 ResultView::DetailSummary => rsx! {
-                                    WallPictures { input: i.clone() }
+                                    WallPictures { input: i.clone(), result: result.clone() }
                                     WallResultView { result: result.clone(), steps: true }
                                 },
                                 ResultView::DetailResults => rsx! {
-                                    WallPictures { input: i.clone() }
+                                    WallPictures { input: i.clone(), result: result.clone() }
                                     WallResultView { result: result.clone(), steps: true }
                                 },
                             }
@@ -497,8 +498,14 @@ fn report_html(
 }
 
 #[component]
-fn WallPictures(input: SpecialWallInput) -> Element {
-    let pictures = detail_views(&input);
+fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
+    let mut pictures = detail_views(&input);
+    // The old jamb sketch is replaced by the result pictures' plan at the jamb.
+    pictures.retain(|v| v.id != "jamb");
+    let schedule_at = pictures.iter().position(|v| v.id == "schedule").unwrap_or(pictures.len());
+    for (k, v) in result_views(&input, &result).into_iter().enumerate() {
+        pictures.insert(schedule_at + k, v);
+    }
     let rows = schedule(&input);
     rsx! {
         for v in pictures {

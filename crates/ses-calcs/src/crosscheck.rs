@@ -561,6 +561,54 @@ fn special_wall_matches_aci_318_19() {
         ),
         12.0
     ));
+    // Strut-and-tie lintel (Chapter 23, 18.10.7.2).
+    {
+        use ses_concrete::wall::{LintelStmInput, MIN_ANGLE_DEG, SEISMIC_FCE, lintel_stm};
+        let base = LintelStmInput {
+            ln: 36.0,
+            h: 24.0,
+            t: 6.0,
+            fc: 2500.0,
+            fy: 60_000.0,
+            fyt: 60_000.0,
+            lambda: 1.0,
+            cover: 1.5,
+            chord_count: 2,
+            chord_bar: Bar::N5,
+            hook_bar: Bar::N4,
+            hook_spacing: 8.0,
+            rho_h: 0.003,
+            rho_v: 0.003,
+            vu: 10_000.0,
+            seismic: false,
+        };
+        let m = lintel_stm(base);
+        let betas = lookup("ACI 318-19", "Table 23.4.3a")
+            .value(&["interior", "satisfies_23_5"], "betas")
+            .unwrap();
+        let betan = lookup("ACI 318-19", "Table 23.9.2").value(&["CCT"], "betan").unwrap();
+        let fce = eval(
+            "Eq. 23.4.3",
+            "fce",
+            &[("betac", 1.0), ("betas", betas.min(betan)), ("fc", 2500.0)],
+        );
+        assert!(eq(m.fce, fce), "fce rust {} library {fce}", m.fce);
+        let seismic = lintel_stm(LintelStmInput { seismic: true, ..base });
+        assert!(eq(seismic.fce, fce * SEISMIC_FCE));
+        assert!(eq(eval("23.2.7", "thmin", &[]), MIN_ANGLE_DEG));
+        assert!(eq(
+            eval(
+                "18.10.7.2",
+                "Vdiag",
+                &[("lambda", 1.0), ("fc", 2500.0), ("Acw", 24.0 * 6.0)]
+            ),
+            m.v_diagonal
+        ));
+        assert!(eq(
+            eval("23.7", "Fnt", &[("As", m.chord_area), ("fy", 60_000.0)]) * 0.75,
+            m.phi_fnt
+        ));
+    }
     let spacing = lookup("ACI 318-19", "Table 18.10.6.5b");
     for (fy, grade) in [(60_000.0, "g60"), (80_000.0, "g80"), (100_000.0, "g100")] {
         for (near, region) in [(true, "near"), (false, "other")] {
