@@ -228,7 +228,8 @@ Needs from the system core plan: the store with stable ids (system-core
 step 3) before cross-suite links are drawn from real data. Steps G1-G4
 can start before it, on today's lenses.
 
-* **G1. `ses-graphview` model.** `GraphScene` (nodes with ports, nested
+* **G1. `ses-graphview` model. Done 2026-12-10**
+  (`crates/ses-graphview`, [graph-view.md](../architecture/graph-view.md)). `GraphScene` (nodes with ports, nested
   cards, blobs, hubs, wires, portals), built from a `HigraphView` and
   declarations. Layered layout by an axis map. Tests: the same lens gives
   the same layout twice; a pin moves one node only; a node in two

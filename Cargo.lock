@@ -5302,6 +5302,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-graphview"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "ses-ports",
+]
+
+[[package]]
 name = "ses-plan-read"
 version = "0.1.0"
 dependencies = [

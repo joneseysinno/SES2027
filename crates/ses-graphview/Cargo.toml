@@ -1,0 +1,12 @@
+[package]
+name = "ses-graphview"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "The node editor's scene: any lens of the graph laid out by axes the user picks (no GPU, no domain)"
+
+[dependencies]
+serde = { workspace = true }
+ses-ports = { workspace = true }
