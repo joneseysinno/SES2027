@@ -2,16 +2,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ses_ports::migrate::link_id;
+use ses_ports::migrate::{content_id, link_id};
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, spaces,
+    ChangeLog, Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError,
+    SesResult, spaces,
 };
 use ses_system::{Constraint, Flow, Meaning, Model, Place, Port, Quantity, Share, Thing, ThingId};
 use ses_units::Length;
 
-use crate::kinds;
-use crate::record::ThingRec;
+use crate::record::{HeadRec, ThingRec};
+use crate::{keys, kinds};
 
 /// A system as the graph holds it. Thing ids are the nodes' text form, so
 /// saving this value again keeps every node.
@@ -20,6 +21,12 @@ pub struct Saved {
     pub root: Option<ThingId>,
     pub model: Model,
     pub flows: Vec<Flow>,
+    /// The system's revision: send it back with the next save. 0 means
+    /// the project has never had a system.
+    pub revision: u64,
+    /// Links other suites held to things this save deleted (a check, a
+    /// task). They are gone with the thing; the owners should flag theirs.
+    pub dropped: Vec<Edge>,
     /// How many graph ops the save wrote. A load leaves this at 0.
     pub writes: usize,
 }
@@ -27,21 +34,42 @@ pub struct Saved {
 /// The door a suite uses. It does not own the things.
 pub struct Store<'a> {
     graph: &'a dyn Graph,
+    changes: Option<&'a dyn ChangeLog>,
 }
 
 impl<'a> Store<'a> {
     pub fn new(graph: &'a dyn Graph) -> Self {
-        Self { graph }
+        Self {
+            graph,
+            changes: None,
+        }
     }
 
-    /// Write `model` as the project system. A thing whose id is already a
-    /// node of this project keeps that node. Any other id is allocated.
-    /// A thing that was in the project and is absent here is deleted, and
-    /// so are the edges that touch it.
+    /// Announce every save on this feed (`keys::of_project`).
+    pub fn announcing(mut self, changes: &'a dyn ChangeLog) -> Self {
+        self.changes = Some(changes);
+        self
+    }
+
+    /// The system's current revision (0 when it was never saved).
+    pub fn revision(&self, project: NodeRef) -> SesResult<u64> {
+        Ok(self.graph.version(&head_node(project))?)
+    }
+
+    /// Write `model` as the project system, made from revision `base` (what
+    /// the last load or save answered; 0 for a project with no system). A
+    /// save from any other revision is refused as a conflict, so a stale
+    /// copy never deletes what someone else added.
+    ///
+    /// A thing whose id is already a node of this project keeps that node.
+    /// Any other id is allocated. A thing that was in the project and is
+    /// absent here is deleted, and so are the edges that touch it; links
+    /// other suites held to it come back in [`Saved::dropped`].
     pub fn save(
         &self,
         who: &Principal,
         project: NodeRef,
+        base: u64,
         root: Option<&ThingId>,
         model: &Model,
         flows: &[Flow],
@@ -49,7 +77,14 @@ impl<'a> Store<'a> {
         authorize(self.graph, who, project, true)?;
         let _lock = self.graph.command();
         self.graph
-            .declare(&[spaces::SYSTEM_THING, spaces::PROJECT])?;
+            .declare(&[spaces::SYSTEM_THING, spaces::SYSTEM_HEAD, spaces::PROJECT])?;
+        let head = head_node(project);
+        let now = self.graph.version(&head)?;
+        if now != base {
+            return Err(SesError::Conflict(format!(
+                "Someone saved this system since you opened it (revision {now}, yours {base}). Reload and try again."
+            )));
+        }
         check(root, model, flows)?;
         let previous = members(self.graph, project)?;
         let mut ids: BTreeMap<ThingId, NodeRef> = BTreeMap::new();
@@ -72,17 +107,26 @@ impl<'a> Store<'a> {
             let node = ids[&thing.id];
             let edges = edges_of(thing, &ids, project, root_id.as_ref(), flows);
             for edge in &edges {
-                desired_ids.insert(edge.id);
+                if !desired_ids.insert(edge.id) {
+                    return Err(invalid(format!(
+                        "{} lists the same {} twice",
+                        thing.id, edge.kind
+                    )));
+                }
             }
             desired_of.insert(node, edges);
         }
 
         let mut ops = Vec::new();
         let mut unlinked = BTreeSet::new();
+        let mut dropped = Vec::new();
         for node in previous.iter().filter(|node| !kept.contains(node)) {
             for edge in self.graph.edges_at(node, None)? {
                 if !desired_ids.contains(&edge.id) && unlinked.insert(edge.id) {
                     ops.push(Op::Unlink(edge.id));
+                    if !managed(&edge.kind) {
+                        dropped.push(edge);
+                    }
                 }
             }
             ops.push(Op::Delete { node: *node });
@@ -115,13 +159,32 @@ impl<'a> Store<'a> {
         }
         let writes = ops.len();
         if writes > 0 {
-            self.graph.apply(ops)?;
+            let saves = self
+                .graph
+                .get_cbor::<HeadRec>(&head)?
+                .map_or(0, |h| h.saves);
+            let mut all = vec![Op::Expect {
+                node: head,
+                version: base,
+            }];
+            all.extend(ops);
+            all.push(Op::put_cbor(head, &HeadRec { saves: saves + 1 })?);
+            self.graph.apply(all)?;
+        }
+        let revision = self.graph.version(&head)?;
+        if writes > 0
+            && let Some(changes) = self.changes
+        {
+            changes.changed(&keys::of_project(project), revision);
         }
         let (model, flows, root) = rewrite(model, &ids, flows, root)?;
+        dropped.sort_by_key(|e| e.id);
         Ok(Saved {
             root,
             model,
             flows,
+            revision,
+            dropped,
             writes,
         })
     }
@@ -164,9 +227,20 @@ impl<'a> Store<'a> {
             root: root.map(thing_id),
             model: Model { things },
             flows,
+            revision: self.graph.version(&head_node(project))?,
+            dropped: Vec::new(),
             writes: 0,
         })
     }
+}
+
+/// The head of `project`'s system: a content address, so two first saves
+/// race on one node and the second is refused.
+fn head_node(project: NodeRef) -> NodeRef {
+    NodeRef::new(
+        spaces::SYSTEM_HEAD.id,
+        content_id(&format!("system.head|{project}")),
+    )
 }
 
 fn thing_id(node: NodeRef) -> ThingId {
@@ -272,13 +346,10 @@ fn quantity_ok(quantity: &str) -> bool {
 fn resolve(thing: &Thing, previous: &BTreeSet<NodeRef>) -> SesResult<NodeRef> {
     match thing.id.as_str().parse::<NodeRef>() {
         Ok(node) if previous.contains(&node) && node.space == spaces::SYSTEM_THING.id => Ok(node),
-        Ok(_) => Err(invalid(format!(
+        _ => Err(invalid(format!(
             "{} is not a thing in this project",
             thing.id
         ))),
-        Err(_) => Err(SesError::Internal(
-            "a new thing is allocated by the caller path".into(),
-        )),
     }
 }
 

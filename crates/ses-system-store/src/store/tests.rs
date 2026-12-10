@@ -7,6 +7,10 @@ use ses_system::{
 };
 use ses_units::Length;
 
+use std::sync::Mutex;
+
+use ses_ports::ChangeLog;
+
 use super::{Saved, Store};
 
 fn open() -> (tempfile::TempDir, GraphDb) {
@@ -122,13 +126,20 @@ fn a_stranger_cannot_save_and_an_admin_can() {
     let store = Store::new(&graph);
     let (root, model, flows) = sample();
     let err = store
-        .save(&who(Role::Engineer), project, Some(&root), &model, &flows)
+        .save(
+            &who(Role::Engineer),
+            project,
+            0,
+            Some(&root),
+            &model,
+            &flows,
+        )
         .unwrap_err();
     assert!(matches!(err, SesError::Forbidden(_)), "{err}");
     assert!(store.load(&who(Role::Engineer), project).is_err());
 
     let saved = store
-        .save(&who(Role::Admin), project, Some(&root), &model, &flows)
+        .save(&who(Role::Admin), project, 0, Some(&root), &model, &flows)
         .unwrap();
     assert!(saved.writes > 0);
     assert_eq!(saved.model.things.len(), 2);
@@ -144,7 +155,7 @@ fn save_twice_then_change_one_then_delete_one() {
     let (root, model, flows) = sample();
 
     let first = store
-        .save(&person, project, Some(&root), &model, &flows)
+        .save(&person, project, 0, Some(&root), &model, &flows)
         .unwrap();
     assert!(first.writes > 0, "{}", first.writes);
     let ids = nodes(&first);
@@ -157,6 +168,7 @@ fn save_twice_then_change_one_then_delete_one() {
         .save(
             &person,
             project,
+            first.revision,
             first.root.as_ref(),
             &first.model,
             &first.flows,
@@ -174,6 +186,7 @@ fn save_twice_then_change_one_then_delete_one() {
         .save(
             &person,
             project,
+            loaded.revision,
             loaded.root.as_ref(),
             &loaded.model,
             &loaded.flows,
@@ -211,6 +224,7 @@ fn save_twice_then_change_one_then_delete_one() {
         .save(
             &person,
             project,
+            again.revision,
             loaded.root.as_ref(),
             &renamed,
             &loaded.flows,
@@ -224,7 +238,14 @@ fn save_twice_then_change_one_then_delete_one() {
     let mut kept = changed.model.clone();
     kept.things.retain(|thing| thing.name != "B");
     let after = store
-        .save(&person, project, changed.root.as_ref(), &kept, &[])
+        .save(
+            &person,
+            project,
+            changed.revision,
+            changed.root.as_ref(),
+            &kept,
+            &[],
+        )
         .unwrap();
     assert_eq!(nodes(&after), BTreeSet::from([a]));
     assert_eq!(graph.version(&a).unwrap(), 2);
@@ -251,6 +272,7 @@ fn a_part_cannot_hold_a_system_and_a_missing_end_is_refused() {
         .save(
             &person,
             project,
+            0,
             Some(&root),
             &Model {
                 things: vec![parent, child],
@@ -280,6 +302,7 @@ fn a_part_cannot_hold_a_system_and_a_missing_end_is_refused() {
         .save(
             &person,
             project,
+            0,
             Some(&top_id),
             &Model { things: vec![top] },
             &[flow],
@@ -294,4 +317,148 @@ fn a_part_cannot_hold_a_system_and_a_missing_end_is_refused() {
             .things
             .is_empty()
     );
+}
+
+#[derive(Default)]
+struct Heard(Mutex<Vec<(String, u64)>>);
+
+impl ChangeLog for Heard {
+    fn changed(&self, key: &str, revision: u64) {
+        self.0.lock().unwrap().push((key.to_string(), revision));
+    }
+}
+
+#[test]
+fn a_stale_save_is_refused_and_deletes_nothing() {
+    let (_dir, graph) = open();
+    let project = project(&graph);
+    let person = who(Role::Engineer);
+    join(&graph, project, person.person);
+    let heard = Heard::default();
+    let store = Store::new(&graph).announcing(&heard);
+    let (root, model, flows) = sample();
+    let first = store
+        .save(&person, project, 0, Some(&root), &model, &flows)
+        .unwrap();
+    assert_eq!(first.revision, 1);
+    assert_eq!(store.revision(project).unwrap(), 1);
+    assert_eq!(
+        heard.0.lock().unwrap().as_slice(),
+        &[(crate::keys::of_project(project), 1)]
+    );
+
+    // Two people open revision 1. One adds a thing and saves.
+    let mine = store.load(&person, project).unwrap();
+    let theirs = store.load(&person, project).unwrap();
+    let mut added = theirs.model.clone();
+    let mut extra = Thing::new("new", "box", Level::Element);
+    extra.parent = theirs.root.clone();
+    added.things.push(extra);
+    let after = store
+        .save(
+            &person,
+            project,
+            theirs.revision,
+            theirs.root.as_ref(),
+            &added,
+            &theirs.flows,
+        )
+        .unwrap();
+    assert_eq!(after.revision, 2);
+    assert_eq!(after.model.things.len(), 3);
+
+    // The other saves from revision 1, without the new thing: refused.
+    let err = store
+        .save(
+            &person,
+            project,
+            mine.revision,
+            mine.root.as_ref(),
+            &mine.model,
+            &mine.flows,
+        )
+        .unwrap_err();
+    assert!(matches!(err, SesError::Conflict(_)), "{err}");
+    assert_eq!(store.load(&person, project).unwrap().model.things.len(), 3);
+
+    // Saving nothing new does not move the revision or announce.
+    let same = store
+        .save(
+            &person,
+            project,
+            after.revision,
+            after.root.as_ref(),
+            &after.model,
+            &after.flows,
+        )
+        .unwrap();
+    assert_eq!(same.writes, 0);
+    assert_eq!(same.revision, 2);
+    assert_eq!(heard.0.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn deleting_a_thing_reports_the_links_other_suites_held() {
+    let (_dir, graph) = open();
+    let project = project(&graph);
+    let person = who(Role::Engineer);
+    join(&graph, project, person.person);
+    let store = Store::new(&graph);
+    let (root, model, flows) = sample();
+    let saved = store
+        .save(&person, project, 0, Some(&root), &model, &flows)
+        .unwrap();
+    let b = node(&named(&saved, "B").id);
+    // Another suite links its own node to B.
+    let other = graph.alloc_node(spaces::PERSON).unwrap();
+    graph
+        .apply(vec![
+            Op::Put {
+                node: other,
+                payload: b"x".to_vec(),
+                tags: vec![],
+            },
+            Op::Link(NewEdge::new(
+                "test.about",
+                vec![Endpoint::new("note", other), Endpoint::new("thing", b)],
+            )),
+        ])
+        .unwrap();
+    let mut kept = saved.model.clone();
+    kept.things.retain(|thing| thing.name != "B");
+    let after = store
+        .save(
+            &person,
+            project,
+            saved.revision,
+            saved.root.as_ref(),
+            &kept,
+            &[],
+        )
+        .unwrap();
+    assert_eq!(after.dropped.len(), 1);
+    assert_eq!(after.dropped[0].kind, "test.about");
+    assert_eq!(after.dropped[0].role("note"), Some(other));
+}
+
+#[test]
+fn the_same_relationship_twice_is_refused() {
+    let (_dir, graph) = open();
+    let project = project(&graph);
+    let person = who(Role::Engineer);
+    join(&graph, project, person.person);
+    let store = Store::new(&graph);
+    let (root, mut model, flows) = sample();
+    let child = model
+        .things
+        .iter_mut()
+        .find(|thing| thing.name == "B")
+        .unwrap();
+    let rel: Constraint = child.rels[0].clone();
+    child.rels.push(rel);
+    let err = store
+        .save(&person, project, 0, Some(&root), &model, &flows)
+        .unwrap_err();
+    assert!(matches!(err, SesError::Invalid(_)), "{err}");
+    assert_eq!(store.revision(project).unwrap(), 0);
 }

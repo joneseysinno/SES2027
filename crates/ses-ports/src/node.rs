@@ -213,9 +213,14 @@ pub mod spaces {
     pub const KIND_LIBRARY: SpaceDecl = SpaceDecl::new(43, "kind_library");
 
     // Things (ADR 0037). One node per thing for its life. Drafting spaces
-    // 39 and 40 keep their own records until they are copied here. Next
-    // free id: 45.
+    // 39 and 40 keep their own records until they are copied here.
     pub const SYSTEM_THING: SpaceDecl = SpaceDecl::new(44, "system_thing");
+
+    // One head per project system (ADR 0037): its version is the system's
+    // revision, checked with `Op::Expect` on every save. The id is a content
+    // address of the project. Do not `alloc_node` in this space. Next free
+    // id: 46.
+    pub const SYSTEM_HEAD: SpaceDecl = SpaceDecl::new(45, "system_head");
 }
 
 #[cfg(test)]
