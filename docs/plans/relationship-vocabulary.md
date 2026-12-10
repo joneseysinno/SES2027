@@ -87,7 +87,7 @@ Warning about two traps:
 Words to keep away from: "anchor" (aj, 2026-12-01: it means holding
 down, and in structural work it is a real thing, an anchor bolt).
 
-## 4. Out of the box: a vocabulary profile, not a vocabulary war
+## 4. Out of the box: one word per meaning, every program's word accepted
 
 The words differ by program, and the same word means opposite things
 (Inventor Mate vs Flush). So instead of choosing one program to copy:
@@ -98,12 +98,9 @@ The words differ by program, and the same word means opposite things
    command box and search accept any of them: type "coincident" or
    "concentric" or "mate" and SES offers the matching relationship, and
    says which one it picked ("Coincident, facing = Mate in SES").
-3. **A person picks "I come from: SolidWorks / Inventor / Solid Edge /
-   Onshape / Creo / Revit"** (stored on the person, space 41
-   `person_prefs`). Tooltips then say "Flush (in SolidWorks: Coincident,
-   aligned)". The SES word stays the same for everyone, so two people
-   never see different names for one thing on a shared screen or sheet.
-4. **IFC words are the export names.** Hosted in becomes
+(A per-person "I come from" tooltip profile was proposed and dropped:
+too much upkeep, aj 2026-12-10. Synonyms in the command box cover it.)
+3. **IFC words are the export names.** Hosted in becomes
    `IfcRelVoidsElement` + `IfcRelFillsElement`; Bears on becomes
    `IfcRelConnectsStructuralMember`; Part of becomes `IfcRelAggregates`;
    Type becomes `IfcRelDefinesByType`; Abuts becomes
@@ -124,7 +121,7 @@ a building and a turbine.
 ## 6. Steps (for Cursor, after aj picks)
 
 1. `ses_system::vocab`: one table of relationship meanings: id, SES
-   word, synonyms, per-program label, IFC export name. Tests: every
+   word, synonyms, IFC export name. Tests: every
    relationship in criteria parts, the tree and the drafting window maps
    to exactly one entry (exhaustive match, like `Thing`).
 2. Rename UI labels only (no stored data changes: stored ids stay), US
@@ -132,6 +129,5 @@ a building and a turbine.
 3. Split `sits on` into Mate (geometry) and Bears on (load path) where the
    code already treats them differently (`carries_only` on posts shows the
    need).
-4. Command box and search accept synonyms; person profile picks the
-   tooltip program.
+4. Command box and search accept synonyms.
 5. IFC export names used by the future IFC export.
