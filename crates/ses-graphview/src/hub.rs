@@ -34,7 +34,7 @@ pub struct SceneRequest {
 }
 
 /// The scene, and what the window needs to offer the next step.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneReply {
     pub scene: GraphScene,
     /// Every axis a person may pick, `suite` first.

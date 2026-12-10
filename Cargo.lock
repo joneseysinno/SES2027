@@ -5461,6 +5461,8 @@ dependencies = [
  "glam",
  "pollster",
  "serde_json",
+ "ses-graphview",
+ "ses-ports",
  "ses-units",
  "ses-view",
  "wgpu",

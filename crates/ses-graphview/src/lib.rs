@@ -20,7 +20,9 @@
 mod assemble;
 mod axis;
 mod build;
+pub mod controls;
 mod decl;
+pub mod draw;
 mod hub;
 mod layout;
 mod scene;
