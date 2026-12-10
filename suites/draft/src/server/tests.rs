@@ -891,46 +891,57 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert_eq!(back.design.parts[1].place.as_ref().unwrap().face, Face::Top);
     assert!(matches!(back.design.parts[0].body, Body::Block { .. }));
 
-    // The place is an edge between the two part nodes, not a field.
-    let parts: Vec<NodeRef> = in_design(&w, spaces::DESIGN_PART, d.id);
-    assert_eq!(parts.len(), 2);
-    let edges: Vec<_> = parts
+    // Every part and group is a thing in the project's system; P1 and E1
+    // are marks. The place is a `rel.mates` edge between the two part
+    // things, the flush is a `rel.flush` edge, and E1 is in A1 by
+    // `thing.in`: relationships are links, not fields.
+    let sys = things_of(&w, &eng, project);
+    let node = |mark: &str| -> NodeRef {
+        sys.model
+            .things
+            .iter()
+            .find(|t| t.props.get("mark").map(String::as_str) == Some(mark))
+            .unwrap_or_else(|| panic!("{mark} is not a thing"))
+            .id
+            .as_str()
+            .parse()
+            .unwrap()
+    };
+    let (p1, p2, e1, a1) = (node("P1"), node("P2"), node("E1"), node("A1"));
+    assert!([p1, p2, e1, a1].iter().all(|n| n.space == spaces::SYSTEM_THING.id));
+    assert_eq!(d.id.space, spaces::SYSTEM_THING.id);
+    let mates = w.graph.edges_at(&p2, Some("rel.mates")).unwrap();
+    assert_eq!(mates.len(), 1);
+    assert_eq!((mates[0].role("on"), mates[0].attr("face")), (Some(p1), Some("top")));
+    let flush = w.graph.edges_at(&p2, Some("rel.flush")).unwrap();
+    assert_eq!(flush.len(), 1);
+    let ins = w.graph.edges_at(&e1, Some("thing.in")).unwrap();
+    assert!(ins.iter().any(|e| e.role("child") == Some(e1) && e.role("parent") == Some(a1)));
+
+    // Saving the same design again keeps every node; only the design's own
+    // record moves (its revision), so no part looks changed.
+    let before: Vec<u64> = [p1, p2, e1, a1]
         .iter()
-        .flat_map(|n| {
-            w.graph
-                .edges_at(n, Some(crate::kinds::SITS_ON))
-                .unwrap()
-        })
+        .map(|n| w.graph.version(n).unwrap())
         .collect();
-    assert!(!edges.is_empty());
-    assert_eq!(edges[0].attr("face"), Some("top"));
-    let raw = super::store::raw(&w.graph.get(&parts[1]).unwrap().unwrap()).unwrap();
-    assert!(raw.get("place").is_none_or(|v| v.is_null()), "{raw}");
-    let rel: Vec<_> = w
-        .graph
-        .edges_at(&parts[1], Some(crate::kinds::RELATES))
+    let saved = w
+        .draft
+        .save_design(
+            &dft,
+            d.id,
+            SaveDesign {
+                revision: saved.revision,
+                design: design.clone(),
+            },
+        )
         .unwrap();
-    assert_eq!(rel.len(), 1);
-    assert_eq!(rel[0].attr("kind"), Some("flush"));
-    assert!(raw.get("rels").is_none(), "{raw}");
-    // The element is in the assembly by an edge too.
-    let groups: Vec<NodeRef> = in_design(&w, spaces::DESIGN_ELEMENT, d.id);
-    assert_eq!(groups.len(), 2);
-    let ins: usize = groups
+    assert_eq!(saved.design, design);
+    assert_eq!((node("P1"), node("P2"), node("E1"), node("A1")), (p1, p2, e1, a1));
+    let after: Vec<u64> = [p1, p2, e1, a1]
         .iter()
-        .map(|n| {
-            w.graph
-                .edges_at(n, Some(crate::kinds::MEMBER_OF))
-                .unwrap()
-                .len()
-        })
-        .sum();
-    // E1 is in A1 (seen from both ends), and P1 and P2 are in E1.
-    assert_eq!(ins, 4);
-    for n in &groups {
-        let raw = super::store::raw(&w.graph.get(n).unwrap().unwrap()).unwrap();
-        assert!(raw.get("parent").is_none_or(|v| v.is_null()), "{raw}");
-    }
+        .map(|n| w.graph.version(n).unwrap())
+        .collect();
+    assert_eq!(before, after);
 
     // A stale save is refused; a part sitting on a missing part too.
     assert!(matches!(
@@ -963,10 +974,37 @@ fn a_design_made_from_scratch_is_parts_and_sits_on_edges() {
     assert_eq!((list.len(), list[0].parts), (1, 2));
     w.draft.delete_design(&dft, d.id).unwrap();
     assert!(w.draft.list_designs(&eng, project).unwrap().is_empty());
-    assert!(
-        in_design(&w, spaces::DESIGN_PART, d.id)
-            .is_empty()
-    );
+    assert!(w.graph.get(&p1).unwrap().is_none());
+    let left = things_of(&w, &eng, project);
+    assert!(left.model.things.iter().all(|t| !t.props.contains_key("mark")));
+}
+
+/// The project's system, as the system store reads it.
+fn things_of(w: &World, p: &Principal, project: NodeRef) -> ses_system_store::Saved {
+    ses_system_store::Store::trusted(w.graph.as_ref())
+        .load(p, project)
+        .unwrap()
+}
+
+#[test]
+fn designs_saved_before_step_4_move_into_the_system_once() {
+    let w = world();
+    let (eng, _dft, project) = job(&w);
+    let old = w.draft.write_old_design(project);
+    assert_eq!(w.draft.move_designs().unwrap(), 1);
+    assert_eq!(w.draft.move_designs().unwrap(), 0, "a second start copies nothing");
+    // The old node is still there, and its id opens the moved design.
+    assert!(w.graph.get(&old).unwrap().is_some());
+    let by_old = w.draft.get_design(&eng, old).unwrap();
+    assert_eq!(by_old.id.space, spaces::SYSTEM_THING.id);
+    assert_eq!(by_old.revision, 3);
+    let d = &by_old.design;
+    assert_eq!(d.name, "Old bar");
+    assert_eq!(d.parts.len(), 2);
+    let pl = d.parts[1].place.as_ref().unwrap();
+    assert_eq!((pl.on.as_str(), pl.at[0].as_str()), ("P1", "6\""));
+    assert_eq!(d.parts[1].group.as_deref(), Some("E1"));
+    assert_eq!(w.draft.list_designs(&eng, project).unwrap().len(), 1);
 }
 
 /// The stored records of a space, as plain values.
@@ -979,17 +1017,148 @@ fn stored(w: &World, space: ses_ports::SpaceDecl) -> Vec<(NodeRef, serde_json::V
         .collect()
 }
 
-/// A design's parts or groups (by their `draft.in_design` edges).
-fn in_design(w: &World, space: ses_ports::SpaceDecl, design: NodeRef) -> Vec<NodeRef> {
-    let mut out: Vec<NodeRef> = w
-        .graph
-        .edges_at(&design, Some(crate::kinds::IN_DESIGN))
-        .unwrap()
-        .into_iter()
-        .filter_map(|e| e.role("node"))
-        .filter(|n| n.space == space.id)
-        .collect();
-    out.sort();
-    out.dedup();
-    out
+
+/// A joist floor: two beams on a sill, joists between them at 16" o.c.,
+/// sizes from named values. It reopens exactly as typed.
+#[test]
+fn a_joist_floor_reopens_identical() {
+    use crate::design::*;
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let d = w
+        .draft
+        .create_design(
+            &dft,
+            project,
+            NewDesign {
+                name: "Floor F1".into(),
+                metric: false,
+            },
+        )
+        .unwrap();
+    let s = |t: &str| t.to_string();
+    let block = |x: &str, y: &str, z: &str| Body::Block {
+        x: s(x),
+        y: s(y),
+        z: s(z),
+    };
+    let on = |to: &str, face: Face, at0: &str| Place {
+        on: s(to),
+        face,
+        at: [s(at0), s("0")],
+        gap: s(""),
+        turn: 0,
+        flip: false,
+        locked: false,
+        source: Source::Typed,
+    };
+    let part = |id: &str, name: &str, role: &str, body: Body, place: Option<Place>| Part {
+        id: s(id),
+        name: s(name),
+        role: s(role),
+        material: s("SPF #2"),
+        group: Some(s("E1")),
+        body,
+        holes: vec![],
+        place,
+        repeat: None,
+        rels: vec![],
+    };
+    let mut joist = part(
+        "P4",
+        "Joist",
+        "joist",
+        block("1'", "1 1/2\"", "joist_d"),
+        Some(on("P1", Face::Top, "1'")),
+    );
+    joist.repeat = Some(Repeat {
+        count: 10,
+        spacing: s("16\""),
+        along: Axis::Y,
+        skip: vec![4],
+    });
+    joist.rels = vec![
+        Relate {
+            kind: RelKind::Flush,
+            own: Face::Left,
+            to: s("P2"),
+            face: Face::Right,
+            offset: s(""),
+            locked: false,
+            source: Source::Drawn,
+        },
+        Relate {
+            kind: RelKind::UpTo,
+            own: Face::Right,
+            to: s("P3"),
+            face: Face::Left,
+            offset: s("1/2\""),
+            locked: true,
+            source: Source::Typed,
+        },
+    ];
+    let floor = Design {
+        name: s("Floor F1"),
+        units: ses_units::System::Imperial,
+        values: vec![
+            Value {
+                name: s("joist_d"),
+                formula: s("9 1/4\""),
+            },
+            Value {
+                name: s("beam_w"),
+                formula: s("joist_d / 2"),
+            },
+        ],
+        groups: vec![Group {
+            id: s("E1"),
+            name: s("Floor framing"),
+            kind: s("floor"),
+            level: GroupLevel::Assembly,
+            parent: None,
+            repeat: None,
+        }],
+        parts: vec![
+            part("P1", "Sill", "", block("14'", "16'", "1 1/2\""), None),
+            part(
+                "P2",
+                "Beam",
+                "beam",
+                block("beam_w", "16'", "joist_d"),
+                Some(on("P1", Face::Top, "0")),
+            ),
+            part(
+                "P3",
+                "Beam",
+                "beam",
+                block("beam_w", "16'", "joist_d"),
+                Some(on("P1", Face::Top, "13'")),
+            ),
+            joist,
+        ],
+    };
+    let saved = w
+        .draft
+        .save_design(
+            &dft,
+            d.id,
+            SaveDesign {
+                revision: d.revision,
+                design: floor.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(saved.design, floor);
+    assert_eq!(w.draft.get_design(&eng, d.id).unwrap().design, floor);
+    // The window and the core still agree on where the joist ends.
+    assert!(floor.solve().flags.is_empty(), "{:?}", floor.solve().flags);
+    let sys = things_of(&w, &eng, project);
+    let joist = sys
+        .model
+        .things
+        .iter()
+        .find(|t| t.props.get("mark").map(String::as_str) == Some("P4"))
+        .unwrap();
+    assert_eq!(joist.rels.len(), 2);
+    assert_eq!(joist.body.sizes()[2], ses_units::Length::inch_fraction(37, 4));
 }

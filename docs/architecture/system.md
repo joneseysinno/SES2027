@@ -96,6 +96,33 @@ The drafting window still solves its own designs. A test builds the same
 boxes both ways and compares poses. Moving the window onto this solver is
 a later step.
 
+## Drafting designs are things (step 4)
+
+Since step 4 the drafting window keeps its designs in the system store,
+not in spaces 38 to 40. A design is one thing (kind `design`, rank system)
+under the project's root. Each group and part is a thing inside it. `P1`
+and `E1` are marks: the `mark` property. The thing's id is its node, and
+it keeps that node for as long as it keeps its mark.
+[`suite_draft::design::things`](../../suites/draft/src/design/things.rs)
+does the conversion both ways.
+
+The window types boundary functions ("joist_d / 2", "3'-6\""). Their text
+stays in properties, exactly as typed. The core gets the numbers that text
+works out to: the box size, the `rel.mates` place, and each relationship's
+offset. The window edits the text. Every other reader (the node editor,
+checks) reads the numbers. One save writes both.
+
+The drafting suite asks the store as a trusted suite
+(`Store::trusted`), because it applies its own project rules first. A
+design save reloads the system, replaces that design's things and saves.
+If another design saved at the same moment, the save is retried. It is
+refused only when this design moved.
+
+On start, `DraftService::move_designs` copies each older design into its
+project's system. The old nodes stay, and the new design records
+`moved_from`. An old design id still opens the moved design, and a second
+start copies nothing.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

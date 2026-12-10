@@ -402,9 +402,12 @@ greps for it.
    one thing: every `NodeRef` stays and only its version moves; delete
    one: only it and its edges go. A person who is not on the project
    cannot read or write it.
-4. **Drafting window on the store.** Design parts and groups (38-40)
+4. **Drafting window on the store. Done 2026-12-10.** Design parts and groups (38-40)
    become things; `P1`/`E1` become marks. Copy-and-convert migration (ADR
-   0036). Tests: spreader bar and joist floor reopen identical.
+   0036). Tests: spreader bar and joist floor reopen identical. Typed text
+   (formulas) stays in properties; the core gets the worked-out numbers.
+   Old designs are copied on start and their ids still open. See
+   [architecture/system.md](../architecture/system.md).
 5. **Building on the store.** Criteria parts (24) and the tree (32-37)
    become things from the building library; criteria *links to* the
    building; `BuildingSource` typed (no JSON) or retired; tree parents are

@@ -188,6 +188,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             .with_changes(changes.clone())
             .with_building(analysis.clone()),
     );
+    // Designs saved before system-core step 4 are copied into their
+    // project's system once (the old records stay).
+    match draft.move_designs() {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("moved {n} drafting designs into the system store"),
+        Err(e) => tracing::warn!("could not move old drafting designs: {e}"),
+    }
 
     // The node editor reads every suite's part of a project through one
     // hub (ADR 0038). Things are owned by the drafting screens for now.

@@ -5840,6 +5840,7 @@ dependencies = [
  "ses-ports",
  "ses-shapes",
  "ses-system",
+ "ses-system-store",
  "ses-units",
  "ses-view",
  "suite-project",

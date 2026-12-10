@@ -35,6 +35,7 @@ pub struct Saved {
 pub struct Store<'a> {
     graph: &'a dyn Graph,
     changes: Option<&'a dyn ChangeLog>,
+    trusted: bool,
 }
 
 impl<'a> Store<'a> {
@@ -42,6 +43,18 @@ impl<'a> Store<'a> {
         Self {
             graph,
             changes: None,
+            trusted: false,
+        }
+    }
+
+    /// For a suite that has already decided who may read or change this
+    /// project (the drafting window asks its own project rules). The store
+    /// still refuses a project that does not exist.
+    pub fn trusted(graph: &'a dyn Graph) -> Self {
+        Self {
+            graph,
+            changes: None,
+            trusted: true,
         }
     }
 
@@ -74,7 +87,7 @@ impl<'a> Store<'a> {
         model: &Model,
         flows: &[Flow],
     ) -> SesResult<Saved> {
-        authorize(self.graph, who, project, true)?;
+        authorize(self.graph, who, project, true, self.trusted)?;
         let _lock = self.graph.command();
         self.graph
             .declare(&[spaces::SYSTEM_THING, spaces::SYSTEM_HEAD, spaces::PROJECT])?;
@@ -191,7 +204,7 @@ impl<'a> Store<'a> {
 
     /// The project system. Things are ordered by id.
     pub fn load(&self, who: &Principal, project: NodeRef) -> SesResult<Saved> {
-        authorize(self.graph, who, project, false)?;
+        authorize(self.graph, who, project, false, self.trusted)?;
         let _lock = self.graph.command();
         let found = members(self.graph, project)?;
         let mut roots = Vec::new();
@@ -247,11 +260,17 @@ fn thing_id(node: NodeRef) -> ThingId {
     ThingId::new(node.to_string())
 }
 
-fn authorize(graph: &dyn Graph, who: &Principal, project: NodeRef, writing: bool) -> SesResult<()> {
+fn authorize(
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    writing: bool,
+    trusted: bool,
+) -> SesResult<()> {
     if project.space != spaces::PROJECT.id || graph.get(&project)?.is_none() {
         return Err(SesError::NotFound("That project does not exist.".into()));
     }
-    if who.is_admin() || (!writing && who.sees_all_projects()) {
+    if trusted || who.is_admin() || (!writing && who.sees_all_projects()) {
         return Ok(());
     }
     let member = graph
