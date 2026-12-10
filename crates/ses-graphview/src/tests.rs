@@ -383,7 +383,7 @@ mod drawing {
         let all = draw(&s, &eye);
         // One sheet per plane, a card box per card, a thread between planes.
         let sheets = all
-            .boxes
+            .back
             .iter()
             .filter(|b| b.fill == palette::PLANE)
             .count();

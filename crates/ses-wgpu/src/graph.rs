@@ -193,6 +193,7 @@ pub struct GraphRenderer {
     pub queue: wgpu::Queue,
     eye: wgpu::Buffer,
     eye_group: wgpu::BindGroup,
+    back: List,
     boxes: List,
     segs: List,
     overlay: List,
@@ -239,6 +240,15 @@ impl GraphRenderer {
             "vs_box",
             "fs_box",
         );
+        let back = List::new(
+            &device,
+            &eye_layout,
+            format,
+            format!("{head}\n{box_src}"),
+            "graph back",
+            "vs_box",
+            "fs_box",
+        );
         let overlay = List::new(
             &device,
             &eye_layout,
@@ -262,6 +272,7 @@ impl GraphRenderer {
             queue,
             eye,
             eye_group,
+            back,
             boxes,
             segs,
             overlay,
@@ -273,6 +284,13 @@ impl GraphRenderer {
         let boxes: Vec<BoxGpu> = drawing.boxes.iter().map(BoxGpu::from).collect();
         let segs: Vec<SegGpu> = drawing.segments.iter().map(SegGpu::from).collect();
         let overlay: Vec<BoxGpu> = drawing.overlay.iter().map(BoxGpu::from).collect();
+        let back: Vec<BoxGpu> = drawing.back.iter().map(BoxGpu::from).collect();
+        self.back.set(
+            &self.device,
+            &self.queue,
+            bytemuck::cast_slice(&back),
+            back.len(),
+        );
         self.overlay.set(
             &self.device,
             &self.queue,
@@ -293,7 +311,8 @@ impl GraphRenderer {
         );
     }
 
-    /// Clear to `background` and draw: boxes, wires, then the overlay.
+    /// Clear to `background` and draw: sheets and blobs, wires, cards, then
+    /// the overlay (portals, hubs, the picked ring).
     pub fn render(&self, target: &wgpu::TextureView, eye: &Eye, background: [f32; 4]) {
         self.queue
             .write_buffer(&self.eye, 0, bytemuck::bytes_of(&eye_gpu(eye)));
@@ -317,8 +336,9 @@ impl GraphRenderer {
                 multiview_mask: None,
             });
             pass.set_bind_group(0, &self.eye_group, &[]);
-            self.boxes.draw(&mut pass);
+            self.back.draw(&mut pass);
             self.segs.draw(&mut pass);
+            self.boxes.draw(&mut pass);
             self.overlay.draw(&mut pass);
         }
         self.queue.submit([enc.finish()]);

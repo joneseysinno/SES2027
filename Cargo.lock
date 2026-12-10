@@ -5475,6 +5475,7 @@ dependencies = [
  "glam",
  "js-sys",
  "serde_json",
+ "ses-graphview",
  "ses-units",
  "ses-view",
  "ses-wgpu",

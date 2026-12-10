@@ -49,6 +49,8 @@ pub struct Eye {
 const OBLIQUE: [f64; 2] = [0.30, -0.45];
 /// At full tilt the sheets are squashed vertically by this much.
 const SQUASH: f64 = 0.55;
+/// Fitting never zooms out further than this: titles stay readable.
+pub const MIN_FIT: f64 = 0.45;
 
 impl Eye {
     pub fn new(viewport: [f64; 2]) -> Self {
@@ -145,8 +147,31 @@ impl Eye {
         let margin = 64.0;
         let zx = (self.viewport[0] - 2.0 * margin) / (hi[0] - lo[0]).max(1.0);
         let zy = (self.viewport[1] - 2.0 * margin) / (hi[1] - lo[1]).max(1.0);
-        self.zoom = zx.min(zy).clamp(0.05, 2.0);
-        self.centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 / sy];
+        let fit = zx.min(zy).clamp(0.05, 2.0);
+        if fit >= MIN_FIT {
+            self.zoom = fit;
+            self.centre = [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 / sy];
+            return;
+        }
+        // Too big to read whole: start readable, at the top left, and let
+        // the person pan (a far view is one wheel turn away).
+        self.zoom = MIN_FIT;
+        let half = [
+            self.viewport[0] / 2.0 / MIN_FIT,
+            self.viewport[1] / 2.0 / MIN_FIT,
+        ];
+        let m = margin / MIN_FIT;
+        let cx = if hi[0] - lo[0] + 2.0 * m <= 2.0 * half[0] {
+            (lo[0] + hi[0]) / 2.0
+        } else {
+            lo[0] - m + half[0]
+        };
+        let cy = if hi[1] - lo[1] + 2.0 * m <= 2.0 * half[1] {
+            (lo[1] + hi[1]) / 2.0
+        } else {
+            lo[1] - m + half[1]
+        };
+        self.centre = [cx, cy / sy];
     }
 
     /// Fit `r` (canvas units on the first plane) into the viewport.
@@ -211,9 +236,12 @@ pub struct Label {
 }
 
 /// One frame's shapes, in draw order (back to front within each list;
-/// boxes, then segments, then the overlay, then labels).
+/// back, segments, boxes, overlay, then labels).
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct Drawing {
+    /// Plane sheets and blobs, under the wires.
+    pub back: Vec<BoxShape>,
+    /// Cards, ports and badges, over the wires.
     pub boxes: Vec<BoxShape>,
     pub segments: Vec<Segment>,
     /// Boxes over the wires: portals and hubs.
@@ -359,7 +387,7 @@ pub fn draw(scene: &GraphScene, eye: &Eye) -> Drawing {
             h: r.h + 2.0 * pad + 24.0,
         };
         if stacked && scene.planes.len() > 1 {
-            out.boxes.push(BoxShape {
+            out.back.push(BoxShape {
                 rect: f4(sheet),
                 depth: plane.z as f32,
                 radius: 16.0,
@@ -400,7 +428,7 @@ pub fn draw(scene: &GraphScene, eye: &Eye) -> Drawing {
             .reduce(|a, b| a.union(&b))
             .unwrap_or(first.rect);
         let pad = 14.0;
-        out.boxes.push(BoxShape {
+        out.back.push(BoxShape {
             rect: f4(Rect {
                 x: hull.x - pad,
                 y: hull.y - pad,
