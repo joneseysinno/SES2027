@@ -43,7 +43,8 @@ pub struct ExpectVersion {
 impl ExpectVersion {
     /// The check to add to a command, if the client asked for one.
     pub fn op(&self, node: NodeRef) -> Option<crate::Op> {
-        self.version.map(|version| crate::Op::Expect { node, version })
+        self.version
+            .map(|version| crate::Op::Expect { node, version })
     }
 
     pub fn query(version: u64) -> String {

@@ -116,7 +116,12 @@ mod feed {
             }
             ChangesDto {
                 seq: state.seq,
-                changes: state.recent.iter().filter(|c| c.seq > after).cloned().collect(),
+                changes: state
+                    .recent
+                    .iter()
+                    .filter(|c| c.seq > after)
+                    .cloned()
+                    .collect(),
                 reset: false,
             }
         }

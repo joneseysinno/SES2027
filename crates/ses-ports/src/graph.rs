@@ -102,7 +102,10 @@ pub enum Op {
     /// Refuse the whole command unless `node` is still at `version`
     /// (see [`Graph::version`]). Checked before anything is written.
     /// `version: 0` means "must not exist yet".
-    Expect { node: NodeRef, version: u64 },
+    Expect {
+        node: NodeRef,
+        version: u64,
+    },
     /// Store `payload` as the node's new revision. `tags` are small values
     /// written on the claim itself, so [`Graph::find_tag`] finds the node
     /// without reading any payload.
@@ -111,7 +114,9 @@ pub enum Op {
         payload: Vec<u8>,
         tags: Vec<Tag>,
     },
-    Delete { node: NodeRef },
+    Delete {
+        node: NodeRef,
+    },
     Link(NewEdge),
     /// Link with a caller-chosen id (a content address, so every install
     /// names the relationship the same way). Creates the edge, or rewrites
@@ -299,7 +304,6 @@ pub trait GraphExt: Graph {
         Ok(out)
     }
 
-
     /// The node playing `role` on the first edge of `kind` that touches `node`,
     /// never `node` itself. (On a chain such as newer -> older, the edge that
     /// points *at* `node` also touches it; returning `node` would loop.)
@@ -319,7 +323,10 @@ mod tag_tests {
 
     #[test]
     fn text_tags_ignore_case_and_spaces_and_are_stable() {
-        assert_eq!(Tag::text(16, " Pat@Example.com "), Tag::text(16, "pat@example.com"));
+        assert_eq!(
+            Tag::text(16, " Pat@Example.com "),
+            Tag::text(16, "pat@example.com")
+        );
         assert_ne!(Tag::text(16, "a"), Tag::text(17, "a"));
         // Stored values must never change between builds.
         assert_eq!(Tag::text(16, "").value, 0xcbf2_9ce4_8422_2325);

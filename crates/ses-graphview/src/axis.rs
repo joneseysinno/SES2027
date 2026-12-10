@@ -1,45 +1,9 @@
 //! Axes: every axis is a meaning the person picks.
 
-use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-
-/// Where a node sits on one axis. `rank` orders it (a date in days, a
-/// wave number, a status step); `label` is what the axis prints and breaks
-/// ties. A category with no natural order uses rank 0 and sorts by label.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct AxisValue {
-    pub rank: i64,
-    pub label: String,
-}
-
-impl AxisValue {
-    pub fn rank(rank: i64, label: impl Into<String>) -> Self {
-        Self {
-            rank,
-            label: label.into(),
-        }
-    }
-
-    pub fn category(label: impl Into<String>) -> Self {
-        Self::rank(0, label)
-    }
-}
-
-impl Ord for AxisValue {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.rank
-            .cmp(&other.rank)
-            .then_with(|| self.label.cmp(&other.label))
-    }
-}
-
-impl PartialOrd for AxisValue {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
+pub use ses_ports::describe::AxisValue;
 
 /// Which meaning goes on which screen direction.
 ///

@@ -36,7 +36,9 @@ where
         [MARK, VERSION, rest @ ..] => {
             minicbor::decode(rest).map_err(|e| GraphError::Codec(e.to_string()))
         }
-        [MARK, v, ..] => Err(GraphError::Codec(format!("unknown CBOR envelope version {v}"))),
+        [MARK, v, ..] => Err(GraphError::Codec(format!(
+            "unknown CBOR envelope version {v}"
+        ))),
         _ => Err(GraphError::Codec("not a CBOR payload".into())),
     }
 }
@@ -70,17 +72,30 @@ mod tests {
 
     #[test]
     fn round_trips_and_is_small() {
-        let v = V1 { key: "material/fc".into(), value: 2500.0 };
+        let v = V1 {
+            key: "material/fc".into(),
+            value: 2500.0,
+        };
         let bytes = encode(&v).unwrap();
         assert!(is_cbor(&bytes));
         assert_eq!(decode::<V1>(&bytes).unwrap(), v);
-        let json = serde_json::to_vec(&serde_json::json!({"key": "material/fc", "value": 2500.0})).unwrap();
-        assert!(bytes.len() < json.len(), "{} vs {}", bytes.len(), json.len());
+        let json = serde_json::to_vec(&serde_json::json!({"key": "material/fc", "value": 2500.0}))
+            .unwrap();
+        assert!(
+            bytes.len() < json.len(),
+            "{} vs {}",
+            bytes.len(),
+            json.len()
+        );
     }
 
     #[test]
     fn a_new_optional_field_reads_old_payloads() {
-        let old = encode(&V1 { key: "k".into(), value: 1.0 }).unwrap();
+        let old = encode(&V1 {
+            key: "k".into(),
+            value: 1.0,
+        })
+        .unwrap();
         let new: V2 = decode(&old).unwrap();
         assert_eq!(new.note, None);
     }

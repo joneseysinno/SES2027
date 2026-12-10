@@ -101,11 +101,9 @@ pub fn build(input: &Input) -> GraphScene {
             .find(|a| at.contains_key(a))
     };
 
-    let decls: BTreeMap<&str, &LinkDecl> =
-        input.links.iter().map(|d| (d.kind.as_str(), d)).collect();
     let mut inner: BTreeMap<NodeRef, usize> = BTreeMap::new();
     for edge in &input.view.links {
-        let decl = decls.get(edge.kind.as_str()).copied();
+        let decl = input.links.iter().find(|d| d.covers(&edge.kind));
         let label = decl.map_or_else(|| edge.kind.clone(), |d| d.label.clone());
         if edge.endpoints.len() > 2 {
             if let Some(hub) = hub(edge, &label, &scene.cards, &at, &shown) {
