@@ -5,19 +5,24 @@
 //! never a type in this crate. Suites own views of things. They do not own
 //! the things.
 //!
-//! What lives here is pure: no storage, no HTTP, no UI. The store is a later
+//! The model does not touch storage. A kind library is imported through the
+//! graph port ([`import`], [`import_seeds`]). The store of things is a later
 //! step. See `docs/architecture/system.md` and decision 0037.
 
+mod catalog;
 mod flow;
 mod kind;
+mod kindfile;
 mod level;
 mod place;
 mod spec;
 mod thing;
 mod vocab;
 
+pub use catalog::{IS_A, builtin, import, import_seeds, kind_node, load};
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
+pub use kindfile::parse;
 pub use level::Level;
 pub use place::{I3, M3, Pose, Solved, solve};
 pub use spec::{Feed, Role, Type, ViewQuery, select};

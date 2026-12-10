@@ -4,9 +4,10 @@ One catalog, [`ses_building`](../../crates/ses-building/src/lib.rs). Why:
 [decision 0034](../decisions/0034-one-building-catalog.md).
 
 [Decision 0037](../decisions/0037-systems-core.md) keeps these names as the
-building library's typed names. The core
-([`ses-system`](system.md)) does not know them. Until that plan's library
-step, add a thing here as this page says.
+building library's typed names. [`Thing::kind_path`](../../crates/ses-building/src/lib.rs)
+is that name in [`kinds/building.kind`](../../crates/ses-system/kinds/building.kind).
+The core ([`ses-system`](system.md)) does not know them. Add a thing here
+as this page says, and add the same path to the kind file.
 
 ## The words
 
@@ -39,7 +40,9 @@ The catalog is the name. Older stores still use their own enums, and each one ma
 
 A block on the snow, wind, and seismic sheets is a projection of the roof systems (`Structure::blocks`). Those sheets do not declare a roof. A diaphragm opening and a shear-wall opening are check geometry for a method. An opening in the building is `Thing::Opening`.
 
-A doubled joist and a tail joist are both `Thing::Joist`. The doubling and the cut are roles of that joist, not new kinds. `MemberKind::Beam` is the beam system, shown on the framing plan. It is not a second beam.
+A doubled joist and a tail joist are both `Thing::Joist`. The doubling and the cut are roles of that joist, not new kinds. `MemberKind::Beam` is the beam system (`system/beam`), shown on the framing plan. A header is `member/beam/header`. It is a beam element, and it is not the beam system.
+
+`Thing::Plate` is `member/plate`, the wall plate. Sheathing and a ply are `plate/sheathing` and `plate/ply`. Those share the geometric kind `plate`, which is also the parent of a crane mat. The library calls the wall plate "Wall plate" so the two are not one kind. A lintel is `member/beam/lintel` in the kind file. It is not a catalog entry until a store has one to map.
 
 ## Adding a thing
 

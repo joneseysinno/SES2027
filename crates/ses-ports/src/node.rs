@@ -204,8 +204,18 @@ pub mod spaces {
     // One card of a project's plan (ADR 0036): its schedule and checklist as
     // a CBOR body; `plan.item` (item, plan, task) ties it to its plan and
     // task, `plan.depends` (item, on) to the tasks it waits for. The id is a
-    // content address of (plan, task). Next free id: 43.
+    // content address of (plan, task).
     pub const PLAN_ITEM: SpaceDecl = SpaceDecl::new(42, "plan_item");
+
+    // Kind libraries (ADR 0037): one content-addressed node per kind path.
+    // Parents are `kind.is_a` edges (roles `child` and `parent`), never
+    // fields on the record. Do not `alloc_node` in this space.
+    pub const KIND_LIBRARY: SpaceDecl = SpaceDecl::new(43, "kind_library");
+
+    // Things (ADR 0037). One node per thing for its life. Drafting spaces
+    // 39 and 40 keep their own records until they are copied here. Next
+    // free id: 45.
+    pub const SYSTEM_THING: SpaceDecl = SpaceDecl::new(44, "system_thing");
 }
 
 #[cfg(test)]

@@ -1,0 +1,662 @@
+//! Diff a system onto the graph.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ses_ports::migrate::link_id;
+use ses_ports::shared::kinds as shared_kinds;
+use ses_ports::{
+    Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, spaces,
+};
+use ses_system::{Constraint, Flow, Meaning, Model, Place, Port, Quantity, Share, Thing, ThingId};
+use ses_units::Length;
+
+use crate::kinds;
+use crate::record::ThingRec;
+
+/// A system as the graph holds it. Thing ids are the nodes' text form, so
+/// saving this value again keeps every node.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Saved {
+    pub root: Option<ThingId>,
+    pub model: Model,
+    pub flows: Vec<Flow>,
+    /// How many graph ops the save wrote. A load leaves this at 0.
+    pub writes: usize,
+}
+
+/// The door a suite uses. It does not own the things.
+pub struct Store<'a> {
+    graph: &'a dyn Graph,
+}
+
+impl<'a> Store<'a> {
+    pub fn new(graph: &'a dyn Graph) -> Self {
+        Self { graph }
+    }
+
+    /// Write `model` as the project system. A thing whose id is already a
+    /// node of this project keeps that node. Any other id is allocated.
+    /// A thing that was in the project and is absent here is deleted, and
+    /// so are the edges that touch it.
+    pub fn save(
+        &self,
+        who: &Principal,
+        project: NodeRef,
+        root: Option<&ThingId>,
+        model: &Model,
+        flows: &[Flow],
+    ) -> SesResult<Saved> {
+        authorize(self.graph, who, project, true)?;
+        let _lock = self.graph.command();
+        self.graph
+            .declare(&[spaces::SYSTEM_THING, spaces::PROJECT])?;
+        check(root, model, flows)?;
+        let previous = members(self.graph, project)?;
+        let mut ids: BTreeMap<ThingId, NodeRef> = BTreeMap::new();
+        for thing in &model.things {
+            let node = if thing.id.as_str().parse::<NodeRef>().is_ok() {
+                resolve(thing, &previous)?
+            } else {
+                self.graph.alloc_node(spaces::SYSTEM_THING)?
+            };
+            if ids.values().any(|kept| *kept == node) {
+                return Err(invalid("two things would share one node"));
+            }
+            ids.insert(thing.id.clone(), node);
+        }
+        let kept: BTreeSet<NodeRef> = ids.values().copied().collect();
+        let root_id = root.cloned();
+        let mut desired_ids = BTreeSet::new();
+        let mut desired_of: BTreeMap<NodeRef, Vec<Edge>> = BTreeMap::new();
+        for thing in &model.things {
+            let node = ids[&thing.id];
+            let edges = edges_of(thing, &ids, project, root_id.as_ref(), flows);
+            for edge in &edges {
+                desired_ids.insert(edge.id);
+            }
+            desired_of.insert(node, edges);
+        }
+
+        let mut ops = Vec::new();
+        let mut unlinked = BTreeSet::new();
+        for node in previous.iter().filter(|node| !kept.contains(node)) {
+            for edge in self.graph.edges_at(node, None)? {
+                if !desired_ids.contains(&edge.id) && unlinked.insert(edge.id) {
+                    ops.push(Op::Unlink(edge.id));
+                }
+            }
+            ops.push(Op::Delete { node: *node });
+        }
+        for thing in &model.things {
+            let node = ids[&thing.id];
+            let rec = ThingRec::from_thing(thing);
+            match self.graph.get_cbor::<ThingRec>(&node)? {
+                Some(old) if old == rec => {}
+                _ => ops.push(Op::put_cbor(node, &rec)?),
+            }
+            let desired = desired_of.remove(&node).unwrap_or_default();
+            let existing = self.graph.edges_at(&node, None)?;
+            let mut have = BTreeSet::new();
+            for edge in existing {
+                if edge.subject() != Some(node) || !managed(&edge.kind) {
+                    continue;
+                }
+                if desired_ids.contains(&edge.id) {
+                    have.insert(edge.id);
+                } else if unlinked.insert(edge.id) {
+                    ops.push(Op::Unlink(edge.id));
+                }
+            }
+            for edge in desired {
+                if !have.contains(&edge.id) {
+                    ops.push(Op::LinkAs(edge));
+                }
+            }
+        }
+        let writes = ops.len();
+        if writes > 0 {
+            self.graph.apply(ops)?;
+        }
+        let (model, flows, root) = rewrite(model, &ids, flows, root)?;
+        Ok(Saved {
+            root,
+            model,
+            flows,
+            writes,
+        })
+    }
+
+    /// The project system. Things are ordered by id.
+    pub fn load(&self, who: &Principal, project: NodeRef) -> SesResult<Saved> {
+        authorize(self.graph, who, project, false)?;
+        let _lock = self.graph.command();
+        let found = members(self.graph, project)?;
+        let mut roots = Vec::new();
+        for edge in self.graph.edges_at(&project, Some(kinds::OF))? {
+            if edge.role("project") != Some(project) {
+                continue;
+            }
+            if let Some(root) = edge.role("root") {
+                roots.push(root);
+            }
+        }
+        if roots.len() > 1 {
+            return Err(invalid("a project has two roots"));
+        }
+        let root = roots.first().copied();
+        if let Some(root) = root {
+            if !found.contains(&root) {
+                return Err(invalid("the root is not in the project"));
+            }
+        } else if !found.is_empty() {
+            return Err(invalid("the project has things and no root"));
+        }
+        let mut things = Vec::new();
+        let mut flows = Vec::new();
+        for node in &found {
+            let (thing, owned) = read_thing(self.graph, *node, &found)?;
+            flows.extend(owned);
+            things.push(thing);
+        }
+        things.sort_by(|a, b| a.id.cmp(&b.id));
+        flows.sort_by_key(flow_key);
+        Ok(Saved {
+            root: root.map(thing_id),
+            model: Model { things },
+            flows,
+            writes: 0,
+        })
+    }
+}
+
+fn thing_id(node: NodeRef) -> ThingId {
+    ThingId::new(node.to_string())
+}
+
+fn authorize(graph: &dyn Graph, who: &Principal, project: NodeRef, writing: bool) -> SesResult<()> {
+    if project.space != spaces::PROJECT.id || graph.get(&project)?.is_none() {
+        return Err(SesError::NotFound("That project does not exist.".into()));
+    }
+    if who.is_admin() || (!writing && who.sees_all_projects()) {
+        return Ok(());
+    }
+    let member = graph
+        .edges_at(&project, Some(shared_kinds::MEMBER))?
+        .iter()
+        .any(|edge| edge.role("person") == Some(who.person));
+    if member {
+        Ok(())
+    } else {
+        Err(SesError::Forbidden("You are not on that project.".into()))
+    }
+}
+
+fn check(root: Option<&ThingId>, model: &Model, flows: &[Flow]) -> SesResult<()> {
+    let mut seen = BTreeSet::new();
+    for thing in &model.things {
+        if !seen.insert(thing.id.clone()) {
+            return Err(invalid(format!("{} is listed twice", thing.id)));
+        }
+        if thing.kind.as_str().is_empty() {
+            return Err(invalid(format!("{} needs a kind", thing.id)));
+        }
+    }
+    let root = match (root, model.things.is_empty()) {
+        (Some(root), false) => root,
+        (None, true) => return Ok(()),
+        (None, false) => return Err(invalid("a system needs a root")),
+        (Some(_), true) => return Err(invalid("an empty system has no root")),
+    };
+    if model.get(root).is_none() {
+        return Err(invalid("the root is not in the system"));
+    }
+    for thing in &model.things {
+        let mut walk = Some(thing.id.clone());
+        let mut stack = BTreeSet::new();
+        while let Some(id) = walk {
+            if !stack.insert(id.clone()) {
+                return Err(invalid("containment cycles"));
+            }
+            walk = model.get(&id).and_then(|found| found.parent.clone());
+        }
+        if let Some(parent) = &thing.parent
+            && model.get(parent).is_none()
+        {
+            return Err(invalid(format!("{parent} is not in the system")));
+        }
+        if let Some(place) = &thing.place {
+            require_known(model, &place.on)?;
+            if place.face.is_empty() {
+                return Err(invalid(format!("{} sits on a face with no name", thing.id)));
+            }
+        }
+        for rel in &thing.rels {
+            require_known(model, &rel.to)?;
+        }
+    }
+    let flags = model.containment();
+    if !flags.is_empty() {
+        return Err(invalid(flags[0].message.clone()));
+    }
+    for flow in flows {
+        require_known(model, &flow.from.thing)?;
+        if flow.from.name.is_empty() || !quantity_ok(flow.quantity.as_str()) {
+            return Err(invalid("a flow needs a quantity and a port"));
+        }
+        for port in &flow.to {
+            require_known(model, &port.thing)?;
+            if port.name.is_empty() {
+                return Err(invalid("a flow needs a port"));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn require_known(model: &Model, id: &ThingId) -> SesResult<()> {
+    if model.get(id).is_none() {
+        Err(invalid(format!("{id} is not in the system")))
+    } else {
+        Ok(())
+    }
+}
+
+fn quantity_ok(quantity: &str) -> bool {
+    let bytes = quantity.as_bytes();
+    !bytes.is_empty()
+        && bytes
+            .iter()
+            .all(|c| c.is_ascii_alphanumeric() || *c == b'-' || *c == b'_')
+}
+
+fn resolve(thing: &Thing, previous: &BTreeSet<NodeRef>) -> SesResult<NodeRef> {
+    match thing.id.as_str().parse::<NodeRef>() {
+        Ok(node) if previous.contains(&node) && node.space == spaces::SYSTEM_THING.id => Ok(node),
+        Ok(_) => Err(invalid(format!(
+            "{} is not a thing in this project",
+            thing.id
+        ))),
+        Err(_) => Err(SesError::Internal(
+            "a new thing is allocated by the caller path".into(),
+        )),
+    }
+}
+
+fn members(graph: &dyn Graph, project: NodeRef) -> SesResult<BTreeSet<NodeRef>> {
+    let mut out = BTreeSet::new();
+    for edge in graph.edges_at(&project, Some(kinds::HAS))? {
+        if edge.role("project") == Some(project)
+            && let Some(thing) = edge.role("thing")
+        {
+            out.insert(thing);
+        }
+    }
+    Ok(out)
+}
+
+fn managed(kind: &str) -> bool {
+    kind == kinds::OF
+        || kind == kinds::HAS
+        || kind == kinds::IN
+        || kind.starts_with("rel.")
+        || kind.starts_with("flow.")
+}
+
+fn edges_of(
+    thing: &Thing,
+    ids: &BTreeMap<ThingId, NodeRef>,
+    project: NodeRef,
+    root: Option<&ThingId>,
+    flows: &[Flow],
+) -> Vec<Edge> {
+    let node = ids[&thing.id];
+    let mut edges = vec![link(
+        kinds::HAS,
+        vec![
+            Endpoint::new("thing", node),
+            Endpoint::new("project", project),
+        ],
+        BTreeMap::new(),
+    )];
+    if root == Some(&thing.id) {
+        edges.push(link(
+            kinds::OF,
+            vec![
+                Endpoint::new("root", node),
+                Endpoint::new("project", project),
+            ],
+            BTreeMap::new(),
+        ));
+    }
+    if let Some(parent) = &thing.parent {
+        edges.push(link(
+            kinds::IN,
+            vec![
+                Endpoint::new("child", node),
+                Endpoint::new("parent", ids[parent]),
+            ],
+            BTreeMap::new(),
+        ));
+    }
+    if let Some(place) = &thing.place {
+        edges.push(place_edge(node, ids[&place.on], place));
+    }
+    for rel in &thing.rels {
+        edges.push(rel_edge(node, ids[&rel.to], rel));
+    }
+    for flow in flows {
+        if flow.from.thing != thing.id {
+            continue;
+        }
+        edges.push(flow_edge(flow, ids));
+    }
+    edges
+}
+
+fn place_edge(thing: NodeRef, on: NodeRef, place: &Place) -> Edge {
+    link(
+        Meaning::Mates.id(),
+        vec![Endpoint::new("thing", thing), Endpoint::new("on", on)],
+        pairs(&[
+            ("face", place.face.clone()),
+            ("at0", q(place.at[0])),
+            ("at1", q(place.at[1])),
+            ("gap", q(place.gap)),
+            ("turn", place.turn.to_string()),
+            ("flip", bit(place.flip)),
+            ("locked", bit(place.locked)),
+        ]),
+    )
+}
+
+fn rel_edge(thing: NodeRef, to: NodeRef, rel: &Constraint) -> Edge {
+    link(
+        rel.meaning.id(),
+        vec![Endpoint::new("thing", thing), Endpoint::new("to", to)],
+        pairs(&[
+            ("own_face", rel.own_face.clone()),
+            ("face", rel.face.clone()),
+            ("offset", q(rel.offset)),
+            ("locked", bit(rel.locked)),
+        ]),
+    )
+}
+
+fn flow_edge(flow: &Flow, ids: &BTreeMap<ThingId, NodeRef>) -> Edge {
+    let from = ids[&flow.from.thing];
+    let mut endpoints = vec![Endpoint::new("from", from)];
+    let mut attrs = pairs(&[
+        ("from", flow.from.name.clone()),
+        ("share", share_name(flow.share).to_string()),
+    ]);
+    for port in &flow.to {
+        let node = ids[&port.thing];
+        endpoints.push(Endpoint::new("to", node));
+        attrs.insert(format!("to:{node}"), port.name.clone());
+    }
+    link(&kinds::flow(flow.quantity.as_str()), endpoints, attrs)
+}
+
+fn link(kind: &str, endpoints: Vec<Endpoint>, attrs: BTreeMap<String, String>) -> Edge {
+    let new = NewEdge {
+        kind: kind.to_string(),
+        endpoints,
+        attrs,
+    };
+    Edge {
+        id: link_id(&new),
+        kind: new.kind,
+        endpoints: new.endpoints,
+        attrs: new.attrs,
+    }
+}
+
+fn pairs(items: &[(&str, String)]) -> BTreeMap<String, String> {
+    items
+        .iter()
+        .map(|(key, value)| ((*key).to_string(), value.clone()))
+        .collect()
+}
+
+fn q(len: Length) -> String {
+    len.quanta().to_string()
+}
+
+fn bit(on: bool) -> String {
+    if on { "true" } else { "false" }.to_string()
+}
+
+fn rewrite(
+    model: &Model,
+    ids: &BTreeMap<ThingId, NodeRef>,
+    flows: &[Flow],
+    root: Option<&ThingId>,
+) -> SesResult<(Model, Vec<Flow>, Option<ThingId>)> {
+    let show = |id: &ThingId| -> SesResult<ThingId> {
+        ids.get(id)
+            .copied()
+            .map(thing_id)
+            .ok_or_else(|| invalid(format!("{id} was not saved")))
+    };
+    let mut things = Vec::new();
+    for thing in &model.things {
+        let mut next = thing.clone();
+        next.id = show(&thing.id)?;
+        next.parent = thing.parent.as_ref().map(&show).transpose()?;
+        if let Some(place) = &thing.place {
+            next.place.as_mut().expect("cloned with the place").on = show(&place.on)?;
+        }
+        for (index, rel) in next.rels.iter_mut().enumerate() {
+            rel.to = show(&thing.rels[index].to)?;
+        }
+        things.push(next);
+    }
+    let mut out_flows = Vec::new();
+    for flow in flows {
+        out_flows.push(Flow {
+            quantity: flow.quantity.clone(),
+            from: Port {
+                thing: show(&flow.from.thing)?,
+                name: flow.from.name.clone(),
+            },
+            to: flow
+                .to
+                .iter()
+                .map(|port| {
+                    Ok(Port {
+                        thing: show(&port.thing)?,
+                        name: port.name.clone(),
+                    })
+                })
+                .collect::<SesResult<Vec<_>>>()?,
+            share: flow.share,
+        });
+    }
+    let root = root.map(show).transpose()?;
+    Ok((Model { things }, out_flows, root))
+}
+
+fn read_thing(
+    graph: &dyn Graph,
+    node: NodeRef,
+    found: &BTreeSet<NodeRef>,
+) -> SesResult<(Thing, Vec<Flow>)> {
+    let rec = graph
+        .get_cbor::<ThingRec>(&node)?
+        .ok_or_else(|| SesError::Internal(format!("{node} is in the project and has no record")))?;
+    let mut thing = rec.into_thing(thing_id(node)).map_err(invalid)?;
+    let mut parents = Vec::new();
+    let mut places = Vec::new();
+    let mut rels = Vec::new();
+    let mut flows = Vec::new();
+    for edge in graph.edges_at(&node, None)? {
+        if edge.subject() != Some(node) || !managed(&edge.kind) {
+            continue;
+        }
+        if edge.kind == kinds::IN {
+            let parent = edge
+                .role("parent")
+                .ok_or_else(|| invalid(format!("{node} has a parent edge with no parent")))?;
+            if !found.contains(&parent) {
+                return Err(invalid(format!(
+                    "{node} is inside a thing in another project"
+                )));
+            }
+            parents.push(parent);
+        } else if edge.kind == kinds::OF || edge.kind == kinds::HAS {
+            // Membership. The record does not repeat it.
+        } else if edge.kind.starts_with("flow.") {
+            flows.push(read_flow(&edge)?);
+        } else if edge.kind.starts_with("rel.") {
+            if edge.attr("at0").is_some() {
+                places.push(read_place(&edge, found)?);
+            } else {
+                rels.push(read_rel(&edge, found)?);
+            }
+        }
+    }
+    if parents.len() > 1 || places.len() > 1 {
+        return Err(invalid(format!("{node} has two parents or two places")));
+    }
+    thing.parent = parents.first().copied().map(thing_id);
+    thing.place = places.into_iter().next();
+    rels.sort_by_key(rel_key);
+    thing.rels = rels;
+    Ok((thing, flows))
+}
+
+fn read_place(edge: &Edge, found: &BTreeSet<NodeRef>) -> SesResult<Place> {
+    let on = edge
+        .role("on")
+        .ok_or_else(|| invalid("a place names no thing"))?;
+    if !found.contains(&on) {
+        return Err(invalid("a place names a thing in another project"));
+    }
+    Ok(Place {
+        on: thing_id(on),
+        face: need(edge, "face")?,
+        at: [length(edge, "at0")?, length(edge, "at1")?],
+        gap: length(edge, "gap")?,
+        turn: need(edge, "turn")?
+            .parse()
+            .map_err(|_| invalid("a turn is not a whole number"))?,
+        flip: flag(edge, "flip")?,
+        locked: flag(edge, "locked")?,
+    })
+}
+
+fn read_rel(edge: &Edge, found: &BTreeSet<NodeRef>) -> SesResult<Constraint> {
+    let meaning = Meaning::from_id(&edge.kind).ok_or_else(|| invalid("unknown relationship"))?;
+    let to = edge
+        .role("to")
+        .ok_or_else(|| invalid("a relationship names no thing"))?;
+    if !found.contains(&to) {
+        return Err(invalid("a relationship names a thing in another project"));
+    }
+    Ok(Constraint {
+        meaning,
+        own_face: need(edge, "own_face")?,
+        to: thing_id(to),
+        face: need(edge, "face")?,
+        offset: length(edge, "offset")?,
+        locked: flag(edge, "locked")?,
+    })
+}
+
+fn read_flow(edge: &Edge) -> SesResult<Flow> {
+    let quantity = edge
+        .kind
+        .strip_prefix("flow.")
+        .filter(|q| quantity_ok(q))
+        .ok_or_else(|| invalid("a flow has no quantity"))?;
+    let from = edge
+        .role("from")
+        .ok_or_else(|| invalid("a flow has no start"))?;
+    let mut to = Vec::new();
+    for end in &edge.endpoints {
+        if end.role != "to" {
+            continue;
+        }
+        let name = edge
+            .attr(&format!("to:{}", end.node))
+            .ok_or_else(|| invalid("a flow end has no port"))?
+            .to_string();
+        to.push(Port {
+            thing: thing_id(end.node),
+            name,
+        });
+    }
+    Ok(Flow {
+        quantity: Quantity::new(quantity),
+        from: Port {
+            thing: thing_id(from),
+            name: need(edge, "from")?,
+        },
+        to,
+        share: share_from(&need(edge, "share")?)?,
+    })
+}
+
+fn need(edge: &Edge, key: &str) -> SesResult<String> {
+    edge.attr(key)
+        .map(str::to_string)
+        .ok_or_else(|| invalid(format!("a {} edge is missing {key}", edge.kind)))
+}
+
+fn length(edge: &Edge, key: &str) -> SesResult<Length> {
+    let text = need(edge, key)?;
+    let quanta: i64 = text
+        .parse()
+        .map_err(|_| invalid("a length is not a whole number"))?;
+    Ok(Length::from_quanta(quanta))
+}
+
+fn flag(edge: &Edge, key: &str) -> SesResult<bool> {
+    match need(edge, key)?.as_str() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(invalid(format!("{key} is neither true nor false"))),
+    }
+}
+
+fn share_name(share: Share) -> &'static str {
+    match share {
+        Share::Tributary => "tributary",
+        Share::Stiffness => "stiffness",
+        Share::Equal => "equal",
+    }
+}
+
+fn share_from(name: &str) -> SesResult<Share> {
+    match name {
+        "tributary" => Ok(Share::Tributary),
+        "stiffness" => Ok(Share::Stiffness),
+        "equal" => Ok(Share::Equal),
+        _ => Err(invalid("unknown share")),
+    }
+}
+
+fn rel_key(rel: &Constraint) -> (Meaning, String, String, String, Length) {
+    (
+        rel.meaning,
+        rel.to.as_str().to_string(),
+        rel.own_face.clone(),
+        rel.face.clone(),
+        rel.offset,
+    )
+}
+
+fn flow_key(flow: &Flow) -> (String, String, String) {
+    (
+        flow.quantity.as_str().to_string(),
+        flow.from.thing.as_str().to_string(),
+        flow.from.name.clone(),
+    )
+}
+
+fn invalid(message: impl Into<String>) -> SesError {
+    SesError::Invalid(message.into())
+}
+
+#[cfg(test)]
+mod tests;

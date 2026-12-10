@@ -114,8 +114,8 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 16. **The app knows no domain.** Things, kinds, relationships, flows, types,
     roles and views live in `ses-system`. A wall, a beam, a header or a
     crane mat is library data, never a type in that crate. A thing keeps
-    its id for life. A suite links its own node to a thing; it does not
-    own the thing. See
+    its id for life in `ses-system-store`. A suite links its own node to a
+    thing; it does not own the thing. See
     [docs/architecture/system.md](docs/architecture/system.md) and
     [ADR 0037](docs/decisions/0037-systems-core.md). The plan is one step
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).

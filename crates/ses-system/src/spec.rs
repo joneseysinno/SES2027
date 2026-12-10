@@ -128,14 +128,9 @@ mod tests {
 
     #[test]
     fn a_query_selects_descendants_inside_a_thing_playing_a_role() {
-        let library = Library::new(vec![
-            Kind::rectangular("box"),
-            Kind {
-                id: KindRef::new("child"),
-                parents: vec![KindRef::new("box")],
-                faces: vec![],
-            },
-        ]);
+        let mut child = Kind::of("child");
+        child.parents.push(KindRef::new("box"));
+        let library = Library::new(vec![Kind::rectangular("box"), child]);
         let outer = Thing::new("outer", "box", Level::System);
         let mut inner = Thing::new("inner", "child", Level::Part);
         inner.parent = Some(ThingId::new("outer"));
