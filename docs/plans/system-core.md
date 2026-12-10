@@ -357,7 +357,7 @@ floor), checked through a hyperedge (`check.of` to the roof and every
 shear wall line under it). Its outputs are the lateral flow into each wall
 line's check.
 
-## 6. The lifting library (the proof)
+## 6. The lifting library (the proof): later, deferred by aj 2026-12-10
 
 Kinds: crane, outrigger, outrigger pad, crane mat, soil; spreader bar,
 lug, sling. Flow: outrigger force → pad → mat → soil. Type: "8x4 ft oak
@@ -421,7 +421,7 @@ greps for it.
    a plate) proves the shape until the meshless solver is plugged in.
    Tests: a region check goes stale when any thing in its region changes;
    its reactions feed the supports' checks.
-9. **Lifting library proof.** Crane mat system with `crane_pad`. **Done
+9. **(Deferred, aj: later) Lifting library proof.** Crane mat system with `crane_pad`. **Done
    only if no app code changed.**
 10. **Views.** Drawing view, node editor and S-sheets become view queries
     + styles; status chips; derived schedules; calc package report as a
@@ -475,5 +475,6 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
   free of where a solver runs (in process, GPU or service).
 * **Q7.** May an AI agent create projects from templates on its own, or
   only define and propose (a person creates the project)?
-* **Q5.** Crane mat as the proof library, or the spreader bar, or
-  something else?
+* **Q5.** A second library to prove the core: **not now, later (aj,
+  2026-12-10).** Step 9 is deferred; the no-domain-words test still guards
+  the core.
