@@ -4,7 +4,7 @@
 edition ACI 318-19
 key aci-318-19
 title Building code requirements for structural concrete, 2019
-scope every chapter outlined; chapters 5-7, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators
+scope every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators
 
 sym fc f′c concrete.fc
 sym fy fy rebar.fy
@@ -131,6 +131,10 @@ sym Fnt Fnt stm.force
 sym rhomin_stm ρ,min rebar.rho
 sym phiv φ,v strength.phi
 sym flag applies ratio.flag
+sym Av Av section.as
+sym Vs Vs member.vn
+sym Avs Av/s rebar.ash_s
+sym xi ξ concrete.xi
 
 ch 1 | General
 ch 2 | Notation and terminology
@@ -219,6 +223,28 @@ sec 7.7.3.5 | Termination of flexural tension reinforcement in a tension zone ?
 
 ch 8 | Two-way slabs
 ch 9 | Beams
+sec 9.3.3.1 | Net tensile strain in a beam ?
+  expr eps_t = 0.004
+  golden -> eps_t=0.004
+  note a beam with net tensile strain under this is not given a usable flexural strength here
+sec 9.4.3.2 | Critical section for shear ?
+  note d from the face of support when the reaction compresses the end and no concentrated load falls between
+sec 9.6.1.2 | Minimum flexural reinforcement ?
+  expr As = max(3*sqrt(fc)*bw*d/fy, 200*bw*d/fy) !ip
+  golden fc=4000 fy=60000 bw=15 d=24 -> As=1.2
+sec 9.6.3.1 | Where minimum shear reinforcement is required ?
+  note Vu exceeds half of phi Vc, except the cases in Table 9.6.3.1
+tab 9.6.3.1 | Beams that may omit Av,min until Vu exceeds phi Vc ?
+  note includes beams with h not greater than 10 in
+tab 9.6.3.3 | Minimum shear reinforcement ?
+  expr Avs = max(0.75*sqrt(fc)*bw/fyt, 50*bw/fyt) !ip
+  golden fc=4000 fyt=60000 bw=12 -> Avs=0.01
+sec 9.7.6.2.2 | Maximum spacing of shear reinforcement ?
+  expr smax = if(Vs > 4*sqrt(fc)*bw*d, min(d/4, 12), min(d/2, 24)) !ip
+  golden Vs=10000 fc=4000 bw=12 d=21.625 -> smax=10.8125
+  golden Vs=100000 fc=4000 bw=12 d=21.625 -> smax=5.40625
+sec 9.9.1.1 | Deep beams ?
+  note clear span over overall depth of 4 or less is designed by strut-and-tie
 ch 10 | Columns
 
 ch 11 | Walls
@@ -536,6 +562,9 @@ eq 22.4.2.2 | Nominal axial strength at zero eccentricity
   expr Po = 0.85*fc*(Ag - Ast) + fy*Ast
   golden fc=4000 Ag=144 Ast=1.76 fy=60000 -> Po=589216
 sec 22.5 | One-way shear strength
+sec 22.5.1.2 | Upper limit on shear reinforcement ?
+  expr Vnmax = 8*sqrt(fc)*bw*d !ip
+  golden fc=4000 bw=12 d=20 -> Vnmax=121431
 sec 22.5.5 | Vc for nonprestressed members
 tab 22.5.5.1 | Vc for nonprestressed members
   expr Vc = (2*lambda*sqrt(fc) + min(Nu/(6*Ag), 0.05*fc))*bw*d !ip
@@ -553,6 +582,11 @@ sec 22.5.5.1.3 | Size effect modification factor
   expr lambda_s = min(sqrt(2/(1 + d/10)), 1.0) !ip
   golden d=20 -> lambda_s=0.816497
   golden d=8 -> lambda_s=1.0
+  golden d=10 -> lambda_s=1
+  golden d=30 -> lambda_s=0.707107
+sec 22.5.8.5.3 | Shear strength from perpendicular stirrups ?
+  expr Vn = Av*fyt*d/s !ip
+  golden Av=0.22 fyt=60000 d=21.625 s=8 -> Vn=35681.25
 sec 22.6 | Two-way shear strength
 sec 22.6.5 | Two-way shear strength provided by concrete
 tab 22.6.5.2 | vc for two-way members without shear reinforcement
@@ -605,6 +639,12 @@ tab 24.2.3.5 | Effective moment of inertia Ie
   golden Ma=200 Mcr=100 Icr=1000 Ig=5000 -> Ie=1097.56
   golden Ma=50 Mcr=100 Icr=1000 Ig=5000 -> Ie=5000
   change replaced the Branson cubic with the Bischoff form
+tab 24.2.2 | Maximum permissible calculated deflections ?
+  note L/240 when the supported element is not likely to be damaged; L/480 when it is
+sec 24.2.4.1.3 | Time-dependent factor at five years or more ?
+  expr xi = 2
+  golden -> xi=2
+  note multiplies the immediate deflection from sustained load; divide by 1+50 rho-prime. rho-prime is zero on the beam sheet
 sec 24.3 | Distribution of flexural reinforcement in one-way slabs and beams
 sec 24.3.2 | Maximum spacing for crack control
 tab 24.3.2 | Maximum spacing of bonded reinforcement

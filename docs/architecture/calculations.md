@@ -164,6 +164,15 @@ passes, which drafting can show beside a wall. Its assumptions (pinned
 ends, sheathing bracing the weak axis, same-species plates) are in its
 notes.
 
+`concrete.beam` (`calc_members::ConcreteBeamCalc`, engineering in
+`ses_concrete::beam`) is the ACI 318-19 check for a rectangular, singly
+reinforced, simply supported beam. A masonry lintel is that check with
+opening loads: bearing, wall weight, and arching when the wall above can
+form an arch. A deep member (clear span over h of 4 or less) is flagged
+for strut-and-tie and is not given φMn as its design strength. A lintel
+in a special wall stays on `concrete.special_shearwall`. The older `beam`
+method remains the multi-material design aid.
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

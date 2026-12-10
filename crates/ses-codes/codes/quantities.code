@@ -8,6 +8,7 @@ q concrete.fr | psi | Modulus of rupture of concrete
 q concrete.wc | pcf | Density (unit weight) of concrete
 q concrete.lambda | | Lightweight concrete modification factor
 q concrete.lambda_s | | Size effect modification factor for shear
+q concrete.xi | | Time-dependent factor for sustained deflection
 q concrete.beta1 | | Ratio of stress-block depth to neutral-axis depth
 q concrete.eps_cu | | Maximum usable compressive strain of concrete
 q concrete.vc | lb | Nominal shear strength provided by concrete

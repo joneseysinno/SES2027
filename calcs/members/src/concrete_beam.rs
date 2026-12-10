@@ -1,0 +1,76 @@
+//! Rectangular concrete beam, and a lintel as that beam with opening loads.
+//!
+//! ACI 318-19. Math is [`ses_concrete::check_beam`]. A lintel in a special
+//! wall stays on `concrete.special_shearwall`.
+
+mod describe;
+
+pub use describe::{schema, views};
+use serde_json::Value;
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome};
+use ses_check::CalcError;
+pub use ses_concrete::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
+
+pub const ID: &str = "concrete.beam";
+
+const LINKS: &[LinkField] = &[
+    LinkField::new("/fc", "f′c", "concrete.fc", "psi"),
+    LinkField::new("/fy", "fy", "rebar.fy", "psi"),
+];
+
+pub struct ConcreteBeamCalc;
+
+impl Method for ConcreteBeamCalc {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Concrete beam"
+    }
+
+    fn description(&self) -> &'static str {
+        "ACI 318-19 rectangular beam, simply supported and singly reinforced. A lintel is the same section under bearing, wall weight, and arching. A deep member is flagged for strut-and-tie."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+
+    fn links(&self) -> &'static [LinkField] {
+        LINKS
+    }
+
+    fn blank(&self) -> Value {
+        serde_json::to_value(ConcreteBeamInput::default())
+            .unwrap_or(Value::Object(Default::default()))
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let input: ConcreteBeamInput = inputs.parse()?;
+        let result = check_beam(&input).map_err(CalcError::Invalid)?;
+        let gov = governing(&result);
+        let passes = gov.iter().all(|g| g.ok);
+        Ok(Outcome::of(&result)?.governing(gov).passes(passes))
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        describe::views_value(input)
+    }
+}
+
+pub fn governing(r: &ConcreteBeamResult) -> Vec<Governing> {
+    let flex_ok = r.strain_ok && !r.deep && r.flexure_ratio <= 1.0 && r.phi_mn_kip_ft > 0.0;
+    vec![
+        Governing::new("Flexure", r.flexure_ratio, flex_ok),
+        Governing::new("Shear", r.shear_ratio, r.shear_ok && !r.deep),
+        Governing::ratio("Minimum steel", r.steel_ratio),
+        Governing::ratio("Tensile strain", r.strain_ratio),
+        Governing::ratio("Deflection", r.deflection_ratio),
+        Governing::ratio("Deep beam", r.deep_ratio),
+    ]
+}

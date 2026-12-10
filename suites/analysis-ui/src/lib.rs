@@ -3,6 +3,7 @@
 
 mod calc_status;
 mod codes;
+mod concrete_beam;
 mod crane_pad;
 mod criteria_save;
 mod design_criteria;

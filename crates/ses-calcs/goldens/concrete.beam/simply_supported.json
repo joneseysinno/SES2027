@@ -1,0 +1,103 @@
+{
+  "method": "concrete.beam",
+  "version": "1.0.0",
+  "input": {
+    "b_in": 12.0,
+    "bar": "N9",
+    "bar_count": 3.0,
+    "bearing_held": true,
+    "bearing_in": 4.0,
+    "control_joint": false,
+    "cover_in": 1.5010000000000012,
+    "dead_plf": 820.0,
+    "fc": 4350.0,
+    "fy": 60000.0,
+    "h_in": 20.0,
+    "jambs_take_thrust": true,
+    "lintel": false,
+    "live_plf": 1000.0,
+    "running_bond": true,
+    "self_weight_plf": 0.0,
+    "span_ft": 25.0,
+    "stirrup": "N3",
+    "stirrup_legs": 2.0,
+    "stirrup_spacing_in": 8.0,
+    "wall_above_in": 0.0,
+    "wall_psf": 0.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "a_in": 4.056795131845842,
+      "arching": false,
+      "as_in2": 3.0,
+      "as_min_in2": 0.7024,
+      "c_in": 4.873027185400411,
+      "clear_in": 300.0,
+      "d_in": 17.56,
+      "deep": false,
+      "deep_ratio": 0.26666666666666666,
+      "deflection_in": 1.9502046019436086,
+      "deflection_limit_in": 1.25,
+      "deflection_ratio": 1.560163681554887,
+      "et": 0.007810528649999999,
+      "flexure_ratio": 0.9627920729476415,
+      "ie_in4": 3806.632590057804,
+      "mn_kip_ft": 232.97403651115616,
+      "mu_kip_ft": 201.875,
+      "notes": [
+        "Simply supported. Shear is taken at d from the inside face of the bearing.",
+        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.",
+        "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.",
+        "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.",
+        "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged."
+      ],
+      "phi_flexure": 0.9,
+      "phi_mn_kip_ft": 209.67663286004054,
+      "phi_vn_kip": 42.577407776454514,
+      "shear_ok": true,
+      "shear_ratio": 0.6698093697107989,
+      "span_in": 300.0,
+      "steel_ratio": 0.23413333333333333,
+      "strain_ok": true,
+      "strain_ratio": 0.5121292270018113,
+      "vc_kip": 27.795877035272692,
+      "vs_kip": 28.973999999999997,
+      "vu_kip": 28.518746666666665,
+      "wu_plf": 2584.0
+    },
+    "governing": [
+      {
+        "label": "Flexure",
+        "ratio": 0.9627920729476415,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.6698093697107989,
+        "ok": true
+      },
+      {
+        "label": "Minimum steel",
+        "ratio": 0.23413333333333333,
+        "ok": true
+      },
+      {
+        "label": "Tensile strain",
+        "ratio": 0.5121292270018113,
+        "ok": true
+      },
+      {
+        "label": "Deflection",
+        "ratio": 1.560163681554887,
+        "ok": false
+      },
+      {
+        "label": "Deep beam",
+        "ratio": 0.26666666666666666,
+        "ok": true
+      }
+    ],
+    "passes": false
+  }
+}
