@@ -468,7 +468,8 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
   stale; an engineer re-runs them before issue.
 * **Q3.** Check slots made when a type is applied (recommended) or only
   when asked?
-* **Q4.** CFS stud section table to start with (SSMA catalog?).
+* **Q4.** CFS stud section table: **deferred (aj, 2026-12-10: later).**
+  CFS checks say "not available" until then.
 * **Q6.** The meshless solver: is it an existing crate or project
   (where?), or to be written? It decides whether step 8b targets an
   in-process Rust crate, a GPU kernel, or a separate service.
