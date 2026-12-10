@@ -15,7 +15,7 @@ test reads the source and fails if one appears.
 | --- | --- |
 | Thing | One record: a kind, a level, a body, a stable id. `parent` is containment. `props` holds material and form. |
 | Level | Part, element, assembly, system. A system may hold a system. |
-| Kind | A library row: the faces it offers, and the kinds it is (`is-a`). A child inherits its parents' faces. |
+| Kind | A library row: a path, a level, the faces and ports it offers, properties, and the kinds it is (`is-a`). A child inherits its parents' faces. |
 | Relationship | One stored id (`rel.flush`), a word for the screen, and synonyms for search. See [relationship-vocabulary.md](../plans/relationship-vocabulary.md). |
 | Place | The relationship that sets a pose: which face it meets, where along it, the gap, the quarter turns, the flip. |
 | Flow | A quantity from one port to one or many. [`waves`](../../crates/ses-system/src/flow.rs) orders things so a later thing waits on everything that flows into it. A cycle is flagged and left out of the waves. |
@@ -23,7 +23,41 @@ test reads the source and fails if one appears.
 | Role | A slot: a kind, a rule that makes it, the method that checks it, and how each input is fed. |
 | View | A query: kind (a descendant counts), level, role name, and the thing it must sit inside. |
 
-A kind reference is a name until the library step stores it as a node.
+A kind path is the id. The graph node is a content address of that path in
+space `kind_library` (43), so two imports of the same path name the same
+node. Parents are `kind.is_a` edges (the child, then the parent), not
+fields. [`import`](../../crates/ses-system/src/catalog.rs) writes a kind
+when its record changed and links a parent that is missing; a second
+import of the same library writes nothing. A kind the file does not
+mention stays. A parent removed from a kind that is mentioned loses its
+edge.
+
+The file is one block per kind. `#` comments a whole line.
+
+```
+kind member/beam/header
+  name Header
+  level element
+  is member/beam
+
+kind support/footing
+  name Footing
+  level system
+  is support
+  prop form continuous|spread
+```
+
+`ses_building::Thing::kind_path` is the typed name for a catalog entry.
+A lintel is `member/beam/lintel` in the file and is not a `Thing`: a
+method for `member/beam` accepts a header and a lintel because both are
+that kind. `system/beam` is the beam system. It is not `member/beam`.
+`member/plate` is a wall plate. `plate` is the geometric parent of
+sheathing, a ply and a crane mat. Form is a property of footing, not a
+kind of its own. The building file and the lifting file ship in
+`crates/ses-system/kinds/` and are imported when the server starts. The
+lifting file adds crane, outrigger, pad, spreader bar, lug, sling and
+soil, and uses `plate/crane-mat` from the building file.
+
 A thing id is a string until the store step keeps it as a `NodeRef` for life.
 
 ## Placement

@@ -1,7 +1,7 @@
 # Plan: one system core; buildings, crane mats and turbines are data on it
 
-Status: **Accepted (aj, 2026-12-10). Step 1 done** in `crates/ses-system`.
-Next is step 2 (kind libraries as data).
+Status: **Accepted (aj, 2026-12-10). Step 2 done** in `crates/ses-system`
+(kind libraries, space 43). Next is step 3 (the system store).
 Decision record: [ADR 0037](../decisions/0037-systems-core.md).
 Words: [relationship-vocabulary.md](relationship-vocabulary.md).
 
@@ -383,11 +383,14 @@ greps for it.
    on a 3-level chain. The relationship table is `ses_system::vocab`, and
    the three older models map onto it (`Relation::core`, `Rel::core`,
    `RelKind::core`). Write-up: [architecture/system.md](../architecture/system.md).
-2. **Kind libraries as data.** New space (next free; 43 was free) for
-   content-addressed kinds with `kind.is_a`; file import; building and
-   lifting seed files. Tests: header is-a beam; a method for `beam`
-   accepts header and lintel; a kind added from a file needs no Rust
-   change.
+2. **Kind libraries as data. Done 2026-12-10.** Space 43
+   (`kind_library`) holds content-addressed kinds with `kind.is_a`
+   edges. `crates/ses-system/kinds/building.kind` and `lifting.kind`
+   import through the graph port; the server seeds them next to the
+   code library. `Thing::kind_path` is the typed name. Tests: a header
+   is-a `member/beam`; a method for that kind accepts a header and a
+   lintel; a kind added from a file needs no Rust change; a second
+   import writes nothing.
 3. **System store, stable ids** (`crates/ses-system-store`). Tests: save
    twice, change one thing: all `NodeRef`s stay, only its version moves;
    delete one: only it and its edges go.
@@ -448,9 +451,9 @@ core never carries a file format's names.
 
 ## 8. Spaces and edge kinds
 
-Spaces (claim at the step after re-reading `node.rs`): `kind_library`
-(2), `project_template` (6b), `system_thing` (3; or reuse 39/40 if the migration is simpler,
-decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
+Spaces: `kind_library` is 43 (step 2). Still to claim, after re-reading
+`node.rs`: `project_template` (6b), `system_thing` (3; or reuse 39/40 if the migration is simpler,
+decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks). Next free id: 44.
 
 | Edge kind | Endpoints | Step |
 | --- | --- | --- |

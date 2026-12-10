@@ -3,8 +3,9 @@
 Status: Accepted 2026-12-10 (aj). Kinds are graph data with is-a. Drafters
 may change geometry, and every check that geometry touches goes stale.
 Check slots are made when a type is applied. Plan:
-[docs/plans/system-core.md](../plans/system-core.md). Step 1, the core
-model, is in `crates/ses-system`. Later steps stay one at a time.
+[docs/plans/system-core.md](../plans/system-core.md). Steps 1 and 2
+(the core model, and kind libraries in space 43) are in `crates/ses-system`.
+Later steps stay one at a time.
 
 Context: aj wants every department linked where it needs to be (a beam
 linked to its drawing, calc and time), starting with the node editor,

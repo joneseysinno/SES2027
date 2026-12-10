@@ -663,11 +663,9 @@ mod tests {
 
     #[test]
     fn a_kind_must_offer_the_face_and_a_child_inherits_it() {
-        let bare = Library::new(vec![Kind {
-            id: KindRef::new("box"),
-            parents: vec![],
-            faces: vec!["top".into()],
-        }]);
+        let mut bare_kind = Kind::of("box");
+        bare_kind.faces.push("top".into());
+        let bare = Library::new(vec![bare_kind]);
         let upper = box_thing(
             "upper",
             [Length::inches(1); 3],
@@ -688,14 +686,9 @@ mod tests {
             solved.flags
         );
 
-        let inherited = Library::new(vec![
-            Kind::rectangular("box"),
-            Kind {
-                id: KindRef::new("child"),
-                parents: vec![KindRef::new("box")],
-                faces: vec![],
-            },
-        ]);
+        let mut child = Kind::of("child");
+        child.parents.push(KindRef::new("box"));
+        let inherited = Library::new(vec![Kind::rectangular("box"), child]);
         let mut upper = box_thing(
             "upper",
             [Length::inches(1); 3],

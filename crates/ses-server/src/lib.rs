@@ -39,7 +39,12 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
 
 /// Every space the server stores nodes in.
 pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
-    let mut out = vec![spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS];
+    let mut out = vec![
+        spaces::PERSON,
+        spaces::SESSION,
+        spaces::PERSON_PREFS,
+        spaces::KIND_LIBRARY,
+    ];
     // Calc nodes are not a suite's: they are shared by every suite that
     // shows calculations.
     out.extend_from_slice(ses_calc_store::SPACES);
@@ -163,6 +168,15 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         ),
         Ok(h) => tracing::warn!("code library higraph has problems: {:?}", h.report()),
         Err(e) => tracing::warn!("code library higraph not read: {e}"),
+    }
+
+    // Kind libraries are data in the graph (ADR 0037). The files shipped
+    // with this binary are imported once; a second start writes nothing
+    // when they are unchanged.
+    match ses_system::import_seeds(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("kind library: imported the built-in libraries ({n} graph ops)"),
+        Err(e) => tracing::warn!("kind library not imported: {e}"),
     }
 
     // Drafting keeps each assembly's fields; relations, clouds and the

@@ -5342,6 +5342,7 @@ dependencies = [
  "ses-codes",
  "ses-graph",
  "ses-ports",
+ "ses-system",
  "sha2",
  "subtle",
  "suite-analysis",
@@ -5384,9 +5385,14 @@ dependencies = [
 name = "ses-system"
 version = "0.1.0"
 dependencies = [
+ "minicbor",
  "serde",
  "serde_json",
+ "ses-building",
+ "ses-graph",
+ "ses-ports",
  "ses-units",
+ "tempfile",
 ]
 
 [[package]]

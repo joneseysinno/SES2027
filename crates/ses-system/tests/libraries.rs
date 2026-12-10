@@ -1,0 +1,127 @@
+//! The seed libraries. Domain words belong here and in the kind files,
+//! not in `src/`.
+
+use ses_building::Thing;
+use ses_graph::GraphDb;
+use ses_ports::Graph;
+use ses_system::{Kind, KindRef, Level, Library, import, import_seeds, kind_node, load, parse};
+
+fn open() -> (tempfile::TempDir, GraphDb) {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = GraphDb::open(dir.path()).unwrap();
+    (dir, graph)
+}
+
+fn seeds() -> Library {
+    ses_system::builtin().unwrap()
+}
+
+#[test]
+fn a_header_is_a_beam_and_a_beam_method_accepts_a_lintel() {
+    let lib = seeds();
+    let beam = KindRef::new("member/beam");
+    let header = KindRef::new(Thing::Header.kind_path());
+    let lintel = KindRef::new("member/beam/lintel");
+    let stud = KindRef::new(Thing::Stud.kind_path());
+    assert!(lib.is_a(&header, &beam));
+    assert!(lib.accepts(&beam, &header));
+    assert!(lib.accepts(&beam, &lintel));
+    assert!(!lib.accepts(&beam, &stud));
+    assert!(!lib.is_a(&header, &KindRef::new(Thing::Beam.kind_path())));
+    assert!(lib.get(&lintel).is_some());
+}
+
+#[test]
+fn every_catalog_entry_is_a_kind_at_its_rank() {
+    let lib = seeds();
+    for thing in Thing::ALL {
+        let kind = lib
+            .get(&KindRef::new(thing.kind_path()))
+            .unwrap_or_else(|| panic!("{} has no kind", thing.label()));
+        let level = Level::from_name(thing.rank().name()).unwrap();
+        assert_eq!(kind.level, Some(level), "{}", thing.kind_path());
+    }
+}
+
+#[test]
+fn form_is_a_property_of_footing_and_a_file_can_add_a_kind() {
+    let lib = seeds();
+    let footing = lib.get(&KindRef::new(Thing::Footing.kind_path())).unwrap();
+    assert_eq!(
+        footing.props.get("form").map(String::as_str),
+        Some("continuous|spread")
+    );
+    assert!(lib.get(&KindRef::new("support/footing/spread")).is_none());
+
+    let extra =
+        parse("kind member/beam/extra\n  name Extra\n  level element\n  is member/beam\n").unwrap();
+    let joined = Library::join([lib, extra]).unwrap();
+    assert!(joined.accepts(
+        &KindRef::new("member/beam"),
+        &KindRef::new("member/beam/extra")
+    ));
+}
+
+#[test]
+fn the_lifting_file_joins_without_a_second_mat() {
+    let lib = seeds();
+    assert!(lib.get(&KindRef::new("crane")).is_some());
+    assert!(lib.get(&KindRef::new("soil")).is_some());
+    assert_eq!(
+        lib.get(&KindRef::new("plate/crane-mat"))
+            .map(|k| k.parents.as_slice()),
+        Some([KindRef::new("plate")].as_slice())
+    );
+}
+
+#[test]
+fn importing_twice_writes_nothing_and_a_dropped_parent_unlinks() {
+    let (_dir, graph) = open();
+    let first = import_seeds(&graph).unwrap();
+    assert!(first > 0, "{first}");
+    let header = kind_node(Thing::Header.kind_path());
+    assert_eq!(graph.version(&header).unwrap(), 1);
+    assert_eq!(import_seeds(&graph).unwrap(), 0);
+    assert_eq!(graph.version(&header).unwrap(), 1);
+
+    let loaded = load(&graph).unwrap();
+    assert!(loaded.is_a(
+        &KindRef::new(Thing::Header.kind_path()),
+        &KindRef::new("member/beam")
+    ));
+    let edges = graph.edges_at(&header, Some(ses_system::IS_A)).unwrap();
+    assert!(edges.iter().any(|edge| {
+        edge.role("child") == Some(header) && edge.role("parent") == Some(kind_node("member/beam"))
+    }));
+
+    let mut renamed = loaded
+        .get(&KindRef::new(Thing::Header.kind_path()))
+        .unwrap()
+        .clone();
+    renamed.name = "Changed".into();
+    let mut kinds = loaded.kinds.clone();
+    let slot = kinds
+        .iter_mut()
+        .find(|kind| kind.id.as_str() == Thing::Header.kind_path())
+        .unwrap();
+    *slot = renamed;
+    assert!(import(&graph, &Library::new(kinds)).unwrap() >= 1);
+    assert_eq!(graph.version(&header).unwrap(), 2);
+
+    let (_dir, graph) = open();
+    let mut child = Kind::of("alpha/beta");
+    child.name = "Beta".into();
+    child.level = Some(Level::Element);
+    child.parents.push(KindRef::new("alpha"));
+    let mut parent = Kind::of("alpha");
+    parent.name = "Alpha".into();
+    parent.level = Some(Level::Element);
+    let with = Library::new(vec![parent.clone(), child.clone()]);
+    import(&graph, &with).unwrap();
+    let node = kind_node("alpha/beta");
+    child.parents.clear();
+    import(&graph, &Library::new(vec![parent, child])).unwrap();
+    let edges = graph.edges_at(&node, Some(ses_system::IS_A)).unwrap();
+    assert!(edges.iter().all(|edge| edge.role("child") != Some(node)));
+    assert_eq!(graph.version(&node).unwrap(), 1);
+}

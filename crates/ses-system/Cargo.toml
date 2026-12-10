@@ -8,8 +8,13 @@ publish.workspace = true
 description = "The system core: things, kinds, relationships, flows, types, roles and views"
 
 [dependencies]
+minicbor = { workspace = true }
 serde = { workspace = true }
+ses-ports = { workspace = true }
 ses-units = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
+ses-building = { workspace = true }
+ses-graph = { workspace = true }
+tempfile = "3"
