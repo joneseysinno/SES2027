@@ -470,9 +470,9 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
   when asked?
 * **Q4.** CFS stud section table: **deferred (aj, 2026-12-10: later).**
   CFS checks say "not available" until then.
-* **Q6.** The meshless solver: is it an existing crate or project
-  (where?), or to be written? It decides whether step 8b targets an
-  in-process Rust crate, a GPU kernel, or a separate service.
+* **Q6.** The meshless solver: **to be written later (aj, 2026-12-10).**
+  Step 8b builds only the solver port and the stub region solver, kept
+  free of where a solver runs (in process, GPU or service).
 * **Q7.** May an AI agent create projects from templates on its own, or
   only define and propose (a person creates the project)?
 * **Q5.** Crane mat as the proof library, or the spreader bar, or
