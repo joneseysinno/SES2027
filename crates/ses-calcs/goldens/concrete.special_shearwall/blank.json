@@ -1,0 +1,457 @@
+{
+  "method": "concrete.special_shearwall",
+  "version": "1.0.0",
+  "input": {
+    "confinement_ft": 20.0,
+    "cover_in": 0.75,
+    "curtains": "two",
+    "demands": [
+      {
+        "mu_kip_ft": 4000.0,
+        "name": "1.0D + 0.5L + 1.0E",
+        "pu_kips": 400.0,
+        "vu_kips": 500.0
+      }
+    ],
+    "drift": 0.02,
+    "fc_psi": 5000.0,
+    "fy_psi": 60000.0,
+    "fyt_psi": 60000.0,
+    "horizontal_bar": "N5",
+    "horizontal_spacing_in": 12.0,
+    "hu_ft": 12.0,
+    "hw_ft": 40.0,
+    "hx_in": 8.0,
+    "lambda": 1.0,
+    "left": {
+      "bar": "N9",
+      "count": 6.0,
+      "length_in": 24.0,
+      "thickness_in": null
+    },
+    "legs_along_length": 4.0,
+    "legs_through_thickness": 2.0,
+    "lw_ft": 20.0,
+    "right": {
+      "bar": "N9",
+      "count": 6.0,
+      "length_in": 24.0,
+      "thickness_in": null
+    },
+    "symmetric": true,
+    "tie_bar": "N4",
+    "tie_spacing_in": 4.0,
+    "tw_in": 12.0,
+    "vertical_bar": "N5",
+    "vertical_spacing_in": 12.0
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "seismic": null,
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null
+      },
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "acv_in2": 2880.0,
+      "combos": [
+        {
+          "alpha_c": 2.0,
+          "axial_ratio": 0.03714147335767833,
+          "boundary_ratio": 1.0,
+          "boundary_required": true,
+          "c_in": 24.408265076017962,
+          "development_ratio": 0.8318903308077029,
+          "equilibrated": true,
+          "flexure_ratio": 0.2747780675474692,
+          "mu_kip_ft": 4000.0,
+          "name": "1.0D + 0.5L + 1.0E",
+          "phi": 0.9,
+          "phi_mn_kip_ft": 14557.20260245655,
+          "phi_pn_max_kips": 10769.632,
+          "phi_vn_kips": 690.7761035780708,
+          "pu_kips": 400.0,
+          "reinforcement_ratio": 1.0,
+          "shear_ratio": 0.7238235332839514,
+          "vu_kips": 500.0
+        }
+      ],
+      "hw_over_lw": 2.0,
+      "passes": true,
+      "rho_l": 0.0043055555555555555,
+      "rho_t": 0.0043055555555555555,
+      "steps": [
+        {
+          "check": null,
+          "formula": "Acv = ℓw × tw",
+          "n": "1",
+          "note": "A barbell flange is not shear area. Chapter 18 provisions on this sheet are flagged until they are checked against a printed ACI 318-19.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.3",
+              "source": "Aci",
+              "title": "Vu is the shear from analysis"
+            }
+          ],
+          "result": "Acv = 2880 in² (web only)",
+          "subst": "hw = 40.0 ft, ℓw = 20.0 ft, tw = 12.00 in, hw/ℓw = 2.00",
+          "title": "Wall section"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Material limits for a normalweight special wall"
+          },
+          "formula": "3000 psi ≤ f′c ≤ 10000 psi; fy ≤ 80 ksi",
+          "n": "2",
+          "note": "The fy used in Vn is capped at 60 ksi (20.2.2.4), separately from this 80 ksi cap.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.2.5",
+              "source": "Aci",
+              "title": "f′c for special structural walls"
+            },
+            {
+              "confirm": true,
+              "loc": "18.2.6",
+              "source": "Aci",
+              "title": "fy for special structural walls"
+            }
+          ],
+          "result": "f′c is inside the 3000–10000 psi range; fy does not exceed 80 ksi",
+          "subst": "f′c = 5000 psi, fy = 60000 psi, fyt = 60000 psi, λ = 1.00",
+          "title": "Materials"
+        },
+        {
+          "check": null,
+          "formula": "ρ = (curtains × Ab) / (tw × s)",
+          "n": "3",
+          "note": "Boundary bars are not part of ρℓ. Each combination checks these ratios against 0.0025, or Table 11.6.1 when Vu is low enough.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.2.1",
+              "source": "Aci",
+              "title": "Distributed web reinforcement"
+            }
+          ],
+          "result": "ρℓ = 0.00431, ρt = 0.00431",
+          "subst": "2 curtain(s), vertical #5 @ 12.0 in, horizontal #5 @ 12.0 in",
+          "title": "Web reinforcement provided"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.2747780675474692,
+            "text": "Mu / φMn"
+          },
+          "formula": "φMn from strain compatibility at Pu",
+          "n": "1.1",
+          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.5",
+              "source": "Aci",
+              "title": "Flexure and axial force"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2.2.4.1",
+              "source": "Aci",
+              "title": "Whitney stress block"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "φ for moment and axial force"
+            }
+          ],
+          "result": "φMn = 14557.2 kip-ft",
+          "subst": "Pu = 400.0 kip, Mu = 4000.0 kip-ft, c = 24.41 in, εt = 0.02628, φ = 0.90",
+          "title": "Flexure — 1.0D + 0.5L + 1.0E"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.03714147335767833,
+            "text": "Pu / φPn"
+          },
+          "formula": "φPn,max = 0.80 Po; tension uses 0.90 Σ fy As",
+          "n": "1.2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 22.4.2.2",
+              "source": "Aci",
+              "title": "Po"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.4.2.1",
+              "source": "Aci",
+              "title": "φPn,max = 0.80 Po for ties"
+            }
+          ],
+          "result": "Pu = 400.0 kip against 10769.6 kip",
+          "subst": "Po = 13462.0 kip, φPn,max = 10769.6 kip, φPn,tension = 1183.7 kip",
+          "title": "Axial — 1.0D + 0.5L + 1.0E"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7238235332839514,
+            "text": "Vu / φVn"
+          },
+          "formula": "Vn = (αc λ √f′c + ρt fy) Acv ≤ 8 Acv √f′c",
+          "n": "1.3",
+          "note": "Shear that develops Mn is 2021.8 kip (Vu · Mn/Mu).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.4.1",
+              "source": "Aci",
+              "title": "Nominal in-plane shear"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.4.4",
+              "source": "Aci",
+              "title": "Upper limit on Vn"
+            },
+            {
+              "confirm": true,
+              "loc": "21.2.4.1",
+              "source": "Aci",
+              "title": "φ of 0.60 when Vn is below the shear at Mn"
+            },
+            {
+              "confirm": false,
+              "loc": "20.2.2.4",
+              "source": "Aci",
+              "title": "fy in Vn not above 60 ksi"
+            }
+          ],
+          "result": "φVn = 690.8 kip, Vu = 500.0 kip",
+          "subst": "αc = 2.00, fy used = 60000 psi, Vn = 1151.3 kip, cap = 1629.2 kip, φ = 0.60",
+          "title": "Shear — 1.0D + 0.5L + 1.0E"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "Web reinforcement"
+          },
+          "formula": "ρℓ ≥ ρℓ,min and ρt ≥ ρt,min; s ≤ 18 in",
+          "n": "1.4",
+          "note": "hw/ℓw ≤ 2, so ρℓ is not taken below ρt.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.2.1",
+              "source": "Aci",
+              "title": "ρℓ, ρt and 18 in spacing"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.2.2",
+              "source": "Aci",
+              "title": "Two curtains"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.4.3",
+              "source": "Aci",
+              "title": "ρℓ at least ρt when hw/ℓw ≤ 2"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 11.6.1",
+              "source": "Aci",
+              "title": "Lower minimum when Vu is small"
+            }
+          ],
+          "result": "spacing D/C = 0.67 and 0.67; two curtains are required",
+          "subst": "required ρℓ = 0.00250, ρt = 0.00250; provided ρℓ = 0.00431, ρt = 0.00431",
+          "title": "Web reinforcement — 1.0D + 0.5L + 1.0E"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "Boundary element"
+          },
+          "formula": "length ≥ max(c − 0.1 ℓw, c/2); thickness ≥ hu/16; height ≥ max(ℓw, Mu/4Vu)",
+          "n": "1.5",
+          "note": "Special boundary elements are required.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.2",
+              "source": "Aci",
+              "title": "Displacement trigger"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.3",
+              "source": "Aci",
+              "title": "Stress trigger"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.4",
+              "source": "Aci",
+              "title": "Length, thickness and confinement height"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.5",
+              "source": "Aci",
+              "title": "Ordinary edge when ρ exceeds 400/fy"
+            },
+            {
+              "confirm": true,
+              "loc": "Eq. 18.7.5.4a",
+              "source": "Aci",
+              "title": "Confinement Ash"
+            },
+            {
+              "confirm": true,
+              "loc": "18.7.5.3",
+              "source": "Aci",
+              "title": "Tie spacing"
+            }
+          ],
+          "result": "left length 24.0/12.2 in, right 24.0/12.2 in, height 240.0 in required",
+          "subst": "displacement: δu/hw = 0.0200, c limit = 20.00 in",
+          "title": "Boundary elements — 1.0D + 0.5L + 1.0E"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8318903308077029,
+            "text": "ℓd / confined core"
+          },
+          "formula": "ℓd of the horizontal bar, not less than 12 in, inside the confined core",
+          "n": "1.6",
+          "note": "Lap class is reported, not designed. A splice is Class B (1.3 ℓd) unless it qualifies as Class A.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "Eq. 25.4.2.4a",
+              "source": "Aci",
+              "title": "Development length"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 25.5.2.1",
+              "source": "Aci",
+              "title": "Lap splice class"
+            }
+          ],
+          "result": "shorter core 22.5 in",
+          "subst": "ℓd = 18.7 in",
+          "title": "Development — 1.0D + 0.5L + 1.0E"
+        }
+      ]
+    },
+    "governing": [
+      {
+        "label": "Shear",
+        "ratio": 0.7238235332839514,
+        "ok": true
+      },
+      {
+        "label": "Flexure",
+        "ratio": 0.2747780675474692,
+        "ok": true
+      },
+      {
+        "label": "Axial",
+        "ratio": 0.03714147335767833,
+        "ok": true
+      },
+      {
+        "label": "Reinforcement",
+        "ratio": 1.0,
+        "ok": true
+      },
+      {
+        "label": "Boundary",
+        "ratio": 1.0,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

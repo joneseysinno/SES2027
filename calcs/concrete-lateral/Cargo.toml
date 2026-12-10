@@ -1,0 +1,15 @@
+[package]
+name = "calc-concrete-lateral"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Special reinforced-concrete shear wall method over ses-concrete"
+
+[dependencies]
+ses-calc = { workspace = true }
+ses-check = { workspace = true }
+ses-concrete = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }

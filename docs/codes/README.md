@@ -7,7 +7,7 @@ editions are loaded today:
 | Standard | Editions | In depth |
 | --- | --- | --- |
 | ASCE/SEI 7 | 7-16, 7-22 | Ch. 1-4, 7 snow, 11-12 seismic, 20, 26-30 wind, 32 tornado (7-22) |
-| ACI 318 | 318-19 | Ch. 5-7, 11, 13, 19-22, 24, 25 (all the retaining wall / foundation / beam clauses) |
+| ACI 318 | 318-19 | Ch. 5-7, 11, 13, 18 (special structural walls: 18.2.5–18.2.6, 18.7.5.3–18.7.5.4, 18.10.2–18.10.6, plus 21.2.4), 19-22, 24, 25. Coupling beams (18.10.7), wall piers (18.10.8) and the rest of Chapter 18 are titles only. |
 | AISC 360 | 360-16, 360-22 | B3, B4, D2, E3, F2, G2, H1, J2, J3 |
 | AWC NDS | 2018, 2024 | Ch. 2-4, Supplement Table 4A |
 | AWC SDPWS | 2021 | 4.1-4.3 (diaphragms, shear walls); unit-shear and Co tables are the calculator subset, still flagged |

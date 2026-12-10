@@ -4,7 +4,7 @@
 edition ACI 318-19
 key aci-318-19
 title Building code requirements for structural concrete, 2019
-scope every chapter outlined; chapters 5-7, 11, 13, 19-22, 24, 25 in depth for the SES calculators
+scope every chapter outlined; chapters 5-7, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators
 
 sym fc f′c concrete.fc
 sym fy fy rebar.fy
@@ -81,6 +81,41 @@ sym fR f(R) load.factor
 sym fW f(W) load.factor
 sym fE f(E) load.factor
 sym fH f(H) load.factor
+sym Acv Acv section.aw
+sym Ach Ach section.ach
+sym bc bc section.bc
+sym hw hw section.hw
+sym hu hu member.lu
+sym hx hx section.hx
+sym Ash_s Ash/s rebar.ash_s
+sym fyt fyt rebar.fy
+sym Vu Vu member.vu
+sym Vn Vn member.vn
+sym Vnmax Vn,max member.vn
+sym Vlow Vu,low member.vu
+sym Vtwo Vu,two member.vu
+sym alpha αc strength.alpha_c
+sym rho_l ρℓ rebar.rho
+sym rho_t ρt rebar.rho
+sym smax s,max rebar.spacing
+sym fcmin f′c,min concrete.fc
+sym fcmax f′c,max concrete.fc
+sym fymax fy,max rebar.fy
+sym fys fy,v rebar.fy
+sym so so rebar.spacing
+sym drift δu/hw member.drift
+sym driftu δu/hw,use member.drift
+sym clim c,lim section.c
+sym sigma σ concrete.sigma
+sym signeed σ,need concrete.sigma
+sym sigstop σ,stop concrete.sigma
+sym lbe ℓbe section.lbe
+sym bmin b,min section.b
+sym hconf ℓ,conf member.lu
+sym hxmax hx,max section.hx
+sym rhobe ρ,limit rebar.rho
+sym phiv φ,v strength.phi
+sym flag applies ratio.flag
 
 ch 1 | General
 ch 2 | Notation and terminology
@@ -186,12 +221,12 @@ sec 11.5.5 | Out-of-plane shear
 sec 11.5.5.1 | Out-of-plane shear per one-way slab provisions
 sec 11.6 | Reinforcement limits
 sec 11.6.1 | Minimum reinforcement for low in-plane shear
-tab 11.6.1 | Minimum reinforcement for walls with in-plane Vu not over 0.04 phi f'c Acv ?
-  lookup bar_size fy_class -> rho_min
-  row no5_or_smaller ge60000 | 0.0020
-  row larger_than_no5 any | 0.0025
-  row wwr any | 0.0020
-  note vertical (longitudinal) ratios shown; transverse ratios differ (0.0020 / 0.0025)
+tab 11.6.1 | Minimum longitudinal and transverse wall reinforcement ?
+  lookup bar_size fy_class -> rho_l rho_t
+  row no5_or_smaller ge60000 | 0.0012 0.0020
+  row larger_than_no5 any | 0.0015 0.0025
+  row wwr any | 0.0012 0.0020
+  note rho_l is vertical, rho_t is horizontal. Special walls may use this table only when Vu does not exceed Acv lambda sqrt(f'c) (18.10.2.1). The earlier single column stored the horizontal ratios and called them vertical.
 sec 11.7 | Reinforcement detailing
 sec 11.7.2 | Spacing of longitudinal reinforcement
 sec 11.7.2.1 | Maximum spacing of longitudinal bars
@@ -247,6 +282,100 @@ ch 15 | Beam-column and slab-column joints
 ch 16 | Connections between members
 ch 17 | Anchoring to concrete
 ch 18 | Earthquake-resistant structures
+sec 18.2 | General
+sec 18.2.5 | Concrete in special moment frames and special structural walls ?
+  expr fcmin = 3000
+  golden -> fcmin=3000
+  expr fcmax = 10000
+  golden -> fcmax=10000
+  note normalweight special structural walls; minimum also on Table 19.2.1.1
+sec 18.2.6 | Reinforcement in special seismic systems ?
+  expr fymax = 80000
+  golden -> fymax=80000
+  note longitudinal bars in special structural walls; shear fy used in Vn is capped at 60 ksi
+sec 18.7 | Columns of special moment frames
+sec 18.7.5 | Transverse reinforcement
+sec 18.7.5.3 | Spacing of transverse reinforcement ?
+  expr so = min(max(4 + (14 - hx)/3, 4), 6) !ip
+  golden hx=14 -> so=4
+  golden hx=8 -> so=6
+  golden hx=2 -> so=6
+  note inches; so is between 4 and 6. Walls replace the one-quarter-dimension limit with one-third (18.10.6.4)
+sec 18.7.5.4 | Amount of transverse reinforcement ?
+eq 18.7.5.4a | Confinement Ash, Ag/Ach term ?
+  expr Ash_s = 0.3*(fc/fyt)*(Ag/Ach - 1)*bc !ip
+  golden fc=5000 fyt=60000 Ag=288 Ach=236.25 bc=10.5 -> Ash_s=0.0575
+eq 18.7.5.4b | Confinement Ash, minimum ?
+  expr Ash_s = 0.09*(fc/fyt)*bc !ip
+  golden fc=5000 fyt=60000 bc=10.5 -> Ash_s=0.07875
+  note the greater of the two Ash/s values governs; bc is the core dimension perpendicular to Ash
+sec 18.10 | Special structural walls
+sec 18.10.2 | Reinforcement
+sec 18.10.2.1 | Distributed web reinforcement ?
+  expr rho_min = 0.0025
+  golden -> rho_min=0.0025
+  expr smax = 18 !ip
+  golden -> smax=18
+  expr Vlow = Acv*lambda*sqrt(fc) !ip
+  golden Acv=2880 lambda=1 fc=5000 -> Vlow=203646.75
+  note when Vu does not exceed Vu_low, Table 11.6.1 ratios are permitted in place of 0.0025
+sec 18.10.2.2 | Two curtains of reinforcement ?
+  expr Vtwo = 2*Acv*lambda*sqrt(fc) !ip
+  golden Acv=2880 lambda=1 fc=5000 -> Vtwo=407293.5
+  note also required when hw/lw is at least 2
+sec 18.10.3 | Design forces ?
+  note Vu is the factored shear from the analysis. Special walls are not scaled up to the shear that develops Mpr
+sec 18.10.4 | Shear strength
+sec 18.10.4.1 | Nominal in-plane shear strength ?
+  expr alpha = if(hw/lw <= 1.5, 3, if(hw/lw >= 2, 2, 3 - 2*(hw/lw - 1.5)))
+  golden hw=1 lw=1 -> alpha=3
+  golden hw=1.5 lw=1 -> alpha=3
+  golden hw=1.75 lw=1 -> alpha=2.5
+  golden hw=2 lw=1 -> alpha=2
+  golden hw=3 lw=1 -> alpha=2
+  expr Vn = Acv*(alpha*lambda*sqrt(fc) + rho_t*fy) !ip
+  golden Acv=100 alpha=2 lambda=1 fc=4000 rho_t=0.0025 fy=60000 -> Vn=27649.1
+sec 18.10.4.3 | Longitudinal ratio when the wall is not slender ?
+  expr flag = if(hw/lw <= 2, 1, 0)
+  golden hw=2 lw=1 -> flag=1
+  golden hw=2.1 lw=1 -> flag=0
+  note when hw/lw is at most 2, rho_l shall not be less than rho_t
+sec 18.10.4.4 | Upper limit on nominal shear strength ?
+  expr Vnmax = 8*Acv*sqrt(fc) !ip
+  golden Acv=100 fc=4000 -> Vnmax=50596.4
+sec 18.10.5 | Design for flexure and axial force ?
+  note nominal strength by 22.2 and 22.4 at the factored axial force; phi from Table 21.2.2
+sec 18.10.6 | Boundary elements of special structural walls
+sec 18.10.6.2 | Displacement check for a single critical section ?
+  expr driftu = max(drift, 0.005)
+  golden drift=0.001 -> driftu=0.005
+  golden drift=0.01 -> driftu=0.01
+  expr clim = lw/(600*driftu)
+  golden lw=240 driftu=0.01 -> clim=40
+  note special boundary elements where c is at least c_limit; hw/lw at least 2 and one critical section
+sec 18.10.6.3 | Stress check when 18.10.6.2 is not used ?
+  expr sigma = Pu/Ag + Mu*yt/Ig !ip
+  golden Pu=400000 Ag=2880 Mu=48000000 yt=120 Ig=13824000 -> sigma=555.556
+  expr signeed = 0.2*fc
+  golden fc=5000 -> signeed=1000
+  expr sigstop = 0.15*fc
+  golden fc=5000 -> sigstop=750
+  note gross section, linear elastic, factored loads. Boundary element may stop where compression falls below sigma_stop
+sec 18.10.6.4 | Detailing where special boundary elements are required ?
+  expr lbe = max(c - 0.1*lw, c/2) !ip
+  golden c=40 lw=240 -> lbe=20
+  golden c=30 lw=240 -> lbe=15
+  expr bmin = hu/16 !ip
+  golden hu=144 -> bmin=9
+  expr hconf = max(lw, Mu/(4*Vu)) !ip
+  golden lw=240 Mu=48000000 Vu=500000 -> hconf=240
+  expr hxmax = min(14, 2*h/3) !ip
+  golden h=12 -> hxmax=8
+  note transverse reinforcement also satisfies 18.7.5.3 and 18.7.5.4, with spacing not over one-third of the least boundary dimension. Horizontal web bars develop fy inside the confined core
+sec 18.10.6.5 | Edges where special boundary elements are not required ?
+  expr rhobe = 400/fy
+  golden fy=60000 -> rhobe=0.00666667
+  note above this longitudinal ratio the boundary still needs 18.7.5 transverse reinforcement. Horizontal bars at a free edge need a standard hook
 
 ch 19 | Concrete: design and durability requirements
 sec 19.2 | Concrete design properties
@@ -282,6 +411,10 @@ sec 20.2.2.2 | Modulus of elasticity of reinforcement
   expr Es = 29000000
   golden -> Es=29000000
 sec 20.2.2.4 | Grades and maximum fy by usage
+  expr fys = min(fy, 60000)
+  golden fy=60000 -> fys=60000
+  golden fy=80000 -> fys=60000
+  note fy counted in special-wall Vn
 tab 20.2.2.4a | Nonprestressed deformed reinforcement
 sec 20.5 | Provisions for durability of steel reinforcement
 sec 20.5.1 | Specified concrete cover
@@ -318,6 +451,13 @@ tab 21.2.2 | Strength reduction factor for moment, axial force, or both
   golden eps_t=0.0015 eps_ty=0.00207 -> phi=0.65
   note ties and other transverse reinforcement; spiral rows run 0.75 to 0.90
 sec 21.2.3 | Tension-controlled strain limit
+sec 21.2.4 | Shear strength reduction factor for earthquake effects ?
+sec 21.2.4.1 | phi of 0.60 when nominal shear is below the shear that develops Mn ?
+  expr phiv = if(Mn <= 0, 0.75, if(Vn < Vu*Mn/Mu, 0.60, 0.75))
+  golden Mn=1000 Mu=500 Vu=400 Vn=700 -> phiv=0.60
+  golden Mn=1000 Mu=500 Vu=400 Vn=900 -> phiv=0.75
+  golden Mn=0 Mu=500 Vu=400 Vn=100 -> phiv=0.75
+  note shear that develops Mn is taken as Vu times Mn/Mu for the same combination. Table 21.2.1 gives 0.75 otherwise
 
 ch 22 | Sectional strength
 sec 22.2 | Design assumptions for moment and axial strength

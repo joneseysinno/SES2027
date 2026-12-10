@@ -20,6 +20,7 @@ use super::design_criteria::{
 use super::geometry_criteria::GeometryCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
+use super::special_shearwall::SpecialShearwallWorkbench;
 use super::wind_criteria::WindBuildingCriteriaWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
@@ -322,6 +323,11 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodShearwallWorkbench { key: "{key}", seed } }
+        }
+        calc_concrete_lateral::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { SpecialShearwallWorkbench { key: "{key}", seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",
