@@ -1,0 +1,21 @@
+//! Reading numbers from things (system-core plan, step 7).
+//!
+//! A check's input can be a reading of a thing in the system store
+//! (`clear_span`, `span`, `size.x`). The store answers the number and every
+//! thing it came from; the calc store records each at its version, so the
+//! check goes stale when one of them changes. The readings themselves are
+//! `ses_system::Reading`.
+
+use crate::{NodeRef, SesResult};
+
+/// A reading's number, in inches, and the things it came from.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThingRead {
+    pub inches: f64,
+    pub from: Vec<NodeRef>,
+}
+
+/// Reads things for checks. The system store implements it.
+pub trait ThingReader: Send + Sync {
+    fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ThingRead>;
+}

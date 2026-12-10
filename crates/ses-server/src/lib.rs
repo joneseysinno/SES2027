@@ -119,6 +119,10 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             Arc::new(ses_calcs::registry()),
             project.clone(),
         )
+        .with_things(Arc::new(ses_system_store::SystemGraph::new(
+            graph.clone(),
+            "drafting",
+        )))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),
         )))

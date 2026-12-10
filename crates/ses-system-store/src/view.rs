@@ -114,3 +114,28 @@ impl GraphSource for SystemGraph {
         Ok(part)
     }
 }
+
+/// Checks read numbers from things through the same door (step 7).
+impl ses_ports::ThingReader for SystemGraph {
+    fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ses_ports::ThingRead> {
+        let what = ses_system::Reading::from_id(reading)
+            .ok_or_else(|| SesError::Invalid(format!("\"{reading}\" is not a reading")))?;
+        let project = crate::store::project_of(self.graph.as_ref(), thing)?;
+        let saved = Store::trusted(self.graph.as_ref()).load(&crate::store::nobody(), project)?;
+        let read = ses_system::read(&saved.model, &ses_system::ThingId::new(thing.to_string()), what)
+            .map_err(SesError::Invalid)?;
+        let from = read
+            .from
+            .iter()
+            .map(|id| {
+                id.as_str()
+                    .parse()
+                    .map_err(|_| SesError::Internal(format!("{id} is not a node")))
+            })
+            .collect::<SesResult<_>>()?;
+        Ok(ses_ports::ThingRead {
+            inches: read.value.to_in_f64(),
+            from,
+        })
+    }
+}

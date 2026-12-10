@@ -22,6 +22,38 @@ pub struct NewNode {
     pub links: Option<Vec<LinkChoice>>,
 }
 
+/// An input read from a thing (system-core step 7): `field` (a JSON
+/// pointer in the method's input) gets `reading` of `thing` (an
+/// `ses_system::Reading` id such as `span`), in `unit` ("ft", "in").
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ThingInput {
+    pub field: String,
+    pub thing: NodeRef,
+    pub reading: String,
+    pub unit: String,
+}
+
+/// A thing a check is of, and the role it plays for it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CheckOf {
+    pub thing: NodeRef,
+    #[serde(default)]
+    pub role: String,
+}
+
+/// A new check of things.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewCheck {
+    pub method: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub input: Option<Value>,
+    pub of: Vec<CheckOf>,
+    #[serde(default)]
+    pub reads: Vec<ThingInput>,
+}
+
 /// Link one input to a shared value (`value: None` unlinks it).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LinkChoice {

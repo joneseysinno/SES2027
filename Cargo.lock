@@ -5160,6 +5160,9 @@ dependencies = [
  "ses-codes",
  "ses-graph",
  "ses-ports",
+ "ses-system",
+ "ses-system-store",
+ "ses-units",
  "tempfile",
  "tracing",
 ]

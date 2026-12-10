@@ -20,6 +20,7 @@ pub mod node;
 pub mod roles;
 pub mod shared;
 pub mod suite;
+pub mod things;
 pub mod work;
 
 #[cfg(feature = "client")]
@@ -42,6 +43,7 @@ pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};
 pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
+pub use things::{ThingRead, ThingReader};
 pub use work::{
     EditTimer, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, SavedTime, Segment,
     StartTimer, StopTimer, TaskTime, TimerDto, TimerOutcome, WorkTag, WorkTask, segments_elapsed,

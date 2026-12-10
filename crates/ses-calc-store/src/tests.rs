@@ -747,3 +747,150 @@ fn calcs_are_a_part_of_the_graph_view() {
     assert_eq!(part.links[0].role("source"), Some(criteria));
     assert!(store.link_kinds().iter().any(|d| d.covers(&part.links[0].kind)));
 }
+
+// --- checks of things (system-core step 7) ---------------------------------
+
+/// A method that reads one span, ft.
+struct Span;
+
+impl Method for Span {
+    fn id(&self) -> &'static str {
+        "test.span"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Span"
+    }
+    fn description(&self) -> &'static str {
+        "Reads a span"
+    }
+    fn blank(&self) -> Value {
+        json!({ "span_ft": 0.0 })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let span = inputs.value["span_ft"].as_f64().unwrap_or(0.0);
+        Ok(Outcome::new(json!({ "span_ft": span })).passes(span < 20.0))
+    }
+}
+
+fn ft(v: f64) -> ses_units::Length {
+    ses_units::Length::from_in_f64(v * 12.0)
+}
+
+/// A wall with a 6' and a 3' opening, a header over each with 3" bearing.
+/// Each thing's `key` property names it for the test.
+fn two_openings(w: &World, eng: &Principal, project: NodeRef) -> ses_system_store::Saved {
+    use ses_system::{Body, Constraint, Level, Meaning, Model, Thing, ThingId};
+    use ses_units::Length;
+    let mut wall = Thing::new("new:wall", "wall", Level::System);
+    wall.body = Body::new_box(ft(20.0), Length::inches(6), ft(9.0));
+    let mut things = vec![wall];
+    for (k, width) in [("1", 6.0), ("2", 3.0)] {
+        let mut gap = Thing::new(ThingId::new(format!("new:o{k}")), "void/opening", Level::Element);
+        gap.parent = Some(ThingId::new("new:wall"));
+        gap.body = Body::new_box(ft(width), Length::inches(6), ft(7.0));
+        let mut over =
+            Thing::new(ThingId::new(format!("new:h{k}")), "member/beam/header", Level::Element);
+        over.parent = Some(ThingId::new("new:wall"));
+        over.props.insert("bearing".into(), "3\"".into());
+        over.rels.push(Constraint {
+            meaning: Meaning::Along,
+            own_face: String::new(),
+            to: ThingId::new(format!("new:o{k}")),
+            face: String::new(),
+            offset: Length::ZERO,
+            locked: false,
+        });
+        things.push(gap);
+        things.push(over);
+    }
+    for t in &mut things {
+        let key = t.id.as_str().trim_start_matches("new:").to_string();
+        t.props.insert("key".into(), key);
+    }
+    let model = Model { things };
+    let root = ThingId::new("new:wall");
+    ses_system_store::Store::new(w.graph.as_ref())
+        .save(eng, project, 0, Some(&root), &model, &[])
+        .unwrap()
+}
+
+#[test]
+fn a_header_span_is_its_opening_plus_bearing_and_only_its_check_goes_stale() {
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let saved = two_openings(&w, &eng, project);
+    let node = |key: &str| -> NodeRef {
+        saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.props["key"] == key)
+            .unwrap()
+            .id
+            .as_str()
+            .parse()
+            .unwrap()
+    };
+    let (h1, h2) = (node("h1"), node("h2"));
+    let store = CalcStore::new(
+        w.graph.clone(),
+        Arc::new(Registry::new().with(Span)),
+        w.feed.clone(),
+    )
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(
+        w.graph.clone(),
+        "drafting",
+    )));
+    let check = |header: NodeRef| {
+        store
+            .create_check(
+                &eng,
+                project,
+                NewCheck {
+                    method: "test.span".into(),
+                    title: String::new(),
+                    input: None,
+                    of: vec![CheckOf {
+                        thing: header,
+                        role: "header".into(),
+                    }],
+                    reads: vec![ThingInput {
+                        field: "/span_ft".into(),
+                        thing: header,
+                        reading: "span".into(),
+                        unit: "ft".into(),
+                    }],
+                },
+            )
+            .unwrap()
+    };
+    let c1 = check(h1);
+    let c2 = check(h2);
+    // Span = opening + bearing: 6' + 3" and 3' + 3".
+    assert_eq!(c1.input["span_ft"], json!(6.25));
+    assert_eq!(c2.input["span_ft"], json!(3.25));
+    assert!(!c1.stale && !c2.stale);
+    // Each header finds its own check.
+    let of1 = store.checks_of(&eng, h1).unwrap();
+    assert_eq!(of1.iter().map(|c| c.id).collect::<Vec<_>>(), vec![c1.id]);
+
+    // Widen the first opening: only the first header's check goes stale.
+    let mut model = saved.model.clone();
+    let o1 = model.things.iter_mut().find(|t| t.props["key"] == "o1").unwrap();
+    o1.body = ses_system::Body::new_box(ft(8.0), ses_units::Length::inches(6), ft(7.0));
+    ses_system_store::Store::new(w.graph.as_ref())
+        .save(&eng, project, saved.revision, saved.root.as_ref(), &model, &[])
+        .unwrap();
+    assert!(store.get(&eng, c1.id).unwrap().stale);
+    assert!(!store.get(&eng, c2.id).unwrap().stale);
+    // Saving it again reads the new span and is current.
+    let again = store
+        .save(&eng, c1.id, save(c1.input.clone()), ExpectVersion::default())
+        .unwrap();
+    assert_eq!(again.input["span_ft"], json!(8.25));
+    assert!(!again.stale);
+}

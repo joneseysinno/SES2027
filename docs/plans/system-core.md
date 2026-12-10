@@ -428,10 +428,13 @@ greps for it.
    Residential home and crane mat lift templates as seed data. Tests: a
    project made from each template has the right root system, views and
    links; changing the template flags the project.
-7. **Checks linked to things.** `check.of`, geometry and flow ports,
+7. **Checks linked to things. Core done 2026-12-10.** `check.of`, geometry and flow ports,
    slots on apply, `wall_stud` (wood; CFS flagged), checks found by kind.
    Tests: header span = opening + bearing; changing the opening marks only
-   that header stale.
+   that header stale. Done: `check.of`, `check.reads`, geometry readings
+   (`ses_system::Reading`), staleness per thing read, both tests. Still to
+   do: flow ports (step 8), slots on apply (needs step 6), `wall_stud`,
+   checks found by kind.
 8. **Flows run the checks.** Gravity and lateral flows, diaphragm
    hyperedge, parallel waves. Tests: porch footing load = sum of its post
    reactions; a roof snow change marks roof → beam → post → footing stale

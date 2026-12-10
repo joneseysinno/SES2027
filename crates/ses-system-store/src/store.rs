@@ -280,6 +280,28 @@ fn head_node(project: NodeRef) -> NodeRef {
     )
 }
 
+/// The project a thing belongs to.
+pub(crate) fn project_of(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
+    for edge in graph.edges_at(&thing, Some(kinds::HAS))? {
+        if edge.role("thing") == Some(thing)
+            && let Some(project) = edge.role("project")
+        {
+            return Ok(project);
+        }
+    }
+    Err(SesError::NotFound(format!("{thing} is not a thing")))
+}
+
+/// Who a trusted read is made as; the store does not look.
+pub(crate) fn nobody() -> Principal {
+    Principal {
+        person: NodeRef::new(spaces::PERSON.id, 0),
+        name: String::new(),
+        email: String::new(),
+        roles: Vec::new(),
+    }
+}
+
 fn thing_id(node: NodeRef) -> ThingId {
     ThingId::new(node.to_string())
 }
