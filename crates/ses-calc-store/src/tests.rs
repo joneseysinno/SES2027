@@ -976,3 +976,66 @@ fn applying_a_type_makes_a_check_slot_that_a_check_fills() {
     let slots = store.slots(&eng, project).unwrap();
     assert_eq!((slots[0].check, slots[0].stale), (Some(c.id), false));
 }
+
+#[test]
+fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
+    use ses_system::{Body, Level, Model, Thing, ThingId};
+    use ses_units::Length;
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let model = |h: f64, ids: Option<(&ThingId, &ThingId)>| {
+        let mut wall = Thing::new(ThingId::new("new:wall"), "wall", Level::System);
+        wall.body = Body::new_box(ft(20.0), Length::inches(6), ft(h));
+        let mut stud = Thing::new(ThingId::new("new:stud"), "member/column/stud", Level::Element);
+        stud.parent = Some(ThingId::new("new:wall"));
+        stud.body = Body::new_box(Length::inches(2), Length::inches(6), ft(h));
+        if let Some((a, b)) = ids {
+            wall.id = a.clone();
+            stud.id = b.clone();
+            stud.parent = Some(a.clone());
+        }
+        Model { things: vec![wall, stud] }
+    };
+    let sys = ses_system_store::Store::new(w.graph.as_ref());
+    let root = ThingId::new("new:wall");
+    let saved = sys.save(&eng, project, 0, Some(&root), &model(9.0, None), &[]).unwrap();
+    let by_kind = |k: &str| saved.model.things.iter().find(|t| t.kind.as_str() == k).unwrap().id.clone();
+    let (wall, stud) = (by_kind("wall"), by_kind("member/column/stud"));
+    let store = CalcStore::new(
+        w.graph.clone(),
+        Arc::new(Registry::new().with(calc_members::WallStudCalc)),
+        w.feed.clone(),
+    )
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(w.graph.clone(), "drafting")));
+    let node: NodeRef = stud.as_str().parse().unwrap();
+    let c = store
+        .create_check(
+            &eng,
+            project,
+            NewCheck {
+                method: "wall_stud".into(),
+                title: String::new(),
+                input: None,
+                of: vec![CheckOf { thing: node, role: "stud".into() }],
+                reads: vec![ThingInput {
+                    field: "/height_ft".into(),
+                    thing: node,
+                    reading: "size.z".into(),
+                    unit: "ft".into(),
+                }],
+            },
+        )
+        .unwrap();
+    assert_eq!(c.input["height_ft"], json!(9.0));
+    let tall = c.result["max_height_ft"].as_f64().unwrap();
+    assert!(c.result["passes"] == json!(true) && tall > 9.0 && tall < 30.0, "{}", c.result);
+    // The drafter raises the wall past what a 2x6 can do: the check goes
+    // stale, and re-running it reads the new height and fails.
+    sys.save(&eng, project, saved.revision, saved.root.as_ref(), &model(30.0, Some((&wall, &stud))), &[])
+        .unwrap();
+    assert!(store.get(&eng, c.id).unwrap().stale);
+    let again = store.save(&eng, c.id, save(c.input.clone()), ExpectVersion::default()).unwrap();
+    assert_eq!(again.input["height_ft"], json!(30.0));
+    assert_eq!(again.result["passes"], json!(false));
+}

@@ -1,7 +1,8 @@
 # Building types (system-core plan §5). Every type starts unchecked until
 # an engineer checks it. A role names the kind that may play it and the
 # method that checks it; a role with no method is drawn and scheduled only.
-# `wall_stud` is not written yet: its slots show as not run, never passed.
+# `wall_stud` checks sawn studs and reads the stud's height. `cfs_stud` is
+# not written yet (the CFS table is deferred): its slots show as not run.
 
 type roof/trusses-24
   name Roof, trusses @ 24
@@ -34,6 +35,7 @@ type wall/wood-2x6-16
   stand-in $host
   role $stud member/column/stud
     checked-by wall_stud
+    feed /height_ft size.z
   role $header member/beam/header
     checked-by beam
     feed /span_ft span
@@ -49,7 +51,7 @@ type wall/cfs-600s-16
   name Wall, CFS 600S @ 16
   stand-in $host
   role $stud member/column/stud
-    checked-by wall_stud
+    checked-by cfs_stud
   role $header member/beam/header
     checked-by beam
     feed /span_ft span

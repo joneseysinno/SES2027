@@ -37,6 +37,8 @@ pub struct Values {
     pub ft: f64,
     pub fv: f64,
     pub fc: f64,
+    /// Compression perpendicular to grain (bearing on a plate).
+    pub fc_perp: f64,
     pub e: f64,
     pub e_min: f64,
     /// Specific gravity for SDPWS diaphragm framing adjustment (NDS Supplement).
@@ -55,6 +57,7 @@ pub fn values(species: Species, grade: Grade) -> Values {
             ft: 575.0,
             fv: 180.0,
             fc: 1350.0,
+            fc_perp: 625.0,
             e: 1_600_000.0,
             e_min: 580_000.0,
             g: 0.50,
@@ -66,6 +69,7 @@ pub fn values(species: Species, grade: Grade) -> Values {
             ft: 450.0,
             fv: 135.0,
             fc: 1150.0,
+            fc_perp: 425.0,
             e: 1_400_000.0,
             e_min: 510_000.0,
             g: 0.42,

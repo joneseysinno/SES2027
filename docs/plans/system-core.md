@@ -348,7 +348,7 @@ office default 2500 psi):
 | Roof, rafters | `$rafter`, `$ridge` → `beam`; system → `wood_diaphragm` |
 | Porch roof | `$rafter`, `$beam` → `beam` |
 | Wall, 2x6 @ 16 | `$stud` → `wall_stud` (new, NDS); `$header` → `beam`; `$king`, `$trimmer` → `column`; system → `wood_shearwall` |
-| Wall, CFS 600S @ 16 | same roles; CFS `wall_stud` says "not available" until `ses-cfs` has a section table (never a silent pass) |
+| Wall, CFS 600S @ 16 | same roles, but `$stud` → `cfs_stud`, not written until `ses-cfs` has a section table: its slot shows "not run" (never a silent pass) |
 | Wall, ICF / CMU | `$lintel` → `beam` (concrete) |
 | Beam (GLB, LVL) | `$beam` → `beam` |
 | Post line | `$post` → `column`; `$footing` (spread) → `foundation` |
@@ -438,8 +438,13 @@ greps for it.
    Tests: header span = opening + bearing; changing the opening marks only
    that header stale. Done: `check.of`, `check.reads`, geometry readings
    (`ses_system::Reading`), staleness per thing read, both tests. Still to
-   do: flow ports (step 8), slots on apply (needs step 6), `wall_stud`,
-   checks found by kind.
+   do: flow ports (step 8), checks found by kind. Slots on apply came
+   with step 6. `wall_stud` done 2026-12-10 (`ses_wood::stud`, method
+   `wall_stud`): NDS axial + wind bending (eq. 3.9-3), bearing on the
+   plate, wind deflection, le/d ≤ 50, ASCE 7 ASD combinations each with
+   its own CD, and the tallest height that passes. The wood wall type
+   feeds `/height_ft` from the stud's `size.z`. Test: a wall raised to
+   30 ft stales the stud check, and re-running it fails.
 8. **Flows run the checks.** Gravity and lateral flows, diaphragm
    hyperedge, parallel waves. Tests: porch footing load = sum of its post
    reactions; a roof snow change marks roof → beam → post → footing stale
