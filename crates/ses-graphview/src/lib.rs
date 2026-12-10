@@ -29,7 +29,9 @@ mod tests;
 pub use assemble::{Assembled, assemble};
 pub use axis::{AxisMap, AxisValue, SUITE_AXIS};
 pub use build::{Input, build};
-pub use decl::{AxisDecl, Badge, GraphPart, LinkDecl, NodeInfo, PortInfo, Tone};
+pub use decl::{
+    AxisDecl, Badge, GraphPart, GraphSource, LinkDecl, NodeInfo, PortInfo, Tone, offer,
+};
 pub use scene::{
     BlobMember, Card, Flag, GraphScene, Hub, Plane, Portal, Rect, SceneBlob, Wire, WireEnd,
 };

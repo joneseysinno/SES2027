@@ -165,6 +165,10 @@ impl CalcStore {
         self
     }
 
+    pub(crate) fn graph(&self) -> &dyn Graph {
+        self.graph.as_ref()
+    }
+
     pub fn with_changes(mut self, changes: Arc<dyn ChangeLog>) -> Self {
         self.changes = changes;
         self

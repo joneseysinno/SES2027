@@ -462,3 +462,32 @@ fn the_same_relationship_twice_is_refused() {
     assert!(matches!(err, SesError::Invalid(_)), "{err}");
     assert_eq!(store.revision(project).unwrap(), 0);
 }
+
+#[test]
+fn the_system_is_a_part_of_the_graph_view() {
+    use ses_ports::describe::GraphSource;
+    use std::sync::Arc;
+
+    let (_dir, graph) = open();
+    let graph = Arc::new(graph);
+    let project = project(&graph);
+    let admin = who(Role::Admin);
+    let (root, model, flows) = sample();
+    let saved = Store::new(graph.as_ref())
+        .save(&admin, project, 0, Some(&root), &model, &flows)
+        .unwrap();
+    let source = crate::SystemGraph::new(graph.clone(), "drafting");
+    let part = source.part(&admin, project).unwrap();
+    let (a, b) = (node(&named(&saved, "A").id), node(&named(&saved, "B").id));
+    assert_eq!(part.nodes.len(), 2);
+    assert_eq!(part.nodes[&a].title, "A");
+    assert_eq!(part.nodes[&b].axes["containment"].label, "element");
+    assert_eq!(part.nests, vec![(b, a)]);
+    let mut kinds: Vec<_> = part.links.iter().map(|e| e.kind.as_str()).collect();
+    kinds.sort();
+    assert_eq!(kinds, ["flow.q", "rel.flush", "rel.mates"]);
+    let decls = source.link_kinds();
+    for edge in &part.links {
+        assert!(decls.iter().any(|d| d.covers(&edge.kind)), "{}", edge.kind);
+    }
+}

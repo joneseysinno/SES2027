@@ -16,8 +16,10 @@
 
 mod record;
 mod store;
+mod view;
 
 pub use store::{Saved, Store};
+pub use view::{SystemGraph, axes};
 
 use ses_ports::{SpaceDecl, spaces};
 

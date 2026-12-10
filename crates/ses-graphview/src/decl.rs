@@ -2,4 +2,6 @@
 //! `ses_ports::describe`, so suites can describe themselves without
 //! depending on the editor.
 
-pub use ses_ports::describe::{AxisDecl, Badge, GraphPart, LinkDecl, NodeInfo, PortInfo, Tone};
+pub use ses_ports::describe::{
+    AxisDecl, Badge, GraphPart, GraphSource, LinkDecl, NodeInfo, PortInfo, Tone, offer,
+};

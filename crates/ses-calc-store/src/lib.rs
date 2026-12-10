@@ -24,6 +24,8 @@ pub mod client;
 mod routes;
 #[cfg(feature = "server")]
 mod store;
+#[cfg(feature = "server")]
+pub mod view;
 
 #[cfg(feature = "server")]
 pub use routes::router;

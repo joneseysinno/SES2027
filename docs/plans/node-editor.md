@@ -234,10 +234,17 @@ can start before it, on today's lenses.
   declarations. Layered layout by an axis map. Tests: the same lens gives
   the same layout twice; a pin moves one node only; a node in two
   containers is reported, not drawn twice.
-* **G2. Declarations in `SuiteMeta`.** Node styles, link kinds, lens
-  fragments for analysis, drafting and planning. Tests: the editor offers
-  a wire from a plan item to a thing (declared) and refuses task to
-  invoice (not declared).
+* **G2. Declarations. Done 2026-12-10.** Each source implements
+  `ses_ports::describe::GraphSource` (cards, nests, links, axes, link
+  kinds); `ses_graphview::assemble` merges them into one lens. Sources:
+  `ses_system_store::SystemGraph` (drafting: containment, kind),
+  `CalcStore` (analysis: flow order, check status; `calc.input`,
+  `calc.link`), `PlanService` (planning: schedule, task status;
+  `plan.depends` made from the plan, `work.about` to drafting or
+  analysis). The trait lives beside the store, not in `SuiteMeta`, so a
+  source with no screens (the system store) can describe itself. Tests:
+  `offer` gives a task `work.about` to a thing and nothing to an invoice;
+  families (`rel.*`) are drawn, never offered.
 * **G3. Scene route and change feed.** `/api/graph/view`; a saved view is
   a node (space 36 generalised). Tests: a calc save marks its node stale
   in the next scene.

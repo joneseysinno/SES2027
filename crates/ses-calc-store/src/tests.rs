@@ -725,3 +725,25 @@ fn a_removed_value_shows_its_link_as_broken() {
     assert!(now.stale);
     assert_eq!(now.input["load"], json!(15.0));
 }
+
+#[test]
+fn calcs_are_a_part_of_the_graph_view() {
+    use ses_ports::describe::GraphSource;
+
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let criteria = w.set_criteria(project, 10.0, 3);
+    let node = store
+        .create(&eng, project, new(json!({ "a": 5.0 })))
+        .unwrap();
+    let part = store.part(&eng, project).unwrap();
+    let info = &part.nodes[&node.id];
+    assert_eq!(info.suite, "analysis");
+    assert_eq!(info.axes["check_status"].label, "OK");
+    assert_eq!(info.axes["flow_order"].rank, 0);
+    assert_eq!(part.links.len(), 1);
+    assert_eq!(part.links[0].role("source"), Some(criteria));
+    assert!(store.link_kinds().iter().any(|d| d.covers(&part.links[0].kind)));
+}

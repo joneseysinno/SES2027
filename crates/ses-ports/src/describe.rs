@@ -151,6 +151,9 @@ pub struct LinkDecl {
     pub label: String,
     pub from_role: String,
     pub to_role: String,
+    /// Suites the `to_role` end may belong to. Empty: any suite.
+    #[serde(default)]
+    pub reaches: Vec<String>,
 }
 
 impl LinkDecl {
@@ -170,8 +173,31 @@ impl LinkDecl {
             label: label.into(),
             from_role: from_role.into(),
             to_role: to_role.into(),
+            reaches: Vec::new(),
         }
     }
+
+    /// Only these suites may be at the `to_role` end.
+    pub fn reaching(mut self, suites: &[&str]) -> Self {
+        self.reaches = suites.iter().map(|s| (*s).to_string()).collect();
+        self
+    }
+
+    /// A family (`rel.*`) names many kinds and is never offered itself.
+    pub fn is_family(&self) -> bool {
+        self.kind.ends_with('*')
+    }
+}
+
+/// The links a person may draw from `from` to `to`: declared by `from`'s
+/// suite, not a family, and reaching `to`'s suite. Nothing declared,
+/// nothing offered.
+pub fn offer<'a>(decls: &'a [LinkDecl], from: &NodeInfo, to: &NodeInfo) -> Vec<&'a LinkDecl> {
+    decls
+        .iter()
+        .filter(|d| d.suite == from.suite && !d.is_family())
+        .filter(|d| d.reaches.is_empty() || d.reaches.iter().any(|s| *s == to.suite))
+        .collect()
 }
 
 /// An axis a suite offers: its id (what [`NodeInfo::axes`] keys by) and the
@@ -219,4 +245,28 @@ pub trait GraphSource: Send + Sync {
     }
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_task_may_be_about_a_thing_and_not_an_invoice() {
+        let decls = vec![
+            LinkDecl::new("work.about", "planning", "About", "task", "about")
+                .reaching(&["drafting", "analysis"]),
+            LinkDecl::new("rel.*", "drafting", "Relationship", "thing", "to"),
+        ];
+        let task = NodeInfo::new("Frame walls", "planning");
+        let wall = NodeInfo::new("North wall", "drafting");
+        let invoice = NodeInfo::new("Invoice 12", "billing");
+        let kinds =
+            |a, b| -> Vec<String> { offer(&decls, a, b).iter().map(|d| d.kind.clone()).collect() };
+        assert_eq!(kinds(&task, &wall), ["work.about"]);
+        assert!(kinds(&task, &invoice).is_empty());
+        // A family is drawn, never offered.
+        assert!(kinds(&wall, &wall).is_empty());
+        assert!(decls[1].covers("rel.flush") && !decls[1].covers("relx"));
+    }
 }

@@ -42,3 +42,19 @@ Rules:
 * A node the lens could not nest (two containers) is drawn once, at the
   top, and flagged. A node no suite described is drawn with its id.
 * No domain words in this crate; a test reads the source.
+
+## Sources (G2)
+
+Each source implements `ses_ports::describe::GraphSource`: a suite name,
+the link kinds it owns (`LinkDecl`, with `reaching` to say which suites
+the far end may be in), the axes it fills (`AxisDecl`), and `part`, its
+cards, nests, blobs and links for one project. `assemble` merges the
+parts into one `HigraphView` (first description of a node wins; a node
+in two containers is flagged; nest cycles are cut and reported).
+`offer(decls, from, to)` is what the editor may let a person draw.
+
+| Source | Suite | Axes | Links |
+| --- | --- | --- | --- |
+| `ses_system_store::SystemGraph` | set by the composition root (drafting) | `containment`, `kind` | `rel.*` (one decl per meaning), `flow.*` |
+| `ses_calc_store::CalcStore` | analysis | `flow_order`, `check_status` | `calc.input`, `calc.link` |
+| `suite_plan::server::PlanService` | planning | `schedule`, `task_status` | `plan.depends` (from the plan, not stored), `work.about` |
