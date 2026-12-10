@@ -26,7 +26,7 @@ Decision (proposed):
   (layers, dead load), roles (one node per slot such as `$header`, with
   `role.checked_by` naming the method and where each input comes from)
   and details. Applying it writes `template.applied` (with version) and
-  `element.fills` (element to role).
+  `element.plays` (element to role).
 - **A check is a calc node plus `check.of`** (calc to thing). Inputs come
   through ports: geometry from the solved tree (recorded against the
   element node's version), loads (`CaseLoads`) from the check of what it

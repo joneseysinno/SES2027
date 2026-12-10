@@ -184,7 +184,7 @@ an unchecked template raises a finding on every assembly that uses it
 * writes the subtree's element nodes (as today);
 * writes one **`template.applied`** edge (system → template, attr
   `version` = the template's graph version);
-* links every element it made to its role: **`element.fills`** (element →
+* links every element it made to its role: **`element.plays`** (element →
   role).
 
 If the template is edited later, every system whose `template.applied`
@@ -415,7 +415,7 @@ Do:
    roles, details, checked }`. `shape` is today's `nodes` + `rels`.
 2. Role nodes in the new space; edges `template.role`, `role.checked_by`
    (method id + port/link mapping as attributes).
-3. Applying writes `template.applied` (with version) and `element.fills`.
+3. Applying writes `template.applied` (with version) and `element.plays`.
 4. Convert the built-in floor and roof templates and the
    `ses_framing` floor template into records (starter function), so there
    is one template library.
@@ -461,7 +461,7 @@ the diaphragm stale; the existing diaphragm goldens do not move.
 ### Step 7. Loads flow down the load path (waves)
 
 Do: each check's `loads` port is bound to the check(s) of what it carries
-(from `part.on`, `element.fills` and the tree's `sits_on`). Evaluate in
+(from `part.on`, `element.plays` and the tree's `sits_on`). Evaluate in
 topological waves, each wave in parallel; flag loops. Foundations: the
 basement stem wall check is `retaining_wall` with the floor above as the
 prop and its reaction into the footing.
@@ -515,7 +515,7 @@ Edge kinds:
 | `template.role` | template → role | 4 |
 | `role.checked_by` | role (attrs: method, ports, links) | 4 |
 | `template.applied` | system → template (attr version) | 4 |
-| `element.fills` | element → role | 4 |
+| `element.plays` | element → role | 4 |
 | `check.of` | calc → thing(s) (attr role); hyperedge for diaphragms | 5, 6 |
 | `work.about` | plan item / task → thing | 9 |
 
