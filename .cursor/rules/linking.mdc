@@ -1,0 +1,14 @@
+---
+description: Linking suites through the building (ADR 0037, proposed)
+globs: crates/ses-building/**/*.rs,crates/ses-building-store/**/*.rs,crates/ses-calc-store/**/*.rs,suites/draft/**/*.rs,suites/analysis/**/*.rs,suites/plan/**/*.rs,suites/project/**/*.rs
+alwaysApply: false
+---
+
+See @docs/plans/link-building-drafting-analysis.md and @docs/decisions/0037-building-is-the-hub.md.
+
+- Work the plan one step (one PR) at a time, in order. Do not start a step until the one before it is merged.
+- The building is the hub. A suite links its own node TO a building thing; never add a field or edge on the building that names a suite.
+- A building thing keeps its NodeRef for life. Never delete and re-allocate system or element nodes on save; diff and upsert.
+- A check is a calc node plus a `check.of` edge. Inputs come through ports recorded as `calc.input`; never copy geometry or loads into a calc's input by hand.
+- A CFS stud is `Thing::Stud` with material CFS. A spread footing is `Thing::Footing` with form spread. Do not add kinds for material or form.
+- A CFS check without a section table returns a flagged "not available" outcome. It never passes.

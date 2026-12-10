@@ -54,3 +54,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0034](0034-one-building-catalog.md) | One catalog for the building: a wall is a system, criteria determines the forces | Accepted 2026-12-09 |
 | [0035](0035-retaining-wall-your-design-and-optimized.md) | Retaining wall: your design is the sheet, the optimized design beside it; a page follows the run it shows | Accepted 2026-12-09 |
 | [0036](0036-json-is-never-a-store.md) | JSON is never a store: records are links, tags and CBOR; prefs on the person; copy-and-convert migration | Accepted 2026-12-09 |
+| [0037](0037-building-is-the-hub.md) | The building is the hub: every suite links to it; templates carry their checks | Proposed 2026-12-10 |
