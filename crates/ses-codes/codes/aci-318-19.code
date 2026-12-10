@@ -114,6 +114,11 @@ sym bmin b,min section.b
 sym hconf ℓ,conf member.lu
 sym hxmax hx,max section.hx
 sym rhobe ρ,limit rebar.rho
+sym bdrift b,drift section.b
+sym dcap δc/hw member.drift
+sym Ve Ve member.vu
+sym b12 b,12 section.b
+sym ndb n·db ratio.multiple
 sym phiv φ,v strength.phi
 sym flag applies ratio.flag
 
@@ -295,6 +300,10 @@ sec 18.2.6 | Reinforcement in special seismic systems ?
   note longitudinal bars in special structural walls; shear fy used in Vn is capped at 60 ksi
 sec 18.7 | Columns of special moment frames
 sec 18.7.5 | Transverse reinforcement
+sec 18.7.5.2 | Configuration of transverse reinforcement ?
+  expr hxmax = 14 !ip
+  golden -> hxmax=14
+  note (a)-(e): hoops or crossties engage the peripheral bars, crossties alternate ends, hx not over 14 in. (f) tightens hx to 8 in for high axial or f'c above 10000 psi; 18.10.6.5 ties use (a)-(e) only
 sec 18.7.5.3 | Spacing of transverse reinforcement ?
   expr so = min(max(4 + (14 - hx)/3, 4), 6) !ip
   golden hx=14 -> so=4
@@ -346,13 +355,20 @@ sec 18.10.4.4 | Upper limit on nominal shear strength ?
 sec 18.10.5 | Design for flexure and axial force ?
   note nominal strength by 22.2 and 22.4 at the factored axial force; phi from Table 21.2.2
 sec 18.10.6 | Boundary elements of special structural walls
+sec 18.10.6.1 | Two ways to decide on special boundary elements ?
+  note the need is evaluated by 18.10.6.2 (displacement) or 18.10.6.3 (stress). 18.10.6.4 details a required element; 18.10.6.5 covers edges that do not need one
 sec 18.10.6.2 | Displacement check for a single critical section ?
   expr driftu = max(drift, 0.005)
   golden drift=0.001 -> driftu=0.005
   golden drift=0.01 -> driftu=0.01
-  expr clim = lw/(600*driftu)
-  golden lw=240 driftu=0.01 -> clim=40
-  note special boundary elements where c is at least c_limit; hw/lw at least 2 and one critical section
+  expr clim = lw/(600*1.5*driftu) !ip
+  golden lw=240 driftu=0.01 -> clim=26.6667
+  expr bdrift = sqrt(0.025*c*lw) !ip
+  golden c=24 lw=240 -> bdrift=12
+  expr dcap = max((4 - 1/50 - (lw/b)*(c/b) - Ve/(8*sqrt(fc)*Acv))/100, 0.015)
+  golden lw=120 b=24 c=10 Ve=0 fc=4000 Acv=2880 -> dcap=0.0189667
+  golden lw=240 b=6 c=30 Ve=0 fc=4000 Acv=1440 -> dcap=0.015
+  note (a) Eq. 18.10.6.2a: special boundary elements where 1.5 du/hw is at least lw/(600 c), i.e. c at least clim; hw/lw at least 2, continuous, one critical section. (b) where required: confinement height max(lw, Mu/4Vu) and either b at least bdrift (ii) or dcap (Eq. 18.10.6.2b) at least 1.5 du/hw (iii)
 sec 18.10.6.3 | Stress check when 18.10.6.2 is not used ?
   expr sigma = Pu/Ag + Mu*yt/Ig !ip
   golden Pu=400000 Ag=2880 Mu=48000000 yt=120 Ig=13824000 -> sigma=555.556
@@ -371,11 +387,24 @@ sec 18.10.6.4 | Detailing where special boundary elements are required ?
   golden lw=240 Mu=48000000 Vu=500000 -> hconf=240
   expr hxmax = min(14, 2*h/3) !ip
   golden h=12 -> hxmax=8
+  expr b12 = if(hw/lw >= 2, if(c/lw >= 0.375, 12, 0), 0) !ip
+  golden hw=480 lw=240 c=90 -> b12=12
+  golden hw=480 lw=240 c=60 -> b12=0
+  golden hw=360 lw=240 c=120 -> b12=0
   note transverse reinforcement also satisfies 18.7.5.3 and 18.7.5.4, with spacing not over one-third of the least boundary dimension. Horizontal web bars develop fy inside the confined core
 sec 18.10.6.5 | Edges where special boundary elements are not required ?
   expr rhobe = 400/fy
   golden fy=60000 -> rhobe=0.00666667
-  note above this longitudinal ratio the boundary still needs 18.7.5 transverse reinforcement. Horizontal bars at a free edge need a standard hook
+  note (a) above this ratio at an end, ties per 18.7.5.2(a)-(e) over the 18.10.6.4(a) length, spaced per Table 18.10.6.5(b); no Ash. (b) unless Vu is less than lambda sqrt(f'c) Acv, horizontal bars ending at the edge hook around the edge bars or the edge bars get U-stirrups
+tab 18.10.6.5b | Tie spacing at an edge without a special element ?
+  lookup grade region -> ndb smax
+  row g60 near | 6 6
+  row g60 other | 8 8
+  row g80 near | 5 6
+  row g80 other | 6 6
+  row g100 near | 4 6
+  row g100 other | 6 6
+  note s is the lesser of ndb times the smallest primary bar and smax (in). near: within max(lw, Mu/4Vu) above and below a critical section
 sec 18.10.7 | Coupling beams ?
   note a beam between wall piers. When the clear span over the depth is less than 4, diagonal reinforcement may be required. This sheet names the shape and does not design the diagonals
 sec 18.10.8 | Wall piers ?

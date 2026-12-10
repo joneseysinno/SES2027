@@ -58,3 +58,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0038](0038-node-editor-graph-king.md) | The node editor draws lenses over the whole graph, on WebGPU, in n-D | Proposed 2026-12-10 |
 | [0039](0039-special-structural-wall.md) | Special structural wall: one wall, typed demands, ACI 318-19 | Accepted 2026-12-10 |
 | [0040](0040-wall-openings-and-loads.md) | Special structural wall: derived shear and moment, openings, f′c flagged | Accepted 2026-12-10 |
+| [0041](0041-special-wall-boundary-triggers.md) | Special wall: boundary elements only where 18.10.6 triggers them; ordinary edges get 18.10.6.5 ties | Accepted 2026-12-10 |

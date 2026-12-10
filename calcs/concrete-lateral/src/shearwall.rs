@@ -11,7 +11,7 @@ pub use ses_check::Step;
 use ses_check::{CalcError, Check, CodeRef};
 use ses_concrete::rebar::Bar;
 use ses_concrete::wall::{
-    BoundaryMethod, Demand, DirectionStrength, EndBars, SectionStrength, WallProblem,
+    BoundaryMethod, Demand, DirectionStrength, EdgeNeed, EndBars, SectionStrength, WallProblem,
     evaluate as wall_evaluate,
 };
 
@@ -19,7 +19,7 @@ use crate::describe::{self, GOVERNING};
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(2, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(3, 0, 0);
 
 const PORTS: &[Port] = &[Port::optional(
     "diaphragm",
@@ -209,10 +209,11 @@ impl SpecialWallInput {
             hx_in: 8.0,
             confinement_ft: 20.0,
             hu_ft: 12.0,
-            // 36 in gives the horizontal bar a confined core at f′c = 2500 psi,
-            // where ℓd is longer than it is at 5000 psi. Drift 0.020 puts c past
-            // ℓw/(600 δu/hw), so the displacement check still requires the zone.
-            drift: Some(0.020),
+            // At δu/hw = 0.010 the limit ℓw/(600 · 1.5 δu/hw) is 26.7 in and c
+            // is about 24.6 in, so no special element is triggered. The end bars
+            // are above 400/fy, so 18.10.6.5 ties are still checked. Raise the
+            // drift to see the special path (a test below does).
+            drift: Some(0.010),
             openings: Vec::new(),
             load_source: LoadSource::Point,
             vu_kips: 80.0,
@@ -247,6 +248,12 @@ pub struct ComboView {
     pub boundary_ratio: f64,
     pub development_ratio: f64,
     pub boundary_required: bool,
+    /// "special", "ordinary" or "none": what 18.10.6 asks of the edges.
+    #[serde(default)]
+    pub boundary_need: String,
+    /// The provision that decided the trigger, with its numbers.
+    #[serde(default)]
+    pub boundary_trigger: String,
     pub equilibrated: bool,
 }
 
@@ -324,6 +331,8 @@ pub fn evaluate(
             boundary_ratio: c.boundary.ratio,
             development_ratio: c.boundary.development_ratio,
             boundary_required: c.boundary.required,
+            boundary_need: need_label(c.boundary.need).into(),
+            boundary_trigger: trigger_text(&c.boundary),
             equilibrated: c.section.from_start.equilibrated || c.section.from_end.equilibrated,
         };
         steps.extend(combo_steps(6 + i, input, &answer, c));
@@ -656,11 +665,7 @@ fn combo_steps(
             "spacing D/C = {:.2} and {:.2}; {}",
             r.spacing_l_ratio,
             r.spacing_t_ratio,
-            if r.two_required {
-                "two curtains are required"
-            } else {
-                "one curtain is permitted"
-            }
+            two_curtains(i, r, a, c)
         ),
         Some(chk(r.ratio <= 1.0, "Web reinforcement", r.ratio)),
         if r.low_shear {
@@ -671,50 +676,11 @@ fn combo_steps(
             ""
         },
     );
+    let (trigger, detailing) = boundary_steps(n, i, c);
     let b = &c.boundary;
-    let method = match b.method {
-        BoundaryMethod::Displacement { delta, c_limit } => format!(
-            "displacement: δu/hw = {:.4}, c limit = {:.2} in",
-            delta, c_limit
-        ),
-        BoundaryMethod::Stress {
-            sigma,
-            sigma_need,
-            sigma_stop,
-        } => format!(
-            "stress: σ = {:.0} psi, need {:.0} psi, discontinue {:.0} psi",
-            sigma, sigma_need, sigma_stop
-        ),
-    };
     let (left, right) = (&b.ends[0], &b.ends[1]);
-    let boundary = step(
-        &format!("{n}.5"),
-        format!("Boundary elements — {}", c.name),
-        vec![
-            aci("18.10.6.2", "Displacement trigger"),
-            aci("18.10.6.3", "Stress trigger"),
-            aci("18.10.6.4", "Length, thickness and confinement height"),
-            aci("18.10.6.5", "Ordinary edge when ρ exceeds 400/fy"),
-            aci("Eq. 18.7.5.4a", "Confinement Ash"),
-            aci("18.7.5.3", "Tie spacing"),
-        ],
-        "length ≥ max(c − 0.1 ℓw, c/2); thickness ≥ hu/16; height ≥ max(ℓw, Mu/4Vu)",
-        &method,
-        &format!(
-            "left length {:.1}/{:.1} in, right {:.1}/{:.1} in, height {:.1} in required",
-            left.length_prov, left.length_req, right.length_prov, right.length_req, b.height_req
-        ),
-        Some(chk(b.ratio <= 1.0, "Boundary element", b.ratio)),
-        if b.required {
-            "Special boundary elements are required."
-        } else if b.ordinary {
-            "Special boundary elements are not required. An end with ρ above 400/fy still needs 18.7.5 ties."
-        } else {
-            "Special boundary elements are not required."
-        },
-    );
     let develop = step(
-        &format!("{n}.6"),
+        &format!("{n}.7"),
         format!("Development — {}", c.name),
         vec![
             aci("Eq. 25.4.2.4a", "Development length"),
@@ -733,7 +699,286 @@ fn combo_steps(
         )),
         "Lap class is reported, not designed. A splice is Class B (1.3 ℓd) unless it qualifies as Class A.",
     );
-    vec![flex, axial, shear, reinf, boundary, develop]
+    vec![flex, axial, shear, reinf, trigger, detailing, develop]
+}
+
+/// 18.10.6 in the order the code asks it: is a special element triggered
+/// (18.10.6.2 or 18.10.6.3), then what the edge needs (18.10.6.4 or 18.10.6.5).
+fn boundary_steps(
+    n: usize,
+    i: &SpecialWallInput,
+    c: &ses_concrete::wall::ComboReport,
+) -> (Step, Step) {
+    let b = &c.boundary;
+    let lw = i.lw_ft * 12.0;
+    let hw_lw = if lw > 0.0 { i.hw_ft * 12.0 / lw } else { 0.0 };
+    let verdict = if b.required {
+        "special boundary elements ARE required"
+    } else {
+        "special boundary elements are NOT required"
+    };
+    let trigger = match b.method {
+        BoundaryMethod::Displacement { delta, c_limit } => {
+            let entered = i.drift.unwrap_or(0.0);
+            let floor = if entered < 0.005 {
+                format!(" (entered {entered:.4}, raised to the 0.005 floor)")
+            } else {
+                String::new()
+            };
+            step(
+                &format!("{n}.5"),
+                format!("Boundary trigger, displacement method — {}", c.name),
+                vec![
+                    aci("18.10.6.1", "Two ways to decide: 18.10.6.2 or 18.10.6.3"),
+                    aci(
+                        "18.10.6.2",
+                        "Displacement method, hw/ℓw ≥ 2, one critical section",
+                    ),
+                ],
+                "Required where c ≥ ℓw / (600 · 1.5 δu/hw), with δu/hw ≥ 0.005",
+                &format!(
+                    "hw/ℓw = {hw_lw:.2} ≥ 2. δu/hw = {delta:.4}{floor}. c limit = {lw:.1} / (600 × 1.5 × {delta:.4}) = {c_limit:.2} in. c = {:.2} in (deeper of the two directions, at Pu and Mn)",
+                    b.c_max
+                ),
+                &format!(
+                    "c = {:.2} in {} {:.2} in: {verdict}{}",
+                    b.c_max,
+                    if b.required { "≥" } else { "<" },
+                    c_limit,
+                    if b.required {
+                        String::new()
+                    } else {
+                        format!(
+                            ". c may grow {:.2} in before the trigger",
+                            (c_limit - b.c_max).max(0.0)
+                        )
+                    }
+                ),
+                None,
+                "Why: at the design drift the wall rotates about its neutral axis. The deeper c is, the more strain the compression edge takes for the same rotation. 18.10.6.2 asks for confinement only when that edge strain could pass the crushing strain of plain concrete, so a lightly reinforced wall with a short c does not need it. The 1.5 on δu/hw is the 318-19 allowance for drift scatter. This method needs a wall that is continuous from the base to the top and designed for one critical section; if that is not true, leave δu/hw blank and the stress method is used.",
+            )
+        }
+        BoundaryMethod::Stress {
+            sigma,
+            sigma_need,
+            sigma_stop,
+        } => {
+            let why_stress = if hw_lw >= 2.0 - 1e-9 {
+                format!(
+                    "hw/ℓw = {hw_lw:.2} ≥ 2 but δu/hw is blank, so the stress method is used. Entering δu/hw from the analysis lets 18.10.6.2 decide instead; for a slender wall it is usually less conservative."
+                )
+            } else {
+                format!(
+                    "hw/ℓw = {hw_lw:.2} < 2, so 18.10.6.2 does not apply and the stress method is the code path."
+                )
+            };
+            step(
+                &format!("{n}.5"),
+                format!("Boundary trigger, stress method — {}", c.name),
+                vec![
+                    aci("18.10.6.1", "Two ways to decide: 18.10.6.2 or 18.10.6.3"),
+                    aci("18.10.6.3", "Stress method: 0.2 f′c on the gross section"),
+                ],
+                "σ = Pu/Ag + Mu·y/Ig (gross, linear elastic). Required where σ > 0.2 f′c; may stop where σ < 0.15 f′c",
+                &format!(
+                    "Pu = {:.1} kip, Mu = {:.1} kip-ft, σ = {sigma:.0} psi, 0.2 f′c = {sigma_need:.0} psi, 0.15 f′c = {sigma_stop:.0} psi",
+                    c.pu_lb / 1000.0,
+                    c.mu_lb_in / 12_000.0
+                ),
+                &format!(
+                    "σ = {sigma:.0} psi {} {sigma_need:.0} psi: {verdict}",
+                    if b.required { ">" } else { "≤" }
+                ),
+                None,
+                &format!(
+                    "{why_stress} Why: 0.2 f′c on an uncracked elastic section is a stand-in for a compression edge that will be worked hard in an earthquake. It is a screen, not a strain calculation, so it is more conservative than 18.10.6.2."
+                ),
+            )
+        }
+    };
+
+    let (left, right) = (&b.ends[0], &b.ends[1]);
+    let rho_line = format!(
+        "ρ at the ends: left {:.4}, right {:.4}; 400/fy = {:.4}",
+        left.rho, right.rho, b.rho_limit
+    );
+    let thin = if i.tw_in <= 8.0 + 1e-9 {
+        let t = i.tw_in;
+        let c_max_width = if lw > 0.0 { t * t / (0.025 * lw) } else { 0.0 };
+        format!(
+            " Thin wall (tw = {t:.1} in): if a special element were required here, b ≥ hu/16 holds only for hu ≤ {:.1} ft, 18.10.6.2(b)(ii) needs c ≤ tw²/(0.025 ℓw) = {c_max_width:.1} in, and hx ≤ 2b/3 = {:.1} in. A thin or ICF wall is normally proportioned to stay under the trigger. For ICF, tw is the concrete core; the foam is not structure.",
+            16.0 * t / 12.0,
+            2.0 * t / 3.0
+        )
+    } else {
+        String::new()
+    };
+    let hooks = if b.edge_hooks {
+        " Vu ≥ λ √f′c Acv, so horizontal bars that end at an edge without a special element need a standard hook around the edge bars, or the edge bars need U-stirrups of the same size and spacing spliced to the horizontals (18.10.6.5(b))."
+    } else if !b.required {
+        " Vu < λ √f′c Acv, so 18.10.6.5(b) does not ask for hooks or U-stirrups on the horizontal bars."
+    } else {
+        ""
+    };
+    let detailing = match b.need {
+        EdgeNeed::Special => {
+            let drift = match b.drift_capacity {
+                Some(d) => format!(
+                    " 18.10.6.2(b): b = {:.1} in against √(0.025 c ℓw) = {:.2} in, or δc/hw = {:.4} against 1.5 δu/hw = {:.4} (either one satisfies it; Vu stands in for Ve).",
+                    d.width, d.width_req, d.capacity, d.demand
+                ),
+                None => String::new(),
+            };
+            step(
+                &format!("{n}.6"),
+                format!("Special boundary element detailing — {}", c.name),
+                vec![
+                    aci(
+                        "18.10.6.4",
+                        "Length, width, hx, height of a special element",
+                    ),
+                    aci(
+                        "18.10.6.2",
+                        "Width or drift capacity when 18.10.6.2 governs",
+                    ),
+                    aci("Eq. 18.7.5.4a", "Confinement Ash"),
+                    aci("Eq. 18.7.5.4b", "Confinement Ash, minimum"),
+                    aci("18.7.5.3", "Tie spacing so"),
+                ],
+                "ℓbe ≥ max(c − 0.1ℓw, c/2); b ≥ hu/16 (and ≥ 12 in when hw/ℓw ≥ 2 and c/ℓw ≥ 3/8); hx ≤ min(14, 2b/3); s ≤ min(b/3, 6db, so); Ash/s ≥ Eq. 18.7.5.4; height ≥ max(ℓw, Mu/4Vu)",
+                &format!(
+                    "left ℓbe {:.1}/{:.1} in, b {:.1}/{:.1} in; right ℓbe {:.1}/{:.1} in, b {:.1}/{:.1} in (provided/required). hx ≤ {:.1} in, s ≤ {:.2} in.{}{drift}",
+                    left.length_prov,
+                    left.length_req,
+                    left.thickness,
+                    left.thickness_req,
+                    right.length_prov,
+                    right.length_req,
+                    right.thickness,
+                    right.thickness_req,
+                    left.hx_max.min(right.hx_max),
+                    left.spacing_max.min(right.spacing_max),
+                    if b.twelve_inch {
+                        " c/ℓw ≥ 3/8, so b ≥ 12 in."
+                    } else {
+                        ""
+                    }
+                ),
+                &format!(
+                    "Confined height {:.1} ft provided, {:.1} ft required. {rho_line}",
+                    i.confinement_ft,
+                    b.height_req / 12.0
+                ),
+                Some(chk(b.ratio <= 1.0, "Special boundary element", b.ratio)),
+                &format!(
+                    "The element is confined like a column so the edge can keep strain past crushing of unconfined concrete.{thin}"
+                ),
+            )
+        }
+        EdgeNeed::Ordinary => step(
+            &format!("{n}.6"),
+            format!("Edge ties without a special element — {}", c.name),
+            vec![
+                aci("18.10.6.5", "Edges where special elements are not required"),
+                aci("Table 18.10.6.5(b)", "Tie spacing at an ordinary edge"),
+                aci("18.7.5.2", "Hoop and crosstie layout, hx ≤ 14 in"),
+            ],
+            "Where ρ at an end > 400/fy: hoops or crossties per 18.7.5.2(a)-(e), hx ≤ 14 in, s per Table 18.10.6.5(b), over max(c − 0.1ℓw, c/2). No Ash is required.",
+            &format!(
+                "{rho_line}. Ties {} @ {:.1} in, hx {:.1} in. Left s ≤ {:.2} in, ties run {:.1} in from the edge; right s ≤ {:.2} in, ties run {:.1} in",
+                i.tie_bar.label(),
+                i.tie_spacing_in,
+                i.hx_in,
+                left.spacing_max,
+                left.length_req,
+                right.spacing_max,
+                right.length_req
+            ),
+            &format!(
+                "Not a special element. Ties are required at the {} only, because ρ there exceeds 400/fy",
+                match (left.confinement, right.confinement) {
+                    (true, true) => "both ends",
+                    (true, false) => "left end",
+                    _ => "right end",
+                }
+            ),
+            Some(chk(b.ratio <= 1.0, "Edge ties (18.10.6.5)", b.ratio)),
+            &format!(
+                "Why: heavily reinforced edge bars can buckle after they yield in compression, so they are tied even when the concrete does not need confining. The spacing is the near-critical-section value (6db and 6 in for Grade 60); 8db and 8 in is allowed farther up. ρ is taken over the end zone length entered on the sheet (see Fig. R18.10.6.5), so spreading the same bars over a longer zone can bring ρ under 400/fy.{hooks}{thin}"
+            ),
+        ),
+        EdgeNeed::None => step(
+            &format!("{n}.6"),
+            format!("Edge detailing — {}", c.name),
+            vec![aci(
+                "18.10.6.5",
+                "Edges where special elements are not required",
+            )],
+            "No special element, and ρ at each end ≤ 400/fy: no boundary ties are required",
+            &rho_line,
+            "Neither a special boundary element nor 18.10.6.5(a) ties are required",
+            Some(chk(true, "Edge detailing", 0.0)),
+            &format!("The tie inputs on this sheet are not used.{hooks}{thin}"),
+        ),
+    };
+    (trigger, detailing)
+}
+
+/// 18.10.2.2 with the reason, so a single-curtain ICF wall can see why.
+fn two_curtains(
+    i: &SpecialWallInput,
+    r: &ses_concrete::wall::ReinforcementReport,
+    a: &ses_concrete::wall::WallAnswer,
+    c: &ses_concrete::wall::ComboReport,
+) -> String {
+    let v2 = 2.0 * a.acv * i.lambda * i.fc_psi.max(0.0).sqrt();
+    let mut why = Vec::new();
+    if a.hw_over_lw >= 2.0 - 1e-9 {
+        why.push(format!("hw/ℓw = {:.2} ≥ 2", a.hw_over_lw));
+    }
+    if c.vu_lb > v2 {
+        why.push(format!(
+            "Vu = {:.1} kip > 2λ√f′c Acv = {:.1} kip",
+            c.vu_lb / 1000.0,
+            v2 / 1000.0
+        ));
+    }
+    if r.two_required {
+        format!("two curtains are required ({})", why.join("; "))
+    } else {
+        format!(
+            "one curtain is permitted (hw/ℓw = {:.2} < 2 and Vu ≤ 2λ√f′c Acv = {:.1} kip)",
+            a.hw_over_lw,
+            v2 / 1000.0
+        )
+    }
+}
+
+fn need_label(n: EdgeNeed) -> &'static str {
+    match n {
+        EdgeNeed::Special => "special",
+        EdgeNeed::Ordinary => "ordinary",
+        EdgeNeed::None => "none",
+    }
+}
+
+fn trigger_text(b: &ses_concrete::wall::BoundaryReport) -> String {
+    match b.method {
+        BoundaryMethod::Displacement { c_limit, .. } => format!(
+            "18.10.6.2: c = {:.1} in {} limit {:.1} in",
+            b.c_max,
+            if b.required { "≥" } else { "<" },
+            c_limit
+        ),
+        BoundaryMethod::Stress {
+            sigma, sigma_need, ..
+        } => format!(
+            "18.10.6.3: σ = {:.0} psi {} 0.2f′c = {:.0} psi",
+            sigma,
+            if b.required { ">" } else { "≤" },
+            sigma_need
+        ),
+    }
 }
 
 fn load_step(i: &SpecialWallInput, r: &forces::Resolved) -> Step {
@@ -821,6 +1066,7 @@ fn aci(loc: &str, title: &str) -> CodeRef {
     // These provisions are marked `?` in the library until a printed 318-19 is compared.
     r.confirm = loc.starts_with("18")
         || loc.starts_with("Eq. 18")
+        || loc.starts_with("Table 18")
         || loc.starts_with("21.2.4")
         || loc == "Table 11.6.1"
         || loc == "Eq. 25.4.2.4a";
@@ -1007,6 +1253,121 @@ mod tests {
             .map(|g| format!("{} {:.3}", g.label, g.ratio))
             .collect();
         assert!(over.is_empty(), "example exceeds: {}", over.join(", "));
+    }
+
+    fn icf() -> SpecialWallInput {
+        let mut i = SpecialWallInput::example();
+        i.hw_ft = 10.0;
+        i.lw_ft = 12.0;
+        i.tw_in = 6.0;
+        i.cover_in = 1.5;
+        i.curtains = Curtains::One;
+        i.vertical_bar = Bar::N5;
+        i.vertical_spacing_in = 12.0;
+        i.horizontal_bar = Bar::N4;
+        i.horizontal_spacing_in = 16.0;
+        let end = EndInput {
+            length_in: 16.0,
+            thickness_in: None,
+            count: 2.0,
+            bar: Bar::N5,
+        };
+        i.left = end.clone();
+        i.right = end;
+        i.vu_kips = 15.0;
+        i.drift = None;
+        i.hu_ft = 10.0;
+        i.include_self_weight = false;
+        i
+    }
+
+    #[test]
+    fn example_does_not_trigger_a_special_element_but_ties_its_heavy_ends() {
+        let r = evaluate(&SpecialWallInput::example(), None).unwrap();
+        let c = &r.combos[0];
+        assert!(!c.boundary_required, "{}", c.boundary_trigger);
+        assert_eq!(c.boundary_need, "ordinary");
+        assert!(c.boundary_trigger.starts_with("18.10.6.2"));
+        assert!(r.passes);
+    }
+
+    #[test]
+    fn more_drift_triggers_the_special_element_and_its_width_check() {
+        let mut i = SpecialWallInput::example();
+        i.drift = Some(0.020);
+        let r = evaluate(&i, None).unwrap();
+        let c = &r.combos[0];
+        assert!(c.boundary_required);
+        assert_eq!(c.boundary_need, "special");
+        let detail = r
+            .steps
+            .iter()
+            .find(|s| s.title.starts_with("Special boundary element detailing"))
+            .unwrap();
+        assert!(detail.subst.contains("√(0.025 c ℓw)"), "{}", detail.subst);
+        // 12 in is just under √(0.025 · 24.6 · 240) = 12.15 in, and δc/hw
+        // cannot reach 1.5 × 0.020, so 18.10.6.2(b) fails by about 1 percent.
+        assert!(
+            c.boundary_ratio > 1.0 && c.boundary_ratio < 1.05,
+            "{}",
+            c.boundary_ratio
+        );
+    }
+
+    #[test]
+    fn six_inch_icf_wall_needs_no_boundary_when_bars_are_spread() {
+        let r = evaluate(&icf(), None).unwrap();
+        let c = &r.combos[0];
+        assert!(!c.boundary_required, "{}", c.boundary_trigger);
+        assert!(c.boundary_trigger.starts_with("18.10.6.3"));
+        // 2 #5 over 16 in × 6 in is ρ = 0.0065, under 400/60000 = 0.0067.
+        assert_eq!(c.boundary_need, "none");
+        assert_eq!(c.boundary_ratio, 0.0);
+        let boundary = governing(&r)
+            .into_iter()
+            .find(|g| g.label == "Boundary")
+            .unwrap();
+        assert!(boundary.ok);
+        assert!(r.passes, "{:?}", governing(&r));
+    }
+
+    #[test]
+    fn six_inch_icf_wall_with_bunched_end_bars_gets_ordinary_ties_not_ash() {
+        let mut i = icf();
+        i.left.length_in = 6.0;
+        i.right.length_in = 6.0;
+        i.tie_bar = Bar::N3;
+        i.tie_spacing_in = 3.5;
+        i.hx_in = 4.0;
+        let r = evaluate(&i, None).unwrap();
+        let c = &r.combos[0];
+        assert!(!c.boundary_required);
+        assert_eq!(c.boundary_need, "ordinary");
+        // 6 db of a #5 is 3.75 in; 3.5 in ties pass with no Ash check.
+        assert!(c.boundary_ratio <= 1.0, "{}", c.boundary_ratio);
+        i.tie_spacing_in = 8.0;
+        let r = evaluate(&i, None).unwrap();
+        assert!((r.combos[0].boundary_ratio - 8.0 / 3.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_slender_icf_wall_shows_two_curtains_and_the_thin_wall_limits() {
+        let mut i = icf();
+        i.hw_ft = 20.0;
+        i.lw_ft = 8.0;
+        let r = evaluate(&i, None).unwrap();
+        let reinf = r
+            .steps
+            .iter()
+            .find(|s| s.title.starts_with("Web reinforcement —"))
+            .unwrap();
+        assert!(reinf.result.contains("hw/ℓw"), "{}", reinf.result);
+        let edge = r
+            .steps
+            .iter()
+            .find(|s| s.n.ends_with(".6") && s.n.starts_with('6'))
+            .unwrap();
+        assert!(edge.note.contains("Thin wall"), "{}", edge.note);
     }
 
     #[test]

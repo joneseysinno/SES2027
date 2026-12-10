@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1071 provisions, 241 equations (each with golden cases), 635 table rows.
+Library: 12 editions, 1074 provisions, 245 equations (each with golden cases), 641 table rows.
 
 ## ASCE 7-16
 
@@ -131,6 +131,7 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **Eq. 14.5.2.1a** Flexure, tension face controls: number or title
 - **18.2.5** Concrete in special moment frames and special structural walls: number or title
 - **18.2.6** Reinforcement in special seismic systems: number or title
+- **18.7.5.2** Configuration of transverse reinforcement: number or title
 - **18.7.5.3** Spacing of transverse reinforcement: number or title
 - **18.7.5.4** Amount of transverse reinforcement: number or title
 - **Eq. 18.7.5.4a** Confinement Ash, Ag/Ach term: number or title
@@ -142,10 +143,12 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **18.10.4.3** Longitudinal ratio when the wall is not slender: number or title
 - **18.10.4.4** Upper limit on nominal shear strength: number or title
 - **18.10.5** Design for flexure and axial force: number or title
+- **18.10.6.1** Two ways to decide on special boundary elements: number or title
 - **18.10.6.2** Displacement check for a single critical section: number or title
 - **18.10.6.3** Stress check when 18.10.6.2 is not used: number or title
 - **18.10.6.4** Detailing where special boundary elements are required: number or title
 - **18.10.6.5** Edges where special boundary elements are not required: number or title
+- **Table 18.10.6.5b** Tie spacing at an edge without a special element: number or title
 - **18.10.7** Coupling beams: number or title
 - **18.10.8** Wall piers: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title

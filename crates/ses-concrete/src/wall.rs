@@ -16,7 +16,10 @@ pub use loads::{
     net_wall, opening_forces, solid_elevation,
 };
 
-pub use boundary::{BoundaryEnd, BoundaryMethod, BoundaryReport, ash_over_s, boundary_report, so};
+pub use boundary::{
+    BoundaryEnd, BoundaryMethod, BoundaryReport, DriftCapacity, EdgeNeed, EndReport, ash_over_s,
+    boundary_report, displacement_c_limit, drift_capacity, drift_width, ordinary_tie_spacing, so,
+};
 pub use checks::{ReinforcementReport, development_length, reinforcement_report, rho_table_11_6};
 pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};
 pub use shear::{ShearInput, ShearReport, alpha_c, shear_report};
@@ -231,6 +234,7 @@ pub fn evaluate(p: &WallProblem) -> Result<WallAnswer, String> {
             horizontal_bar: p.horizontal_bar,
             horizontal_spacing: p.horizontal_spacing_in,
             lambda: p.lambda,
+            acv,
         });
         let phi_mn = weaker_phi_mn(&section);
         let flexure_ratio = if mu <= 1e-6 {
@@ -623,5 +627,34 @@ mod tests {
         close(c.section.from_start.pn, 200_000.0, 1e-4);
         assert!(a.rho_l > 0.0025 && a.rho_t > 0.0025);
         assert!(c.flexure_ratio.is_finite() && c.shear.ratio.is_finite());
+    }
+
+    #[test]
+    fn displacement_limit_carries_the_1_5_factor_and_the_floor() {
+        // ℓw / (600 · 1.5 · 0.01) for a 20 ft wall.
+        close(displacement_c_limit(240.0, 0.01), 240.0 / 9.0, 1e-12);
+        // δu/hw below 0.005 is raised to 0.005.
+        close(
+            displacement_c_limit(240.0, 0.001),
+            displacement_c_limit(240.0, 0.005),
+            1e-12,
+        );
+        close(drift_width(24.0, 240.0), 12.0, 1e-12);
+        // A deep c on a thin wall bottoms out at 0.015.
+        assert_eq!(drift_capacity(240.0, 6.0, 30.0, 0.0, 4000.0, 1440.0), 0.015);
+        let thick = drift_capacity(120.0, 24.0, 10.0, 0.0, 4000.0, 2880.0);
+        close(thick, (4.0 - 0.02 - 5.0 * 10.0 / 24.0) / 100.0, 1e-12);
+    }
+
+    #[test]
+    fn ordinary_tie_spacing_follows_table_18_10_6_5b() {
+        let n5 = Bar::N5.dia();
+        close(ordinary_tie_spacing(60_000.0, n5, true), 6.0 * n5, 1e-12);
+        close(ordinary_tie_spacing(60_000.0, n5, false), 8.0 * n5, 1e-12);
+        let n9 = Bar::N9.dia();
+        assert_eq!(ordinary_tie_spacing(60_000.0, n9, true), 6.0);
+        assert_eq!(ordinary_tie_spacing(60_000.0, n9, false), 8.0);
+        close(ordinary_tie_spacing(80_000.0, n5, true), 5.0 * n5, 1e-12);
+        close(ordinary_tie_spacing(100_000.0, n5, true), 4.0 * n5, 1e-12);
     }
 }

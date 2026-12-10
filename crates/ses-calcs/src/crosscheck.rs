@@ -451,7 +451,10 @@ fn sdpws_shearwall_tables_match_ses_wood() {
 #[test]
 fn special_wall_matches_aci_318_19() {
     use ses_concrete::rebar::Bar;
-    use ses_concrete::wall::{alpha_c, ash_over_s, rho_table_11_6, so};
+    use ses_concrete::wall::{
+        alpha_c, ash_over_s, displacement_c_limit, drift_capacity, drift_width, ordinary_tie_spacing,
+        rho_table_11_6, so,
+    };
     use std::collections::HashMap;
 
     fn eval(loc: &str, output: &str, vars: &[(&str, f64)]) -> f64 {
@@ -490,8 +493,14 @@ fn special_wall_matches_aci_318_19() {
     assert!(eq(vn, rust_vn), "{vn} vs {rust_vn}");
     let cap = eval("18.10.4.4", "Vnmax", &[("Acv", 100.0), ("fc", 4000.0)]);
     assert!(eq(cap, 8.0 * 100.0 * 4000.0_f64.sqrt()));
-    assert!(eq(eval("18.10.4.3", "flag", &[("hw", 2.0), ("lw", 1.0)]), 1.0));
-    assert!(eq(eval("18.10.4.3", "flag", &[("hw", 2.5), ("lw", 1.0)]), 0.0));
+    assert!(eq(
+        eval("18.10.4.3", "flag", &[("hw", 2.0), ("lw", 1.0)]),
+        1.0
+    ));
+    assert!(eq(
+        eval("18.10.4.3", "flag", &[("hw", 2.5), ("lw", 1.0)]),
+        0.0
+    ));
     let ash_a = eval(
         "Eq. 18.7.5.4a",
         "Ash_s",
@@ -519,8 +528,51 @@ fn special_wall_matches_aci_318_19() {
     ));
     assert!(eq(
         eval("18.10.6.2", "clim", &[("lw", 240.0), ("driftu", 0.01)]),
-        40.0
+        displacement_c_limit(240.0, 0.01)
     ));
+    assert!(eq(
+        eval("18.10.6.2", "bdrift", &[("c", 30.0), ("lw", 144.0)]),
+        drift_width(30.0, 144.0)
+    ));
+    for (lw, b, c, ve, fc, acv) in [
+        (120.0, 24.0, 10.0, 50_000.0, 4000.0, 2880.0),
+        (240.0, 6.0, 30.0, 0.0, 2500.0, 1440.0),
+    ] {
+        let lib = eval(
+            "18.10.6.2",
+            "dcap",
+            &[
+                ("lw", lw),
+                ("b", b),
+                ("c", c),
+                ("Ve", ve),
+                ("fc", fc),
+                ("Acv", acv),
+            ],
+        );
+        let rust = drift_capacity(lw, b, c, ve, fc, acv);
+        assert!(eq(lib, rust), "δc/hw: library {lib} rust {rust}");
+    }
+    assert!(eq(
+        eval(
+            "18.10.6.4",
+            "b12",
+            &[("hw", 480.0), ("lw", 240.0), ("c", 90.0)]
+        ),
+        12.0
+    ));
+    let spacing = lookup("ACI 318-19", "Table 18.10.6.5b");
+    for (fy, grade) in [(60_000.0, "g60"), (80_000.0, "g80"), (100_000.0, "g100")] {
+        for (near, region) in [(true, "near"), (false, "other")] {
+            let db = Bar::N5.dia();
+            let n = spacing.value(&[grade, region], "ndb").unwrap();
+            let cap = spacing.value(&[grade, region], "smax").unwrap();
+            assert!(
+                eq(ordinary_tie_spacing(fy, db, near), (n * db).min(cap)),
+                "{grade} {region}"
+            );
+        }
+    }
     assert!(eq(eval("18.10.6.2", "driftu", &[("drift", 0.001)]), 0.005));
     assert!(eq(
         eval(
@@ -539,8 +591,14 @@ fn special_wall_matches_aci_318_19() {
 
     let table = lookup("ACI 318-19", "Table 11.6.1");
     let (rl, rt) = rho_table_11_6(Bar::N5, 60_000.0);
-    assert_eq!(Some(rl), table.value(&["no5_or_smaller", "ge60000"], "rho_l"));
-    assert_eq!(Some(rt), table.value(&["no5_or_smaller", "ge60000"], "rho_t"));
+    assert_eq!(
+        Some(rl),
+        table.value(&["no5_or_smaller", "ge60000"], "rho_l")
+    );
+    assert_eq!(
+        Some(rt),
+        table.value(&["no5_or_smaller", "ge60000"], "rho_t")
+    );
     let (rl, rt) = rho_table_11_6(Bar::N6, 60_000.0);
     assert_eq!(Some(rl), table.value(&["larger_than_no5", "any"], "rho_l"));
     assert_eq!(Some(rt), table.value(&["larger_than_no5", "any"], "rho_t"));

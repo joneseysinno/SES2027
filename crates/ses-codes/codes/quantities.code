@@ -68,6 +68,7 @@ q member.drift | | Design displacement divided by wall height
 q strength.alpha_c | | Coefficient in the wall shear strength equation
 q concrete.sigma | psi | Extreme-fiber stress from factored loads on the gross section
 q ratio.flag | | One when a provision applies, otherwise zero
+q ratio.multiple | | A multiple of a bar diameter
 q member.lu | in | Unsupported length
 q member.lc | in | Effective length (k times unsupported length)
 q member.k | | Effective length factor
