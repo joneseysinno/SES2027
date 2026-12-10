@@ -438,7 +438,10 @@ greps for it.
     makes a project from it, and its views render, with no app code change.
 
 Next, not in this plan: timer `time.about`, invoice lines linked to the
-work they bill, RFIs, site visits, IFC export.
+work they bill, RFIs, site visits, and **exchange systems** (aj,
+2026-12-10): IFC, STEP and others, each a separate system built on top of
+the core that reads things through views and owns its own mapping; the
+core never carries a file format's names.
 
 ## 8. Spaces and edge kinds
 

@@ -73,7 +73,7 @@ Warning about two traps:
 | split a repeat (window) | one copy becomes its own record | **Skip instance** / **Make unique** | split |
 | `locked` (window) | relationship AI can't change | **Lock** | fix, ground, pin |
 | group (window) | gathered parts | **Group** (keep) | rigid set |
-| `in` (tree: opening in assembly) | opening in a host | **Hosted in**; stored so IFC can export voids + fills | in, opening in |
+| `in` (tree: opening in assembly) | opening in a host | **Hosted in** | in, opening in |
 | `on` (criteria parts) | upper sits on lower, gravity | **Bears on** (reverse: **Supports**) | on, sits on, rests on |
 | `attached` (criteria: porch roof on wall) | roof hung off a wall | **Attached to** (keep: Revit word) | ledgered to, attach |
 | `held` / `holds` (criteria) | beam holds a roof edge | **Supported by** / **Supports** | held by, carried by |
@@ -100,12 +100,14 @@ The words differ by program, and the same word means opposite things
    says which one it picked ("Coincident, facing = Mate in SES").
 (A per-person "I come from" tooltip profile was proposed and dropped:
 too much upkeep, aj 2026-12-10. Synonyms in the command box cover it.)
-3. **IFC words are the export names.** Hosted in becomes
-   `IfcRelVoidsElement` + `IfcRelFillsElement`; Bears on becomes
-   `IfcRelConnectsStructuralMember`; Part of becomes `IfcRelAggregates`;
-   Type becomes `IfcRelDefinesByType`; Abuts becomes
-   `IfcRelConnectsPathElements` (AtPath). SES can then hand a model to
-   Revit or Tekla without a translation table nobody maintains.
+3. **Exchange formats are separate systems on top** (aj, 2026-12-10).
+   IFC, STEP and later others (DXF, glTF ...) are each their own exporter
+   (and importer) built over the core, owning their own mapping table
+   (e.g. IFC: Hosted in → `IfcRelVoidsElement` + `IfcRelFillsElement`,
+   Bears on → `IfcRelConnectsStructuralMember`, Part of →
+   `IfcRelAggregates`, Type → `IfcRelDefinesByType`, Abuts →
+   `IfcRelConnectsPathElements`). The core vocabulary carries no format's
+   names; the IFC column in §2 is research for that future exporter.
 
 ## 5. How it fits the system core plan
 
@@ -121,7 +123,7 @@ a building and a turbine.
 ## 6. Steps (for Cursor, after aj picks)
 
 1. `ses_system::vocab`: one table of relationship meanings: id, SES
-   word, synonyms, IFC export name. Tests: every
+   word, synonyms. Tests: every
    relationship in criteria parts, the tree and the drafting window maps
    to exactly one entry (exhaustive match, like `Thing`).
 2. Rename UI labels only (no stored data changes: stored ids stay), US
@@ -130,4 +132,3 @@ a building and a turbine.
    code already treats them differently (`carries_only` on posts shows the
    need).
 4. Command box and search accept synonyms.
-5. IFC export names used by the future IFC export.
