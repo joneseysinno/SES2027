@@ -57,3 +57,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0037](0037-systems-core.md) | One system core; buildings, crane mats, turbines are libraries of data on it | Proposed 2026-12-10 |
 | [0038](0038-node-editor-graph-king.md) | The node editor draws lenses over the whole graph, on WebGPU, in n-D | Proposed 2026-12-10 |
 | [0039](0039-special-structural-wall.md) | Special structural wall: one wall, typed demands, ACI 318-19 | Accepted 2026-12-10 |
+| [0040](0040-wall-openings-and-loads.md) | Special structural wall: derived shear and moment, openings, f′c flagged | Accepted 2026-12-10 |

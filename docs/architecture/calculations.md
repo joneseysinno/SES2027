@@ -88,6 +88,13 @@ returns just the node, cheaply, for staleness checks; `publish_values`
 creates the project's shared value nodes on demand (projects saved before
 values were nodes).
 
+A method may also name one calc in its own input. The special structural
+wall's optional JSON port `diaphragm` is not a project-wide source. When
+`load_source` is `diaphragm`, evaluation reads `diaphragm_id`, loads that
+wood-diaphragm calc's result, and records a `calc.input` edge. The wall is
+stale when that calc's version moves or the calc is deleted. The method
+divides the stored ASD reaction; the store only passes the result through.
+
 ## Linking inputs to shared values
 
 A port hands a method a whole document. Most inputs are one number that

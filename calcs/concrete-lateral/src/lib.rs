@@ -3,8 +3,8 @@
 mod describe;
 mod shearwall;
 
-pub use describe::{schema, views};
+pub use describe::{detail_views, schedule, schema, views};
 pub use shearwall::{
-    Curtains, DemandRow, EndInput, ID, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step,
-    VERSION, evaluate, governing,
+    Curtains, EndInput, ID, LoadSource, OpeningInput, SpecialShearwall, SpecialWallInput,
+    SpecialWallResult, Step, VERSION, evaluate, governing,
 };

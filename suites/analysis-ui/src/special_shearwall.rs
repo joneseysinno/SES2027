@@ -2,15 +2,17 @@
 //! schema. The chips are the method's governing ratios.
 
 use calc_concrete_lateral::{
-    ID, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step, evaluate, governing, schema,
-    views,
+    ID, LoadSource, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step, detail_views,
+    evaluate, governing, schedule, schema, views,
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
-use ses_calc_ui::CalcForm;
+use ses_calc_ui::{CalcForm, SketchView};
 use ses_ui::{
-    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_sheet,
+    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_get_when, use_page_generation,
+    use_project_scope, use_sheet,
 };
+use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
@@ -106,8 +108,30 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
+    let scope = use_project_scope();
+    let diaphragms = use_get_when::<Vec<RunDto>>(move || {
+        let project = scope.map(|s| s()).unwrap_or_default();
+        if project.is_empty() {
+            None
+        } else {
+            Some(client::project_runs(project))
+        }
+    });
+
     let preview = use_sheet(generation, move || {
-        evaluate(&inp()).map_err(|e| e.to_string())
+        let input = inp();
+        let bound = diaphragms.read().as_ref().and_then(|result| {
+            result.as_ref().ok().and_then(|list| {
+                list.as_ref()?
+                    .iter()
+                    .find(|run| {
+                        run.calculator == "wood_diaphragm"
+                            && run.id.to_string() == input.diaphragm_id
+                    })
+                    .map(|run| run.result.clone())
+            })
+        });
+        evaluate(&input, bound.as_ref()).map_err(|e| e.to_string())
     });
     let i = inp();
     let live_result: Option<SpecialWallResult> = preview().ok();
@@ -117,6 +141,18 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         .map(special_shearwall_ratios)
         .unwrap_or_default();
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
+    let diaphragm_runs: Vec<RunDto> = diaphragms
+        .read()
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|list| list.as_ref())
+        .map(|list| {
+            list.iter()
+                .filter(|r| r.calculator == "wood_diaphragm")
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
 
     let on_commit = {
         let save = save.clone();
@@ -154,6 +190,15 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: gov,
                     views: views(&i),
+                    insert_into: "loading",
+                    insert: Some(rsx! {
+                        DiaphragmPick {
+                            inp,
+                            generation,
+                            runs: diaphragm_runs.clone(),
+                            line_label: i.line_label.clone(),
+                        }
+                    }),
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         SpecialShearwall.edit(&mut v, &path, val);
@@ -193,9 +238,15 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                         if let Some(result) = live_result.clone() {
                             match view() {
                                 ResultView::OnePage => rsx! {
+                                    WallPictures { input: i.clone() }
                                     WallOnePage { result: result.clone(), chips: ratio_chips.clone() }
                                 },
-                                ResultView::DetailSummary | ResultView::DetailResults => rsx! {
+                                ResultView::DetailSummary => rsx! {
+                                    WallPictures { input: i.clone() }
+                                    WallResultView { result: result.clone(), steps: true }
+                                },
+                                ResultView::DetailResults => rsx! {
+                                    WallPictures { input: i.clone() }
                                     WallResultView { result: result.clone(), steps: true }
                                 },
                             }
@@ -210,6 +261,9 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
 #[component]
 fn WallOnePage(result: SpecialWallResult, chips: Vec<RatioChip>) -> Element {
     rsx! {
+        for w in result.warnings.iter() {
+            Banner { tone: Tone::Warn, message: w.clone() }
+        }
         div { class: "verdict",
             span { class: if result.passes { "result-pass" } else { "result-fail" },
                 if result.passes { "PASSES" } else { "FAILS" }
@@ -244,6 +298,9 @@ fn summary_rows(result: &SpecialWallResult) -> Vec<(String, String)> {
 fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
     let verdict = if result.passes { "PASSES" } else { "FAILS" };
     rsx! {
+        for w in result.warnings.iter() {
+            Banner { tone: Tone::Warn, message: w.clone() }
+        }
         div { class: "verdict",
             span { class: if result.passes { "result-pass" } else { "result-fail" }, "{verdict}" }
         }
@@ -265,6 +322,31 @@ fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
                         td { class: "num", "{c.flexure_ratio:.2}" }
                         td { class: "num", "{c.shear_ratio:.2}" }
                         td { class: "num", "{c.boundary_ratio:.2}" }
+                    }
+                }
+            }
+        }
+        if !result.segments.is_empty() {
+            h3 { style: "margin-top:14px", "Piers and lintels" }
+            table { class: "checks",
+                thead { tr {
+                    th { "Segment" } th { "Shape" } th { "Vu" } th { "Mu" } th { "Pu" }
+                    th { "τ" } th { "σ max" } th { "σ min" } th { "Flexure" } th { "Shear" }
+                } }
+                tbody {
+                    for (ix, s) in result.segments.iter().enumerate() {
+                        tr { key: "seg-{ix}",
+                            td { "{s.name}" }
+                            td { "{s.shape}" }
+                            td { class: "num", "{s.vu_kips:.1}" }
+                            td { class: "num", "{s.mu_kip_ft:.1}" }
+                            td { class: "num", "{s.pu_kips:.1}" }
+                            td { class: "num", "{s.shear_stress_psi:.1}" }
+                            td { class: "num", "{s.sigma_max_psi:.0}" }
+                            td { class: "num", "{s.sigma_min_psi:.0}" }
+                            td { class: "num", "{s.flexure_ratio:.2}" }
+                            td { class: "num", "{s.shear_ratio:.2}" }
+                        }
                     }
                 }
             }
@@ -365,4 +447,103 @@ fn report_html(
     }
     h.push_str("</body></html>");
     h
+}
+
+#[component]
+fn WallPictures(input: SpecialWallInput) -> Element {
+    let pictures = detail_views(&input);
+    let rows = schedule(&input);
+    rsx! {
+        for v in pictures {
+            h3 { style: "margin: 8px 0 2px", "{v.title}" }
+            SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+        }
+        table { class: "checks",
+            thead { tr {
+                th { "Mark" } th { "Bar" } th { "Count or spacing" } th { "Length" } th { "Where" }
+            } }
+            tbody {
+                for (ix, row) in rows.iter().enumerate() {
+                    tr { key: "mark-{ix}",
+                        td { "{row.mark}" }
+                        td { "{row.bar}" }
+                        td { "{row.how}" }
+                        td { "{row.length}" }
+                        td { "{row.place}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The diaphragm run is a calc in this project, so the schema cannot list it.
+#[component]
+fn DiaphragmPick(
+    mut inp: Signal<SpecialWallInput>,
+    generation: Signal<u64>,
+    runs: Vec<RunDto>,
+    line_label: String,
+) -> Element {
+    let selected = inp.read().diaphragm_id.clone();
+    let hint = runs
+        .iter()
+        .find(|r| r.id.to_string() == selected)
+        .map(|run| line_hint(run, &line_label));
+    rsx! {
+        label { class: "field",
+            span { "Diaphragm run" }
+            select {
+                value: "{selected}",
+                onchange: move |e: Event<FormData>| {
+                    let v = e.value();
+                    let mut next = inp.peek().clone();
+                    next.diaphragm_id = v.clone();
+                    if !v.is_empty() {
+                        next.load_source = LoadSource::Diaphragm;
+                    }
+                    inp.set(next);
+                    bump_generation(generation);
+                },
+                option { value: "", "None" }
+                for run in runs.iter() {
+                    option { value: "{run.id}", "{run.title}" }
+                }
+            }
+        }
+        if let Some(hint) = hint {
+            p { class: "note", "{hint}" }
+        }
+    }
+}
+
+fn line_hint(run: &RunDto, label: &str) -> String {
+    let Some(lines) = run.result.get("lines").and_then(|v| v.as_array()) else {
+        return "This run has no wall lines.".into();
+    };
+    if label.trim().is_empty() {
+        let names: Vec<_> = lines
+            .iter()
+            .filter_map(|l| l.get("label").and_then(|v| v.as_str()))
+            .collect();
+        return if names.is_empty() {
+            "This run has no wall lines.".into()
+        } else {
+            format!("Wall lines: {}.", names.join(", "))
+        };
+    }
+    match lines
+        .iter()
+        .find(|l| l.get("label").and_then(|v| v.as_str()) == Some(label.trim()))
+    {
+        None => format!("No wall line named \"{}\".", label.trim()),
+        Some(line) => {
+            let lb = line
+                .get("reaction_lb")
+                .and_then(|v| v.as_f64())
+                .unwrap_or(0.0);
+            let g = line.get("governing").and_then(|v| v.as_str()).unwrap_or("");
+            format!("ASD reaction {:.0} lb, governing {g}.", lb.abs())
+        }
+    }
 }

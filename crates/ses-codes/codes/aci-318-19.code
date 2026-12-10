@@ -376,6 +376,10 @@ sec 18.10.6.5 | Edges where special boundary elements are not required ?
   expr rhobe = 400/fy
   golden fy=60000 -> rhobe=0.00666667
   note above this longitudinal ratio the boundary still needs 18.7.5 transverse reinforcement. Horizontal bars at a free edge need a standard hook
+sec 18.10.7 | Coupling beams ?
+  note a beam between wall piers. When the clear span over the depth is less than 4, diagonal reinforcement may be required. This sheet names the shape and does not design the diagonals
+sec 18.10.8 | Wall piers ?
+  note a vertical wall segment whose height over length is at least 2. This sheet names the shape. The column-like ties of a wall pier are not designed here
 
 ch 19 | Concrete: design and durability requirements
 sec 19.2 | Concrete design properties

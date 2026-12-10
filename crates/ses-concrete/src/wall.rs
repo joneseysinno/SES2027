@@ -2,17 +2,24 @@
 //!
 //! The section is strain compatibility with the Whitney block. Shear, web
 //! reinforcement and special boundary elements are checked at one factored
-//! section. Coupling beams, wall piers and openings are not part of this.
+//! section. Openings are cut into that diagram in `loads`: the section
+//! check is then run again on each pier and lintel by the method.
 
 mod boundary;
 mod checks;
+mod loads;
 mod section;
 mod shear;
+
+pub use loads::{
+    Cantilever, LintelForce, NetWall, OpeningForces, PierForce, RectOpening, check_openings,
+    net_wall, opening_forces, solid_elevation,
+};
 
 pub use boundary::{BoundaryEnd, BoundaryMethod, BoundaryReport, ash_over_s, boundary_report, so};
 pub use checks::{ReinforcementReport, development_length, reinforcement_report, rho_table_11_6};
 pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};
-pub use shear::{ShearReport, alpha_c, shear_report};
+pub use shear::{ShearInput, ShearReport, alpha_c, shear_report};
 
 use crate::rebar::Bar;
 

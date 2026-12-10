@@ -747,3 +747,148 @@ fn calcs_are_a_part_of_the_graph_view() {
     assert_eq!(part.links[0].role("source"), Some(criteria));
     assert!(store.link_kinds().iter().any(|d| d.covers(&part.links[0].kind)));
 }
+
+/// Reads whatever JSON was bound to the diaphragm port.
+struct Echo;
+
+const ECHO_PORTS: &[Port] = &[Port::optional("diaphragm", PortKind::Json, "Diaphragm")];
+
+impl Method for Echo {
+    fn id(&self) -> &'static str {
+        "test.echo"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Echo"
+    }
+    fn description(&self) -> &'static str {
+        "Reads a named diaphragm calc"
+    }
+    fn ports(&self) -> &'static [Port] {
+        ECHO_PORTS
+    }
+    fn blank(&self) -> Value {
+        json!({ "load_source": "point", "diaphragm_id": "" })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let reaction = inputs
+            .bound
+            .get("diaphragm")
+            .and_then(|v| v.get("reaction"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        Ok(Outcome::new(json!({ "reaction": reaction })))
+    }
+}
+
+/// Stands in for a wood diaphragm: the store accepts this id as the source.
+struct Source;
+
+impl Method for Source {
+    fn id(&self) -> &'static str {
+        "wood_diaphragm"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Diaphragm"
+    }
+    fn description(&self) -> &'static str {
+        "A stand-in diaphragm result"
+    }
+    fn blank(&self) -> Value {
+        json!({ "reaction": 0.0 })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let reaction = inputs
+            .value
+            .get("reaction")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        Ok(Outcome::new(json!({
+            "reaction": reaction,
+            "lines": [{ "label": "A", "reaction_lb": reaction, "governing": "0.7E (flexible)" }]
+        })))
+    }
+}
+
+#[test]
+fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
+    let w = World::new();
+    let registry = Registry::new().with(Echo).with(Source);
+    let store = CalcStore::new(w.graph.clone(), Arc::new(registry), w.feed.clone())
+        .with_source(Arc::new(Criteria(w.graph.clone())));
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+
+    let source = store
+        .create(
+            &eng,
+            project,
+            NewNode {
+                method: "wood_diaphragm".into(),
+                title: "Roof".into(),
+                input: Some(json!({ "reaction": 12.0 })),
+                links: None,
+            },
+        )
+        .unwrap();
+    let wall = store
+        .create(
+            &eng,
+            project,
+            NewNode {
+                method: "test.echo".into(),
+                title: "Wall".into(),
+                input: Some(json!({
+                    "load_source": "diaphragm",
+                    "diaphragm_id": source.id.to_string(),
+                })),
+                links: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(wall.result["reaction"], json!(12.0));
+    let binding = wall
+        .bindings
+        .iter()
+        .find(|b| b.port == "diaphragm")
+        .unwrap();
+    assert_eq!(binding.source, Some(source.id));
+    assert!(!wall.stale);
+    assert!(used_as_input(w.graph.as_ref(), &source.id).unwrap());
+
+    store
+        .save(
+            &eng,
+            source.id,
+            SaveNode {
+                title: "Roof".into(),
+                input: json!({ "reaction": 20.0 }),
+            },
+            ExpectVersion::default(),
+        )
+        .unwrap();
+    let stale = store.get(&eng, wall.id).unwrap();
+    assert!(stale.stale);
+
+    let fresh = store
+        .save(
+            &eng,
+            wall.id,
+            SaveNode {
+                title: "Wall".into(),
+                input: json!({
+                    "load_source": "diaphragm",
+                    "diaphragm_id": source.id.to_string(),
+                }),
+            },
+            ExpectVersion::default(),
+        )
+        .unwrap();
+    assert_eq!(fresh.result["reaction"], json!(20.0));
+    assert!(!fresh.stale);
+}

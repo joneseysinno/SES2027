@@ -10,8 +10,8 @@ use ses_calc::{
 };
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    ActivityLog, ChangeLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op,
-    Principal, SesError, SesResult, now_ms, spaces,
+    ActivityLog, ChangeLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op, Principal,
+    SesError, SesResult, now_ms, spaces,
 };
 
 mod legacy;
@@ -572,7 +572,9 @@ impl CalcStore {
             if out.contains_key(field.path) || !field.auto {
                 continue;
             }
-            let mut fits = values.iter().filter(|v| v.concept.as_deref() == Some(field.concept));
+            let mut fits = values
+                .iter()
+                .filter(|v| v.concept.as_deref() == Some(field.concept));
             if let (Some(only), None) = (fits.next(), fits.next()) {
                 out.insert(field.path.to_string(), only.node);
             }
@@ -705,6 +707,56 @@ impl CalcStore {
 
     // --- internals -------------------------------------------------------
 
+    /// The wall names a wood-diaphragm calc in `diaphragm_id`. That result
+    /// is the `diaphragm` port, and the edge makes the wall stale when the
+    /// diaphragm changes. A point load does not read it.
+    fn bind_diaphragm(
+        &self,
+        method: &dyn Method,
+        project: NodeRef,
+        input: &Value,
+        values: &mut BTreeMap<String, Value>,
+        bindings: &mut BTreeMap<String, BindingRec>,
+    ) -> SesResult<()> {
+        if !method.ports().iter().any(|p| p.name == "diaphragm") {
+            return Ok(());
+        }
+        if input.get("load_source").and_then(Value::as_str) != Some("diaphragm") {
+            return Ok(());
+        }
+        let Some(id) = input
+            .get("diaphragm_id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        else {
+            return Ok(());
+        };
+        let node: NodeRef = id
+            .parse()
+            .map_err(|_| SesError::Invalid("The diaphragm run id is not a calculation.".into()))?;
+        let (owner, rec) = self.load(node)?;
+        if owner != project {
+            return Err(SesError::Invalid(
+                "That diaphragm is on another project.".into(),
+            ));
+        }
+        if rec.calculator != "wood_diaphragm" {
+            return Err(SesError::Invalid("Link a wood diaphragm run.".into()));
+        }
+        let version = self.graph.version(&node)?;
+        values.insert("diaphragm".into(), rec.result);
+        bindings.insert(
+            "diaphragm".into(),
+            BindingRec {
+                lost: false,
+                source: Some(node),
+                version: Some(version),
+                revision: 0,
+            },
+        );
+        Ok(())
+    }
+
     fn evaluate(
         &self,
         method: &dyn Method,
@@ -724,12 +776,13 @@ impl CalcStore {
             let Some(v) = ses_codes::read_value(self.graph.as_ref(), node)? else {
                 continue;
             };
-            let number = ses_calc::units::convert(v.value, &v.unit, field.unit).ok_or_else(|| {
-                SesError::Invalid(format!(
-                    "{} is in {}, which cannot be read as {}.",
-                    v.label, v.unit, field.unit
-                ))
-            })?;
+            let number =
+                ses_calc::units::convert(v.value, &v.unit, field.unit).ok_or_else(|| {
+                    SesError::Invalid(format!(
+                        "{} is in {}, which cannot be read as {}.",
+                        v.label, v.unit, field.unit
+                    ))
+                })?;
             set_pointer(&mut input, path, Value::from(number))?;
             bindings.insert(
                 link_port(path),
@@ -743,6 +796,11 @@ impl CalcStore {
         }
         let input = &input;
         for port in method.ports() {
+            // A diaphragm is one chosen calc, named in the input, not the
+            // project's single source of that kind.
+            if port.name == "diaphragm" {
+                continue;
+            }
             let Some(source) = self.sources.iter().find(|s| s.kind() == port.kind) else {
                 continue;
             };
@@ -762,6 +820,7 @@ impl CalcStore {
                 },
             );
         }
+        self.bind_diaphragm(method, project, input, &mut values, &mut bindings)?;
         let outcome = self
             .registry
             .evaluate(method.id(), input, &values)
@@ -906,7 +965,19 @@ impl CalcStore {
                 // A linked input is current while the link still points at
                 // the same value node and that node has not moved.
                 Some(path) => links.iter().find(|(f, _)| f == path).map(|(_, n)| *n),
-                None => self.current(project, kind_of(&port), cache)?,
+                None => {
+                    if port == "diaphragm" {
+                        match b.source {
+                            Some(n) => match self.load(n) {
+                                Ok(_) => Some(n),
+                                Err(_) => None,
+                            },
+                            None => None,
+                        }
+                    } else {
+                        self.current(project, kind_of(&port), cache)?
+                    }
+                }
             };
             let stale = if b.lost || now != b.source {
                 true
@@ -1010,7 +1081,11 @@ fn link_edges(id: NodeRef, links: &[(String, NodeRef)], ops: &mut Vec<Op>) {
 fn set_pointer(root: &mut Value, path: &str, value: Value) -> SesResult<()> {
     let bad = || SesError::Internal(format!("bad link path '{path}'"));
     let mut at = root;
-    let mut parts = path.strip_prefix('/').ok_or_else(bad)?.split('/').peekable();
+    let mut parts = path
+        .strip_prefix('/')
+        .ok_or_else(bad)?
+        .split('/')
+        .peekable();
     while let Some(part) = parts.next() {
         let key = part.replace("~1", "/").replace("~0", "~");
         if !at.is_object() {
@@ -1021,7 +1096,9 @@ fn set_pointer(root: &mut Value, path: &str, value: Value) -> SesResult<()> {
             obj.insert(key, value);
             return Ok(());
         }
-        at = obj.entry(key).or_insert_with(|| Value::Object(Default::default()));
+        at = obj
+            .entry(key)
+            .or_insert_with(|| Value::Object(Default::default()));
     }
     Err(bad())
 }

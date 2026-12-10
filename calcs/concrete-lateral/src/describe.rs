@@ -1,6 +1,7 @@
 //! Inputs and pictures for the special structural wall. The generated page
-//! builds itself from this: one field per row, a section in the wall pod,
-//! an elevation in the boundary pod.
+//! builds itself from this: Wall, then Loading, then Construction. One field
+//! per row. The elevation shows the openings; the result tabs add the
+//! sections and the bar schedule.
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema};
@@ -57,16 +58,14 @@ pub fn schema() -> Schema {
     let bar_opts = bars();
     let groups = vec![
         Group::new("wall", "Wall")
-            .view("section")
-            .note("One rectangular wall. A boundary zone thicker than the web is a barbell; leave that thickness blank to use the web."),
-        Group::new("materials", "Materials"),
-        Group::new("web", "Web reinforcement"),
-        Group::new("boundary", "Boundary elements")
             .view("elevation")
-            .note("Each end may differ. While Symmetric is on, the right end follows the left."),
-        Group::new("demands", "Demands").note(
-            "Factored combinations at the critical section. Compression is positive. δu/hw and hu are properties of the wall, not of one combination.",
+            .note("One rectangular wall. Openings are measured from the left end and from the base. Openings that overlap are refused. Jamb bars are each side; lintel bars are the count above the opening and the count below it."),
+        Group::new("loading", "Loading").note(
+            "A point load is a strength-level shear. A blank height is the top of the wall. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic. Wall self-weight, when included, is Cs times the net concrete weight and is not inside the top force. Gravity axial is neglected unless Pu is entered.",
         ),
+        Group::new("construction", "Construction")
+            .view("section")
+            .note("The sheet checks the bars entered here. It does not search for a size. A boundary zone thicker than the web is a barbell; leave that thickness blank to use the web. While Symmetric is on, the right end follows the left. f′c below 3000 psi is used for the analysis and flagged: the drawings require the code minimum."),
     ];
     let inputs = vec![
         num("/hw_ft", "Height hw", "wall", "ft", Dim::Length)
@@ -80,46 +79,121 @@ pub fn schema() -> Schema {
             .symbol("tw")
             .sketch("tw"),
         num("/cover_in", "Clear cover", "wall", "in", Dim::Length).symbol("cover"),
+        InputSpec::new(
+            "/openings",
+            "Openings",
+            "wall",
+            Kind::Table {
+                columns: vec![
+                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
+                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/sill_ft", "Sill", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/width_ft", "Width", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/height_ft", "Height", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/jamb_count", "Jamb bars", "", Kind::number(Dim::Ratio, "")),
+                    InputSpec::new("/jamb_bar", "Jamb bar", "", Kind::choice(&bar_opts)),
+                    InputSpec::new("/lintel_count", "Lintel bars", "", Kind::number(Dim::Ratio, "")),
+                    InputSpec::new("/lintel_bar", "Lintel bar", "", Kind::choice(&bar_opts)),
+                ],
+                blank: json!({
+                    "name": "",
+                    "x_ft": 8.0,
+                    "sill_ft": 3.0,
+                    "width_ft": 4.0,
+                    "height_ft": 6.0,
+                    "jamb_count": 2.0,
+                    "jamb_bar": "N5",
+                    "lintel_count": 2.0,
+                    "lintel_bar": "N5"
+                }),
+            },
+        )
+        .code(aci("18.10.7", "Coupling beams"))
+        .code(aci("18.10.8", "Wall piers")),
+        choice(
+            "/load_source",
+            "Source",
+            "loading",
+            &[("point", "Point load"), ("diaphragm", "Diaphragm")],
+        )
+        .code(aci("18.10.3", "Factored shear from analysis")),
+        num("/vu_kips", "Point load Vu", "loading", "kips", Dim::Force)
+            .symbol("Vu")
+            .help("Strength-level shear, in the plane of the wall. Used when the source is a point load."),
+        opt(
+            "/load_height_ft",
+            "Load height",
+            "loading",
+            "ft",
+            Dim::Length,
+        )
+        .help("Blank: the top of the wall."),
+        InputSpec::new(
+            "/line_label",
+            "Wall line",
+            "loading",
+            Kind::Text { multiline: false },
+        )
+        .help("The line label on the linked diaphragm."),
+        InputSpec::new(
+            "/include_self_weight",
+            "Include seismic self-weight",
+            "loading",
+            Kind::Toggle,
+        ),
+        num("/cs", "Cs", "loading", "", Dim::Ratio)
+            .symbol("Cs")
+            .help("Seismic coefficient applied to the net wall weight."),
+        num(
+            "/unit_weight_pcf",
+            "Concrete unit weight",
+            "loading",
+            "pcf",
+            Dim::UnitWeight,
+        ),
+        opt("/pu_kips", "Pu", "loading", "kips", Dim::Force)
+            .symbol("Pu")
+            .help("Compression positive. Blank: gravity axial is neglected."),
         choice(
             "/curtains",
             "Curtains",
-            "wall",
+            "construction",
             &[("one", "One"), ("two", "Two")],
         )
         .code(aci("18.10.2.2", "Two curtains")),
-        num("/fc_psi", "f′c", "materials", "psi", Dim::Pressure)
+        num("/fc_psi", "f′c", "construction", "psi", Dim::Pressure)
             .symbol("f′c")
             .code(aci("18.2.5", "f′c for special walls")),
-        num("/fy_psi", "fy", "materials", "psi", Dim::Pressure)
+        num("/fy_psi", "fy", "construction", "psi", Dim::Pressure)
             .symbol("fy")
             .code(aci("18.2.6", "Longitudinal fy")),
-        num("/fyt_psi", "fyt", "materials", "psi", Dim::Pressure)
+        num("/fyt_psi", "fyt", "construction", "psi", Dim::Pressure)
             .symbol("fyt")
             .help("Unlink when the horizontal bars are a different grade."),
-        num("/lambda", "λ", "materials", "", Dim::Ratio).symbol("λ"),
-        choice("/vertical_bar", "Vertical bar", "web", &bar_opts),
+        num("/lambda", "λ", "construction", "", Dim::Ratio).symbol("λ"),
+        choice("/vertical_bar", "Vertical bar", "construction", &bar_opts),
         num(
             "/vertical_spacing_in",
             "Vertical spacing",
-            "web",
+            "construction",
             "in",
             Dim::Length,
         )
         .symbol("s")
         .code(aci("18.10.2.1", "Spacing not over 18 in")),
-        choice("/horizontal_bar", "Horizontal bar", "web", &bar_opts),
+        choice("/horizontal_bar", "Horizontal bar", "construction", &bar_opts),
         num(
             "/horizontal_spacing_in",
             "Horizontal spacing",
-            "web",
+            "construction",
             "in",
             Dim::Length,
         ),
-        InputSpec::new("/symmetric", "Symmetric ends", "boundary", Kind::Toggle),
+        InputSpec::new("/symmetric", "Symmetric ends", "construction", Kind::Toggle),
         num(
             "/left/length_in",
             "Left length",
-            "boundary",
+            "construction",
             "in",
             Dim::Length,
         )
@@ -131,24 +205,24 @@ pub fn schema() -> Schema {
         opt(
             "/left/thickness_in",
             "Left thickness",
-            "boundary",
+            "construction",
             "in",
             Dim::Length,
         )
         .help("Blank: the web thickness."),
-        num("/left/count", "Left bar count", "boundary", "", Dim::Ratio),
-        choice("/left/bar", "Left bar", "boundary", &bar_opts),
+        num("/left/count", "Left bar count", "construction", "", Dim::Ratio),
+        choice("/left/bar", "Left bar", "construction", &bar_opts),
         num(
             "/right/length_in",
             "Right length",
-            "boundary",
+            "construction",
             "in",
             Dim::Length,
         ),
         opt(
             "/right/thickness_in",
             "Right thickness",
-            "boundary",
+            "construction",
             "in",
             Dim::Length,
         )
@@ -156,16 +230,16 @@ pub fn schema() -> Schema {
         num(
             "/right/count",
             "Right bar count",
-            "boundary",
+            "construction",
             "",
             Dim::Ratio,
         ),
-        choice("/right/bar", "Right bar", "boundary", &bar_opts),
-        choice("/tie_bar", "Tie bar", "boundary", &bar_opts),
+        choice("/right/bar", "Right bar", "construction", &bar_opts),
+        choice("/tie_bar", "Tie bar", "construction", &bar_opts),
         num(
             "/tie_spacing_in",
             "Tie spacing",
-            "boundary",
+            "construction",
             "in",
             Dim::Length,
         )
@@ -173,24 +247,24 @@ pub fn schema() -> Schema {
         num(
             "/legs_through_thickness",
             "Legs through the thickness",
-            "boundary",
+            "construction",
             "",
             Dim::Ratio,
         ),
         num(
             "/legs_along_length",
             "Legs along the length",
-            "boundary",
+            "construction",
             "",
             Dim::Ratio,
         ),
-        num("/hx_in", "hx", "boundary", "in", Dim::Length)
+        num("/hx_in", "hx", "construction", "in", Dim::Length)
             .symbol("hx")
             .code(aci("18.7.5.3", "hx between legs")),
         num(
             "/confinement_ft",
             "Height of confinement",
-            "boundary",
+            "construction",
             "ft",
             Dim::Length,
         )
@@ -199,39 +273,16 @@ pub fn schema() -> Schema {
         num(
             "/hu_ft",
             "Unsupported height hu",
-            "boundary",
+            "construction",
             "ft",
             Dim::Length,
         )
         .symbol("hu")
         .sketch("hu"),
-        opt("/drift", "δu/hw", "demands", "", Dim::Ratio)
+        opt("/drift", "δu/hw", "construction", "", Dim::Ratio)
             .symbol("δu/hw")
             .help("Blank: the stress check is used, including when hw/ℓw ≥ 2.")
             .code(aci("18.10.6.2", "Not taken below 0.005")),
-        InputSpec::new(
-            "/demands",
-            "Combinations",
-            "demands",
-            Kind::Table {
-                columns: vec![
-                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
-                    InputSpec::new("/pu_kips", "Pu", "", Kind::number(Dim::Force, "kips"))
-                        .symbol("Pu"),
-                    InputSpec::new("/mu_kip_ft", "Mu", "", Kind::number(Dim::Moment, "kip-ft"))
-                        .symbol("Mu"),
-                    InputSpec::new("/vu_kips", "Vu", "", Kind::number(Dim::Force, "kips"))
-                        .symbol("Vu"),
-                ],
-                blank: json!({
-                    "name": "",
-                    "pu_kips": 0.0,
-                    "mu_kip_ft": 0.0,
-                    "vu_kips": 0.0
-                }),
-            },
-        )
-        .code(aci("18.10.3", "Factored shear from analysis")),
     ];
     Schema {
         groups,
@@ -374,9 +425,247 @@ fn elevation(i: &SpecialWallInput) -> Sketch {
             fill: Fill::Structure,
         });
     }
+    for (n, o) in i.openings.iter().enumerate() {
+        let x0 = o.x_ft.clamp(0.0, lw);
+        let x1 = (o.x_ft + o.width_ft).clamp(x0, lw);
+        let y0 = o.sill_ft.clamp(0.0, hw);
+        let y1 = (o.sill_ft + o.height_ft).clamp(y0, hw);
+        items.push(Item::Region {
+            id: format!("opening-{n}"),
+            points: rect(x0, y0, x1.max(x0 + 0.05), y1.max(y0 + 0.05)),
+            fill: Fill::Diagram,
+        });
+        items.push(Item::Label {
+            id: format!("mark-j-{n}"),
+            at: [x0, (y0 + y1) / 2.0],
+            text: format!("J{}", n + 1),
+            input: Some("/openings".into()),
+        });
+        items.push(Item::Label {
+            id: format!("mark-l-{n}"),
+            at: [(x0 + x1) / 2.0, y1],
+            text: format!("L{}", n + 1),
+            input: Some("/openings".into()),
+        });
+    }
+    let h_load = i.load_height_ft.unwrap_or(hw).clamp(0.0, hw);
+    let force = match i.load_source {
+        crate::shearwall::LoadSource::Point => format!("{:.0} kip", i.vu_kips),
+        crate::shearwall::LoadSource::Diaphragm => "diaphragm".into(),
+    };
+    items.push(Item::Arrow {
+        id: "vu".into(),
+        at: [0.0, h_load],
+        dir: [lw.max(1.0) * 0.15, 0.0],
+        text: force,
+        input: Some("/vu_kips".into()),
+    });
+    items.push(Item::Label {
+        id: "mark-v".into(),
+        at: [lw / 2.0, hw * 0.55],
+        text: "V1".into(),
+        input: Some("/vertical_bar".into()),
+    });
+    items.push(Item::Label {
+        id: "mark-bl".into(),
+        at: [left.max(0.2) / 2.0, hw * 0.3],
+        text: "BE-L".into(),
+        input: Some("/left/bar".into()),
+    });
     Sketch {
         items,
         warnings: Vec::new(),
+    }
+}
+
+/// One bar on the schedule. Lengths are clear lengths; hooks and laps are added in detailing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarMark {
+    pub mark: String,
+    pub bar: String,
+    pub how: String,
+    pub length: String,
+    pub place: String,
+}
+
+pub fn schedule(i: &SpecialWallInput) -> Vec<BarMark> {
+    let v_len = (i.hw_ft * 12.0 - 2.0 * i.cover_in).max(0.0) / 12.0;
+    let h_len = (i.lw_ft * 12.0 - 2.0 * i.cover_in).max(0.0) / 12.0;
+    let curtains = if i.curtains.count() == 2 {
+        "2 curtains"
+    } else {
+        "1 curtain"
+    };
+    let mut rows = vec![
+        BarMark {
+            mark: "V1".into(),
+            bar: i.vertical_bar.label(),
+            how: format!("{curtains} @ {:.0} in", i.vertical_spacing_in),
+            length: format!("{v_len:.2} ft"),
+            place: "Web, vertical".into(),
+        },
+        BarMark {
+            mark: "H1".into(),
+            bar: i.horizontal_bar.label(),
+            how: format!("{curtains} @ {:.0} in", i.horizontal_spacing_in),
+            length: format!("{h_len:.2} ft"),
+            place: "Web, horizontal".into(),
+        },
+        end_mark("BE-L", &i.left, v_len, "Left boundary"),
+        end_mark("BE-R", &i.right, v_len, "Right boundary"),
+        BarMark {
+            mark: "T".into(),
+            bar: i.tie_bar.label(),
+            how: format!(
+                "@ {:.0} in, {} through the thickness, {} along the length",
+                i.tie_spacing_in, i.legs_through_thickness, i.legs_along_length
+            ),
+            length: format!("{:.2} ft", i.confinement_ft.max(0.0)),
+            place: "Boundary ties".into(),
+        },
+    ];
+    for (n, o) in i.openings.iter().enumerate() {
+        let who = if o.name.trim().is_empty() {
+            format!("opening {}", n + 1)
+        } else {
+            o.name.trim().to_string()
+        };
+        rows.push(BarMark {
+            mark: format!("J{}", n + 1),
+            bar: o.jamb_bar.label(),
+            how: format!("{:.0} each side", o.jamb_count),
+            length: format!("{:.2} ft", o.height_ft.max(0.0)),
+            place: format!("Jambs of {who}"),
+        });
+        rows.push(BarMark {
+            mark: format!("LA{}", n + 1),
+            bar: o.lintel_bar.label(),
+            how: format!("{:.0}", o.lintel_count),
+            length: format!("{:.2} ft", o.width_ft.max(0.0)),
+            place: format!("Above {who}"),
+        });
+        rows.push(BarMark {
+            mark: format!("LB{}", n + 1),
+            bar: o.lintel_bar.label(),
+            how: format!("{:.0}", o.lintel_count),
+            length: format!("{:.2} ft", o.width_ft.max(0.0)),
+            place: format!("Below {who}"),
+        });
+    }
+    rows
+}
+
+fn end_mark(mark: &str, end: &crate::shearwall::EndInput, length_ft: f64, place: &str) -> BarMark {
+    BarMark {
+        mark: mark.into(),
+        bar: end.bar.label(),
+        how: format!("{:.0}", end.count),
+        length: format!("{length_ft:.2} ft"),
+        place: place.into(),
+    }
+}
+
+/// Elevation, base section, jamb section and schedule, for every result tab.
+pub fn detail_views(i: &SpecialWallInput) -> Vec<View> {
+    let mut views = views(i);
+    views.push(View {
+        id: "jamb".into(),
+        title: "Jamb".into(),
+        sketch: jamb(i),
+    });
+    views.push(View {
+        id: "schedule".into(),
+        title: "Bar schedule".into(),
+        sketch: schedule_sketch(i),
+    });
+    views
+}
+
+fn jamb(i: &SpecialWallInput) -> Sketch {
+    let tw = (i.tw_in / 12.0).max(0.05);
+    let cover = (i.cover_in / 12.0).clamp(0.0, tw / 3.0);
+    let opening = i.openings.first();
+    let depth = opening.map(|o| o.height_ft.max(0.5)).unwrap_or(4.0);
+    let items = vec![
+        Item::Region {
+            id: "jamb-wall".into(),
+            points: rect(0.0, 0.0, 1.5, tw),
+            fill: Fill::Concrete,
+        },
+        Item::Region {
+            id: "jamb-opening".into(),
+            points: rect(1.5, 0.0, 2.4, tw),
+            fill: Fill::Diagram,
+        },
+        Item::Line {
+            a: [0.2, cover],
+            b: [1.5 - cover, cover],
+            stroke: Stroke::Outline,
+        },
+        Item::Line {
+            a: [0.2, tw - cover],
+            b: [1.5 - cover, tw - cover],
+            stroke: Stroke::Outline,
+        },
+        Item::Line {
+            a: [1.5 - cover, cover],
+            b: [1.5 - cover, tw - cover],
+            stroke: Stroke::Outline,
+        },
+        Item::Label {
+            id: "jamb-hook".into(),
+            at: [1.15, tw / 2.0],
+            text: "hook at the opening".into(),
+            input: Some("/openings".into()),
+        },
+        Item::Dim {
+            id: "jamb-cover".into(),
+            a: [1.5, 0.0],
+            b: [1.5, cover.max(0.02)],
+            offset: 0.35,
+            text: format!("cover {:.2} in", i.cover_in),
+            input: Some("/cover_in".into()),
+        },
+        Item::Label {
+            id: "jamb-bars".into(),
+            at: [0.4, tw + 0.15],
+            text: match opening {
+                Some(o) => format!(
+                    "J {} {:.0} each side, height {depth:.1} ft",
+                    o.jamb_bar.label(),
+                    o.jamb_count
+                ),
+                None => "No opening: the hook is the free-edge detail".into(),
+            },
+            input: Some("/openings".into()),
+        },
+    ];
+    Sketch {
+        items,
+        warnings: vec![
+            "Clear lengths are on the schedule. Add hooks and laps when detailing.".into(),
+        ],
+    }
+}
+
+fn schedule_sketch(i: &SpecialWallInput) -> Sketch {
+    let rows = schedule(i);
+    let mut items = Vec::new();
+    for (n, row) in rows.iter().enumerate() {
+        let y = rows.len() as f64 - n as f64;
+        items.push(Item::Label {
+            id: format!("sched-{}", row.mark),
+            at: [0.0, y],
+            text: format!(
+                "{}  {}  {}  {}  {}",
+                row.mark, row.bar, row.how, row.length, row.place
+            ),
+            input: None,
+        });
+    }
+    Sketch {
+        items,
+        warnings: vec!["Mark, bar, count or spacing, clear length, where it goes.".into()],
     }
 }
 
@@ -453,7 +742,7 @@ mod tests {
         SpecialShearwall.edit(&mut v, "/symmetric", json!(true));
         assert_eq!(
             v.pointer("/right/length_in").and_then(Value::as_f64),
-            Some(24.0)
+            Some(36.0)
         );
     }
 }

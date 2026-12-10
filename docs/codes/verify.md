@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1069 provisions, 241 equations (each with golden cases), 635 table rows.
+Library: 12 editions, 1071 provisions, 241 equations (each with golden cases), 635 table rows.
 
 ## ASCE 7-16
 
@@ -146,6 +146,8 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **18.10.6.3** Stress check when 18.10.6.2 is not used: number or title
 - **18.10.6.4** Detailing where special boundary elements are required: number or title
 - **18.10.6.5** Edges where special boundary elements are not required: number or title
+- **18.10.7** Coupling beams: number or title
+- **18.10.8** Wall piers: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title

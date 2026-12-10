@@ -2,6 +2,11 @@
 
 Status: Accepted 2026-12-10
 
+[0040](0040-wall-openings-and-loads.md) supersedes the sentences below that
+say the engineer types Pu, Mu and Vu, and that openings, coupling beams and
+wall piers are out of this method. The section checks in this decision still
+stand.
+
 Context: SES had no in-plane concrete shear wall. The concrete math that
 existed is a single-layer Whitney beam, which is the wrong section for a
 wall, and ACI 318 Chapter 18 was only a title in the code library. IBC 2021
