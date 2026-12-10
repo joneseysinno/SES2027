@@ -1,6 +1,8 @@
 # 0038 The node editor draws lenses over the whole graph, on WebGPU, in n-D
 
-Status: Proposed 2026-12-10 (theory and plan only; plan in
+Status: Proposed 2026-12-10; aj decided: slice and stacked planes both at
+first, two windows with shared focus, axes declared by each suite starting
+with what analysis, drafting and planning need (theory and plan only; plan in
 [docs/plans/node-editor.md](../plans/node-editor.md))
 
 Context: aj: the node editor should be the visual graph king, connecting

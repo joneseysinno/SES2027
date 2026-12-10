@@ -1,7 +1,7 @@
 # Plan: the node editor is the visual graph king
 
-Status: **Theory and plan only, no code (aj, 2026-12-10).** Waiting for
-aj's OK. Decision record: [ADR 0038](../decisions/0038-node-editor-graph-king.md).
+Status: **Theory and plan only, no code (aj, 2026-12-10).** Questions
+answered by aj (§7); waiting for go on G1. Decision record: [ADR 0038](../decisions/0038-node-editor-graph-king.md).
 Builds on the [system core plan](system-core.md) (ADR 0037) and the
 drafting window (ADR 0024-0029).
 
@@ -240,7 +240,8 @@ can start before it, on today's lenses.
 * **G3. Scene route and change feed.** `/api/graph/view`; a saved view is
   a node (space 36 generalised). Tests: a calc save marks its node stale
   in the next scene.
-* **G4. Draw it on WebGPU (2D slice).** SDF cards, wires with bundling,
+* **G4. Draw it on WebGPU (flat slice and stacked suite planes, aj: both
+  at first).** SDF cards, wires with bundling,
   blobs, MSDF text, semantic zoom; offscreen pixel tests like `ses-wgpu`.
   Desktop: "Graph" tab replaces the SVG canvas behind a switch.
 * **G5. Edit through proposals.** Wire, unwire, open, Tab into a card;
@@ -251,8 +252,8 @@ can start before it, on today's lenses.
   thing; the suggested schedule from flow waves. Tests: on Rickert, the
   roof's card shows its checks, its sheets and its tasks; a footing task
   scheduled before the roof task is flagged.
-* **G7. n-D.** Axis map UI, rotate between axes (animated), slice slider,
-  stacked planes, dimension fog, filmstrip, focus + context. Tests in
+* **G7. n-D.** Axis map UI over the suites' declared axes (§7), rotate
+  between axes (animated), slice slider, dimension fog, filmstrip, focus + context. Tests in
   `ses-graphview` for each projection's maths.
 * **G8. Analysis sheets by wiring.** Method and value nodes, wiring ports
   makes `calc.input` / `calc.link` through the calc store, the printed
@@ -263,15 +264,26 @@ can start before it, on today's lenses.
 Later: billing nodes (time entries, invoice lines), code library nodes
 (ADR 0006 higraph) in the same window, other projects' graphs.
 
-## 7. Questions for aj
+## 7. Decided by aj (2026-12-10)
 
-* **Q1. Default look on open:** the flat slice (Blender-like, recommended
-  for daily work), or the stacked planes (the "whole project at a glance"
-  view)?
-* **Q2. One window or two?** The node editor and the drafting window share
-  the renderer and camera. Should they be one window with a toggle
-  (graph / model), or two windows that follow the same selection?
-  Recommended: two windows, shared focus, because people will want both
-  on screen at once.
-* **Q3.** Which axis do you want first after flow order and suite: time
-  (versions and schedule) or status?
+* **Default look: both at first.** G4 builds the flat slice *and* the
+  stacked suite planes; one key switches. Dimension fog, filmstrip and
+  focus + context stay in G7.
+* **Two windows** (node editor and drafting window), sharing the
+  selected thing (shared focus, system-core step 11 / G5).
+* **Axes: only what the three suites need, then grow.** Each suite brings
+  its own axes, declared like its node styles (the editor still knows no
+  domain):
+
+  | Suite | Axes it declares first |
+  | --- | --- |
+  | Analysis | flow order (waves); check status (not run, stale, fails, OK) |
+  | Drafting | containment (system > part); kind (is-a); free (pins) |
+  | Planning | schedule time (dates); task status (to do, doing, done, late) |
+  | All (the stacking axis) | suite |
+
+  Schedule time and task status are planning's, as aj said. Two near
+  cousins stay with the suite that owns the data: check status is
+  analysis's (a calc going stale is not a task), and version history (the
+  graph's own time, scrubbing what changed) is a later core axis, not a
+  planning one. Person, billing and code-library axes wait.
