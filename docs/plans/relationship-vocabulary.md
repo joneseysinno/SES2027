@@ -94,7 +94,7 @@ The words differ by program, and the same word means opposite things
 
 1. **One meaning, one stored id** (accepted, aj 2026-12-10). The graph stores the relationship's
    meaning (`rel.flush`), never a label. Labels are data.
-2. **Every relationship carries its synonyms** from the table above. The
+2. **Every relationship carries its synonyms** (accepted, aj 2026-12-10) from the table above. The
    command box and search accept any of them: type "coincident" or
    "concentric" or "mate" and SES offers the matching relationship, and
    says which one it picked ("Coincident, facing = Mate in SES").
