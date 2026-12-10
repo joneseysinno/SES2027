@@ -53,6 +53,12 @@ pub fn wood_diaphragm_ratios(result: &calc_wood_lateral::WoodDiaphragmResult) ->
     chips(calc_wood_lateral::diaphragm::governing(result))
 }
 
+pub fn special_shearwall_ratios(
+    result: &calc_concrete_lateral::SpecialWallResult,
+) -> Vec<RatioChip> {
+    chips(calc_concrete_lateral::governing(result))
+}
+
 pub fn wood_shearwall_ratios(result: &calc_wood_lateral::WoodShearwallResult) -> Vec<RatioChip> {
     chips(calc_wood_lateral::shearwall::governing(result))
 }

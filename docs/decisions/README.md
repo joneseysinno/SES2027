@@ -56,3 +56,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0036](0036-json-is-never-a-store.md) | JSON is never a store: records are links, tags and CBOR; prefs on the person; copy-and-convert migration | Accepted 2026-12-09 |
 | [0037](0037-systems-core.md) | One system core; buildings, crane mats, turbines are libraries of data on it | Proposed 2026-12-10 |
 | [0038](0038-node-editor-graph-king.md) | The node editor draws lenses over the whole graph, on WebGPU, in n-D | Proposed 2026-12-10 |
+| [0039](0039-special-structural-wall.md) | Special structural wall: one wall, typed demands, ACI 318-19 | Accepted 2026-12-10 |

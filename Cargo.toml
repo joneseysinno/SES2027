@@ -23,6 +23,7 @@ members = [
     "calcs/members",
     "calcs/retaining-wall",
     "calcs/wood-lateral",
+    "calcs/concrete-lateral",
     "crates/ses-criteria",
     "crates/ses-framing",
     "crates/ses-plan-read",
@@ -88,6 +89,7 @@ calc-crane-pad = { path = "calcs/crane-pad" }
 calc-members = { path = "calcs/members" }
 calc-retaining-wall = { path = "calcs/retaining-wall" }
 calc-wood-lateral = { path = "calcs/wood-lateral" }
+calc-concrete-lateral = { path = "calcs/concrete-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
 ses-framing = { path = "crates/ses-framing" }
 ses-plan-read = { path = "crates/ses-plan-read" }

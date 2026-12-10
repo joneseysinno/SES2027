@@ -5,6 +5,7 @@ pub mod detailing;
 pub mod flexure;
 pub mod rebar;
 pub mod shear;
+pub mod wall;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,

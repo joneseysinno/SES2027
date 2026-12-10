@@ -57,6 +57,17 @@ q section.aw | in² | Web area for shear
 q section.ae | in² | Effective net area
 q section.an | in² | Net area
 q section.lw | in | Wall length (horizontal)
+q section.hw | in | Height of a wall
+q section.ach | in² | Area of a confined core, to the outside of the transverse reinforcement
+q section.bc | in | Core dimension to the outside of the transverse reinforcement
+q section.hx | in | Spacing of laterally supported longitudinal bars
+q section.lbe | in | Horizontal length of a special boundary element
+q rebar.ash_s | in | Confinement reinforcement area per unit spacing
+q member.vu | lb | Factored shear force
+q member.drift | | Design displacement divided by wall height
+q strength.alpha_c | | Coefficient in the wall shear strength equation
+q concrete.sigma | psi | Extreme-fiber stress from factored loads on the gross section
+q ratio.flag | | One when a provision applies, otherwise zero
 q member.lu | in | Unsupported length
 q member.lc | in | Effective length (k times unsupported length)
 q member.k | | Effective length factor

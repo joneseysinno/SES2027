@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1043 provisions, 215 equations (each with golden cases), 635 table rows.
+Library: 12 editions, 1069 provisions, 241 equations (each with golden cases), 635 table rows.
 
 ## ASCE 7-16
 
@@ -117,19 +117,38 @@ Computed differences from ASCE 7-16:
 
 ## ACI 318-19
 
-Scope: every chapter outlined; chapters 5-7, 11, 13, 19-22, 24, 25 in depth for the SES calculators.
+Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
 
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
-- **Table 11.6.1** Minimum reinforcement for walls with in-plane Vu not over 0.04 phi f'c Acv: number or title
+- **Table 11.6.1** Minimum longitudinal and transverse wall reinforcement: number or title
 - **Eq. 11.8.3.1c** Cracked moment of inertia for slender walls: number or title
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
 - **13.3.7** Walls as grade beams and retaining walls: number or title
 - **13.3.7.3** Stem reinforcement development into the footing: number or title
 - **14.5.2.1** Nominal flexural strength of plain concrete: number or title
 - **Eq. 14.5.2.1a** Flexure, tension face controls: number or title
+- **18.2.5** Concrete in special moment frames and special structural walls: number or title
+- **18.2.6** Reinforcement in special seismic systems: number or title
+- **18.7.5.3** Spacing of transverse reinforcement: number or title
+- **18.7.5.4** Amount of transverse reinforcement: number or title
+- **Eq. 18.7.5.4a** Confinement Ash, Ag/Ach term: number or title
+- **Eq. 18.7.5.4b** Confinement Ash, minimum: number or title
+- **18.10.2.1** Distributed web reinforcement: number or title
+- **18.10.2.2** Two curtains of reinforcement: number or title
+- **18.10.3** Design forces: number or title
+- **18.10.4.1** Nominal in-plane shear strength: number or title
+- **18.10.4.3** Longitudinal ratio when the wall is not slender: number or title
+- **18.10.4.4** Upper limit on nominal shear strength: number or title
+- **18.10.5** Design for flexure and axial force: number or title
+- **18.10.6.2** Displacement check for a single critical section: number or title
+- **18.10.6.3** Stress check when 18.10.6.2 is not used: number or title
+- **18.10.6.4** Detailing where special boundary elements are required: number or title
+- **18.10.6.5** Edges where special boundary elements are not required: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
+- **21.2.4** Shear strength reduction factor for earthquake effects: number or title
+- **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
 - **Eq. 24.2.3.5a** Cracking moment: number or title
 - **Table 24.4.3.2** Minimum ratios of deformed shrinkage and temperature reinforcement to gross area: number or title
 - **Table 25.4.2.3** Simplified development length: number or title
