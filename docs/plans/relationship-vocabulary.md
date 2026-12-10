@@ -1,6 +1,9 @@
 # Relationship words: what SES says today vs what the industry says
 
-Status: **Research + proposal, waiting for aj.** Written 2026-12-10.
+Status: **Meanings accepted (aj, 2026-12-10).** The table is
+`ses_system::vocab` (one id, the screen word, the synonyms). The three
+older models map onto it. Renaming the labels on screen (step 2 below)
+is still waiting.
 Goal (aj): someone coming from SolidWorks, Onshape, Solid Edge, Creo,
 Inventor or Revit should not have to learn a new vocabulary.
 
@@ -123,7 +126,7 @@ a building and a turbine.
 ## 6. Steps (for Cursor, after aj picks)
 
 1. `ses_system::vocab`: one table of relationship meanings: id, SES
-   word, synonyms. Tests: every
+   word, synonyms. **Done with system-core step 1.** Tests: every
    relationship in criteria parts, the tree and the drafting window maps
    to exactly one entry (exhaustive match, like `Thing`).
 2. Rename UI labels only (no stored data changes: stored ids stay), US

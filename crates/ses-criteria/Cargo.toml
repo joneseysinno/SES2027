@@ -9,6 +9,7 @@ description = "IBC / IRC / ASCE 7 design criteria and load combinations"
 
 [dependencies]
 ses-building = { workspace = true }
+ses-system = { workspace = true }
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
 ses-codes = { workspace = true }

@@ -47,6 +47,30 @@ impl Relation {
         Self::ALL.into_iter().find(|r| r.id() == s)
     }
 
+    /// The core meaning, and whether this word points backward along it.
+    /// `held by` names the thing that is supported, so the other thing
+    /// supports it.
+    pub fn core(self) -> (ses_system::Meaning, bool) {
+        match self {
+            Self::SitsOn => (ses_system::Meaning::BearsOn, false),
+            Self::AttachedTo => (ses_system::Meaning::Attached, false),
+            Self::HeldBy => (ses_system::Meaning::Supports, true),
+            Self::Holds => (ses_system::Meaning::Supports, false),
+            Self::Beside => (ses_system::Meaning::Abuts, false),
+        }
+    }
+
+    /// Key in [`ses_system::LEGACY`].
+    pub fn legacy_source(self) -> &'static str {
+        match self {
+            Self::SitsOn => "criteria.on",
+            Self::AttachedTo => "criteria.attached",
+            Self::HeldBy => "criteria.held",
+            Self::Holds => "criteria.holds",
+            Self::Beside => "criteria.beside",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::SitsOn => "sits on",
@@ -434,6 +458,21 @@ impl Default for Porch {
 }
 
 /// Which way a side faces, for labels.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_editor_relation_is_one_core_meaning() {
+        for rel in Relation::ALL {
+            let hit = ses_system::legacy(rel.legacy_source()).expect(rel.legacy_source());
+            let (meaning, reversed) = rel.core();
+            assert_eq!(meaning, hit.meaning);
+            assert_eq!(reversed, hit.reversed);
+        }
+    }
+}
+
 pub fn ridge_label(a: Axis) -> &'static str {
     match a {
         Axis::X => "east-west",

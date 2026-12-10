@@ -1,5 +1,5 @@
 ---
-description: One system core; domains are data (ADR 0037, proposed)
+description: One system core; domains are data (ADR 0037)
 globs: crates/ses-system/**/*.rs,crates/ses-system-store/**/*.rs,crates/ses-building/**/*.rs,crates/ses-calc-store/**/*.rs,suites/draft/**/*.rs,suites/analysis/**/*.rs,suites/plan/**/*.rs,suites/project/**/*.rs
 alwaysApply: false
 ---

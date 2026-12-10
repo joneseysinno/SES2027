@@ -3,6 +3,11 @@
 One catalog, [`ses_building`](../../crates/ses-building/src/lib.rs). Why:
 [decision 0034](../decisions/0034-one-building-catalog.md).
 
+[Decision 0037](../decisions/0037-systems-core.md) keeps these names as the
+building library's typed names. The core
+([`ses-system`](system.md)) does not know them. Until that plan's library
+step, add a thing here as this page says.
+
 ## The words
 
 | Word | What it is |

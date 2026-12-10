@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/ses-building",
     "crates/ses-ports",
+    "crates/ses-system",
     "crates/ses-units",
     "crates/ses-shapes",
     "crates/ses-view",
@@ -67,6 +68,7 @@ opt-level = 3
 # Internal crates
 ses-building = { path = "crates/ses-building" }
 ses-ports = { path = "crates/ses-ports" }
+ses-system = { path = "crates/ses-system" }
 ses-units = { path = "crates/ses-units" }
 ses-view = { path = "crates/ses-view" }
 ses-wgpu = { path = "crates/ses-wgpu" }

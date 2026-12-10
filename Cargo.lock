@@ -5243,6 +5243,7 @@ dependencies = [
  "ses-codes",
  "ses-framing",
  "ses-plan-read",
+ "ses-system",
 ]
 
 [[package]]
@@ -5377,6 +5378,15 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "ses-check",
+]
+
+[[package]]
+name = "ses-system"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-units",
 ]
 
 [[package]]
@@ -5782,6 +5792,7 @@ dependencies = [
  "ses-graph",
  "ses-ports",
  "ses-shapes",
+ "ses-system",
  "ses-units",
  "ses-view",
  "suite-project",

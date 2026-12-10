@@ -1,6 +1,7 @@
 # Plan: one system core; buildings, crane mats and turbines are data on it
 
-Status: **Plan rev 3 (2026-12-10), waiting for aj's OK before Step 1.**
+Status: **Accepted (aj, 2026-12-10). Step 1 done** in `crates/ses-system`.
+Next is step 2 (kind libraries as data).
 Decision record: [ADR 0037](../decisions/0037-systems-core.md).
 Words: [relationship-vocabulary.md](relationship-vocabulary.md).
 
@@ -375,11 +376,13 @@ matching `docs/` file in the same PR. **No step may add a domain word
 (wall, beam, mat, header) to `ses-system` or `ses-system-store`;** a test
 greps for it.
 
-1. **Core model** (`crates/ses-system`). Things, kinds, levels,
+1. **Core model** (`crates/ses-system`). **Done 2026-12-10.** Things, kinds, levels,
    relationships, flows, types, roles, view queries; solver lifted from
    `suite_draft::design`; flow waves. Tests: a box-on-box design solves as
    the drafting window does today; a flow loop is flagged; waves are right
-   on a 3-level chain.
+   on a 3-level chain. The relationship table is `ses_system::vocab`, and
+   the three older models map onto it (`Relation::core`, `Rel::core`,
+   `RelKind::core`). Write-up: [architecture/system.md](../architecture/system.md).
 2. **Kind libraries as data.** New space (next free; 43 was free) for
    content-addressed kinds with `kind.is_a`; file import; building and
    lifting seed files. Tests: header is-a beam; a method for `beam`

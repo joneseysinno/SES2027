@@ -18,6 +18,47 @@ fn every_tree_kind_names_one_catalog_thing() {
     assert_eq!(draw::Level::Floor.thing(), Thing::Floor);
 }
 
+#[test]
+fn every_tree_relationship_is_one_core_meaning() {
+    let f = face("n", Face::Top);
+    let rels = [
+        Rel::Between {
+            a: f.clone(),
+            b: f.clone(),
+            past_a: String::new(),
+            past_b: String::new(),
+        },
+        Rel::Along {
+            face: f.clone(),
+            flush: Face::Outside,
+            offset: String::new(),
+        },
+        Rel::OffsetFrom {
+            face: f.clone(),
+            offset: "0".into(),
+            own: Face::Axis,
+        },
+        Rel::Repeats {
+            from: f.clone(),
+            spacing: "16".into(),
+            up_to: f.clone(),
+            first: String::new(),
+            range: None,
+        },
+        Rel::SitsOn { on: vec![f.clone()] },
+        Rel::Flush {
+            own: Face::Top,
+            with: f,
+            offset: String::new(),
+        },
+    ];
+    for rel in &rels {
+        let hit = ses_system::legacy(rel.legacy_source()).expect(rel.legacy_source());
+        assert_eq!(rel.core(), hit.meaning);
+        assert!(!hit.reversed);
+    }
+}
+
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol
 }

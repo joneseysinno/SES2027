@@ -2,6 +2,171 @@ use super::*;
 use ses_building::Rank;
 use ses_view::make::DrawPlane;
 
+fn len_in(d: &Design, text: &str) -> Length {
+    let t = text.trim();
+    if t.is_empty() {
+        Length::ZERO
+    } else {
+        ses_units::parse(t, d.units).unwrap_or_else(|e| panic!("\"{text}\": {e}"))
+    }
+}
+
+/// The same blocks, places and relationships, solved by the system core.
+fn core_solved(d: &Design) -> ses_system::Solved {
+    let things = d
+        .parts
+        .iter()
+        .map(|p| {
+            let Body::Block { x, y, z } = &p.body else {
+                panic!("{} is not a block", p.id);
+            };
+            let mut thing = ses_system::Thing::new(p.id.as_str(), "box", ses_system::Level::Part);
+            thing.body = ses_system::Body::new_box(len_in(d, x), len_in(d, y), len_in(d, z));
+            thing.place = p.place.as_ref().map(|pl| ses_system::Place {
+                on: ses_system::ThingId::new(pl.on.as_str()),
+                face: pl.face.name().into(),
+                at: [len_in(d, &pl.at[0]), len_in(d, &pl.at[1])],
+                gap: len_in(d, &pl.gap),
+                turn: pl.turn,
+                flip: pl.flip,
+                locked: pl.locked,
+            });
+            thing.rels = p
+                .rels
+                .iter()
+                .map(|r| ses_system::Constraint {
+                    meaning: r.kind.core(),
+                    own_face: r.own.name().into(),
+                    to: ses_system::ThingId::new(r.to.as_str()),
+                    face: r.face.name().into(),
+                    offset: len_in(d, &r.offset),
+                    locked: r.locked,
+                })
+                .collect();
+            thing
+        })
+        .collect();
+    let library = ses_system::Library::new(vec![ses_system::Kind::rectangular("box")]);
+    ses_system::solve(&ses_system::Model { things }, &library)
+}
+
+fn assert_same_boxes(d: &Design) {
+    let draft = d.solve();
+    let core = core_solved(d);
+    assert!(draft.flags.is_empty(), "{:?}", draft.flags);
+    let said: Vec<_> = core.flags.iter().map(|f| f.message.as_str()).collect();
+    assert!(core.flags.is_empty(), "{said:?}");
+    for i in 0..draft.poses.len() {
+        assert_eq!(core.poses[i].pos, draft.poses[i].pos, "{}", d.parts[i].id);
+        assert_eq!(core.poses[i].rot, draft.poses[i].rot, "{}", d.parts[i].id);
+        let Sized::Block(sz) = &draft.shapes[i].body else {
+            panic!("{} is not a block", d.parts[i].id);
+        };
+        assert_eq!(core.bodies[i].sizes(), *sz, "{}", d.parts[i].id);
+    }
+}
+
+#[test]
+fn the_core_places_boxes_as_the_window_does() {
+    let mut d = base();
+    let top = world(LVec3::new(Length::ZERO, Length::ZERO, ft(1)));
+    d.apply(&block(
+        Some("P1"),
+        top,
+        [Length::inches(6), Length::inches(3)],
+        [Length::inches(18), Length::inches(9)],
+        Length::inch_fraction(3, 4),
+    ))
+    .unwrap();
+    assert_same_boxes(&d);
+    if let Body::Block { z, .. } = &mut d.parts[0].body {
+        *z = "1'-6".into();
+    }
+    assert_same_boxes(&d);
+
+    let mut side = base();
+    let right = DrawPlane {
+        zero: LVec3::new(ft(4), Length::ZERO, Length::ZERO),
+        u: [0.0, 1.0, 0.0],
+        v: [0.0, 0.0, 1.0],
+    };
+    side.apply(&block(
+        Some("P1"),
+        right,
+        [Length::ZERO, Length::ZERO],
+        [ft(1), ft(1)],
+        -Length::inches(2),
+    ))
+    .unwrap();
+    assert_same_boxes(&side);
+
+    let mut flush = base();
+    flush
+        .apply(&block(
+            Some("P1"),
+            world(LVec3::new(Length::ZERO, Length::ZERO, ft(1))),
+            [Length::inches(6), Length::ZERO],
+            [Length::inches(18), Length::inches(6)],
+            Length::inches(1),
+        ))
+        .unwrap();
+    flush.parts[1].rels.push(Relate {
+        kind: RelKind::Flush,
+        own: Face::Left,
+        to: "P1".into(),
+        face: Face::Left,
+        offset: "0\"".into(),
+        locked: false,
+        source: Source::Typed,
+    });
+    assert_same_boxes(&flush);
+
+    let mut up = base();
+    up.apply(&block(
+        Some("P1"),
+        world(LVec3::new(Length::ZERO, Length::ZERO, ft(1))),
+        [Length::ZERO, Length::ZERO],
+        [ft(1), ft(1)],
+        Length::inches(1),
+    ))
+    .unwrap();
+    up.parts[1].rels.push(Relate {
+        kind: RelKind::UpTo,
+        own: Face::Right,
+        to: "P1".into(),
+        face: Face::Right,
+        offset: "0\"".into(),
+        locked: false,
+        source: Source::Typed,
+    });
+    assert_same_boxes(&up);
+}
+
+#[test]
+fn every_window_relationship_is_one_core_meaning() {
+    for kind in RelKind::ALL {
+        let hit = ses_system::legacy(kind.legacy_source()).unwrap();
+        assert_eq!(kind.core(), hit.meaning);
+        assert!(!hit.reversed);
+    }
+    assert_eq!(
+        ses_system::legacy(Place::LEGACY_SOURCE).unwrap().meaning,
+        ses_system::Meaning::Mates
+    );
+    assert_eq!(
+        ses_system::legacy(Repeat::LEGACY_SOURCE).unwrap().meaning,
+        ses_system::Meaning::Pattern
+    );
+    assert_eq!(
+        ses_system::legacy(crate::kinds::SITS_ON).unwrap().meaning,
+        ses_system::Meaning::Mates
+    );
+    assert_eq!(
+        ses_system::legacy(crate::kinds::MEMBER_OF).unwrap().meaning,
+        ses_system::Meaning::PartOf
+    );
+}
+
 #[test]
 fn a_group_level_is_a_catalog_rank() {
     assert_eq!(GroupLevel::System.rank(), Rank::System);

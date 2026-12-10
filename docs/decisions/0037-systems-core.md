@@ -1,9 +1,10 @@
 # 0037 One system core; domains are libraries of data on it
 
-Status: Proposed 2026-12-10; kinds as graph data with is-a drafters may change geometry (checks go stale), and check slots are
-made when a type is applied, decided by aj
-2026-12-10 (plan in
-[docs/plans/system-core.md](../plans/system-core.md))
+Status: Accepted 2026-12-10 (aj). Kinds are graph data with is-a. Drafters
+may change geometry, and every check that geometry touches goes stale.
+Check slots are made when a type is applied. Plan:
+[docs/plans/system-core.md](../plans/system-core.md). Step 1, the core
+model, is in `crates/ses-system`. Later steps stay one at a time.
 
 Context: aj wants every department linked where it needs to be (a beam
 linked to its drawing, calc and time), starting with the node editor,

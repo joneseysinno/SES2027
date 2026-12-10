@@ -143,6 +143,11 @@ pub struct Repeat {
     pub skip: Vec<u32>,
 }
 
+impl Repeat {
+    /// Key in [`ses_system::LEGACY`].
+    pub const LEGACY_SOURCE: &'static str = "design.repeat";
+}
+
 /// Parts that act as one, at a level: an element (a beam of flanges and a
 /// web, a lug with its cheek plates), an assembly (a floor, a spreader
 /// bar), a system (the floor system, the lifting device).
@@ -275,6 +280,11 @@ pub struct Place {
     pub source: Source,
 }
 
+impl Place {
+    /// Key in [`ses_system::LEGACY`]. A place is faces meeting.
+    pub const LEGACY_SOURCE: &'static str = "design.place";
+}
+
 /// What a second relationship pins (ADR 0029).
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
@@ -314,6 +324,24 @@ impl RelKind {
 
     pub fn from_name(s: &str) -> Option<RelKind> {
         RelKind::ALL.into_iter().find(|k| k.name() == s)
+    }
+
+    /// The one core meaning this relationship is.
+    pub fn core(self) -> ses_system::Meaning {
+        match self {
+            RelKind::Flush => ses_system::Meaning::Flush,
+            RelKind::UpTo => ses_system::Meaning::UpTo,
+            RelKind::Centred => ses_system::Meaning::Centered,
+        }
+    }
+
+    /// Key in [`ses_system::LEGACY`]. The stored name keeps the old spelling.
+    pub fn legacy_source(self) -> &'static str {
+        match self {
+            RelKind::Flush => "design.flush",
+            RelKind::UpTo => "design.up_to",
+            RelKind::Centred => "design.centred",
+        }
     }
 }
 

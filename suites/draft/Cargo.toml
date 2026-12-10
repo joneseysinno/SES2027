@@ -15,6 +15,7 @@ client = ["ses-ports/client"]
 [dependencies]
 ses-building = { workspace = true }
 ses-ports = { workspace = true }
+ses-system = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 ses-units = { workspace = true }

@@ -416,6 +416,30 @@ impl Rel {
         }
     }
 
+    /// The one core meaning this relationship is.
+    pub fn core(&self) -> ses_system::Meaning {
+        match self {
+            Rel::Between { .. } => ses_system::Meaning::Between,
+            Rel::Along { .. } => ses_system::Meaning::Along,
+            Rel::OffsetFrom { .. } => ses_system::Meaning::Offset,
+            Rel::Repeats { .. } => ses_system::Meaning::Pattern,
+            Rel::SitsOn { .. } => ses_system::Meaning::BearsOn,
+            Rel::Flush { .. } => ses_system::Meaning::Flush,
+        }
+    }
+
+    /// Key in [`ses_system::LEGACY`].
+    pub fn legacy_source(&self) -> &'static str {
+        match self {
+            Rel::Between { .. } => "tree.between",
+            Rel::Along { .. } => "tree.along",
+            Rel::OffsetFrom { .. } => "tree.offset_from",
+            Rel::Repeats { .. } => "tree.repeats",
+            Rel::SitsOn { .. } => "tree.sits_on",
+            Rel::Flush { .. } => "tree.flush",
+        }
+    }
+
     /// Every face it names.
     pub fn faces(&self) -> Vec<&FaceRef> {
         match self {
