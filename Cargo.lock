@@ -5244,6 +5244,7 @@ dependencies = [
  "ses-framing",
  "ses-plan-read",
  "ses-system",
+ "ses-units",
 ]
 
 [[package]]
@@ -5795,6 +5796,8 @@ dependencies = [
  "ses-framing",
  "ses-graph",
  "ses-ports",
+ "ses-system",
+ "ses-system-store",
  "tempfile",
  "tracing",
 ]

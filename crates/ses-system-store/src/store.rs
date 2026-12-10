@@ -66,6 +66,7 @@ impl<'a> Store<'a> {
 
     /// The system's current revision (0 when it was never saved).
     pub fn revision(&self, project: NodeRef) -> SesResult<u64> {
+        self.graph.declare(crate::SPACES)?;
         Ok(self.graph.version(&head_node(project))?)
     }
 
@@ -86,6 +87,23 @@ impl<'a> Store<'a> {
         root: Option<&ThingId>,
         model: &Model,
         flows: &[Flow],
+    ) -> SesResult<Saved> {
+        self.save_then(who, project, base, root, model, flows, |_| Ok(Vec::new()))
+    }
+
+    /// [`Store::save`], plus the suite's own ops in the same write: `then`
+    /// gets each thing's node (new ones included) and answers ops that
+    /// link the suite's nodes to them. Nothing is written if it fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_then(
+        &self,
+        who: &Principal,
+        project: NodeRef,
+        base: u64,
+        root: Option<&ThingId>,
+        model: &Model,
+        flows: &[Flow],
+        then: impl FnOnce(&BTreeMap<ThingId, NodeRef>) -> SesResult<Vec<Op>>,
     ) -> SesResult<Saved> {
         authorize(self.graph, who, project, true, self.trusted)?;
         let _lock = self.graph.command();
@@ -171,7 +189,10 @@ impl<'a> Store<'a> {
             }
         }
         let writes = ops.len();
-        if writes > 0 {
+        let extra = then(&ids)?;
+        if writes == 0 && !extra.is_empty() {
+            self.graph.apply(extra)?;
+        } else if writes > 0 {
             let saves = self
                 .graph
                 .get_cbor::<HeadRec>(&head)?
@@ -181,6 +202,7 @@ impl<'a> Store<'a> {
                 version: base,
             }];
             all.extend(ops);
+            all.extend(extra);
             all.push(Op::put_cbor(head, &HeadRec { saves: saves + 1 })?);
             self.graph.apply(all)?;
         }
@@ -205,6 +227,8 @@ impl<'a> Store<'a> {
     /// The project system. Things are ordered by id.
     pub fn load(&self, who: &Principal, project: NodeRef) -> SesResult<Saved> {
         authorize(self.graph, who, project, false, self.trusted)?;
+        // A suite may read before anything declared the store's spaces.
+        self.graph.declare(crate::SPACES)?;
         let _lock = self.graph.command();
         let found = members(self.graph, project)?;
         let mut roots = Vec::new();

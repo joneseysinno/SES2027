@@ -408,7 +408,11 @@ greps for it.
    (formulas) stays in properties; the core gets the worked-out numbers.
    Old designs are copied on start and their ids still open. See
    [architecture/system.md](../architecture/system.md).
-5. **Building on the store.** Criteria parts (24) and the tree (32-37)
+5. **Building on the store. Criteria part done 2026-12-10.** Criteria parts are
+   things (kind from the building library), a save keeps every `NodeRef`,
+   relationships are core edges, drafting reads the building typed from the
+   store, tree parents link to part nodes. Still to do: the tree's own nodes
+   (32-37) as things, and the `BuildingSource` write side. Criteria parts (24) and the tree (32-37)
    become things from the building library; criteria *links to* the
    building; `BuildingSource` typed (no JSON) or retired; tree parents are
    `NodeRef`s. Snow, wind, seismic read blocks (a projection). Tests: no

@@ -646,7 +646,7 @@ fn model_within(model: &Model, thing: &ThingId, ancestor: &ThingId) -> bool {
 
 /// Who moves old designs on start: the server itself. The store is asked
 /// as a trusted suite, so the name is only for the record.
-fn service_principal() -> Principal {
+pub(super) fn service_principal() -> Principal {
     Principal {
         person: NodeRef::new(spaces::PERSON.id, 0),
         name: "SES".into(),

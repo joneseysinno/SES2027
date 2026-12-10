@@ -1162,3 +1162,103 @@ fn a_joist_floor_reopens_identical() {
     assert_eq!(joist.rels.len(), 2);
     assert_eq!(joist.body.sizes()[2], ses_units::Length::inch_fraction(37, 4));
 }
+
+/// System-core step 5: the building is things in the system store. The
+/// drafting window reads it from there (no port), a tree node whose
+/// parent is a building part is linked to that part's node, and Rickert
+/// draws the same as from the port.
+#[test]
+fn the_tree_hangs_off_the_building_things_and_rickert_draws_the_same() {
+    use ses_criteria::parts::things;
+    let mut w = world();
+    let (eng, dft, project) = job(&w);
+    // The sheets as drawn from the port, before the building is things.
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone())
+        .with_building(Arc::new(Rickert));
+    let (building, tree) = crate::tree::rickert::rickert();
+    w.draft
+        .save_tree(
+            &dft,
+            project,
+            SaveTree {
+                revision: 0,
+                tree: tree.clone(),
+                view: None,
+            },
+        )
+        .unwrap();
+    let before = w.draft.sheet_svg(&eng, project, "S-1").unwrap();
+
+    // The criteria put the building in the system store.
+    let store = ses_system_store::Store::trusted(w.graph.as_ref());
+    let root = ses_system::ThingId::new("new:project");
+    let mut model = ses_system::Model {
+        things: vec![ses_system::Thing::new(
+            root.clone(),
+            "project",
+            ses_system::Level::System,
+        )],
+    };
+    let b = ses_system::ThingId::new("new:building");
+    model.things.extend(things::to_things(
+        &building,
+        &b,
+        Some(&root),
+        &Default::default(),
+    ));
+    store
+        .save(&eng, project, 0, Some(&root), &model, &[])
+        .unwrap();
+    // No port now: the window reads the things.
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone());
+    let got = w.draft.get_tree(&dft, project).unwrap();
+    let read: ses_criteria::parts::Structure =
+        serde_json::from_value(got.building.unwrap()).unwrap();
+    // Framing systems stay the criteria's nodes; drafting does not read
+    // them.
+    let mut bare = building.clone();
+    bare.systems.clear();
+    assert_eq!(read, bare);
+    assert_eq!(got.tree, tree);
+    assert_eq!(w.draft.sheet_svg(&eng, project, "S-1").unwrap(), before);
+
+    // Saving the tree links its nodes to the building parts by node.
+    w.draft
+        .save_tree(
+            &dft,
+            project,
+            SaveTree {
+                revision: got.revision,
+                tree: tree.clone(),
+                view: None,
+            },
+        )
+        .unwrap();
+    let saved = store.load(&eng, project).unwrap();
+    let bid = saved
+        .model
+        .things
+        .iter()
+        .find(|t| t.kind.as_str() == things::KIND)
+        .unwrap()
+        .id
+        .clone();
+    let parts = things::marks(&bid, &saved.model);
+    let on_part = tree
+        .nodes
+        .iter()
+        .find(|n| parts.contains_key(&n.parent))
+        .expect("a tree node hangs off a building part");
+    let part: NodeRef = parts[&on_part.parent].as_str().parse().unwrap();
+    let children = w
+        .graph
+        .edges_at(&part, Some(crate::kinds::CHILD_OF))
+        .unwrap();
+    assert!(
+        children.iter().any(|e| e.role("parent") == Some(part)),
+        "{} is linked to {}",
+        on_part.id,
+        on_part.parent
+    );
+    assert_eq!(w.draft.get_tree(&dft, project).unwrap().tree, tree);
+}

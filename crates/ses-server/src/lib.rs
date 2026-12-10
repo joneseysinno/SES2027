@@ -188,6 +188,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             .with_changes(changes.clone())
             .with_building(analysis.clone()),
     );
+    // Buildings saved before system-core step 5 are copied into their
+    // project's system once (the old part nodes stay).
+    match suite_analysis::server::move_buildings(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("moved {n} criteria buildings into the system store"),
+        Err(e) => tracing::warn!("could not move old criteria buildings: {e}"),
+    }
     // Designs saved before system-core step 4 are copied into their
     // project's system once (the old records stay).
     match draft.move_designs() {

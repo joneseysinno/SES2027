@@ -11,6 +11,9 @@ const SPACES: &[SpaceDecl] = &[
     spaces::CODE_LIBRARY,
     spaces::CODE_CHECK,
     spaces::BUILDING_PART,
+    // The building is things (system-core step 5); the system store writes these.
+    spaces::SYSTEM_THING,
+    spaces::SYSTEM_HEAD,
     spaces::SITE_SURVEY,
     spaces::SITE_OBSERVATION,
     spaces::TERRAIN_GRID,

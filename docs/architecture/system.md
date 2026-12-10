@@ -123,6 +123,39 @@ project's system. The old nodes stay, and the new design records
 `moved_from`. An old design id still opens the moved design, and a second
 start copies nothing.
 
+## The criteria building is things (step 5)
+
+The criteria keep their building in the system store. The building is
+one thing (kind `building`) under the project's root. Each part is a thing
+whose kind comes from the building library (`wall`, `roof`, `floor`,
+`foundation`, `support/footing`, `system/beam`, `system/post-line`).
+The part's id (`roof-1`) is its mark. A criteria save keeps every part's
+node; only the parts whose numbers changed get a new version.
+[`ses_criteria::parts::things`](../../crates/ses-criteria/src/parts/things.rs)
+does the conversion both ways.
+
+* A part's numbers are properties, in Rust's shortest exact form, so
+  they read back bit for bit.
+* Each relationship is a core edge: sits on is `rel.bears_on` (one per
+  part below), attached is `rel.attached`, held by is `rel.supports` from
+  the support to the part, beside is `rel.abuts`. The numbers and the
+  list order are a `link.NNNN` property on the part it places.
+* The criteria node reads the building through `criteria.building`.
+  The criteria record, the things and the criteria's own links (framing
+  systems as `part.system`, roof steps as `part.adjoins`) are one write:
+  `Store::save_then` lets a suite add its ops to the store's save.
+* Criteria saved before step 5 keep their own `criteria.part` nodes. On
+  start the server copies each current building once
+  (`move_buildings`). Older criteria revisions now read the current
+  building; the ledger keeps every earlier version of each thing.
+
+Drafting reads the building from the store as a typed `Structure`; the
+`BuildingSource` port is used only for a project the server has not
+moved yet, and to change the building (the criteria's rules stay in
+charge). A tree node whose parent is a building part links to that part's
+node by `draft.child_of`. The tree's own nodes stay in spaces 32 to 37
+for now.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the
