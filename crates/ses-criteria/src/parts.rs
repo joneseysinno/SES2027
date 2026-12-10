@@ -33,6 +33,7 @@ pub mod edit;
 pub mod framing;
 pub mod plan_import;
 pub mod starters;
+pub mod things;
 
 pub use framing::{FloorFraming, SystemOn};
 pub use plan_import::PlanProposal;

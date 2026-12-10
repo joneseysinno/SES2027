@@ -1,11 +1,11 @@
 //! What the renderer draws. Plain data, rebuilt on every change.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ses_ports::{EdgeId, NodeRef};
 
 use crate::decl::{Badge, PortInfo};
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,
@@ -34,7 +34,7 @@ impl Rect {
 
 /// One node drawn as a card. `rect` is on the canvas of its plane, in
 /// absolute canvas units (children of an open card sit inside its rect).
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Card {
     pub node: NodeRef,
     pub title: String,
@@ -64,7 +64,7 @@ pub struct Card {
 }
 
 /// One end of a wire: a card, and the port it lands on if it has one.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WireEnd {
     pub card: NodeRef,
     pub port: Option<String>,
@@ -74,7 +74,7 @@ pub struct WireEnd {
 }
 
 /// A two-ended link between visible cards.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Wire {
     pub edge: EdgeId,
     pub kind: String,
@@ -92,7 +92,7 @@ pub struct Wire {
 }
 
 /// A link with three or more ends: a hub with spokes.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hub {
     pub edge: EdgeId,
     pub kind: String,
@@ -107,7 +107,7 @@ pub struct Hub {
 /// A link whose other end is not on screen (outside the scope, on
 /// another plane in the flat view, or out of the slice). Drawn as a small
 /// dot on the card's edge; clicking it goes there.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Portal {
     pub edge: EdgeId,
     pub kind: String,
@@ -120,7 +120,7 @@ pub struct Portal {
     pub outward: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlobMember {
     pub card: NodeRef,
     /// The blob's region this member is in (orthogonal regions are split
@@ -129,7 +129,7 @@ pub struct BlobMember {
 }
 
 /// A higraph blob: a soft shape around the cards it encloses.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneBlob {
     pub blob: NodeRef,
     pub title: String,
@@ -140,7 +140,7 @@ pub struct SceneBlob {
 
 /// One value of the plane axis. In the stacked view planes are drawn one
 /// behind the other, `PLANE_GAP` apart; in the flat view one at a time.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plane {
     pub label: String,
     pub z: f64,
@@ -148,13 +148,13 @@ pub struct Plane {
 }
 
 /// Something the reading or the layout found wrong. Shown, never repaired.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Flag {
     pub node: Option<NodeRef>,
     pub message: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct GraphScene {
     pub cards: Vec<Card>,
     pub wires: Vec<Wire>,

@@ -605,6 +605,9 @@ fn load_legacy_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<ses_cr
 /// edges, with blocks made from them. Criteria saved as blocks only are
 /// read as blocks and given parts.
 fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::BuildingGeometry> {
+    if let Some(building) = graph.follow(node, kinds::BUILDING, "building")? {
+        return load_building(graph, building);
+    }
     let mut parts: Vec<(String, NodeRef, ses_criteria::Part)> = Vec::new();
     for edge in graph.edges_at(node, Some(kinds::PART))? {
         let Some(n) = edge.role("part") else { continue };
@@ -703,128 +706,6 @@ fn load_blocks(graph: &dyn Graph, node: &NodeRef) -> SesResult<ses_criteria::Bui
     Ok(ses_criteria::BuildingGeometry::from_parts(structure))
 }
 
-/// Ops that store `building` under criteria node `node`: one node per part
-/// (`criteria.part`, attr `order`), one edge per relationship (`part.on`,
-/// `part.attaches`, `part.held`, `part.beside`), and one `part.adjoins`
-/// hyperedge per roof step between roof parts, with the step's numbers as
-/// attributes.
-fn block_ops(
-    graph: &dyn Graph,
-    node: NodeRef,
-    building: &ses_criteria::BuildingGeometry,
-    ops: &mut Vec<Op>,
-) -> SesResult<()> {
-    let mut part_of = std::collections::HashMap::new();
-    for (i, p) in building.parts.parts.iter().enumerate() {
-        let n = graph.alloc_node(spaces::BUILDING_PART)?;
-        ops.push(Op::put_cbor(n, &PartRec::from(p))?);
-        ops.push(Op::Link(
-            NewEdge::new(
-                kinds::PART,
-                vec![Endpoint::new("criteria", node), Endpoint::new("part", n)],
-            )
-            .attr("order", format!("{i:04}")),
-        ));
-        part_of.insert(p.id.clone(), n);
-    }
-    for sys in &building.parts.systems {
-        let Some(part) = part_of.get(&sys.part).copied() else {
-            continue;
-        };
-        let n = graph.alloc_node(spaces::FRAMING_SYSTEM)?;
-        ops.push(Op::put_cbor(
-            n,
-            &ses_framing::rec::SystemRec::from(&sys.system),
-        )?);
-        ops.push(Op::Link(NewEdge::new(
-            kinds::SYSTEM,
-            vec![Endpoint::new("part", part), Endpoint::new("system", n)],
-        )));
-    }
-    let at = |id: &String| part_of.get(id).copied();
-    for (i, link) in building.parts.links.iter().enumerate() {
-        use ses_criteria::Link as L;
-        let edge = match link {
-            L::On { upper, lower } => {
-                let Some(u) = at(upper) else { continue };
-                let mut ends = vec![Endpoint::new("upper", u)];
-                ends.extend(
-                    lower
-                        .iter()
-                        .filter_map(|l| at(l))
-                        .map(|l| Endpoint::new("lower", l)),
-                );
-                NewEdge::new(kinds::ON, ends)
-            }
-            L::Attached {
-                part,
-                host,
-                below_eave_ft,
-                depth_ft,
-                from_ft,
-                width_ft,
-            } => {
-                let (Some(a), Some(h)) = (at(part), at(host)) else {
-                    continue;
-                };
-                NewEdge::new(
-                    kinds::ATTACHES,
-                    vec![Endpoint::new("part", a), Endpoint::new("host", h)],
-                )
-                .attr("below_eave", format!("{below_eave_ft}"))
-                .attr("depth", format!("{depth_ft}"))
-                .attr("from", format!("{from_ft}"))
-                .attr("width", format!("{width_ft}"))
-            }
-            L::Held { part, support } => {
-                let (Some(a), Some(s)) = (at(part), at(support)) else {
-                    continue;
-                };
-                NewEdge::new(
-                    kinds::HELD,
-                    vec![Endpoint::new("part", a), Endpoint::new("support", s)],
-                )
-            }
-            L::Beside {
-                part,
-                host,
-                side,
-                offset_ft,
-            } => {
-                let (Some(a), Some(h)) = (at(part), at(host)) else {
-                    continue;
-                };
-                NewEdge::new(
-                    kinds::BESIDE,
-                    vec![Endpoint::new("part", a), Endpoint::new("host", h)],
-                )
-                .attr("side", side.label())
-                .attr("offset", format!("{offset_ft}"))
-            }
-        };
-        // Edges come back in no particular order; keep the entered one.
-        ops.push(Op::Link(edge.attr("order", format!("{i:04}"))));
-    }
-    // Block ids are roof part ids.
-    for s in ses_criteria::building_steps(building) {
-        let (Some(u), Some(l)) = (part_of.get(&s.upper), part_of.get(&s.lower)) else {
-            continue;
-        };
-        ops.push(Op::Link(
-            NewEdge::new(
-                kinds::ADJOINS,
-                vec![Endpoint::new("upper", *u), Endpoint::new("lower", *l)],
-            )
-            .attr("side", s.side.label())
-            .attr("length", format!("{}", s.length))
-            .attr("height", format!("{}", s.height))
-            .attr("lu_upper", format!("{}", s.lu_upper))
-            .attr("lu_lower", format!("{}", s.lu_lower)),
-        ));
-    }
-    Ok(())
-}
-
 /// Ops that remove the building part nodes of criteria node `node` (parts,
 /// and blocks saved before parts) and every edge at them.
 fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesResult<()> {
@@ -849,6 +730,276 @@ fn drop_block_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesRe
         }
     }
     Ok(())
+}
+
+// --- the building in the system store (system-core step 5) -----------------
+
+use ses_criteria::parts::things as building_things;
+use ses_system::{Level, Thing, ThingId};
+use ses_system_store::{Store, kinds as system_kinds};
+
+/// The kind of the root thing made for a project that has none yet (the
+/// drafting window uses the same word).
+const PROJECT_ROOT: &str = "project";
+
+/// The criteria suite has already checked who may read or write; the store
+/// is asked as a trusted suite.
+fn service() -> Principal {
+    Principal {
+        person: NodeRef::new(spaces::PERSON.id, 0),
+        name: "SES".into(),
+        email: String::new(),
+        roles: vec![ses_ports::Role::Admin],
+    }
+}
+
+fn project_of_thing(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
+    for e in graph.edges_at(&thing, Some(system_kinds::HAS))? {
+        if e.role("thing") == Some(thing)
+            && let Some(project) = e.role("project")
+        {
+            return Ok(project);
+        }
+    }
+    Err(SesError::Internal(format!("{thing} is in no project")))
+}
+
+fn thing_node(id: &ThingId) -> SesResult<NodeRef> {
+    id.as_str()
+        .parse()
+        .map_err(|_| SesError::Internal(format!("{id} is not a node")))
+}
+
+/// The building thing `building`, read from its project's system, with the
+/// framing systems its floors call out.
+fn load_building(graph: &dyn Graph, building: NodeRef) -> SesResult<ses_criteria::BuildingGeometry> {
+    let project = project_of_thing(graph, building)?;
+    let saved = Store::trusted(graph).load(&service(), project)?;
+    let root = ThingId::new(building.to_string());
+    let mut structure =
+        building_things::from_things(&root, &saved.model).map_err(SesError::Internal)?;
+    for (mark, id) in building_things::marks(&root, &saved.model) {
+        let n = thing_node(&id)?;
+        for edge in graph.edges_at(&n, Some(kinds::SYSTEM))? {
+            if edge.role("part") != Some(n) {
+                continue;
+            }
+            if let Some(sn) = edge.role("system")
+                && let Some(rec) = graph.get_cbor::<ses_framing::rec::SystemRec>(&sn)?
+            {
+                structure.systems.push(ses_criteria::SystemOn {
+                    part: mark.clone(),
+                    system: rec.into(),
+                });
+            }
+        }
+    }
+    // Systems in part order, as they were entered.
+    let order: Vec<String> = structure.parts.iter().map(|p| p.id.clone()).collect();
+    structure
+        .systems
+        .sort_by_key(|s| order.iter().position(|id| *id == s.part));
+    Ok(ses_criteria::BuildingGeometry::from_parts(structure))
+}
+
+/// Write `building` as the project's building thing, and `ops` (the
+/// criteria record and its edges) with it in one write. Parts keep their
+/// things (their nodes) by id; framing systems keep their nodes too.
+/// `criteria` is the criteria node that will read it.
+fn save_building(
+    graph: &dyn Graph,
+    project: NodeRef,
+    criteria: NodeRef,
+    building: &ses_criteria::BuildingGeometry,
+    ops: Vec<Op>,
+) -> SesResult<()> {
+    let store = Store::trusted(graph);
+    let who = service();
+    let saved = store.load(&who, project)?;
+    let mut model = saved.model.clone();
+    let root = match saved.root.clone() {
+        Some(root) => root,
+        None => {
+            model
+                .things
+                .push(Thing::new("new:project", PROJECT_ROOT, Level::System));
+            ThingId::new("new:project")
+        }
+    };
+    let found = saved
+        .model
+        .things
+        .iter()
+        .find(|t| t.kind.as_str() == building_things::KIND)
+        .map(|t| t.id.clone());
+    let (me, keep) = match &found {
+        Some(id) => (id.clone(), building_things::marks(id, &saved.model)),
+        None => (ThingId::new("new:building"), Default::default()),
+    };
+    if let Some(id) = &found {
+        model
+            .things
+            .retain(|t| &t.id != id && t.parent.as_ref() != Some(id));
+    }
+    let structure = &building.parts;
+    let fresh = building_things::to_things(structure, &me, Some(&root), &keep);
+    let mark_of: Vec<(String, ThingId)> = fresh
+        .iter()
+        .filter_map(|t| t.props.get("mark").map(|m| (m.clone(), t.id.clone())))
+        .collect();
+    model.things.extend(fresh);
+    let gone: Vec<NodeRef> = keep
+        .iter()
+        .filter(|(mark, _)| !structure.parts.iter().any(|p| &p.id == *mark))
+        .map(|(_, id)| thing_node(id))
+        .collect::<SesResult<_>>()?;
+    store.save_then(&who, project, saved.revision, Some(&root), &model, &saved.flows, |ids| {
+        let mut ops = ops;
+        let node_of = |mark: &str| {
+            mark_of
+                .iter()
+                .find(|(m, _)| m == mark)
+                .and_then(|(_, id)| ids.get(id).copied())
+        };
+        let building_node = ids[&me];
+        // The criteria read this building.
+        let read = NewEdge::new(
+            kinds::BUILDING,
+            vec![
+                Endpoint::new("criteria", criteria),
+                Endpoint::new("building", building_node),
+            ],
+        );
+        let read_id = ses_ports::migrate::link_id(&read);
+        let has_read = graph
+            .edges_at(&criteria, Some(kinds::BUILDING))?
+            .iter()
+            .any(|e| e.id == read_id);
+        if !has_read {
+            for e in graph.edges_at(&criteria, Some(kinds::BUILDING))? {
+                ops.push(Op::Unlink(e.id));
+            }
+            ops.push(Op::LinkAs(ses_ports::Edge {
+                id: read_id,
+                kind: read.kind,
+                endpoints: read.endpoints,
+                attrs: read.attrs,
+            }));
+        }
+        // A removed part's framing system goes with it.
+        for n in &gone {
+            for e in graph.edges_at(n, Some(kinds::SYSTEM))? {
+                if let Some(sys) = e.role("system") {
+                    ops.push(Op::Delete { node: sys });
+                }
+            }
+        }
+        // Framing systems: one node per part, kept.
+        for p in &structure.parts {
+            let Some(n) = node_of(&p.id) else { continue };
+            let want = structure.systems.iter().find(|s| s.part == p.id);
+            let have: Vec<_> = if keep.contains_key(&p.id) {
+                graph
+                    .edges_at(&n, Some(kinds::SYSTEM))?
+                    .into_iter()
+                    .filter(|e| e.role("part") == Some(n))
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            match (want, have.first().and_then(|e| e.role("system"))) {
+                (Some(sys), Some(node)) => {
+                    let rec = ses_framing::rec::SystemRec::from(&sys.system);
+                    if graph.get_cbor::<ses_framing::rec::SystemRec>(&node)?.as_ref() != Some(&rec)
+                    {
+                        ops.push(Op::put_cbor(node, &rec)?);
+                    }
+                }
+                (Some(sys), None) => {
+                    let node = graph.alloc_node(spaces::FRAMING_SYSTEM)?;
+                    ops.push(Op::put_cbor(
+                        node,
+                        &ses_framing::rec::SystemRec::from(&sys.system),
+                    )?);
+                    ops.push(Op::Link(NewEdge::new(
+                        kinds::SYSTEM,
+                        vec![Endpoint::new("part", n), Endpoint::new("system", node)],
+                    )));
+                }
+                (None, Some(node)) => {
+                    for e in &have {
+                        ops.push(Op::Unlink(e.id));
+                    }
+                    ops.push(Op::Delete { node });
+                }
+                (None, None) => {}
+            }
+        }
+        // Roof steps, derived on every save: only the changed ones move.
+        let mut want = std::collections::BTreeSet::new();
+        for st in ses_criteria::building_steps(building) {
+            let (Some(u), Some(l)) = (node_of(&st.upper), node_of(&st.lower)) else {
+                continue;
+            };
+            let e = NewEdge::new(
+                kinds::ADJOINS,
+                vec![Endpoint::new("upper", u), Endpoint::new("lower", l)],
+            )
+            .attr("side", st.side.label())
+            .attr("length", format!("{}", st.length))
+            .attr("height", format!("{}", st.height))
+            .attr("lu_upper", format!("{}", st.lu_upper))
+            .attr("lu_lower", format!("{}", st.lu_lower));
+            let id = ses_ports::migrate::link_id(&e);
+            if want.insert(id) && graph.edges_at(&u, Some(kinds::ADJOINS))?.iter().all(|x| x.id != id) {
+                ops.push(Op::LinkAs(ses_ports::Edge {
+                    id,
+                    kind: e.kind,
+                    endpoints: e.endpoints,
+                    attrs: e.attrs,
+                }));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for (_, id) in &keep {
+            let n = thing_node(id)?;
+            if gone.contains(&n) {
+                continue;
+            }
+            for e in graph.edges_at(&n, Some(kinds::ADJOINS))? {
+                if !want.contains(&e.id) && seen.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
+        }
+        Ok(ops)
+    })?;
+    Ok(())
+}
+
+/// Copy the building of every project whose criteria were saved before
+/// system-core step 5 into the system store (copy-and-convert, ADR 0036).
+/// The old part nodes stay under their criteria; the criteria node gets a
+/// `criteria.building` edge, so a second run copies nothing. Answers how
+/// many moved.
+pub fn move_buildings(graph: &dyn Graph) -> SesResult<usize> {
+    let _lock = graph.command();
+    let mut moved = 0;
+    for (project, _) in graph.list(spaces::PROJECT)? {
+        let Some(node) = graph.follow(&project, kinds::CRITERIA, "criteria")? else {
+            continue;
+        };
+        if graph.follow(&node, kinds::BUILDING, "building")?.is_some() {
+            continue;
+        }
+        let building = load_blocks(graph, &node)?;
+        if building.parts.is_empty() {
+            continue;
+        }
+        save_building(graph, project, node, &building, Vec::new())?;
+        moved += 1;
+    }
+    Ok(moved)
 }
 
 /// The current criteria of a project, or the defaults when none were saved.
@@ -1260,9 +1411,14 @@ impl AnalysisService {
                     }
                     self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
                     drop_block_ops(self.graph.as_ref(), &old, &mut ops)?;
-                    block_ops(self.graph.as_ref(), old, &body.criteria.building, &mut ops)?;
                     ops.extend(self.value_ops(project, &body.criteria)?);
-                    self.graph.apply(ops)?;
+                    save_building(
+                        self.graph.as_ref(),
+                        project,
+                        old,
+                        &body.criteria.building,
+                        ops,
+                    )?;
                     self.changes
                         .changed(&crate::keys::criteria(project), revision as u64);
                     return self.get_criteria(p, project);
@@ -1310,10 +1466,14 @@ impl AnalysisService {
         )));
 
         self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
-        block_ops(self.graph.as_ref(), node, &body.criteria.building, &mut ops)?;
         ops.extend(self.value_ops(project, &body.criteria)?);
-
-        self.graph.apply(ops)?;
+        save_building(
+            self.graph.as_ref(),
+            project,
+            node,
+            &body.criteria.building,
+            ops,
+        )?;
         if let Err(e) = self.activity.record(
             project,
             p.person,

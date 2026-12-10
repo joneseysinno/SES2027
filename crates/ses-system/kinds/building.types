@@ -1,0 +1,95 @@
+# Building types (system-core plan §5). Every type starts unchecked until
+# an engineer checks it. A role names the kind that may play it and the
+# method that checks it; a role with no method is drawn and scheduled only.
+# `wall_stud` checks sawn studs and reads the stud's height. `cfs_stud` is
+# not written yet (the CFS table is deferred): its slots show as not run.
+
+type roof/trusses-24
+  name Roof, trusses @ 24
+  role $truss member/truss
+  role $roof roof
+    checked-by wood_diaphragm
+
+type roof/rafters
+  name Roof, rafters
+  role $rafter member/beam/rafter
+    checked-by beam
+    feed /span_ft span
+  role $ridge member/beam
+    checked-by beam
+    feed /span_ft span
+  role $roof roof
+    checked-by wood_diaphragm
+
+type roof/porch
+  name Porch roof
+  role $rafter member/beam/rafter
+    checked-by beam
+    feed /span_ft span
+  role $beam member/beam
+    checked-by beam
+    feed /span_ft span
+
+type wall/wood-2x6-16
+  name Wall, 2x6 @ 16
+  stand-in $host
+  role $stud member/column/stud
+    checked-by wall_stud
+    feed /height_ft size.z
+  role $header member/beam/header
+    checked-by beam
+    feed /span_ft span
+  role $king member/column/king
+    checked-by column
+  role $trimmer member/column/trimmer
+    checked-by column
+  role $opening void/opening
+  role $wall wall
+    checked-by wood_shearwall
+
+type wall/cfs-600s-16
+  name Wall, CFS 600S @ 16
+  stand-in $host
+  role $stud member/column/stud
+    checked-by cfs_stud
+  role $header member/beam/header
+    checked-by beam
+    feed /span_ft span
+  role $king member/column/king
+    checked-by column
+  role $trimmer member/column/trimmer
+    checked-by column
+  role $opening void/opening
+
+type wall/masonry
+  name Wall, ICF or CMU
+  role $lintel member/beam/lintel
+    checked-by beam
+    feed /span_ft span
+  role $opening void/opening
+
+type beam/engineered
+  name Beam (GLB, LVL)
+  role $beam member/beam
+    checked-by beam
+    feed /span_ft span
+
+type post-line
+  name Post line
+  role $post member/column/post
+    checked-by column
+  role $footing support/footing
+    checked-by foundation
+
+type footing/continuous-stem
+  name Continuous footing and stem wall
+  role $footing support/footing
+    checked-by foundation
+  role $stem support/stem-wall
+
+type wall/basement
+  name Basement wall
+  role $stem support/stem-wall
+    checked-by retaining_wall
+  role $footing support/footing
+    checked-by foundation

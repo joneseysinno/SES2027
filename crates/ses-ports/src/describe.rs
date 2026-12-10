@@ -245,6 +245,30 @@ pub trait GraphSource: Send + Sync {
     }
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
+    /// A person drew a link of `kind` (one this source declares) from the
+    /// `from_role` end to the `to_role` end. The source applies its own
+    /// rule (who may, what may be linked) and writes it, or refuses.
+    fn link(
+        &self,
+        _p: &Principal,
+        _project: NodeRef,
+        kind: &str,
+        _from: NodeRef,
+        _to: NodeRef,
+    ) -> SesResult<()> {
+        Err(crate::SesError::Invalid(format!(
+            "{} does not draw {kind} links yet",
+            self.suite()
+        )))
+    }
+    /// A person took `edge` (one of this source's links) away.
+    fn unlink(&self, _p: &Principal, _project: NodeRef, edge: &Edge) -> SesResult<()> {
+        Err(crate::SesError::Invalid(format!(
+            "{} does not take {} links away yet",
+            self.suite(),
+            edge.kind
+        )))
+    }
     /// Change-feed keys that announce a change to `part` (what an open
     /// node editor follows). Empty: this source does not announce yet.
     fn follow(&self, _project: NodeRef, _part: &GraphPart) -> Vec<String> {

@@ -1,4 +1,5 @@
-//! The drafting window in a browser or a webview (ADR 0025).
+//! The drafting window in a browser or a webview (ADR 0025), and the node
+//! editor's window (ADR 0038, `start_graph`).
 //!
 //! Built to wasm with `scripts/build-wgpu-web.sh`; the page calls
 //!
@@ -16,7 +17,12 @@
 //! native window; this crate only wires the DOM to it.
 
 #[cfg(target_arch = "wasm32")]
+mod graph;
+#[cfg(target_arch = "wasm32")]
 mod web;
+
+#[cfg(target_arch = "wasm32")]
+pub use graph::*;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::*;

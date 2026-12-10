@@ -35,6 +35,7 @@ pub struct Saved {
 pub struct Store<'a> {
     graph: &'a dyn Graph,
     changes: Option<&'a dyn ChangeLog>,
+    trusted: bool,
 }
 
 impl<'a> Store<'a> {
@@ -42,6 +43,18 @@ impl<'a> Store<'a> {
         Self {
             graph,
             changes: None,
+            trusted: false,
+        }
+    }
+
+    /// For a suite that has already decided who may read or change this
+    /// project (the drafting window asks its own project rules). The store
+    /// still refuses a project that does not exist.
+    pub fn trusted(graph: &'a dyn Graph) -> Self {
+        Self {
+            graph,
+            changes: None,
+            trusted: true,
         }
     }
 
@@ -53,6 +66,7 @@ impl<'a> Store<'a> {
 
     /// The system's current revision (0 when it was never saved).
     pub fn revision(&self, project: NodeRef) -> SesResult<u64> {
+        self.graph.declare(crate::SPACES)?;
         Ok(self.graph.version(&head_node(project))?)
     }
 
@@ -74,7 +88,24 @@ impl<'a> Store<'a> {
         model: &Model,
         flows: &[Flow],
     ) -> SesResult<Saved> {
-        authorize(self.graph, who, project, true)?;
+        self.save_then(who, project, base, root, model, flows, |_| Ok(Vec::new()))
+    }
+
+    /// [`Store::save`], plus the suite's own ops in the same write: `then`
+    /// gets each thing's node (new ones included) and answers ops that
+    /// link the suite's nodes to them. Nothing is written if it fails.
+    #[allow(clippy::too_many_arguments)]
+    pub fn save_then(
+        &self,
+        who: &Principal,
+        project: NodeRef,
+        base: u64,
+        root: Option<&ThingId>,
+        model: &Model,
+        flows: &[Flow],
+        then: impl FnOnce(&BTreeMap<ThingId, NodeRef>) -> SesResult<Vec<Op>>,
+    ) -> SesResult<Saved> {
+        authorize(self.graph, who, project, true, self.trusted)?;
         let _lock = self.graph.command();
         self.graph
             .declare(&[spaces::SYSTEM_THING, spaces::SYSTEM_HEAD, spaces::PROJECT])?;
@@ -158,7 +189,10 @@ impl<'a> Store<'a> {
             }
         }
         let writes = ops.len();
-        if writes > 0 {
+        let extra = then(&ids)?;
+        if writes == 0 && !extra.is_empty() {
+            self.graph.apply(extra)?;
+        } else if writes > 0 {
             let saves = self
                 .graph
                 .get_cbor::<HeadRec>(&head)?
@@ -168,6 +202,7 @@ impl<'a> Store<'a> {
                 version: base,
             }];
             all.extend(ops);
+            all.extend(extra);
             all.push(Op::put_cbor(head, &HeadRec { saves: saves + 1 })?);
             self.graph.apply(all)?;
         }
@@ -191,7 +226,9 @@ impl<'a> Store<'a> {
 
     /// The project system. Things are ordered by id.
     pub fn load(&self, who: &Principal, project: NodeRef) -> SesResult<Saved> {
-        authorize(self.graph, who, project, false)?;
+        authorize(self.graph, who, project, false, self.trusted)?;
+        // A suite may read before anything declared the store's spaces.
+        self.graph.declare(crate::SPACES)?;
         let _lock = self.graph.command();
         let found = members(self.graph, project)?;
         let mut roots = Vec::new();
@@ -243,15 +280,43 @@ fn head_node(project: NodeRef) -> NodeRef {
     )
 }
 
+/// The project a thing belongs to.
+pub(crate) fn project_of(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
+    for edge in graph.edges_at(&thing, Some(kinds::HAS))? {
+        if edge.role("thing") == Some(thing)
+            && let Some(project) = edge.role("project")
+        {
+            return Ok(project);
+        }
+    }
+    Err(SesError::NotFound(format!("{thing} is not a thing")))
+}
+
+/// Who a trusted read is made as; the store does not look.
+pub(crate) fn nobody() -> Principal {
+    Principal {
+        person: NodeRef::new(spaces::PERSON.id, 0),
+        name: String::new(),
+        email: String::new(),
+        roles: Vec::new(),
+    }
+}
+
 fn thing_id(node: NodeRef) -> ThingId {
     ThingId::new(node.to_string())
 }
 
-fn authorize(graph: &dyn Graph, who: &Principal, project: NodeRef, writing: bool) -> SesResult<()> {
+fn authorize(
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    writing: bool,
+    trusted: bool,
+) -> SesResult<()> {
     if project.space != spaces::PROJECT.id || graph.get(&project)?.is_none() {
         return Err(SesError::NotFound("That project does not exist.".into()));
     }
-    if who.is_admin() || (!writing && who.sees_all_projects()) {
+    if trusted || who.is_admin() || (!writing && who.sees_all_projects()) {
         return Ok(());
     }
     let member = graph

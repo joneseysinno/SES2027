@@ -122,6 +122,7 @@ pub struct PlanService {
     pub(super) graph: Arc<dyn Graph>,
     pub(super) work: Arc<dyn ProjectWork>,
     pub(super) activity: Arc<dyn ActivityLog>,
+    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 impl PlanService {
@@ -134,7 +135,21 @@ impl PlanService {
             graph,
             work,
             activity,
+            changes: Arc::new(ses_ports::NoChanges),
         }
+    }
+
+    /// Announce each saved plan on the change feed.
+    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
+        self.changes = changes;
+        self
+    }
+
+    pub(super) fn announce(&self, project: NodeRef) {
+        self.changes.changed(
+            &crate::keys::of_project(project),
+            ses_ports::now_ms().max(0) as u64,
+        );
     }
 
     pub(super) fn load<T: Persist>(

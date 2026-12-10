@@ -50,6 +50,7 @@ pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
     // shows calculations. Things are not a suite's either (ADR 0037).
     out.extend_from_slice(ses_calc_store::SPACES);
     out.extend_from_slice(ses_system_store::SPACES);
+    out.push(spaces::GRAPH_VIEW);
     for suite in suites() {
         out.extend_from_slice(suite.spaces());
     }
@@ -118,6 +119,10 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             Arc::new(ses_calcs::registry()),
             project.clone(),
         )
+        .with_things(Arc::new(ses_system_store::SystemGraph::new(
+            graph.clone(),
+            "drafting",
+        )))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),
         )))
@@ -143,11 +148,10 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     // Planning drives projects and tasks through the project suite's rules
     // (ProjectWork) and reports to the project feed (ActivityLog).
-    let plan = Arc::new(suite_plan::server::PlanService::new(
-        graph.clone(),
-        project.clone(),
-        project.clone(),
-    ));
+    let plan = Arc::new(
+        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone())
+            .with_changes(changes.clone()),
+    );
     let seeded = plan.seed_starters()?;
     if seeded > 0 {
         tracing::info!("added {seeded} starter project templates");
@@ -180,6 +184,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Ok(n) => tracing::info!("kind library: imported the built-in libraries ({n} graph ops)"),
         Err(e) => tracing::warn!("kind library not imported: {e}"),
     }
+    // Shipped types (step 6) are written once, unchecked; one already in the
+    // graph is never overwritten (an engineer may have checked it).
+    match ses_system_store::types::seed(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("types: wrote {n} built-in types"),
+        Err(e) => tracing::warn!("types not seeded: {e}"),
+    }
 
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
@@ -188,6 +199,20 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             .with_changes(changes.clone())
             .with_building(analysis.clone()),
     );
+    // Buildings saved before system-core step 5 are copied into their
+    // project's system once (the old part nodes stay).
+    match suite_analysis::server::move_buildings(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("moved {n} criteria buildings into the system store"),
+        Err(e) => tracing::warn!("could not move old criteria buildings: {e}"),
+    }
+    // Designs saved before system-core step 4 are copied into their
+    // project's system once (the old records stay).
+    match draft.move_designs() {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("moved {n} drafting designs into the system store"),
+        Err(e) => tracing::warn!("could not move old drafting designs: {e}"),
+    }
 
     // The node editor reads every suite's part of a project through one
     // hub (ADR 0038). Things are owned by the drafting screens for now.
@@ -210,7 +235,16 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
-        .nest("/graph", graph_view::router(graph_hub))
+        .nest(
+            "/graph",
+            graph_view::router(graph_hub.clone()).merge(graph_view::views_router(Arc::new(
+                graph_view::Views {
+                    hub: graph_hub,
+                    graph: graph.clone(),
+                    changes: changes.clone(),
+                },
+            ))),
+        )
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()

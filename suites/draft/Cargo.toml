@@ -9,13 +9,14 @@ description = "Drafting: parts as signed distance fields, point clouds sampled f
 
 [features]
 default = []
-server = ["ses-ports/server", "dep:axum", "dep:tracing"]
+server = ["ses-ports/server", "dep:axum", "dep:tracing", "dep:ses-system-store"]
 client = ["ses-ports/client"]
 
 [dependencies]
 ses-building = { workspace = true }
 ses-ports = { workspace = true }
 ses-system = { workspace = true }
+ses-system-store = { workspace = true, optional = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 ses-units = { workspace = true }

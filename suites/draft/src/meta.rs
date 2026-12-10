@@ -16,6 +16,9 @@ const SPACES: &[SpaceDecl] = &[
     spaces::DESIGN,
     spaces::DESIGN_PART,
     spaces::DESIGN_ELEMENT,
+    // Designs are things (system-core step 4); the system store writes these.
+    spaces::SYSTEM_THING,
+    spaces::SYSTEM_HEAD,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

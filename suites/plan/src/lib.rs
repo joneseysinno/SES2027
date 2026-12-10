@@ -26,6 +26,17 @@ pub mod server;
 
 pub use meta::PlanSuite;
 
+/// Change-feed keys this suite announces.
+pub mod keys {
+    use std::fmt::Display;
+
+    /// A project's plan changed (tasks, dates, links drawn in the node
+    /// editor). The revision is the time of the save in ms.
+    pub fn of_project(project: impl Display) -> String {
+        format!("plan/project/{project}")
+    }
+}
+
 /// Relationship kinds this suite writes.
 pub mod kinds {
     /// plan (tail) - project.

@@ -10,8 +10,12 @@
 //! zoom, the zero lines where the grid is hooked, and a loupe that
 //! magnifies around the cursor to show the next finer level), and the
 //! lines a tool is drawing (ADR 0027).
+//!
+//! The node editor (ADR 0038) draws here too: [`graph`] takes the shapes
+//! `ses_graphview::draw` makes from a scene.
 
 pub mod frame;
+pub mod graph;
 pub mod lines;
 pub mod parts;
 pub mod render;
@@ -19,6 +23,8 @@ pub mod render;
 pub use frame::{FrameGpu, FrameInputs, Loupe, Theme, finer_step};
 pub use lines::{LineGpu, LinesPass};
 pub use parts::{InstGpu, PieceGpu, ScenePack, tone_color};
+pub use graph::{GraphRenderer, GraphWindow};
 pub use render::{
-    DEPTH_FORMAT, Error, FrameBlock, GridPass, Offscreen, Renderer, Window, instance, open,
+    DEPTH_FORMAT, Error, FrameBlock, GridPass, OFFSCREEN_FORMAT, Offscreen, Renderer, Window,
+    instance, open, read_back, surface_config,
 };

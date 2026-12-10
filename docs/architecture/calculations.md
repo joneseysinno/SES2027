@@ -130,6 +130,40 @@ fn links(&self) -> &'static [LinkField] {
 A linked input overrides whatever the form sends for it; unlink to type a
 different number.
 
+## Checks of things (system-core step 7)
+
+A check is a calc node that is about things in the system store.
+`CalcStore::create_check` (`POST /api/calc/projects/{id}/checks`) takes a
+`NewCheck`:
+
+* `of`: the things it checks, each with a role. Each is a `check.of`
+  edge (calc → thing, attr `role`). `CalcStore::checks_of(thing)`
+  (`GET /api/calc/things/{id}/checks`) lists them.
+* `reads`: inputs filled from things. Each is a `check.reads` edge
+  (calc → thing, attrs `field`, `reading`, `unit`). The reading is an
+  `ses_system::Reading` (`size.x`, `clear_span`, `span`). The store reads
+  it through `ses_ports::ThingReader` (the system store implements it).
+
+Every thing a reading came from is a `calc.input` binding `geo:<field>#<n>`
+at that thing's version. The check goes stale when one of them changes,
+and only then. A header's `span` reads its opening and its own bearing, so
+widening one opening stales that header's check and no other. Saving the
+check reads the new number.
+
+The method is an ordinary method. It does not know that its input came
+from a thing.
+
+A type's role can name the feed for its check (`feed /height_ft size.z` in
+`kinds/building.types`), so a slot filled from a type reads the right
+number without anyone typing it. The first method written for this is
+`wall_stud` (`calc_members::WallStudCalc`, engineering in
+`ses_wood::stud`): a sawn stud under axial load and out-of-plane wind, to
+NDS with ASCE 7 ASD combinations. Besides the ratios it reports
+`max_height_ft`, the tallest stud of that size, spacing and load that
+passes, which drafting can show beside a wall. Its assumptions (pinned
+ends, sheathing bracing the weak axis, same-species plates) are in its
+notes.
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

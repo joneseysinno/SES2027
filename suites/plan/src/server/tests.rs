@@ -612,3 +612,50 @@ fn the_plan_is_a_part_of_the_graph_view() {
     // The same plan gives the same link ids.
     assert_eq!(w.plan.part(&eng, project).unwrap().links, part.links);
 }
+
+#[test]
+fn a_member_wires_a_task_to_what_it_is_about_and_a_stranger_cannot() {
+    use ses_ports::describe::GraphSource;
+
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let stranger = person(&w, "Sam", &[Role::Engineer]);
+    let project = plan.project.id;
+    let (first, second) = (plan.tasks[0].id, plan.tasks[1].id);
+    // Anything can be what a task is about; here, the project node itself.
+    let thing = NodeRef::new(spaces::PROJECT.id, project.id);
+    assert!(matches!(
+        w.plan.link(&stranger, project, crate::kinds::ABOUT, first, thing),
+        Err(SesError::Forbidden(_))
+    ));
+    w.plan.link(&eng, project, crate::kinds::ABOUT, first, thing).unwrap();
+    // Drawn twice is still one link.
+    w.plan.link(&eng, project, crate::kinds::ABOUT, first, thing).unwrap();
+    let part = w.plan.part(&eng, project).unwrap();
+    let abouts: Vec<_> = part.links.iter().filter(|e| e.kind == crate::kinds::ABOUT).collect();
+    assert_eq!(abouts.len(), 1);
+    assert_eq!(abouts[0].role("about"), Some(thing));
+    // Only a task of this plan can be about something.
+    assert!(w.plan.link(&eng, project, crate::kinds::ABOUT, thing, first).is_err());
+    w.plan.unlink(&eng, project, abouts[0]).unwrap();
+    let part = w.plan.part(&eng, project).unwrap();
+    assert!(!part.links.iter().any(|e| e.kind == crate::kinds::ABOUT));
+
+    // A wire between two tasks is a dependency, through the task's rule:
+    // a circle is refused, taking one away and drawing it again works.
+    assert!(w.plan.link(&eng, project, crate::kinds::DEPENDS, second, first).is_err());
+    let dep = part
+        .links
+        .iter()
+        .find(|e| e.kind == crate::kinds::DEPENDS)
+        .unwrap()
+        .clone();
+    let (before, after) = (dep.role("before").unwrap(), dep.role("after").unwrap());
+    w.plan.unlink(&eng, project, &dep).unwrap();
+    let now = w.plan.plan(&eng, project).unwrap();
+    assert!(!now.tasks.iter().find(|t| t.id == after).unwrap().depends_on.contains(&before));
+    w.plan.link(&eng, project, crate::kinds::DEPENDS, before, after).unwrap();
+    let now = w.plan.plan(&eng, project).unwrap();
+    assert!(now.tasks.iter().find(|t| t.id == after).unwrap().depends_on.contains(&before));
+    let _ = second;
+}

@@ -1,0 +1,192 @@
+{
+  "method": "wall_stud",
+  "version": "1.0.0",
+  "input": {
+    "dead_plf": 250.0,
+    "defl_limit": 240.0,
+    "grade": "No2",
+    "height_ft": 10.0,
+    "live_plf": 400.0,
+    "nominal": "N2x4",
+    "roof_live_plf": 0.0,
+    "sheathed": true,
+    "snow_plf": 300.0,
+    "spacing_in": 16.0,
+    "species": "Spf",
+    "wind_psf": 20.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "combos": [
+        {
+          "cd": 0.9,
+          "cp": 0.27818267425930887,
+          "fb": 0.0,
+          "fb_adj": 1358.4375,
+          "fc": 63.49206349206349,
+          "fc_adj": 331.1069280371424,
+          "m_in_lb": 0.0,
+          "name": "D",
+          "p_lb": 333.3333333333333,
+          "ratio": 0.19175697672185577
+        },
+        {
+          "cd": 1.0,
+          "cp": 0.25258944006909134,
+          "fb": 0.0,
+          "fb_adj": 1509.3749999999998,
+          "fc": 165.07936507936506,
+          "fc_adj": 334.0495344913733,
+          "m_in_lb": 0.0,
+          "name": "D + L",
+          "p_lb": 866.6666666666666,
+          "ratio": 0.49417630630953074
+        },
+        {
+          "cd": 1.15,
+          "cp": 0.22184020283628592,
+          "fb": 0.0,
+          "fb_adj": 1735.7812499999995,
+          "fc": 139.68253968253967,
+          "fc_adj": 337.3912184886363,
+          "m_in_lb": 0.0,
+          "name": "D + S",
+          "p_lb": 733.3333333333333,
+          "ratio": 0.41400763276606833
+        },
+        {
+          "cd": 1.15,
+          "cp": 0.22184020283628592,
+          "fb": 0.0,
+          "fb_adj": 1735.7812499999995,
+          "fc": 196.8253968253968,
+          "fc_adj": 337.3912184886363,
+          "m_in_lb": 0.0,
+          "name": "D + 0.75L + 0.75S",
+          "p_lb": 1033.3333333333333,
+          "ratio": 0.5833743916249146
+        },
+        {
+          "cd": 1.6,
+          "cp": 0.16225378385484657,
+          "fb": 783.6734693877551,
+          "fb_adj": 2415.0,
+          "fc": 63.49206349206349,
+          "fc_adj": 343.32900663685535,
+          "m_in_lb": 2400.0,
+          "name": "D + 0.6W",
+          "p_lb": 333.3333333333333,
+          "ratio": 0.4289877235494368
+        },
+        {
+          "cd": 1.6,
+          "cp": 0.16225378385484657,
+          "fb": 587.7551020408164,
+          "fb_adj": 2415.0,
+          "fc": 196.8253968253968,
+          "fc_adj": 343.32900663685535,
+          "m_in_lb": 1800.0,
+          "name": "D + 0.75L + 0.75(0.6W) + 0.75S",
+          "p_lb": 1033.3333333333333,
+          "ratio": 0.8717943884980941
+        }
+      ],
+      "fce": 356.628125,
+      "items": [
+        {
+          "capacity": 50.0,
+          "cites": [
+            "code:nds-2024/3.7.1"
+          ],
+          "demand": 34.285714285714285,
+          "name": "Slenderness le/d",
+          "ratio": 0.6857142857142857,
+          "unit": ""
+        },
+        {
+          "capacity": 337.3912184886363,
+          "cites": [
+            "code:nds-2024/3.6",
+            "code:nds-2024/3.7.1",
+            "code:nds-2024/Table 2.3.2",
+            "code:nds-2024/Table 4A"
+          ],
+          "demand": 196.8253968253968,
+          "name": "Compression, D + 0.75L + 0.75S",
+          "ratio": 0.5833743916249146,
+          "unit": "psi"
+        },
+        {
+          "capacity": 1.0,
+          "cites": [
+            "code:nds-2024/3.9.2",
+            "code:nds-2024/4.3.9",
+            "code:nds-2024/Table 4A"
+          ],
+          "demand": 0.8717943884980941,
+          "name": "Compression and wind bending, D + 0.75L + 0.75(0.6W) + 0.75S",
+          "ratio": 0.8717943884980941,
+          "unit": ""
+        },
+        {
+          "capacity": 425.0,
+          "cites": [
+            "code:nds-2024/3.10"
+          ],
+          "demand": 196.8253968253968,
+          "name": "Bearing on the plate",
+          "ratio": 0.46311858076563955,
+          "unit": "psi"
+        },
+        {
+          "capacity": 0.5,
+          "cites": [
+            "code:nds-2024/3.5"
+          ],
+          "demand": 0.3358600583090379,
+          "name": "Wind deflection (L/240)",
+          "ratio": 0.6717201166180758,
+          "unit": "in"
+        }
+      ],
+      "le_d": 34.285714285714285,
+      "max_height_ft": 10.3125,
+      "notes": [
+        "Fc = 1150 psi × CD × CF 1.15 × CP; Fb = 875 psi × CD × CF 1.5 × Cr 1.15; Emin = 510000 psi; Fc⊥ = 425 psi. Representative No.2 values (ses-wood), factors from NDS 2024.",
+        "Pinned ends (Ke = 1.0), dry service. Wind is components and cladding at strength level; ASD uses 0.6 W, deflection 0.42 W.",
+        "Sheathing braces the weak axis and the compression edge (CL = 1)."
+      ],
+      "passes": true,
+      "ratio": 0.8717943884980941,
+      "section": "Spruce-Pine-Fir No.2 2x4 @ 16 in"
+    },
+    "governing": [
+      {
+        "label": "Slenderness le/d",
+        "ratio": 0.6857142857142857,
+        "ok": true
+      },
+      {
+        "label": "Compression, D + 0.75L + 0.75S",
+        "ratio": 0.5833743916249146,
+        "ok": true
+      },
+      {
+        "label": "Compression and wind bending, D + 0.75L + 0.75(0.6W) + 0.75S",
+        "ratio": 0.8717943884980941,
+        "ok": true
+      },
+      {
+        "label": "Bearing on the plate",
+        "ratio": 0.46311858076563955,
+        "ok": true
+      },
+      {
+        "label": "Wind deflection (L/240)",
+        "ratio": 0.6717201166180758,
+        "ok": true
+      }
+    ]
+  }
+}

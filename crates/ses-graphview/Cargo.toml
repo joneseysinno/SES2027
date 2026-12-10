@@ -8,8 +8,11 @@ publish.workspace = true
 description = "The node editor's scene: any lens of the graph laid out by axes the user picks (no GPU, no domain)"
 
 [dependencies]
+minicbor = { workspace = true }
 serde = { workspace = true }
 ses-ports = { workspace = true }
 
 [dev-dependencies]
+ses-graph = { workspace = true }
+tempfile = "3"
 serde_json = { workspace = true }
