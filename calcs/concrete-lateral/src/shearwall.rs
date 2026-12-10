@@ -11,15 +11,15 @@ pub use ses_check::Step;
 use ses_check::{CalcError, Check, CodeRef};
 use ses_concrete::rebar::Bar;
 use ses_concrete::wall::{
-    BoundaryMethod, Demand, DirectionStrength, EdgeNeed, EndBars, SectionStrength, WallProblem,
-    evaluate as wall_evaluate,
+    BoundaryMethod, Demand, DirectionStrength, EdgeNeed, EndBars, LintelStm, SectionStrength,
+    WallProblem, evaluate as wall_evaluate,
 };
 
 use crate::describe::{self, GOVERNING};
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(3, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(4, 0, 0);
 
 const PORTS: &[Port] = &[Port::optional(
     "diaphragm",
@@ -96,6 +96,12 @@ pub struct OpeningInput {
     pub lintel_count: f64,
     #[serde(default = "bar_five")]
     pub lintel_bar: Bar,
+    /// C-hooks over the opening: vertical ties of the strut-and-tie model,
+    /// hooked around the top and bottom lintel bars. Spacing 0: none.
+    #[serde(default = "bar_four")]
+    pub hook_bar: Bar,
+    #[serde(default = "eight_in")]
+    pub hook_spacing_in: f64,
 }
 
 fn two_bars() -> f64 {
@@ -104,6 +110,14 @@ fn two_bars() -> f64 {
 
 fn bar_five() -> Bar {
     Bar::N5
+}
+
+fn bar_four() -> Bar {
+    Bar::N4
+}
+
+fn eight_in() -> f64 {
+    8.0
 }
 
 fn default_pcf() -> f64 {
@@ -274,6 +288,79 @@ pub struct SegmentView {
     pub shear_ratio: f64,
     pub axial_ratio: f64,
     pub note: String,
+    /// Where the segment sits, ft from the left end and the base.
+    #[serde(default)]
+    pub x0_ft: f64,
+    #[serde(default)]
+    pub x1_ft: f64,
+    #[serde(default)]
+    pub y0_ft: f64,
+    #[serde(default)]
+    pub y1_ft: f64,
+    /// Strut-and-tie model of a lintel.
+    #[serde(default)]
+    pub stm: Option<StmView>,
+}
+
+/// The lintel's strut-and-tie model, for the sheet and the pictures.
+/// Forces are kips, lengths inches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StmView {
+    pub panels: u32,
+    pub panel_in: f64,
+    pub d_prime_in: f64,
+    pub z_in: f64,
+    pub theta_deg: f64,
+    pub angle_ok: bool,
+    pub strut_kips: f64,
+    pub strut_width_in: f64,
+    pub beta_s: f64,
+    pub fce_psi: f64,
+    pub phi_fns_kips: f64,
+    pub strut_ratio: f64,
+    pub chord_kips: f64,
+    pub chord_area_in2: f64,
+    pub phi_fnt_kips: f64,
+    pub chord_ratio: f64,
+    pub hook_kips: f64,
+    pub hook_area_in2: f64,
+    pub hook_ratio: f64,
+    pub distributed_ok: bool,
+    pub anchorage_in: f64,
+    pub span_over_depth: f64,
+    pub v_diagonal_kips: f64,
+    pub diagonal_required: bool,
+}
+
+impl StmView {
+    fn of(s: &LintelStm) -> Self {
+        Self {
+            panels: s.panels,
+            panel_in: s.a,
+            d_prime_in: s.d_prime,
+            z_in: s.z,
+            theta_deg: s.theta_deg,
+            angle_ok: s.angle_ok,
+            strut_kips: s.strut_force / 1000.0,
+            strut_width_in: s.strut_width,
+            beta_s: s.beta_s,
+            fce_psi: s.fce,
+            phi_fns_kips: s.phi_fns / 1000.0,
+            strut_ratio: s.strut_ratio,
+            chord_kips: s.chord_force / 1000.0,
+            chord_area_in2: s.chord_area,
+            phi_fnt_kips: s.phi_fnt / 1000.0,
+            chord_ratio: s.chord_ratio,
+            hook_kips: s.hook_force / 1000.0,
+            hook_area_in2: s.hook_area,
+            hook_ratio: s.hook_ratio,
+            distributed_ok: s.distributed_ok,
+            anchorage_in: s.anchorage,
+            span_over_depth: s.span_over_depth,
+            v_diagonal_kips: s.v_diagonal / 1000.0,
+            diagonal_required: s.diagonal_required,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -311,7 +398,7 @@ pub fn evaluate(
     let mut combos = Vec::new();
     let mut steps = geometry_steps(input, &answer);
     steps.push(load_step(input, &resolved));
-    steps.extend(segment_steps(&resolved.segments));
+    steps.extend(segment_steps(input, &resolved.segments));
     for (i, c) in answer.combos.iter().enumerate() {
         let view = ComboView {
             name: c.name.clone(),
@@ -375,6 +462,11 @@ fn segment_view(s: &CheckedSegment) -> SegmentView {
         shear_ratio: s.shear_ratio,
         axial_ratio: s.axial_ratio,
         note: s.note.clone(),
+        x0_ft: s.x0 / 12.0,
+        x1_ft: s.x1 / 12.0,
+        y0_ft: s.y0 / 12.0,
+        y1_ft: s.y1 / 12.0,
+        stm: s.stm.as_ref().map(StmView::of),
     }
 }
 
@@ -1006,45 +1098,211 @@ fn load_step(i: &SpecialWallInput, r: &forces::Resolved) -> Step {
     )
 }
 
-fn segment_steps(segments: &[CheckedSegment]) -> Vec<Step> {
-    segments
+fn segment_steps(i: &SpecialWallInput, segments: &[CheckedSegment]) -> Vec<Step> {
+    let mut out = Vec::new();
+    for (k, s) in segments.iter().enumerate() {
+        let n = format!("5.{}", k + 1);
+        if let Some(stm) = &s.stm {
+            out.extend(lintel_steps(&n, i, s, stm));
+            continue;
+        }
+        let refs = if s.shape == "wall pier" {
+            vec![aci("18.10.8", "Wall piers")]
+        } else {
+            vec![aci("18.10.4.1", "Nominal in-plane shear")]
+        };
+        let ratio = s.flexure_ratio.max(s.shear_ratio).max(s.axial_ratio);
+        out.push(step(
+            &n,
+            format!(
+                "{}{}",
+                s.name,
+                if s.shape.is_empty() {
+                    String::new()
+                } else {
+                    format!(" — {}", s.shape)
+                }
+            ),
+            refs,
+            "τ = V/(tw·L); σ = P/A ± Mc/I",
+            &format!(
+                "Vu = {:.2} kip, Mu = {:.1} kip-ft, Pu = {:.2} kip",
+                s.vu_kips, s.mu_kip_ft, s.pu_kips
+            ),
+            &format!(
+                "τ = {:.1} psi, σ from {:.1} to {:.1} psi",
+                s.shear_stress_psi, s.sigma_min_psi, s.sigma_max_psi
+            ),
+            Some(chk(ratio <= 1.0, "Section of this segment", ratio)),
+            &s.note,
+        ));
+    }
+    out
+}
+
+/// A lintel: what 18.10.7 calls it, then the strut-and-tie model (Ch. 23).
+fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm) -> Vec<Step> {
+    let ln = s.x1 - s.x0;
+    let h = s.y1 - s.y0;
+    let opening = i
+        .openings
         .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let refs = if s.shape == "wall pier" {
-                vec![aci("18.10.8", "Wall piers")]
-            } else if s.shape == "coupling beam" {
-                vec![aci("18.10.7", "Coupling beams")]
-            } else {
-                vec![aci("18.10.4.1", "Nominal in-plane shear")]
-            };
-            let ratio = s.flexure_ratio.max(s.shear_ratio).max(s.axial_ratio);
-            step(
-                &format!("5.{}", i + 1),
+        .find(|o| (o.x_ft * 12.0 - s.x0).abs() < 1e-2);
+    let (chord_label, hook_label) = match opening {
+        Some(o) => (
+            format!(
+                "{:.0} {} top and {:.0} bottom",
+                o.lintel_count,
+                o.lintel_bar.label(),
+                o.lintel_count
+            ),
+            if o.hook_spacing_in > 0.0 {
                 format!(
-                    "{}{}",
-                    s.name,
-                    if s.shape.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" — {}", s.shape)
-                    }
-                ),
-                refs,
-                "τ = V/(tw·L); σ = P/A ± Mc/I",
-                &format!(
-                    "Vu = {:.2} kip, Mu = {:.1} kip-ft, Pu = {:.2} kip",
-                    s.vu_kips, s.mu_kip_ft, s.pu_kips
-                ),
-                &format!(
-                    "τ = {:.1} psi, σ from {:.1} to {:.1} psi",
-                    s.shear_stress_psi, s.sigma_min_psi, s.sigma_max_psi
-                ),
-                Some(chk(ratio <= 1.0, "Section of this segment", ratio)),
-                &s.note,
+                    "{} C-hooks @ {:.0} in",
+                    o.hook_bar.label(),
+                    o.hook_spacing_in
+                )
+            } else {
+                "no C-hooks".into()
+            },
+        ),
+        None => (String::new(), String::new()),
+    };
+    let class_text = if m.diagonal_required {
+        "Diagonal bars required (18.10.7.2), unless the exception in 18.10.7.2 is shown to apply"
+    } else if m.span_over_depth >= 4.0 {
+        "ℓn/h ≥ 4: a special moment frame beam (18.10.7.1, 18.6)"
+    } else {
+        "No diagonal bars required (18.10.7.3)"
+    };
+    let class = step(
+        n,
+        format!("{} — coupling beam class", s.name),
+        vec![
+            aci("18.10.7", "Coupling beams"),
+            aci(
+                "18.10.7.2",
+                "Diagonal bars when ℓn/h < 2 and Vu > 4λ√f′c Acw",
+            ),
+            aci("18.10.7.3", "Other coupling beams"),
+        ],
+        "ℓn/h < 2 and Vu > 4 λ √f′c Acw → diagonal bars; otherwise diagonal or conventional",
+        &format!(
+            "ℓn = {ln:.1} in, h = {h:.1} in, ℓn/h = {:.2}; Vu = {:.2} kip; 4λ√f′c Acw = 4 × {:.2} × √{:.0} × {:.1} × {:.1} = {:.1} kip",
+            m.span_over_depth,
+            s.vu_kips,
+            i.lambda,
+            i.fc_psi,
+            h,
+            i.tw_in,
+            m.v_diagonal / 1000.0
+        ),
+        class_text,
+        Some(chk(
+            !m.diagonal_required,
+            "Coupling beam may be built without diagonal bars",
+            if m.diagonal_required {
+                2.0
+            } else {
+                s.vu_kips * 1000.0 / m.v_diagonal.max(1e-9)
+            },
+        )),
+        "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all (see note on the result page).",
+    );
+    let strut = step(
+        &format!("{n}.1"),
+        format!("{} — strut and nodes", s.name),
+        vec![
+            aci("23.2.7", "Strut-to-tie angle not less than 25°"),
+            aci("Eq. 23.4.3", "fce = 0.85 βc βs f′c"),
+            aci("Table 23.4.3(a)", "βs"),
+            aci("Table 23.9.2", "βn"),
+            aci("23.5.1", "Distributed reinforcement for βs = 0.75"),
+            aci("23.11", "Earthquake-resistant strut-and-tie"),
+            aci("Table 21.2.1", "φ = 0.75 for strut-and-tie"),
+        ],
+        "C = Vu / sin θ; φFns = 0.75 × 0.8 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ",
+        &format!(
+            "d′ = {:.2} in, z = h − 2d′ = {:.2} in, {} panel(s) of {:.1} in, θ = atan(z/a) = {:.1}°. βs = {:.2} ({}), βn = 0.80 (C-C-T), fce = {:.0} psi. ws = {:.2} in, t = {:.1} in",
+            m.d_prime,
+            m.z,
+            m.panels,
+            m.a,
+            m.theta_deg,
+            m.beta_s,
+            if m.distributed_ok {
+                "web ρ ≥ 0.0025 both ways"
+            } else {
+                "web ρ < 0.0025: 0.4"
+            },
+            m.fce,
+            m.strut_width,
+            i.tw_in
+        ),
+        &format!(
+            "C = {:.1} kip, φFns = {:.1} kip{}",
+            m.strut_force / 1000.0,
+            m.phi_fns / 1000.0,
+            if m.angle_ok {
+                String::new()
+            } else {
+                ". The angle limit is not met: deepen the lintel".into()
+            }
+        ),
+        Some(chk(
+            m.strut_ratio <= 1.0 && m.angle_ok,
+            "Diagonal strut",
+            m.strut_ratio.max(if m.angle_ok { 0.0 } else { 2.0 }),
+        )),
+        "Why: the shear crosses the lintel as a diagonal compression strut from the top of one jamb to the bottom of the other; the top and bottom bars hold its ends together. Node faces are taken as 2d′ tall at the chord and 2d′ long at the jamb, which is conservative. 23.11 reduces fce to 0.8 of the static value for SDC D-F.",
+    );
+    let ties = step(
+        &format!("{n}.2"),
+        format!("{} — ties, C-hooks and anchorage", s.name),
+        vec![
+            aci("23.7", "Strength of ties"),
+            aci("23.8", "Tie anchorage"),
+            aci("23.11", "Ties develop 1.25 fy in SDC D-F"),
+            aci("Eq. 25.4.2.4a", "Development length"),
+        ],
+        "T = Vu (ℓn + a) / (2z); φFnt = 0.75 As fy; C-hooks carry Vu at each panel point",
+        &format!(
+            "Chords {chord_label}: T = {:.1} kip, As = {:.2} in², φFnt = {:.1} kip. {}{}",
+            m.chord_force / 1000.0,
+            m.chord_area,
+            m.phi_fnt / 1000.0,
+            if m.panels > 1 {
+                format!(
+                    "Vertical ties ({hook_label}): {:.1} kip each, {:.2} in² in a {:.1} in panel. ",
+                    m.hook_force / 1000.0,
+                    m.hook_area,
+                    m.a
+                )
+            } else {
+                format!("One strut: no vertical tie is needed ({hook_label} hold the bars). ")
+            },
+            format!(
+                "Extend each chord {:.0} in past the jamb (straight ℓd at 1.25 fy)",
+                m.anchorage
             )
-        })
-        .collect()
+        ),
+        &format!(
+            "Chord D/C {:.2}{}",
+            m.chord_ratio,
+            if m.panels > 1 {
+                format!(", C-hook D/C {:.2}", m.hook_ratio)
+            } else {
+                String::new()
+            }
+        ),
+        Some(chk(
+            m.chord_ratio <= 1.0 && m.hook_ratio <= 1.0,
+            "Ties",
+            m.chord_ratio.max(m.hook_ratio),
+        )),
+        "Shear reverses, so the top and bottom chords are the same bars and each is anchored at both jambs. A C-hook wraps the top and bottom lintel bars in the single curtain; it is the vertical tie. A standard hook may replace part of the straight extension.",
+    );
+    vec![class, strut, ties]
 }
 
 fn material_ratio(i: &SpecialWallInput) -> f64 {
@@ -1386,6 +1644,8 @@ mod tests {
             jamb_bar: Bar::N5,
             lintel_count: 2.0,
             lintel_bar: Bar::N5,
+            hook_bar: Bar::N4,
+            hook_spacing_in: 8.0,
         }];
         let r = evaluate(&i, None).unwrap();
         let piers: Vec<_> = r.segments.iter().filter(|s| s.role == "pier").collect();

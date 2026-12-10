@@ -4,11 +4,12 @@
 use serde_json::Value;
 use ses_concrete::rebar::Bar;
 use ses_concrete::wall::{
-    BarAt, Cantilever, ConcreteSlice, RectOpening, SectionStrength, ShearInput, demand_ratio,
-    finite, net_wall, opening_forces, section_at, shear_report, solid_elevation,
+    BarAt, Cantilever, ConcreteSlice, LintelStm, LintelStmInput, RectOpening, SectionStrength,
+    ShearInput, demand_ratio, finite, lintel_stm, net_wall, opening_forces, section_at,
+    shear_report, solid_elevation,
 };
 
-use super::{LoadSource, OpeningInput, SpecialWallInput, count};
+use super::{LoadSource, SpecialWallInput, count};
 
 /// What the diagram and the opening free body produced.
 pub struct Resolved {
@@ -44,6 +45,13 @@ pub struct CheckedSegment {
     pub shear_ratio: f64,
     pub axial_ratio: f64,
     pub note: String,
+    /// Where the segment is in the wall, inches from the left end and base.
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
+    /// The strut-and-tie model of a lintel.
+    pub stm: Option<LintelStm>,
 }
 
 /// 0.6 wind, 0.7 seismic, 1.0 earth. Anything else is not converted.
@@ -131,6 +139,11 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             shear_ratio: shear,
             axial_ratio: axial,
             note,
+            x0: p.x0,
+            x1: p.x1,
+            y0: p.y0,
+            y1: p.y1,
+            stm: None,
         });
     }
     for (i, lintel) in cut.lintels.iter().enumerate() {
@@ -141,11 +154,40 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
         let Some(opening) = opening else {
             continue;
         };
-        let (flex, shear) = lintel_ratios(input, opening, lintel);
-        let note = format!(
-            "This lintel is a coupling beam (18.10.7): clear span / depth = {:.2}. Diagonal reinforcement is not designed on this sheet. Shear uses the wall formula, with the vertical web bars as the transverse steel.",
-            lintel.span_over_depth
-        );
+        let stm = lintel_stm(LintelStmInput {
+            ln: lintel.width,
+            h: lintel.depth,
+            t: input.tw_in,
+            fc: input.fc_psi,
+            fy: input.fy_psi,
+            fyt: input.fyt_psi,
+            lambda: input.lambda,
+            cover: input.cover_in,
+            chord_count: count(opening.lintel_count),
+            chord_bar: opening.lintel_bar,
+            hook_bar: opening.hook_bar,
+            hook_spacing: opening.hook_spacing_in.max(0.0),
+            rho_h: rho(
+                input.curtains.count(),
+                input.horizontal_bar,
+                input.horizontal_spacing_in,
+                input.tw_in,
+            ),
+            rho_v: rho(
+                input.curtains.count(),
+                input.vertical_bar,
+                input.vertical_spacing_in,
+                input.tw_in,
+            )
+            .max(if opening.hook_spacing_in > 0.0 {
+                opening.hook_bar.area() / (input.tw_in * opening.hook_spacing_in)
+            } else {
+                0.0
+            }),
+            vu: lintel.v,
+            seismic: true,
+        });
+        let note = lintel_note(&stm);
         let name = if opening.name.trim().is_empty() {
             format!("Lintel {}", i + 1)
         } else {
@@ -162,10 +204,21 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             shear_stress_psi: lintel.shear_stress,
             sigma_max_psi: lintel.sigma,
             sigma_min_psi: -lintel.sigma,
-            flexure_ratio: flex,
-            shear_ratio: shear,
+            // The strut-and-tie model replaces the section checks: the chords
+            // are the flexure, the strut and C-hooks the shear.
+            flexure_ratio: stm.chord_ratio,
+            shear_ratio: stm
+                .strut_ratio
+                .max(stm.hook_ratio)
+                .max(if stm.angle_ok { 0.0 } else { 2.0 })
+                .max(if stm.diagonal_required { 2.0 } else { 0.0 }),
             axial_ratio: 0.0,
             note,
+            x0: lintel.x0,
+            x1: lintel.x0 + lintel.width,
+            y0: lintel.head,
+            y1: lintel.head + lintel.depth,
+            stm: Some(stm),
         });
     }
     if !full_section {
@@ -194,6 +247,34 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
         warnings,
         segments,
     })
+}
+
+fn lintel_note(s: &LintelStm) -> String {
+    let class = if s.diagonal_required {
+        format!(
+            "ℓn/h = {:.2} < 2 and Vu > 4λ√f′c Acw = {:.1} kip: 18.10.7.2 requires diagonal bars unless loss of this beam's stiffness and strength will not impair vertical load carrying, egress, or nonstructural components. The concrete strut below does not replace them.",
+            s.span_over_depth,
+            s.v_diagonal / 1000.0
+        )
+    } else if s.span_over_depth >= 4.0 {
+        format!(
+            "ℓn/h = {:.2} ≥ 4: 18.10.7.1 sends this coupling beam to the special moment frame beam rules (18.6).",
+            s.span_over_depth
+        )
+    } else {
+        format!(
+            "ℓn/h = {:.2}, Vu ≤ 4λ√f′c Acw = {:.1} kip or ℓn/h ≥ 2: 18.10.7.3 lets this beam be reinforced without diagonals.",
+            s.span_over_depth,
+            s.v_diagonal / 1000.0
+        )
+    };
+    format!(
+        "{class} Strut-and-tie: {} panel(s), θ = {:.1}°, strut {:.1} kip, chords {:.1} kip each.",
+        s.panels,
+        s.theta_deg,
+        s.strut_force / 1000.0,
+        s.chord_force / 1000.0
+    )
 }
 
 fn top_force(input: &SpecialWallInput, diaphragm: Option<&Value>) -> (f64, String, Vec<String>) {
@@ -365,42 +446,6 @@ fn segment_ratios(
     )
 }
 
-fn lintel_ratios(
-    input: &SpecialWallInput,
-    opening: &OpeningInput,
-    lintel: &ses_concrete::wall::LintelForce,
-) -> (f64, f64) {
-    let depth = lintel.depth;
-    if depth <= 1.0 {
-        return (finite(f64::INFINITY), finite(f64::INFINITY));
-    }
-    let bars = lintel_bars(input, opening, depth);
-    let slices = vec![ConcreteSlice {
-        x0: 0.0,
-        x1: depth,
-        t: input.tw_in,
-    }];
-    let section = section_at(depth, input.fc_psi, &slices, &bars, 0.0);
-    let rho_t = rho(
-        input.curtains.count(),
-        input.vertical_bar,
-        input.vertical_spacing_in,
-        input.tw_in,
-    );
-    let shear = shear_report(ShearInput {
-        hw_over_lw: lintel.span_over_depth,
-        acv: depth * input.tw_in,
-        lambda: input.lambda,
-        fc: input.fc_psi,
-        rho_t,
-        fyt: input.fyt_psi,
-        vu: lintel.v,
-        mn: weaker_mn(&section),
-        mu: lintel.m,
-    });
-    (flexure_ratio(lintel.m, &section), shear.ratio)
-}
-
 fn pier_bars(
     input: &SpecialWallInput,
     pier: &ses_concrete::wall::PierForce,
@@ -524,33 +569,6 @@ fn place_end(
         area: n as f64 * bar.area(),
         fy,
     })
-}
-
-fn lintel_bars(input: &SpecialWallInput, opening: &OpeningInput, depth: f64) -> Vec<BarAt> {
-    let n = count(opening.lintel_count);
-    if n == 0 {
-        return Vec::new();
-    }
-    let bar = opening.lintel_bar;
-    let db = bar.dia();
-    let inset = input.cover_in.max(0.0) + db / 2.0;
-    let area = n as f64 * bar.area();
-    let mut bars = Vec::new();
-    let lo = inset.clamp(db / 2.0, (depth - db / 2.0).max(db / 2.0));
-    let hi = (depth - inset).clamp(db / 2.0, (depth - db / 2.0).max(db / 2.0));
-    bars.push(BarAt {
-        x: lo,
-        area,
-        fy: input.fy_psi,
-    });
-    if (hi - lo).abs() > db {
-        bars.push(BarAt {
-            x: hi,
-            area,
-            fy: input.fy_psi,
-        });
-    }
-    bars
 }
 
 fn weaker_mn(section: &SectionStrength) -> f64 {

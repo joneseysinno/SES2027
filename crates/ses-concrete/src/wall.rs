@@ -10,6 +10,7 @@ mod checks;
 mod loads;
 mod section;
 mod shear;
+mod stm;
 
 pub use loads::{
     Cantilever, LintelForce, NetWall, OpeningForces, PierForce, RectOpening, check_openings,
@@ -23,6 +24,9 @@ pub use boundary::{
 pub use checks::{ReinforcementReport, development_length, reinforcement_report, rho_table_11_6};
 pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};
 pub use shear::{ShearInput, ShearReport, alpha_c, shear_report};
+pub use stm::{
+    LintelStm, LintelStmInput, MIN_ANGLE_DEG, PHI_STM, SEISMIC_FCE, SEISMIC_TIE, lintel_stm,
+};
 
 use crate::rebar::Bar;
 

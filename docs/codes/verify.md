@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1074 provisions, 245 equations (each with golden cases), 641 table rows.
+Library: 12 editions, 1089 provisions, 250 equations (each with golden cases), 648 table rows.
 
 ## ASCE 7-16
 
@@ -150,10 +150,21 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **18.10.6.5** Edges where special boundary elements are not required: number or title
 - **Table 18.10.6.5b** Tie spacing at an edge without a special element: number or title
 - **18.10.7** Coupling beams: number or title
+- **18.10.7.1** Coupling beams with ln/h of 4 or more: number or title
+- **18.10.7.2** Diagonal reinforcement for short, highly stressed coupling beams: number or title
+- **18.10.7.3** Other coupling beams: number or title
 - **18.10.8** Wall piers: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
+- **23.2.7** Angle between a strut and a tie: number or title
+- **Eq. 23.4.3** Effective compressive strength of a strut: number or title
+- **Table 23.4.3a** Strut coefficient betas: number or title
+- **23.5.1** Distributed reinforcement for interior struts with betas of 0.75: number or title
+- **23.7** Strength of ties: number or title
+- **23.8** Reinforcement detailing of ties: number or title
+- **Table 23.9.2** Nodal zone coefficient betan: number or title
+- **23.11** Earthquake-resistant design using the strut-and-tie method: number or title
 - **Eq. 24.2.3.5a** Cracking moment: number or title
 - **Table 24.4.3.2** Minimum ratios of deformed shrinkage and temperature reinforcement to gross area: number or title
 - **Table 25.4.2.3** Simplified development length: number or title

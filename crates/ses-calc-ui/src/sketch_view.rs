@@ -16,6 +16,10 @@ const CSS: &str = r#"
 .sk .l-ground { stroke: #7a5b2e; }
 .sk .l-outline { stroke: #333; }
 .sk .l-hidden { stroke: #777; stroke-dasharray: 4 3; }
+.sk .l-rebar { stroke: #7b1e1e; stroke-linecap: round; }
+.sk .l-strut { stroke: #2b6cb0; stroke-dasharray: 7 4; opacity: .9; }
+.sk .l-tie { stroke: #c0392b; stroke-linecap: round; }
+.sk .r-opening { fill: #ffffff; stroke: #555; stroke-dasharray: 3 2; }
 .sk .dim line, .sk .dim path { stroke: #2b6cb0; fill: none; }
 .sk .dim text, .sk .arr text, .sk .lbl text { fill: currentColor; }
 .sk .arr line { stroke: #b03a2e; }
@@ -85,6 +89,7 @@ pub fn SketchView(
                 Fill::Structure => "r-structure",
                 Fill::Snow => "r-snow",
                 Fill::Diagram => "r-diagram",
+                Fill::Opening => "r-opening",
             };
             rsx! { polygon { key: "{ix}", class: cls, stroke_width: f(sw), points: d.join(" ") } }
         }
@@ -93,8 +98,16 @@ pub fn SketchView(
                 Stroke::Ground => "l-ground",
                 Stroke::Outline => "l-outline",
                 Stroke::Hidden => "l-hidden",
+                Stroke::Rebar => "l-rebar",
+                Stroke::Strut => "l-strut",
+                Stroke::Tie => "l-tie",
             };
-            let w = if stroke == Stroke::Ground { sw * 2.0 } else { sw };
+            let w = match stroke {
+                Stroke::Ground => sw * 2.0,
+                Stroke::Rebar => sw * 2.2,
+                Stroke::Strut | Stroke::Tie => sw * 3.0,
+                _ => sw,
+            };
             rsx! { line { key: "{ix}", class: cls, stroke_width: f(w), x1: f(a[0]), y1: f(-a[1]), x2: f(b[0]), y2: f(-b[1]) } }
         }
         Item::Dim { a, b, offset, text, input, .. } => {

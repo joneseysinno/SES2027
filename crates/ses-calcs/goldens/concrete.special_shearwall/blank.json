@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "confinement_ft": 20.0,
     "cover_in": 0.75,

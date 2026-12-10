@@ -95,6 +95,8 @@ pub fn schema() -> Schema {
                     InputSpec::new("/jamb_bar", "Jamb bar", "", Kind::choice(&bar_opts)),
                     InputSpec::new("/lintel_count", "Lintel bars", "", Kind::number(Dim::Ratio, "")),
                     InputSpec::new("/lintel_bar", "Lintel bar", "", Kind::choice(&bar_opts)),
+                    InputSpec::new("/hook_bar", "C-hook bar", "", Kind::choice(&bar_opts)),
+                    InputSpec::new("/hook_spacing_in", "C-hook spacing", "", Kind::number(Dim::Length, "in")),
                 ],
                 blank: json!({
                     "name": "",
@@ -105,11 +107,15 @@ pub fn schema() -> Schema {
                     "jamb_count": 2.0,
                     "jamb_bar": "N5",
                     "lintel_count": 2.0,
-                    "lintel_bar": "N5"
+                    "lintel_bar": "N5",
+                    "hook_bar": "N4",
+                    "hook_spacing_in": 8.0
                 }),
             },
         )
+        .help("Lintel bars are top and bottom, the same count each. C-hooks wrap them in the single curtain and are the vertical ties of the strut-and-tie lintel. Spacing 0: none.")
         .code(aci("18.10.7", "Coupling beams"))
+        .code(aci("23.2.7", "Strut-and-tie lintel"))
         .code(aci("18.10.8", "Wall piers")),
         choice(
             "/load_source",
