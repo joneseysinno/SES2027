@@ -97,6 +97,12 @@ pub fn CalcForm(
     /// only to be replaced by the project's value on save.
     #[props(default)]
     locked: Vec<(String, String)>,
+    /// Group that draws `insert` at the start of its fields. A page uses
+    /// this for a control the schema cannot describe, such as picking
+    /// another run in the project.
+    #[props(default)]
+    insert_into: &'static str,
+    #[props(default)] insert: Option<Element>,
 ) -> Element {
     let mut hovered = use_signal(|| None::<String>);
     let mut focused = use_signal(|| None::<String>);
@@ -143,7 +149,7 @@ pub fn CalcForm(
         }
     });
 
-    let render_group = |g: &Group| -> Element {
+    let render_group = |g: &Group, extra: Option<Element>| -> Element {
         if !g.applies(&value) {
             return rsx! {};
         }
@@ -198,6 +204,9 @@ pub fn CalcForm(
                         }
                     }
                 }
+                if let Some(extra) = extra {
+                    {extra}
+                }
                 Inputs {
                 for spec in rows {
                     InputRow {
@@ -217,6 +226,19 @@ pub fn CalcForm(
             }
         }
     };
+    let mut spare = insert;
+    let rendered: Vec<Element> = schema
+        .groups
+        .iter()
+        .map(|g| {
+            let extra = if g.id == insert_into {
+                spare.take()
+            } else {
+                None
+            };
+            render_group(g, extra)
+        })
+        .collect();
 
     rsx! {
         style { {CSS} }
@@ -234,8 +256,8 @@ pub fn CalcForm(
                     Wide { {sketch_el} }
                 }
             }
-            for g in schema.groups.iter() {
-                {render_group(g)}
+            for el in rendered {
+                {el}
             }
             if hidden_advanced > 0 {
                 button {

@@ -46,7 +46,11 @@ pub struct ReinforcementReport {
     pub two_required: bool,
     /// Zero when the curtain count satisfies 18.10.2.2, otherwise above 1.
     pub two_ratio: f64,
+    /// Above 10000 psi this is a failing ratio. Below 3000 psi the analysis
+    /// still uses the entered strength; that case is `fc_below_minimum` and
+    /// does not fail the check.
     pub fc_ratio: f64,
+    pub fc_below_minimum: bool,
     pub fy_ratio: f64,
     pub ratio: f64,
 }
@@ -79,9 +83,8 @@ pub fn reinforcement_report(i: ReinfInput) -> ReinforcementReport {
     } else {
         0.0
     };
-    let fc_ratio = if i.fc < 3000.0 {
-        demand_ratio(3000.0, i.fc)
-    } else if i.fc > 10_000.0 {
+    let fc_below_minimum = i.fc < 3000.0;
+    let fc_ratio = if i.fc > 10_000.0 {
         demand_ratio(i.fc, 10_000.0)
     } else {
         0.0
@@ -116,6 +119,7 @@ pub fn reinforcement_report(i: ReinfInput) -> ReinforcementReport {
         two_required,
         two_ratio,
         fc_ratio,
+        fc_below_minimum,
         fy_ratio,
         ratio,
     }

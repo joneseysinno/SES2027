@@ -152,7 +152,11 @@ impl World {
     fn person(&self, roles: &[Role]) -> Principal {
         let node = self.graph.alloc_node(spaces::PERSON).unwrap();
         self.graph
-            .apply(vec![Op::Put { node, payload: vec![0], tags: vec![] }])
+            .apply(vec![Op::Put {
+                node,
+                payload: vec![0],
+                tags: vec![],
+            }])
             .unwrap();
         Principal {
             person: node,
@@ -164,7 +168,11 @@ impl World {
 
     fn project(&self, members: &[&Principal]) -> NodeRef {
         let project = self.graph.alloc_node(spaces::PROJECT).unwrap();
-        let mut ops = vec![Op::Put { node: project, payload: vec![0], tags: vec![] }];
+        let mut ops = vec![Op::Put {
+            node: project,
+            payload: vec![0],
+            tags: vec![],
+        }];
         for m in members {
             ops.push(Op::Link(NewEdge::new(
                 shared_kinds::MEMBER,
@@ -183,7 +191,8 @@ impl World {
         let node = self.graph.alloc_node(CRITERIA_SPACE).unwrap();
         let mut ops = vec![Op::Put {
             node,
-            payload: ses_ports::cbor::keyed::encode(&json!({ "offset": offset, "rev": rev })).unwrap(),
+            payload: ses_ports::cbor::keyed::encode(&json!({ "offset": offset, "rev": rev }))
+                .unwrap(),
             tags: vec![],
         }];
         for e in self.graph.edges_at(&project, Some(LINK)).unwrap() {
@@ -451,7 +460,11 @@ fn runs_saved_before_the_refactor_still_load() {
             conv.links
                 .into_iter()
                 .map(Op::Link)
-                .chain([Op::Put { node: run, payload: conv.payload, tags: conv.tags }])
+                .chain([Op::Put {
+                    node: run,
+                    payload: conv.payload,
+                    tags: conv.tags,
+                }])
                 .collect(),
         )
         .unwrap();
@@ -522,7 +535,10 @@ fn equal_inputs_give_equal_fingerprints() {
 fn methods_without_a_description_say_so() {
     let w = World::new();
     let store = w.store(1);
-    assert!(matches!(store.schema("test.scale"), Err(SesError::NotFound(_))));
+    assert!(matches!(
+        store.schema("test.scale"),
+        Err(SesError::NotFound(_))
+    ));
     assert!(matches!(store.schema("nope"), Err(SesError::NotFound(_))));
 }
 
@@ -555,8 +571,16 @@ impl Method for Footing {
         json!({ "mat": { "fc": 4000.0 }, "load": 0.0 })
     }
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let fc = inputs.value.pointer("/mat/fc").and_then(Value::as_f64).unwrap_or(0.0);
-        let load = inputs.value.pointer("/load").and_then(Value::as_f64).unwrap_or(0.0);
+        let fc = inputs
+            .value
+            .pointer("/mat/fc")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        let load = inputs
+            .value
+            .pointer("/load")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
         Ok(Outcome::new(json!({ "y": fc / 1000.0 + load })))
     }
 }
@@ -594,8 +618,9 @@ impl Linked {
                 from: Vec::new(),
             })
             .collect();
-        let ops = ses_codes::sync_values(self.w.graph.as_ref(), project, VALUES, &self.index, &wanted)
-            .unwrap();
+        let ops =
+            ses_codes::sync_values(self.w.graph.as_ref(), project, VALUES, &self.index, &wanted)
+                .unwrap();
         if !ops.is_empty() {
             self.w.graph.apply(ops).unwrap();
         }
@@ -612,7 +637,12 @@ impl Linked {
 }
 
 fn footing() -> NewNode {
-    NewNode { method: "test.footing".into(), title: String::new(), input: None, links: None }
+    NewNode {
+        method: "test.footing".into(),
+        title: String::new(),
+        input: None,
+        links: None,
+    }
 }
 
 #[test]
@@ -620,11 +650,14 @@ fn new_calcs_link_unique_values_and_copy_them_in_converted() {
     let l = Linked::new();
     let eng = l.w.person(&[Role::Engineer]);
     let project = l.w.project(&[&eng]);
-    l.values(project, &[
-        ("material/fc", "concrete.fc", 3.0, "ksi"),
-        ("surface/roof/dead", "load.dead", 15.0, "psf"),
-        ("surface/floor/dead", "load.dead", 10.0, "psf"),
-    ]);
+    l.values(
+        project,
+        &[
+            ("material/fc", "concrete.fc", 3.0, "ksi"),
+            ("surface/roof/dead", "load.dead", 15.0, "psf"),
+            ("surface/floor/dead", "load.dead", 10.0, "psf"),
+        ],
+    );
     let calc = l.store.create(&eng, project, footing()).unwrap();
     // f'c had one candidate: linked, 3 ksi read as 3000 psi.
     assert_eq!(calc.input["mat"]["fc"], json!(3000.0));
@@ -633,7 +666,14 @@ fn new_calcs_link_unique_values_and_copy_them_in_converted() {
     assert_eq!(fc.value, Some(l.value(project, "material/fc")));
     assert_eq!(fc.value_now, Some(3000.0));
     // Two dead loads: ambiguous, left for the engineer.
-    assert_eq!(calc.links.iter().find(|x| x.field == "/load").unwrap().value, None);
+    assert_eq!(
+        calc.links
+            .iter()
+            .find(|x| x.field == "/load")
+            .unwrap()
+            .value,
+        None
+    );
     // The link is also a calc.input edge, so "what reads f'c?" is a walk.
     let deps = crate::dependents(l.w.graph.as_ref(), l.value(project, "material/fc")).unwrap();
     assert_eq!(deps, vec![(calc.id, 1)]);
@@ -645,10 +685,13 @@ fn only_the_linked_value_moving_makes_the_calc_stale() {
     let eng = l.w.person(&[Role::Engineer]);
     let project = l.w.project(&[&eng]);
     let vals = |fc: f64, v: f64| {
-        l.values(project, &[
-            ("material/fc", "concrete.fc", fc, "psi"),
-            ("wind/v", "wind.basic_speed", v, "mph"),
-        ])
+        l.values(
+            project,
+            &[
+                ("material/fc", "concrete.fc", fc, "psi"),
+                ("wind/v", "wind.basic_speed", v, "mph"),
+            ],
+        )
     };
     vals(2500.0, 110.0);
     let calc = l.store.create(&eng, project, footing()).unwrap();
@@ -660,13 +703,31 @@ fn only_the_linked_value_moving_makes_the_calc_stale() {
     vals(3000.0, 120.0); // f'c moved
     let now = l.store.get(&eng, calc.id).unwrap();
     assert!(now.stale);
-    assert!(now.links.iter().find(|x| x.field == "/mat/fc").unwrap().stale);
-    assert_eq!(now.input["mat"]["fc"], json!(2500.0), "the calc keeps what it read");
+    assert!(
+        now.links
+            .iter()
+            .find(|x| x.field == "/mat/fc")
+            .unwrap()
+            .stale
+    );
+    assert_eq!(
+        now.input["mat"]["fc"],
+        json!(2500.0),
+        "the calc keeps what it read"
+    );
 
     // Saving re-reads the linked value, whatever the form sent for it.
     let saved = l
         .store
-        .save(&eng, calc.id, SaveNode { title: String::new(), input: json!({ "mat": { "fc": 1.0 }, "load": 2.0 }) }, ExpectVersion::default())
+        .save(
+            &eng,
+            calc.id,
+            SaveNode {
+                title: String::new(),
+                input: json!({ "mat": { "fc": 1.0 }, "load": 2.0 }),
+            },
+            ExpectVersion::default(),
+        )
         .unwrap();
     assert!(!saved.stale);
     assert_eq!(saved.input["mat"]["fc"], json!(3000.0));
@@ -679,25 +740,39 @@ fn links_are_typed_by_concept_and_kept_inside_the_project() {
     let eng = l.w.person(&[Role::Engineer]);
     let project = l.w.project(&[&eng]);
     let other = l.w.project(&[&eng]);
-    l.values(project, &[
-        ("wind/v", "wind.basic_speed", 110.0, "mph"),
-        ("surface/roof/dead", "load.dead", 15.0, "psf"),
-        ("surface/floor/dead", "load.dead", 10.0, "psf"),
-    ]);
+    l.values(
+        project,
+        &[
+            ("wind/v", "wind.basic_speed", 110.0, "mph"),
+            ("surface/roof/dead", "load.dead", 15.0, "psf"),
+            ("surface/floor/dead", "load.dead", 10.0, "psf"),
+        ],
+    );
     l.values(other, &[("surface/roof/dead", "load.dead", 99.0, "psf")]);
     let calc = l.store.create(&eng, project, footing()).unwrap();
     let set = |field: &str, value: Option<NodeRef>| {
         l.store.set_links(
             &eng,
             calc.id,
-            SetLinks { links: vec![LinkChoice { field: field.into(), value }] },
+            SetLinks {
+                links: vec![LinkChoice {
+                    field: field.into(),
+                    value,
+                }],
+            },
             ExpectVersion::default(),
         )
     };
     // A wind speed is not an f'c.
-    assert!(matches!(set("/mat/fc", Some(l.value(project, "wind/v"))), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        set("/mat/fc", Some(l.value(project, "wind/v"))),
+        Err(SesError::Invalid(_))
+    ));
     // Another project's value is not this project's.
-    assert!(matches!(set("/load", Some(l.value(other, "surface/roof/dead"))), Err(SesError::Invalid(_))));
+    assert!(matches!(
+        set("/load", Some(l.value(other, "surface/roof/dead"))),
+        Err(SesError::Invalid(_))
+    ));
     // An input the method never declared.
     assert!(matches!(set("/nope", None), Err(SesError::Invalid(_))));
 
@@ -705,7 +780,15 @@ fn links_are_typed_by_concept_and_kept_inside_the_project() {
     let floor = l.value(project, "surface/floor/dead");
     let linked = set("/load", Some(floor)).unwrap();
     assert_eq!(linked.input["load"], json!(10.0));
-    assert_eq!(linked.links.iter().find(|x| x.field == "/load").unwrap().value, Some(floor));
+    assert_eq!(
+        linked
+            .links
+            .iter()
+            .find(|x| x.field == "/load")
+            .unwrap()
+            .value,
+        Some(floor)
+    );
     // Unlinking keeps the last number as a plain input.
     let unlinked = set("/load", None).unwrap();
     assert_eq!(unlinked.input["load"], json!(10.0));
@@ -745,7 +828,157 @@ fn calcs_are_a_part_of_the_graph_view() {
     assert_eq!(info.axes["flow_order"].rank, 0);
     assert_eq!(part.links.len(), 1);
     assert_eq!(part.links[0].role("source"), Some(criteria));
-    assert!(store.link_kinds().iter().any(|d| d.covers(&part.links[0].kind)));
+    assert!(
+        store
+            .link_kinds()
+            .iter()
+            .any(|d| d.covers(&part.links[0].kind))
+    );
+}
+
+/// Reads whatever JSON was bound to the diaphragm port.
+struct Echo;
+
+const ECHO_PORTS: &[Port] = &[Port::optional("diaphragm", PortKind::Json, "Diaphragm")];
+
+impl Method for Echo {
+    fn id(&self) -> &'static str {
+        "test.echo"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Echo"
+    }
+    fn description(&self) -> &'static str {
+        "Reads a named diaphragm calc"
+    }
+    fn ports(&self) -> &'static [Port] {
+        ECHO_PORTS
+    }
+    fn blank(&self) -> Value {
+        json!({ "load_source": "point", "diaphragm_id": "" })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let reaction = inputs
+            .bound
+            .get("diaphragm")
+            .and_then(|v| v.get("reaction"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        Ok(Outcome::new(json!({ "reaction": reaction })))
+    }
+}
+
+/// Stands in for a wood diaphragm: the store accepts this id as the source.
+struct Source;
+
+impl Method for Source {
+    fn id(&self) -> &'static str {
+        "wood_diaphragm"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Diaphragm"
+    }
+    fn description(&self) -> &'static str {
+        "A stand-in diaphragm result"
+    }
+    fn blank(&self) -> Value {
+        json!({ "reaction": 0.0 })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let reaction = inputs
+            .value
+            .get("reaction")
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0);
+        Ok(Outcome::new(json!({
+            "reaction": reaction,
+            "lines": [{ "label": "A", "reaction_lb": reaction, "governing": "0.7E (flexible)" }]
+        })))
+    }
+}
+
+#[test]
+fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
+    let w = World::new();
+    let registry = Registry::new().with(Echo).with(Source);
+    let store = CalcStore::new(w.graph.clone(), Arc::new(registry), w.feed.clone())
+        .with_source(Arc::new(Criteria(w.graph.clone())));
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+
+    let source = store
+        .create(
+            &eng,
+            project,
+            NewNode {
+                method: "wood_diaphragm".into(),
+                title: "Roof".into(),
+                input: Some(json!({ "reaction": 12.0 })),
+                links: None,
+            },
+        )
+        .unwrap();
+    let wall = store
+        .create(
+            &eng,
+            project,
+            NewNode {
+                method: "test.echo".into(),
+                title: "Wall".into(),
+                input: Some(json!({
+                    "load_source": "diaphragm",
+                    "diaphragm_id": source.id.to_string(),
+                })),
+                links: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(wall.result["reaction"], json!(12.0));
+    let binding = wall
+        .bindings
+        .iter()
+        .find(|b| b.port == "diaphragm")
+        .unwrap();
+    assert_eq!(binding.source, Some(source.id));
+    assert!(!wall.stale);
+    assert!(used_as_input(w.graph.as_ref(), &source.id).unwrap());
+
+    store
+        .save(
+            &eng,
+            source.id,
+            SaveNode {
+                title: "Roof".into(),
+                input: json!({ "reaction": 20.0 }),
+            },
+            ExpectVersion::default(),
+        )
+        .unwrap();
+    let stale = store.get(&eng, wall.id).unwrap();
+    assert!(stale.stale);
+
+    let fresh = store
+        .save(
+            &eng,
+            wall.id,
+            SaveNode {
+                title: "Wall".into(),
+                input: json!({
+                    "load_source": "diaphragm",
+                    "diaphragm_id": source.id.to_string(),
+                }),
+            },
+            ExpectVersion::default(),
+        )
+        .unwrap();
+    assert_eq!(fresh.result["reaction"], json!(20.0));
+    assert!(!fresh.stale);
 }
 
 // --- checks of things (system-core step 7) ---------------------------------
@@ -788,11 +1021,18 @@ fn two_openings(w: &World, eng: &Principal, project: NodeRef) -> ses_system_stor
     wall.body = Body::new_box(ft(20.0), Length::inches(6), ft(9.0));
     let mut things = vec![wall];
     for (k, width) in [("1", 6.0), ("2", 3.0)] {
-        let mut gap = Thing::new(ThingId::new(format!("new:o{k}")), "void/opening", Level::Element);
+        let mut gap = Thing::new(
+            ThingId::new(format!("new:o{k}")),
+            "void/opening",
+            Level::Element,
+        );
         gap.parent = Some(ThingId::new("new:wall"));
         gap.body = Body::new_box(ft(width), Length::inches(6), ft(7.0));
-        let mut over =
-            Thing::new(ThingId::new(format!("new:h{k}")), "member/beam/header", Level::Element);
+        let mut over = Thing::new(
+            ThingId::new(format!("new:h{k}")),
+            "member/beam/header",
+            Level::Element,
+        );
         over.parent = Some(ThingId::new("new:wall"));
         over.props.insert("bearing".into(), "3\"".into());
         over.rels.push(Constraint {
@@ -880,16 +1120,32 @@ fn a_header_span_is_its_opening_plus_bearing_and_only_its_check_goes_stale() {
 
     // Widen the first opening: only the first header's check goes stale.
     let mut model = saved.model.clone();
-    let o1 = model.things.iter_mut().find(|t| t.props["key"] == "o1").unwrap();
+    let o1 = model
+        .things
+        .iter_mut()
+        .find(|t| t.props["key"] == "o1")
+        .unwrap();
     o1.body = ses_system::Body::new_box(ft(8.0), ses_units::Length::inches(6), ft(7.0));
     ses_system_store::Store::new(w.graph.as_ref())
-        .save(&eng, project, saved.revision, saved.root.as_ref(), &model, &[])
+        .save(
+            &eng,
+            project,
+            saved.revision,
+            saved.root.as_ref(),
+            &model,
+            &[],
+        )
         .unwrap();
     assert!(store.get(&eng, c1.id).unwrap().stale);
     assert!(!store.get(&eng, c2.id).unwrap().stale);
     // Saving it again reads the new span and is current.
     let again = store
-        .save(&eng, c1.id, save(c1.input.clone()), ExpectVersion::default())
+        .save(
+            &eng,
+            c1.id,
+            save(c1.input.clone()),
+            ExpectVersion::default(),
+        )
         .unwrap();
     assert_eq!(again.input["span_ft"], json!(8.25));
     assert!(!again.stale);
@@ -987,7 +1243,11 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
     let model = |h: f64, ids: Option<(&ThingId, &ThingId)>| {
         let mut wall = Thing::new(ThingId::new("new:wall"), "wall", Level::System);
         wall.body = Body::new_box(ft(20.0), Length::inches(6), ft(h));
-        let mut stud = Thing::new(ThingId::new("new:stud"), "member/column/stud", Level::Element);
+        let mut stud = Thing::new(
+            ThingId::new("new:stud"),
+            "member/column/stud",
+            Level::Element,
+        );
         stud.parent = Some(ThingId::new("new:wall"));
         stud.body = Body::new_box(Length::inches(2), Length::inches(6), ft(h));
         if let Some((a, b)) = ids {
@@ -995,19 +1255,35 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
             stud.id = b.clone();
             stud.parent = Some(a.clone());
         }
-        Model { things: vec![wall, stud] }
+        Model {
+            things: vec![wall, stud],
+        }
     };
     let sys = ses_system_store::Store::new(w.graph.as_ref());
     let root = ThingId::new("new:wall");
-    let saved = sys.save(&eng, project, 0, Some(&root), &model(9.0, None), &[]).unwrap();
-    let by_kind = |k: &str| saved.model.things.iter().find(|t| t.kind.as_str() == k).unwrap().id.clone();
+    let saved = sys
+        .save(&eng, project, 0, Some(&root), &model(9.0, None), &[])
+        .unwrap();
+    let by_kind = |k: &str| {
+        saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.kind.as_str() == k)
+            .unwrap()
+            .id
+            .clone()
+    };
     let (wall, stud) = (by_kind("wall"), by_kind("member/column/stud"));
     let store = CalcStore::new(
         w.graph.clone(),
         Arc::new(Registry::new().with(calc_members::WallStudCalc)),
         w.feed.clone(),
     )
-    .with_things(Arc::new(ses_system_store::SystemGraph::new(w.graph.clone(), "drafting")));
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(
+        w.graph.clone(),
+        "drafting",
+    )));
     let node: NodeRef = stud.as_str().parse().unwrap();
     let c = store
         .create_check(
@@ -1017,7 +1293,10 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
                 method: "wall_stud".into(),
                 title: String::new(),
                 input: None,
-                of: vec![CheckOf { thing: node, role: "stud".into() }],
+                of: vec![CheckOf {
+                    thing: node,
+                    role: "stud".into(),
+                }],
                 reads: vec![ThingInput {
                     field: "/height_ft".into(),
                     thing: node,
@@ -1029,13 +1308,26 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
         .unwrap();
     assert_eq!(c.input["height_ft"], json!(9.0));
     let tall = c.result["max_height_ft"].as_f64().unwrap();
-    assert!(c.result["passes"] == json!(true) && tall > 9.0 && tall < 30.0, "{}", c.result);
+    assert!(
+        c.result["passes"] == json!(true) && tall > 9.0 && tall < 30.0,
+        "{}",
+        c.result
+    );
     // The drafter raises the wall past what a 2x6 can do: the check goes
     // stale, and re-running it reads the new height and fails.
-    sys.save(&eng, project, saved.revision, saved.root.as_ref(), &model(30.0, Some((&wall, &stud))), &[])
-        .unwrap();
+    sys.save(
+        &eng,
+        project,
+        saved.revision,
+        saved.root.as_ref(),
+        &model(30.0, Some((&wall, &stud))),
+        &[],
+    )
+    .unwrap();
     assert!(store.get(&eng, c.id).unwrap().stale);
-    let again = store.save(&eng, c.id, save(c.input.clone()), ExpectVersion::default()).unwrap();
+    let again = store
+        .save(&eng, c.id, save(c.input.clone()), ExpectVersion::default())
+        .unwrap();
     assert_eq!(again.input["height_ft"], json!(30.0));
     assert_eq!(again.result["passes"], json!(false));
 }

@@ -1,10 +1,12 @@
-//! Method `concrete.special_shearwall`: one special structural wall, checked
-//! in plane at the critical section. Demands are typed. Coupling beams, wall
-//! piers and openings are other methods.
+//! Method `concrete.special_shearwall`: one special structural wall. Shear
+//! and moment come from a strength-level force, or from a linked diaphragm,
+//! plus optional seismic self-weight. Openings are cut into piers and lintels.
+
+mod forces;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion};
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Port, PortKind};
 pub use ses_check::Step;
 use ses_check::{CalcError, Check, CodeRef};
 use ses_concrete::rebar::Bar;
@@ -14,9 +16,16 @@ use ses_concrete::wall::{
 };
 
 use crate::describe::{self, GOVERNING};
+use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(1, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(2, 0, 0);
+
+const PORTS: &[Port] = &[Port::optional(
+    "diaphragm",
+    PortKind::Json,
+    "Wood diaphragm",
+)];
 
 const LINKS: &[LinkField] = &[
     LinkField::new("/fc_psi", "f′c", "concrete.fc", "psi"),
@@ -33,7 +42,7 @@ pub enum Curtains {
 }
 
 impl Curtains {
-    fn count(self) -> u32 {
+    pub(crate) fn count(self) -> u32 {
         match self {
             Curtains::One => 1,
             Curtains::Two => 2,
@@ -52,13 +61,53 @@ pub struct EndInput {
     pub bar: Bar,
 }
 
-/// One factored combination. Compression is positive.
+/// Where the in-plane shear comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadSource {
+    /// A strength-level force, already Vu. It is not divided.
+    Point,
+    /// A wall line on a linked wood diaphragm. The stored reaction is ASD.
+    Diaphragm,
+}
+
+impl Default for LoadSource {
+    fn default() -> Self {
+        Self::Point
+    }
+}
+
+/// One rectangular opening, from the left end and from the base.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct DemandRow {
+pub struct OpeningInput {
+    #[serde(default)]
     pub name: String,
-    pub pu_kips: f64,
-    pub mu_kip_ft: f64,
-    pub vu_kips: f64,
+    pub x_ft: f64,
+    pub sill_ft: f64,
+    pub width_ft: f64,
+    pub height_ft: f64,
+    /// Bars each side of the opening.
+    #[serde(default = "two_bars")]
+    pub jamb_count: f64,
+    #[serde(default = "bar_five")]
+    pub jamb_bar: Bar,
+    /// Bars above the opening, and the same count below it.
+    #[serde(default = "two_bars")]
+    pub lintel_count: f64,
+    #[serde(default = "bar_five")]
+    pub lintel_bar: Bar,
+}
+
+fn two_bars() -> f64 {
+    2.0
+}
+
+fn bar_five() -> Bar {
+    Bar::N5
+}
+
+fn default_pcf() -> f64 {
+    150.0
 }
 
 /// What the sheet stores. Lengths of the wall are feet; thicknesses, cover
@@ -91,7 +140,32 @@ pub struct SpecialWallInput {
     /// δu/hw. Absent: the stress check is used.
     #[serde(default)]
     pub drift: Option<f64>,
-    pub demands: Vec<DemandRow>,
+    #[serde(default)]
+    pub openings: Vec<OpeningInput>,
+    #[serde(default)]
+    pub load_source: LoadSource,
+    /// Strength-level shear, kips, used when the source is a point load.
+    #[serde(default)]
+    pub vu_kips: f64,
+    /// Height of the point load above the base. Absent: the top of the wall.
+    #[serde(default)]
+    pub load_height_ft: Option<f64>,
+    /// Wall line on the linked diaphragm.
+    #[serde(default)]
+    pub line_label: String,
+    /// Calc node id of the wood diaphragm run. The store reads it.
+    #[serde(default)]
+    pub diaphragm_id: String,
+    /// Add Cs times the net concrete weight to the seismic shear.
+    #[serde(default)]
+    pub include_self_weight: bool,
+    #[serde(default)]
+    pub cs: f64,
+    #[serde(default = "default_pcf")]
+    pub unit_weight_pcf: f64,
+    /// Gravity axial, compression positive. Absent: zero.
+    #[serde(default)]
+    pub pu_kips: Option<f64>,
 }
 
 impl Default for SpecialWallInput {
@@ -106,7 +180,7 @@ impl SpecialWallInput {
     /// not copied from a published example.
     pub fn example() -> Self {
         let end = EndInput {
-            length_in: 24.0,
+            length_in: 36.0,
             thickness_in: None,
             count: 6.0,
             bar: Bar::N9,
@@ -117,7 +191,7 @@ impl SpecialWallInput {
             tw_in: 12.0,
             cover_in: 0.75,
             curtains: Curtains::Two,
-            fc_psi: 5000.0,
+            fc_psi: 2500.0,
             fy_psi: 60_000.0,
             fyt_psi: 60_000.0,
             lambda: 1.0,
@@ -135,15 +209,20 @@ impl SpecialWallInput {
             hx_in: 8.0,
             confinement_ft: 20.0,
             hu_ft: 12.0,
-            // 0.020 puts c past ℓw/(600 δu/hw), so the displacement check
-            // requires special boundary elements on this wall.
+            // 36 in gives the horizontal bar a confined core at f′c = 2500 psi,
+            // where ℓd is longer than it is at 5000 psi. Drift 0.020 puts c past
+            // ℓw/(600 δu/hw), so the displacement check still requires the zone.
             drift: Some(0.020),
-            demands: vec![DemandRow {
-                name: "1.0D + 0.5L + 1.0E".into(),
-                pu_kips: 400.0,
-                mu_kip_ft: 4000.0,
-                vu_kips: 500.0,
-            }],
+            openings: Vec::new(),
+            load_source: LoadSource::Point,
+            vu_kips: 80.0,
+            load_height_ft: None,
+            line_label: String::new(),
+            diaphragm_id: String::new(),
+            include_self_weight: true,
+            cs: 0.1,
+            unit_weight_pcf: 150.0,
+            pu_kips: None,
         }
     }
 }
@@ -171,6 +250,25 @@ pub struct ComboView {
     pub equilibrated: bool,
 }
 
+/// A pier or a lintel, with the stresses and the section check.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SegmentView {
+    pub name: String,
+    pub role: String,
+    pub shape: String,
+    pub length_in: f64,
+    pub vu_kips: f64,
+    pub mu_kip_ft: f64,
+    pub pu_kips: f64,
+    pub shear_stress_psi: f64,
+    pub sigma_max_psi: f64,
+    pub sigma_min_psi: f64,
+    pub flexure_ratio: f64,
+    pub shear_ratio: f64,
+    pub axial_ratio: f64,
+    pub note: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpecialWallResult {
     pub passes: bool,
@@ -178,14 +276,35 @@ pub struct SpecialWallResult {
     pub acv_in2: f64,
     pub rho_l: f64,
     pub rho_t: f64,
+    pub top_vu_kips: f64,
+    pub load_height_ft: f64,
+    pub weight_kips: f64,
+    pub seismic_kips: f64,
+    /// True when a horizontal cut of the wall is solid and that section is checked.
+    pub full_section: bool,
+    pub warnings: Vec<String>,
     pub combos: Vec<ComboView>,
+    pub segments: Vec<SegmentView>,
     pub steps: Vec<Step>,
 }
 
-pub fn evaluate(input: &SpecialWallInput) -> Result<SpecialWallResult, CalcError> {
-    let answer = wall_evaluate(&problem(input)).map_err(CalcError::Invalid)?;
+pub fn evaluate(
+    input: &SpecialWallInput,
+    diaphragm: Option<&Value>,
+) -> Result<SpecialWallResult, CalcError> {
+    let resolved = forces::resolve(input, diaphragm).map_err(CalcError::Invalid)?;
+    let answer = wall_evaluate(&problem(input, &resolved)).map_err(CalcError::Invalid)?;
+    let mut warnings = resolved.warnings.clone();
+    if input.fc_psi < 3000.0 {
+        warnings.push(format!(
+            "Analysis used f′c of {:.0} psi. The drawings and the specification shall require not less than 3000 psi for a special structural wall (18.2.5).",
+            input.fc_psi
+        ));
+    }
     let mut combos = Vec::new();
     let mut steps = geometry_steps(input, &answer);
+    steps.push(load_step(input, &resolved));
+    steps.extend(segment_steps(&resolved.segments));
     for (i, c) in answer.combos.iter().enumerate() {
         let view = ComboView {
             name: c.name.clone(),
@@ -207,10 +326,11 @@ pub fn evaluate(input: &SpecialWallInput) -> Result<SpecialWallResult, CalcError
             boundary_required: c.boundary.required,
             equilibrated: c.section.from_start.equilibrated || c.section.from_end.equilibrated,
         };
-        steps.extend(combo_steps(i + 1, input, &answer, c));
+        steps.extend(combo_steps(6 + i, input, &answer, c));
         combos.push(view);
     }
-    let gov = governing_of(&combos);
+    let segments: Vec<SegmentView> = resolved.segments.iter().map(segment_view).collect();
+    let gov = governing_of(&combos, &segments, resolved.full_section);
     let passes = gov.iter().all(|g| g.ok);
     Ok(SpecialWallResult {
         passes,
@@ -218,26 +338,78 @@ pub fn evaluate(input: &SpecialWallInput) -> Result<SpecialWallResult, CalcError
         acv_in2: answer.acv,
         rho_l: answer.rho_l,
         rho_t: answer.rho_t,
+        top_vu_kips: resolved.top_vu_kips,
+        load_height_ft: resolved.load_height_ft,
+        weight_kips: resolved.weight_kips,
+        seismic_kips: resolved.seismic_kips,
+        full_section: resolved.full_section,
+        warnings,
         combos,
+        segments,
         steps,
     })
 }
 
-pub fn governing(result: &SpecialWallResult) -> Vec<Governing> {
-    governing_of(&result.combos)
+fn segment_view(s: &CheckedSegment) -> SegmentView {
+    SegmentView {
+        name: s.name.clone(),
+        role: s.role.clone(),
+        shape: s.shape.clone(),
+        length_in: s.length_in,
+        vu_kips: s.vu_kips,
+        mu_kip_ft: s.mu_kip_ft,
+        pu_kips: s.pu_kips,
+        shear_stress_psi: s.shear_stress_psi,
+        sigma_max_psi: s.sigma_max_psi,
+        sigma_min_psi: s.sigma_min_psi,
+        flexure_ratio: s.flexure_ratio,
+        shear_ratio: s.shear_ratio,
+        axial_ratio: s.axial_ratio,
+        note: s.note.clone(),
+    }
 }
 
-fn governing_of(combos: &[ComboView]) -> Vec<Governing> {
-    let worst = |f: fn(&ComboView) -> f64| combos.iter().map(f).fold(0.0_f64, f64::max);
+pub fn governing(result: &SpecialWallResult) -> Vec<Governing> {
+    governing_of(&result.combos, &result.segments, result.full_section)
+}
+
+fn governing_of(
+    combos: &[ComboView],
+    segments: &[SegmentView],
+    full_section: bool,
+) -> Vec<Governing> {
+    let mut shear = segments
+        .iter()
+        .map(|s| s.shear_ratio)
+        .fold(0.0_f64, f64::max);
+    let mut flex = segments
+        .iter()
+        .map(|s| s.flexure_ratio)
+        .fold(0.0_f64, f64::max);
+    let mut axial = segments
+        .iter()
+        .map(|s| s.axial_ratio)
+        .fold(0.0_f64, f64::max);
+    let mut reinf = 0.0_f64;
+    let mut boundary = 0.0_f64;
+    for c in combos {
+        if full_section {
+            shear = shear.max(c.shear_ratio);
+            flex = flex.max(c.flexure_ratio);
+            axial = axial.max(c.axial_ratio);
+        }
+        reinf = reinf.max(c.reinforcement_ratio);
+        boundary = boundary.max(c.boundary_ratio);
+    }
     GOVERNING
         .iter()
         .map(|label| {
             let ratio = match *label {
-                "Shear" => worst(|c| c.shear_ratio),
-                "Flexure" => worst(|c| c.flexure_ratio),
-                "Axial" => worst(|c| c.axial_ratio),
-                "Reinforcement" => worst(|c| c.reinforcement_ratio),
-                "Boundary" => worst(|c| c.boundary_ratio),
+                "Shear" => shear,
+                "Flexure" => flex,
+                "Axial" => axial,
+                "Reinforcement" => reinf,
+                "Boundary" => boundary,
                 _ => 0.0,
             };
             Governing::ratio(*label, ratio)
@@ -245,7 +417,7 @@ fn governing_of(combos: &[ComboView]) -> Vec<Governing> {
         .collect()
 }
 
-fn problem(i: &SpecialWallInput) -> WallProblem {
+fn problem(i: &SpecialWallInput, resolved: &forces::Resolved) -> WallProblem {
     let end = |e: &EndInput| EndBars {
         length_in: e.length_in.max(0.0),
         thickness_in: e.thickness_in.unwrap_or(0.0).max(0.0),
@@ -276,16 +448,12 @@ fn problem(i: &SpecialWallInput) -> WallProblem {
         hx_in: i.hx_in.max(0.0),
         confinement_in: i.confinement_ft.max(0.0) * 12.0,
         drift: i.drift.filter(|d| d.is_finite() && *d >= 0.0),
-        demands: i
-            .demands
-            .iter()
-            .map(|d| Demand {
-                name: d.name.clone(),
-                pu_lb: d.pu_kips * 1000.0,
-                mu_lb_in: d.mu_kip_ft * 12_000.0,
-                vu_lb: d.vu_kips * 1000.0,
-            })
-            .collect(),
+        demands: vec![Demand {
+            name: resolved.demand_name.clone(),
+            pu_lb: resolved.pu_lb,
+            mu_lb_in: resolved.mu_lb_in,
+            vu_lb: resolved.vu_lb,
+        }],
     }
 }
 
@@ -333,24 +501,29 @@ fn geometry_steps(i: &SpecialWallInput, a: &ses_concrete::wall::WallAnswer) -> V
                 i.fc_psi, i.fy_psi, i.fyt_psi, i.lambda
             ),
             &format!(
-                "f′c {} the 3000–10000 psi range; fy {} 80 ksi",
-                if (3000.0..=10_000.0).contains(&i.fc_psi) {
-                    "is inside"
+                "f′c {} 10000 psi; fy {} 80 ksi{}",
+                if i.fc_psi > 10_000.0 {
+                    "exceeds"
                 } else {
-                    "is outside"
+                    "does not exceed"
                 },
                 if i.fy_psi <= 80_000.0 {
                     "does not exceed"
                 } else {
                     "exceeds"
+                },
+                if i.fc_psi < 3000.0 {
+                    ". f′c is below 3000 psi: the analysis uses the entered value, and the drawings shall require not less than 3000 psi"
+                } else {
+                    ""
                 }
             ),
             Some(chk(
-                (3000.0..=10_000.0).contains(&i.fc_psi) && i.fy_psi <= 80_000.0,
+                i.fc_psi <= 10_000.0 && i.fy_psi <= 80_000.0,
                 "Material limits for a normalweight special wall",
                 material_ratio(i),
             )),
-            "The fy used in Vn is capped at 60 ksi (20.2.2.4), separately from this 80 ksi cap.",
+            "f′c below 3000 psi does not fail the run. The fy used in Vn is capped at 60 ksi (20.2.2.4), separately from the 80 ksi cap.",
         ),
         step(
             "3",
@@ -374,7 +547,7 @@ fn geometry_steps(i: &SpecialWallInput, a: &ses_concrete::wall::WallAnswer) -> V
 
 fn combo_steps(
     n: usize,
-    _i: &SpecialWallInput,
+    i: &SpecialWallInput,
     a: &ses_concrete::wall::WallAnswer,
     c: &ses_concrete::wall::ComboReport,
 ) -> Vec<Step> {
@@ -429,7 +602,11 @@ fn combo_steps(
             axial_cap / 1000.0
         ),
         Some(chk(c.axial_ratio <= 1.0, "Pu / φPn", c.axial_ratio)),
-        "",
+        if i.pu_kips.unwrap_or(0.0).abs() < 1e-9 {
+            "Gravity axial is neglected. Out-of-plane flexure and gravity axial are another sheet. Overturning axial in the piers beside an opening is calculated with the openings."
+        } else {
+            "Pu is the axial entered here, or carried on the diaphragm. Overturning axial beside an opening is separate, on the pier steps."
+        },
     );
     let shear = step(
         &format!("{n}.3"),
@@ -559,10 +736,74 @@ fn combo_steps(
     vec![flex, axial, shear, reinf, boundary, develop]
 }
 
+fn load_step(i: &SpecialWallInput, r: &forces::Resolved) -> Step {
+    let weight = if i.include_self_weight {
+        format!(
+            "Net weight {:.2} kip at {:.2} ft above the base. Cs = {:.3}, so Cs·W = {:.2} kip is added. The top force does not include the wall weight.",
+            r.weight_kips, r.y_cg_ft, i.cs, r.seismic_kips
+        )
+    } else {
+        "Wall self-weight is not included.".into()
+    };
+    step(
+        "4",
+        "Shear and moment",
+        vec![aci("18.10.3", "Vu is the shear from analysis")],
+        "Vbase = Vtop + Cs·W; Mbase = Vtop·h + Cs·W·ycg",
+        &format!("{}. {}", r.load_note, weight),
+        &format!(
+            "At the section, Vu = {:.2} kip and Mu = {:.1} kip-ft",
+            r.vu_lb / 1000.0,
+            r.mu_lb_in / 12_000.0
+        ),
+        None,
+        "A point load is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic.",
+    )
+}
+
+fn segment_steps(segments: &[CheckedSegment]) -> Vec<Step> {
+    segments
+        .iter()
+        .enumerate()
+        .map(|(i, s)| {
+            let refs = if s.shape == "wall pier" {
+                vec![aci("18.10.8", "Wall piers")]
+            } else if s.shape == "coupling beam" {
+                vec![aci("18.10.7", "Coupling beams")]
+            } else {
+                vec![aci("18.10.4.1", "Nominal in-plane shear")]
+            };
+            let ratio = s.flexure_ratio.max(s.shear_ratio).max(s.axial_ratio);
+            step(
+                &format!("5.{}", i + 1),
+                format!(
+                    "{}{}",
+                    s.name,
+                    if s.shape.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" — {}", s.shape)
+                    }
+                ),
+                refs,
+                "τ = V/(tw·L); σ = P/A ± Mc/I",
+                &format!(
+                    "Vu = {:.2} kip, Mu = {:.1} kip-ft, Pu = {:.2} kip",
+                    s.vu_kips, s.mu_kip_ft, s.pu_kips
+                ),
+                &format!(
+                    "τ = {:.1} psi, σ from {:.1} to {:.1} psi",
+                    s.shear_stress_psi, s.sigma_min_psi, s.sigma_max_psi
+                ),
+                Some(chk(ratio <= 1.0, "Section of this segment", ratio)),
+                &s.note,
+            )
+        })
+        .collect()
+}
+
 fn material_ratio(i: &SpecialWallInput) -> f64 {
-    let fc = if i.fc_psi < 3000.0 {
-        3000.0 / i.fc_psi
-    } else if i.fc_psi > 10_000.0 {
+    let fc = if i.fc_psi > 10_000.0 {
         i.fc_psi / 10_000.0
     } else {
         0.0
@@ -631,7 +872,10 @@ impl Method for SpecialShearwall {
         "Special concrete shear wall"
     }
     fn description(&self) -> &'static str {
-        "ACI 318-19 special structural wall: in-plane shear, flexure and axial force, web reinforcement, and special boundary elements at one critical section."
+        "ACI 318-19 special structural wall. Shear and moment come from a strength-level force or a linked diaphragm, plus optional seismic self-weight. Openings are cut into piers and lintels."
+    }
+    fn ports(&self) -> &'static [Port] {
+        PORTS
     }
     fn links(&self) -> &'static [LinkField] {
         LINKS
@@ -641,12 +885,53 @@ impl Method for SpecialShearwall {
     }
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<ses_calc::Outcome, CalcError> {
         let input = inputs.parse::<SpecialWallInput>()?;
-        let result = evaluate(&input)?;
+        let diaphragm = inputs.bound.get("diaphragm");
+        let result = evaluate(&input, diaphragm)?;
         let gov = governing(&result);
         let passes = result.passes;
-        Ok(ses_calc::Outcome::of(&result)?
+        let mut outcome = ses_calc::Outcome::of(&result)?
             .governing(gov)
-            .passes(passes))
+            .passes(passes);
+        outcome.warnings = result.warnings.clone();
+        Ok(outcome)
+    }
+    fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
+        if from.major >= 2 {
+            return Ok(input);
+        }
+        let Value::Object(mut obj) = input else {
+            return Err(CalcError::Invalid(
+                "special wall migrate expected an object".into(),
+            ));
+        };
+        let mut best = 0.0_f64;
+        let mut pu = 0.0_f64;
+        let mut found = false;
+        if let Some(Value::Array(rows)) = obj.get("demands").cloned() {
+            for row in rows {
+                let v = row.get("vu_kips").and_then(Value::as_f64).unwrap_or(0.0);
+                if !found || v.abs() >= best {
+                    best = v.abs();
+                    pu = row.get("pu_kips").and_then(Value::as_f64).unwrap_or(0.0);
+                    found = true;
+                }
+            }
+        }
+        obj.insert("load_source".into(), json!("point"));
+        obj.insert("vu_kips".into(), json!(best));
+        if found {
+            obj.insert("pu_kips".into(), json!(pu));
+        }
+        obj.entry("include_self_weight".to_string())
+            .or_insert(json!(false));
+        obj.entry("cs".to_string()).or_insert(json!(0.0));
+        obj.entry("unit_weight_pcf".to_string())
+            .or_insert(json!(150.0));
+        obj.entry("openings".to_string()).or_insert(json!([]));
+        obj.entry("line_label".to_string()).or_insert(json!(""));
+        obj.entry("diaphragm_id".to_string()).or_insert(json!(""));
+        obj.remove("demands");
+        Ok(Value::Object(obj))
     }
     fn schema(&self) -> Option<ses_calc::Schema> {
         Some(describe::schema())
@@ -683,8 +968,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn example_runs_and_governs_in_order() {
-        let r = evaluate(&SpecialWallInput::example()).unwrap();
+    fn example_derives_base_shear_and_warns_on_fc() {
+        let i = SpecialWallInput::example();
+        let r = evaluate(&i, None).unwrap();
         let labels: Vec<_> = governing(&r)
             .into_iter()
             .map(|g| g.label)
@@ -693,23 +979,141 @@ mod tests {
             labels,
             ["Shear", "Flexure", "Axial", "Reinforcement", "Boundary"]
         );
+        let w_kip = 20.0 * 40.0 * 1.0 * 150.0 / 1000.0;
+        let cs_w = 0.1 * w_kip;
+        let base = &r.combos[0];
         assert!(
-            r.combos
-                .iter()
-                .all(|c| c.equilibrated && c.boundary_required),
-            "{:?}",
-            r.combos
+            (base.vu_kips - (i.vu_kips + cs_w)).abs() < 0.05,
+            "{}",
+            base.vu_kips
         );
+        assert!(
+            (base.mu_kip_ft - (i.vu_kips * i.hw_ft + cs_w * i.hw_ft / 2.0)).abs() < 0.5,
+            "{}",
+            base.mu_kip_ft
+        );
+        assert!(
+            r.warnings.iter().any(|w| w.contains("3000 psi")),
+            "{:?}",
+            r.warnings
+        );
+        assert!(base.equilibrated, "{:?}", r.combos);
         for g in governing(&r) {
             assert!(g.ratio.is_finite(), "{} {}", g.label, g.ratio);
         }
-        // The derived wall is inside every limit. A later edit that pushes a
-        // ratio over 1 should say which one.
         let over: Vec<_> = governing(&r)
             .into_iter()
             .filter(|g| !g.ok)
             .map(|g| format!("{} {:.3}", g.label, g.ratio))
             .collect();
         assert!(over.is_empty(), "example exceeds: {}", over.join(", "));
+    }
+
+    #[test]
+    fn one_opening_matches_the_pier_and_lintel_free_body() {
+        let mut i = SpecialWallInput::example();
+        i.include_self_weight = false;
+        i.vu_kips = 100.0;
+        i.fc_psi = 5000.0;
+        i.openings = vec![OpeningInput {
+            name: "A".into(),
+            x_ft: 8.0,
+            sill_ft: 3.0,
+            width_ft: 4.0,
+            height_ft: 6.0,
+            jamb_count: 2.0,
+            jamb_bar: Bar::N5,
+            lintel_count: 2.0,
+            lintel_bar: Bar::N5,
+        }];
+        let r = evaluate(&i, None).unwrap();
+        let piers: Vec<_> = r.segments.iter().filter(|s| s.role == "pier").collect();
+        let lintels: Vec<_> = r.segments.iter().filter(|s| s.role == "lintel").collect();
+        assert_eq!(piers.len(), 2);
+        assert_eq!(lintels.len(), 1);
+        for p in &piers {
+            assert!((p.vu_kips - 50.0).abs() < 0.05, "{}", p.vu_kips);
+            assert!((p.mu_kip_ft - 150.0).abs() < 0.2, "{}", p.mu_kip_ft);
+        }
+        assert!(
+            (piers[0].pu_kips + 283.333).abs() < 0.2,
+            "{}",
+            piers[0].pu_kips
+        );
+        assert!(
+            (lintels[0].vu_kips - 283.333).abs() < 0.2,
+            "{}",
+            lintels[0].vu_kips
+        );
+        assert!(
+            (lintels[0].mu_kip_ft - 566.667).abs() < 0.5,
+            "{}",
+            lintels[0].mu_kip_ft
+        );
+        assert_eq!(lintels[0].shape, "coupling beam");
+        assert!(
+            r.steps
+                .iter()
+                .any(|s| s.refs.iter().any(|c| c.loc.contains("18.10.7")))
+        );
+    }
+
+    #[test]
+    fn a_diaphragm_line_is_divided_and_a_missing_line_is_not_invented() {
+        let mut i = SpecialWallInput::example();
+        i.load_source = LoadSource::Diaphragm;
+        i.include_self_weight = false;
+        i.line_label = "A".into();
+        let doc = json!({
+            "lines": [{ "label": "A", "reaction_lb": 7000.0, "governing": "0.7E (flexible)" }]
+        });
+        let r = evaluate(&i, Some(&doc)).unwrap();
+        assert!((r.top_vu_kips - 10.0).abs() < 0.01, "{}", r.top_vu_kips);
+        assert!(r.steps.iter().any(|s| s.subst.contains("/ 0.7")));
+        i.line_label = "missing".into();
+        let missing = evaluate(&i, Some(&doc)).unwrap();
+        assert!(missing.top_vu_kips.abs() < 1e-9);
+        assert!(
+            missing
+                .warnings
+                .iter()
+                .any(|w| w.contains("not on the linked"))
+        );
+    }
+
+    #[test]
+    fn migrate_from_1_0_0_keeps_the_largest_vu_and_its_pu() {
+        let mut v = serde_json::to_value(SpecialWallInput::example()).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        for key in [
+            "vu_kips",
+            "load_source",
+            "openings",
+            "include_self_weight",
+            "cs",
+            "unit_weight_pcf",
+            "pu_kips",
+            "line_label",
+            "diaphragm_id",
+            "load_height_ft",
+        ] {
+            obj.remove(key);
+        }
+        obj.insert(
+            "demands".into(),
+            json!([
+                {"name": "a", "pu_kips": 100.0, "mu_kip_ft": 1.0, "vu_kips": 40.0},
+                {"name": "b", "pu_kips": 50.0, "mu_kip_ft": 2.0, "vu_kips": 90.0}
+            ]),
+        );
+        let out = SpecialShearwall
+            .migrate(MethodVersion::new(1, 0, 0), v)
+            .unwrap();
+        assert_eq!(out["vu_kips"], json!(90.0));
+        assert_eq!(out["pu_kips"], json!(50.0));
+        assert_eq!(out["load_source"], json!("point"));
+        assert!(out.get("demands").is_none());
+        let parsed: SpecialWallInput = serde_json::from_value(out).unwrap();
+        assert!(evaluate(&parsed, None).is_ok());
     }
 }
