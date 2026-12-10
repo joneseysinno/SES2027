@@ -216,10 +216,32 @@ stale checks of a project along its flows: `ses_system::waves` orders the
 things, and each wave's checks run together on their own threads. A flow
 loop is reported and its checks are not run.
 
-Not yet: lateral flows (the diaphragm to its wall lines needs a
-relationship the building does not have yet), `tributary` and `stiffness`
-shares, and staleness when a new flow is added into a thing whose check
-already ran (re-run it, or run the project).
+### Lateral flows
+
+A thing that resists another sideways **braces** it (`rel.braces`, a new
+core meaning), at a face of the braced thing: a wall braces the roof at
+grid line `A`. The rule `rel.braces lateral to>own length` makes one
+`lateral` flow from the roof to every wall bracing it, and each end's port
+is the face it braces at (`derive_flows` names an end's port after the
+relationship's face; ends without one are `in`).
+
+A method can pass one entry per receiver: `Pass::keyed("lateral",
+"/lines", "label", ..)` on `wood_diaphragm` (5.0.0, whose lines now carry
+`wind_lb` and `seismic_lb` at strength level). Each end takes the entry
+whose `label` is its port. Ends with the same port share that entry by the
+flow's share; `length` splits it by each end's `size.x`, recorded like any
+geometry reading so lengthening one wall stales every wall on its line.
+
+A reading can pick a number out of what is passed:
+`flow.lateral/wind_lb`. The wood wall type feeds a shear wall's
+`/wind_lb` and `/seismic_lb` that way, and its `/length_ft` and
+`/height_ft` from the wall's size.
+
+Not yet: `tributary` and `stiffness` shares, what a shear wall passes down
+(hold-down forces to the wall or footing below), the criteria building
+making wall lines and `braces` relationships by itself, and staleness when
+a new flow is added into a thing whose check already ran (re-run it, or
+run the project).
 
 ## What a suite does
 

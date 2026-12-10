@@ -70,7 +70,19 @@ impl Method for WoodDiaphragm {
         // and a Zone B denser than Zone A fails. Inputs are unchanged.
         // 4.0.0 (2026-12-09): earth allowable basis is a choice, default the
         // wind basis vn/2.0 × 0.9/1.6 (2.0/3.0 used vn/2.8 for everyone).
-        MethodVersion::new(4, 0, 0)
+        // 5.0.0 (2026-12-10): each line also reports its strength-level wind
+        // and seismic, which it passes to the shear walls on that line.
+        // Inputs and existing numbers are unchanged; the result gained
+        // fields, which the golden rule counts as a result change.
+        MethodVersion::new(5, 0, 0)
+    }
+
+    /// Each wall line's force goes to the walls on it: a flow end whose
+    /// port is the line's label takes that line's entry.
+    fn passes(&self) -> &'static [ses_calc::Pass] {
+        const P: &[ses_calc::Pass] =
+            &[ses_calc::Pass::keyed("lateral", "/lines", "label", ses_calc::PortKind::Json)];
+        P
     }
 
     fn blank(&self) -> Value {
@@ -86,7 +98,7 @@ impl Method for WoodDiaphragm {
         if from < MethodVersion::new(2, 0, 0) {
             v = migrate_v1_1_to_v2_0(v)?;
         }
-        // 2.0 -> 3.0 -> 4.0: same input. 4.0 adds earth_basis, which reads
+        // 2.0 -> 3.0 -> 4.0 -> 5.0: same input. 4.0 adds earth_basis, which reads
         // as the wind basis when absent (aj's practice, and what 1.x used).
         Ok(v)
     }

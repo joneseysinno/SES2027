@@ -6,3 +6,6 @@
 rel.bears_on    force     own>to     each
 rel.attached    force     own>to     each
 rel.supports    force     to>own     each
+# A wall that braces a diaphragm at a grid line takes that line's lateral
+# force; walls on one line share it by length.
+rel.braces      lateral   to>own     length

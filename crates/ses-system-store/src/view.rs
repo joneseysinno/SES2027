@@ -165,6 +165,7 @@ impl ses_ports::ThingReader for SystemGraph {
                     quantity: f.quantity.as_str().to_string(),
                     from: node(&f.from.thing)?,
                     to: f.to.iter().map(|p| node(&p.thing)).collect::<SesResult<_>>()?,
+                    ports: f.to.iter().map(|p| p.name.clone()).collect(),
                     share: crate::store::share_name(f.share).to_string(),
                 })
             })

@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -196,8 +196,10 @@
           "label": "A",
           "reaction_lb": 1440.0,
           "rigidity": 30.0,
+          "seismic_lb": 1600.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
+          "wind_lb": 2400.0,
           "x_ft": 0.0
         },
         {
@@ -206,8 +208,10 @@
           "label": "B",
           "reaction_lb": 1440.0,
           "rigidity": 30.0,
+          "seismic_lb": 1600.0,
           "wall_length_ft": -0.0,
           "wall_shear_plf": null,
+          "wind_lb": 2400.0,
           "x_ft": 40.0
         }
       ],

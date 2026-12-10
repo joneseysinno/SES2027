@@ -491,6 +491,14 @@ pub struct LineResult {
     /// Reaction / wall length, plf: the unit shear the shear walls see.
     #[serde(default)]
     pub wall_shear_plf: Option<f64>,
+    /// Strength-level wind into the line, lb: the largest 0.6W reaction
+    /// over the distribution bases, divided by 0.6. What a shear wall on
+    /// this line takes as its wind story shear.
+    #[serde(default)]
+    pub wind_lb: f64,
+    /// Strength-level seismic into the line, lb (0.7E reaction / 0.7).
+    #[serde(default)]
+    pub seismic_lb: f64,
 }
 
 /// One ASD combination under one distribution basis.
@@ -564,6 +572,16 @@ pub struct WoodDiaphragmResult {
     pub free_body: FreeBody,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
+}
+
+/// Line `i`'s largest reaction in combination `name` over every basis,
+/// back to strength level.
+fn strength(rows: &[ComboRow], name: &str, factor: f64, i: usize) -> f64 {
+    rows.iter()
+        .filter(|r| r.name == name)
+        .filter_map(|r| r.reactions_lb.get(i))
+        .fold(0.0_f64, |m, r| m.max(r.abs()))
+        / factor
 }
 
 #[derive(Clone, Copy)]
@@ -1245,6 +1263,8 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
             governing: line_best[i].1.clone(),
             collector_lb: collector_forces[i],
             wall_shear_plf: (wall_len[i] > 0.0).then(|| line_best[i].0.abs() / wall_len[i]),
+            wind_lb: strength(&combo_rows, "0.6W", 0.6, i),
+            seismic_lb: strength(&combo_rows, "0.7E", 0.7, i),
         })
         .collect();
 
@@ -1289,6 +1309,18 @@ pub fn evaluate(input: &WoodDiaphragmInput) -> Result<WoodDiaphragmResult, CalcE
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_line_reports_its_strength_level_wind_and_seismic() {
+        // 120 plf wind and 80 plf seismic over 40 ft, flexible, two lines:
+        // each line takes half, at strength level.
+        let r = evaluate(&WoodDiaphragmInput::simple_example()).unwrap();
+        for line in &r.lines {
+            assert!((line.wind_lb - 120.0 * 40.0 / 2.0).abs() < 1e-6, "{line:?}");
+            assert!((line.seismic_lb - 80.0 * 40.0 / 2.0).abs() < 1e-6, "{line:?}");
+        }
+        assert_eq!(r.lines[0].label, "A");
+    }
 
     #[test]
     fn simple_example_runs() {

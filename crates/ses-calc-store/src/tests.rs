@@ -1515,3 +1515,122 @@ fn a_check_whose_upstream_is_not_checked_yet_stays_stale() {
     assert!(post.stale, "b1 has no check, so p1's load is not known");
     assert_eq!(loads_in(&post).loads, vec![]);
 }
+
+#[test]
+fn walls_on_a_grid_line_share_its_diaphragm_force_by_length() {
+    use calc_wood_lateral::{WoodDiaphragm, WoodDiaphragmInput, WoodShearwall};
+    use ses_system::{Body, Constraint, Level, Meaning, Model, Thing, ThingId};
+    use ses_units::Length;
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    // A roof diaphragm on two grid lines: two walls on A (10 and 20 ft),
+    // one on B. Each wall braces the roof at its line.
+    let mut house = Thing::new(ThingId::new("new:house"), "building", Level::System);
+    house.props.insert("key".into(), "house".into());
+    let mut roof = Thing::new(ThingId::new("new:roof"), "roof", Level::System);
+    roof.parent = Some(ThingId::new("new:house"));
+    roof.props.insert("key".into(), "roof".into());
+    let mut things = vec![house, roof];
+    for (key, line, len) in [("w1", "A", 10.0), ("w2", "A", 20.0), ("w3", "B", 16.0)] {
+        let mut t = Thing::new(ThingId::new(format!("new:{key}")), "wall", Level::System);
+        t.parent = Some(ThingId::new("new:house"));
+        t.body = Body::new_box(ft(len), Length::inches(6), ft(9.0));
+        t.props.insert("key".into(), key.into());
+        t.rels.push(Constraint {
+            meaning: Meaning::Braces,
+            own_face: String::new(),
+            to: ThingId::new("new:roof"),
+            face: line.into(),
+            offset: Length::ZERO,
+            locked: false,
+        });
+        things.push(t);
+    }
+    let model = Model { things };
+    let flows = ses_system::derive_flows(&model, &ses_system::builtin_flow_rules().unwrap());
+    assert_eq!(flows.len(), 1, "one lateral flow, roof to three walls");
+    let sys = ses_system_store::Store::new(w.graph.as_ref());
+    let saved = sys.save(&eng, project, 0, Some(&ThingId::new("new:house")), &model, &flows).unwrap();
+    let at: std::collections::BTreeMap<String, NodeRef> = saved
+        .model
+        .things
+        .iter()
+        .map(|t| (t.props["key"].clone(), t.id.as_str().parse().unwrap()))
+        .collect();
+    let store = CalcStore::new(
+        w.graph.clone(),
+        Arc::new(Registry::new().with(WoodDiaphragm).with(WoodShearwall)),
+        w.feed.clone(),
+    )
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(w.graph.clone(), "drafting")));
+    let check = |key: &str, method: &str, input: Option<Value>, reads: Vec<(&str, &str)>| {
+        store
+            .create_check(
+                &eng,
+                project,
+                NewCheck {
+                    method: method.into(),
+                    title: key.into(),
+                    input,
+                    of: vec![CheckOf { thing: at[key], role: key.into() }],
+                    reads: reads
+                        .into_iter()
+                        .map(|(field, reading)| ThingInput {
+                            field: field.into(),
+                            thing: at[key],
+                            reading: reading.into(),
+                            unit: "ft".into(),
+                        })
+                        .collect(),
+                },
+            )
+            .unwrap()
+    };
+    // 120 plf wind and 80 plf seismic over 40 ft, flexible: 2,400 lb wind
+    // and 1,600 lb seismic into each line.
+    let dia = |p_psf: f64| {
+        let mut i = WoodDiaphragmInput::default();
+        i.wind[0].p_psf = p_psf;
+        serde_json::to_value(i).unwrap()
+    };
+    let roof = check("roof", "wood_diaphragm", Some(dia(20.0)), vec![]);
+    let lateral = vec![
+        ("/length_ft", "size.x"),
+        ("/wind_lb", "flow.lateral/wind_lb"),
+        ("/seismic_lb", "flow.lateral/seismic_lb"),
+    ];
+    let wall: Vec<_> = ["w1", "w2", "w3"]
+        .iter()
+        .map(|k| check(k, "wood_shearwall", None, lateral.clone()))
+        .collect();
+    let num = |c: &CalcNodeDto, f: &str| c.input[f].as_f64().unwrap();
+    assert!((num(&wall[0], "wind_lb") - 2400.0 / 3.0).abs() < 1e-6, "{}", wall[0].input);
+    assert!((num(&wall[1], "wind_lb") - 2400.0 * 2.0 / 3.0).abs() < 1e-6);
+    assert!((num(&wall[2], "wind_lb") - 2400.0).abs() < 1e-6);
+    assert!((num(&wall[0], "seismic_lb") - 1600.0 / 3.0).abs() < 1e-6);
+    assert_eq!(num(&wall[1], "length_ft"), 20.0);
+    assert!(wall.iter().all(|c| !c.stale));
+
+    // Twice the wind on the roof: all three walls are stale, and one run
+    // brings them current together.
+    store.save(&eng, roof.id, save(dia(40.0)), ExpectVersion::default()).unwrap();
+    assert!(wall.iter().all(|c| store.get(&eng, c.id).unwrap().stale));
+    let run = store.run_flows(&eng, project).unwrap();
+    let mut ids: Vec<_> = wall.iter().map(|c| c.id).collect();
+    ids.sort();
+    assert_eq!(run.waves, vec![ids]);
+    let w3 = store.get(&eng, wall[2].id).unwrap();
+    assert!((num(&w3, "wind_lb") - 4800.0).abs() < 1e-6);
+
+    // Lengthening w1 changes how line A splits, so both walls on A go
+    // stale and the wall on B does not.
+    let mut model = saved.model.clone();
+    let w1 = model.things.iter_mut().find(|t| t.props["key"] == "w1").unwrap();
+    w1.body = Body::new_box(ft(20.0), Length::inches(6), ft(9.0));
+    let flows = saved.flows.clone();
+    sys.save(&eng, project, saved.revision, saved.root.as_ref(), &model, &flows).unwrap();
+    assert!(store.get(&eng, wall[0].id).unwrap().stale);
+    assert!(store.get(&eng, wall[1].id).unwrap().stale);
+    assert!(!store.get(&eng, wall[2].id).unwrap().stale);
+}

@@ -23,6 +23,8 @@ pub struct FlowEdge {
     pub quantity: String,
     pub from: NodeRef,
     pub to: Vec<NodeRef>,
+    /// Each end's port name, in the order of `to`.
+    pub ports: Vec<String>,
     pub share: String,
 }
 

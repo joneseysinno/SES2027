@@ -80,6 +80,7 @@ Warning about two traps:
 | `on` (criteria parts) | upper sits on lower, gravity | **Bears on** (reverse: **Supports**) | on, sits on, rests on |
 | `attached` (criteria: porch roof on wall) | roof hung off a wall | **Attached to** (keep: Revit word) | ledgered to, attach |
 | `held` / `holds` (criteria) | beam holds a roof edge | **Supported by** / **Supports** | held by, carried by |
+| (new, step 8) | a wall line resists a diaphragm's lateral load at grid A | **Braces** (face on the braced thing = the grid label) | braced by, lateral support, resists |
 | `beside` (criteria) | foundation against another's side | **Abuts** (IFC path join "at path") | beside, adjacent, joins |
 | `adjoins` (derived roof step) | | **Adjacent** | adjoins |
 | `member_of` (window groups) | in a bigger group | **Part of** (IFC aggregates) | member of, in |

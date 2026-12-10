@@ -761,6 +761,7 @@ pub(crate) fn share_name(share: Share) -> &'static str {
         Share::Tributary => "tributary",
         Share::Stiffness => "stiffness",
         Share::Equal => "equal",
+        Share::Length => "length",
     }
 }
 
@@ -770,6 +771,7 @@ fn share_from(name: &str) -> SesResult<Share> {
         "tributary" => Ok(Share::Tributary),
         "stiffness" => Ok(Share::Stiffness),
         "equal" => Ok(Share::Equal),
+        "length" => Ok(Share::Length),
         _ => Err(invalid("unknown share")),
     }
 }

@@ -954,19 +954,36 @@ impl CalcStore {
     /// What flows into `r.thing`: the sum of each upstream check's pass of
     /// `quantity`, shared out by the flow. Records each upstream check at
     /// its version, or the upstream thing as lost when it has no check yet.
+    ///
+    /// `reading` is `<quantity>` or `<quantity>/<pointer>`: the pointer
+    /// picks a number out of what is passed (`lateral/wind_lb`). A keyed
+    /// pass gives each end the entry named by its port (a grid line); ends
+    /// with the same port share that entry. Shares: `each` (whole), `equal`,
+    /// `length` (by each end's `size.x`, recorded so a length change stales
+    /// the check).
     fn flow_in(
         &self,
         reader: &dyn ses_ports::ThingReader,
         r: &ThingInput,
-        quantity: &str,
+        reading: &str,
         bindings: &mut BTreeMap<String, BindingRec>,
     ) -> SesResult<Value> {
+        let (quantity, sub) = match reading.split_once('/') {
+            Some((q, rest)) => (q, Some(format!("/{rest}"))),
+            None => (reading, None),
+        };
         let project = reader.project_of(r.thing)?;
-        let mut total = ses_check::CaseLoads::default();
+        let mut loads = ses_check::CaseLoads::default();
+        let mut number = 0.0;
         let mut n = 0;
-        let mut bind = |source: NodeRef, version: Option<u64>, lost: bool, n: &mut usize| {
+        let mut geo = 0;
+        let bind = |bindings: &mut BTreeMap<String, BindingRec>,
+                        key: String,
+                        source: NodeRef,
+                        version: Option<u64>,
+                        lost: bool| {
             bindings.insert(
-                format!("{FLOW_PREFIX}{}#{n}", r.field),
+                key,
                 BindingRec {
                     lost,
                     source: Some(source),
@@ -974,21 +991,15 @@ impl CalcStore {
                     revision: 0,
                 },
             );
-            *n += 1;
         };
         for flow in reader.flows(project)? {
-            if flow.quantity != quantity || !flow.to.contains(&r.thing) {
+            if flow.quantity != quantity {
                 continue;
             }
-            let scale = match flow.share.as_str() {
-                "each" => 1.0,
-                "equal" => 1.0 / flow.to.len() as f64,
-                other => {
-                    return Err(SesError::Invalid(format!(
-                        "A {other} share is not worked out yet: use each or equal."
-                    )));
-                }
+            let Some(at) = flow.to.iter().position(|t| *t == r.thing) else {
+                continue;
             };
+            let port = flow.ports.get(at).cloned().unwrap_or_else(|| "in".into());
             let mut found = false;
             for edge in self.graph.edges_at(&flow.from, Some(kinds::CHECK_OF))? {
                 let Some(up) = edge.role("check").filter(|_| edge.role("thing") == Some(flow.from)) else {
@@ -1002,32 +1013,103 @@ impl CalcStore {
                 else {
                     continue;
                 };
-                if pass.kind != PortKind::CaseLoads {
-                    return Err(SesError::Invalid(format!(
-                        "{} passes {quantity} in a form that cannot be added up.",
-                        rec.calculator
-                    )));
-                }
-                let loads: ses_check::CaseLoads = rec
-                    .result
-                    .pointer(pass.path)
-                    .cloned()
-                    .map(serde_json::from_value)
-                    .transpose()
-                    .map_err(|e| SesError::Internal(format!("{}: {e}", rec.calculator)))?
-                    .unwrap_or_default();
-                for l in &loads.loads {
-                    total.push(ses_check::CaseLoad::new(l.case, l.axial * scale, l.shear * scale, l.moment * scale));
-                }
-                bind(up, Some(self.graph.version(&up)?), false, &mut n);
+                bind(
+                    bindings,
+                    format!("{FLOW_PREFIX}{}#{n}", r.field),
+                    up,
+                    Some(self.graph.version(&up)?),
+                    false,
+                );
+                n += 1;
                 found = true;
+                let mut value = rec.result.pointer(pass.path).cloned().unwrap_or(Value::Null);
+                // A keyed pass: this end's own entry; the ends sharing it are
+                // the ones with the same port.
+                let peers: Vec<usize> = match pass.key {
+                    Some(key) => {
+                        value = value
+                            .as_array()
+                            .and_then(|a| a.iter().find(|e| e.get(key).and_then(Value::as_str) == Some(port.as_str())))
+                            .cloned()
+                            .ok_or_else(|| {
+                                SesError::Invalid(format!(
+                                    "{} has no {key} \"{port}\" to pass on: check the flow's port against its {key}s.",
+                                    rec.calculator
+                                ))
+                            })?;
+                        (0..flow.to.len())
+                            .filter(|i| flow.ports.get(*i).map(String::as_str).unwrap_or("in") == port)
+                            .collect()
+                    }
+                    None => (0..flow.to.len()).collect(),
+                };
+                let fraction = match flow.share.as_str() {
+                    "each" => 1.0,
+                    "equal" => 1.0 / peers.len() as f64,
+                    "length" => {
+                        let mut mine = 0.0;
+                        let mut all = 0.0;
+                        for i in &peers {
+                            let got = reader.read(flow.to[*i], "size.x")?;
+                            for from in &got.from {
+                                bind(
+                                    bindings,
+                                    format!("{GEO_PREFIX}{}~len#{geo}", r.field),
+                                    *from,
+                                    Some(self.graph.version(from)?),
+                                    false,
+                                );
+                                geo += 1;
+                            }
+                            all += got.inches;
+                            if *i == at {
+                                mine = got.inches;
+                            }
+                        }
+                        if all > 0.0 { mine / all } else { 1.0 / peers.len() as f64 }
+                    }
+                    other => {
+                        return Err(SesError::Invalid(format!(
+                            "A {other} share is not worked out yet: use each, equal or length."
+                        )));
+                    }
+                };
+                if let Some(sub) = &sub {
+                    value = value.pointer(sub).cloned().unwrap_or(Value::Null);
+                }
+                match (&value, pass.kind, &sub) {
+                    (Value::Number(x), _, _) => number += x.as_f64().unwrap_or(0.0) * fraction,
+                    (Value::Null, _, _) => {}
+                    (_, PortKind::CaseLoads, None) => {
+                        let got: ses_check::CaseLoads = serde_json::from_value(value)
+                            .map_err(|e| SesError::Internal(format!("{}: {e}", rec.calculator)))?;
+                        for l in &got.loads {
+                            loads.push(ses_check::CaseLoad::new(
+                                l.case,
+                                l.axial * fraction,
+                                l.shear * fraction,
+                                l.moment * fraction,
+                            ));
+                        }
+                    }
+                    _ => {
+                        return Err(SesError::Invalid(format!(
+                            "{} passes {quantity} in a form that cannot be added up: read a number out of it ({quantity}/<field>).",
+                            rec.calculator
+                        )));
+                    }
+                }
             }
             if !found {
                 // Nothing upstream is checked yet: lost until it is.
-                bind(flow.from, None, true, &mut n);
+                bind(bindings, format!("{FLOW_PREFIX}{}#{n}", r.field), flow.from, None, true);
+                n += 1;
             }
         }
-        serde_json::to_value(total).map_err(|e| SesError::Internal(e.to_string()))
+        if sub.is_some() {
+            return Ok(Value::from(number));
+        }
+        serde_json::to_value(loads).map_err(|e| SesError::Internal(e.to_string()))
     }
 
     /// Whether the check `id` (upstream of another) is stale itself.

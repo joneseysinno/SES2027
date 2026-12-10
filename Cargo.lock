@@ -5165,6 +5165,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "calc-members",
+ "calc-wood-lateral",
  "minicbor",
  "serde",
  "serde_json",

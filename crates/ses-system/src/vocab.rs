@@ -62,6 +62,7 @@ meanings! {
     BearsOn => "rel.bears_on", "Bears on", ["on", "sits on", "rests on"];
     Attached => "rel.attached", "Attached to", ["ledgered to", "attach", "attached to"];
     Supports => "rel.supports", "Supports", ["held by", "carried by", "holds", "supported by"];
+    Braces => "rel.braces", "Braces", ["braced by", "lateral support", "resists"];
     Along => "rel.along", "Along", ["location line", "justification", "justify", "reference line"];
 }
 
@@ -223,7 +224,7 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", m.id()));
             assert_eq!(serde_json::from_str::<Meaning>(&json).unwrap(), *m);
         }
-        assert_eq!(Meaning::ALL.len(), 15);
+        assert_eq!(Meaning::ALL.len(), 16);
     }
 
     #[test]
