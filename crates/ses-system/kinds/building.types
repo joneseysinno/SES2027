@@ -41,8 +41,10 @@ type wall/wood-2x6-16
     feed /span_ft span
   role $king member/column/king
     checked-by column
+    feed /loads flow.force
   role $trimmer member/column/trimmer
     checked-by column
+    feed /loads flow.force
   role $opening void/opening
   role $wall wall
     checked-by wood_shearwall
@@ -57,8 +59,10 @@ type wall/cfs-600s-16
     feed /span_ft span
   role $king member/column/king
     checked-by column
+    feed /loads flow.force
   role $trimmer member/column/trimmer
     checked-by column
+    feed /loads flow.force
   role $opening void/opening
 
 type wall/masonry
@@ -78,13 +82,16 @@ type post-line
   name Post line
   role $post member/column/post
     checked-by column
+    feed /loads flow.force
   role $footing support/footing
     checked-by foundation
+    feed /loads flow.force
 
 type footing/continuous-stem
   name Continuous footing and stem wall
   role $footing support/footing
     checked-by foundation
+    feed /loads flow.force
   role $stem support/stem-wall
 
 type wall/basement
@@ -93,3 +100,4 @@ type wall/basement
     checked-by retaining_wall
   role $footing support/footing
     checked-by foundation
+    feed /loads flow.force

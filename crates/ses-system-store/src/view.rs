@@ -145,4 +145,29 @@ impl ses_ports::ThingReader for SystemGraph {
             .map(|e| (e.thing, e.role, e.method))
             .collect())
     }
+
+    fn project_of(&self, thing: NodeRef) -> SesResult<NodeRef> {
+        crate::store::project_of(self.graph.as_ref(), thing)
+    }
+
+    fn flows(&self, project: NodeRef) -> SesResult<Vec<ses_ports::FlowEdge>> {
+        let saved = Store::trusted(self.graph.as_ref()).load(&crate::store::nobody(), project)?;
+        let node = |id: &ses_system::ThingId| -> SesResult<NodeRef> {
+            id.as_str()
+                .parse()
+                .map_err(|_| SesError::Internal(format!("{id} is not a node")))
+        };
+        saved
+            .flows
+            .iter()
+            .map(|f| {
+                Ok(ses_ports::FlowEdge {
+                    quantity: f.quantity.as_str().to_string(),
+                    from: node(&f.from.thing)?,
+                    to: f.to.iter().map(|p| node(&p.thing)).collect::<SesResult<_>>()?,
+                    share: crate::store::share_name(f.share).to_string(),
+                })
+            })
+            .collect()
+    }
 }

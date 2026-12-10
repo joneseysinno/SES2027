@@ -37,6 +37,9 @@ impl From<&str> for Quantity {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Share {
+    /// Every end gets the whole quantity: what the source passes on is
+    /// already per end (a reaction at each support).
+    Each,
     Tributary,
     Stiffness,
     Equal,

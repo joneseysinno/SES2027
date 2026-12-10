@@ -56,6 +56,12 @@ pub trait Method: Send + Sync {
         &[]
     }
 
+    /// What this method passes on along flows (a support reaction, the
+    /// load a post takes down). Most methods pass nothing on.
+    fn passes(&self) -> &'static [crate::Pass] {
+        &[]
+    }
+
     /// Inputs that may be linked to shared values (design criteria) instead
     /// of typed in. See [`LinkField`].
     fn links(&self) -> &'static [LinkField] {

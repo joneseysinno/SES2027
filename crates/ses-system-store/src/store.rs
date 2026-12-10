@@ -755,8 +755,9 @@ fn flag(edge: &Edge, key: &str) -> SesResult<bool> {
     }
 }
 
-fn share_name(share: Share) -> &'static str {
+pub(crate) fn share_name(share: Share) -> &'static str {
     match share {
+        Share::Each => "each",
         Share::Tributary => "tributary",
         Share::Stiffness => "stiffness",
         Share::Equal => "equal",
@@ -765,6 +766,7 @@ fn share_name(share: Share) -> &'static str {
 
 fn share_from(name: &str) -> SesResult<Share> {
     match name {
+        "each" => Ok(Share::Each),
         "tributary" => Ok(Share::Tributary),
         "stiffness" => Ok(Share::Stiffness),
         "equal" => Ok(Share::Equal),

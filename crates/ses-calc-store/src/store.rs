@@ -870,6 +870,181 @@ impl CalcStore {
         Ok(out)
     }
 
+    /// Re-run the stale checks of `project` along its flows (system-core
+    /// step 8): wave by wave, each wave's checks together. A check upstream
+    /// runs before every check it feeds, so one pass brings the chain up to
+    /// date. Checks of things on a flow loop are not run.
+    pub fn run_flows(&self, p: &Principal, project: NodeRef) -> SesResult<FlowRunDto> {
+        engineer(p, "run analyses")?;
+        check_project_access(self.graph.as_ref(), p, project, true)?;
+        let reader = self
+            .things
+            .as_ref()
+            .ok_or_else(|| SesError::Invalid("This server cannot read things for checks.".into()))?;
+        let flows: Vec<ses_system::Flow> = reader
+            .flows(project)?
+            .into_iter()
+            .map(|f| ses_system::Flow {
+                quantity: ses_system::Quantity::new(f.quantity),
+                from: ses_system::Port::new(f.from.to_string().as_str(), "out"),
+                to: f.to.iter().map(|t| ses_system::Port::new(t.to_string().as_str(), "in")).collect(),
+                share: ses_system::Share::Each,
+            })
+            .collect();
+        let plan = ses_system::waves(&flows);
+        let node = |id: &ses_system::ThingId| -> SesResult<NodeRef> {
+            id.as_str()
+                .parse()
+                .map_err(|_| SesError::Internal(format!("{id} is not a node")))
+        };
+        let mut out = FlowRunDto {
+            loops: plan.loops.iter().map(node).collect::<SesResult<_>>()?,
+            ..Default::default()
+        };
+        for wave in &plan.waves {
+            // Which checks are stale is asked now, after the waves above ran.
+            let mut due = Vec::new();
+            let mut currents = Currents::new();
+            for thing in wave {
+                let thing = node(thing)?;
+                for edge in self.graph.edges_at(&thing, Some(kinds::CHECK_OF))? {
+                    let Some(id) = edge.role("check").filter(|_| edge.role("thing") == Some(thing)) else {
+                        continue;
+                    };
+                    if due.iter().any(|(d, _)| *d == id) {
+                        continue;
+                    }
+                    let (proj, rec) = self.load(id)?;
+                    if self.dto(id, proj, &rec, &mut currents)?.stale {
+                        due.push((id, rec.input.clone()));
+                    }
+                }
+            }
+            if due.is_empty() {
+                continue;
+            }
+            let results: Vec<(NodeRef, SesResult<CalcNodeDto>)> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = due
+                    .iter()
+                    .map(|(id, input)| {
+                        let (id, input) = (*id, input.clone());
+                        scope.spawn(move || {
+                            let title = self.load(id).map(|(_, r)| r.title).unwrap_or_default();
+                            (id, self.save(p, id, SaveNode { title, input }, ExpectVersion::default()))
+                        })
+                    })
+                    .collect();
+                jobs.into_iter()
+                    .map(|j| j.join().expect("a check run panicked"))
+                    .collect()
+            });
+            let mut ran = Vec::new();
+            for (id, r) in results {
+                match r {
+                    Ok(_) => ran.push(id),
+                    Err(e) => out.failed.push((id, e.to_string())),
+                }
+            }
+            ran.sort();
+            out.waves.push(ran);
+        }
+        Ok(out)
+    }
+
+    /// What flows into `r.thing`: the sum of each upstream check's pass of
+    /// `quantity`, shared out by the flow. Records each upstream check at
+    /// its version, or the upstream thing as lost when it has no check yet.
+    fn flow_in(
+        &self,
+        reader: &dyn ses_ports::ThingReader,
+        r: &ThingInput,
+        quantity: &str,
+        bindings: &mut BTreeMap<String, BindingRec>,
+    ) -> SesResult<Value> {
+        let project = reader.project_of(r.thing)?;
+        let mut total = ses_check::CaseLoads::default();
+        let mut n = 0;
+        let mut bind = |source: NodeRef, version: Option<u64>, lost: bool, n: &mut usize| {
+            bindings.insert(
+                format!("{FLOW_PREFIX}{}#{n}", r.field),
+                BindingRec {
+                    lost,
+                    source: Some(source),
+                    version,
+                    revision: 0,
+                },
+            );
+            *n += 1;
+        };
+        for flow in reader.flows(project)? {
+            if flow.quantity != quantity || !flow.to.contains(&r.thing) {
+                continue;
+            }
+            let scale = match flow.share.as_str() {
+                "each" => 1.0,
+                "equal" => 1.0 / flow.to.len() as f64,
+                other => {
+                    return Err(SesError::Invalid(format!(
+                        "A {other} share is not worked out yet: use each or equal."
+                    )));
+                }
+            };
+            let mut found = false;
+            for edge in self.graph.edges_at(&flow.from, Some(kinds::CHECK_OF))? {
+                let Some(up) = edge.role("check").filter(|_| edge.role("thing") == Some(flow.from)) else {
+                    continue;
+                };
+                let (_, rec) = self.load(up)?;
+                let Some(pass) = self
+                    .registry
+                    .get(&rec.calculator)
+                    .and_then(|m| m.passes().iter().find(|p| p.quantity == quantity).copied())
+                else {
+                    continue;
+                };
+                if pass.kind != PortKind::CaseLoads {
+                    return Err(SesError::Invalid(format!(
+                        "{} passes {quantity} in a form that cannot be added up.",
+                        rec.calculator
+                    )));
+                }
+                let loads: ses_check::CaseLoads = rec
+                    .result
+                    .pointer(pass.path)
+                    .cloned()
+                    .map(serde_json::from_value)
+                    .transpose()
+                    .map_err(|e| SesError::Internal(format!("{}: {e}", rec.calculator)))?
+                    .unwrap_or_default();
+                for l in &loads.loads {
+                    total.push(ses_check::CaseLoad::new(l.case, l.axial * scale, l.shear * scale, l.moment * scale));
+                }
+                bind(up, Some(self.graph.version(&up)?), false, &mut n);
+                found = true;
+            }
+            if !found {
+                // Nothing upstream is checked yet: lost until it is.
+                bind(flow.from, None, true, &mut n);
+            }
+        }
+        serde_json::to_value(total).map_err(|e| SesError::Internal(e.to_string()))
+    }
+
+    /// Whether the check `id` (upstream of another) is stale itself.
+    fn upstream_stale(&self, id: NodeRef, cache: &mut Currents) -> SesResult<bool> {
+        let depth = UPSTREAM_DEPTH.with(|d| d.get());
+        if depth > 64 {
+            return Ok(true);
+        }
+        let Ok((project, rec)) = self.load(id) else {
+            return Ok(true);
+        };
+        UPSTREAM_DEPTH.with(|d| d.set(depth + 1));
+        let r = self.dto(id, project, &rec, cache).map(|d| d.stale);
+        UPSTREAM_DEPTH.with(|d| d.set(depth));
+        r
+    }
+
     // --- internals -------------------------------------------------------
 
     /// The wall names a wood-diaphragm calc in `diaphragm_id`. That result
@@ -966,6 +1141,11 @@ impl CalcStore {
             let reader = self.things.as_ref().ok_or_else(|| {
                 SesError::Invalid("This server cannot read things for checks.".into())
             })?;
+            if let Some(quantity) = r.reading.strip_prefix(FLOW_READING) {
+                let value = self.flow_in(reader.as_ref(), r, quantity, &mut bindings)?;
+                set_pointer(&mut input, &r.field, value)?;
+                continue;
+            }
             let got = reader.read(r.thing, &r.reading)?;
             // Feet and inches by division, so 39" reads as exactly 3.25 ft.
             let number = match r.unit.as_str() {
@@ -1160,7 +1340,7 @@ impl CalcStore {
         let links = self.links_of(id)?;
         let mut out = Vec::new();
         for (port, b) in recorded {
-            let now = if port.starts_with(GEO_PREFIX) {
+            let now = if port.starts_with(GEO_PREFIX) || port.starts_with(FLOW_PREFIX) {
                 // A thing read for a check: current while it is still there
                 // at the version read.
                 match b.source {
@@ -1191,7 +1371,7 @@ impl CalcStore {
                     }
                 }
             };
-            let stale = if b.lost || now != b.source {
+            let mut stale = if b.lost || now != b.source {
                 true
             } else {
                 match (now, b.version) {
@@ -1199,6 +1379,13 @@ impl CalcStore {
                     _ => false,
                 }
             };
+            // A check fed along a flow is stale while anything upstream is.
+            if !stale
+                && port.starts_with(FLOW_PREFIX)
+                && let Some(up) = now
+            {
+                stale = self.upstream_stale(up, cache)?;
+            }
             out.push(BindingDto {
                 port,
                 source: b.source,
@@ -1272,6 +1459,17 @@ const LINK_PREFIX: &str = "field:";
 /// Bindings of inputs read from things are `geo:<json pointer>#<n>`, one
 /// per thing the reading came from.
 const GEO_PREFIX: &str = "geo:";
+/// Bindings of inputs fed along a flow are `flow:<json pointer>#<n>`, one
+/// per upstream check (or per upstream thing that has none: lost).
+const FLOW_PREFIX: &str = "flow:";
+/// A reading named `flow.<quantity>` is what flows into the thing.
+const FLOW_READING: &str = "flow.";
+
+thread_local! {
+    /// How deep the upstream staleness walk is. Flows are acyclic; a loop
+    /// is cut off here and reads as stale.
+    static UPSTREAM_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
 fn link_port(path: &str) -> String {
     format!("{LINK_PREFIX}{path}")

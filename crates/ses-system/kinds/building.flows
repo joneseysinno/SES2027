@@ -1,0 +1,8 @@
+# Which relationships make force flow (system-core step 8). Any library
+# that uses these relationships gets the same rules. A thing that
+# bears on others passes its load to each of them; what it passes on is
+# already per support (a beam's end reaction), so every end gets it whole.
+# relationship  quantity  direction  share
+rel.bears_on    force     own>to     each
+rel.attached    force     own>to     each
+rel.supports    force     to>own     each

@@ -136,3 +136,35 @@ fn the_building_types_read_and_name_known_kinds() {
     assert_eq!(header.checked_by.as_deref(), Some("beam"));
     assert_eq!(header.feeds[0].source, "span");
 }
+
+#[test]
+fn bearing_relationships_make_one_force_flow_per_thing() {
+    use ses_system::{Constraint, Level, Meaning, Model, Share, Thing, ThingId, derive_flows, waves};
+    use ses_units::Length;
+    let rules = ses_system::builtin_flow_rules().unwrap();
+    let on = |to: &str| Constraint {
+        meaning: Meaning::BearsOn,
+        own_face: String::new(),
+        to: ThingId::new(to),
+        face: String::new(),
+        offset: Length::ZERO,
+        locked: false,
+    };
+    let mut beam = Thing::new("b", "member/beam", Level::Element);
+    beam.rels = vec![on("p1"), on("p2")];
+    let mut p1 = Thing::new("p1", "member/column", Level::Element);
+    p1.rels = vec![on("f1")];
+    let mut p2 = Thing::new("p2", "member/column", Level::Element);
+    p2.rels = vec![on("f2")];
+    let f1 = Thing::new("f1", "support/footing", Level::Element);
+    let f2 = Thing::new("f2", "support/footing", Level::Element);
+    let flows = derive_flows(&Model { things: vec![beam, p1, p2, f1, f2] }, &rules);
+    assert_eq!(flows.len(), 3);
+    let b = flows.iter().find(|f| f.from.thing.as_str() == "b").unwrap();
+    assert_eq!(b.to.len(), 2, "one flow, two ends");
+    assert_eq!(b.share, Share::Each);
+    assert_eq!(b.quantity.as_str(), "force");
+    let plan = waves(&flows);
+    assert_eq!(plan.waves.len(), 3);
+    assert_eq!(plan.waves[2], vec![ThingId::new("f1"), ThingId::new("f2")]);
+}

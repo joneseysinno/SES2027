@@ -178,6 +178,12 @@ impl Method for BeamCalc {
         LINKS
     }
 
+    /// The load it passes on along a force flow, unfactored.
+    fn passes(&self) -> &'static [ses_calc::Pass] {
+        const P: &[ses_calc::Pass] = &[ses_calc::Pass::new("force", "/link", ses_calc::PortKind::CaseLoads)];
+        P
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(BeamInput::default()).unwrap_or(Value::Object(Default::default()))
     }

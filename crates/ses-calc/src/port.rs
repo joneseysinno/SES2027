@@ -49,6 +49,24 @@ impl Port {
     pub const CRITERIA: Port = Port::optional("criteria", PortKind::Criteria, "Design criteria");
 }
 
+/// What a method passes on along a flow (system-core step 8): a quantity
+/// and where it sits in the method's result. A check downstream that reads
+/// `flow.<quantity>` gets the sum of every upstream check's pass. Each pass
+/// is unfactored, so the reader applies its own combinations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Pass {
+    pub quantity: &'static str,
+    /// JSON pointer into the result.
+    pub path: &'static str,
+    pub kind: PortKind,
+}
+
+impl Pass {
+    pub const fn new(quantity: &'static str, path: &'static str, kind: PortKind) -> Self {
+        Self { quantity, path, kind }
+    }
+}
+
 /// Wire form of a [`Port`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortInfo {

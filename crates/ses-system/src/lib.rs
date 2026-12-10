@@ -11,6 +11,7 @@
 
 mod catalog;
 mod flow;
+mod flowrule;
 mod kind;
 mod kindfile;
 mod level;
@@ -21,8 +22,9 @@ mod thing;
 mod typefile;
 mod vocab;
 
-pub use catalog::{IS_A, builtin, builtin_types, import, import_seeds, kind_node, load};
+pub use catalog::{IS_A, builtin, builtin_flow_rules, builtin_types, import, import_seeds, kind_node, load};
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
+pub use flowrule::{FlowRule, derive_flows, parse_flow_rules};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;
 pub use level::Level;

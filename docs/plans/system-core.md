@@ -445,10 +445,16 @@ greps for it.
    its own CD, and the tallest height that passes. The wood wall type
    feeds `/height_ft` from the stud's `size.z`. Test: a wall raised to
    30 ft stales the stud check, and re-running it fails.
-8. **Flows run the checks.** Gravity and lateral flows, diaphragm
+8. **Flows run the checks. Gravity done 2026-12-10.** Gravity and lateral flows, diaphragm
    hyperedge, parallel waves. Tests: porch footing load = sum of its post
    reactions; a roof snow change marks roof → beam → post → footing stale
-   in order.
+   in order. Done: flow rules as library data (`kinds/building.flows`,
+   `derive_flows`, one hyperedge per thing), `Method::passes`, the
+   `flow.<quantity>` reading, staleness through every check upstream,
+   `run_flows` in parallel waves, the building save writing its flows,
+   both tests. Still to do: lateral flows (needs a diaphragm to wall line
+   relationship), tributary and stiffness shares, staleness on a new flow
+   into an already-run check.
 8b. **Solver port.** `Solver` registration (numbers or region), region
    snapshots with `calc.input` to every thing read, jobs (running /
    done), results as flows and fields. Today's methods register as

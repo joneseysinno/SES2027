@@ -1331,3 +1331,187 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
     assert_eq!(again.input["height_ft"], json!(30.0));
     assert_eq!(again.result["passes"], json!(false));
 }
+
+/// A porch: two beams on three posts, each post on a footing. The flows
+/// come from the library's rules (bears on makes force flow down).
+fn porch(w: &World, eng: &Principal, project: NodeRef) -> std::collections::BTreeMap<String, NodeRef> {
+    use ses_system::{Constraint, Level, Meaning, Model, Thing, ThingId};
+    use ses_units::Length;
+    let on = |to: &str| Constraint {
+        meaning: Meaning::BearsOn,
+        own_face: String::new(),
+        to: ThingId::new(format!("new:{to}")),
+        face: String::new(),
+        offset: Length::ZERO,
+        locked: false,
+    };
+    let thing = |key: &str, kind: &str, rests_on: &[&str]| {
+        let mut t = Thing::new(ThingId::new(format!("new:{key}")), kind, Level::Element);
+        t.parent = Some(ThingId::new("new:porch"));
+        t.rels = rests_on.iter().map(|k| on(k)).collect();
+        t.props.insert("key".into(), key.into());
+        t
+    };
+    let mut root = Thing::new(ThingId::new("new:porch"), "system", Level::System);
+    root.props.insert("key".into(), "porch".into());
+    let model = Model {
+        things: vec![
+            root,
+            thing("b1", "member/beam", &["p1", "p2"]),
+            thing("b2", "member/beam", &["p2", "p3"]),
+            thing("p1", "member/column", &["f1"]),
+            thing("p2", "member/column", &["f2"]),
+            thing("p3", "member/column", &["f3"]),
+            thing("f1", "support/footing", &[]),
+            thing("f2", "support/footing", &[]),
+            thing("f3", "support/footing", &[]),
+        ],
+    };
+    let flows = ses_system::derive_flows(&model, &ses_system::builtin_flow_rules().unwrap());
+    assert_eq!(flows.len(), 5, "two beams and three posts each pass force on");
+    let saved = ses_system_store::Store::new(w.graph.as_ref())
+        .save(eng, project, 0, Some(&ThingId::new("new:porch")), &model, &flows)
+        .unwrap();
+    saved
+        .model
+        .things
+        .iter()
+        .map(|t| (t.props["key"].clone(), t.id.as_str().parse().unwrap()))
+        .collect()
+}
+
+fn flow_store(w: &World) -> CalcStore {
+    CalcStore::new(
+        w.graph.clone(),
+        Arc::new(
+            Registry::new()
+                .with(calc_members::BeamCalc)
+                .with(calc_members::ColumnCalc)
+                .with(calc_members::FoundationCalc),
+        ),
+        w.feed.clone(),
+    )
+    .with_things(Arc::new(ses_system_store::SystemGraph::new(w.graph.clone(), "drafting")))
+}
+
+fn loads_in(c: &CalcNodeDto) -> ses_check::CaseLoads {
+    serde_json::from_value(c.input["loads"].clone()).unwrap()
+}
+
+#[test]
+fn a_porch_footing_carries_the_sum_of_its_post_reactions_and_a_snow_change_reruns_in_waves() {
+    use calc_members::beam::BeamInput;
+    use ses_check::LoadCase;
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let at = porch(&w, &eng, project);
+    let store = flow_store(&w);
+    let check = |key: &str, method: &str, input: Option<Value>, flow: bool| {
+        let thing = at[key];
+        store
+            .create_check(
+                &eng,
+                project,
+                NewCheck {
+                    method: method.into(),
+                    title: key.into(),
+                    input,
+                    of: vec![CheckOf { thing, role: key.into() }],
+                    reads: if flow {
+                        vec![ThingInput {
+                            field: "/loads".into(),
+                            thing,
+                            reading: "flow.force".into(),
+                            unit: String::new(),
+                        }]
+                    } else {
+                        vec![]
+                    },
+                },
+            )
+            .unwrap()
+    };
+    let beam = |span: f64, snow: f64| {
+        serde_json::to_value(BeamInput {
+            span_ft: span,
+            tributary_ft: 8.0,
+            dead: 15.0,
+            live: 0.0,
+            snow,
+            roof_live: 0.0,
+            unbraced_ft: 0.0,
+            line_loads: false,
+        })
+        .unwrap()
+    };
+    // Upstream first, so each check finds what flows into it.
+    let b1 = check("b1", "beam", Some(beam(10.0, 30.0)), false);
+    let b2 = check("b2", "beam", Some(beam(14.0, 30.0)), false);
+    let p: Vec<_> = ["p1", "p2", "p3"].iter().map(|k| check(k, "column", None, true)).collect();
+    let f: Vec<_> = ["f1", "f2", "f3"].iter().map(|k| check(k, "foundation", None, true)).collect();
+    let reaction = |c: &CalcNodeDto, case| {
+        serde_json::from_value::<ses_check::CaseLoads>(c.result["link"].clone()).unwrap().axial(case)
+    };
+    // The middle post takes one end of each beam; its footing takes the post.
+    let (d1, d2) = (reaction(&b1, LoadCase::Dead), reaction(&b2, LoadCase::Dead));
+    assert!((d1 - 15.0 * 8.0 * 10.0 / 2.0).abs() < 1e-9);
+    assert!((loads_in(&p[1]).axial(LoadCase::Dead) - (d1 + d2)).abs() < 1e-9);
+    assert!((loads_in(&f[1]).axial(LoadCase::Dead) - (d1 + d2)).abs() < 1e-9);
+    assert!((loads_in(&f[0]).axial(LoadCase::Dead) - d1).abs() < 1e-9);
+    assert!((loads_in(&f[2]).axial(LoadCase::Dead) - d2).abs() < 1e-9);
+    assert!(p.iter().chain(&f).all(|c| !c.stale));
+
+    // More snow on the first beam: everything below it is stale, down to
+    // the footings, and nothing under the second beam alone.
+    store.save(&eng, b1.id, save(beam(10.0, 50.0)), ExpectVersion::default()).unwrap();
+    let stale = |c: &CalcNodeDto| store.get(&eng, c.id).unwrap().stale;
+    assert!(stale(&p[0]) && stale(&p[1]) && stale(&f[0]) && stale(&f[1]));
+    assert!(!stale(&p[2]) && !stale(&f[2]) && !stale(&b2));
+
+    // One run, in waves: posts together, then footings together.
+    let run = store.run_flows(&eng, project).unwrap();
+    assert!(run.failed.is_empty() && run.loops.is_empty(), "{run:?}");
+    let mut posts = vec![p[0].id, p[1].id];
+    posts.sort();
+    let mut footings = vec![f[0].id, f[1].id];
+    footings.sort();
+    assert_eq!(run.waves, vec![posts, footings]);
+    assert!(p.iter().chain(&f).all(|c| !stale(c)));
+    let s1 = reaction(&store.get(&eng, b1.id).unwrap(), LoadCase::Snow);
+    let s2 = reaction(&b2, LoadCase::Snow);
+    assert!((s1 - 50.0 * 8.0 * 10.0 / 2.0).abs() < 1e-9);
+    let f2 = store.get(&eng, f[1].id).unwrap();
+    assert!((loads_in(&f2).axial(LoadCase::Snow) - (s1 + s2)).abs() < 1e-9);
+    // Nothing left to run.
+    assert_eq!(store.run_flows(&eng, project).unwrap().waves, Vec::<Vec<NodeRef>>::new());
+}
+
+#[test]
+fn a_check_whose_upstream_is_not_checked_yet_stays_stale() {
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let at = porch(&w, &eng, project);
+    let store = flow_store(&w);
+    let post = store
+        .create_check(
+            &eng,
+            project,
+            NewCheck {
+                method: "column".into(),
+                title: String::new(),
+                input: None,
+                of: vec![CheckOf { thing: at["p1"], role: "post".into() }],
+                reads: vec![ThingInput {
+                    field: "/loads".into(),
+                    thing: at["p1"],
+                    reading: "flow.force".into(),
+                    unit: String::new(),
+                }],
+            },
+        )
+        .unwrap();
+    assert!(post.stale, "b1 has no check, so p1's load is not known");
+    assert_eq!(loads_in(&post).loads, vec![]);
+}

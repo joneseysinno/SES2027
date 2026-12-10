@@ -987,6 +987,13 @@ fn the_building_is_stored_as_parts_and_a_porch_survives_a_round_trip() {
     // The post line supports the porch roof.
     let held = w.graph.edges_at(&things["posts"], Some("rel.supports")).unwrap();
     assert_eq!(held[0].role("to"), Some(roof));
+    // Force flows follow the relationships: the porch roof passes its load
+    // to the wall it hangs on, and the post line holding it gets it too.
+    let flows = w.graph.edges_at(&roof, Some("flow.force")).unwrap();
+    let from_roof = flows.iter().find(|e| e.role("from") == Some(roof)).unwrap();
+    let ends: Vec<_> = from_roof.endpoints.iter().filter(|e| e.role == "to").map(|e| e.node).collect();
+    assert!(ends.contains(&things["b1/w1s"]) && ends.contains(&things["posts"]), "{ends:?}");
+    assert_eq!(from_roof.attr("share"), Some("each"));
     let adj = w.graph.edges_at(&roof, Some(crate::kinds::ADJOINS)).unwrap();
     assert_eq!(adj.len(), 1, "the house wall above the porch is a roof step");
     assert_eq!(adj[0].attr("height"), Some("1"));

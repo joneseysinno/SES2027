@@ -53,6 +53,17 @@ pub struct SlotDto {
     pub stale: bool,
 }
 
+/// One run of a project's checks along its flows (system-core step 8).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct FlowRunDto {
+    /// The checks re-run, wave by wave. A wave's checks ran together.
+    pub waves: Vec<Vec<NodeRef>>,
+    /// Things on a flow loop: their checks were not run.
+    pub loops: Vec<NodeRef>,
+    /// Checks that could not run, with why.
+    pub failed: Vec<(NodeRef, String)>,
+}
+
 /// A new check of things.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct NewCheck {
