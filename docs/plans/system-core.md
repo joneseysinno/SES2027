@@ -252,7 +252,8 @@ Three doors, one API:
 2. files (import/export, like the `.code` library files);
 3. an **MCP server** (`ses-mcp`) whose tools are the same commands:
    `define_kind`, `define_type`, `define_project_template`,
-   `create_project`, `link`, `run_check`, `query`. An AI agent can build
+   `link`, `run_check`, `query` (no `create_project` for agents yet:
+   aj, only define for now). An AI agent can build
    a crane mat library or a suspension template the same way a person
    does.
 
@@ -433,8 +434,8 @@ greps for it.
     project templates, view styles, links; served to the screens, to
     files and to an MCP server. Author recorded (person or agent);
     unchecked until an engineer checks. Tests: an agent defines a small
-    "suspension corner" library and project template over MCP, a project
-    is made from it, and its views render, with no app code change.
+    "suspension corner" library and project template over MCP, a person
+    makes a project from it, and its views render, with no app code change.
 
 Next, not in this plan: timer `time.about`, invoice lines linked to the
 work they bill, RFIs, site visits, IFC export.
@@ -472,8 +473,9 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 * **Q6.** The meshless solver: **to be written later (aj, 2026-12-10).**
   Step 8b builds only the solver port and the stub region solver, kept
   free of where a solver runs (in process, GPU or service).
-* **Q7.** May an AI agent create projects from templates on its own, or
-  only define and propose (a person creates the project)?
+* **Q7.** AI agents: **only define for now (decided, aj 2026-12-10).**
+  An agent may define kinds, types, project templates and view styles over
+  MCP; a person creates projects. `create_project` is not an MCP tool yet.
 * **Q5.** A second library to prove the core: **not now, later (aj,
   2026-12-10).** Step 9 is deferred; the no-domain-words test still guards
   the core.
