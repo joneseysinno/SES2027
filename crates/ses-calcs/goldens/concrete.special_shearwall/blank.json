@@ -1,13 +1,13 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
     "confinement_ft": 20.0,
     "cover_in": 0.75,
     "cs": 0.1,
     "curtains": "two",
     "diaphragm_id": "",
-    "drift": 0.02,
+    "drift": 0.01,
     "fc_psi": 2500.0,
     "fy_psi": 60000.0,
     "fyt_psi": 60000.0,
@@ -125,10 +125,12 @@
         {
           "alpha_c": 2.0,
           "axial_ratio": 0.0,
-          "boundary_ratio": 1.0,
-          "boundary_required": true,
+          "boundary_need": "ordinary",
+          "boundary_ratio": 0.6666666666666666,
+          "boundary_required": false,
+          "boundary_trigger": "18.10.6.2: c = 24.6 in < limit 26.7 in",
           "c_in": 24.615916955017298,
-          "development_ratio": 0.7672634271099745,
+          "development_ratio": 0.0,
           "equilibrated": true,
           "flexure_ratio": 0.322933799629529,
           "mu_kip_ft": 3440.0,
@@ -364,69 +366,74 @@
               "title": "Lower minimum when Vu is small"
             }
           ],
-          "result": "spacing D/C = 0.67 and 0.67; two curtains are required",
+          "result": "spacing D/C = 0.67 and 0.67; two curtains are required (hw/ℓw = 2.00 ≥ 2)",
           "subst": "required ρℓ = 0.00120, ρt = 0.00200; provided ρℓ = 0.00431, ρt = 0.00431",
           "title": "Web reinforcement — Base"
         },
         {
-          "check": {
-            "ok": true,
-            "ratio": 1.0,
-            "text": "Boundary element"
-          },
-          "formula": "length ≥ max(c − 0.1 ℓw, c/2); thickness ≥ hu/16; height ≥ max(ℓw, Mu/4Vu)",
+          "check": null,
+          "formula": "Required where c ≥ ℓw / (600 · 1.5 δu/hw), with δu/hw ≥ 0.005",
           "n": "6.5",
-          "note": "Special boundary elements are required.",
+          "note": "Why: at the design drift the wall rotates about its neutral axis. The deeper c is, the more strain the compression edge takes for the same rotation. 18.10.6.2 asks for confinement only when that edge strain could pass the crushing strain of plain concrete, so a lightly reinforced wall with a short c does not need it. The 1.5 on δu/hw is the 318-19 allowance for drift scatter. This method needs a wall that is continuous from the base to the top and designed for one critical section; if that is not true, leave δu/hw blank and the stress method is used.",
           "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.1",
+              "source": "Aci",
+              "title": "Two ways to decide: 18.10.6.2 or 18.10.6.3"
+            },
             {
               "confirm": true,
               "loc": "18.10.6.2",
               "source": "Aci",
-              "title": "Displacement trigger"
-            },
-            {
-              "confirm": true,
-              "loc": "18.10.6.3",
-              "source": "Aci",
-              "title": "Stress trigger"
-            },
-            {
-              "confirm": true,
-              "loc": "18.10.6.4",
-              "source": "Aci",
-              "title": "Length, thickness and confinement height"
-            },
-            {
-              "confirm": true,
-              "loc": "18.10.6.5",
-              "source": "Aci",
-              "title": "Ordinary edge when ρ exceeds 400/fy"
-            },
-            {
-              "confirm": true,
-              "loc": "Eq. 18.7.5.4a",
-              "source": "Aci",
-              "title": "Confinement Ash"
-            },
-            {
-              "confirm": true,
-              "loc": "18.7.5.3",
-              "source": "Aci",
-              "title": "Tie spacing"
+              "title": "Displacement method, hw/ℓw ≥ 2, one critical section"
             }
           ],
-          "result": "left length 36.0/12.3 in, right 36.0/12.3 in, height 240.0 in required",
-          "subst": "displacement: δu/hw = 0.0200, c limit = 20.00 in",
-          "title": "Boundary elements — Base"
+          "result": "c = 24.62 in < 26.67 in: special boundary elements are NOT required. c may grow 2.05 in before the trigger",
+          "subst": "hw/ℓw = 2.00 ≥ 2. δu/hw = 0.0100. c limit = 240.0 / (600 × 1.5 × 0.0100) = 26.67 in. c = 24.62 in (deeper of the two directions, at Pu and Mn)",
+          "title": "Boundary trigger, displacement method — Base"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.7672634271099745,
+            "ratio": 0.6666666666666666,
+            "text": "Edge ties (18.10.6.5)"
+          },
+          "formula": "Where ρ at an end > 400/fy: hoops or crossties per 18.7.5.2(a)-(e), hx ≤ 14 in, s per Table 18.10.6.5(b), over max(c − 0.1ℓw, c/2). No Ash is required.",
+          "n": "6.6",
+          "note": "Why: heavily reinforced edge bars can buckle after they yield in compression, so they are tied even when the concrete does not need confining. The spacing is the near-critical-section value (6db and 6 in for Grade 60); 8db and 8 in is allowed farther up. ρ is taken over the end zone length entered on the sheet (see Fig. R18.10.6.5), so spreading the same bars over a longer zone can bring ρ under 400/fy. Vu < λ √f′c Acv, so 18.10.6.5(b) does not ask for hooks or U-stirrups on the horizontal bars.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.5",
+              "source": "Aci",
+              "title": "Edges where special elements are not required"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 18.10.6.5(b)",
+              "source": "Aci",
+              "title": "Tie spacing at an ordinary edge"
+            },
+            {
+              "confirm": true,
+              "loc": "18.7.5.2",
+              "source": "Aci",
+              "title": "Hoop and crosstie layout, hx ≤ 14 in"
+            }
+          ],
+          "result": "Not a special element. Ties are required at the both ends only, because ρ there exceeds 400/fy",
+          "subst": "ρ at the ends: left 0.0139, right 0.0139; 400/fy = 0.0067. Ties #4 @ 4.0 in, hx 8.0 in. Left s ≤ 6.00 in, ties run 12.3 in from the edge; right s ≤ 6.00 in, ties run 12.3 in",
+          "title": "Edge ties without a special element — Base"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
             "text": "ℓd / confined core"
           },
           "formula": "ℓd of the horizontal bar, not less than 12 in, inside the confined core",
-          "n": "6.6",
+          "n": "6.7",
           "note": "Lap class is reported, not designed. A splice is Class B (1.3 ℓd) unless it qualifies as Class A.",
           "refs": [
             {
@@ -476,7 +483,7 @@
       },
       {
         "label": "Boundary",
-        "ratio": 1.0,
+        "ratio": 0.6666666666666666,
         "ok": true
       }
     ],

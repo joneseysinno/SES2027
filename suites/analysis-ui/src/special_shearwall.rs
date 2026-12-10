@@ -290,8 +290,21 @@ fn summary_rows(result: &SpecialWallResult) -> Vec<(String, String)> {
             format!("{} φVn", c.name),
             format!("{:.1} kip", c.phi_vn_kips),
         ));
+        rows.push((
+            format!("{} boundary", c.name),
+            format!("{} ({})", need_text(&c.boundary_need), c.boundary_trigger),
+        ));
     }
     rows
+}
+
+fn need_text(need: &str) -> &'static str {
+    match need {
+        "special" => "Special boundary element required",
+        "ordinary" => "Not required; edge ties per 18.10.6.5",
+        "none" => "Not required",
+        _ => "—",
+    }
 }
 
 #[component]
@@ -308,7 +321,7 @@ fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
         table { class: "checks",
             thead { tr {
                 th { "Combination" } th { "Pu" } th { "Mu" } th { "Vu" }
-                th { "φMn" } th { "φVn" } th { "Flexure" } th { "Shear" } th { "Boundary" }
+                th { "φMn" } th { "φVn" } th { "Flexure" } th { "Shear" } th { "Boundary" } th { "Edge (18.10.6)" }
             } }
             tbody {
                 for (ix, c) in result.combos.iter().enumerate() {
@@ -322,6 +335,7 @@ fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
                         td { class: "num", "{c.flexure_ratio:.2}" }
                         td { class: "num", "{c.shear_ratio:.2}" }
                         td { class: "num", "{c.boundary_ratio:.2}" }
+                        td { title: "{c.boundary_trigger}", "{need_text(&c.boundary_need)}" }
                     }
                 }
             }
@@ -438,11 +452,44 @@ fn report_html(
                 s.n,
                 esc(&s.title)
             ));
+            if !s.refs.is_empty() {
+                let refs: Vec<String> = s
+                    .refs
+                    .iter()
+                    .map(|c| {
+                        format!(
+                            "{} {}{} ({})",
+                            c.source.short(),
+                            c.loc,
+                            if c.confirm { "†" } else { "" },
+                            c.title
+                        )
+                    })
+                    .collect();
+                h.push_str(&format!(
+                    "<div><small>{}</small></div>",
+                    esc(&refs.join("; "))
+                ));
+            }
             h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.formula)));
             if !s.subst.is_empty() {
                 h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.subst)));
             }
             h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.result)));
+            if let Some(c) = s.check.as_ref() {
+                h.push_str(&format!(
+                    "<div class=\"{}\">{} {}{}</div>",
+                    if c.ok { "ok" } else { "ng" },
+                    if c.ok { "OK" } else { "NOT OK" },
+                    esc(&c.text),
+                    c.ratio
+                        .map(|x| format!(", D/C = {x:.2}"))
+                        .unwrap_or_default()
+                ));
+            }
+            if !s.note.is_empty() {
+                h.push_str(&format!("<p><em>{}</em></p>", esc(&s.note)));
+            }
         }
     }
     h.push_str("</body></html>");

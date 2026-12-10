@@ -77,7 +77,8 @@ pub fn schema() -> Schema {
             .sketch("lw"),
         num("/tw_in", "Web thickness tw", "wall", "in", Dim::Length)
             .symbol("tw")
-            .sketch("tw"),
+            .sketch("tw")
+            .help("ICF: the concrete core (6 in for a 6 in form). The foam is not structure."),
         num("/cover_in", "Clear cover", "wall", "in", Dim::Length).symbol("cover"),
         InputSpec::new(
             "/openings",
@@ -243,6 +244,7 @@ pub fn schema() -> Schema {
             "in",
             Dim::Length,
         )
+        .help("Used only where the sheet finds a special boundary element (18.10.6.4) or edge ties (18.10.6.5) are required.")
         .code(aci("18.7.5.3", "Tie spacing")),
         num(
             "/legs_through_thickness",
@@ -281,7 +283,7 @@ pub fn schema() -> Schema {
         .sketch("hu"),
         opt("/drift", "δu/hw", "construction", "", Dim::Ratio)
             .symbol("δu/hw")
-            .help("Blank: the stress check is used, including when hw/ℓw ≥ 2.")
+            .help("From the analysis, at the top of the wall. Used when hw/ℓw ≥ 2: a special element is required where c ≥ ℓw / (600 · 1.5 δu/hw). Blank: the stress check (18.10.6.3) is used instead.")
             .code(aci("18.10.6.2", "Not taken below 0.005")),
     ];
     Schema {
@@ -521,7 +523,7 @@ pub fn schedule(i: &SpecialWallInput) -> Vec<BarMark> {
                 i.tie_spacing_in, i.legs_through_thickness, i.legs_along_length
             ),
             length: format!("{:.2} ft", i.confinement_ft.max(0.0)),
-            place: "Boundary ties".into(),
+            place: "Boundary ties, only where the sheet requires them (18.10.6)".into(),
         },
     ];
     for (n, o) in i.openings.iter().enumerate() {
