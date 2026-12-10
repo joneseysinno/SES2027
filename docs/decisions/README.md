@@ -55,3 +55,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0035](0035-retaining-wall-your-design-and-optimized.md) | Retaining wall: your design is the sheet, the optimized design beside it; a page follows the run it shows | Accepted 2026-12-09 |
 | [0036](0036-json-is-never-a-store.md) | JSON is never a store: records are links, tags and CBOR; prefs on the person; copy-and-convert migration | Accepted 2026-12-09 |
 | [0037](0037-systems-core.md) | One system core; buildings, crane mats, turbines are libraries of data on it | Proposed 2026-12-10 |
+| [0038](0038-special-structural-wall.md) | Special structural wall: one wall, typed demands, ACI 318-19 | Accepted 2026-12-10 |

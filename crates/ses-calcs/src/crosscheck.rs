@@ -445,3 +445,103 @@ fn sdpws_shearwall_tables_match_ses_wood() {
         }
     }
 }
+
+/// Library expressions for the special wall, evaluated on the same inputs as
+/// the Rust functions, so a coefficient cannot drift.
+#[test]
+fn special_wall_matches_aci_318_19() {
+    use ses_concrete::rebar::Bar;
+    use ses_concrete::wall::{alpha_c, ash_over_s, rho_table_11_6, so};
+    use std::collections::HashMap;
+
+    fn eval(loc: &str, output: &str, vars: &[(&str, f64)]) -> f64 {
+        let ed = catalog().edition("ACI 318-19").unwrap();
+        let p = ed.provision(loc).unwrap_or_else(|| panic!("no {loc}"));
+        let f = p
+            .formulas
+            .iter()
+            .find(|f| f.formula.output == output)
+            .unwrap_or_else(|| panic!("{loc} has no {output}"));
+        let map: HashMap<String, f64> = vars.iter().map(|(k, v)| ((*k).into(), *v)).collect();
+        f.formula
+            .expr
+            .eval(&map)
+            .unwrap_or_else(|e| panic!("{loc} {output}: {e}"))
+    }
+
+    for ratio in [1.0, 1.5, 1.75, 2.0, 3.0] {
+        let got = alpha_c(ratio);
+        let lib = eval("18.10.4.1", "alpha", &[("hw", ratio), ("lw", 1.0)]);
+        assert!(eq(got, lib), "αc at {ratio}: rust {got} library {lib}");
+    }
+    let vn = eval(
+        "18.10.4.1",
+        "Vn",
+        &[
+            ("Acv", 100.0),
+            ("alpha", 2.0),
+            ("lambda", 1.0),
+            ("fc", 4000.0),
+            ("rho_t", 0.0025),
+            ("fy", 60_000.0),
+        ],
+    );
+    let rust_vn = 100.0 * (2.0 * 4000.0_f64.sqrt() + 0.0025 * 60_000.0);
+    assert!(eq(vn, rust_vn), "{vn} vs {rust_vn}");
+    let cap = eval("18.10.4.4", "Vnmax", &[("Acv", 100.0), ("fc", 4000.0)]);
+    assert!(eq(cap, 8.0 * 100.0 * 4000.0_f64.sqrt()));
+    assert!(eq(eval("18.10.4.3", "flag", &[("hw", 2.0), ("lw", 1.0)]), 1.0));
+    assert!(eq(eval("18.10.4.3", "flag", &[("hw", 2.5), ("lw", 1.0)]), 0.0));
+    let ash_a = eval(
+        "Eq. 18.7.5.4a",
+        "Ash_s",
+        &[
+            ("fc", 5000.0),
+            ("fyt", 60_000.0),
+            ("Ag", 288.0),
+            ("Ach", 236.25),
+            ("bc", 10.5),
+        ],
+    );
+    let ash_b = eval(
+        "Eq. 18.7.5.4b",
+        "Ash_s",
+        &[("fc", 5000.0), ("fyt", 60_000.0), ("bc", 10.5)],
+    );
+    assert!(eq(
+        ash_over_s(5000.0, 60_000.0, 288.0, 236.25, 10.5),
+        ash_a.max(ash_b)
+    ));
+    assert!(eq(so(8.0), eval("18.7.5.3", "so", &[("hx", 8.0)])));
+    assert!(eq(
+        eval("18.10.6.4", "lbe", &[("c", 40.0), ("lw", 240.0)]),
+        (40.0 - 24.0_f64).max(20.0)
+    ));
+    assert!(eq(
+        eval("18.10.6.2", "clim", &[("lw", 240.0), ("driftu", 0.01)]),
+        40.0
+    ));
+    assert!(eq(eval("18.10.6.2", "driftu", &[("drift", 0.001)]), 0.005));
+    assert!(eq(
+        eval(
+            "21.2.4.1",
+            "phiv",
+            &[("Mn", 1000.0), ("Mu", 500.0), ("Vu", 400.0), ("Vn", 700.0)],
+        ),
+        0.60
+    ));
+    assert!(eq(eval("20.2.2.4", "fys", &[("fy", 80_000.0)]), 60_000.0));
+    assert!(eq(eval("18.10.6.4", "hxmax", &[("h", 12.0)]), 8.0));
+    assert!(eq(
+        eval("18.10.6.5", "rhobe", &[("fy", 60_000.0)]),
+        400.0 / 60_000.0
+    ));
+
+    let table = lookup("ACI 318-19", "Table 11.6.1");
+    let (rl, rt) = rho_table_11_6(Bar::N5, 60_000.0);
+    assert_eq!(Some(rl), table.value(&["no5_or_smaller", "ge60000"], "rho_l"));
+    assert_eq!(Some(rt), table.value(&["no5_or_smaller", "ge60000"], "rho_t"));
+    let (rl, rt) = rho_table_11_6(Bar::N6, 60_000.0);
+    assert_eq!(Some(rl), table.value(&["larger_than_no5", "any"], "rho_l"));
+    assert_eq!(Some(rt), table.value(&["larger_than_no5", "any"], "rho_t"));
+}

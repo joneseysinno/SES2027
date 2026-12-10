@@ -533,6 +533,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "calc-concrete-lateral"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-calc",
+ "ses-check",
+ "ses-concrete",
+]
+
+[[package]]
 name = "calc-crane-pad"
 version = "0.1.0"
 dependencies = [
@@ -5178,6 +5189,7 @@ dependencies = [
 name = "ses-calcs"
 version = "0.1.0"
 dependencies = [
+ "calc-concrete-lateral",
  "calc-crane-pad",
  "calc-criteria",
  "calc-members",
@@ -5187,6 +5199,7 @@ dependencies = [
  "serde_json",
  "ses-calc",
  "ses-codes",
+ "ses-concrete",
  "ses-criteria",
  "ses-graph",
  "ses-ports",
@@ -5756,6 +5769,7 @@ dependencies = [
 name = "suite-analysis-ui"
 version = "0.1.0"
 dependencies = [
+ "calc-concrete-lateral",
  "calc-crane-pad",
  "calc-members",
  "calc-retaining-wall",

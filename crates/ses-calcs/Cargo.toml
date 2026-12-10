@@ -14,6 +14,7 @@ calc-crane-pad = { workspace = true }
 calc-members = { workspace = true }
 calc-retaining-wall = { workspace = true }
 calc-wood-lateral = { workspace = true }
+calc-concrete-lateral = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ses-criteria = { workspace = true }
@@ -24,3 +25,4 @@ ses-graph = { workspace = true }
 ses-ports = { workspace = true }
 tempfile = "3"
 ses-wood = { workspace = true }
+ses-concrete = { workspace = true }

@@ -62,6 +62,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     (calc_members::column::ID, SheetGroup::Gravity, false),
     (calc_wood_lateral::diaphragm::ID, SheetGroup::Lateral, true),
     (calc_wood_lateral::shearwall::ID, SheetGroup::Lateral, true),
+    (calc_concrete_lateral::ID, SheetGroup::Lateral, true),
     (calc_crane_pad::ID, SheetGroup::Foundation, true),
     (calc_retaining_wall::ID, SheetGroup::Foundation, true),
     (calc_members::foundation::ID, SheetGroup::Foundation, false),
