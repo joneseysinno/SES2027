@@ -245,9 +245,17 @@ can start before it, on today's lenses.
   source with no screens (the system store) can describe itself. Tests:
   `offer` gives a task `work.about` to a thing and nothing to an invoice;
   families (`rel.*`) are drawn, never offered.
-* **G3. Scene route and change feed.** `/api/graph/view`; a saved view is
-  a node (space 36 generalised). Tests: a calc save marks its node stale
-  in the next scene.
+* **G3. Scene route and change feed. Route done 2026-12-10.**
+  `ses_graphview::GraphHub` composes the sources; `GET
+  /api/graph/declarations` and `POST /api/graph/projects/{id}/scene`
+  (body `SceneRequest`: axes, scope, pins, open, hidden suites). The reply
+  lists the change-feed keys to follow and any source that could not
+  answer (the rest are still drawn). Tests: a calc's check status is an
+  axis (unit); over HTTP a planned project draws its tasks and the next
+  scene shows a task moved to done. **Still open:** saved views as nodes
+  (space 36 generalised, with G5 editing), and the plan suite announcing
+  its saves on the change feed (today it does not, so a window reloads
+  planning only when it asks again).
 * **G4. Draw it on WebGPU (flat slice and stacked suite planes, aj: both
   at first).** SDF cards, wires with bundling,
   blobs, MSDF text, semantic zoom; offscreen pixel tests like `ses-wgpu`.

@@ -58,3 +58,18 @@ in two containers is flagged; nest cycles are cut and reported).
 | `ses_system_store::SystemGraph` | set by the composition root (drafting) | `containment`, `kind` | `rel.*` (one decl per meaning), `flow.*` |
 | `ses_calc_store::CalcStore` | analysis | `flow_order`, `check_status` | `calc.input`, `calc.link` |
 | `suite_plan::server::PlanService` | planning | `schedule`, `task_status` | `plan.depends` (from the plan, not stored), `work.about` |
+
+## Routes (G3)
+
+`ses-server` builds one `GraphHub` from the sources (system store as
+drafting, calc store, plan) and mounts it at `/api/graph`:
+
+* `GET /declarations`: suites, axes (`suite` first), link kinds.
+* `POST /projects/{id}/scene` with a `SceneRequest` (`axes`, `scope`,
+  `pins`, `open`, `hide`): a `SceneReply` (`scene`, `axes`, `links`,
+  `follow`, `missing`). A source that fails is named in `missing`; the
+  others are still drawn. Only when every source fails is it an error.
+
+The scene is built per request and never stored. Follow keys: the system
+store announces `system/project/{id}`, calcs `calc/node/{id}`. The plan
+suite does not announce yet.

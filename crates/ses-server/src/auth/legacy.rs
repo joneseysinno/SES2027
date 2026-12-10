@@ -85,7 +85,10 @@ fn session(node: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
     )?
     .with_link(NewEdge::new(
         SESSION_OF,
-        vec![Endpoint::new("session", node), Endpoint::new("person", person)],
+        vec![
+            Endpoint::new("session", node),
+            Endpoint::new("person", person),
+        ],
     )))
 }
 

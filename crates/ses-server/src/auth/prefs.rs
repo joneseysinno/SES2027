@@ -71,7 +71,10 @@ impl Auth {
                     Op::put_cbor(node, &rec)?,
                     Op::Link(NewEdge::new(
                         PREFS_OF,
-                        vec![Endpoint::new("prefs", node), Endpoint::new("person", person)],
+                        vec![
+                            Endpoint::new("prefs", node),
+                            Endpoint::new("person", person),
+                        ],
                     )),
                 ])?;
                 node

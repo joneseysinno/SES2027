@@ -263,3 +263,82 @@ fn a_blob_wraps_its_members_with_their_regions() {
     assert_eq!(blob.members.len(), 1);
     assert_eq!(blob.members[0].card, n(S));
 }
+
+mod hub {
+    use std::sync::Arc;
+
+    use ses_ports::describe::{GraphPart, GraphSource};
+    use ses_ports::{Principal, Role, SesError, SesResult};
+
+    use super::{edge, n};
+    use crate::{AxisMap, GraphHub, LinkDecl, NodeInfo, SceneRequest};
+
+    struct Fake(&'static str, Option<GraphPart>);
+
+    impl GraphSource for Fake {
+        fn suite(&self) -> &'static str {
+            self.0
+        }
+        fn link_kinds(&self) -> Vec<LinkDecl> {
+            vec![LinkDecl::new("a.b", self.0, "AB", "from", "to")]
+        }
+        fn part(&self, _: &Principal, _: ses_ports::NodeRef) -> SesResult<GraphPart> {
+            self.1
+                .clone()
+                .ok_or_else(|| SesError::Internal("down".into()))
+        }
+        fn follow(&self, _: ses_ports::NodeRef, _: &GraphPart) -> Vec<String> {
+            vec![format!("{}/k", self.0)]
+        }
+    }
+
+    fn who() -> Principal {
+        Principal {
+            person: n(99),
+            name: "A".into(),
+            email: "a@example.com".into(),
+            roles: vec![Role::Admin],
+        }
+    }
+
+    #[test]
+    fn the_hub_draws_every_source_it_can_and_names_the_rest() {
+        let mut one = GraphPart::default();
+        one.nodes.insert(n(1), NodeInfo::new("One", "left"));
+        let mut two = GraphPart::default();
+        two.nodes.insert(n(2), NodeInfo::new("Two", "right"));
+        two.links
+            .push(edge(5, "a.b", &[("from", n(2)), ("to", n(1))]));
+        let hub = GraphHub::new()
+            .with(Arc::new(Fake("left", Some(one))))
+            .with(Arc::new(Fake("right", Some(two))))
+            .with(Arc::new(Fake("broken", None)));
+        let req = SceneRequest {
+            axes: AxisMap::xy("suite", "suite").with_plane("suite"),
+            ..SceneRequest::default()
+        };
+        let reply = hub.scene(&who(), n(50), &req).unwrap();
+        assert_eq!(reply.scene.cards.len(), 2);
+        assert_eq!(reply.scene.wires.len(), 1);
+        assert!(reply.scene.wires[0].across);
+        assert_eq!(reply.follow, ["left/k", "right/k"]);
+        assert_eq!(reply.missing.len(), 1);
+        assert_eq!(reply.axes[0].id, "suite");
+        assert_eq!(reply.links.len(), 3);
+
+        let hidden = SceneRequest {
+            hide: ["right".to_string()].into(),
+            ..req.clone()
+        };
+        let reply = hub.scene(&who(), n(50), &hidden).unwrap();
+        assert_eq!(reply.scene.cards.len(), 1);
+        let json = serde_json::to_string(&reply).unwrap();
+        assert!(json.contains("\"One\""));
+
+        let only_broken = SceneRequest {
+            hide: ["left".to_string(), "right".to_string()].into(),
+            ..req
+        };
+        assert!(hub.scene(&who(), n(50), &only_broken).is_err());
+    }
+}

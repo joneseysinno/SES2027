@@ -245,6 +245,11 @@ pub trait GraphSource: Send + Sync {
     }
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
+    /// Change-feed keys that announce a change to `part` (what an open
+    /// node editor follows). Empty: this source does not announce yet.
+    fn follow(&self, _project: NodeRef, _part: &GraphPart) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 #[cfg(test)]

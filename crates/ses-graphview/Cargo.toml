@@ -10,3 +10,6 @@ description = "The node editor's scene: any lens of the graph laid out by axes t
 [dependencies]
 serde = { workspace = true }
 ses-ports = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

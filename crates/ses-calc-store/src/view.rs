@@ -84,6 +84,10 @@ impl GraphSource for CalcStore {
         ]
     }
 
+    fn follow(&self, _project: NodeRef, part: &GraphPart) -> Vec<String> {
+        part.nodes.keys().map(crate::keys::node).collect()
+    }
+
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart> {
         let calcs = self.list(p, project)?;
         let ids: BTreeSet<NodeRef> = calcs.iter().map(|c| c.id).collect();

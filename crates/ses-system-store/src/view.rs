@@ -69,6 +69,10 @@ impl GraphSource for SystemGraph {
         ]
     }
 
+    fn follow(&self, project: NodeRef, _part: &GraphPart) -> Vec<String> {
+        vec![crate::keys::of_project(project)]
+    }
+
     fn part(&self, who: &Principal, project: NodeRef) -> SesResult<GraphPart> {
         let saved = Store::new(self.graph.as_ref()).load(who, project)?;
         let mut part = GraphPart::default();

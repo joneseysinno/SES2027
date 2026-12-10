@@ -5306,6 +5306,7 @@ name = "ses-graphview"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
  "ses-ports",
 ]
 
@@ -5349,6 +5350,7 @@ dependencies = [
  "ses-calcs",
  "ses-codes",
  "ses-graph",
+ "ses-graphview",
  "ses-ports",
  "ses-system",
  "ses-system-store",
