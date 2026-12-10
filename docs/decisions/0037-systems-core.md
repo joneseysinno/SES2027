@@ -1,6 +1,6 @@
 # 0037 One system core; domains are libraries of data on it
 
-Status: Proposed 2026-12-10 (waiting for aj's OK; plan in
+Status: Proposed 2026-12-10; kinds as graph data with is-a decided by aj 2026-12-10 ( plan in
 [docs/plans/system-core.md](../plans/system-core.md))
 
 Context: aj wants every department linked where it needs to be (a beam
