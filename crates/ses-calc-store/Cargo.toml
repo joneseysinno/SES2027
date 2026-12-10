@@ -26,6 +26,7 @@ tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
 calc-members = { workspace = true }
+calc-wood-lateral = { workspace = true }
 ses-graph = { workspace = true }
 ses-system-store = { workspace = true }
 ses-units = { workspace = true }

@@ -452,9 +452,14 @@ greps for it.
    `derive_flows`, one hyperedge per thing), `Method::passes`, the
    `flow.<quantity>` reading, staleness through every check upstream,
    `run_flows` in parallel waves, the building save writing its flows,
-   both tests. Still to do: lateral flows (needs a diaphragm to wall line
-   relationship), tributary and stiffness shares, staleness on a new flow
-   into an already-run check.
+   both tests. Lateral done 2026-12-10: `rel.braces` (wall
+   braces diaphragm at grid A), keyed passes (each end takes its line's
+   entry), `length` share, `flow.<q>/<field>` readings, diaphragm 5.0.0
+   passes strength-level wind and seismic per line, the wood wall type
+   feeds its shear wall. Still to do: tributary and stiffness shares,
+   shear wall hold-downs down the load path, the criteria building
+   writing wall lines and `braces` itself, staleness on a new flow into an
+   already-run check.
 8b. **Solver port.** `Solver` registration (numbers or region), region
    snapshots with `calc.input` to every thing read, jobs (running /
    done), results as flows and fields. Today's methods register as

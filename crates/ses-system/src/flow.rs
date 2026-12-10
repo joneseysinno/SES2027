@@ -43,6 +43,9 @@ pub enum Share {
     Tributary,
     Stiffness,
     Equal,
+    /// Ends that receive the same thing share it by their length along x
+    /// (`size.x`): the things on one grid line share that line's entry.
+    Length,
 }
 
 /// One end of a flow: a thing and the port name on it.

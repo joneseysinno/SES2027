@@ -59,11 +59,19 @@ pub struct Pass {
     /// JSON pointer into the result.
     pub path: &'static str,
     pub kind: PortKind,
+    /// Set when `path` is a list with one entry per receiver: each flow end
+    /// takes the entry whose `key` field equals its port name (a wall line's
+    /// label), not the whole list.
+    pub key: Option<&'static str>,
 }
 
 impl Pass {
     pub const fn new(quantity: &'static str, path: &'static str, kind: PortKind) -> Self {
-        Self { quantity, path, kind }
+        Self { quantity, path, kind, key: None }
+    }
+
+    pub const fn keyed(quantity: &'static str, path: &'static str, key: &'static str, kind: PortKind) -> Self {
+        Self { quantity, path, kind, key: Some(key) }
     }
 }
 

@@ -48,6 +48,10 @@ type wall/wood-2x6-16
   role $opening void/opening
   role $wall wall
     checked-by wood_shearwall
+    feed /length_ft size.x
+    feed /height_ft size.z
+    feed /wind_lb flow.lateral/wind_lb
+    feed /seismic_lb flow.lateral/seismic_lb
 
 type wall/cfs-600s-16
   name Wall, CFS 600S @ 16

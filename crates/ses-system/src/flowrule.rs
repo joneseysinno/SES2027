@@ -57,6 +57,7 @@ pub fn parse_flow_rules(text: &str) -> Result<Vec<FlowRule>, String> {
             "equal" => Share::Equal,
             "tributary" => Share::Tributary,
             "stiffness" => Share::Stiffness,
+            "length" => Share::Length,
             _ => return Err(format!("line {at}: no share {share}")),
         };
         out.push(FlowRule {
@@ -70,9 +71,11 @@ pub fn parse_flow_rules(text: &str) -> Result<Vec<FlowRule>, String> {
 }
 
 /// The flows `rules` make in `model`, sorted, one per (source, quantity).
-/// The port names are `out` and `in`.
+/// The source's port is `out`. An end's port is the relationship's face on
+/// the far thing when it names one (a grid line: "braces it at A"),
+/// else `in`; a method that passes one entry per receiver keys on it.
 pub fn derive_flows(model: &Model, rules: &[FlowRule]) -> Vec<Flow> {
-    let mut ends: BTreeMap<(ThingId, Quantity), (Share, Vec<ThingId>)> = BTreeMap::new();
+    let mut ends: BTreeMap<(ThingId, Quantity), (Share, Vec<(ThingId, String)>)> = BTreeMap::new();
     for thing in &model.things {
         for rel in &thing.rels {
             for rule in rules.iter().filter(|r| r.meaning == rel.meaning) {
@@ -87,8 +90,13 @@ pub fn derive_flows(model: &Model, rules: &[FlowRule]) -> Vec<Flow> {
                 let entry = ends
                     .entry((from, rule.quantity.clone()))
                     .or_insert((rule.share, Vec::new()));
-                if !entry.1.contains(&to) {
-                    entry.1.push(to);
+                let port = if rel.face.is_empty() {
+                    "in".to_string()
+                } else {
+                    rel.face.clone()
+                };
+                if !entry.1.iter().any(|(t, _)| *t == to) {
+                    entry.1.push((to, port));
                 }
             }
         }
@@ -99,7 +107,7 @@ pub fn derive_flows(model: &Model, rules: &[FlowRule]) -> Vec<Flow> {
             Flow {
                 quantity,
                 from: Port::new(from, "out"),
-                to: to.into_iter().map(|t| Port::new(t, "in")).collect(),
+                to: to.into_iter().map(|(t, port)| Port::new(t, port)).collect(),
                 share,
             }
         })
