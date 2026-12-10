@@ -10,6 +10,7 @@ description = "Dioxus screens for the drafting suite: the field view, the ledger
 [dependencies]
 ses-ports = { workspace = true }
 ses-ui = { workspace = true }
+ses-graph-ui = { workspace = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 suite-draft = { workspace = true, features = ["client"] }

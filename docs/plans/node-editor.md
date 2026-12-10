@@ -257,9 +257,18 @@ can start before it, on today's lenses.
   its saves on the change feed (today it does not, so a window reloads
   planning only when it asks again).
 * **G4. Draw it on WebGPU (flat slice and stacked suite planes, aj: both
-  at first).** SDF cards, wires with bundling,
-  blobs, MSDF text, semantic zoom; offscreen pixel tests like `ses-wgpu`.
-  Desktop: "Graph" tab replaces the SVG canvas behind a switch.
+  at first). Done 2026-12-10.** `ses_graphview::draw` (pure: eye with an
+  oblique stacked cut or one plane face on, semantic zoom, portals named
+  for where they go, picking) and `controls` (pan, zoom, pick,
+  double-click to open, `S` stacked/flat, `[` `]` planes, `F` fit);
+  `ses_wgpu::graph` (rounded boxes by signed distance, wires as screen
+  quads, under the cards); `start_graph` in `ses-wgpu-web` with DOM text
+  over the canvas; `ses-graph-ui` (`GraphWindow`, opened from the
+  drafting building screen's **Graph** button in its own window,
+  refetching on every announced save). Tests: pixels on lavapipe; checked
+  in headless Chromium with WebGPU. **Not yet:** GPU text (MSDF), wire
+  bundling and routing round cards, SDF smooth-union blobs (drawn as soft
+  boxes), animated turns between axes.
 * **G5. Edit through proposals.** Wire, unwire, open, Tab into a card;
   each edit goes to the owner's command. Tests: a wire from a task to a
   wall creates `work.about` through the planning suite's rule; a reader

@@ -607,8 +607,22 @@ pub fn draw(scene: &GraphScene, eye: &Eye) -> Drawing {
                 width_px: 1.5,
             }),
             // Flat slice: the far end is on another plane, so a portal.
-            (true, false) => portal(&mut out, a, depth_of(pa)),
-            (false, true) => portal(&mut out, b, depth_of(pb)),
+            (true, false) => {
+                let side = if a[0] >= fc.rect.centre()[0] {
+                    1.0
+                } else {
+                    -1.0
+                };
+                portal(&mut out, eye, a, depth_of(pa), side, &tc.title, &tc.suite);
+            }
+            (false, true) => {
+                let side = if b[0] >= tc.rect.centre()[0] {
+                    1.0
+                } else {
+                    -1.0
+                };
+                portal(&mut out, eye, b, depth_of(pb), side, &fc.title, &fc.suite);
+            }
             (false, false) => {}
         }
     }
@@ -629,7 +643,20 @@ pub fn draw(scene: &GraphScene, eye: &Eye) -> Drawing {
             card.rect.y,
         ];
         let a = anchor(card, p.port.as_deref(), toward, p.outward);
-        portal(&mut out, a, depth_of(card.plane));
+        let side = if a[0] >= card.rect.centre()[0] {
+            1.0
+        } else {
+            -1.0
+        };
+        portal(
+            &mut out,
+            eye,
+            a,
+            depth_of(card.plane),
+            side,
+            &p.target_title,
+            "",
+        );
     }
     for hub in &scene.hubs {
         if !visible(hub.plane) {
@@ -677,7 +704,39 @@ impl Drawing {
     }
 }
 
-fn portal(out: &mut Drawing, at: [f64; 2], depth: f64) {
+/// A dot where a link leaves the view, named for where it goes (`side`
+/// +1: the name goes right of the dot, -1: left).
+#[allow(clippy::too_many_arguments)]
+fn portal(
+    out: &mut Drawing,
+    eye: &Eye,
+    at: [f64; 2],
+    depth: f64,
+    side: f64,
+    title: &str,
+    suite: &str,
+) {
+    if eye.zoom >= 0.5 && !title.is_empty() {
+        let text = if suite.is_empty() {
+            format!("→ {title}")
+        } else {
+            format!("→ {title} ({suite})")
+        };
+        let s = eye.to_screen([at[0] + 12.0 * side, at[1]], depth);
+        out.labels.push(Label {
+            at: s,
+            text,
+            size: 11.0,
+            color: palette::PORTAL,
+            anchor: if side > 0.0 {
+                Anchor::Left
+            } else {
+                Anchor::Right
+            },
+            bold: false,
+            max_w: 220.0,
+        });
+    }
     out.overlay.push(BoxShape {
         rect: [at[0] as f32 - 6.0, at[1] as f32 - 6.0, 12.0, 12.0],
         depth: depth as f32,

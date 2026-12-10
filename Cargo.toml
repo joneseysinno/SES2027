@@ -18,6 +18,7 @@ members = [
     "crates/ses-calcs",
     "crates/ses-calc-store",
     "crates/ses-calc-ui",
+    "crates/ses-graph-ui",
     "calcs/criteria",
     "calcs/crane-pad",
     "calcs/members",
@@ -83,6 +84,7 @@ ses-codes = { path = "crates/ses-codes" }
 ses-calcs = { path = "crates/ses-calcs" }
 ses-calc-store = { path = "crates/ses-calc-store" }
 ses-calc-ui = { path = "crates/ses-calc-ui" }
+ses-graph-ui = { path = "crates/ses-graph-ui" }
 calc-criteria = { path = "calcs/criteria" }
 calc-crane-pad = { path = "calcs/crane-pad" }
 calc-members = { path = "calcs/members" }

@@ -127,6 +127,10 @@ fn three_suites_stacked_then_one_flat() {
     let Some(mut gpu) = gpu() else { return };
     let (scene, _) = job();
     assert_eq!(scene.planes.len(), 3);
+    if let Ok(dir) = std::env::var("SES_WGPU_SHOTS") {
+        let json = serde_json::to_string(&scene).unwrap();
+        std::fs::write(format!("{dir}/graph-scene.json"), json).unwrap();
+    }
     let mut eye = Eye::new([SIZE.0 as f64, SIZE.1 as f64]);
     eye.fit_scene(&scene);
     let drawing = draw(&scene, &eye);

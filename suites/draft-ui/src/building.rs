@@ -194,6 +194,9 @@ pub fn BuildingSheets(project: String) -> Element {
                 Button { small: true, onclick: open_editor, if windows.is_some() { "Open node editor" } else { "Node editor" } }
             }
             if !is_sample {
+                ses_graph_ui::OpenGraphButton { project: pid }
+            }
+            if !is_sample {
                 button { class: if sheets() { "dw-chip" } else { "dw-chip on" }, onclick: move |_| sheets.set(false), "Draw" }
                 button { class: if sheets() { "dw-chip on" } else { "dw-chip" }, onclick: move |_| sheets.set(true), "Sheets" }
             }
