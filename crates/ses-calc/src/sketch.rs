@@ -56,6 +56,37 @@ pub enum Item {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input: Option<String>,
     },
+    /// Text at a fixed height in model units, for pictures that place many
+    /// words and must keep them apart. `anchor` is where `at` sits on the line.
+    Note {
+        id: String,
+        at: [f64; 2],
+        text: String,
+        size: f64,
+        #[serde(default)]
+        anchor: Anchor,
+    },
+    /// A key table drawn under the picture, not in it: short tags on the
+    /// drawing (P1, L1) point to a row here, so numbers never crowd the lines.
+    Key {
+        id: String,
+        head: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Anchor {
+    Start,
+    #[default]
+    Middle,
+    End,
+}
+
+/// Rough width of `text` drawn `size` tall, in the same units.
+pub fn text_width(text: &str, size: f64) -> f64 {
+    text.chars().count() as f64 * size * 0.56
 }
 
 impl Item {
@@ -64,7 +95,9 @@ impl Item {
             Item::Region { id, .. }
             | Item::Dim { id, .. }
             | Item::Arrow { id, .. }
-            | Item::Label { id, .. } => Some(id),
+            | Item::Label { id, .. }
+            | Item::Note { id, .. }
+            | Item::Key { id, .. } => Some(id),
             Item::Line { .. } => None,
         }
     }
@@ -94,6 +127,22 @@ impl Item {
             }
             Item::Arrow { at, dir, .. } => vec![*at, [at[0] - dir[0], at[1] - dir[1]]],
             Item::Label { at, .. } => vec![*at],
+            Item::Key { .. } => Vec::new(),
+            Item::Note {
+                at,
+                text,
+                size,
+                anchor,
+            ..
+            } => {
+                let w = text_width(text, *size);
+                let x0 = match anchor {
+                    Anchor::Start => at[0],
+                    Anchor::Middle => at[0] - w / 2.0,
+                    Anchor::End => at[0] - w,
+                };
+                vec![[x0, at[1] - size / 2.0], [x0 + w, at[1] + size / 2.0]]
+            }
         }
     }
 }

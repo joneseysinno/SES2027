@@ -135,7 +135,7 @@ pub(crate) fn svg(f: &ses_framing::Framing) -> String {
                 let (x, y) = p(*at);
                 out += &format!("<text x='{x}' y='{y}' font-size='14' text-anchor='middle'>{}</text>", text.replace('"', "&quot;"));
             }
-            Item::Arrow { .. } => {}
+            Item::Arrow { .. } | Item::Note { .. } | Item::Key { .. } => {}
         }
     }
     out += "</svg>";
