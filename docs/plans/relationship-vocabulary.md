@@ -92,7 +92,7 @@ down, and in structural work it is a real thing, an anchor bolt).
 The words differ by program, and the same word means opposite things
 (Inventor Mate vs Flush). So instead of choosing one program to copy:
 
-1. **One meaning, one stored id.** The graph stores the relationship's
+1. **One meaning, one stored id** (accepted, aj 2026-12-10). The graph stores the relationship's
    meaning (`rel.flush`), never a label. Labels are data.
 2. **Every relationship carries its synonyms** from the table above. The
    command box and search accept any of them: type "coincident" or
