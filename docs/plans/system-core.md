@@ -463,8 +463,8 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 ## 9. Open questions for aj
 
 * **Q1.** Kinds: **graph data with is-a (decided, aj 2026-12-10).**
-* **Q2.** May a drafter change geometry? Proposal: yes; touched checks go
-  stale; an engineer re-runs them before issue.
+* **Q2.** Drafters may change geometry: **yes (decided, aj 2026-12-10).**
+  Every check it touches goes stale; an engineer re-runs them before issue.
 * **Q3.** Check slots made when a type is applied (recommended) or only
   when asked?
 * **Q4.** CFS stud section table: **deferred (aj, 2026-12-10: later).**
