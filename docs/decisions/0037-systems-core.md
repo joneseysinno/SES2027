@@ -1,6 +1,7 @@
 # 0037 One system core; domains are libraries of data on it
 
-Status: Proposed 2026-12-10; kinds as graph data with is-a and drafters may change geometry (checks go stale) decided by aj
+Status: Proposed 2026-12-10; kinds as graph data with is-a drafters may change geometry (checks go stale), and check slots are
+made when a type is applied, decided by aj
 2026-12-10 (plan in
 [docs/plans/system-core.md](../plans/system-core.md))
 

@@ -465,8 +465,8 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 * **Q1.** Kinds: **graph data with is-a (decided, aj 2026-12-10).**
 * **Q2.** Drafters may change geometry: **yes (decided, aj 2026-12-10).**
   Every check it touches goes stale; an engineer re-runs them before issue.
-* **Q3.** Check slots made when a type is applied (recommended) or only
-  when asked?
+* **Q3.** Check slots: **made when a type is applied (decided, aj
+  2026-12-10)**; they run on demand or with "check all".
 * **Q4.** CFS stud section table: **deferred (aj, 2026-12-10: later).**
   CFS checks say "not available" until then.
 * **Q6.** The meshless solver: **to be written later (aj, 2026-12-10).**
