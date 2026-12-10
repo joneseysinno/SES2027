@@ -3,7 +3,7 @@
 //! input is hovered or focused in the form.
 
 use dioxus::prelude::*;
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke, normal};
+use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, normal};
 
 const CSS: &str = r#"
 .sk { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px; background: var(--panel, transparent); }
@@ -15,11 +15,11 @@ const CSS: &str = r#"
 .sk .r-diagram { fill: #f4d9b0; stroke: #b9770e; opacity: .85; }
 .sk .l-ground { stroke: #7a5b2e; }
 .sk .l-outline { stroke: #333; }
-.sk .l-hidden { stroke: #777; stroke-dasharray: 4 3; }
+.sk .l-hidden { stroke: #777; }
 .sk .l-rebar { stroke: #7b1e1e; stroke-linecap: round; }
-.sk .l-strut { stroke: #2b6cb0; stroke-dasharray: 7 4; opacity: .9; }
+.sk .l-strut { stroke: #2b6cb0; opacity: .9; }
 .sk .l-tie { stroke: #c0392b; stroke-linecap: round; }
-.sk .r-opening { fill: #ffffff; stroke: #555; stroke-dasharray: 3 2; }
+.sk .r-opening { fill: #ffffff; stroke: #555; }
 .sk .dim line, .sk .dim path { stroke: #2b6cb0; fill: none; }
 .sk .dim text, .sk .arr text, .sk .lbl text { fill: currentColor; }
 .sk .arr line { stroke: #b03a2e; }
@@ -28,6 +28,10 @@ const CSS: &str = r#"
 .sk .pick:hover text { text-decoration: underline; }
 .sk .hot text { fill: var(--accent, #2b6cb0); font-weight: 700; }
 .sk .hot line { stroke-width: 2.2px; }
+.sk table.key { border-collapse: collapse; margin: 6px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
+.sk table.key th, .sk table.key td { padding: 2px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; white-space: nowrap; }
+.sk table.key th:first-child, .sk table.key td:first-child { text-align: left; font-weight: 600; }
+.sk table.key th { font-weight: 600; color: var(--muted, #666); }
 .sk .warn { margin: 4px 0 0; font-size: 12px; color: #b9770e; }
 "#;
 
@@ -59,7 +63,15 @@ pub fn SketchView(
         Item::Line { .. } => 2,
         _ => 3,
     };
-    let mut items = sketch.items.clone();
+    let keys: Vec<(Vec<String>, Vec<Vec<String>>)> = sketch
+        .items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Key { head, rows, .. } => Some((head.clone(), rows.clone())),
+            _ => None,
+        })
+        .collect();
+    let mut items: Vec<Item> = sketch.items.iter().filter(|i| !matches!(i, Item::Key { .. })).cloned().collect();
     items.sort_by_key(order);
 
     let class_of = |input: &Option<String>, base: &str| -> String {
@@ -91,7 +103,9 @@ pub fn SketchView(
                 Fill::Diagram => "r-diagram",
                 Fill::Opening => "r-opening",
             };
-            rsx! { polygon { key: "{ix}", class: cls, stroke_width: f(sw), points: d.join(" ") } }
+            // Dashes scale with the picture, like the stroke width.
+            let dash = if matches!(fill, Fill::Opening) { format!("{} {}", f(sw * 3.0), f(sw * 2.0)) } else { String::from("none") };
+            rsx! { polygon { key: "{ix}", class: cls, stroke_width: f(sw), stroke_dasharray: dash, points: d.join(" ") } }
         }
         Item::Line { a, b, stroke } => {
             let cls = match stroke {
@@ -108,7 +122,13 @@ pub fn SketchView(
                 Stroke::Strut | Stroke::Tie => sw * 3.0,
                 _ => sw,
             };
-            rsx! { line { key: "{ix}", class: cls, stroke_width: f(w), x1: f(a[0]), y1: f(-a[1]), x2: f(b[0]), y2: f(-b[1]) } }
+            // Dashes scale with the picture, like the stroke width.
+            let dash = match stroke {
+                Stroke::Hidden => format!("{} {}", f(sw * 4.0), f(sw * 3.0)),
+                Stroke::Strut => format!("{} {}", f(w * 2.5), f(w * 1.5)),
+                _ => String::from("none"),
+            };
+            rsx! { line { key: "{ix}", class: cls, stroke_width: f(w), stroke_dasharray: dash, x1: f(a[0]), y1: f(-a[1]), x2: f(b[0]), y2: f(-b[1]) } }
         }
         Item::Dim { a, b, offset, text, input, .. } => {
             let (nx, ny) = normal(a, b);
@@ -151,7 +171,8 @@ pub fn SketchView(
             let tail = [at[0] - dir[0], at[1] - dir[1]];
             let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt().max(1e-9);
             let (ux, uy) = (dir[0] / len, dir[1] / len);
-            let h = fs * 0.8;
+            // The head never eats the whole shaft on a short arrow.
+            let h = (fs * 0.8).min(len * 0.45);
             let base = [at[0] - ux * h, at[1] - uy * h];
             let head = format!(
                 "M{},{} L{},{} L{},{} Z",
@@ -174,11 +195,24 @@ pub fn SketchView(
                 }
             }
         }
+        Item::Note { at, text, size, anchor, .. } => {
+            let a = match anchor {
+                Anchor::Start => "start",
+                Anchor::Middle => "middle",
+                Anchor::End => "end",
+            };
+            rsx! {
+                g { key: "{ix}", class: "lbl",
+                    text { font_size: f(size), text_anchor: a, dominant_baseline: "middle", x: f(at[0]), y: f(-at[1]), "{text}" }
+                }
+            }
+        }
         Item::Label { at, text, input, .. } => rsx! {
             g { key: "{ix}", class: class_of(&input, "lbl"), onclick: pick(input.clone()),
                 text { font_size: f(fs), text_anchor: "middle", dominant_baseline: "middle", x: f(at[0]), y: f(-at[1]), "{text}" }
             }
         },
+        Item::Key { .. } => rsx! {},
     });
 
     rsx! {
@@ -186,6 +220,16 @@ pub fn SketchView(
         div { class: "sk",
             svg { view_box: view, xmlns: "http://www.w3.org/2000/svg", role: "img",
                 {drawn}
+            }
+            for (head, rows) in keys.into_iter() {
+                table { class: "key",
+                    thead { tr { for h in head.iter() { th { "{h}" } } } }
+                    tbody {
+                        for row in rows.iter() {
+                            tr { for c in row.iter() { td { "{c}" } } }
+                        }
+                    }
+                }
             }
             for w in sketch.warnings.iter() {
                 p { class: "warn", "{w}" }

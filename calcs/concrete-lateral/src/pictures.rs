@@ -2,7 +2,7 @@
 //! strut-and-tie model of each lintel, and how its bars are placed. They are
 //! drawn from a finished run, so every number on them is a result.
 
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_concrete::rebar::Bar;
 
 use crate::shearwall::{OpeningInput, SegmentView, SpecialWallInput, SpecialWallResult, StmView};
@@ -21,6 +21,16 @@ fn label(id: impl Into<String>, at: [f64; 2], text: impl Into<String>) -> Item {
         at,
         text: text.into(),
         input: None,
+    }
+}
+
+fn note(id: impl Into<String>, at: [f64; 2], text: impl Into<String>, size: f64, anchor: Anchor) -> Item {
+    Item::Note {
+        id: id.into(),
+        at,
+        text: text.into(),
+        size,
+        anchor,
     }
 }
 
@@ -108,12 +118,15 @@ fn opening_of<'a>(i: &'a SpecialWallInput, seg: &SegmentView) -> Option<&'a Open
     })
 }
 
-/// Wall elevation with each pier's V, P, M and edge stresses, and each
-/// lintel's end shears and its strut, drawn where they act. Load to the right.
+/// Wall elevation with every pier and lintel tagged where it is, the forces
+/// drawn as arrows, and the numbers in a key table under the picture so no two
+/// labels can land on each other. Load to the right.
 fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
     let lw = i.lw_ft.max(0.1);
     let hw = i.hw_ft.max(0.1);
-    let u = lw.max(hw) * 0.08; // arrow length
+    // One text height for the whole picture, about 1/45 of the wall's larger side.
+    let fs = (lw.max(hw) / 34.0).max(0.12);
+    let u = fs * 2.6; // arrow length
     let mut items = vec![
         Item::Region {
             id: "wall".into(),
@@ -133,65 +146,62 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
             fill: Fill::Opening,
         });
     }
-    items.push(arrow(
-        "applied",
-        [0.0, r.load_height_ft.clamp(0.0, hw)],
-        [u * 1.4, 0.0],
+    let h_load = r.load_height_ft.clamp(0.0, hw);
+    items.push(arrow("applied", [0.0, h_load], [u * 1.4, 0.0], String::new()));
+    items.push(note(
+        "applied-t",
+        [-u * 1.4 - fs * 0.4, h_load + fs * 1.2],
         format!("Vu {}", kip(r.top_vu_kips)),
+        fs,
+        Anchor::Start,
     ));
+
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut piers = 0;
+    let mut lintels = 0;
     for (n, s) in r.segments.iter().enumerate() {
         let (x0, x1, y0, y1) = (s.x0_ft, s.x1_ft, s.y0_ft, s.y1_ft);
         let xm = (x0 + x1) / 2.0;
         let ym = (y0 + y1) / 2.0;
-        let step = 0.042 * lw.max(hw); // one text line
         if s.role == "pier" {
-            // Axial from the couple: compression pushes down on the pier top.
+            piers += 1;
+            let tag = format!("P{piers}");
+            // Tag size shrinks to fit a narrow pier, never above the picture size.
+            // The tag keeps to the middle half, so the axial arrow near the left edge stays clear.
+            let t = fs.min((x1 - x0) * 0.5 / 1.35).max(fs * 0.4);
+            items.push(note(format!("ptag-{n}"), [xm, ym], tag.clone(), t * 1.2, Anchor::Middle));
+            // Axial from the couple, at the bottom of the band, off to the left of the tag.
             if s.pu_kips.abs() > 0.05 {
                 let comp = s.pu_kips > 0.0;
-                let dir = if comp {
-                    [0.0, -u * 0.7]
+                let xa = x0 + (x1 - x0) * 0.15;
+                let (at, dir) = if comp {
+                    ([xa, y0], [0.0, u * 0.6])
                 } else {
-                    [0.0, u * 0.7]
+                    ([xa, y0 - u * 0.6], [0.0, -u * 0.6])
                 };
-                let at = if comp { [xm, y1] } else { [xm, y1 + u * 0.7] };
                 items.push(arrow(format!("pp-{n}"), at, dir, String::new()));
             }
-            let lines = [
+            rows.push(vec![
+                tag.clone(),
                 s.name.clone(),
-                format!("V {} →", kip(s.vu_kips)),
-                if s.pu_kips.abs() > 0.05 {
-                    format!(
-                        "P {} {}",
-                        kip(s.pu_kips),
-                        if s.pu_kips > 0.0 { "comp." } else { "tension" }
-                    )
+                format!("{:.1}", s.vu_kips.abs()),
+                if s.pu_kips > 0.05 {
+                    format!("{:.1} C", s.pu_kips)
+                } else if s.pu_kips < -0.05 {
+                    format!("{:.1} T", -s.pu_kips)
                 } else {
-                    "P 0".into()
+                    "0".into()
                 },
-                format!("M {:.1} k-ft", s.mu_kip_ft),
-                format!("τ {:.0} psi", s.shear_stress_psi),
-            ];
-            let top = ym + step * 2.0;
-            for (k, t) in lines.iter().enumerate() {
-                items.push(label(
-                    format!("p{k}-{n}"),
-                    [xm, top - step * k as f64],
-                    t.clone(),
-                ));
-            }
-            // Edge stresses at the base of the band; + is compression.
-            items.push(label(
-                format!("pl-{n}"),
-                [x0 + 0.035 * lw, y0 + 0.5 * step],
-                format!("{:+.0}", s.sigma_min_psi),
-            ));
-            items.push(label(
-                format!("pr-{n}"),
-                [x1 - 0.035 * lw, y0 + 0.5 * step],
-                format!("{:+.0}", s.sigma_max_psi),
-            ));
+                format!("{:.1}", s.mu_kip_ft),
+                format!("{:.0}", s.shear_stress_psi),
+                format!("{:+.0} / {:+.0}", s.sigma_min_psi, s.sigma_max_psi),
+                "–".into(),
+                "–".into(),
+            ]);
         } else if let Some(stm) = &s.stm {
-            // The model drawn inside the lintel.
+            lintels += 1;
+            let tag = format!("L{lintels}");
+            // The model inside the lintel.
             let d = stm.d_prime_in / 12.0;
             let a = stm.panel_in / 12.0;
             for k in 0..stm.panels {
@@ -201,50 +211,45 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
             items.push(line([x0 - 0.3, y1 - d], [x1 + 0.3, y1 - d], Stroke::Tie));
             items.push(line([x0 - 0.3, y0 + d], [x1 + 0.3, y0 + d], Stroke::Tie));
             // End shears in double curvature: down at the left jamb, up at the right.
-            items.push(arrow(
-                format!("lv0-{n}"),
-                [x0, y0 + d],
-                [0.0, -u * 0.6],
-                String::new(),
+            items.push(arrow(format!("lv0-{n}"), [x0, y0 + d], [0.0, -u * 0.5], String::new()));
+            items.push(arrow(format!("lv1-{n}"), [x1, y1 - d], [0.0, u * 0.5], String::new()));
+            let t = fs.min((y1 - y0) * 0.5).max(fs * 0.5);
+            items.push(note(
+                format!("ltag-{n}"),
+                // Above the wall top, clear of the strut and ties.
+                [xm, y1 + t * 1.1],
+                tag.clone(),
+                t * 1.2,
+                Anchor::Middle,
             ));
-            items.push(arrow(
-                format!("lv1-{n}"),
-                [x1, y1 - d],
-                [0.0, u * 0.6],
-                String::new(),
-            ));
-            let lines = [
+            rows.push(vec![
+                tag.clone(),
                 s.name.clone(),
-                format!("V {}  M ±{:.1} k-ft", kip(s.vu_kips), s.mu_kip_ft),
-                format!("C {}  T {}", kip(stm.strut_kips), kip(stm.chord_kips)),
-                format!(
-                    "τ {:.0} psi  σ ±{:.0} psi",
-                    s.shear_stress_psi, s.sigma_max_psi
-                ),
-            ];
-            // Above the wall, where nothing else is drawn.
-            let top = hw + step * (lines.len() as f64 + 0.2);
-            for (k, t) in lines.iter().enumerate() {
-                items.push(label(
-                    format!("l{k}-{n}"),
-                    [xm, top - step * k as f64],
-                    t.clone(),
-                ));
-            }
-            items.push(line([xm, hw + step * 0.6], [xm, ym], Stroke::Hidden));
+                format!("{:.1}", s.vu_kips.abs()),
+                "–".into(),
+                format!("±{:.1}", s.mu_kip_ft),
+                format!("{:.0}", s.shear_stress_psi),
+                format!("±{:.0}", s.sigma_max_psi),
+                format!("{:.1}", stm.strut_kips),
+                format!("{:.1}", stm.chord_kips),
+            ]);
         }
     }
-    items.push(arrow(
-        "base",
-        [lw * 0.5, -0.02 * hw],
-        [-u * 1.4, 0.0],
-        "base shear",
-    ));
+    // Base shear below the axial arrows that cross the ground line.
+    items.push(arrow("base", [lw * 0.5, -u * 0.6 - fs * 0.9], [-u * 1.2, 0.0], String::new()));
+    // The numbers go in a key under the picture: tags on the drawing, rows here.
+    items.push(Item::Key {
+        id: "key".into(),
+        head: ["", "Part", "V k", "P k", "M k-ft", "τ psi", "σ psi", "Strut C k", "Ties T k"]
+            .map(String::from)
+            .to_vec(),
+        rows,
+    });
     Sketch {
         items,
         warnings: vec![
-            "Load to the right; in an earthquake it reverses, and so does every force and stress. Pier edge numbers are psi at the bottom of the band, + compression (P/A ± Mc/I). Arrows on the piers: axial from the overturning couple; on the lintel: its end shears.".into(),
-            "Lintel: blue dashed is the concrete strut (C), red the top and bottom bars as ties (T).".into(),
+            "Load to the right; in an earthquake it reverses, and so does every force and stress. P is the axial from the overturning couple (arrows at the bottom of each pier). σ is psi at the bottom of the pier band, left edge / right edge, + compression (P/A ± Mc/I).".into(),
+            "Lintel: blue dashed is the concrete strut (C), red the top and bottom bars as ties (T); arrows are its end shears.".into(),
         ],
     }
 }
@@ -293,50 +298,55 @@ fn lintel_stm(
         }
     }
     let size = (ln + 2.0 * stub).max(h + h.min(24.0));
-    let gap = 0.045 * size;
+    let fs = size / 30.0;
+    let gap = fs * 1.2;
     let theta = m.theta_deg.to_radians();
-    // Strut label beside the first strut's midpoint, off its line.
+    // Strut force on the upper-right side of the first strut's midpoint.
     let (sx, sy) = (a / 2.0, h / 2.0);
-    items.push(label(
+    items.push(note(
         "strut",
-        [sx + gap * 1.6 * theta.sin(), sy + gap * 1.2 * theta.cos()],
-        format!("C = {:.1} k", m.strut_kips),
+        [sx + gap * theta.sin(), sy + gap * theta.cos()],
+        format!("C {}", kip(m.strut_kips)),
+        fs,
+        Anchor::Start,
     ));
-    items.push(label(
+    items.push(note(
         "theta",
-        [a - gap * 2.2, d + gap * 0.7],
-        format!("θ = {:.0}°", m.theta_deg),
+        // Inside the angle between strut and bottom tie, far enough left to clear the strut.
+        [a - gap * 3.5, d + gap * 0.7],
+        format!("θ {:.0}°", m.theta_deg),
+        fs,
+        Anchor::End,
     ));
-    items.push(label(
+    // Tie forces over the stubs, clear of the struts and the C-hooks.
+    items.push(note(
         "top",
-        [ln / 2.0, h + gap * 0.8],
-        format!("top tie T = {:.1} k", m.chord_kips),
+        [-stub * 0.9, h + gap],
+        format!("top tie T {}", kip(m.chord_kips)),
+        fs,
+        Anchor::Start,
     ));
-    items.push(label(
+    items.push(note(
         "bot",
-        [ln / 2.0, -gap * 0.9],
-        format!("bottom tie T = {:.1} k", m.chord_kips),
+        [ln + stub * 0.9, -gap],
+        format!("bottom tie T {}", kip(m.chord_kips)),
+        fs,
+        Anchor::End,
     ));
     if m.panels > 1 {
-        items.push(label(
+        items.push(note(
             "vtie",
-            [a + gap * 2.0, h / 2.0],
-            format!("C-hooks {:.1} k", m.hook_kips),
+            [a, h + gap],
+            format!("C-hooks {} each", kip(m.hook_kips)),
+            fs,
+            Anchor::Middle,
         ));
     }
-    items.push(label("node-l", [-stub / 2.0, h / 2.0], "C-C-T node"));
-    items.push(label("node-r", [ln + stub / 2.0, h / 2.0], "C-C-T node"));
-    items.push(arrow(
-        "v-left",
-        [0.0, h - d],
-        [0.0, -gap * 2.5],
-        format!("V {}", kip(m.strut_kips * theta.sin())),
-    ));
     items.push(dim(
         "z",
         [-stub, d],
         [-stub, h - d],
-        gap,
+        gap * 1.5,
         format!("z = {:.1} in", m.z_in),
     ));
     items.push(dim(
@@ -354,7 +364,8 @@ fn lintel_stm(
         format!("h = {h:.0} in"),
     ));
     let mut warnings = vec![format!(
-        "{} panel(s); struts at θ ≥ 25° to the ties (23.2.7). Strut D/C {:.2}, chord D/C {:.2}{}.",
+        "V {} through the lintel. End nodes are C-C-T. {} panel(s); struts at θ ≥ 25° to the ties (23.2.7). Strut D/C {:.2}, chord D/C {:.2}{}.",
+        kip(m.strut_kips * m.theta_deg.to_radians().sin()),
         m.panels,
         m.strut_ratio,
         m.chord_ratio,
@@ -439,7 +450,7 @@ fn lintel_bars(
         }
         items.push(label(
             "hooks",
-            [ln / 2.0, h / 2.0],
+            [ln / 2.0, -h.min(30.0) * 0.35],
             format!("{} C-hooks @ {:.0} in", hook_bar.label(), spacing),
         ));
     } else {
@@ -457,9 +468,11 @@ fn lintel_bars(
         ));
     }
     if let Some(o) = opening {
-        items.push(label(
+        // Above the extension dims, so the two never share a row.
+        let fs = (ln + 2.0 * ext).max(h + below) * 0.035;
+        items.push(note(
             "chords",
-            [ln / 2.0, h + 3.0],
+            [ln / 2.0, h + 3.0 + fs * 2.4],
             format!(
                 "{:.0} {} top, {:.0} {} bottom",
                 o.lintel_count,
@@ -467,6 +480,8 @@ fn lintel_bars(
                 o.lintel_count,
                 o.lintel_bar.label()
             ),
+            fs,
+            Anchor::Middle,
         ));
         items.push(label(
             "jambs",
@@ -484,7 +499,7 @@ fn lintel_bars(
         [-ext, h],
         [0.0, h],
         3.0,
-        format!("{:.0} in past jamb", ext),
+        format!("{:.0} in", ext),
     ));
     items.push(dim(
         "ext-r",
@@ -582,7 +597,7 @@ fn lintel_section(
         "h",
         [-foam, 0.0],
         [-foam, h],
-        -1.5,
+        2.0,
         format!("h = {h:.0} in"),
     ));
     let side = t + foam + 9.0;
