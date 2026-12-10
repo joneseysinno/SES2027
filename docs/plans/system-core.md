@@ -1,6 +1,6 @@
 # Plan: one system core; buildings, crane mats and turbines are data on it
 
-Status: **Plan rev 2 (2026-12-10), waiting for aj's OK before Step 1.**
+Status: **Plan rev 3 (2026-12-10), waiting for aj's OK before Step 1.**
 Decision record: [ADR 0037](../decisions/0037-systems-core.md).
 Words: [relationship-vocabulary.md](relationship-vocabulary.md).
 
@@ -15,10 +15,23 @@ Words: [relationship-vocabulary.md](relationship-vocabulary.md).
 > controls what is linked and makes the analysis, drawing and reports
 > work.**
 
+> **The template for a project is what creates the linkage and the base
+> for specific projects (residential home, suspension system, crane mat).
+> Users, or AI through MCP, define those. The app still does not know or
+> care. Plate analysis will be linked with the meshless solver. My dreams
+> are varied and big, so we must stay robust.**
+
 So the app's code knows only: things, kinds, relationships, flows, types,
 roles, checks, views and links. Whether a thing is a header or a coil
 spring is **data** in the graph. The app's job is the links, and running
 the analysis, drawing and reports over whatever is linked.
+
+Three things follow from the second quote and are part of the core
+(§3.5 to §3.7): **project templates** decide what a project links and
+shows; **templates are defined as data** by people or by AI through MCP,
+through the same API the screens use; **solvers are plug-ins** behind the
+same check link, so a meshless plate solver and a closed-form beam
+method are the same to the app.
 
 Rev 1 of this plan (a building store, building templates, building
 checks) is replaced. The building is the first **library** of kinds and
@@ -98,6 +111,9 @@ inside its own document, so their ids live only as long as one save:
 │ Check        a calc node linked to the thing(s) it checks                       │
 │ View         a drawing, schedule or report: a query over things + a style       │
 │ Link kind    any suite's node linked to a thing (task, time entry, invoice)     │
+│ Project tmpl what a kind of project loads, links, checks and shows              │
+│ Solver       closed-form method or region solver (meshless, FEA) behind check  │
+│ Definition   one API for all of the above: screens, files, MCP (people or AI)  │
 └──────────────────────────────────────────────────────────────────────────────────┘
        ▲ libraries (data)          ▲ methods (calcs/*)          ▲ view styles
   building, lifting, later         beam, column, crane_pad,     S-sheets, framing plan,
@@ -164,6 +180,94 @@ plus a style from a library (framing plan, schedule columns, calc report
 layout). Sheets, schedules and the calc package are views, so the
 drawing and report code never names a header. A header schedule is "rows
 = things playing role `$header`, columns = mark, size, span, check ratio".
+
+### 3.5 Project templates create the linkage
+
+One level above a type is the **project template** (a "residential
+home", a "crane mat lift", a "suspension system"). It is a graph record
+that says, for a project made from it:
+
+* which **libraries** it loads (kinds, types, view styles): building, or
+  lifting, or both;
+* the **root system** and its starting subtree (a house: site frame,
+  foundation, floors, walls, roof; a crane mat lift: crane, outriggers,
+  mats, soil);
+* which **flows** exist and which relationships imply them;
+* which **checks** are expected by role, and which **solver** runs each
+  (§3.6);
+* which **views** and **reports** the project has (S-sheets and a calc
+  package; or a mat layout and a bearing report);
+* which **suites** link in and how (a plan template from the planning
+  suite, rate schedule for invoicing, the timer's default subjects);
+* the **project values** it needs (criteria for a building; crane
+  capacity and soil bearing for a mat).
+
+Creating a project from a template is one command that writes the root
+system, `project.from_template` (attr version) and the links above. The
+planning suite already has templates that create plans (`plan_template`,
+space 15); a project template **links** to a
+plan template rather than copying it. A project template changed later
+flags projects made from an older version; it never rewrites them.
+
+The project suite's `category` field ("house, ICF, lift plan") becomes a
+link to the project template the project was made from.
+
+### 3.6 Solvers are plug-ins behind the check link
+
+A check today is a closed-form `ses_calc::Method` (beam, column,
+retaining wall). Plate analysis by a **meshless solver** is a different
+animal: it reads a *region of the graph* (a plate thing, its supports,
+holes, the loads flowing in), not a dozen numbers, and it may run long,
+on a GPU, or in another process. The core treats both the same:
+
+* A **solver** is registered like a method, with an id, a version, the
+  kinds and roles it can check, and what it reads: `numbers` (today's
+  methods) or `region` (a subgraph: things, faces, relationships, flows,
+  and their fields).
+* A region solver gets a **snapshot** of that subgraph at fixed versions
+  (`calc.input` edges to every thing it read, so any change marks it
+  stale) and returns an outcome: results by thing and port (reactions
+  become flows into the supports), fields for views (stress, deflection
+  contours), and findings.
+* **Fields fit meshless.** The drafting suite already keeps geometry as
+  signed distance fields (SDF, the record of truth since 2026-12-01).
+  Meshless methods work on point clouds and implicit geometry without a
+  mesh, so a plate's SDF body can go straight to the solver, and the
+  point cloud is derived, as the drafting suite already does.
+* Long runs are **jobs**: the check shows "running", results land as a new
+  calc version; the solver can run on the server, the desktop GPU, or a
+  remote worker. The app does not care where.
+* The same port takes a future FEA engine, a frame solver, a CFD or
+  thermal solver for a turbine. The check link, staleness, views and
+  reports do not change.
+
+### 3.7 Defined by people or by AI through MCP
+
+Kinds, types, project templates, view styles and links are all **data
+written through one definition API**, on the store's server, with its
+rules (who may, validation that accepts incomplete input, history).
+Three doors, one API:
+
+1. the SES screens (library editors, the node editor);
+2. files (import/export, like the `.code` library files);
+3. an **MCP server** (`ses-mcp`) whose tools are the same commands:
+   `define_kind`, `define_type`, `define_project_template`,
+   `create_project`, `link`, `run_check`, `query`. An AI agent can build
+   a crane mat library or a suspension template the same way a person
+   does.
+
+Guard rails, because an AI can write a lot fast:
+
+* Everything defined records **who made it** (person or agent, and for an
+  agent, on whose behalf).
+* A new or changed type or project template is **unchecked** until an
+  engineer checks it, and every project using an unchecked one shows a
+  finding (ADR 0015 already does this for floor templates).
+* The API validates against the core only (levels, faces offered by
+  kinds, flow loops, a role's solver accepting the role's kind). It never
+  checks domain rules; those belong to the library's checks.
+* An MCP session can read and propose freely; issuing (sealing a calc
+  package) stays a person's action.
 
 ## 4. Design details
 
@@ -296,6 +400,12 @@ greps for it.
    `type.applied`, `thing.plays`, `role.checked_by`. Convert tree and
    framing templates; add §5 types. Tests: Rickert from converted types
    draws the same; editing a type flags its users.
+6b. **Project templates.** `project_template` records (libraries,
+   root subtree, flows, expected checks, views, suite links, project
+   values); `create_project` from a template; `project.from_template`.
+   Residential home and crane mat lift templates as seed data. Tests: a
+   project made from each template has the right root system, views and
+   links; changing the template flags the project.
 7. **Checks linked to things.** `check.of`, geometry and flow ports,
    slots on apply, `wall_stud` (wood; CFS flagged), checks found by kind.
    Tests: header span = opening + bearing; changing the opening marks only
@@ -304,6 +414,13 @@ greps for it.
    hyperedge, parallel waves. Tests: porch footing load = sum of its post
    reactions; a roof snow change marks roof → beam → post → footing stale
    in order.
+8b. **Solver port.** `Solver` registration (numbers or region), region
+   snapshots with `calc.input` to every thing read, jobs (running /
+   done), results as flows and fields. Today's methods register as
+   `numbers` solvers unchanged. A stub region solver (sum of reactions on
+   a plate) proves the shape until the meshless solver is plugged in.
+   Tests: a region check goes stale when any thing in its region changes;
+   its reactions feed the supports' checks.
 9. **Lifting library proof.** Crane mat system with `crane_pad`. **Done
    only if no app code changed.**
 10. **Views.** Drawing view, node editor and S-sheets become view queries
@@ -312,6 +429,12 @@ greps for it.
     mat bearing report comes out with no new report code.
 11. **Links and the Linked panel**, shared focus, `work.about` from plan
     items as the first non-engineering link.
+12. **Definition API and `ses-mcp`.** One command set for kinds, types,
+    project templates, view styles, links; served to the screens, to
+    files and to an MCP server. Author recorded (person or agent);
+    unchecked until an engineer checks. Tests: an agent defines a small
+    "suspension corner" library and project template over MCP, a project
+    is made from it, and its views render, with no app code change.
 
 Next, not in this plan: timer `time.about`, invoice lines linked to the
 work they bill, RFIs, site visits, IFC export.
@@ -319,7 +442,7 @@ work they bill, RFIs, site visits, IFC export.
 ## 8. Spaces and edge kinds
 
 Spaces (claim at the step after re-reading `node.rs`): `kind_library`
-(2), `system_thing` (3; or reuse 39/40 if the migration is simpler,
+(2), `project_template` (6b), `system_thing` (3; or reuse 39/40 if the migration is simpler,
 decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 
 | Edge kind | Endpoints | Step |
@@ -332,7 +455,10 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 | `type.role`, `role.checked_by` | type → role; role (attrs method, inputs) | 6 |
 | `thing.plays` | thing → role | 6 |
 | `check.of` | calc → thing(s), attr role | 7 |
+| `project.from_template` | project → project template (attr version) | 6b |
+| `calc.input` (reused) | region check → every thing it read | 8b |
 | `work.about` | plan item / task → thing | 11 |
+| `defined_by` | library record → person (attr agent) | 12 |
 
 ## 9. Open questions for aj
 
@@ -343,5 +469,10 @@ decided in 3), `type_role` (6). Reused: 29 (types), 9 (checks).
 * **Q3.** Check slots made when a type is applied (recommended) or only
   when asked?
 * **Q4.** CFS stud section table to start with (SSMA catalog?).
+* **Q6.** The meshless solver: is it an existing crate or project
+  (where?), or to be written? It decides whether step 8b targets an
+  in-process Rust crate, a GPU kernel, or a separate service.
+* **Q7.** May an AI agent create projects from templates on its own, or
+  only define and propose (a person creates the project)?
 * **Q5.** Crane mat as the proof library, or the spreader bar, or
   something else?

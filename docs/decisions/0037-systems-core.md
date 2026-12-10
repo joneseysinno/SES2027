@@ -32,6 +32,17 @@ Decision (proposed):
 - **Drawings, schedules and reports are views**: a query plus a style.
 - **Suites join by declaring link kinds**; a shared Linked panel shows
   everything about the selected thing.
+- **A project template creates the linkage** for a kind of project
+  (residential home, crane mat lift, suspension system): the libraries it
+  loads, its root subtree, flows, expected checks, views, reports and
+  suite links. The app does not know what it is.
+- **Solvers are plug-ins behind the check link**: a closed-form method
+  and a region solver (e.g. a meshless plate solver reading a subgraph's
+  fields) are the same to the app; long runs are jobs.
+- **Everything is defined as data through one definition API**, used by
+  the screens, files and an MCP server, so people or AI agents can define
+  libraries and project templates; authors are recorded and new
+  definitions are unchecked until an engineer checks them.
 - The building is the first library; the crane mat library proves the
   core, with no app code change allowed.
 
