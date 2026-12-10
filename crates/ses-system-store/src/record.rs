@@ -82,3 +82,11 @@ impl ThingRec {
         Ok(thing)
     }
 }
+
+/// The head of a project system. Its graph version is the revision; the
+/// count is kept so the payload is never empty.
+#[derive(Debug, Clone, PartialEq, Eq, minicbor::Encode, minicbor::Decode)]
+pub(crate) struct HeadRec {
+    #[n(0)]
+    pub(crate) saves: u64,
+}

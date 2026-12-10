@@ -7,6 +7,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod config;
+mod graph_view;
 pub mod migrate;
 
 use std::sync::Arc;
@@ -188,6 +189,18 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             .with_building(analysis.clone()),
     );
 
+    // The node editor reads every suite's part of a project through one
+    // hub (ADR 0038). Things are owned by the drafting screens for now.
+    let graph_hub = Arc::new(
+        ses_graphview::GraphHub::new()
+            .with(Arc::new(ses_system_store::SystemGraph::new(
+                graph.clone(),
+                "drafting",
+            )))
+            .with(calcs.clone())
+            .with(plan.clone()),
+    );
+
     let protected = Router::new()
         .merge(api::private_routes(auth.clone()))
         .merge(api::change_routes(feed))
@@ -197,6 +210,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
+        .nest("/graph", graph_view::router(graph_hub))
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()

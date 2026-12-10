@@ -73,6 +73,16 @@ The pure model still carries string ids. A save allocates a node for an
 id that is not already one of this project's, then returns the model with
 those node ids filled in. Saving that model again writes nothing.
 
+**Revisions.** A project's system has one revision: the version of its
+head node in space `system_head` (45; a content address of the project).
+`load` answers it; `save` takes the revision it was made from and is
+refused with a conflict (409) if anyone saved since, so a stale copy can
+never delete a thing someone else added. A save that writes anything
+bumps the head and announces `system/project/{id}` on the change feed
+(`Store::announcing`). Links other suites held to a deleted thing (a
+`check.of`, a `work.about`) come back in `Saved::dropped` so their owners
+can flag them. The same relationship listed twice on a thing is refused.
+
 ## Placement
 
 [`ses_system::solve`](../../crates/ses-system/src/place.rs) places boxes the

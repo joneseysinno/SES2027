@@ -20,6 +20,8 @@ crates fit together. Then:
 | [architecture/system.md](architecture/system.md) | You add a thing, a kind, a relationship, a flow, a type or a view. The app knows no domain. |
 | [codes/README.md](codes/README.md) | You cite a code clause, need a code coefficient, or add an edition. [codes/verify.md](codes/verify.md) is the check list. |
 | [plans/system-core.md](plans/system-core.md) | You link drafting, analysis or another suite to things, add a kind of system (building, crane mat ...), or build types (templates). Step-by-step plan (ADR 0037). Steps 1–2 are in `ses-system`; the store is `ses-system-store`. |
+| [architecture/graph-view.md](architecture/graph-view.md) | You build or draw a node editor scene: lens + suite declarations + axes → cards, wires, hubs, portals, blobs, planes. |
+| [plans/node-editor.md](plans/node-editor.md) | You work on the node editor: the graph window over every suite, n-D axes, 2D cuts, WebGPU (ADR 0038, proposed). |
 | [decisions/](decisions/) | You want to know *why* something is the way it is. One short file per decision. |
 
 AI tools: [`AGENTS.md`](../AGENTS.md) at the repo root is the short version of
