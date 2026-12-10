@@ -10,6 +10,7 @@ description = "The drafting window's GPU side: wgpu device, work-plane grid shad
 [dependencies]
 ses-units = { workspace = true }
 ses-view = { workspace = true }
+ses-graphview = { workspace = true }
 glam = { workspace = true }
 wgpu = { workspace = true }
 bytemuck = { workspace = true }
@@ -20,5 +21,6 @@ bytemuck = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan", "metal", "dx12"] }
 
 [dev-dependencies]
+ses-ports = { workspace = true }
 pollster = { workspace = true }
 serde_json = { workspace = true }

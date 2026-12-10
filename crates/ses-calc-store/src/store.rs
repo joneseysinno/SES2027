@@ -141,6 +141,9 @@ pub struct CalcStore {
     sources: Vec<Arc<dyn PortSource>>,
     activity: Arc<dyn ActivityLog>,
     changes: Arc<dyn ChangeLog>,
+    /// Reads things for checks (system-core step 7). None: a check that
+    /// reads a thing is refused.
+    things: Option<Arc<dyn ses_ports::ThingReader>>,
 }
 
 impl CalcStore {
@@ -155,7 +158,14 @@ impl CalcStore {
             sources: Vec::new(),
             activity,
             changes: Arc::new(ses_ports::NoChanges),
+            things: None,
         }
+    }
+
+    /// Read things for checks from `reader` (the system store).
+    pub fn with_things(mut self, reader: Arc<dyn ses_ports::ThingReader>) -> Self {
+        self.things = Some(reader);
+        self
     }
 
     /// Feed ports of `source.kind()` from `source`.
@@ -210,6 +220,116 @@ impl CalcStore {
 
     /// Run a method for a project and keep the result as a new calc node.
     pub fn create(&self, p: &Principal, project: NodeRef, new: NewNode) -> SesResult<CalcNodeDto> {
+        self.create_with(p, project, new, &[], &[])
+    }
+
+    /// A check of things (system-core step 7): a calc whose `of` edges say
+    /// which things it checks (and as what), and whose `reads` fill inputs
+    /// from those things. Each thing a reading came from is recorded at its
+    /// version, so the check goes stale when one of them changes.
+    pub fn create_check(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        new: NewCheck,
+    ) -> SesResult<CalcNodeDto> {
+        if new.of.is_empty() {
+            return Err(SesError::Invalid("A check is of at least one thing.".into()));
+        }
+        let node = NewNode {
+            method: new.method,
+            title: new.title,
+            input: new.input,
+            links: None,
+        };
+        self.create_with(p, project, node, &new.of, &new.reads)
+    }
+
+    /// The checks of `thing`, as `p` may see them.
+    pub fn checks_of(&self, p: &Principal, thing: NodeRef) -> SesResult<Vec<CalcNodeDto>> {
+        let mut out = Vec::new();
+        let mut currents = Currents::new();
+        for edge in self.graph.edges_at(&thing, Some(kinds::CHECK_OF))? {
+            let Some(id) = edge.role("check").filter(|_| edge.role("thing") == Some(thing)) else {
+                continue;
+            };
+            let (project, rec) = self.load(id)?;
+            check_project_access(self.graph.as_ref(), p, project, false)?;
+            out.push(self.dto(id, project, &rec, &mut currents)?);
+        }
+        out.sort_by_key(|c| c.id);
+        Ok(out)
+    }
+
+    /// Every check slot in `project`, each with the check that fills it.
+    /// A slot is made when a type is applied; running a check of that
+    /// thing, as that role, fills it.
+    pub fn slots(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<SlotDto>> {
+        check_project_access(self.graph.as_ref(), p, project, false)?;
+        let Some(reader) = &self.things else {
+            return Ok(Vec::new());
+        };
+        let mut currents = Currents::new();
+        let mut out = Vec::new();
+        for (thing, role, method) in reader.expected(project)? {
+            let mut check = None;
+            let mut stale = false;
+            for edge in self.graph.edges_at(&thing, Some(kinds::CHECK_OF))? {
+                if edge.role("thing") != Some(thing) || edge.attr("role") != Some(role.as_str()) {
+                    continue;
+                }
+                let Some(id) = edge.role("check") else { continue };
+                let (proj, rec) = self.load(id)?;
+                if rec.calculator != method {
+                    continue;
+                }
+                stale = self.dto(id, proj, &rec, &mut currents)?.stale;
+                check = Some(id);
+            }
+            out.push(SlotDto {
+                thing,
+                role,
+                method,
+                check,
+                stale,
+            });
+        }
+        Ok(out)
+    }
+
+    fn reads_of(&self, id: NodeRef) -> SesResult<Vec<ThingInput>> {
+        let mut out = Vec::new();
+        for edge in self.graph.edges_at(&id, Some(kinds::READS))? {
+            if edge.role("check") != Some(id) {
+                continue;
+            }
+            let (Some(thing), Some(field), Some(reading), Some(unit)) = (
+                edge.role("thing"),
+                edge.attr("field"),
+                edge.attr("reading"),
+                edge.attr("unit"),
+            ) else {
+                continue;
+            };
+            out.push(ThingInput {
+                field: field.into(),
+                thing,
+                reading: reading.into(),
+                unit: unit.into(),
+            });
+        }
+        out.sort_by(|a, b| a.field.cmp(&b.field));
+        Ok(out)
+    }
+
+    fn create_with(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        new: NewNode,
+        of: &[CheckOf],
+        reads: &[ThingInput],
+    ) -> SesResult<CalcNodeDto> {
         engineer(p, "run analyses")?;
         check_project_access(self.graph.as_ref(), p, project, true)?;
         let method = self.registry.find(&new.method).map_err(calc_error)?;
@@ -223,7 +343,7 @@ impl CalcStore {
             None if blank => self.auto_links(method.as_ref(), project, &[])?,
             None => Vec::new(),
         };
-        let ev = self.evaluate(method.as_ref(), project, &input, &links)?;
+        let ev = self.evaluate(method.as_ref(), project, &input, &links, reads)?;
         let input = ev.input.clone();
         let title = title(method.as_ref(), &new.title)?;
 
@@ -261,6 +381,26 @@ impl CalcStore {
         ];
         input_links(node, &rec.bindings, &mut ops);
         link_edges(node, &links, &mut ops);
+        for o in of {
+            ops.push(Op::Link(
+                NewEdge::new(
+                    kinds::CHECK_OF,
+                    vec![Endpoint::new("check", node), Endpoint::new("thing", o.thing)],
+                )
+                .attr("role", o.role.clone()),
+            ));
+        }
+        for r in reads {
+            ops.push(Op::Link(
+                NewEdge::new(
+                    kinds::READS,
+                    vec![Endpoint::new("check", node), Endpoint::new("thing", r.thing)],
+                )
+                .attr("field", r.field.clone())
+                .attr("reading", r.reading.clone())
+                .attr("unit", r.unit.clone()),
+            ));
+        }
         self.graph.apply(ops)?;
         self.record(project, p, &format!("ran {}: {}", method.name(), rec.title));
         self.dto(node, project, &rec, &mut Currents::new())
@@ -284,7 +424,7 @@ impl CalcStore {
         pinned(method.as_ref(), &rec)?;
         check_input(&save.input)?;
         let links = self.links_of(id)?;
-        let ev = self.evaluate(method.as_ref(), project, &save.input, &links)?;
+        let ev = self.evaluate(method.as_ref(), project, &save.input, &links, &self.reads_of(id)?)?;
         let title = title(method.as_ref(), &save.title)?;
 
         let changed = rec.title != title || rec.input != ev.input;
@@ -486,7 +626,7 @@ impl CalcStore {
         not_issued(&rec)?;
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
-        let ev = self.evaluate(method.as_ref(), project, &rec.input, &links)?;
+        let ev = self.evaluate(method.as_ref(), project, &rec.input, &links, &self.reads_of(id)?)?;
         let mut ops: Vec<Op> = expect.op(id).into_iter().collect();
         if ev.input != rec.input {
             self.snapshot(id, &rec, &mut ops)?;
@@ -711,6 +851,7 @@ impl CalcStore {
         project: NodeRef,
         input: &Value,
         links: &[(String, NodeRef)],
+        reads: &[ThingInput],
     ) -> SesResult<Evaluated> {
         let mut values = BTreeMap::new();
         let mut bindings = BTreeMap::new();
@@ -740,6 +881,33 @@ impl CalcStore {
                     revision: 0,
                 },
             );
+        }
+        // Inputs read from things: the number, and each thing it came from
+        // at its version.
+        for r in reads {
+            let reader = self.things.as_ref().ok_or_else(|| {
+                SesError::Invalid("This server cannot read things for checks.".into())
+            })?;
+            let got = reader.read(r.thing, &r.reading)?;
+            // Feet and inches by division, so 39" reads as exactly 3.25 ft.
+            let number = match r.unit.as_str() {
+                "in" => Some(got.inches),
+                "ft" => Some(got.inches / 12.0),
+                unit => ses_calc::units::convert(got.inches, "in", unit),
+            }
+            .ok_or_else(|| SesError::Invalid(format!("A length cannot be read as {}.", r.unit)))?;
+            set_pointer(&mut input, &r.field, Value::from(number))?;
+            for (i, n) in got.from.iter().enumerate() {
+                bindings.insert(
+                    format!("{GEO_PREFIX}{}#{i}", r.field),
+                    BindingRec {
+                        lost: false,
+                        source: Some(*n),
+                        version: Some(self.graph.version(n)?),
+                        revision: 0,
+                    },
+                );
+            }
         }
         let input = &input;
         for port in method.ports() {
@@ -791,7 +959,7 @@ impl CalcStore {
             .registry
             .migrate(method, from, rec.input.clone())
             .map_err(calc_error)?;
-        let ev = self.evaluate(method, project, &input, &self.links_of(id)?)?;
+        let ev = self.evaluate(method, project, &input, &self.links_of(id)?, &self.reads_of(id)?)?;
         Ok((ev.input.clone(), ev))
     }
 
@@ -902,11 +1070,20 @@ impl CalcStore {
         let links = self.links_of(id)?;
         let mut out = Vec::new();
         for (port, b) in recorded {
-            let now = match port.strip_prefix(LINK_PREFIX) {
+            let now = if port.starts_with(GEO_PREFIX) {
+                // A thing read for a check: current while it is still there
+                // at the version read.
+                match b.source {
+                    Some(n) if self.graph.get(&n)?.is_some() => Some(n),
+                    _ => None,
+                }
+            } else {
+                match port.strip_prefix(LINK_PREFIX) {
                 // A linked input is current while the link still points at
                 // the same value node and that node has not moved.
                 Some(path) => links.iter().find(|(f, _)| f == path).map(|(_, n)| *n),
                 None => self.current(project, kind_of(&port), cache)?,
+            }
             };
             let stale = if b.lost || now != b.source {
                 true
@@ -986,6 +1163,9 @@ fn input_links(id: NodeRef, bindings: &BTreeMap<String, BindingRec>, ops: &mut V
 
 /// Bindings of linked inputs are named `field:<json pointer>`.
 const LINK_PREFIX: &str = "field:";
+/// Bindings of inputs read from things are `geo:<json pointer>#<n>`, one
+/// per thing the reading came from.
+const GEO_PREFIX: &str = "geo:";
 
 fn link_port(path: &str) -> String {
     format!("{LINK_PREFIX}{path}")

@@ -348,7 +348,7 @@ office default 2500 psi):
 | Roof, rafters | `$rafter`, `$ridge` → `beam`; system → `wood_diaphragm` |
 | Porch roof | `$rafter`, `$beam` → `beam` |
 | Wall, 2x6 @ 16 | `$stud` → `wall_stud` (new, NDS); `$header` → `beam`; `$king`, `$trimmer` → `column`; system → `wood_shearwall` |
-| Wall, CFS 600S @ 16 | same roles; CFS `wall_stud` says "not available" until `ses-cfs` has a section table (never a silent pass) |
+| Wall, CFS 600S @ 16 | same roles, but `$stud` → `cfs_stud`, not written until `ses-cfs` has a section table: its slot shows "not run" (never a silent pass) |
 | Wall, ICF / CMU | `$lintel` → `beam` (concrete) |
 | Beam (GLB, LVL) | `$beam` → `beam` |
 | Post line | `$post` → `column`; `$footing` (spread) → `foundation` |
@@ -402,16 +402,28 @@ greps for it.
    one thing: every `NodeRef` stays and only its version moves; delete
    one: only it and its edges go. A person who is not on the project
    cannot read or write it.
-4. **Drafting window on the store.** Design parts and groups (38-40)
+4. **Drafting window on the store. Done 2026-12-10.** Design parts and groups (38-40)
    become things; `P1`/`E1` become marks. Copy-and-convert migration (ADR
-   0036). Tests: spreader bar and joist floor reopen identical.
-5. **Building on the store.** Criteria parts (24) and the tree (32-37)
+   0036). Tests: spreader bar and joist floor reopen identical. Typed text
+   (formulas) stays in properties; the core gets the worked-out numbers.
+   Old designs are copied on start and their ids still open. See
+   [architecture/system.md](../architecture/system.md).
+5. **Building on the store. Criteria part done 2026-12-10.** Criteria parts are
+   things (kind from the building library), a save keeps every `NodeRef`,
+   relationships are core edges, drafting reads the building typed from the
+   store, tree parents link to part nodes. Still to do: the tree's own nodes
+   (32-37) as things, and the `BuildingSource` write side. Criteria parts (24) and the tree (32-37)
    become things from the building library; criteria *links to* the
    building; `BuildingSource` typed (no JSON) or retired; tree parents are
    `NodeRef`s. Snow, wind, seismic read blocks (a projection). Tests: no
    golden moves; Rickert draws the same; a criteria save keeps every
    `NodeRef`.
-6. **Types and roles in the graph.** Type library (29), role space (new),
+6. **Types and roles in the graph. Core done 2026-12-10.** Types are space 47
+   (`type_def`), roles space 48 (`type_role`), not 29: the drafting
+   templates in 29 are a different shape. Done: `type.role`,
+   `type.applied`, `thing.plays`, apply with kind checks, check slots,
+   out-of-date users, §5 types as seed data. Still to do: convert the tree
+   and framing templates, Rickert from converted types, screens. Type library (29), role space (new),
    `type.applied`, `thing.plays`, `role.checked_by`. Convert tree and
    framing templates; add §5 types. Tests: Rickert from converted types
    draws the same; editing a type flags its users.
@@ -421,10 +433,18 @@ greps for it.
    Residential home and crane mat lift templates as seed data. Tests: a
    project made from each template has the right root system, views and
    links; changing the template flags the project.
-7. **Checks linked to things.** `check.of`, geometry and flow ports,
+7. **Checks linked to things. Core done 2026-12-10.** `check.of`, geometry and flow ports,
    slots on apply, `wall_stud` (wood; CFS flagged), checks found by kind.
    Tests: header span = opening + bearing; changing the opening marks only
-   that header stale.
+   that header stale. Done: `check.of`, `check.reads`, geometry readings
+   (`ses_system::Reading`), staleness per thing read, both tests. Still to
+   do: flow ports (step 8), checks found by kind. Slots on apply came
+   with step 6. `wall_stud` done 2026-12-10 (`ses_wood::stud`, method
+   `wall_stud`): NDS axial + wind bending (eq. 3.9-3), bearing on the
+   plate, wind deflection, le/d ≤ 50, ASCE 7 ASD combinations each with
+   its own CD, and the tallest height that passes. The wood wall type
+   feeds `/height_ft` from the stud's `size.z`. Test: a wall raised to
+   30 ft stales the stud check, and re-running it fails.
 8. **Flows run the checks.** Gravity and lateral flows, diaphragm
    hyperedge, parallel waves. Tests: porch footing load = sum of its post
    reactions; a roof snow change marks roof → beam → post → footing stale

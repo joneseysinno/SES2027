@@ -71,5 +71,47 @@ drafting, calc store, plan) and mounts it at `/api/graph`:
   others are still drawn. Only when every source fails is it an error.
 
 The scene is built per request and never stored. Follow keys: the system
-store announces `system/project/{id}`, calcs `calc/node/{id}`. The plan
-suite does not announce yet.
+store announces `system/project/{id}`, calcs `calc/node/{id}`. Plans
+announce `plan/project/{id}`.
+
+## Drawing (G4)
+
+`draw(scene, eye)` gives a `Drawing`: `back` (plane sheets, blobs),
+`segments` (wires, threads, arrows), `boxes` (cards, ports, badges),
+`overlay` (portals, hubs, the picked ring) and `labels` (screen-placed
+text). The renderer draws them in that order. `Eye::matrix` is the one
+projection both the CPU (labels, picking) and the GPU use: screen px =
+m · (x, y, depth, 1).
+
+* Flat cut: one plane face on. A link to another plane is a portal with
+  the far card's name.
+* Stacked cut: every plane, deeper ones up and right and squashed; links
+  between planes are straight threads.
+* Semantic zoom: below a title band of 12 px a card has no title; port
+  names need 11 px rows; badges' text needs 18 px.
+* Fitting never goes below `MIN_FIT` (0.45); a bigger graph starts at its
+  top left.
+
+Window: `ses-wgpu-web` `start_graph(canvas, labels)`, `set_scene(json,
+fit)`, `on_said(f)` (`picked` / `toggle`), `key(k)`. Host:
+`ses-graph-ui::GraphWindow` (the **Graph** button on the drafting
+building screen).
+
+## Editing (G5)
+
+A wire drawn in the window is a proposal. `GraphHub::offers(from, to)`
+lists the `LinkDecl`s whose suite is `from`'s and whose `reaches` covers
+`to`'s suite (families such as `rel.*` are never offered). `GraphHub::link`
+refuses anything not offered, then calls the owning source's
+`GraphSource::link`, which applies its own permission and shape rules.
+`unlink` finds the edge in the sources' parts and asks its owner. Routes:
+`POST /api/graph/projects/{id}/offers` `{from,to}`, `.../links`
+`{kind,from,to}`, `.../unlink` `{edge}`.
+
+## Saved views
+
+`ses_graphview::views`: `list`, `save` (by name; refuses a second view of
+the same name and a save from an older version), `delete`. One CBOR node
+per view in space 46 `graph_view`, edge `graph_view.of` (view, project).
+A view is view state: anyone who can read the project may keep one.
+Change-feed key `graph/views/{project}`.

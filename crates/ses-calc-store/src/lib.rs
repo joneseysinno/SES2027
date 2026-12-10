@@ -72,6 +72,14 @@ pub mod kinds {
     /// binding `field:<path>` at the value's version, so a change to that
     /// one value, and nothing else, marks the calc stale.
     pub const LINK: &str = "calc.link";
+    /// calc (role `check`) - thing (role `thing`), attr `role`: the calc
+    /// checks that thing, as that role (system-core step 7).
+    pub const CHECK_OF: &str = "check.of";
+    /// calc (role `check`) - thing (role `thing`), attrs `field` (a JSON
+    /// pointer), `reading` (`ses_system::Reading` id) and `unit`: that
+    /// input is read from the thing. What was read, at which versions, is
+    /// `calc.input` bindings `geo:<field>#<n>`.
+    pub const READS: &str = "check.reads";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

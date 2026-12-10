@@ -9,7 +9,7 @@ description = "Engineering analysis: groups calc nodes by project; owns design c
 
 [features]
 default = []
-server = ["ses-ports/server", "ses-calc-store/server", "dep:axum", "dep:tracing", "dep:reqwest", "dep:png"]
+server = ["ses-ports/server", "ses-calc-store/server", "dep:axum", "dep:tracing", "dep:reqwest", "dep:png", "dep:ses-system-store"]
 client = ["ses-ports/client"]
 
 [dependencies]
@@ -17,6 +17,8 @@ ses-ports = { workspace = true }
 ses-calc = { workspace = true }
 ses-calc-store = { workspace = true }
 ses-criteria = { workspace = true }
+ses-system = { workspace = true }
+ses-system-store = { workspace = true, optional = true }
 ses-framing = { workspace = true }
 ses-codes = { workspace = true }
 serde = { workspace = true }

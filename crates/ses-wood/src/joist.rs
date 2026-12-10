@@ -14,7 +14,7 @@ use crate::section::{Nominal, SawnSection};
 
 /// The code edition the factors are read from.
 pub const NDS: &str = "NDS 2024";
-const NDS_KEY: &str = "nds-2024";
+pub(crate) const NDS_KEY: &str = "nds-2024";
 
 /// A prefabricated wood I-joist and the maker's allowable values (100%
 /// load duration, dry service).
@@ -172,7 +172,7 @@ pub struct NdsFactors {
     pub cites: Vec<String>,
 }
 
-fn width_key(nom: Nominal) -> &'static str {
+pub(crate) fn width_key(nom: Nominal) -> &'static str {
     match nom {
         Nominal::N2x4 | Nominal::N4x4 => "2-4",
         Nominal::N2x6 => "6",

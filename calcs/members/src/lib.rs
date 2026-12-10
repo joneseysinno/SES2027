@@ -8,9 +8,11 @@ pub mod column;
 pub mod diaphragm;
 pub mod foundation;
 pub mod joist;
+pub mod stud;
 pub mod wall;
 
 pub use beam::BeamCalc;
 pub use column::ColumnCalc;
 pub use foundation::FoundationCalc;
 pub use joist::FloorJoistCalc;
+pub use stud::WallStudCalc;

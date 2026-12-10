@@ -87,6 +87,23 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
         }
+        "wall_stud" => {
+            // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
+            use ses_wood::{Nominal, Species, stud::StudInput};
+            out.push(Case::new(
+                "spf_2x4_floor_and_roof",
+                to(StudInput {
+                    height_ft: 10.0,
+                    nominal: Nominal::N2x4,
+                    species: Species::Spf,
+                    dead_plf: 250.0,
+                    live_plf: 400.0,
+                    snow_plf: 300.0,
+                    wind_psf: 20.0,
+                    ..Default::default()
+                }),
+            ));
+        }
         "wood_shearwall" => out.push(Case::new(
             "simple",
             to(calc_wood_lateral::WoodShearwallInput::simple_example()),

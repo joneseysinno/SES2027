@@ -5,6 +5,7 @@ pub mod joist;
 pub mod lumber;
 pub mod section;
 pub mod shearwall;
+pub mod stud;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,

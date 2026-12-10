@@ -604,8 +604,43 @@ impl DraftService {
     }
 
     /// Read a tree back from its nodes and edges.
+    /// The building's parts by id, as things (empty before the project's
+    /// criteria are in the system store).
+    fn part_things(&self, project: NodeRef) -> SesResult<BTreeMap<String, NodeRef>> {
+        use ses_criteria::parts::things;
+        let saved = ses_system_store::Store::trusted(self.graph.as_ref())
+            .load(&super::design::service_principal(), project)?;
+        let Some(b) = saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.kind.as_str() == things::KIND)
+        else {
+            return Ok(BTreeMap::new());
+        };
+        Ok(things::marks(&b.id, &saved.model)
+            .into_iter()
+            .filter_map(|(mark, id)| id.as_str().parse().ok().map(|n| (mark, n)))
+            .collect())
+    }
+
     fn read_tree(&self, id: NodeRef, rec: &TreeRec) -> SesResult<(Tree, Vec<(NodeRef, NodeRec)>)> {
-        let nodes = self.node_recs(id)?;
+        let mut nodes = self.node_recs(id)?;
+        // A parent edge to a building part names that part.
+        let part_of: BTreeMap<NodeRef, String> = self
+            .part_things(rec.project)?
+            .into_iter()
+            .map(|(mark, n)| (n, mark))
+            .collect();
+        for (n, r) in &mut nodes {
+            for e in self.graph.edges_at(n, Some(kinds::CHILD_OF))? {
+                if e.role("child") == Some(*n)
+                    && let Some(mark) = e.role("parent").and_then(|p| part_of.get(&p))
+                {
+                    r.node.parent = mark.clone();
+                }
+            }
+        }
         let name_of: BTreeMap<NodeRef, String> =
             nodes.iter().map(|(n, r)| (*n, r.node.id.clone())).collect();
         let mut seen = BTreeSet::new();
@@ -638,9 +673,42 @@ impl DraftService {
         Ok((tree, nodes))
     }
 
+    /// The project's building, typed. Since system-core step 5 it is read
+    /// from the system store (the criteria keep it there); a project whose
+    /// criteria the server has not moved yet is read through the port.
+    pub(super) fn building_parts(
+        &self,
+        project: NodeRef,
+    ) -> SesResult<Option<ses_criteria::parts::Structure>> {
+        use ses_criteria::parts::things;
+        let saved = ses_system_store::Store::trusted(self.graph.as_ref())
+            .load(&super::design::service_principal(), project)?;
+        if let Some(b) = saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.kind.as_str() == things::KIND)
+        {
+            return things::from_things(&b.id, &saved.model)
+                .map(Some)
+                .map_err(SesError::Internal);
+        }
+        match self.building.building(project)? {
+            Some(json) => serde_json::from_value(json)
+                .map(Some)
+                .map_err(|e| bad(format!("building: {e}"))),
+            None => Ok(None),
+        }
+    }
+
     pub fn get_tree(&self, p: &Principal, project: NodeRef) -> SesResult<TreeDto> {
         let a = self.access(p, project)?;
-        let building = self.building.building(project)?;
+        let building = match self.building_parts(project)? {
+            Some(s) => Some(serde_json::to_value(&s).map_err(|e| {
+                SesError::Internal(format!("building did not serialize: {e}"))
+            })?),
+            None => None,
+        };
         let (tree, view, revision, updated_at) = match self.tree_node(project)? {
             Some((id, rec)) => (
                 self.read_tree(id, &rec)?.0,
@@ -667,6 +735,7 @@ impl DraftService {
         tree: NodeRef,
         t: &Tree,
         old: &[(NodeRef, NodeRec)],
+        parts: &BTreeMap<String, NodeRef>,
     ) -> SesResult<Vec<Op>> {
         let mut ops = Vec::new();
         let old_by_id: BTreeMap<&str, NodeRef> =
@@ -703,7 +772,10 @@ impl DraftService {
                 kinds::NODE_IN,
                 vec![Endpoint::new("node", r), Endpoint::new("tree", tree)],
             )));
-            if let Some(parent) = node_of.get(&n.parent) {
+            // The parent is a node ref: another tree node, or a part of the
+            // building (a thing in the system store, system-core step 5).
+            // The name stays in the record for a parent that has gone.
+            if let Some(parent) = node_of.get(&n.parent).or_else(|| parts.get(&n.parent)) {
                 ops.push(Op::Link(NewEdge::new(
                     kinds::CHILD_OF,
                     vec![Endpoint::new("child", r), Endpoint::new("parent", *parent)],
@@ -900,12 +972,9 @@ impl DraftService {
         body: BuildingEdit,
     ) -> SesResult<TreeDto> {
         self.edit_access(p, project)?;
-        let json = self
-            .building
-            .building(project)?
+        let mut s = self
+            .building_parts(project)?
             .ok_or_else(|| bad("This project has no building yet".into()))?;
-        let mut s: ses_criteria::parts::Structure =
-            serde_json::from_value(json).map_err(|e| bad(format!("building: {e}")))?;
         crate::tree::draw::edit(&mut s, &body.part, &body.key, body.value).map_err(bad)?;
         let parts = serde_json::to_value(&s)
             .map_err(|e| SesError::Internal(format!("building did not serialize: {e}")))?;
@@ -1006,7 +1075,8 @@ impl DraftService {
                 (id, rec, Vec::new(), vec![link])
             }
         };
-        ops.extend(self.write_tree(id, &t, &old)?);
+        let parts = self.part_things(project)?;
+        ops.extend(self.write_tree(id, &t, &old, &parts)?);
         if let Some(view) = body.view {
             let at = match self.view_of(id)? {
                 Some((n, _)) => n,

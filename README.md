@@ -36,10 +36,11 @@ Tests: `cargo test --workspace`.
 crates/ses-ports      traits and wire types every suite shares (no suite depends on another)
 crates/ses-system     things, kinds, relationships, flows, types, roles and views; no domain words
 crates/ses-system-store  things on the graph: one node for life, relationships and flows as edges
-crates/ses-graphview     the node editor's scene: any lens laid out by axes (no GPU, no domain)
+crates/ses-graphview     the node editor's scene: any lens laid out by axes, drawn for an eye (no GPU, no domain)
+crates/ses-graph-ui      the node editor window: every suite's part of a project on WebGPU
 crates/ses-units      exact lengths (integer 1/640 mm), imperial/metric ladders, printing and typing
 crates/ses-view       drafting window maths, no GPU: camera, controls, work-plane grid, readouts, picking, snapping
-crates/ses-wgpu       drafting window GPU side (wgpu): grid shader, renderer, offscreen renders
+crates/ses-wgpu       GPU side (wgpu) of the drafting window and the node editor: shaders, renderers, offscreen renders
 crates/ses-wgpu-web   drafting window in a browser/webview (wasm, WebGPU); built pkg/ served by ses-server
 crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims
 crates/ses-check      shared calculation language (sheets, load cases, material traits)

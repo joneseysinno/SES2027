@@ -36,6 +36,21 @@ pub fn builtin() -> Result<Library, String> {
     ])
 }
 
+/// The types shipped with the app (system-core step 6). Each starts
+/// unchecked. `ses-system-store` writes them.
+pub fn builtin_types() -> Result<Vec<crate::Type>, String> {
+    let types = crate::parse_types(include_str!("../kinds/building.types"))?;
+    let library = builtin()?;
+    for t in &types {
+        for r in &t.roles {
+            if library.get(&r.kind).is_none() {
+                return Err(format!("{}: role {} names unknown kind {}", t.id, r.name, r.kind.as_str()));
+            }
+        }
+    }
+    Ok(types)
+}
+
 /// Import [`builtin`] into `graph`. Returns how many graph ops were written.
 pub fn import_seeds(graph: &dyn Graph) -> GraphResult<usize> {
     let library = builtin().map_err(GraphError::Invalid)?;

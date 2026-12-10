@@ -75,6 +75,11 @@ pub mod kinds {
     /// floor part (role `part`) - framing system (role `system`): the
     /// template the floor calls out and what it changes (ADR 0015).
     pub const SYSTEM: &str = "part.system";
+    /// criteria (role `criteria`) - building thing (role `building`): the
+    /// building these criteria read, kept in the system store (system-core
+    /// step 5). Criteria saved before that hold their own `criteria.part`
+    /// nodes instead.
+    pub const BUILDING: &str = "criteria.building";
     /// project (role `project`) - site survey (role `survey`): the last
     /// fill of site data from the coordinates (ADR 0014).
     pub const SITE_SURVEY: &str = "site.survey";

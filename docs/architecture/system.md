@@ -96,6 +96,95 @@ The drafting window still solves its own designs. A test builds the same
 boxes both ways and compares poses. Moving the window onto this solver is
 a later step.
 
+## Drafting designs are things (step 4)
+
+Since step 4 the drafting window keeps its designs in the system store,
+not in spaces 38 to 40. A design is one thing (kind `design`, rank system)
+under the project's root. Each group and part is a thing inside it. `P1`
+and `E1` are marks: the `mark` property. The thing's id is its node, and
+it keeps that node for as long as it keeps its mark.
+[`suite_draft::design::things`](../../suites/draft/src/design/things.rs)
+does the conversion both ways.
+
+The window types boundary functions ("joist_d / 2", "3'-6\""). Their text
+stays in properties, exactly as typed. The core gets the numbers that text
+works out to: the box size, the `rel.mates` place, and each relationship's
+offset. The window edits the text. Every other reader (the node editor,
+checks) reads the numbers. One save writes both.
+
+The drafting suite asks the store as a trusted suite
+(`Store::trusted`), because it applies its own project rules first. A
+design save reloads the system, replaces that design's things and saves.
+If another design saved at the same moment, the save is retried. It is
+refused only when this design moved.
+
+On start, `DraftService::move_designs` copies each older design into its
+project's system. The old nodes stay, and the new design records
+`moved_from`. An old design id still opens the moved design, and a second
+start copies nothing.
+
+## The criteria building is things (step 5)
+
+The criteria keep their building in the system store. The building is
+one thing (kind `building`) under the project's root. Each part is a thing
+whose kind comes from the building library (`wall`, `roof`, `floor`,
+`foundation`, `support/footing`, `system/beam`, `system/post-line`).
+The part's id (`roof-1`) is its mark. A criteria save keeps every part's
+node; only the parts whose numbers changed get a new version.
+[`ses_criteria::parts::things`](../../crates/ses-criteria/src/parts/things.rs)
+does the conversion both ways.
+
+* A part's numbers are properties, in Rust's shortest exact form, so
+  they read back bit for bit.
+* Each relationship is a core edge: sits on is `rel.bears_on` (one per
+  part below), attached is `rel.attached`, held by is `rel.supports` from
+  the support to the part, beside is `rel.abuts`. The numbers and the
+  list order are a `link.NNNN` property on the part it places.
+* The criteria node reads the building through `criteria.building`.
+  The criteria record, the things and the criteria's own links (framing
+  systems as `part.system`, roof steps as `part.adjoins`) are one write:
+  `Store::save_then` lets a suite add its ops to the store's save.
+* Criteria saved before step 5 keep their own `criteria.part` nodes. On
+  start the server copies each current building once
+  (`move_buildings`). Older criteria revisions now read the current
+  building; the ledger keeps every earlier version of each thing.
+
+Drafting reads the building from the store as a typed `Structure`; the
+`BuildingSource` port is used only for a project the server has not
+moved yet, and to change the building (the criteria's rules stay in
+charge). A tree node whose parent is a building part links to that part's
+node by `draft.child_of`. The tree's own nodes stay in spaces 32 to 37
+for now.
+
+## Types and roles (step 6)
+
+A type is a reusable shape with roles. Each role names the kind that may
+play it, the method that checks it and how its inputs are fed.
+[`ses_system_store::types`](../../crates/ses-system-store/src/types.rs)
+keeps them in the graph:
+
+* A type is one node in space 47 (`type_def`), content-addressed by its
+  id. Its graph version is the type's version: an edit to the type or to
+  any of its roles moves it, and an unchanged save writes nothing.
+* A role is one node in space 48 (`type_role`), content-addressed by type
+  and name, tied to its type by `type.role`.
+* `apply` writes, in one save, each player's `plays` field,
+  `thing.plays` (thing → role) and `type.applied` (thing → type, attr
+  `version`). A player's kind must be the role's kind or descend from it:
+  a header can play a `member/beam` role, and an opening cannot.
+* `out_of_date` lists the things a type was applied to at an older
+  version. Editing a type flags its users and never rewrites them.
+* `expected` lists the check slots: every thing that plays a role with a
+  method. The calc store's `slots` (`GET /api/calc/projects/{id}/slots`)
+  pairs each slot with the `check.of` check of that role, if one ran, and
+  says whether it is stale.
+
+The building types of plan §5 ship as data in
+[`kinds/building.types`](../../crates/ses-system/kinds/building.types)
+(`ses_system::parse_types`, `builtin_types`). The server writes each one
+once, unchecked. A type already in the graph is never overwritten, because
+an engineer may have checked it.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

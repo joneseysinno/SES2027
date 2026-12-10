@@ -252,18 +252,41 @@ can start before it, on today's lenses.
   lists the change-feed keys to follow and any source that could not
   answer (the rest are still drawn). Tests: a calc's check status is an
   axis (unit); over HTTP a planned project draws its tasks and the next
-  scene shows a task moved to done. **Still open:** saved views as nodes
-  (space 36 generalised, with G5 editing), and the plan suite announcing
-  its saves on the change feed (today it does not, so a window reloads
-  planning only when it asks again).
+  scene shows a task moved to done. **Saved views and plan announcements
+  added 2026-12-10 (PR 51):** a view (axes, slice, scope, pins, open
+  cards, hidden suites, cut) is a CBOR node in a new space 46
+  `graph_view`, tied by `graph_view.of` to its project, saved by name
+  with a version check (`GET/POST /api/graph/projects/{id}/views`,
+  `DELETE .../views/{view}`); anyone who can read the project may keep
+  views. Space 36 stays the drafting tree's. The plan suite announces
+  `plan/project/{id}` on every save.
 * **G4. Draw it on WebGPU (flat slice and stacked suite planes, aj: both
-  at first).** SDF cards, wires with bundling,
-  blobs, MSDF text, semantic zoom; offscreen pixel tests like `ses-wgpu`.
-  Desktop: "Graph" tab replaces the SVG canvas behind a switch.
-* **G5. Edit through proposals.** Wire, unwire, open, Tab into a card;
-  each edit goes to the owner's command. Tests: a wire from a task to a
-  wall creates `work.about` through the planning suite's rule; a reader
-  cannot.
+  at first). Done 2026-12-10.** `ses_graphview::draw` (pure: eye with an
+  oblique stacked cut or one plane face on, semantic zoom, portals named
+  for where they go, picking) and `controls` (pan, zoom, pick,
+  double-click to open, `S` stacked/flat, `[` `]` planes, `F` fit);
+  `ses_wgpu::graph` (rounded boxes by signed distance, wires as screen
+  quads, under the cards); `start_graph` in `ses-wgpu-web` with DOM text
+  over the canvas; `ses-graph-ui` (`GraphWindow`, opened from the
+  drafting building screen's **Graph** button in its own window,
+  refetching on every announced save). Tests: pixels on lavapipe; checked
+  in headless Chromium with WebGPU. **Not yet:** GPU text (MSDF), wire
+  bundling and routing round cards, SDF smooth-union blobs (drawn as soft
+  boxes), animated turns between axes.
+* **G5. Edit through proposals. Wires done 2026-12-10.** Drag from one
+  card to another: the window asks `POST /api/graph/projects/{id}/offers`
+  (both ways round) which declared links fit; one is sent at once, several
+  are offered as buttons, none is explained. `POST .../links` goes through
+  `GraphHub::link`, which checks the declaration and hands it to the
+  owning source's `GraphSource::link` (its own rule). `POST .../unlink`
+  takes a link away the same way. Planning owns `work.about` (a project
+  member ties a task to what it is about; one edge per pair) and
+  `plan.depends` (through `edit_task`, so circles are refused). The
+  picked card's links are listed with a button to take each away. Plan
+  saves are now announced (`plan/project/{id}`). Tests: a member wires,
+  a stranger cannot, an undeclared kind is refused (unit and HTTP).
+  **Not yet:** Tab into a card, pins, drafting and analysis drawing their
+  own kinds (`rel.*`, `calc.link`).
 * **G6. The three suites linked.** Checks, sheets, plan items around a
   thing; the suggested schedule from flow waves. Tests: on Rickert, the
   roof's card shows its checks, its sheets and its tasks; a footing task

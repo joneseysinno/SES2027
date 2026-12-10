@@ -42,6 +42,7 @@ use crate::expr;
 
 #[cfg(test)]
 mod tests;
+pub mod things;
 
 /// A named length the parts' formulas can use ("plate_t").
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -784,6 +785,30 @@ pub struct Solved {
     pub flags: Vec<Flag>,
 }
 
+/// A design's lengths worked out once. Text that does not work out is
+/// zero here; the window flags it when it solves.
+pub struct Measure<'a> {
+    design: &'a Design,
+    env: expr::Env,
+}
+
+impl Measure<'_> {
+    pub fn length(&self, text: &str) -> Length {
+        self.design
+            .length_in(text, &self.env)
+            .unwrap_or(Length::ZERO)
+    }
+
+    /// A part's box in its own frame, as given (before relationships
+    /// change its size). Zero when its sizes do not work out.
+    pub fn size(&self, part: &Part) -> [Length; 3] {
+        match self.design.shape(part, &self.env) {
+            Ok(s) => [0, 1, 2].map(|i| Length::from_quanta(s.hi[i] - s.lo[i])),
+            Err(_) => [Length::ZERO; 3],
+        }
+    }
+}
+
 /// No part is drawn more often than this (a typo in a count should not
 /// stall the window).
 pub const MAX_COPIES: usize = 2000;
@@ -822,6 +847,14 @@ impl Design {
             return Ok(l);
         }
         expr::eval(t, env).map(Length::from_in_f64)
+    }
+
+    /// The design's text worked out to lengths, for a reader that wants
+    /// numbers (the system core). See [`Measure`].
+    pub fn measure(&self) -> Measure<'_> {
+        let mut flags = Vec::new();
+        let env = self.env(&mut flags);
+        Measure { design: self, env }
     }
 
     /// One part's shape.

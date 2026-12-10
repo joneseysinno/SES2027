@@ -342,3 +342,284 @@ mod hub {
         assert!(hub.scene(&who(), n(50), &only_broken).is_err());
     }
 }
+
+mod drawing {
+    use super::{n, scene, world};
+    use crate::AxisMap;
+    use crate::draw::{Cut, Eye, draw, palette};
+
+    fn stacked() -> crate::GraphScene {
+        let w = world();
+        scene(
+            &w,
+            &AxisMap::xy("flow", "suite").with_plane("suite"),
+            &[],
+            &[],
+            None,
+        )
+    }
+
+    #[test]
+    fn the_eye_maps_both_ways_and_zooms_about_the_pointer() {
+        let mut eye = Eye::new([800.0, 600.0]);
+        eye.centre = [100.0, 50.0];
+        eye.zoom = 2.0;
+        for depth in [0.0, 400.0, 800.0] {
+            let s = eye.to_screen([130.0, -20.0], depth);
+            let back = eye.to_canvas(s, depth);
+            assert!((back[0] - 130.0).abs() < 1e-9 && (back[1] + 20.0).abs() < 1e-9);
+        }
+        assert_eq!(eye.to_screen([100.0, 50.0], 0.0), [400.0, 300.0]);
+        let under = eye.to_canvas([200.0, 100.0], 0.0);
+        eye.zoom_at([200.0, 100.0], 1.7);
+        let still = eye.to_canvas([200.0, 100.0], 0.0);
+        assert!((under[0] - still[0]).abs() < 1e-9 && (under[1] - still[1]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn stacked_planes_draw_sheets_and_threads_flat_draws_one_plane_and_portals() {
+        let s = stacked();
+        let mut eye = Eye::new([1200.0, 800.0]);
+        let all = draw(&s, &eye);
+        // One sheet per plane, a card box per card, a thread between planes.
+        let sheets = all.back.iter().filter(|b| b.fill == palette::PLANE).count();
+        assert_eq!(sheets, s.planes.len());
+        assert!(all.segments.iter().any(|g| g.color == palette::THREAD));
+        assert_eq!(all.hits.len(), s.cards.len());
+        // Deeper planes sit up and to the right.
+        let a = eye.to_screen([0.0, 0.0], s.planes[0].z);
+        let b = eye.to_screen([0.0, 0.0], s.planes[1].z);
+        assert!(b[0] > a[0] && b[1] < a[1]);
+
+        eye.cut = Cut::Flat { plane: 1 };
+        let flat = draw(&s, &eye);
+        let on_one = s.cards.iter().filter(|c| c.plane == 1).count();
+        assert_eq!(flat.hits.len(), on_one);
+        assert!(!flat.segments.iter().any(|g| g.color == palette::THREAD));
+        // Fitting puts every shown plane on screen.
+        eye.cut = Cut::Stacked { tilt: 1.0 };
+        eye.fit_scene(&s);
+        for p in &s.planes {
+            for (x, y) in [
+                (p.bounds.x, p.bounds.y),
+                (p.bounds.x + p.bounds.w, p.bounds.y + p.bounds.h),
+            ] {
+                let q = eye.to_screen([x, y], p.z);
+                assert!(
+                    q[0] >= 0.0 && q[0] <= 1200.0 && q[1] >= 0.0 && q[1] <= 800.0,
+                    "{q:?}"
+                );
+            }
+        }
+        assert!(flat.overlay.iter().any(|b| b.fill == palette::PORTAL));
+    }
+
+    #[test]
+    fn small_cards_lose_their_words_first() {
+        let s = stacked();
+        let mut eye = Eye::new([1200.0, 800.0]);
+        eye.zoom = 1.0;
+        let near = draw(&s, &eye);
+        assert!(near.labels.iter().any(|l| l.text.starts_with("Check")));
+        eye.zoom = 0.2;
+        let far = draw(&s, &eye);
+        assert!(!far.labels.iter().any(|l| l.text.starts_with("Check")));
+        // Plane names stay, so a far view still says what is where.
+        assert!(far.labels.iter().any(|l| l.text == "b"));
+        let _ = n(1);
+    }
+
+    #[test]
+    fn a_wire_curve_starts_and_ends_on_its_ends() {
+        let pts = crate::draw::curve([0.0, 0.0], [200.0, 80.0], 10);
+        assert_eq!(pts.first(), Some(&[0.0, 0.0]));
+        let last = pts.last().unwrap();
+        assert!((last[0] - 200.0).abs() < 1e-9 && (last[1] - 80.0).abs() < 1e-9);
+    }
+}
+
+mod controls {
+    use super::{C, T, n, scene, world};
+    use crate::AxisMap;
+    use crate::controls::{Controls, Said};
+    use crate::draw::Cut;
+
+    fn ready() -> Controls {
+        let w = world();
+        let s = scene(
+            &w,
+            &AxisMap::xy("flow", "suite").with_plane("suite"),
+            &[],
+            &[],
+            None,
+        );
+        let mut c = Controls::new([1200.0, 800.0]);
+        c.set_scene(s, true);
+        c
+    }
+
+    fn centre_of(c: &mut Controls, node: u128) -> [f64; 2] {
+        let r = c
+            .drawing()
+            .hits
+            .iter()
+            .find(|(k, _)| *k == n(node))
+            .unwrap()
+            .1;
+        [r[0] + r[2] / 2.0, r[1] + r[3] / 2.0]
+    }
+
+    #[test]
+    fn click_picks_drag_pans_and_double_click_asks_to_open() {
+        let mut c = ready();
+        let at = centre_of(&mut c, C);
+        c.pointer_down(at, 0);
+        assert!(c.pointer_up(at, 0.0));
+        assert_eq!(c.picked, Some(n(C)));
+        assert_eq!(c.take_said(), [Said::Picked { node: Some(n(C)) }]);
+        assert!(
+            c.drawing()
+                .overlay
+                .iter()
+                .any(|b| b.stroke == crate::draw::palette::PICKED)
+        );
+
+        // Drag from empty space pans; the card moves with the pointer.
+        let before = centre_of(&mut c, C);
+        c.pointer_down([2.0, 2.0], 0);
+        c.pointer_move([52.0, 32.0]);
+        c.pointer_up([52.0, 32.0], 100.0);
+        let after = centre_of(&mut c, C);
+        assert!(
+            (after[0] - before[0] - 50.0).abs() < 1e-6,
+            "{before:?} {after:?}"
+        );
+        assert!((after[1] - before[1] - 30.0).abs() < 1e-6);
+
+        // A double-click on a container asks for it to open.
+        let s = c.scene.clone().unwrap();
+        let container = s.cards.iter().find(|k| k.container).unwrap().node;
+        let r = c
+            .drawing()
+            .hits
+            .iter()
+            .find(|(k, _)| *k == container)
+            .unwrap()
+            .1;
+        let at = [r[0] + 5.0, r[1] + 5.0];
+        c.take_said();
+        for t in [1000.0, 1200.0] {
+            c.pointer_down(at, 0);
+            c.pointer_up(at, t);
+        }
+        assert!(c.take_said().contains(&Said::Toggle { node: container }));
+    }
+
+    #[test]
+    fn dragging_from_one_card_to_another_proposes_a_wire() {
+        let mut c = ready();
+        let (a, b) = (centre_of(&mut c, C), centre_of(&mut c, T));
+        c.pointer_down(a, 0);
+        assert!(c.pointer_move([a[0] + 30.0, a[1] + 10.0]));
+        assert!(
+            c.drawing()
+                .segments
+                .iter()
+                .any(|s| s.color == crate::draw::palette::PICKED)
+        );
+        c.pointer_move(b);
+        assert!(c.pointer_up(b, 0.0));
+        assert_eq!(
+            c.take_said(),
+            [Said::Wire {
+                from: n(C),
+                to: n(T)
+            }]
+        );
+        assert!(
+            !c.drawing()
+                .segments
+                .iter()
+                .any(|s| s.color == crate::draw::palette::PICKED)
+        );
+        // Let go over empty space: nothing is proposed.
+        c.pointer_down(a, 0);
+        c.pointer_move([a[0] + 30.0, a[1] + 10.0]);
+        c.pointer_up([1.0, 1.0], 10.0);
+        assert!(c.take_said().is_empty());
+    }
+
+    #[test]
+    fn keys_switch_the_cut_and_walk_the_planes() {
+        let mut c = ready();
+        assert!(c.key("s"));
+        assert_eq!(c.eye.cut, Cut::Flat { plane: 0 });
+        assert!(c.key("]"));
+        assert_eq!(c.eye.cut, Cut::Flat { plane: 1 });
+        assert!(c.key("["));
+        assert!(c.key("["));
+        assert_eq!(c.eye.cut, Cut::Flat { plane: 2 });
+        assert!(c.key("S"));
+        assert!(matches!(c.eye.cut, Cut::Stacked { .. }));
+        assert!(!c.key("q"));
+    }
+}
+
+mod saved_views {
+    use ses_graph::GraphDb;
+    use ses_ports::{Graph, NoChanges, Op, SesError, spaces};
+
+    use crate::draw::Cut;
+    use crate::views::{SavedView, delete, list, save};
+    use crate::{AxisMap, AxisValue, SceneRequest};
+
+    #[test]
+    fn a_view_saves_reads_back_refuses_stale_copies_and_deletes() {
+        let dir = tempfile::tempdir().unwrap();
+        let graph = GraphDb::open(dir.path()).unwrap();
+        graph
+            .declare(&[spaces::PROJECT, spaces::GRAPH_VIEW])
+            .unwrap();
+        let project = graph.alloc_node(spaces::PROJECT).unwrap();
+        graph
+            .apply(vec![Op::Put {
+                node: project,
+                payload: b"{}".to_vec(),
+                tags: vec![],
+            }])
+            .unwrap();
+        let mut request = SceneRequest {
+            axes: AxisMap::xy("schedule", "task_status")
+                .with_plane("suite")
+                .sliced("check_status", AxisValue::rank(0, "Fails")),
+            ..SceneRequest::default()
+        };
+        request.open.insert(super::n(3));
+        request.pins.insert(super::n(4), [12.5, -3.0]);
+        request.hide.insert("billing".into());
+        let new = SavedView {
+            id: None,
+            name: " Schedule across suites ".into(),
+            request: request.clone(),
+            cut: Cut::Flat { plane: 2 },
+            version: 0,
+        };
+        let saved = save(&graph, &NoChanges, project, &new).unwrap();
+        assert_eq!(saved.name, "Schedule across suites");
+        assert_eq!(saved.request, request);
+        assert_eq!(list(&graph, project).unwrap(), vec![saved.clone()]);
+        // A second view with the same name is refused.
+        assert!(save(&graph, &NoChanges, project, &new).is_err());
+        // Edit from the saved copy; then the old copy is stale.
+        let mut edit = saved.clone();
+        edit.cut = Cut::Stacked { tilt: 0.5 };
+        let edited = save(&graph, &NoChanges, project, &edit).unwrap();
+        assert!(edited.version > saved.version);
+        assert!(matches!(
+            save(&graph, &NoChanges, project, &saved),
+            Err(SesError::Conflict(_))
+        ));
+        delete(&graph, &NoChanges, project, edited.id.unwrap()).unwrap();
+        assert!(list(&graph, project).unwrap().is_empty());
+    }
+}

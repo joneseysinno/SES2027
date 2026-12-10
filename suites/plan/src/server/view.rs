@@ -9,10 +9,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::describe::{AxisDecl, AxisValue, GraphPart, GraphSource, LinkDecl, NodeInfo, Tone};
 use ses_ports::migrate::content_id;
-use ses_ports::{Edge, EdgeId, Endpoint, NodeRef, Principal, SesResult};
+use ses_ports::{Edge, EdgeId, Endpoint, NodeRef, Op, Principal, SesError, SesResult};
 
 use super::PlanService;
-use crate::dto::{PlanTaskDto, Stage};
+use crate::dto::{EditPlanTask, PlanTaskDto, Stage};
 use crate::kinds;
 
 /// The suite that shows plans.
@@ -45,6 +45,16 @@ fn status(stage: Stage) -> AxisValue {
     AxisValue::rank(rank as i64, stage.label())
 }
 
+/// `task` is about `about`: one edge per pair, whoever draws it.
+fn about(task: NodeRef, about: NodeRef) -> Edge {
+    Edge {
+        id: EdgeId(content_id(&format!("{}|{task}|{about}", kinds::ABOUT))),
+        kind: kinds::ABOUT.into(),
+        endpoints: vec![Endpoint::new("task", task), Endpoint::new("about", about)],
+        attrs: BTreeMap::new(),
+    }
+}
+
 /// "`task` depends on `on`", made from the plan with a stable id.
 fn depends(task: NodeRef, on: NodeRef) -> Edge {
     Edge {
@@ -52,6 +62,17 @@ fn depends(task: NodeRef, on: NodeRef) -> Edge {
         kind: kinds::DEPENDS.into(),
         endpoints: vec![Endpoint::new("before", on), Endpoint::new("after", task)],
         attrs: BTreeMap::new(),
+    }
+}
+
+impl PlanService {
+    /// One of `project`'s plan tasks, as the plan shows it.
+    fn task_of(&self, p: &Principal, project: NodeRef, task: NodeRef) -> SesResult<PlanTaskDto> {
+        let plan = self.plan(p, project)?;
+        plan.tasks
+            .into_iter()
+            .find(|t| t.id == task)
+            .ok_or_else(|| SesError::Invalid("That is not a task of this project's plan".into()))
     }
 }
 
@@ -73,6 +94,92 @@ impl GraphSource for PlanService {
             AxisDecl::new(axes::SCHEDULE, "Schedule"),
             AxisDecl::new(axes::TASK_STATUS, "Task status"),
         ]
+    }
+
+    fn follow(&self, project: NodeRef, _part: &GraphPart) -> Vec<String> {
+        vec![crate::keys::of_project(project)]
+    }
+
+    /// `work.about`: a project member ties one of the project's tasks to
+    /// what it is about. `plan.depends`: `from` must finish before `to`,
+    /// through the same rule as editing the task.
+    fn link(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        kind: &str,
+        from: NodeRef,
+        to: NodeRef,
+    ) -> SesResult<()> {
+        match kind {
+            kinds::ABOUT => {
+                self.work_access(p, project)?;
+                self.task_of(p, project, from)?;
+                self.graph.apply(vec![Op::LinkAs(about(from, to))])?;
+                self.announce(project);
+                Ok(())
+            }
+            kinds::DEPENDS => {
+                self.task_of(p, project, from)?;
+                let after = self.task_of(p, project, to)?;
+                let mut deps = after.depends_on.clone();
+                if deps.contains(&from) {
+                    return Ok(());
+                }
+                deps.push(from);
+                self.edit_task(
+                    p,
+                    to,
+                    EditPlanTask {
+                        depends_on: Some(deps),
+                        ..EditPlanTask::default()
+                    },
+                )?;
+                Ok(())
+            }
+            other => Err(SesError::Invalid(format!(
+                "Planning does not draw {other} links"
+            ))),
+        }
+    }
+
+    fn unlink(&self, p: &Principal, project: NodeRef, edge: &Edge) -> SesResult<()> {
+        match edge.kind.as_str() {
+            kinds::ABOUT => {
+                self.work_access(p, project)?;
+                let task = edge
+                    .role("task")
+                    .ok_or_else(|| SesError::Invalid("That link names no task".into()))?;
+                self.task_of(p, project, task)?;
+                self.graph.apply(vec![Op::Unlink(edge.id)])?;
+                self.announce(project);
+                Ok(())
+            }
+            kinds::DEPENDS => {
+                let (Some(before), Some(after)) = (edge.role("before"), edge.role("after")) else {
+                    return Err(SesError::Invalid("That link names no tasks".into()));
+                };
+                let task = self.task_of(p, project, after)?;
+                let deps: Vec<NodeRef> = task
+                    .depends_on
+                    .iter()
+                    .copied()
+                    .filter(|d| *d != before)
+                    .collect();
+                self.edit_task(
+                    p,
+                    after,
+                    EditPlanTask {
+                        depends_on: Some(deps),
+                        ..EditPlanTask::default()
+                    },
+                )?;
+                Ok(())
+            }
+            other => Err(SesError::Invalid(format!(
+                "Planning does not take {other} links away"
+            ))),
+        }
     }
 
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart> {

@@ -8,13 +8,21 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use ses_ports::describe::{AxisDecl, GraphSource, LinkDecl};
-use ses_ports::{NodeRef, Principal, SesError, SesResult};
+use ses_ports::describe::{AxisDecl, GraphPart, GraphSource, LinkDecl, offer};
+use ses_ports::{EdgeId, NodeRef, Principal, SesError, SesResult};
 
 use crate::assemble::assemble;
 use crate::axis::{AxisMap, SUITE_AXIS};
 use crate::build::{Input, build};
 use crate::scene::GraphScene;
+
+/// A link a person drew: `from` is the declaration's `from_role` end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrawnLink {
+    pub kind: String,
+    pub from: NodeRef,
+    pub to: NodeRef,
+}
 
 /// What a node editor window asks for.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -34,7 +42,7 @@ pub struct SceneRequest {
 }
 
 /// The scene, and what the window needs to offer the next step.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SceneReply {
     pub scene: GraphScene,
     /// Every axis a person may pick, `suite` first.
@@ -133,5 +141,96 @@ impl GraphHub {
             follow,
             missing,
         })
+    }
+
+    fn parts(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<GraphPart>> {
+        let mut parts = Vec::new();
+        let mut first = None;
+        for s in &self.sources {
+            match s.part(p, project) {
+                Ok(part) => parts.push(part),
+                Err(e) => {
+                    first.get_or_insert(e);
+                }
+            }
+        }
+        match (parts.is_empty(), first) {
+            (true, Some(e)) => Err(e),
+            _ => Ok(parts),
+        }
+    }
+
+    /// `p` may read `project` (some source answers for them).
+    pub fn readable(&self, p: &Principal, project: NodeRef) -> SesResult<()> {
+        self.parts(p, project).map(|_| ())
+    }
+
+    /// The link kinds a person may draw from `from` to `to`, best first.
+    pub fn offers(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        from: NodeRef,
+        to: NodeRef,
+    ) -> SesResult<Vec<LinkDecl>> {
+        let parts = self.parts(p, project)?;
+        let all = assemble(&parts);
+        let (_, decls) = self.declarations();
+        let (Some(a), Some(b)) = (all.nodes.get(&from), all.nodes.get(&to)) else {
+            return Err(SesError::NotFound(
+                "That card is not in this project's graph.".into(),
+            ));
+        };
+        Ok(offer(&decls, a, b).into_iter().cloned().collect())
+    }
+
+    /// Send a drawn link to the source that owns its kind, after checking
+    /// that some suite declares it between these two cards.
+    pub fn link(&self, p: &Principal, project: NodeRef, drawn: &DrawnLink) -> SesResult<()> {
+        if drawn.from == drawn.to {
+            return Err(SesError::Invalid(
+                "A card cannot be linked to itself.".into(),
+            ));
+        }
+        let offered = self.offers(p, project, drawn.from, drawn.to)?;
+        let Some(decl) = offered.iter().find(|d| d.kind == drawn.kind) else {
+            return Err(SesError::Invalid(format!(
+                "No suite draws a {} link between these two cards.",
+                drawn.kind
+            )));
+        };
+        let owner = self.owner(&decl.suite, &decl.kind)?;
+        owner.link(p, project, &decl.kind, drawn.from, drawn.to)
+    }
+
+    /// Take a link away through the source that owns its kind.
+    pub fn unlink(&self, p: &Principal, project: NodeRef, edge: EdgeId) -> SesResult<()> {
+        let parts = self.parts(p, project)?;
+        let Some(found) = parts
+            .iter()
+            .flat_map(|x| &x.links)
+            .find(|e| e.id == edge)
+            .cloned()
+        else {
+            return Err(SesError::NotFound(
+                "That link is not in this project's graph.".into(),
+            ));
+        };
+        let (_, decls) = self.declarations();
+        let Some(decl) = decls.iter().find(|d| d.covers(&found.kind)) else {
+            return Err(SesError::Invalid(format!(
+                "No suite owns {} links.",
+                found.kind
+            )));
+        };
+        self.owner(&decl.suite, &found.kind)?
+            .unlink(p, project, &found)
+    }
+
+    fn owner(&self, suite: &str, kind: &str) -> SesResult<&Arc<dyn GraphSource>> {
+        self.sources
+            .iter()
+            .find(|s| s.suite() == suite && s.link_kinds().iter().any(|d| d.covers(kind)))
+            .ok_or_else(|| SesError::Invalid(format!("No suite owns {kind} links.")))
     }
 }
