@@ -32,4 +32,10 @@ pub mod kinds {
     pub const PLAN_OF: &str = "plan.of";
     /// plan (tail) - template it was started from.
     pub const FROM_TEMPLATE: &str = "plan.from_template";
+    /// task (role `task`) - anything the work is about (role `about`):
+    /// a thing, a calc, a sheet. Drawn by the node editor.
+    pub const ABOUT: &str = "work.about";
+    /// Task `before` comes before task `after`. Made from the plan's
+    /// `depends_on` for the node editor; not stored as an edge.
+    pub const DEPENDS: &str = "plan.depends";
 }

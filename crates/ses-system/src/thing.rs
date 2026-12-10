@@ -1,7 +1,7 @@
 //! A thing is one record: a kind, a level, a body, and how it is placed.
 //!
-//! The id is stable for the life of the thing. The store (a later step)
-//! keeps it as the node's id. This crate does not allocate graph nodes.
+//! The id is stable for the life of the thing. `ses-system-store` keeps it
+//! as the node's id. This crate does not allocate graph nodes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;

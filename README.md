@@ -35,6 +35,8 @@ Tests: `cargo test --workspace`.
 ```
 crates/ses-ports      traits and wire types every suite shares (no suite depends on another)
 crates/ses-system     things, kinds, relationships, flows, types, roles and views; no domain words
+crates/ses-system-store  things on the graph: one node for life, relationships and flows as edges
+crates/ses-graphview     the node editor's scene: any lens laid out by axes (no GPU, no domain)
 crates/ses-units      exact lengths (integer 1/640 mm), imperial/metric ladders, printing and typing
 crates/ses-view       drafting window maths, no GPU: camera, controls, work-plane grid, readouts, picking, snapping
 crates/ses-wgpu       drafting window GPU side (wgpu): grid shader, renderer, offscreen renders

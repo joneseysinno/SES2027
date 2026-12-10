@@ -1,0 +1,18 @@
+[package]
+name = "ses-system-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Things on the graph: one node for life, relationships and flows as edges"
+
+[dependencies]
+minicbor = { workspace = true }
+ses-ports = { workspace = true }
+ses-system = { workspace = true }
+ses-units = { workspace = true }
+
+[dev-dependencies]
+ses-graph = { workspace = true }
+tempfile = "3"

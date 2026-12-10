@@ -1,4 +1,4 @@
-# 0038 Special structural wall: one wall, typed demands, ACI 318-19
+# 0039 Special structural wall: one wall, typed demands, ACI 318-19
 
 Status: Accepted 2026-12-10
 

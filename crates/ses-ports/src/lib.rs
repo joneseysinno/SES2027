@@ -9,6 +9,7 @@ pub mod billing;
 pub mod building;
 pub mod cbor;
 pub mod changes;
+pub mod describe;
 pub mod migrate;
 pub mod directory;
 pub mod error;

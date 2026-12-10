@@ -1008,3 +1008,51 @@ async fn drafting_window_package_is_served_without_a_token() {
     let res = h.router.clone().oneshot(req).await.unwrap();
     assert_ne!(res.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_node_editor_draws_a_planned_project_and_sees_the_next_change() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (status, decls) = call(&h, Method::GET, "/api/graph/declarations", Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{decls}");
+    assert_eq!(decls["suites"], json!(["drafting", "analysis", "planning"]));
+    assert_eq!(decls["axes"][0]["id"], "suite");
+
+    let (_, templates) = call(&h, Method::GET, "/api/plan/templates", Some(&token), None).await;
+    let wood = templates[0]["id"].as_str().unwrap();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Heritage Homes", "code": "HH" }))).await;
+    let (status, plan) = call(
+        &h,
+        Method::POST,
+        "/api/plan/projects",
+        Some(&token),
+        Some(json!({
+            "project": { "code": "HH102", "name": "Graph job", "client": client["id"], "category": "Wood" },
+            "template": wood,
+            "start": "2027-01-04",
+            "leads": []
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{plan}");
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    let tasks = plan["tasks"].as_array().unwrap().len();
+    let tid = plan["tasks"][0]["id"].as_str().unwrap().to_string();
+
+    let ask = json!({ "axes": { "x": "schedule", "y": "task_status", "plane": "suite" } });
+    let path = format!("/api/graph/projects/{pid}/scene");
+    let (status, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask.clone())).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let cards = reply["scene"]["cards"].as_array().unwrap();
+    assert_eq!(cards.len(), tasks, "{reply}");
+    assert!(!reply["scene"]["wires"].as_array().unwrap().is_empty(), "tasks depend on tasks");
+    assert_eq!(reply["missing"], json!([]), "{reply}");
+    let card = |r: &Value| r["scene"]["cards"].as_array().unwrap().iter().find(|c| c["node"] == tid.as_str()).unwrap()["badge"]["text"].clone();
+    assert_eq!(card(&reply), "To do");
+
+    let (status, _) = call(&h, Method::PATCH, &format!("/api/plan/tasks/{tid}"), Some(&token), Some(json!({ "stage": "done" }))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask)).await;
+    assert_eq!(card(&reply), "Done");
+}

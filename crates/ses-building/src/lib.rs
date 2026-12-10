@@ -138,6 +138,38 @@ impl Thing {
         }
     }
 
+    /// The kind-library path for this catalog entry. The library file is
+    /// the definition; this is the typed name code uses to find it.
+    pub fn kind_path(self) -> &'static str {
+        match self {
+            Thing::Foundation => "foundation",
+            Thing::Footing => "support/footing",
+            Thing::Floor => "floor",
+            Thing::Wall => "wall",
+            Thing::Roof => "roof",
+            Thing::Beam => "system/beam",
+            Thing::PostLine => "system/post-line",
+            Thing::Header => "member/beam/header",
+            Thing::Trimmer => "member/column/trimmer",
+            Thing::King => "member/column/king",
+            Thing::Joist => "member/beam/joist",
+            Thing::Rim => "member/beam/rim",
+            Thing::Blocking => "member/blocking",
+            Thing::Stud => "member/column/stud",
+            Thing::Plate => "member/plate",
+            Thing::Truss => "member/truss",
+            Thing::Rafter => "member/beam/rafter",
+            Thing::Post => "member/column/post",
+            Thing::Opening => "void/opening",
+            Thing::Door => "filler/door",
+            Thing::Sheathing => "plate/sheathing",
+            Thing::Finish => "covering/finish",
+            Thing::Insulation => "covering/insulation",
+            Thing::Ceiling => "covering/ceiling",
+            Thing::Ply => "plate/ply",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Thing::Foundation => "Foundation",
@@ -186,6 +218,19 @@ mod tests {
             let _ = thing.rank();
             assert!(!thing.label().is_empty());
         }
+    }
+
+    #[test]
+    fn kind_paths_are_unique() {
+        let mut paths: Vec<_> = Thing::ALL.iter().map(|t| t.kind_path()).collect();
+        assert!(paths.iter().all(|p| !p.is_empty() && !p.contains(' ')));
+        paths.sort_unstable();
+        paths.dedup();
+        assert_eq!(paths.len(), Thing::ALL.len());
+        assert_eq!(Thing::Header.kind_path(), "member/beam/header");
+        assert_eq!(Thing::Beam.kind_path(), "system/beam");
+        assert_eq!(Thing::Plate.kind_path(), "member/plate");
+        assert_ne!(Thing::Sheathing.kind_path(), Thing::Plate.kind_path());
     }
 
     #[test]

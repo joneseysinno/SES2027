@@ -5315,6 +5315,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-graphview"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "ses-ports",
+]
+
+[[package]]
 name = "ses-plan-read"
 version = "0.1.0"
 dependencies = [
@@ -5354,7 +5363,10 @@ dependencies = [
  "ses-calcs",
  "ses-codes",
  "ses-graph",
+ "ses-graphview",
  "ses-ports",
+ "ses-system",
+ "ses-system-store",
  "sha2",
  "subtle",
  "suite-analysis",
@@ -5397,9 +5409,26 @@ dependencies = [
 name = "ses-system"
 version = "0.1.0"
 dependencies = [
+ "minicbor",
  "serde",
  "serde_json",
+ "ses-building",
+ "ses-graph",
+ "ses-ports",
  "ses-units",
+ "tempfile",
+]
+
+[[package]]
+name = "ses-system-store"
+version = "0.1.0"
+dependencies = [
+ "minicbor",
+ "ses-graph",
+ "ses-ports",
+ "ses-system",
+ "ses-units",
+ "tempfile",
 ]
 
 [[package]]

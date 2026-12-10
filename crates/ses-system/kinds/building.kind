@@ -1,0 +1,220 @@
+# Building kinds. A catalog entry's path is Thing::kind_path.
+# Containment is not is-a: a floor is not a building.
+# member/beam is the element a beam method checks.
+# system/beam is the beam that is its own system.
+# plate is the geometric parent of sheathing, ply and a crane mat.
+# member/plate is a wall plate.
+
+kind thing
+  name Thing
+  level system
+
+kind building
+  name Building
+  level system
+  is thing
+
+kind member
+  name Member
+  level element
+  is thing
+  face bottom
+  face top
+  face left
+  face right
+  face front
+  face back
+
+kind member/beam
+  name Beam
+  level element
+  is member
+
+kind member/beam/header
+  name Header
+  level element
+  is member/beam
+
+kind member/beam/lintel
+  name Lintel
+  level element
+  is member/beam
+
+kind member/beam/joist
+  name Joist
+  level element
+  is member/beam
+
+kind member/beam/rim
+  name Rim
+  level element
+  is member/beam
+
+kind member/beam/rafter
+  name Rafter
+  level element
+  is member/beam
+
+kind member/column
+  name Column
+  level element
+  is member
+
+kind member/column/post
+  name Post
+  level element
+  is member/column
+
+kind member/column/king
+  name King stud
+  level element
+  is member/column
+
+kind member/column/trimmer
+  name Trimmer
+  level element
+  is member/column
+
+kind member/column/stud
+  name Stud
+  level element
+  is member/column
+
+kind member/blocking
+  name Blocking
+  level element
+  is member
+
+kind member/plate
+  name Wall plate
+  level element
+  is member
+
+kind member/truss
+  name Truss
+  level element
+  is member
+
+kind plate
+  name Plate
+  level element
+  is thing
+  face bottom
+  face top
+  face left
+  face right
+  face front
+  face back
+
+kind plate/sheathing
+  name Sheathing
+  level element
+  is plate
+
+kind plate/ply
+  name Ply
+  level part
+  is plate
+
+kind plate/crane-mat
+  name Crane mat
+  level element
+  is plate
+
+kind support
+  name Support
+  level system
+  is thing
+
+kind support/footing
+  name Footing
+  level system
+  is support
+  prop form continuous|spread
+
+kind support/stem-wall
+  name Stem wall
+  level element
+  is support
+
+kind void
+  name Void
+  level element
+  is thing
+
+kind void/opening
+  name Opening
+  level element
+  is void
+
+kind filler
+  name Filler
+  level element
+  is thing
+
+kind filler/door
+  name Door
+  level element
+  is filler
+
+kind filler/window
+  name Window
+  level element
+  is filler
+
+kind covering
+  name Covering
+  level element
+  is thing
+
+kind covering/finish
+  name Finish
+  level element
+  is covering
+
+kind covering/insulation
+  name Insulation
+  level element
+  is covering
+
+kind covering/ceiling
+  name Ceiling
+  level element
+  is covering
+
+kind foundation
+  name Foundation
+  level system
+  is thing
+
+kind floor
+  name Floor
+  level system
+  is thing
+
+kind wall
+  name Wall
+  level system
+  is thing
+  face interior
+  face exterior
+  face centerline
+  face start
+  face end
+  face top
+  face bottom
+
+kind roof
+  name Roof
+  level system
+  is thing
+
+kind system/beam
+  name Beam system
+  level system
+  is thing
+
+kind system/post-line
+  name Post line
+  level system
+  is thing

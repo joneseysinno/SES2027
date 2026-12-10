@@ -1,0 +1,38 @@
+# Lifting kinds. The mat a crane bears on is plate/crane-mat in the
+# building library, so this file does not define it again. Flows and
+# types come in a later step.
+
+kind crane
+  name Crane
+  level system
+  is thing
+
+kind outrigger
+  name Outrigger
+  level element
+  is thing
+
+kind outrigger-pad
+  name Outrigger pad
+  level element
+  is thing
+
+kind spreader-bar
+  name Spreader bar
+  level element
+  is thing
+
+kind lug
+  name Lug
+  level part
+  is thing
+
+kind sling
+  name Sling
+  level element
+  is thing
+
+kind soil
+  name Soil
+  level system
+  is thing

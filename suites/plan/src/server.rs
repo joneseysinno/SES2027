@@ -8,6 +8,7 @@ mod legacy;
 
 pub use legacy::converters;
 mod templates;
+pub mod view;
 
 pub use routes::router;
 pub use service::PlanService;

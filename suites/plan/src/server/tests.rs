@@ -589,3 +589,26 @@ fn a_card_splits_its_time_by_step_and_knows_how_long_it_took() {
         .unwrap();
     assert!(reopened.task(card.id).unwrap().done_at.is_none());
 }
+
+#[test]
+fn the_plan_is_a_part_of_the_graph_view() {
+    use ses_ports::describe::GraphSource;
+
+    let w = world();
+    let (eng, _, _, plan) = wood_job(&w);
+    let project = plan.project.id;
+    let part = w.plan.part(&eng, project).unwrap();
+    assert_eq!(part.nodes.len(), plan.tasks.len());
+    let first = &plan.tasks[0];
+    let info = &part.nodes[&first.id];
+    assert_eq!(info.suite, "planning");
+    assert_eq!(info.axes["task_status"].label, "To do");
+    assert_eq!(info.axes["schedule"].label, first.start.clone().unwrap());
+    let depends: usize = plan.tasks.iter().map(|t| t.depends_on.len()).sum();
+    assert!(depends > 0);
+    assert_eq!(part.links.len(), depends);
+    let decls = w.plan.link_kinds();
+    assert!(part.links.iter().all(|e| decls.iter().any(|d| d.covers(&e.kind))));
+    // The same plan gives the same link ids.
+    assert_eq!(w.plan.part(&eng, project).unwrap().links, part.links);
+}

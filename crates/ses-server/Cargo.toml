@@ -17,6 +17,9 @@ path = "src/main.rs"
 
 [dependencies]
 ses-ports = { workspace = true, features = ["server"] }
+ses-system = { workspace = true }
+ses-system-store = { workspace = true }
+ses-graphview = { workspace = true }
 ses-graph = { workspace = true }
 ses-calcs = { workspace = true }
 ses-codes = { workspace = true }

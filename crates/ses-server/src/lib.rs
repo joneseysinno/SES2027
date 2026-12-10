@@ -7,6 +7,7 @@ pub mod api;
 pub mod assets;
 pub mod auth;
 pub mod config;
+mod graph_view;
 pub mod migrate;
 
 use std::sync::Arc;
@@ -39,10 +40,16 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
 
 /// Every space the server stores nodes in.
 pub fn all_spaces() -> Vec<ses_ports::SpaceDecl> {
-    let mut out = vec![spaces::PERSON, spaces::SESSION, spaces::PERSON_PREFS];
+    let mut out = vec![
+        spaces::PERSON,
+        spaces::SESSION,
+        spaces::PERSON_PREFS,
+        spaces::KIND_LIBRARY,
+    ];
     // Calc nodes are not a suite's: they are shared by every suite that
-    // shows calculations.
+    // shows calculations. Things are not a suite's either (ADR 0037).
     out.extend_from_slice(ses_calc_store::SPACES);
+    out.extend_from_slice(ses_system_store::SPACES);
     for suite in suites() {
         out.extend_from_slice(suite.spaces());
     }
@@ -165,12 +172,33 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Err(e) => tracing::warn!("code library higraph not read: {e}"),
     }
 
+    // Kind libraries are data in the graph (ADR 0037). The files shipped
+    // with this binary are imported once; a second start writes nothing
+    // when they are unchanged.
+    match ses_system::import_seeds(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("kind library: imported the built-in libraries ({n} graph ops)"),
+        Err(e) => tracing::warn!("kind library not imported: {e}"),
+    }
+
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
     let draft = Arc::new(
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
             .with_changes(changes.clone())
             .with_building(analysis.clone()),
+    );
+
+    // The node editor reads every suite's part of a project through one
+    // hub (ADR 0038). Things are owned by the drafting screens for now.
+    let graph_hub = Arc::new(
+        ses_graphview::GraphHub::new()
+            .with(Arc::new(ses_system_store::SystemGraph::new(
+                graph.clone(),
+                "drafting",
+            )))
+            .with(calcs.clone())
+            .with(plan.clone()),
     );
 
     let protected = Router::new()
@@ -182,6 +210,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
+        .nest("/graph", graph_view::router(graph_hub))
         .layer(from_fn_with_state(auth.clone(), api::require_auth));
 
     let api = Router::new()

@@ -1,16 +1,19 @@
 //! Kinds are data. A kind offers faces and may be another kind (`is-a`).
 //!
 //! A child inherits the faces of its parents. A cycle in `is-a` is walked
-//! once and then stopped. Step 2 stores this graph; the walk is the same.
+//! once and then stopped. The catalog stores this graph; the walk is the same.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
+
+use crate::level::Level;
 
 /// The six faces of a rectangular body, named in its own frame.
 pub const RECT_FACES: [&str; 6] = ["bottom", "top", "left", "right", "front", "back"];
 
-/// Names a kind. The library step gives this a content-addressed node.
+/// Names a kind by its path (`group/child`). The graph node is a content
+/// address of that path; this crate's walks use the path.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct KindRef(String);
@@ -41,19 +44,36 @@ impl std::fmt::Display for KindRef {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Kind {
     pub id: KindRef,
+    /// Words for a person. Empty when a test builds a kind by path only.
+    pub name: String,
+    pub level: Option<Level>,
     pub parents: Vec<KindRef>,
     /// Face names this kind adds. Inherited faces are not repeated here.
     pub faces: Vec<String>,
+    /// Faces that carry a flow.
+    pub ports: Vec<String>,
+    /// Properties such as form. Not kinds.
+    pub props: BTreeMap<String, String>,
 }
 
 impl Kind {
-    /// A kind whose body is a rectangular box, offering [`RECT_FACES`].
-    pub fn rectangular(id: impl Into<KindRef>) -> Self {
+    pub fn of(id: impl Into<KindRef>) -> Self {
         Self {
             id: id.into(),
+            name: String::new(),
+            level: None,
             parents: Vec::new(),
-            faces: RECT_FACES.iter().map(|s| (*s).to_string()).collect(),
+            faces: Vec::new(),
+            ports: Vec::new(),
+            props: BTreeMap::new(),
         }
+    }
+
+    /// A kind whose body is a rectangular box, offering [`RECT_FACES`].
+    pub fn rectangular(id: impl Into<KindRef>) -> Self {
+        let mut kind = Self::of(id);
+        kind.faces = RECT_FACES.iter().map(|s| (*s).to_string()).collect();
+        kind
     }
 }
 
@@ -125,30 +145,69 @@ impl Library {
     pub fn offers(&self, kind: &KindRef, face: &str) -> bool {
         self.faces(kind).iter().any(|f| f == face)
     }
+
+    /// A method that checks `method_kind` also checks `thing_kind` when the
+    /// thing is that kind or a descendant of it.
+    pub fn accepts(&self, method_kind: &KindRef, thing_kind: &KindRef) -> bool {
+        self.is_a(thing_kind, method_kind)
+    }
+
+    /// One library from several files. The same path may appear twice only
+    /// when both definitions are equal. Every parent must be a kind here.
+    pub fn join(parts: impl IntoIterator<Item = Library>) -> Result<Library, String> {
+        let mut kinds = Vec::new();
+        for lib in parts {
+            for kind in lib.kinds {
+                if let Some(old) = kinds.iter().find(|k: &&Kind| k.id == kind.id) {
+                    if *old != kind {
+                        return Err(format!("kind {} is defined two ways", kind.id));
+                    }
+                    continue;
+                }
+                kinds.push(kind);
+            }
+        }
+        let lib = Library { kinds };
+        lib.check()?;
+        Ok(lib)
+    }
+
+    /// Every parent names a kind in this library.
+    pub fn check(&self) -> Result<(), String> {
+        for kind in &self.kinds {
+            for parent in &kind.parents {
+                if self.get(parent).is_none() {
+                    return Err(format!(
+                        "{kind} is {parent}, which is not in the library",
+                        kind = kind.id,
+                        parent = parent
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn kin(id: &str, parent: Option<&str>, faces: &[&str]) -> Kind {
+        let mut kind = Kind::of(id);
+        if let Some(parent) = parent {
+            kind.parents.push(KindRef::new(parent));
+        }
+        kind.faces = faces.iter().map(|s| (*s).to_string()).collect();
+        kind
+    }
+
     fn lib() -> Library {
         Library::new(vec![
             Kind::rectangular("box"),
-            Kind {
-                id: KindRef::new("child"),
-                parents: vec![KindRef::new("box")],
-                faces: vec!["seam".into()],
-            },
-            Kind {
-                id: KindRef::new("left"),
-                parents: vec![KindRef::new("right")],
-                faces: vec![],
-            },
-            Kind {
-                id: KindRef::new("right"),
-                parents: vec![KindRef::new("left")],
-                faces: vec!["mark".into()],
-            },
+            kin("child", Some("box"), &["seam"]),
+            kin("left", Some("right"), &[]),
+            kin("right", Some("left"), &["mark"]),
         ])
     }
 
