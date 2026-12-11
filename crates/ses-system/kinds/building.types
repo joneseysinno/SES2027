@@ -72,7 +72,7 @@ type wall/cfs-600s-16
 type wall/masonry
   name Wall, ICF or CMU
   role $lintel member/beam/lintel
-    checked-by beam
+    checked-by concrete.beam
     feed /span_ft span
   role $opening void/opening
 

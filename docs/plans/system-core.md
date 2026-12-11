@@ -349,7 +349,7 @@ office default 2500 psi):
 | Porch roof | `$rafter`, `$beam` → `beam` |
 | Wall, 2x6 @ 16 | `$stud` → `wall_stud` (new, NDS); `$header` → `beam`; `$king`, `$trimmer` → `column`; system → `wood_shearwall` |
 | Wall, CFS 600S @ 16 | same roles, but `$stud` → `cfs_stud`, not written until `ses-cfs` has a section table: its slot shows "not run" (never a silent pass) |
-| Wall, ICF / CMU | `$lintel` → `beam` (concrete) |
+| Wall, ICF / CMU | `$lintel` → `concrete.beam` |
 | Beam (GLB, LVL) | `$beam` → `beam` |
 | Post line | `$post` → `column`; `$footing` (spread) → `foundation` |
 | Continuous footing + stem wall | `$footing` → `foundation`; `$stem` → concrete wall |

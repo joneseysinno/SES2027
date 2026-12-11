@@ -135,6 +135,10 @@ fn the_building_types_read_and_name_known_kinds() {
     let header = wall.roles.iter().find(|r| r.name == "$header").unwrap();
     assert_eq!(header.checked_by.as_deref(), Some("beam"));
     assert_eq!(header.feeds[0].source, "span");
+    let masonry = types.iter().find(|t| t.id == "wall/masonry").unwrap();
+    let lintel = masonry.roles.iter().find(|r| r.name == "$lintel").unwrap();
+    assert_eq!(lintel.checked_by.as_deref(), Some("concrete.beam"));
+    assert_eq!(lintel.feeds[0].source, "span");
 }
 
 #[test]

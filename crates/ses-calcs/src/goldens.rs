@@ -87,6 +87,57 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
         }
+        "concrete.beam" => {
+            use ses_concrete::{Bar, ConcreteBeamInput};
+            // StructurePoint / Chaallal, 25 ft simple span. d is set so the
+            // section lands on the printed 17.56 in.
+            let mut beam = ConcreteBeamInput {
+                span_ft: 25.0,
+                lintel: false,
+                b_in: 12.0,
+                h_in: 20.0,
+                bar: Bar::N9,
+                bar_count: 3.0,
+                stirrup: Bar::N3,
+                stirrup_legs: 2.0,
+                stirrup_spacing_in: 8.0,
+                fc: 4_350.0,
+                fy: 60_000.0,
+                dead_plf: 820.0,
+                live_plf: 1_000.0,
+                ..ConcreteBeamInput::default()
+            };
+            beam.cover_in = 20.0 - 17.56 - 0.375 - Bar::N9.dia() / 2.0;
+            out.push(Case::new("simply_supported", to(beam)));
+            // CMHA TEK 17-02A basement lintel, current strength factors.
+            out.push(Case::new(
+                "basement_lintel",
+                to(ConcreteBeamInput {
+                    span_ft: 101.9 / 12.0,
+                    lintel: true,
+                    bearing_in: 0.0,
+                    b_in: 7.625,
+                    h_in: 7.625,
+                    cover_in: 1.5,
+                    bar: Bar::N4,
+                    bar_count: 2.0,
+                    stirrup_legs: 0.0,
+                    stirrup_spacing_in: 0.0,
+                    fc: 4_000.0,
+                    fy: 60_000.0,
+                    dead_plf: 125.0,
+                    live_plf: 300.0,
+                    wall_above_in: 16.0,
+                    wall_psf: 0.0,
+                    self_weight_plf: 61.0,
+                    running_bond: true,
+                    bearing_held: true,
+                    control_joint: false,
+                    jambs_take_thrust: true,
+                    ..ConcreteBeamInput::default()
+                }),
+            ));
+        }
         "wall_stud" => {
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
             use ses_wood::{Nominal, Species, stud::StudInput};

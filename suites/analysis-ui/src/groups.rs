@@ -59,6 +59,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     // The combined criteria id redirects to the site sheet; not a ribbon button.
     (ses_criteria::ID, SheetGroup::DesignCriteria, false),
     (calc_members::beam::ID, SheetGroup::Gravity, false),
+    (calc_members::concrete_beam::ID, SheetGroup::Gravity, true),
     (calc_members::column::ID, SheetGroup::Gravity, false),
     (calc_wood_lateral::diaphragm::ID, SheetGroup::Lateral, true),
     (calc_wood_lateral::shearwall::ID, SheetGroup::Lateral, true),

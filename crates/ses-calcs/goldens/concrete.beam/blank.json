@@ -1,0 +1,173 @@
+{
+  "method": "concrete.beam",
+  "version": "1.0.0",
+  "input": {
+    "b_in": 12.0,
+    "bar": "N8",
+    "bar_count": 3.0,
+    "bearing_held": true,
+    "bearing_in": 4.0,
+    "control_joint": false,
+    "cover_in": 1.5,
+    "dead_plf": 1000.0,
+    "fc": 4000.0,
+    "fy": 60000.0,
+    "h_in": 24.0,
+    "jambs_take_thrust": true,
+    "lintel": false,
+    "live_plf": 600.0,
+    "running_bond": true,
+    "self_weight_plf": 0.0,
+    "span_ft": 20.0,
+    "stirrup": "N3",
+    "stirrup_legs": 2.0,
+    "stirrup_spacing_in": 8.0,
+    "wall_above_in": 0.0,
+    "wall_psf": 0.0
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "seismic": null,
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null
+      },
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "a_in": 3.485294117647059,
+      "arching": false,
+      "as_in2": 2.37,
+      "as_min_in2": 0.865,
+      "c_in": 4.100346020761246,
+      "clear_in": 240.0,
+      "d_in": 21.625,
+      "deep": false,
+      "deep_ratio": 0.4,
+      "deflection_in": 0.5413800027806773,
+      "deflection_limit_in": 1.0,
+      "deflection_ratio": 0.5413800027806773,
+      "et": 0.012821835443037973,
+      "flexure_ratio": 0.5093251441839562,
+      "ie_in4": 5709.076784562343,
+      "mn_kip_ft": 235.60588235294117,
+      "mu_kip_ft": 108.0,
+      "notes": [
+        "Simply supported. Shear is taken at d from the inside face of the bearing.",
+        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.",
+        "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.",
+        "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.",
+        "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged."
+      ],
+      "phi_flexure": 0.9,
+      "phi_mn_kip_ft": 212.04529411764705,
+      "phi_vn_kip": 51.379269084410836,
+      "shear_ok": true,
+      "shear_ratio": 0.34464289421689526,
+      "span_in": 240.0,
+      "steel_ratio": 0.3649789029535865,
+      "strain_ok": true,
+      "strain_ratio": 0.3119678159784782,
+      "vc_kip": 32.82444211254777,
+      "vs_kip": 35.68125,
+      "vu_kip": 17.7075,
+      "wu_plf": 2160.0
+    },
+    "governing": [
+      {
+        "label": "Flexure",
+        "ratio": 0.5093251441839562,
+        "ok": true
+      },
+      {
+        "label": "Shear",
+        "ratio": 0.34464289421689526,
+        "ok": true
+      },
+      {
+        "label": "Minimum steel",
+        "ratio": 0.3649789029535865,
+        "ok": true
+      },
+      {
+        "label": "Tensile strain",
+        "ratio": 0.3119678159784782,
+        "ok": true
+      },
+      {
+        "label": "Deflection",
+        "ratio": 0.5413800027806773,
+        "ok": true
+      },
+      {
+        "label": "Deep beam",
+        "ratio": 0.4,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}

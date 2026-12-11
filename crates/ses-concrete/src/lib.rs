@@ -1,6 +1,7 @@
 //! ACI 318-19 concrete section capacity, organized by behavior.
 
 pub mod axial;
+pub mod beam;
 pub mod detailing;
 pub mod flexure;
 pub mod rebar;
@@ -14,9 +15,10 @@ use ses_check::{
 };
 
 pub use axial::phi_pn_max;
-pub use flexure::{RectSection, WhitneyResult, phi_mn_rect};
+pub use beam::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
+pub use flexure::{RectSection, WhitneyResult, as_min, phi_mn_rect};
 pub use rebar::{Bar, Layer};
-pub use shear::{phi_vc_one_way, phi_vc_punching};
+pub use shear::{OneWayShear, OneWayShearResult, lambda_s, one_way_shear, phi_vc_one_way, phi_vc_punching};
 
 /// Elastic modulus of reinforcement, psi (ACI 318-19 20.2.2.2).
 pub const ES: f64 = 29_000_000.0;
@@ -29,7 +31,9 @@ impl BeamMaterial for Concrete {
     }
 
     fn design_beam(&self, demand: &BeamDemand) -> Vec<BeamOption> {
-        // Trial: 12×24 beam, 3#5 bottom, fc'=4000, fy=60 ksi.
+        // Trial section for the multi-material design aid. The concrete beam
+        // check is `concrete.beam`, not this 12×24 option.
+        // 12×24, 3#5 bottom, f′c = 4000 psi, fy = 60 ksi.
         let b = 12.0;
         let h = 24.0;
         let cover = 1.5;

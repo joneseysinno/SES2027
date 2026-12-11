@@ -1,0 +1,693 @@
+//! Simply supported rectangular beam, and a lintel as that beam with opening loads.
+//!
+//! ACI 318-19. A deep member (clear span / h of 4 or less) is reported and
+//! is not given φMn as its design strength. A coupling beam in a special
+//! wall is a different check.
+
+use serde::{Deserialize, Serialize};
+
+use crate::ES;
+use crate::flexure::{RectSection, as_min, phi_mn_rect};
+use crate::rebar::Bar;
+use crate::shear::{OneWayShear, one_way_shear};
+
+/// What the sheet checks.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConcreteBeamInput {
+    /// Center-to-center span, ft. For a lintel this is the clear opening plus one bearing length.
+    pub span_ft: f64,
+    /// Opening lintel. Self-weight, wall load, and arching apply.
+    #[serde(default)]
+    pub lintel: bool,
+    /// Bearing at each end, in. Used when `lintel` is on. Clear span is `span` minus this length.
+    #[serde(default)]
+    pub bearing_in: f64,
+    pub b_in: f64,
+    pub h_in: f64,
+    pub cover_in: f64,
+    pub bar: Bar,
+    pub bar_count: f64,
+    pub stirrup: Bar,
+    /// Legs in one stirrup.
+    pub stirrup_legs: f64,
+    /// Center-to-center spacing, in. Zero means no stirrups.
+    pub stirrup_spacing_in: f64,
+    pub fc: f64,
+    pub fy: f64,
+    /// Superimposed dead, plf. A lintel's own weight is added separately.
+    pub dead_plf: f64,
+    pub live_plf: f64,
+    /// Masonry above the member, in.
+    #[serde(default)]
+    pub wall_above_in: f64,
+    /// Weight of that masonry, psf.
+    #[serde(default)]
+    pub wall_psf: f64,
+    /// Lintel weight, plf. Zero means b·h/144 × 150.
+    #[serde(default)]
+    pub self_weight_plf: f64,
+    #[serde(default)]
+    pub running_bond: bool,
+    #[serde(default)]
+    pub bearing_held: bool,
+    /// A control joint beside the opening. Arching is then off.
+    #[serde(default)]
+    pub control_joint: bool,
+    #[serde(default)]
+    pub jambs_take_thrust: bool,
+}
+
+impl Default for ConcreteBeamInput {
+    fn default() -> Self {
+        Self {
+            span_ft: 20.0,
+            lintel: false,
+            bearing_in: 4.0,
+            b_in: 12.0,
+            h_in: 24.0,
+            cover_in: 1.5,
+            bar: Bar::N8,
+            bar_count: 3.0,
+            stirrup: Bar::N3,
+            stirrup_legs: 2.0,
+            stirrup_spacing_in: 8.0,
+            fc: 4_000.0,
+            fy: 60_000.0,
+            dead_plf: 1_000.0,
+            live_plf: 600.0,
+            wall_above_in: 0.0,
+            wall_psf: 0.0,
+            self_weight_plf: 0.0,
+            running_bond: true,
+            bearing_held: true,
+            control_joint: false,
+            jambs_take_thrust: true,
+        }
+    }
+}
+
+/// The check, in the units a sheet shows.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConcreteBeamResult {
+    pub span_in: f64,
+    pub clear_in: f64,
+    pub d_in: f64,
+    pub as_in2: f64,
+    pub a_in: f64,
+    pub c_in: f64,
+    pub et: f64,
+    pub phi_flexure: f64,
+    pub mn_kip_ft: f64,
+    pub phi_mn_kip_ft: f64,
+    pub mu_kip_ft: f64,
+    pub as_min_in2: f64,
+    pub vc_kip: f64,
+    pub vs_kip: f64,
+    pub phi_vn_kip: f64,
+    pub vu_kip: f64,
+    pub wu_plf: f64,
+    pub ie_in4: f64,
+    pub deflection_in: f64,
+    pub deflection_limit_in: f64,
+    pub arching: bool,
+    pub deep: bool,
+    pub flexure_ratio: f64,
+    pub shear_ratio: f64,
+    pub steel_ratio: f64,
+    pub strain_ratio: f64,
+    pub deflection_ratio: f64,
+    pub deep_ratio: f64,
+    pub strain_ok: bool,
+    pub shear_ok: bool,
+    pub notes: Vec<String>,
+}
+
+/// Immediate deflection of a uniform simple span. Lengths in inches, load in plf.
+///
+/// Ec is Eq. 19.2.2.1a at 150 pcf. Ie is the Bischoff form in Table 24.2.3.5,
+/// which replaced the older cubic.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ImmediateDeflection {
+    pub ec: f64,
+    pub fr: f64,
+    pub ig: f64,
+    pub mcr: f64,
+    pub ma: f64,
+    pub n: f64,
+    pub rho: f64,
+    pub c: f64,
+    pub icr: f64,
+    pub ie: f64,
+    pub immediate_in: f64,
+}
+
+pub fn long_term_factor(xi: f64, rho_prime: f64) -> f64 {
+    xi / (1.0 + 50.0 * rho_prime.max(0.0))
+}
+
+pub fn immediate_deflection(
+    b: f64,
+    h: f64,
+    d: f64,
+    as_: f64,
+    fc: f64,
+    span_in: f64,
+    w_plf: f64,
+) -> ImmediateDeflection {
+    let wc: f64 = 150.0;
+    let ec = wc.powf(1.5) * 33.0 * fc.max(0.0).sqrt();
+    let fr = 7.5 * fc.max(0.0).sqrt();
+    let ig = b * h.powi(3) / 12.0;
+    let yt = h / 2.0;
+    let mcr = if yt > 0.0 { fr * ig / yt } else { 0.0 };
+    let ma = uniform_moment_lb_in(w_plf, span_in);
+    let n = if ec > 0.0 { ES / ec } else { 0.0 };
+    let rho = if b * d > 0.0 { as_ / (b * d) } else { 0.0 };
+    let np = n * rho;
+    let c = if np > 0.0 {
+        np * d * ((1.0 + 2.0 / np).sqrt() - 1.0)
+    } else {
+        0.0
+    };
+    let icr = b * c.powi(3) / 3.0 + n * as_ * (d - c).powi(2);
+    let ie = if ma <= (2.0 / 3.0) * mcr || icr <= 0.0 {
+        ig
+    } else {
+        let k = (2.0 / 3.0 * mcr / ma).powi(2) * (1.0 - icr / ig);
+        (icr / (1.0 - k)).min(ig)
+    };
+    let w_per_in = w_plf / 12.0;
+    let immediate_in = if ec > 0.0 && ie > 0.0 {
+        5.0 * w_per_in * span_in.powi(4) / (384.0 * ec * ie)
+    } else {
+        0.0
+    };
+    ImmediateDeflection {
+        ec,
+        fr,
+        ig,
+        mcr,
+        ma,
+        n,
+        rho,
+        c,
+        icr,
+        ie,
+        immediate_in,
+    }
+}
+
+fn uniform_moment_lb_in(w_plf: f64, span_in: f64) -> f64 {
+    w_plf * span_in * span_in / 96.0
+}
+
+fn uniform_shear_lb(w_plf: f64, span_in: f64, x_in: f64) -> f64 {
+    let r = w_plf * span_in / 24.0;
+    let x = x_in.clamp(0.0, span_in / 2.0);
+    (r - w_plf * x / 12.0).max(0.0)
+}
+
+fn triangle_moment_lb_in(w_peak_plf: f64, span_in: f64) -> f64 {
+    w_peak_plf * span_in * span_in / 144.0
+}
+
+fn triangle_shear_lb(w_peak_plf: f64, span_in: f64, x_in: f64) -> f64 {
+    if span_in <= 0.0 {
+        return 0.0;
+    }
+    let r = w_peak_plf * span_in / 48.0;
+    let x = x_in.clamp(0.0, span_in / 2.0);
+    (r - w_peak_plf * x * x / (12.0 * span_in)).max(0.0)
+}
+
+fn effective_depth(h: f64, cover: f64, stirrup: Option<Bar>, bar: Bar) -> f64 {
+    let stir = stirrup.map(|b| b.dia()).unwrap_or(0.0);
+    h - cover - stir - bar.dia() / 2.0
+}
+
+struct Parts {
+    span_in: f64,
+    clear_in: f64,
+    arching: bool,
+    deep: bool,
+    deep_ratio: f64,
+    mu: f64,
+    vu: f64,
+    wu: f64,
+    w_service: f64,
+    w_sustained: f64,
+}
+
+fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
+    if !(input.span_ft.is_finite() && input.span_ft > 0.0) {
+        return Err("Span must be greater than zero.".into());
+    }
+    let span_in = input.span_ft * 12.0;
+    let bearing = if input.lintel {
+        input.bearing_in.max(0.0)
+    } else {
+        0.0
+    };
+    if bearing >= span_in {
+        return Err("Bearing is longer than the span.".into());
+    }
+    let clear_in = span_in - bearing;
+    let deep = input.h_in > 0.0 && clear_in / input.h_in <= 4.0;
+    let depth_ratio = if input.h_in > 0.0 {
+        clear_in / input.h_in
+    } else {
+        0.0
+    };
+    let deep_ratio = if deep {
+        (4.0 / depth_ratio.max(1e-6)).max(1.001)
+    } else if depth_ratio > 0.0 {
+        4.0 / depth_ratio
+    } else {
+        0.0
+    };
+
+    let self_weight = if input.lintel {
+        if input.self_weight_plf > 0.0 {
+            input.self_weight_plf
+        } else {
+            input.b_in * input.h_in / 144.0 * 150.0
+        }
+    } else {
+        0.0
+    };
+    let arching = input.lintel
+        && input.running_bond
+        && input.bearing_held
+        && !input.control_joint
+        && input.jambs_take_thrust
+        && input.wall_above_in + 1e-9 >= span_in / 2.0 + 8.0;
+
+    let (dead_uniform, live, w_peak) = if arching {
+        let peak = input.wall_psf.max(0.0) * (span_in / 2.0) / 12.0;
+        (self_weight, 0.0, peak)
+    } else {
+        let wall = if input.lintel {
+            input.wall_psf.max(0.0) * input.wall_above_in.max(0.0) / 12.0
+        } else {
+            0.0
+        };
+        (
+            self_weight + wall + input.dead_plf.max(0.0),
+            input.live_plf.max(0.0),
+            0.0,
+        )
+    };
+
+    let x = bearing / 2.0 + d;
+    let mu_service =
+        uniform_moment_lb_in(dead_uniform + live, span_in) + triangle_moment_lb_in(w_peak, span_in);
+    let mu_dead =
+        uniform_moment_lb_in(dead_uniform, span_in) + triangle_moment_lb_in(w_peak, span_in);
+    let mu = 1.2 * mu_dead + 1.6 * uniform_moment_lb_in(live, span_in);
+    let vu = 1.2
+        * (uniform_shear_lb(dead_uniform, span_in, x) + triangle_shear_lb(w_peak, span_in, x))
+        + 1.6 * uniform_shear_lb(live, span_in, x);
+    let wu = if span_in > 0.0 {
+        mu * 96.0 / (span_in * span_in)
+    } else {
+        0.0
+    };
+    let w_service = if span_in > 0.0 {
+        mu_service * 96.0 / (span_in * span_in)
+    } else {
+        0.0
+    };
+    let w_sustained = if span_in > 0.0 {
+        mu_dead * 96.0 / (span_in * span_in)
+    } else {
+        0.0
+    };
+    Ok(Parts {
+        span_in,
+        clear_in,
+        arching,
+        deep,
+        deep_ratio,
+        mu,
+        vu,
+        wu,
+        w_service,
+        w_sustained,
+    })
+}
+
+pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, String> {
+    if !(input.b_in > 0.0 && input.h_in > 0.0) {
+        return Err("Width and height must be greater than zero.".into());
+    }
+    if !(input.fc > 0.0 && input.fy > 0.0) {
+        return Err("f′c and fy must be greater than zero.".into());
+    }
+    if !(input.bar_count.is_finite() && input.bar_count > 0.0) {
+        return Err("Enter at least one tension bar.".into());
+    }
+    let stirrups = input.stirrup_spacing_in > 0.0 && input.stirrup_legs > 0.0;
+    let d = effective_depth(
+        input.h_in,
+        input.cover_in,
+        stirrups.then_some(input.stirrup),
+        input.bar,
+    );
+    if d <= 0.0 {
+        return Err("Effective depth is not positive. Use less cover or a deeper section.".into());
+    }
+    let as_ = input.bar_count * input.bar.area();
+    let parts = demand(input, d)?;
+    let flex = phi_mn_rect(RectSection {
+        b: input.b_in,
+        d,
+        as_,
+        fc: input.fc,
+        fy: input.fy,
+        pu: 0.0,
+    });
+    let amin = as_min(input.b_in, d, input.fc, input.fy);
+    let av = if stirrups {
+        input.stirrup_legs * input.stirrup.area()
+    } else {
+        0.0
+    };
+    let shear = one_way_shear(OneWayShear {
+        bw: input.b_in,
+        d,
+        h: input.h_in,
+        fc: input.fc,
+        fyt: input.fy,
+        as_,
+        av,
+        spacing: if stirrups {
+            input.stirrup_spacing_in
+        } else {
+            0.0
+        },
+        lambda: 1.0,
+        vu: parts.vu,
+    });
+    let full = immediate_deflection(
+        input.b_in,
+        input.h_in,
+        d,
+        as_,
+        input.fc,
+        parts.span_in,
+        parts.w_service,
+    );
+    let sustained = immediate_deflection(
+        input.b_in,
+        input.h_in,
+        d,
+        as_,
+        input.fc,
+        parts.span_in,
+        parts.w_sustained,
+    );
+    let lambda_dt = long_term_factor(2.0, 0.0);
+    let deflection = full.immediate_in + lambda_dt * sustained.immediate_in;
+    let limit = parts.span_in / 240.0;
+    let flexure_ratio = if flex.phi_mn > 0.0 {
+        (parts.mu / 12.0) / flex.phi_mn
+    } else {
+        f64::INFINITY
+    };
+    let steel_ratio = if as_ > 0.0 { amin / as_ } else { f64::INFINITY };
+    let strain_ratio = if flex.et > 0.0 {
+        0.004 / flex.et
+    } else {
+        f64::INFINITY
+    };
+    let deflection_ratio = if limit > 0.0 {
+        deflection / limit
+    } else {
+        f64::INFINITY
+    };
+
+    let mut notes = vec![
+        "Simply supported. Shear is taken at d from the inside face of the bearing.".into(),
+        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.".into(),
+        if shear.equation_a {
+            "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.".into()
+        } else {
+            "Stirrups are below Av,min, so Vc is 8 λs λ (ρw)^(1/3) √f′c bw d.".into()
+        },
+        "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.".into(),
+        "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged.".into(),
+    ];
+    if input.lintel && parts.arching {
+        notes.push(
+            "Arching is assumed. The lintel carries its weight and the triangular wall load. Superimposed floor and roof loads are omitted.".into(),
+        );
+    } else if input.lintel {
+        notes.push(
+            "Arching is not assumed. The lintel carries its weight, the wall above the opening, and the superimposed loads.".into(),
+        );
+    }
+    if parts.deep {
+        notes.push(
+            "Clear span / h is 4 or less. ACI 9.9 designs this by strut-and-tie. φMn is reported and is not the design strength.".into(),
+        );
+    }
+    if !flex.strain_ok {
+        notes.push(
+            "Net tensile strain is under 0.004, so 9.3.3.1 does not allow this as a beam.".into(),
+        );
+    }
+
+    Ok(ConcreteBeamResult {
+        span_in: parts.span_in,
+        clear_in: parts.clear_in,
+        d_in: d,
+        as_in2: as_,
+        a_in: flex.a,
+        c_in: flex.c,
+        et: flex.et,
+        phi_flexure: flex.phi,
+        mn_kip_ft: flex.mn / 1_000.0,
+        phi_mn_kip_ft: flex.phi_mn / 1_000.0,
+        mu_kip_ft: parts.mu / 12.0 / 1_000.0,
+        as_min_in2: amin,
+        vc_kip: shear.vc / 1_000.0,
+        vs_kip: shear.vs / 1_000.0,
+        phi_vn_kip: shear.phi_vn / 1_000.0,
+        vu_kip: parts.vu / 1_000.0,
+        wu_plf: parts.wu,
+        ie_in4: full.ie,
+        deflection_in: deflection,
+        deflection_limit_in: limit,
+        arching: parts.arching,
+        deep: parts.deep,
+        flexure_ratio,
+        shear_ratio: shear.ratio,
+        steel_ratio,
+        strain_ratio,
+        deflection_ratio,
+        deep_ratio: parts.deep_ratio,
+        strain_ok: flex.strain_ok,
+        shear_ok: shear.ok,
+        notes,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn near(got: f64, expect: f64, tol: f64) {
+        assert!(
+            (got - expect).abs() <= tol,
+            "{got} is not within {tol} of {expect}"
+        );
+    }
+
+    /// Demands on a 25 ft span. φVc is pinned in the shear tests.
+    ///
+    /// StructurePoint, "Simply Supported Reinforced Concrete Beam Analysis
+    /// and Design (ACI 318-14)," after Chaallal. DL = 0.82 kip/ft,
+    /// LL = 1.00 kip/ft, L = 25 ft, d = 17.56 in. The example prints
+    /// wu = 2.58 kip/ft, Mu = 201.88 kip-ft, support Vu = 32.3 kip, and
+    /// Vu at d = 28.52 kip. wu is 1.2×0.82 + 1.6×1.00 = 2.584 kip/ft before
+    /// they round it. Self-weight is already outside DL, and this check does
+    /// not add it for a beam.
+    #[test]
+    fn structurepoint_simple_span_demands() {
+        let mut input = ConcreteBeamInput {
+            span_ft: 25.0,
+            lintel: false,
+            b_in: 12.0,
+            h_in: 20.0,
+            cover_in: 1.5,
+            bar: Bar::N9,
+            bar_count: 3.0,
+            stirrup: Bar::N3,
+            stirrup_legs: 2.0,
+            stirrup_spacing_in: 8.0,
+            fc: 4_350.0,
+            fy: 60_000.0,
+            dead_plf: 820.0,
+            live_plf: 1_000.0,
+            ..ConcreteBeamInput::default()
+        };
+        // Their d is 17.56 in. Cover is set so this section lands on it:
+        // d = 20 - cover - 0.375 - 1.128/2.
+        input.cover_in = 20.0 - 17.56 - 0.375 - Bar::N9.dia() / 2.0;
+        let r = check_beam(&input).unwrap();
+        near(r.d_in, 17.56, 0.01);
+        near(r.wu_plf / 1_000.0, 2.584, 0.001);
+        near(r.mu_kip_ft, 201.88, 0.05);
+        let support_vu = 2.584 * 25.0 / 2.0;
+        near(support_vu, 32.3, 0.05);
+        near(r.vu_kip, 28.52, 0.05);
+    }
+
+    /// Service-load deflection of the basement lintel. Strength factors differ.
+    ///
+    /// CMHA TEK 17-02A, Design Example, written to ACI 318-99. Opening 96 in.,
+    /// an 8 in. lintel (7.625 in. actual), two No. 4 bars, d = 5.88 in.
+    /// Service loads are LL = 300 plf and D = 186 plf (floor 75, lintel 61,
+    /// bond beam 50). The note's span is the clear opening plus d, 101.9 in.
+    /// Arching does not apply. Its Mu = 83,328 lb-in and Vu = 2,893 lb use
+    /// 1.4D + 1.7L, so this check does not pin them.
+    ///
+    /// The mechanics that 318-19 kept are pinned within the note's rounding:
+    /// Ec = 3,834,000 psi, fr = 474 psi, Ig = 282 in⁴, Mcr = 35,083 lb-in,
+    /// Ma = 52,567 lb-in, c = 1.80 in., Icr = 65.4 in⁴. ξ = 2 when ρ′ = 0.
+    /// The printed Ie = 130 in⁴, Δ = 0.114 in., and total Δ = 0.342 in. are
+    /// the 318-99 cubic applied to the whole service load. Table 24.2.3.5
+    /// uses the Bischoff form, so those three numbers are not pinned. This
+    /// Ie is 76.85 in⁴ and the immediate deflection is 0.193 in.
+    #[test]
+    fn cmha_17_02a_deflection_mechanics() {
+        let d = immediate_deflection(7.625, 7.625, 5.88, 0.40, 4_000.0, 101.9, 486.0);
+        near(d.ec, 3_834_000.0, 1_000.0);
+        near(d.fr, 474.0, 1.0);
+        near(d.ig, 282.0, 1.0);
+        near(d.mcr, 35_083.0, 50.0);
+        near(d.ma, 52_567.0, 10.0);
+        near(d.c, 1.80, 0.02);
+        near(d.icr, 65.4, 0.4);
+        near(d.ie, 76.85, 0.1);
+        near(d.immediate_in, 0.193, 0.002);
+        near(long_term_factor(2.0, 0.0), 2.0, 1e-12);
+        let branson = {
+            let ratio = (d.mcr / d.ma).powi(3);
+            ratio * d.ig + (1.0 - ratio) * d.icr
+        };
+        near(branson, 130.0, 1.0);
+        assert!((d.ie - 130.0).abs() > 40.0);
+    }
+
+    /// The same lintel under 1.2D + 1.6L. The note's factored Mu is not this Mu.
+    #[test]
+    fn cmha_17_02a_strength_uses_current_factors() {
+        let input = ConcreteBeamInput {
+            span_ft: 101.9 / 12.0,
+            lintel: true,
+            bearing_in: 0.0,
+            b_in: 7.625,
+            h_in: 7.625,
+            cover_in: 1.5,
+            bar: Bar::N4,
+            bar_count: 2.0,
+            stirrup_legs: 0.0,
+            stirrup_spacing_in: 0.0,
+            fc: 4_000.0,
+            fy: 60_000.0,
+            dead_plf: 125.0,
+            live_plf: 300.0,
+            wall_above_in: 16.0,
+            wall_psf: 0.0,
+            self_weight_plf: 61.0,
+            running_bond: true,
+            bearing_held: true,
+            control_joint: false,
+            jambs_take_thrust: true,
+            ..ConcreteBeamInput::default()
+        };
+        let r = check_beam(&input).unwrap();
+        assert!(!r.arching, "the wall above is less than L/2");
+        assert!(!r.deep);
+        near(r.mu_kip_ft, 6.338, 0.02);
+        let printed_kip_ft = 83_328.0 / 12_000.0;
+        assert!((r.mu_kip_ft - printed_kip_ft).abs() > 0.4);
+        assert!((r.vu_kip - 2.893).abs() > 0.1);
+    }
+
+    /// Arching load shape. No masonry capacity is pinned.
+    ///
+    /// CMHA TEK 17-01D, Case 1. The effective span is 5.67 ft: a 5.33 ft clear
+    /// opening plus 4 in. of bearing, center to center. Arching is on when the
+    /// wall above is at least L/2 + 8 in., the masonry is running bond, the
+    /// bearing is held, no control joint sits beside the opening, and the jambs
+    /// can take the thrust. The lintel then carries the triangular wall weight
+    /// and the superimposed load is omitted. The note designs a masonry lintel
+    /// by allowable stress. This test checks the load shape only.
+    #[test]
+    fn cmha_17_01d_arching_drops_superimposed_load() {
+        let span_ft = 5.33 + 4.0 / 12.0;
+        near(span_ft, 5.67, 0.01);
+        let base = ConcreteBeamInput {
+            span_ft,
+            lintel: true,
+            bearing_in: 4.0,
+            b_in: 7.625,
+            h_in: 8.0,
+            cover_in: 1.5,
+            bar: Bar::N4,
+            bar_count: 2.0,
+            stirrup_spacing_in: 0.0,
+            stirrup_legs: 0.0,
+            fc: 4_000.0,
+            fy: 60_000.0,
+            dead_plf: 200.0,
+            live_plf: 400.0,
+            wall_above_in: 48.0,
+            wall_psf: 80.0,
+            self_weight_plf: 61.0,
+            running_bond: true,
+            bearing_held: true,
+            control_joint: false,
+            jambs_take_thrust: true,
+            ..ConcreteBeamInput::default()
+        };
+        let arched = check_beam(&base).unwrap();
+        assert!(arched.arching);
+        let mut bare = base.clone();
+        bare.dead_plf = 0.0;
+        bare.live_plf = 0.0;
+        let wall_only = check_beam(&bare).unwrap();
+        near(arched.mu_kip_ft, wall_only.mu_kip_ft, 0.001);
+        let mut short = base.clone();
+        short.wall_above_in = 30.0;
+        let full = check_beam(&short).unwrap();
+        assert!(!full.arching);
+        assert!(full.mu_kip_ft > arched.mu_kip_ft);
+    }
+
+    /// A short lintel is a deep beam. φMn is not treated as the design strength.
+    #[test]
+    fn short_lintel_is_a_deep_beam() {
+        let input = ConcreteBeamInput {
+            span_ft: 2.0,
+            lintel: true,
+            bearing_in: 0.0,
+            b_in: 8.0,
+            h_in: 16.0,
+            bar: Bar::N5,
+            bar_count: 2.0,
+            stirrup_spacing_in: 0.0,
+            dead_plf: 100.0,
+            live_plf: 100.0,
+            self_weight_plf: 50.0,
+            wall_above_in: 0.0,
+            ..ConcreteBeamInput::default()
+        };
+        let r = check_beam(&input).unwrap();
+        assert!(r.deep);
+        assert!(r.deep_ratio > 1.0);
+        assert!(r.clear_in / input.h_in <= 4.0);
+    }
+}
