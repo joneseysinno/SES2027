@@ -132,7 +132,6 @@ q seismic.hn | ft | Structural height
 q seismic.r | | Response modification coefficient
 q seismic.omega0 | | Overstrength factor
 q seismic.cd | | Deflection amplification factor
-q seismic.cs | | Seismic response coefficient
 q seismic.rho | | Redundancy factor
 q seismic.base_shear | kips | Seismic base shear
 q seismic.weight | kips | Effective seismic weight

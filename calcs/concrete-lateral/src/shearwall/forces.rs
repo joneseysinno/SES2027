@@ -1,39 +1,67 @@
-//! Turn a top force, or a diaphragm line, into the base demand and the
-//! forces in each pier and lintel.
+//! Turn typed forces, or a diaphragm line, into load cases, the base
+//! demand of each, and the forces in each pier and lintel.
 
 use serde_json::Value;
 use ses_concrete::rebar::Bar;
 use ses_concrete::wall::{
-    BarAt, Cantilever, ConcreteSlice, LintelStm, LintelStmInput, RectOpening, SectionStrength,
-    ShearInput, demand_ratio, finite, lintel_stm, net_wall, opening_forces, section_at,
-    shear_report, solid_elevation,
+    BarAt, Cantilever, ConcreteSlice, LintelStm, LintelStmInput, OpeningForces, PierForce,
+    RectOpening, SectionStrength, ShearInput, demand_ratio, finite, lintel_stm, net_wall,
+    opening_forces, section_at, shear_report, solid_elevation,
 };
 
-use super::{LoadSource, SpecialWallInput, count};
+use super::{LoadKind, LoadSource, SpecialWallInput, count};
 
-/// What the diagram and the opening free body produced.
-pub struct Resolved {
-    pub demand_name: String,
-    pub pu_lb: f64,
+/// One lateral force of a case, as the free body diagram draws it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AppliedForce {
+    pub name: String,
+    pub kips: f64,
+    pub height_in: f64,
+    pub note: String,
+}
+
+/// One load type acting alone, and what it does to the wall.
+pub struct LoadCase {
+    pub name: String,
+    pub kind: LoadKind,
+    pub forces: Vec<AppliedForce>,
+    /// Cs times the net concrete weight, lb. Seismic case only.
+    pub cs_w_lb: f64,
+    /// Shear and moment at the wall station, lb and lb-in.
     pub vu_lb: f64,
     pub mu_lb_in: f64,
-    /// The full wall exists at this elevation. When it does not, the pier
-    /// checks are the section and this demand is only the reinforcement.
+    pub cut: OpeningForces,
+}
+
+/// Everything the loads settle before any reinforcement is chosen.
+pub struct Loads {
+    pub cases: Vec<LoadCase>,
+    pub pu_lb: f64,
+    /// A horizontal cut of the wall is solid at `y_station`; that section is
+    /// checked. When it is not, the piers and lintels are the section.
     pub full_section: bool,
-    pub top_vu_kips: f64,
-    pub load_height_ft: f64,
+    pub y_station_in: f64,
     pub weight_kips: f64,
-    pub seismic_kips: f64,
-    pub y_cg_ft: f64,
-    pub load_note: String,
+    pub y_cg_in: f64,
+    pub notes: Vec<String>,
     pub warnings: Vec<String>,
-    pub segments: Vec<CheckedSegment>,
+}
+
+/// What the loads say about the web: the inputs of the minimum design.
+pub struct Facts {
+    pub vu_wall_lb: f64,
+    /// Vu ≤ Acv λ √f′c for the wall (when a solid cut exists) and every
+    /// pier: Table 11.6.1 may replace 0.0025 (18.10.2.1).
+    pub low_shear: bool,
+    pub two_required: bool,
+    pub two_reason: String,
 }
 
 pub struct CheckedSegment {
     pub name: String,
     pub role: String,
     pub shape: String,
+    pub case: String,
     pub length_in: f64,
     pub vu_kips: f64,
     pub mu_kip_ft: f64,
@@ -44,6 +72,11 @@ pub struct CheckedSegment {
     pub flexure_ratio: f64,
     pub shear_ratio: f64,
     pub axial_ratio: f64,
+    /// 18.10.2.2 for a pier that is a wall segment: demand / the limit that
+    /// asks for two curtains. Zero when two curtains are provided.
+    pub curtain_ratio: f64,
+    /// 18.10.6.3 at the pier edge: σ / 0.2 f′c. Zero for a wall pier and a lintel.
+    pub edge_ratio: f64,
     pub note: String,
     /// Where the segment is in the wall, inches from the left end and base.
     pub x0: f64,
@@ -54,26 +87,39 @@ pub struct CheckedSegment {
     pub stm: Option<LintelStm>,
 }
 
+impl CheckedSegment {
+    fn worst(&self) -> f64 {
+        self.flexure_ratio
+            .max(self.shear_ratio)
+            .max(self.axial_ratio)
+            .max(self.curtain_ratio)
+            .max(self.edge_ratio)
+    }
+}
+
 /// 0.6 wind, 0.7 seismic, 1.0 earth. Anything else is not converted.
-pub fn strength_factor(governing: &str) -> Option<f64> {
+fn kind_and_factor(governing: &str) -> Option<(LoadKind, f64)> {
     if governing.contains("0.7E") {
-        Some(0.7)
+        Some((LoadKind::Seismic, 0.7))
     } else if governing.contains("0.6W") {
-        Some(0.6)
+        Some((LoadKind::Wind, 0.6))
     } else if governing.contains("1.0H") {
-        Some(1.0)
+        Some((LoadKind::Earth, 1.0))
     } else {
         None
     }
 }
 
-pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Resolved, String> {
-    if input.hw_ft <= 0.0 || input.lw_ft <= 0.0 || input.tw_in <= 0.0 {
-        return Err("wall length, thickness and height must be greater than zero".into());
-    }
-    let lw = input.lw_ft * 12.0;
-    let hw = input.hw_ft * 12.0;
-    let rects: Vec<RectOpening> = input
+/// A pier is a wall pier (18.10.8) when it is tall for its length and not
+/// long for its thickness. A taller pier that is long for its thickness is
+/// a wall segment and follows the wall rules.
+pub fn is_wall_pier(p: &PierForce, tw: f64) -> bool {
+    let length = p.x1 - p.x0;
+    length > 1e-9 && (p.y1 - p.y0) / length >= 2.0 - 1e-9 && length / tw <= 6.0 + 1e-9
+}
+
+pub(crate) fn rects_of(input: &SpecialWallInput) -> Vec<RectOpening> {
+    input
         .openings
         .iter()
         .map(|o| RectOpening {
@@ -82,7 +128,16 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             width: o.width_ft * 12.0,
             height: o.height_ft * 12.0,
         })
-        .collect();
+        .collect()
+}
+
+pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Loads, String> {
+    if input.hw_ft <= 0.0 || input.lw_ft <= 0.0 || input.tw_in <= 0.0 {
+        return Err("wall length, thickness and height must be greater than zero".into());
+    }
+    let lw = input.lw_ft * 12.0;
+    let hw = input.hw_ft * 12.0;
+    let rects = rects_of(input);
     let net = net_wall(lw, hw, &rects)?;
     let weight_lb = net.area * input.tw_in / 1728.0 * input.unit_weight_pcf.max(0.0);
     let seismic_lb = if input.include_self_weight {
@@ -90,44 +145,247 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
     } else {
         0.0
     };
-    let (top_lb, load_note, mut warnings) = top_force(input, diaphragm);
-    let h_load = match input.load_height_ft {
-        Some(h) if h.is_finite() => h.clamp(0.0, input.hw_ft),
-        _ => input.hw_ft,
-    };
-    let diagram = Cantilever {
-        v_top: top_lb.abs(),
-        h_load: h_load * 12.0,
-        w_seis: seismic_lb,
-        y_cg: net.y_cg,
-    };
-    let cut = opening_forces(lw, input.tw_in, hw, &rects, &diagram)?;
-    let station = solid_elevation(hw, &rects);
-    let (y_station, full_section) = match station {
+    let (applied, notes, warnings) = applied_forces(input, diaphragm);
+    let (y_station, full_section) = match solid_elevation(hw, &rects) {
         Some(y) => (y, true),
         None => (0.0, false),
     };
-    let (vu, mu) = diagram.at(y_station);
-    let pu = axial_lb(input, diaphragm);
+    let mut kinds: Vec<LoadKind> = Vec::new();
+    for kind in [LoadKind::Wind, LoadKind::Seismic, LoadKind::Earth] {
+        let has_force = applied.iter().any(|(k, _)| *k == kind);
+        if has_force || (kind == LoadKind::Seismic && seismic_lb > 0.0) {
+            kinds.push(kind);
+        }
+    }
+    if kinds.is_empty() {
+        kinds.push(LoadKind::Seismic);
+    }
+    let mut cases = Vec::new();
+    for kind in kinds {
+        let forces: Vec<AppliedForce> = applied
+            .iter()
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, f)| f.clone())
+            .collect();
+        let cs_w_lb = if kind == LoadKind::Seismic {
+            seismic_lb
+        } else {
+            0.0
+        };
+        let diagram = Cantilever {
+            forces: forces
+                .iter()
+                .map(|f| (f.kips * 1000.0, f.height_in))
+                .collect(),
+            w_seis: cs_w_lb,
+            y_cg: net.y_cg,
+        };
+        let cut = opening_forces(lw, input.tw_in, hw, &rects, &diagram)?;
+        let (vu_lb, mu_lb_in) = diagram.at(y_station);
+        let name = if forces.is_empty() && cs_w_lb <= 0.0 {
+            "No lateral load".to_string()
+        } else {
+            kind.label().to_string()
+        };
+        cases.push(LoadCase {
+            name,
+            kind,
+            forces,
+            cs_w_lb,
+            vu_lb,
+            mu_lb_in,
+            cut,
+        });
+    }
+    let mut warnings = warnings;
+    if !full_section {
+        warnings.push(
+            "No horizontal cut of this wall is solid. Shear and flexure are the piers and lintels."
+                .into(),
+        );
+    }
+    Ok(Loads {
+        cases,
+        pu_lb: axial_lb(input, diaphragm),
+        full_section,
+        y_station_in: y_station,
+        weight_kips: weight_lb / 1000.0,
+        y_cg_in: net.y_cg,
+        notes,
+        warnings,
+    })
+}
+
+impl Loads {
+    pub fn station_name(&self) -> String {
+        if self.y_station_in.abs() < 1e-6 {
+            "base".into()
+        } else {
+            format!("{:.2} ft above the base", self.y_station_in / 12.0)
+        }
+    }
+
+    /// Largest strength-level top force of any one case, kips.
+    pub fn top_vu_kips(&self) -> f64 {
+        self.cases
+            .iter()
+            .map(|c| c.forces.iter().map(|f| f.kips).sum::<f64>())
+            .fold(0.0_f64, f64::max)
+    }
+
+    pub fn facts(&self, input: &SpecialWallInput) -> Facts {
+        let tw = input.tw_in;
+        let lw = input.lw_ft * 12.0;
+        let hw = input.hw_ft * 12.0;
+        let sq = input.lambda * input.fc_psi.max(0.0).sqrt();
+        let acv = lw * tw;
+        let vu_wall = self.cases.iter().map(|c| c.vu_lb).fold(0.0_f64, f64::max);
+        let mut low = true;
+        let mut reasons: Vec<String> = Vec::new();
+        if vu_wall > acv * sq {
+            low = false;
+        }
+        if self.full_section {
+            if hw / lw >= 2.0 - 1e-9 {
+                reasons.push(format!("hw/ℓw = {:.2} ≥ 2 (18.10.2.2)", hw / lw));
+            } else if vu_wall > 2.0 * acv * sq {
+                reasons.push(format!(
+                    "Vu = {:.1} kip > 2 Acv λ√f′c = {:.1} kip (18.10.2.2)",
+                    vu_wall / 1000.0,
+                    2.0 * acv * sq / 1000.0
+                ));
+            }
+        }
+        for case in &self.cases {
+            for (n, p) in case.cut.piers.iter().enumerate() {
+                let length = p.x1 - p.x0;
+                if length <= 1e-9 {
+                    continue;
+                }
+                if p.v / (tw * length) > sq {
+                    low = false;
+                }
+                if !is_wall_pier(p, tw) {
+                    let hl = (p.y1 - p.y0) / length;
+                    if hl >= 2.0 - 1e-9 {
+                        reasons.push(format!(
+                            "pier {} is a wall segment with h/ℓ = {hl:.2} ≥ 2 (18.10.2.2)",
+                            n + 1
+                        ));
+                    } else if p.v > 2.0 * length * tw * sq {
+                        reasons.push(format!(
+                            "pier {} has V = {:.1} kip > 2 Acv λ√f′c = {:.1} kip (18.10.2.2)",
+                            n + 1,
+                            p.v / 1000.0,
+                            2.0 * length * tw * sq / 1000.0
+                        ));
+                    }
+                }
+            }
+        }
+        if tw > 10.0 + 1e-9 {
+            reasons.insert(
+                0,
+                format!("tw = {tw:.1} in is more than 10 in (11.7.2.3)"),
+            );
+        }
+        reasons.dedup();
+        Facts {
+            vu_wall_lb: vu_wall,
+            low_shear: low,
+            two_required: !reasons.is_empty(),
+            two_reason: reasons.join("; "),
+        }
+    }
+}
+
+/// The checked segments: each case alone, the governing one kept.
+pub fn segments(input: &SpecialWallInput, loads: &Loads) -> Vec<CheckedSegment> {
+    let mut merged: Vec<CheckedSegment> = Vec::new();
+    for (k, case) in loads.cases.iter().enumerate() {
+        let these = case_segments(input, case);
+        if k == 0 {
+            merged = these;
+            continue;
+        }
+        for (slot, next) in merged.iter_mut().zip(these) {
+            let top = |a: f64, b: f64| a.max(b);
+            let (fx, sh, ax, cu, ed) = (
+                top(slot.flexure_ratio, next.flexure_ratio),
+                top(slot.shear_ratio, next.shear_ratio),
+                top(slot.axial_ratio, next.axial_ratio),
+                top(slot.curtain_ratio, next.curtain_ratio),
+                top(slot.edge_ratio, next.edge_ratio),
+            );
+            if next.worst() > slot.worst() {
+                *slot = next;
+            }
+            slot.flexure_ratio = fx;
+            slot.shear_ratio = sh;
+            slot.axial_ratio = ax;
+            slot.curtain_ratio = cu;
+            slot.edge_ratio = ed;
+        }
+    }
+    merged
+}
+
+fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegment> {
+    let tw = input.tw_in;
+    let sq = input.lambda * input.fc_psi.max(0.0).sqrt();
+    let two = input.curtains.count() >= 2;
     let mut segments = Vec::new();
     let mut pier_n = 0;
-    for p in &cut.piers {
+    for p in &case.cut.piers {
         pier_n += 1;
         let length = p.x1 - p.x0;
         let (flex, shear, axial) = pier_ratios(input, p, length);
-        let shape = if p.wall_pier { "wall pier" } else { "" };
-        let note = if p.wall_pier {
+        let hl = (p.y1 - p.y0) / length;
+        let wall_pier = is_wall_pier(p, tw);
+        let slender = !wall_pier && hl >= 2.0 - 1e-9;
+        let sigma_edge = p.axial.abs() / (length * tw) + 6.0 * p.m / (tw * length * length);
+        let edge_ratio = if wall_pier {
+            0.0
+        } else {
+            finite(sigma_edge / (0.2 * input.fc_psi.max(1.0)))
+        };
+        let curtain_ratio = if wall_pier || two {
+            0.0
+        } else {
+            finite((hl / 2.0).max(p.v / (2.0 * length * tw * sq.max(1e-9))))
+        };
+        let mut note = if wall_pier {
             format!(
-                "This segment is a wall pier (18.10.8): height / length = {:.2}. Column-like ties are not designed on this sheet.",
-                (p.y1 - p.y0) / length
+                "This segment is a wall pier (18.10.8): h/ℓ = {hl:.2} ≥ 2 and ℓ/tw = {:.1} ≤ 6. Column-like ties are not designed on this sheet.",
+                length / tw
+            )
+        } else if slender {
+            format!(
+                "Taller than twice its length (h/ℓ = {hl:.2}) but ℓ/tw = {:.1} > 6, so it is a wall segment and follows the wall rules (two curtains, 18.10.2.2). Shear is shared by pier length; the end moment is the pier shear times half the band height.",
+                length / tw
             )
         } else {
             "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple.".into()
         };
+        if !wall_pier {
+            note.push_str(&format!(
+                " Edge stress {sigma_edge:.0} psi against 0.2 f′c = {:.0} psi (18.10.6.3).",
+                0.2 * input.fc_psi
+            ));
+            if edge_ratio > 1.0 {
+                note.push_str(
+                    " Above it, a special boundary element is asked for at the pier edge; this sheet does not design one there. Lengthen the pier, lower the force, or design the edge separately.",
+                );
+            }
+        }
+        if curtain_ratio > 1.0 {
+            note.push_str(" Two curtains are asked for by 18.10.2.2 and one is provided.");
+        }
         segments.push(CheckedSegment {
             name: format!("Pier {pier_n}"),
             role: "pier".into(),
-            shape: shape.into(),
+            shape: if wall_pier { "wall pier" } else { "" }.into(),
+            case: case.name.clone(),
             length_in: length,
             vu_kips: p.v / 1000.0,
             mu_kip_ft: p.m / 12_000.0,
@@ -138,6 +396,8 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             flexure_ratio: flex,
             shear_ratio: shear,
             axial_ratio: axial,
+            curtain_ratio,
+            edge_ratio,
             note,
             x0: p.x0,
             x1: p.x1,
@@ -146,7 +406,7 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             stm: None,
         });
     }
-    for (i, lintel) in cut.lintels.iter().enumerate() {
+    for (i, lintel) in case.cut.lintels.iter().enumerate() {
         let opening = input.openings.iter().find(|o| {
             (o.x_ft * 12.0 - lintel.x0).abs() < 1e-2
                 && ((o.sill_ft + o.height_ft) * 12.0 - lintel.head).abs() < 1e-2
@@ -154,6 +414,7 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
         let Some(opening) = opening else {
             continue;
         };
+        let cover = input.cover_in.unwrap_or(0.0);
         let stm = lintel_stm(LintelStmInput {
             ln: lintel.width,
             h: lintel.depth,
@@ -162,7 +423,7 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             fy: input.fy_psi,
             fyt: input.fyt_psi,
             lambda: input.lambda,
-            cover: input.cover_in,
+            cover,
             chord_count: count(opening.lintel_count),
             chord_bar: opening.lintel_bar,
             hook_bar: opening.hook_bar,
@@ -197,6 +458,7 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             name,
             role: "lintel".into(),
             shape: "coupling beam".into(),
+            case: case.name.clone(),
             length_in: lintel.depth,
             vu_kips: lintel.v / 1000.0,
             mu_kip_ft: lintel.m / 12_000.0,
@@ -213,6 +475,8 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
                 .max(if stm.angle_ok { 0.0 } else { 2.0 })
                 .max(if stm.diagonal_required { 2.0 } else { 0.0 }),
             axial_ratio: 0.0,
+            curtain_ratio: 0.0,
+            edge_ratio: 0.0,
             note,
             x0: lintel.x0,
             x1: lintel.x0 + lintel.width,
@@ -221,32 +485,7 @@ pub fn resolve(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Re
             stm: Some(stm),
         });
     }
-    if !full_section {
-        warnings.push(
-            "No horizontal cut of this wall is solid. Shear and flexure are the piers and lintels."
-                .into(),
-        );
-    }
-    let name = if (y_station).abs() < 1e-6 {
-        "Base".into()
-    } else {
-        format!("Wall at {:.2} ft", y_station / 12.0)
-    };
-    Ok(Resolved {
-        demand_name: name,
-        pu_lb: pu,
-        vu_lb: vu,
-        mu_lb_in: mu,
-        full_section,
-        top_vu_kips: top_lb.abs() / 1000.0,
-        load_height_ft: h_load,
-        weight_kips: weight_lb / 1000.0,
-        seismic_kips: seismic_lb / 1000.0,
-        y_cg_ft: net.y_cg / 12.0,
-        load_note,
-        warnings,
-        segments,
-    })
+    segments
 }
 
 fn lintel_note(s: &LintelStm) -> String {
@@ -277,38 +516,82 @@ fn lintel_note(s: &LintelStm) -> String {
     )
 }
 
-fn top_force(input: &SpecialWallInput, diaphragm: Option<&Value>) -> (f64, String, Vec<String>) {
+
+/// Every typed force (or the diaphragm line), tagged with its kind.
+fn applied_forces(
+    input: &SpecialWallInput,
+    diaphragm: Option<&Value>,
+) -> (Vec<(LoadKind, AppliedForce)>, Vec<String>, Vec<String>) {
+    let hw = input.hw_ft * 12.0;
     match input.load_source {
         LoadSource::Point => {
-            let h = input.load_height_ft.unwrap_or(input.hw_ft);
-            (
-                input.vu_kips.abs() * 1000.0,
-                format!(
-                    "Point load {:.2} kip at {:.2} ft is already a strength-level shear.",
-                    input.vu_kips.abs(),
-                    if h.is_finite() { h } else { input.hw_ft }
-                ),
-                Vec::new(),
-            )
+            let mut out = Vec::new();
+            let mut notes = Vec::new();
+            for (n, l) in input.loads.iter().enumerate() {
+                let h_ft = match l.height_ft {
+                    Some(h) if h.is_finite() => h.clamp(0.0, input.hw_ft),
+                    _ => input.hw_ft,
+                };
+                let name = if l.name.trim().is_empty() {
+                    format!("{} {}", l.kind.label(), n + 1)
+                } else {
+                    l.name.trim().to_string()
+                };
+                let note = format!(
+                    "{name}: {} {:.2} kip at {h_ft:.2} ft, already strength level.",
+                    l.kind.label().to_lowercase(),
+                    l.kips.abs()
+                );
+                notes.push(note.clone());
+                out.push((
+                    l.kind,
+                    AppliedForce {
+                        name,
+                        kips: l.kips.abs(),
+                        height_in: h_ft * 12.0,
+                        note,
+                    },
+                ));
+            }
+            (out, notes, Vec::new())
         }
-        LoadSource::Diaphragm => diaphragm_force(input, diaphragm),
+        LoadSource::Diaphragm => {
+            let (found, note, warnings) = diaphragm_force(input, diaphragm);
+            let out = found
+                .map(|(kind, vu)| {
+                    (
+                        kind,
+                        AppliedForce {
+                            name: format!("Line {}", input.line_label.trim()),
+                            kips: vu / 1000.0,
+                            height_in: hw,
+                            note: note.clone(),
+                        },
+                    )
+                })
+                .into_iter()
+                .collect();
+            (out, vec![note], warnings)
+        }
     }
 }
+
+type Found = Option<(LoadKind, f64)>;
 
 fn diaphragm_force(
     input: &SpecialWallInput,
     diaphragm: Option<&Value>,
-) -> (f64, String, Vec<String>) {
+) -> (Found, String, Vec<String>) {
     let Some(doc) = diaphragm else {
         return (
-            0.0,
+            None,
             "No diaphragm run is linked.".into(),
             vec!["No diaphragm run is linked, so no top force was taken.".into()],
         );
     };
     let Some(lines) = doc.get("lines").and_then(Value::as_array) else {
         return (
-            0.0,
+            None,
             "The linked diaphragm has no wall lines.".into(),
             vec!["The linked diaphragm has no wall lines, so no top force was taken.".into()],
         );
@@ -319,7 +602,7 @@ fn diaphragm_force(
         .find(|l| l.get("label").and_then(Value::as_str) == Some(label))
     else {
         return (
-            0.0,
+            None,
             format!("Wall line \"{label}\" is not on the linked diaphragm."),
             vec![format!(
                 "Wall line \"{label}\" is not on the linked diaphragm, so no top force was taken."
@@ -332,9 +615,9 @@ fn diaphragm_force(
         .unwrap_or(0.0)
         .abs();
     let governing = line.get("governing").and_then(Value::as_str).unwrap_or("");
-    let Some(factor) = strength_factor(governing) else {
+    let Some((kind, factor)) = kind_and_factor(governing) else {
         return (
-            0.0,
+            None,
             format!("Combination \"{governing}\" is not 0.6W, 0.7E or 1.0H."),
             vec![format!(
                 "The line's combination \"{governing}\" is not 0.6 wind or 0.7 seismic, so no strength shear was taken."
@@ -343,10 +626,11 @@ fn diaphragm_force(
     };
     let vu = reaction / factor;
     (
-        vu,
+        Some((kind, vu)),
         format!(
-            "Line {label}: ASD {reaction:.0} lb from \"{governing}\" / {factor} = {:.2} kip strength.",
-            vu / 1000.0
+            "Line {label}: ASD {reaction:.0} lb from \"{governing}\" / {factor} = {:.2} kip strength ({}).",
+            vu / 1000.0,
+            kind.label().to_lowercase()
         ),
         Vec::new(),
     )
@@ -472,7 +756,7 @@ fn pier_bars(
     };
     layout_bars(
         length,
-        input.cover_in,
+        input.cover_in.unwrap_or(0.0),
         input.fy_psi,
         left,
         right,

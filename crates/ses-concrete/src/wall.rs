@@ -8,6 +8,7 @@
 mod boundary;
 mod checks;
 mod loads;
+mod minimum;
 mod section;
 mod shear;
 mod stm;
@@ -20,6 +21,10 @@ pub use loads::{
 pub use boundary::{
     BoundaryEnd, BoundaryMethod, BoundaryReport, DriftCapacity, EdgeNeed, EndReport, ash_over_s,
     boundary_report, displacement_c_limit, drift_capacity, drift_width, ordinary_tie_spacing, so,
+};
+pub use minimum::{
+    MAX_WEB_SPACING_IN, MinimumWeb, SINGLE_CURTAIN_MAX_IN, WebLayer, default_curtains, minimum_cover,
+    minimum_web,
 };
 pub use checks::{ReinforcementReport, development_length, reinforcement_report, rho_table_11_6};
 pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};

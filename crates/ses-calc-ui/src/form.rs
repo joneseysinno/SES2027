@@ -45,6 +45,8 @@ const CSS: &str = r#"
 .cf-table td .cf-cell-why { font-size: 11px; color: #c0392b; }
 .cf-more { align-self: flex-start; }
 .cf-view { margin: 0 0 8px; }
+.pod .pod { box-shadow: none; border: 1px solid var(--line, #ddd); background: var(--bg-soft, transparent); }
+.pod .pod .pod-header h2 { font-size: 14px; }
 .cf-view figcaption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
 "#;
 
@@ -103,6 +105,10 @@ pub fn CalcForm(
     #[props(default)]
     insert_into: &'static str,
     #[props(default)] insert: Option<Element>,
+    /// Extra content drawn after a group's picture, keyed by group id (a
+    /// readout of what the method decided, such as a design basis).
+    #[props(default)]
+    extras: Vec<(String, Element)>,
 ) -> Element {
     let mut hovered = use_signal(|| None::<String>);
     let mut focused = use_signal(|| None::<String>);
@@ -149,7 +155,7 @@ pub fn CalcForm(
         }
     });
 
-    let render_group = |g: &Group, extra: Option<Element>| -> Element {
+    let render_group = |g: &Group, extra: Option<Element>, nested: Vec<Element>| -> Element {
         if !g.applies(&value) {
             return rsx! {};
         }
@@ -163,7 +169,9 @@ pub fn CalcForm(
             .as_ref()
             .and_then(|id| views.iter().find(|v| &v.id == id))
             .cloned();
-        if rows.is_empty() && picture.is_none() {
+        let mut extra_els: Vec<Element> = extra.into_iter().collect();
+        extra_els.extend(extras.iter().filter(|(id, _)| *id == g.id).map(|(_, e)| e.clone()));
+        if rows.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() {
             return rsx! {};
         }
         let chips: Vec<(Governing, bool)> = schema
@@ -204,8 +212,8 @@ pub fn CalcForm(
                         }
                     }
                 }
-                if let Some(extra) = extra {
-                    {extra}
+                for el in extra_els {
+                    {el}
                 }
                 Inputs {
                 for spec in rows {
@@ -223,6 +231,9 @@ pub fn CalcForm(
                     }
                 }
                 }
+                for el in nested {
+                    {el}
+                }
             }
         }
     };
@@ -230,13 +241,18 @@ pub fn CalcForm(
     let rendered: Vec<Element> = schema
         .groups
         .iter()
+        .filter(|g| g.parent.is_none())
         .map(|g| {
             let extra = if g.id == insert_into {
                 spare.take()
             } else {
                 None
             };
-            render_group(g, extra)
+            let nested: Vec<Element> = schema
+                .children_of(&g.id)
+                .map(|c| render_group(c, None, Vec::new()))
+                .collect();
+            render_group(g, extra, nested)
         })
         .collect();
 
@@ -400,13 +416,16 @@ fn InputRow(
             let p_add = path.clone();
             let rows_add = rows.clone();
             let blank = blank.clone();
+            let fixed = spec.fixed_rows;
             rsx! {
                 table { class: "cf-table",
                     tr {
                         for c in columns.iter() {
                             th { "{c.label}" }
                         }
-                        th {}
+                        if !fixed {
+                            th {}
+                        }
                     }
                     for (ix , row) in rows.iter().enumerate() {
                         tr { key: "{ix}",
@@ -420,7 +439,8 @@ fn InputRow(
                                     }
                                 }
                             }
-                            td {
+                            if !fixed {
+                              td {
                                 button {
                                     class: "btn small",
                                     r#type: "button",
@@ -438,19 +458,22 @@ fn InputRow(
                                     },
                                     "×"
                                 }
+                              }
                             }
                         }
                     }
                 }
-                button {
-                    class: "btn small",
-                    r#type: "button",
-                    onclick: move |_| {
-                        let mut r = rows_add.clone();
-                        r.push(blank.clone());
-                        on_edit.call((p_add.clone(), Value::Array(r)));
-                    },
-                    "Add {spec.label.to_lowercase()}"
+                if !fixed {
+                    button {
+                        class: "btn small",
+                        r#type: "button",
+                        onclick: move |_| {
+                            let mut r = rows_add.clone();
+                            r.push(blank.clone());
+                            on_edit.call((p_add.clone(), Value::Array(r)));
+                        },
+                        "Add {spec.label.to_lowercase()}"
+                    }
                 }
             }
         }
@@ -462,7 +485,7 @@ fn InputRow(
     };
     rsx! {
         div {
-            id: row_id(&path),
+            id: if spec.fixed_rows { format!("{}-fixed", row_id(&path)) } else { row_id(&path) },
             class: if lit { "cf-row lit" } else { "cf-row" },
             onmouseenter: move |_| on_hover.call(Some(p_enter.clone())),
             onmouseleave: move |_| on_hover.call(None),
