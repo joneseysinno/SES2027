@@ -173,6 +173,16 @@ for strut-and-tie and is not given φMn as its design strength. A lintel
 in a special wall stays on `concrete.special_shearwall`. The older `beam`
 method remains the multi-material design aid.
 
+`wood.beam` (`calc_members::WoodBeamCalc`, engineering in
+`ses_wood::beam`) is the NDS (ASD) check for a simple-span wood beam or
+header: plies of 2x, glulam, or SCL, under floor and roof strips, a wall
+above, point and partial loads by case. Every ASD gravity combination is
+checked with its own CD (and so its own CL). Shear at d, bearing on the
+beam and on the studs below, and live and total deflection are checked.
+`size_options` runs the same check over common sections for the sheet's
+sizing table. Wood headers, ridges and beams in the building types point at
+it ([ADR 0044](../decisions/0044-wood-beam-and-header.md)).
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

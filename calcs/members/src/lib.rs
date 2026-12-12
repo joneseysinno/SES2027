@@ -11,6 +11,7 @@ pub mod foundation;
 pub mod joist;
 pub mod stud;
 pub mod wall;
+pub mod wood_beam;
 
 pub use beam::BeamCalc;
 pub use column::ColumnCalc;
@@ -18,3 +19,4 @@ pub use concrete_beam::ConcreteBeamCalc;
 pub use foundation::FoundationCalc;
 pub use joist::FloorJoistCalc;
 pub use stud::WallStudCalc;
+pub use wood_beam::WoodBeamCalc;

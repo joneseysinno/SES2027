@@ -11,6 +11,9 @@ sym mu μ soil.friction
 sym SF SF stability.sf
 
 ch 16 | Structural design
+sec 1604.3 | Serviceability
+tab 1604.3 | Deflection limits
+  note floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D ?
 sec 1604.5 | Risk category
 sec 1605 | Load combinations
   change refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped ?
@@ -40,3 +43,4 @@ sec 1807.2.3 | Safety factor
 ch 19 | Concrete
 ch 22 | Steel
 ch 23 | Wood
+sec 2304.10 | Connectors and fasteners ?
