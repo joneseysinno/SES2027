@@ -128,6 +128,10 @@ pub struct WoodBeamInput {
     pub ply_width_in: f64,
     /// Glulam and SCL depth, in.
     pub depth_in: f64,
+    /// Widest section the sizing table may offer, in (the wall's
+    /// thickness for a header). Zero: any width.
+    #[serde(default)]
+    pub max_width_in: f64,
 
     /// Moisture content over 19% in service (16% for glulam).
     #[serde(default)]
@@ -199,6 +203,7 @@ impl Default for WoodBeamInput {
             scl: "lvl-2.0e-2600".into(),
             ply_width_in: 1.75,
             depth_in: 11.875,
+            max_width_in: 0.0,
             wet: false,
             incised: false,
             repetitive: false,
@@ -1001,6 +1006,9 @@ pub fn size_options(i: &WoodBeamInput) -> Vec<SizeOption> {
         .filter_map(|(family, pick)| {
             let trial = i.with_pick(&pick);
             let r = check_beam(&trial).ok()?;
+            if i.max_width_in > 0.0 && r.section.b > i.max_width_in + 1e-6 {
+                return None;
+            }
             let gov = r.items.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
             Some(SizeOption {
                 family,
@@ -1170,6 +1178,14 @@ mod tests {
             let w: Vec<f64> = rows.iter().filter(|r| r.family == fam && r.passes).map(|r| r.weight_plf).collect();
             assert!(w.windows(2).all(|p| p[0] <= p[1]), "{fam} {w:?}");
         }
+    }
+
+    #[test]
+    fn the_sizing_table_keeps_to_the_wall() {
+        let i = WoodBeamInput { max_width_in: 3.5, ..WoodBeamInput::default() };
+        let rows = size_options(&i);
+        assert!(!rows.is_empty());
+        assert!(rows.iter().all(|r| !r.label.starts_with("(3)") && !r.label.starts_with("(4)") && !r.label.contains("5 1/")));
     }
 
     #[test]

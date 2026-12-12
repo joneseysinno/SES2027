@@ -151,6 +151,8 @@ pub fn schema() -> Schema {
                 .when(member_is(&["glulam", "scl"]))
                 .sketch("d")
                 .code(nds("5.3.6", "Volume factor")),
+            InputSpec::new("/max_width_in", "Widest section that fits", "member", Kind::number(Dim::Length, "in"))
+                .help("Sizing table only: 3.5 in for a 2x4 wall, 5.5 in for a 2x6 wall. Zero lists every width."),
             InputSpec::new("/wet", "Wet service", "service", Kind::Toggle)
                 .help("Over 19% moisture in service (16% for glulam): exposed or in contact with concrete or soil.")
                 .code(nds("Table 4A", "Wet service factor"))
@@ -305,7 +307,7 @@ pub fn elevation(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
         }
         items.push(note("combo".into(), [l / 2.0, -0.19 * s], format!("reactions, {}", c.name), ts, Anchor::Middle));
     }
-    items.push(Item::Dim { id: "span".into(), a: [0.0, -0.05 * s], b: [l, -0.05 * s], offset: -0.06 * s, text: format!("L = {l:.2} ft"), input: Some("/span_ft".into()) });
+    items.push(Item::Dim { id: "span".into(), a: [0.0, -0.05 * s], b: [l, -0.05 * s], offset: -0.22 * s, text: format!("L = {l:.2} ft"), input: Some("/span_ft".into()) });
     if !key.is_empty() {
         items.push(Item::Key { id: "points".into(), head: vec!["".into(), "x".into(), "D lb".into(), "L lb".into(), "S lb".into(), "Lr lb".into()], rows: key });
     }
@@ -353,9 +355,9 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     };
     let l = last.x.max(0.5);
     let s = l;
-    let dh = 0.14 * s;
-    let ts = 0.03 * s;
-    let gap = 0.12 * s;
+    let dh = 0.12 * s;
+    let ts = 0.045 * s;
+    let gap = 0.14 * s;
     let vmax = st.iter().map(|p| p.v.abs()).fold(0.0, f64::max);
     let mmax = st.iter().map(|p| p.m.abs()).fold(0.0, f64::max);
     let dmax = r.deflection.shape.iter().map(|p| p.1.abs()).fold(0.0, f64::max);
@@ -380,7 +382,7 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             items.push(Item::Region { id: format!("{name}-diag"), points: poly, fill: Fill::Diagram });
         }
         items.push(note(format!("{name}-name"), [-0.04 * s, *base], (*name).into(), ts * 1.2, Anchor::End));
-        items.push(note(format!("{name}-note"), [l / 2.0, base - dh - 0.05 * s], text.clone(), ts, Anchor::Middle));
+        items.push(note(format!("{name}-note"), [l / 2.0, base - dh - 0.06 * s], text.clone(), ts, Anchor::Middle));
     }
     Sketch { items, warnings: vec![] }
 }

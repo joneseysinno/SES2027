@@ -27,7 +27,7 @@ const REVIEW_NOTICE: &str = "Sawn lumber and glulam reference values are typed f
 const STYLE: &str = r#"
 .wb-table { border-collapse: collapse; width: 100%; font-size: 13px; }
 .wb-table th, .wb-table td { padding: 4px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; }
-.wb-table th:first-child, .wb-table td:first-child { text-align: left; }
+.wb-table th:first-child, .wb-table td:first-child, .wb-table .wb-left { text-align: left; }
 .wb-table tr.wb-gov td { font-weight: 600; }
 .wb-step { padding: 8px 0; border-bottom: 1px solid var(--line, #eee); }
 .wb-step h4 { margin: 0 0 4px 0; font-size: 14px; }
@@ -199,7 +199,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             Pod { collapsible: true, stack: true, title: "Sizing table",
                 Wide {
                     p { class: "muted",
-                        "Common sections for the same span, loads, and conditions: the lightest that pass in each family, or the strongest if none passes. Use puts the section on the sheet."
+                        "Common sections for the same span, loads, and conditions: the lightest that pass in each family, or the strongest if none passes. Set a maximum width on the Member pod to keep only sections that fit the wall. Use puts the section on the sheet."
                     }
                     SizingTable {
                         options: options(),
@@ -239,8 +239,8 @@ fn ComboTable(result: WoodBeamResult) -> Element {
     rsx! {
         table { class: "wb-table",
             thead { tr {
-                th { "Combination" } th { "CD" } th { "CL" } th { "M, ft·lb" } th { "fb / Fb′, psi" } th { "Bending" }
-                th { "V at d, lb" } th { "fv / Fv′, psi" } th { "Shear" } th { "R left / right, lb" }
+                th { "Combination" } th { "CD" } th { "CL" } th { "M, ft·lb" } th { "Bending" }
+                th { "V at d, lb" } th { "Shear" } th { "R max, lb" }
             } }
             tbody {
                 for c in result.combos.iter() {
@@ -249,12 +249,10 @@ fn ComboTable(result: WoodBeamResult) -> Element {
                         td { "{c.cd:.2}" }
                         td { "{c.cl:.3}" }
                         td { {n0(c.m)} }
-                        td { {format!("{} / {}", n0(c.fb_actual), n0(c.fb_adj))} }
-                        td { class: ratio_class(c.bending_ratio), {pct(c.bending_ratio)} }
+                        td { class: ratio_class(c.bending_ratio), title: format!("fb {} / Fb′ {} psi", n0(c.fb_actual), n0(c.fb_adj)), {pct(c.bending_ratio)} }
                         td { {n0(c.v_design)} }
-                        td { {format!("{} / {}", n0(c.fv_actual), n0(c.fv_adj))} }
-                        td { class: ratio_class(c.shear_ratio), {pct(c.shear_ratio)} }
-                        td { {format!("{} / {}", n0(c.r_left), n0(c.r_right))} }
+                        td { class: ratio_class(c.shear_ratio), title: format!("fv {} / Fv′ {} psi", n0(c.fv_actual), n0(c.fv_adj)), {pct(c.shear_ratio)} }
+                        td { {n0(c.r_left.max(c.r_right))} }
                     }
                 }
             }
@@ -313,12 +311,12 @@ fn SizingTable(
 ) -> Element {
     rsx! {
         table { class: "wb-table",
-            thead { tr { th { "Family" } th { "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } } }
+            thead { tr { th { "Family" } th { class: "wb-left", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } } }
             tbody {
                 for (k, o) in options.iter().enumerate() {
                     tr { key: "{k}",
                         td { "{o.family}" }
-                        td { "{o.label}" }
+                        td { class: "wb-left", "{o.label}" }
                         td { class: ratio_class(o.ratio), {pct(o.ratio)} }
                         td { "{o.governs}" }
                         td { "{o.weight_plf:.1}" }
@@ -378,10 +376,18 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
         rows.push(("M max".into(), format!("{} ft·lb at {:.2} ft", n0(c.m), c.x_m)));
     }
     for it in &r.items {
-        rows.push((
-            it.name.clone(),
-            format!("{:.3} / {:.3} {} = {} ({})", it.demand, it.capacity, it.unit, pct(it.ratio), it.combo),
-        ));
+        let (a, b) = match it.unit.as_str() {
+            "psi" => (n0(it.demand), n0(it.capacity)),
+            "in" if it.name == "Bearing" => (format!("{:.2}", it.demand), format!("{:.2}", it.capacity)),
+            _ => (format!("{:.3}", it.demand), format!("{:.3}", it.capacity)),
+        };
+        let what = match it.name.as_str() {
+            "Bending" => "fb / Fb′",
+            "Shear" => "fv / Fv′",
+            "Bearing" => "ℓb needed / provided",
+            _ => "Δ / limit",
+        };
+        rows.push((it.name.clone(), format!("{what}: {a} / {b} {} = {} ({})", it.unit, pct(it.ratio), it.combo)));
     }
     rows.push(("Bearing reaction".into(), format!("{} lb", n0(r.bearing.reaction))));
     rows.push(("Fc⊥′ governing".into(), format!("{} psi", n0(r.bearing.fc_perp))));

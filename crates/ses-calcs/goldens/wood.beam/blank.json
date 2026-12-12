@@ -12,6 +12,7 @@
     "incised": false,
     "line_loads": [],
     "live_limit": 360.0,
+    "max_width_in": 0.0,
     "member": "sawn",
     "nominal": "N2x12",
     "plies": 2.0,
