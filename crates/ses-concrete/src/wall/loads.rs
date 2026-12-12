@@ -1,7 +1,7 @@
 //! Cantilever shear and moment, and the free body of piers and lintels.
 //!
-//! A strength-level force at one height, plus an optional seismic weight
-//! resultant at the net-wall centroid, is the whole diagram. Rectangular
+//! Strength-level forces at their own heights, plus an optional seismic
+//! weight resultant at the net-wall centroid, are the whole diagram. Rectangular
 //! openings cut that diagram into bands. A band with openings shares its
 //! shear to the piers in proportion to length. Each pier's end moment is
 //! its shear times half the band height, and the rest of the overturning
@@ -24,31 +24,42 @@ pub struct NetWall {
     pub y_cg: f64,
 }
 
-/// The cantilever: `v_top` acts at `h_load`, and `w_seis` acts at `y_cg`.
-/// Both forces are pounds, heights inches, y measured from the base.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// The cantilever: each force acts at its own height, and `w_seis` acts at
+/// `y_cg`. Forces are pounds, heights inches, y measured from the base.
+#[derive(Debug, Clone, PartialEq)]
 pub struct Cantilever {
-    pub v_top: f64,
-    pub h_load: f64,
+    /// `(force, height)` of each applied lateral force.
+    pub forces: Vec<(f64, f64)>,
     pub w_seis: f64,
     pub y_cg: f64,
 }
 
 impl Cantilever {
+    /// One force `v_top` at `h_load`.
+    pub fn single(v_top: f64, h_load: f64, w_seis: f64, y_cg: f64) -> Self {
+        Self {
+            forces: vec![(v_top, h_load)],
+            w_seis,
+            y_cg,
+        }
+    }
+
     /// Shear and moment at height `y`. A force contributes only below where
-    /// it is applied, so the base sees the top force plus the seismic
-    /// weight, and the base moment sees each force at its own height.
-    pub fn at(self, y: f64) -> (f64, f64) {
-        let v = if y < self.h_load - 1e-9 {
-            self.v_top
-        } else {
-            0.0
-        } + if y < self.y_cg - 1e-9 {
-            self.w_seis
-        } else {
-            0.0
-        };
-        let m = self.v_top * (self.h_load - y).max(0.0) + self.w_seis * (self.y_cg - y).max(0.0);
+    /// it is applied, so the base sees every force plus the seismic weight,
+    /// and the base moment sees each force at its own height.
+    pub fn at(&self, y: f64) -> (f64, f64) {
+        let mut v = 0.0;
+        let mut m = 0.0;
+        for (force, height) in &self.forces {
+            if y < *height - 1e-9 {
+                v += force;
+            }
+            m += force * (height - y).max(0.0);
+        }
+        if y < self.y_cg - 1e-9 {
+            v += self.w_seis;
+        }
+        m += self.w_seis * (self.y_cg - y).max(0.0);
         (v.abs(), m.abs())
     }
 }
@@ -364,12 +375,7 @@ mod tests {
 
     #[test]
     fn point_load_and_seismic_weight_meet_at_the_base() {
-        let d = Cantilever {
-            v_top: 80_000.0,
-            h_load: 480.0,
-            w_seis: 12_000.0,
-            y_cg: 240.0,
-        };
+        let d = Cantilever::single(80_000.0, 480.0, 12_000.0, 240.0);
         let (v, m) = d.at(0.0);
         close(v, 92_000.0);
         close(m, 80_000.0 * 480.0 + 12_000.0 * 240.0);
@@ -382,6 +388,21 @@ mod tests {
     }
 
     #[test]
+    fn two_forces_add_at_their_own_heights() {
+        let d = Cantilever {
+            forces: vec![(10_000.0, 480.0), (6_000.0, 240.0)],
+            w_seis: 0.0,
+            y_cg: 240.0,
+        };
+        let (v, m) = d.at(0.0);
+        close(v, 16_000.0);
+        close(m, 10_000.0 * 480.0 + 6_000.0 * 240.0);
+        let (v, m) = d.at(300.0);
+        close(v, 10_000.0);
+        close(m, 10_000.0 * 180.0);
+    }
+
+    #[test]
     fn one_opening_splits_shear_and_couples_the_piers() {
         let opening = RectOpening {
             x: 96.0,
@@ -389,12 +410,7 @@ mod tests {
             width: 48.0,
             height: 72.0,
         };
-        let d = Cantilever {
-            v_top: 100_000.0,
-            h_load: 480.0,
-            w_seis: 0.0,
-            y_cg: 240.0,
-        };
+        let d = Cantilever::single(100_000.0, 480.0, 0.0, 240.0);
         let cut = opening_forces(240.0, 12.0, 480.0, &[opening], &d).unwrap();
         assert_eq!(cut.piers.len(), 2);
         assert_eq!(cut.lintels.len(), 1);
@@ -422,12 +438,7 @@ mod tests {
             width: 192.0,
             height: 192.0,
         };
-        let d = Cantilever {
-            v_top: 1_000.0,
-            h_load: 480.0,
-            w_seis: 0.0,
-            y_cg: 240.0,
-        };
+        let d = Cantilever::single(1_000.0, 480.0, 0.0, 240.0);
         let cut = opening_forces(240.0, 12.0, 480.0, &[slot], &d).unwrap();
         assert!(cut.piers.iter().any(|p| p.wall_pier));
         assert!(solid_elevation(480.0, &[slot]).is_some());

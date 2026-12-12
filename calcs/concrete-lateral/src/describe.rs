@@ -4,11 +4,11 @@
 //! sections and the bar schedule.
 
 use serde_json::{Value, json};
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema};
+use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
 
-use crate::shearwall::SpecialWallInput;
+use crate::shearwall::{ExtentMode, LoadKind, LoadSource, SpecialWallInput, WebMode};
 
 pub const GOVERNING: &[&str] = &["Shear", "Flexure", "Axial", "Reinforcement", "Boundary"];
 
@@ -54,19 +54,42 @@ fn bars() -> Vec<(&'static str, &'static str)> {
     ]
 }
 
+fn when_is(path: &str, v: &str) -> When {
+    When::is(path, &[json!(v)])
+}
+
 pub fn schema() -> Schema {
     let bar_opts = bars();
     let groups = vec![
         Group::new("wall", "Wall")
-            .view("elevation")
-            .note("One rectangular wall. Openings are measured from the left end and from the base. Openings that overlap are refused. Jamb bars are each side; lintel bars are the count above the opening and the count below it."),
-        Group::new("loading", "Loading").note(
-            "A point load is a strength-level shear. A blank height is the top of the wall. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic. Wall self-weight, when included, is Cs times the net concrete weight and is not inside the top force. Gravity axial is neglected unless Pu is entered.",
-        ),
+            .view("geometry")
+            .note("Geometry only: height, length, thickness and openings. Openings are measured from the left end and from the base; openings that overlap are refused. Their reinforcement is under Construction."),
+        Group::new("loading", "Loading")
+            .view("fbd")
+            .note("Each load has a type: wind, seismic or earth. A type is its own case and is checked alone; types are not combined here. Forces are strength level, in the plane of the wall, and a blank height is the top. Cs comes from the design criteria. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic."),
         Group::new("construction", "Construction")
             .view("section")
-            .note("The sheet checks the bars entered here. It does not search for a size. A boundary zone thicker than the web is a barbell; leave that thickness blank to use the web. While Symmetric is on, the right end follows the left. f′c below 3000 psi is used for the analysis and flagged: the drawings require the code minimum."),
+            .note("Cover, web reinforcement and the end zones default to the code minimum for this wall, and the sheet shows why. Choose Entered to check bars you typed; an entered design is held to the same limits."),
+        Group::new("construction.properties", "Properties")
+            .under("construction")
+            .note("Cover condition and material strengths. f′c below 3000 psi is used for the analysis and flagged: the drawings require 3000 psi for a special wall (18.2.5)."),
+        Group::new("construction.web", "General wall properties")
+            .under("construction")
+            .note("Minimum reinforcement is the default: 0.0025 each way, or the Table 11.6.1 ratios when shear is low (18.10.2.1). One curtain is the default at 6 in. and under; two where 18.10.2.2 or 11.7.2.3 asks."),
+        Group::new("construction.boundary", "Boundary reinforcement")
+            .under("construction")
+            .view("boundary")
+            .note("The default end zone is cover + spacing/2, lengthened only where 18.10.6 asks for a special element or ties. The ties are used where the sheet finds that an end needs them. A zone thicker than the web is a barbell; leave the thickness blank for the web. While Symmetric is on, the right end follows the left."),
+        Group::new("construction.openings", "Opening reinforcement")
+            .under("construction")
+            .note("Jamb, lintel and C-hook bars of each opening. Add or remove an opening under Wall."),
     ];
+    let entered_web = when_is("/web_mode", "entered");
+    let entered_extent = when_is("/extent_mode", "entered");
+    let point = when_is("/load_source", "point");
+    let diaphragm = when_is("/load_source", "diaphragm");
+    let weight = When::is("/include_self_weight", &[json!(true)]);
+    let kinds: &[(&str, &str)] = &[("wind", "Wind"), ("seismic", "Seismic"), ("earth", "Earth")];
     let inputs = vec![
         num("/hw_ft", "Height hw", "wall", "ft", Dim::Length)
             .symbol("hw")
@@ -78,8 +101,8 @@ pub fn schema() -> Schema {
         num("/tw_in", "Web thickness tw", "wall", "in", Dim::Length)
             .symbol("tw")
             .sketch("tw")
-            .help("ICF: the concrete core (6 in for a 6 in form). The foam is not structure."),
-        num("/cover_in", "Clear cover", "wall", "in", Dim::Length).symbol("cover"),
+            .help("ICF: the concrete core (6 in for a 6 in form). The foam is not structure.")
+            .code(aci("11.7.2.3", "Two layers over 10 in.")),
         InputSpec::new(
             "/openings",
             "Openings",
@@ -91,12 +114,6 @@ pub fn schema() -> Schema {
                     InputSpec::new("/sill_ft", "Sill", "", Kind::number(Dim::Length, "ft")),
                     InputSpec::new("/width_ft", "Width", "", Kind::number(Dim::Length, "ft")),
                     InputSpec::new("/height_ft", "Height", "", Kind::number(Dim::Length, "ft")),
-                    InputSpec::new("/jamb_count", "Jamb bars", "", Kind::number(Dim::Ratio, "")),
-                    InputSpec::new("/jamb_bar", "Jamb bar", "", Kind::choice(&bar_opts)),
-                    InputSpec::new("/lintel_count", "Lintel bars", "", Kind::number(Dim::Ratio, "")),
-                    InputSpec::new("/lintel_bar", "Lintel bar", "", Kind::choice(&bar_opts)),
-                    InputSpec::new("/hook_bar", "C-hook bar", "", Kind::choice(&bar_opts)),
-                    InputSpec::new("/hook_spacing_in", "C-hook spacing", "", Kind::number(Dim::Length, "in")),
                 ],
                 blank: json!({
                     "name": "",
@@ -113,35 +130,52 @@ pub fn schema() -> Schema {
                 }),
             },
         )
-        .help("Lintel bars are top and bottom, the same count each. C-hooks wrap them in the single curtain and are the vertical ties of the strut-and-tie lintel. Spacing 0: none.")
+        .help("Windows and doors. A wall with many openings is a set of piers and lintels; the sheet checks each.")
         .code(aci("18.10.7", "Coupling beams"))
-        .code(aci("23.2.7", "Strut-and-tie lintel"))
         .code(aci("18.10.8", "Wall piers")),
         choice(
             "/load_source",
             "Source",
             "loading",
-            &[("point", "Point load"), ("diaphragm", "Diaphragm")],
+            &[("point", "Typed loads"), ("diaphragm", "Diaphragm")],
         )
         .code(aci("18.10.3", "Factored shear from analysis")),
-        num("/vu_kips", "Point load Vu", "loading", "kips", Dim::Force)
-            .symbol("Vu")
-            .help("Strength-level shear, in the plane of the wall. Used when the source is a point load."),
-        opt(
-            "/load_height_ft",
-            "Load height",
+        InputSpec::new(
+            "/loads",
+            "Loads",
             "loading",
-            "ft",
-            Dim::Length,
+            Kind::Table {
+                columns: vec![
+                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
+                    InputSpec::new("/kind", "Type", "", Kind::choice(kinds)),
+                    InputSpec::new("/kips", "Force", "", Kind::number(Dim::Force, "kips")),
+                    InputSpec::new(
+                        "/height_ft",
+                        "Height",
+                        "",
+                        Kind::Number {
+                            dim: Dim::Length,
+                            unit: "ft".into(),
+                            min: None,
+                            max: None,
+                            optional: true,
+                        },
+                    ),
+                ],
+                blank: json!({"name": "", "kind": "wind", "kips": 10.0, "height_ft": null}),
+            },
         )
-        .help("Blank: the top of the wall."),
+        .drives(GOVERNING)
+        .help("Strength-level force in the plane of the wall. Height blank: the top of the wall.")
+        .when(point),
         InputSpec::new(
             "/line_label",
             "Wall line",
             "loading",
             Kind::Text { multiline: false },
         )
-        .help("The line label on the linked diaphragm."),
+        .help("The line label on the linked diaphragm.")
+        .when(diaphragm),
         InputSpec::new(
             "/include_self_weight",
             "Include seismic self-weight",
@@ -150,57 +184,116 @@ pub fn schema() -> Schema {
         ),
         num("/cs", "Cs", "loading", "", Dim::Ratio)
             .symbol("Cs")
-            .help("Seismic coefficient applied to the net wall weight."),
+            .help("Seismic response coefficient from the design criteria. Applied to the net wall weight in the seismic case.")
+            .when(weight.clone()),
         num(
             "/unit_weight_pcf",
             "Concrete unit weight",
             "loading",
             "pcf",
             Dim::UnitWeight,
-        ),
+        )
+        .when(weight),
         opt("/pu_kips", "Pu", "loading", "kips", Dim::Force)
             .symbol("Pu")
             .help("Compression positive. Blank: gravity axial is neglected."),
         choice(
-            "/curtains",
-            "Curtains",
-            "construction",
-            &[("one", "One"), ("two", "Two")],
+            "/cover_condition",
+            "Cover condition",
+            "construction.properties",
+            &[
+                ("icf", "ICF core (not exposed)"),
+                ("exposed", "Exposed to weather or ground"),
+            ],
         )
-        .code(aci("18.10.2.2", "Two curtains")),
-        num("/fc_psi", "f′c", "construction", "psi", Dim::Pressure)
+        .help("Picks the row of Table 20.5.1.3.1. ICF: the foam forms keep weather and ground off the core.")
+        .code(aci("20.5.1.3.1", "Specified cover")),
+        opt(
+            "/cover_in",
+            "Clear cover",
+            "construction.properties",
+            "in",
+            Dim::Length,
+        )
+        .symbol("cover")
+        .help("Blank: the specified minimum for the condition and the largest outer bar.")
+        .code(aci("20.5.1.3.1", "Specified cover")),
+        num("/fc_psi", "f′c", "construction.properties", "psi", Dim::Pressure)
             .symbol("f′c")
             .code(aci("18.2.5", "f′c for special walls")),
-        num("/fy_psi", "fy", "construction", "psi", Dim::Pressure)
+        num("/fy_psi", "fy", "construction.properties", "psi", Dim::Pressure)
             .symbol("fy")
             .code(aci("18.2.6", "Longitudinal fy")),
-        num("/fyt_psi", "fyt", "construction", "psi", Dim::Pressure)
+        num("/fyt_psi", "fyt", "construction.properties", "psi", Dim::Pressure)
             .symbol("fyt")
             .help("Unlink when the horizontal bars are a different grade."),
-        num("/lambda", "λ", "construction", "", Dim::Ratio).symbol("λ"),
-        choice("/vertical_bar", "Vertical bar", "construction", &bar_opts),
+        num("/lambda", "λ", "construction.properties", "", Dim::Ratio).symbol("λ"),
+        choice(
+            "/web_mode",
+            "Web reinforcement",
+            "construction.web",
+            &[
+                ("minimum", "Code minimum"),
+                ("entered", "Entered"),
+            ],
+        )
+        .help("Code minimum: the sheet picks bar, spacing and curtains and shows why.")
+        .code(aci("18.10.2.1", "Distributed web reinforcement")),
+        choice(
+            "/curtains",
+            "Curtains",
+            "construction.web",
+            &[("one", "One"), ("two", "Two")],
+        )
+        .code(aci("18.10.2.2", "Two curtains"))
+        .when(entered_web.clone()),
+        choice("/vertical_bar", "Vertical bar", "construction.web", &bar_opts)
+            .when(entered_web.clone()),
         num(
             "/vertical_spacing_in",
             "Vertical spacing",
-            "construction",
+            "construction.web",
             "in",
             Dim::Length,
         )
         .symbol("s")
-        .code(aci("18.10.2.1", "Spacing not over 18 in")),
-        choice("/horizontal_bar", "Horizontal bar", "construction", &bar_opts),
+        .code(aci("18.10.2.1", "Spacing not over 18 in"))
+        .when(entered_web.clone()),
+        choice(
+            "/horizontal_bar",
+            "Horizontal bar",
+            "construction.web",
+            &bar_opts,
+        )
+        .when(entered_web.clone()),
         num(
             "/horizontal_spacing_in",
             "Horizontal spacing",
-            "construction",
+            "construction.web",
             "in",
             Dim::Length,
+        )
+        .when(entered_web),
+        choice(
+            "/extent_mode",
+            "End zone length",
+            "construction.boundary",
+            &[
+                ("auto", "Cover + s/2, or the code length"),
+                ("entered", "Entered"),
+            ],
+        )
+        .code(aci("18.10.6.4", "Horizontal length of the boundary element")),
+        InputSpec::new(
+            "/symmetric",
+            "Symmetric ends",
+            "construction.boundary",
+            Kind::Toggle,
         ),
-        InputSpec::new("/symmetric", "Symmetric ends", "construction", Kind::Toggle),
         num(
             "/left/length_in",
             "Left length",
-            "construction",
+            "construction.boundary",
             "in",
             Dim::Length,
         )
@@ -208,28 +301,36 @@ pub fn schema() -> Schema {
         .code(aci(
             "18.10.6.4",
             "Horizontal length of the boundary element",
-        )),
+        ))
+        .when(entered_extent.clone()),
         opt(
             "/left/thickness_in",
             "Left thickness",
-            "construction",
+            "construction.boundary",
             "in",
             Dim::Length,
         )
         .help("Blank: the web thickness."),
-        num("/left/count", "Left bar count", "construction", "", Dim::Ratio),
-        choice("/left/bar", "Left bar", "construction", &bar_opts),
+        num(
+            "/left/count",
+            "Left bar count",
+            "construction.boundary",
+            "",
+            Dim::Ratio,
+        ),
+        choice("/left/bar", "Left bar", "construction.boundary", &bar_opts),
         num(
             "/right/length_in",
             "Right length",
-            "construction",
+            "construction.boundary",
             "in",
             Dim::Length,
-        ),
+        )
+        .when(entered_extent),
         opt(
             "/right/thickness_in",
             "Right thickness",
-            "construction",
+            "construction.boundary",
             "in",
             Dim::Length,
         )
@@ -237,16 +338,16 @@ pub fn schema() -> Schema {
         num(
             "/right/count",
             "Right bar count",
-            "construction",
+            "construction.boundary",
             "",
             Dim::Ratio,
         ),
-        choice("/right/bar", "Right bar", "construction", &bar_opts),
-        choice("/tie_bar", "Tie bar", "construction", &bar_opts),
+        choice("/right/bar", "Right bar", "construction.boundary", &bar_opts),
+        choice("/tie_bar", "Tie bar", "construction.boundary", &bar_opts),
         num(
             "/tie_spacing_in",
             "Tie spacing",
-            "construction",
+            "construction.boundary",
             "in",
             Dim::Length,
         )
@@ -255,24 +356,24 @@ pub fn schema() -> Schema {
         num(
             "/legs_through_thickness",
             "Legs through the thickness",
-            "construction",
+            "construction.boundary",
             "",
             Dim::Ratio,
         ),
         num(
             "/legs_along_length",
             "Legs along the length",
-            "construction",
+            "construction.boundary",
             "",
             Dim::Ratio,
         ),
-        num("/hx_in", "hx", "construction", "in", Dim::Length)
+        num("/hx_in", "hx", "construction.boundary", "in", Dim::Length)
             .symbol("hx")
             .code(aci("18.7.5.3", "hx between legs")),
         num(
             "/confinement_ft",
             "Height of confinement",
-            "construction",
+            "construction.boundary",
             "ft",
             Dim::Length,
         )
@@ -281,16 +382,17 @@ pub fn schema() -> Schema {
         num(
             "/hu_ft",
             "Unsupported height hu",
-            "construction",
+            "construction.boundary",
             "ft",
             Dim::Length,
         )
         .symbol("hu")
         .sketch("hu"),
-        opt("/drift", "δu/hw", "construction", "", Dim::Ratio)
+        opt("/drift", "δu/hw", "construction.boundary", "", Dim::Ratio)
             .symbol("δu/hw")
             .help("From the analysis, at the top of the wall. Used when hw/ℓw ≥ 2: a special element is required where c ≥ ℓw / (600 · 1.5 δu/hw). Blank: the stress check (18.10.6.3) is used instead.")
             .code(aci("18.10.6.2", "Not taken below 0.005")),
+        opening_columns(&bar_opts),
     ];
     Schema {
         groups,
@@ -300,17 +402,65 @@ pub fn schema() -> Schema {
     }
 }
 
+/// The reinforcement columns of the same `/openings` rows. The Wall pod
+/// edits the geometry and owns adding and removing a row.
+fn opening_columns(bar_opts: &[(&'static str, &'static str)]) -> InputSpec {
+    InputSpec::new(
+        "/openings",
+        "Opening bars",
+        "construction.openings",
+        Kind::Table {
+            columns: vec![
+                InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
+                InputSpec::new("/jamb_count", "Jamb bars", "", Kind::number(Dim::Ratio, "")),
+                InputSpec::new("/jamb_bar", "Jamb bar", "", Kind::choice(bar_opts)),
+                InputSpec::new(
+                    "/lintel_count",
+                    "Lintel bars",
+                    "",
+                    Kind::number(Dim::Ratio, ""),
+                ),
+                InputSpec::new("/lintel_bar", "Lintel bar", "", Kind::choice(bar_opts)),
+                InputSpec::new("/hook_bar", "C-hook bar", "", Kind::choice(bar_opts)),
+                InputSpec::new(
+                    "/hook_spacing_in",
+                    "C-hook spacing",
+                    "",
+                    Kind::number(Dim::Length, "in"),
+                ),
+            ],
+            blank: json!({}),
+        },
+    )
+    .drives(GOVERNING)
+    .fixed_rows()
+    .help("Lintel bars are top and bottom, the same count each. C-hooks wrap them in the single curtain and are the vertical ties of the strut-and-tie lintel. Spacing 0: none.")
+    .code(aci("23.2.7", "Strut-and-tie lintel"))
+}
+
+/// The three drawings of the input pods. Each shows what its pod edits and
+/// nothing else: the wall, the loads on it, and the construction.
 pub fn views(i: &SpecialWallInput) -> Vec<View> {
     vec![
+        View {
+            id: "geometry".into(),
+            title: "Wall".into(),
+            sketch: geometry(i),
+        },
+        View {
+            id: "fbd".into(),
+            title: "Free body diagram".into(),
+            sketch: fbd(i),
+        },
         View {
             id: "section".into(),
             title: "Section".into(),
             sketch: section(i),
         },
         View {
-            id: "elevation".into(),
-            title: "Elevation".into(),
-            sketch: elevation(i),
+            id: "boundary".into(),
+            title: "Boundary elevation".into(),
+            sketch: boundary_elevation(i),
         },
     ]
 }
@@ -318,7 +468,7 @@ pub fn views(i: &SpecialWallInput) -> Vec<View> {
 pub fn views_value(input: &Value) -> Vec<View> {
     match serde_json::from_value::<SpecialWallInput>(input.clone()) {
         Ok(i) => views(&i),
-        Err(_) => views(&SpecialWallInput::example()),
+        Err(_) => views(&SpecialWallInput::starter()),
     }
 }
 
@@ -371,14 +521,34 @@ fn section(i: &SpecialWallInput) -> Sketch {
         a: [0.0, tw],
         b: [left.max(0.05), tw],
         offset: 0.45,
-        text: format!("boundary {:.0} in", i.left.length_in),
-        input: Some("/left/length_in".into()),
+        text: match i.extent_mode {
+            ExtentMode::Auto => "end zone: cover + s/2".into(),
+            ExtentMode::Entered => format!("end zone {:.0} in", i.left.length_in),
+        },
+        input: Some("/extent_mode".into()),
     });
     items.push(Item::Label {
         id: "bars".into(),
         at: [lw / 2.0, tw / 2.0],
-        text: format!("{} @ {:.0}", i.vertical_bar.label(), i.vertical_spacing_in),
-        input: Some("/vertical_bar".into()),
+        text: match i.web_mode {
+            WebMode::Minimum => "web: code minimum".into(),
+            WebMode::Entered => format!(
+                "{} @ {:.0} in., {}",
+                i.vertical_bar.label(),
+                i.vertical_spacing_in,
+                if i.curtains.count() == 2 { "2 curtains" } else { "1 curtain" }
+            ),
+        },
+        input: Some("/web_mode".into()),
+    });
+    items.push(Item::Label {
+        id: "cover".into(),
+        at: [lw / 2.0, tw + 0.35],
+        text: match i.cover_in {
+            Some(c) => format!("cover {c:.2} in."),
+            None => "cover: Table 20.5.1.3.1".into(),
+        },
+        input: Some("/cover_condition".into()),
     });
     Sketch {
         items,
@@ -386,53 +556,19 @@ fn section(i: &SpecialWallInput) -> Sketch {
     }
 }
 
-fn elevation(i: &SpecialWallInput) -> Sketch {
-    let lw = i.lw_ft.max(0.1);
-    let hw = i.hw_ft.max(0.1);
-    let left = (i.left.length_in / 12.0).clamp(0.0, lw);
-    let right = (i.right.length_in / 12.0).clamp(0.0, (lw - left).max(0.0));
-    let conf = i.confinement_ft.clamp(0.0, hw);
-    let hu = i.hu_ft.max(0.0);
+fn wall_items(i: &SpecialWallInput, lw: f64, hw: f64) -> Vec<Item> {
     let mut items = vec![
         Item::Region {
             id: "wall".into(),
             points: rect(0.0, 0.0, lw, hw),
             fill: Fill::Concrete,
         },
-        Item::Region {
-            id: "confinement".into(),
-            points: rect(0.0, 0.0, left.max(0.05), conf.max(0.05)),
-            fill: Fill::Structure,
-        },
         Item::Line {
             a: [0.0, 0.0],
             b: [lw, 0.0],
             stroke: Stroke::Ground,
         },
-        Item::Dim {
-            id: "hw".into(),
-            a: [0.0, 0.0],
-            b: [0.0, hw],
-            offset: -0.7,
-            text: format!("hw = {hw:.1} ft"),
-            input: Some("/hw_ft".into()),
-        },
-        Item::Dim {
-            id: "hu".into(),
-            a: [lw, 0.0],
-            b: [lw, hu.min(hw * 2.0).max(0.05)],
-            offset: 0.7,
-            text: format!("hu = {:.1} ft", i.hu_ft),
-            input: Some("/hu_ft".into()),
-        },
     ];
-    if right > 0.01 {
-        items.push(Item::Region {
-            id: "confinement-right".into(),
-            points: rect(lw - right, 0.0, lw, conf.max(0.05)),
-            fill: Fill::Structure,
-        });
-    }
     for (n, o) in i.openings.iter().enumerate() {
         let x0 = o.x_ft.clamp(0.0, lw);
         let x1 = (o.x_ft + o.width_ft).clamp(x0, lw);
@@ -443,36 +579,170 @@ fn elevation(i: &SpecialWallInput) -> Sketch {
             points: rect(x0, y0, x1.max(x0 + 0.05), y1.max(y0 + 0.05)),
             fill: Fill::Diagram,
         });
+        let name = o.name.trim();
         items.push(Item::Label {
-            id: format!("mark-j-{n}"),
-            at: [x0, (y0 + y1) / 2.0],
-            text: format!("J{}", n + 1),
-            input: Some("/openings".into()),
-        });
-        items.push(Item::Label {
-            id: format!("mark-l-{n}"),
-            at: [(x0 + x1) / 2.0, y1],
-            text: format!("L{}", n + 1),
+            id: format!("mark-o-{n}"),
+            at: [(x0 + x1) / 2.0, (y0 + y1) / 2.0],
+            text: if name.is_empty() {
+                format!("O{}", n + 1)
+            } else {
+                name.to_string()
+            },
             input: Some("/openings".into()),
         });
     }
-    let h_load = i.load_height_ft.unwrap_or(hw).clamp(0.0, hw);
-    let force = match i.load_source {
-        crate::shearwall::LoadSource::Point => format!("{:.0} kip", i.vu_kips),
-        crate::shearwall::LoadSource::Diaphragm => "diaphragm".into(),
-    };
-    items.push(Item::Arrow {
-        id: "vu".into(),
-        at: [0.0, h_load],
-        dir: [lw.max(1.0) * 0.15, 0.0],
-        text: force,
-        input: Some("/vu_kips".into()),
+    items
+}
+
+/// The wall alone: its size and its openings.
+fn geometry(i: &SpecialWallInput) -> Sketch {
+    let lw = i.lw_ft.max(0.1);
+    let hw = i.hw_ft.max(0.1);
+    let mut items = wall_items(i, lw, hw);
+    items.push(Item::Dim {
+        id: "hw".into(),
+        a: [0.0, 0.0],
+        b: [0.0, hw],
+        offset: -0.7,
+        text: format!("hw = {hw:.1} ft"),
+        input: Some("/hw_ft".into()),
+    });
+    items.push(Item::Dim {
+        id: "lw".into(),
+        a: [0.0, 0.0],
+        b: [lw, 0.0],
+        offset: -0.7,
+        text: format!("ℓw = {lw:.1} ft"),
+        input: Some("/lw_ft".into()),
     });
     items.push(Item::Label {
-        id: "mark-v".into(),
-        at: [lw / 2.0, hw * 0.55],
-        text: "V1".into(),
-        input: Some("/vertical_bar".into()),
+        id: "tw".into(),
+        at: [lw / 2.0, hw + 0.4],
+        text: format!("tw = {:.1} in", i.tw_in),
+        input: Some("/tw_in".into()),
+    });
+    Sketch {
+        items,
+        warnings: Vec::new(),
+    }
+}
+
+/// The loads on the wall, by type, and the reactions that hold them.
+fn fbd(i: &SpecialWallInput) -> Sketch {
+    let lw = i.lw_ft.max(0.1);
+    let hw = i.hw_ft.max(0.1);
+    let mut items = wall_items(i, lw, hw);
+    let reach = lw.max(1.0) * 0.18;
+    let mut at_height: Vec<f64> = Vec::new();
+    let forces: Vec<(String, LoadKind, f64, f64)> = match i.load_source {
+        LoadSource::Point => i
+            .loads
+            .iter()
+            .enumerate()
+            .map(|(n, l)| {
+                let name = if l.name.trim().is_empty() {
+                    format!("{} {}", l.kind.label(), n + 1)
+                } else {
+                    l.name.trim().to_string()
+                };
+                (name, l.kind, l.kips, l.height_ft.unwrap_or(hw).clamp(0.0, hw))
+            })
+            .collect(),
+        LoadSource::Diaphragm => Vec::new(),
+    };
+    for (n, (name, kind, kips, h)) in forces.iter().enumerate() {
+        let stack = at_height.iter().filter(|y| (**y - h).abs() < 1e-6).count() as f64;
+        at_height.push(*h);
+        let y = (h - stack * hw * 0.05).max(0.0);
+        let from_right = *kind == LoadKind::Earth;
+        let (x, dx) = if from_right {
+            (lw, -reach)
+        } else {
+            (0.0, reach)
+        };
+        items.push(Item::Arrow {
+            id: format!("load-{n}"),
+            at: [x, y],
+            dir: [dx, 0.0],
+            text: format!("{} {} {kips:.1} kip", kind.letter(), name),
+            input: Some("/loads".into()),
+        });
+    }
+    if i.load_source == LoadSource::Diaphragm {
+        items.push(Item::Arrow {
+            id: "load-diaphragm".into(),
+            at: [0.0, hw],
+            dir: [reach, 0.0],
+            text: if i.line_label.trim().is_empty() {
+                "diaphragm reaction".into()
+            } else {
+                format!("diaphragm {}", i.line_label.trim())
+            },
+            input: Some("/load_source".into()),
+        });
+    }
+    if i.include_self_weight && i.cs > 0.0 {
+        let rects = crate::shearwall::forces::rects_of(i);
+        if let Ok(net) = ses_concrete::wall::net_wall(lw * 12.0, hw * 12.0, &rects) {
+            let w = net.area * i.tw_in / 1728.0 * i.unit_weight_pcf.max(0.0) / 1000.0;
+            items.push(Item::Arrow {
+                id: "cs-w".into(),
+                at: [lw / 2.0, net.y_cg / 12.0],
+                dir: [0.0, -hw * 0.2],
+                text: format!("Cs·W = {:.3} × {:.1} = {:.2} kip", i.cs, w, i.cs * w),
+                input: Some("/cs".into()),
+            });
+        }
+    }
+    if let Some(p) = i.pu_kips.filter(|p| p.abs() > 1e-9) {
+        items.push(Item::Arrow {
+            id: "pu".into(),
+            at: [lw / 2.0, hw],
+            dir: [0.0, -hw * 0.18],
+            text: format!("Pu {p:.1} kip"),
+            input: Some("/pu_kips".into()),
+        });
+    }
+    items.push(Item::Label {
+        id: "reactions".into(),
+        at: [lw / 2.0, -0.5],
+        text: "base reactions: V, M, P".into(),
+        input: None,
+    });
+    Sketch {
+        items,
+        warnings: Vec::new(),
+    }
+}
+
+/// Where the end zones and the confinement sit on the elevation.
+fn boundary_elevation(i: &SpecialWallInput) -> Sketch {
+    let lw = i.lw_ft.max(0.1);
+    let hw = i.hw_ft.max(0.1);
+    let left = (i.left.length_in / 12.0).clamp(0.0, lw);
+    let right = (i.right.length_in / 12.0).clamp(0.0, (lw - left).max(0.0));
+    let conf = i.confinement_ft.clamp(0.0, hw);
+    let hu = i.hu_ft.max(0.0);
+    let mut items = wall_items(i, lw, hw);
+    items.push(Item::Region {
+        id: "confinement".into(),
+        points: rect(0.0, 0.0, left.max(0.05), conf.max(0.05)),
+        fill: Fill::Structure,
+    });
+    if right > 0.01 {
+        items.push(Item::Region {
+            id: "confinement-right".into(),
+            points: rect(lw - right, 0.0, lw, conf.max(0.05)),
+            fill: Fill::Structure,
+        });
+    }
+    items.push(Item::Dim {
+        id: "hu".into(),
+        a: [lw, 0.0],
+        b: [lw, hu.min(hw * 2.0).max(0.05)],
+        offset: 0.7,
+        text: format!("hu = {:.1} ft", i.hu_ft),
+        input: Some("/hu_ft".into()),
     });
     items.push(Item::Label {
         id: "mark-bl".into(),
@@ -497,8 +767,9 @@ pub struct BarMark {
 }
 
 pub fn schedule(i: &SpecialWallInput) -> Vec<BarMark> {
-    let v_len = (i.hw_ft * 12.0 - 2.0 * i.cover_in).max(0.0) / 12.0;
-    let h_len = (i.lw_ft * 12.0 - 2.0 * i.cover_in).max(0.0) / 12.0;
+    let cover = i.cover_in.unwrap_or(0.0);
+    let v_len = (i.hw_ft * 12.0 - 2.0 * cover).max(0.0) / 12.0;
+    let h_len = (i.lw_ft * 12.0 - 2.0 * cover).max(0.0) / 12.0;
     let curtains = if i.curtains.count() == 2 {
         "2 curtains"
     } else {
@@ -591,7 +862,8 @@ pub fn detail_views(i: &SpecialWallInput) -> Vec<View> {
 
 fn jamb(i: &SpecialWallInput) -> Sketch {
     let tw = (i.tw_in / 12.0).max(0.05);
-    let cover = (i.cover_in / 12.0).clamp(0.0, tw / 3.0);
+    let cover_in = i.cover_in.unwrap_or(0.75);
+    let cover = (cover_in / 12.0).clamp(0.0, tw / 3.0);
     let opening = i.openings.first();
     let depth = opening.map(|o| o.height_ft.max(0.5)).unwrap_or(4.0);
     let items = vec![
@@ -631,8 +903,8 @@ fn jamb(i: &SpecialWallInput) -> Sketch {
             a: [1.5, 0.0],
             b: [1.5, cover.max(0.02)],
             offset: 0.35,
-            text: format!("cover {:.2} in", i.cover_in),
-            input: Some("/cover_in".into()),
+            text: format!("cover {cover_in:.2} in"),
+            input: Some("/cover_condition".into()),
         },
         Item::Label {
             id: "jamb-bars".into(),

@@ -55,6 +55,25 @@ pub struct ReinforcementReport {
     pub ratio: f64,
 }
 
+impl ReinforcementReport {
+    /// The governing ratio without 18.10.2.2 (two curtains). A wall with
+    /// no solid cut is judged segment by segment, so the whole-wall
+    /// hw/ℓw and Vu do not decide its curtain count.
+    pub fn ratio_without_curtains(&self) -> f64 {
+        [
+            self.rho_l_ratio,
+            self.rho_t_ratio,
+            self.spacing_l_ratio,
+            self.spacing_t_ratio,
+            self.squat_ratio,
+            self.fc_ratio,
+            self.fy_ratio,
+        ]
+        .into_iter()
+        .fold(0.0_f64, f64::max)
+    }
+}
+
 pub fn reinforcement_report(i: ReinfInput) -> ReinforcementReport {
     let root = i.fc.max(0.0).sqrt();
     let low_shear = i.vu <= i.acv * i.lambda * root + 1e-6;

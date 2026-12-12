@@ -96,6 +96,7 @@ pub const LIBRARY: Library = Library {
         q("seismic.sds", "Design short-period spectral acceleration", "g"),
         q("seismic.sd1", "Design 1-second spectral acceleration", "g"),
         q("seismic.ie", "Seismic importance factor", ""),
+        q("seismic.cs", "Seismic response coefficient", ""),
         q("load.dead", "Dead load on a surface", "psf"),
         q("load.live", "Live load on a surface", "psf"),
         q("load.roof_live", "Roof live load", "psf"),

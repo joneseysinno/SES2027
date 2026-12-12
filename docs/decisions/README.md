@@ -62,3 +62,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0042](0042-lintel-strut-and-tie-and-pictures.md) | Special wall lintels as strut-and-tie coupling beams; result pictures of forces, stresses and bars | Accepted 2026-12-10 |
 | [0043](0043-concrete-beam-and-lintel.md) | A concrete lintel is the rectangular beam check with opening loads | Accepted 2026-12-10 |
 | [0044](0044-wood-beam-and-header.md) | A wood header is the NDS beam check, one combination at a time | Proposed 2026-12-12 |
+| [0045](0045-special-wall-sheet-refactor.md) | Special wall sheet: geometry, loading and construction pods with minimum reinforcement, cover condition and default boundary extent | Accepted 2026-12-12 |

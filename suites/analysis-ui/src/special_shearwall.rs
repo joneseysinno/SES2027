@@ -46,6 +46,10 @@ const CSS: &str = r#"
 .sw .check.ng { background: var(--bad-bg); color: var(--bad); }
 .sw .check em { margin-left: auto; font-style: normal; }
 .sw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
+.sw .basis { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--line); background: var(--card); font-size: 12px; }
+.sw .basis .chosen { font-weight: 600; font-size: 12.5px; }
+.sw .basis .why { color: var(--muted); margin-top: 4px; }
+.sw .basis .refs { margin: 4px 0 0; }
 "#;
 
 #[component]
@@ -53,7 +57,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
     let save = use_page_save(ID, "Special concrete shear wall", seed.as_ref());
     let action = save.action();
 
-    let mut inp = use_signal(SpecialWallInput::example);
+    let mut inp = use_signal(SpecialWallInput::starter);
     let schema = use_hook(schema);
     let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
@@ -191,6 +195,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: gov,
                     views: views(&i),
+                    extras: design_extras(live_result.as_ref()),
                     insert_into: "loading",
                     insert: Some(rsx! {
                         DiaphragmPick {
@@ -259,6 +264,56 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
     }
 }
 
+/// What the sheet chose in each construction pod, with the provisions and
+/// the reason, taken from the calculation sheet's own steps.
+fn design_extras(result: Option<&SpecialWallResult>) -> Vec<(String, Element)> {
+    let Some(r) = result else {
+        return Vec::new();
+    };
+    let pairs = [
+        ("3", "construction.properties"),
+        ("4", "construction.web"),
+        ("5", "construction.boundary"),
+    ];
+    pairs
+        .iter()
+        .filter_map(|(n, group)| {
+            let step = r.steps.iter().find(|s| s.n == *n)?.clone();
+            Some((group.to_string(), rsx! { DesignBasis { step } }))
+        })
+        .collect()
+}
+
+#[component]
+fn DesignBasis(step: Step) -> Element {
+    let bad = step.check.as_ref().map(|c| !c.ok).unwrap_or(false);
+    rsx! {
+        div { class: "basis",
+            div { class: "chosen", "{step.result}" }
+            if let Some(c) = step.check.as_ref() {
+                if bad {
+                    div { class: "check ng", style: "margin-left: 0",
+                        strong { "NOT OK" }
+                        span { "{c.text}" }
+                        if let Some(x) = c.ratio { em { "D/C = {x:.2}" } }
+                    }
+                }
+            }
+            div { class: "why", "{step.subst}" }
+            ul { class: "refs",
+                for c in step.refs.iter() {
+                    li {
+                        span { class: "src", "{c.source.short()}" }
+                        span { class: "loc", "{c.loc}" if c.confirm { "†" } }
+                        span { "{c.title}" }
+                    }
+                }
+            }
+            div { class: "why", "{step.note}" }
+        }
+    }
+}
+
 #[component]
 fn WallOnePage(result: SpecialWallResult, chips: Vec<RatioChip>) -> Element {
     rsx! {
@@ -281,7 +336,16 @@ fn summary_rows(result: &SpecialWallResult) -> Vec<(String, String)> {
         ("Acv".into(), format!("{:.0} in²", result.acv_in2)),
         ("ρℓ".into(), format!("{:.5}", result.rho_l)),
         ("ρt".into(), format!("{:.5}", result.rho_t)),
+        ("Web".into(), result.design.web_text.clone()),
+        ("Cover".into(), result.design.cover_text.clone()),
+        ("End zones".into(), result.design.extent_text.clone()),
     ];
+    for c in &result.cases {
+        rows.push((
+            format!("{} case", c.name),
+            format!("Vu {:.1} kip, Mu {:.1} kip-ft", c.vu_kips, c.mu_kip_ft),
+        ));
+    }
     for c in &result.combos {
         rows.push((
             format!("{} φMn", c.name),
@@ -346,7 +410,7 @@ fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
             table { class: "checks",
                 thead { tr {
                     th { "Segment" } th { "Shape" } th { "Vu" } th { "Mu" } th { "Pu" }
-                    th { "τ" } th { "σ max" } th { "σ min" } th { "Flexure" } th { "Shear" }
+                    th { "Case" } th { "τ" } th { "σ max" } th { "σ min" } th { "Flexure" } th { "Shear" } th { "Edge σ/0.2f′c" } th { "One curtain" }
                 } }
                 tbody {
                     for (ix, s) in result.segments.iter().enumerate() {
@@ -356,11 +420,14 @@ fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
                             td { class: "num", "{s.vu_kips:.1}" }
                             td { class: "num", "{s.mu_kip_ft:.1}" }
                             td { class: "num", "{s.pu_kips:.1}" }
+                            td { "{s.case}" }
                             td { class: "num", "{s.shear_stress_psi:.1}" }
                             td { class: "num", "{s.sigma_max_psi:.0}" }
                             td { class: "num", "{s.sigma_min_psi:.0}" }
                             td { class: "num", "{s.flexure_ratio:.2}" }
                             td { class: "num", "{s.shear_ratio:.2}" }
+                            td { class: "num", "{s.edge_ratio:.2}" }
+                            td { class: "num", "{s.curtain_ratio:.2}" }
                         }
                     }
                 }
@@ -499,6 +566,7 @@ fn report_html(
 
 #[component]
 fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
+    let input = input.with_design(&result.design);
     let mut pictures = detail_views(&input);
     // The old jamb sketch is replaced by the result pictures' plan at the jamb.
     pictures.retain(|v| v.id != "jamb");

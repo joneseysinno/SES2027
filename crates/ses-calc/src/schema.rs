@@ -39,15 +39,29 @@ impl Schema {
         self.inputs.iter().filter(move |i| i.group == group)
     }
 
-    /// Governing labels any input of `group` drives, in first-seen order.
+    /// Groups nested directly under `group`, in schema order.
+    pub fn children_of<'a>(&'a self, group: &'a str) -> impl Iterator<Item = &'a Group> + 'a {
+        self.groups
+            .iter()
+            .filter(move |g| g.parent.as_deref() == Some(group))
+    }
+
+    /// Governing labels any input of `group` or of a group nested under it
+    /// drives, in first-seen order.
     pub fn drives_of_group(&self, group: &str) -> Vec<String> {
         let mut out: Vec<String> = Vec::new();
-        for i in self.in_group(group) {
-            for d in &i.drives {
-                if !out.contains(d) {
-                    out.push(d.clone());
+        let mut add = |g: &str| {
+            for i in self.in_group(g) {
+                for d in &i.drives {
+                    if !out.contains(d) {
+                        out.push(d.clone());
+                    }
                 }
             }
+        };
+        add(group);
+        for c in self.children_of(group) {
+            add(&c.id);
         }
         out
     }
@@ -86,6 +100,11 @@ pub struct Group {
     /// Id of a picture (`Method::views`) drawn at the top of this group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view: Option<String>,
+    /// Id of the group this one is nested in. A screen draws it as a pod
+    /// inside the parent's pod, so a long sheet gets sub-headings it can
+    /// collapse and jump to. One level only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<String>,
 }
 
 impl Group {
@@ -96,7 +115,13 @@ impl Group {
             note: None,
             when: None,
             view: None,
+            parent: None,
         }
+    }
+
+    pub fn under(mut self, parent: &str) -> Self {
+        self.parent = Some(parent.into());
+        self
     }
 
     pub fn view(mut self, id: &str) -> Self {
@@ -147,6 +172,10 @@ pub struct InputSpec {
     /// Governing check labels (`Governing::label`) this input moves.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub drives: Vec<String>,
+    /// A table whose rows are the same rows another table adds and removes
+    /// (it shows other columns of one array). It offers no add or remove.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_rows: bool,
 }
 
 impl InputSpec {
@@ -163,7 +192,13 @@ impl InputSpec {
             code: Vec::new(),
             sketch: None,
             drives: Vec::new(),
+            fixed_rows: false,
         }
+    }
+
+    pub fn fixed_rows(mut self) -> Self {
+        self.fixed_rows = true;
+        self
     }
 
     pub fn symbol(mut self, s: &str) -> Self {
@@ -494,6 +529,21 @@ mod tests {
     #[test]
     fn group_drives_are_the_union_in_order() {
         assert_eq!(schema().drives_of_group("g"), vec!["Moment", "Shear", "Sliding"]);
+    }
+
+    #[test]
+    fn a_nested_group_adds_its_drives_to_its_parent() {
+        let s = Schema {
+            groups: vec![Group::new("a", "A"), Group::new("b", "B").under("a")],
+            inputs: vec![
+                InputSpec::new("/x", "X", "a", Kind::Toggle).drives(&["One"]),
+                InputSpec::new("/y", "Y", "b", Kind::Toggle).drives(&["Two", "One"]),
+            ],
+            ..Schema::default()
+        };
+        assert_eq!(s.drives_of_group("a"), vec!["One", "Two"]);
+        assert_eq!(s.drives_of_group("b"), vec!["Two", "One"]);
+        assert_eq!(s.children_of("a").count(), 1);
     }
 
     #[test]

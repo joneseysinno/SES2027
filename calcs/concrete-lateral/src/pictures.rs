@@ -77,6 +77,8 @@ fn kip(v: f64) -> String {
 
 /// Every result picture, in reading order.
 pub fn result_views(i: &SpecialWallInput, r: &SpecialWallResult) -> Vec<View> {
+    let designed = i.with_design(&r.design);
+    let i = &designed;
     let mut out = Vec::new();
     if !r.segments.is_empty() {
         out.push(View {
@@ -146,15 +148,23 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
             fill: Fill::Opening,
         });
     }
-    let h_load = r.load_height_ft.clamp(0.0, hw);
-    items.push(arrow("applied", [0.0, h_load], [u * 1.4, 0.0], String::new()));
-    items.push(note(
-        "applied-t",
-        [-u * 1.4 - fs * 0.4, h_load + fs * 1.2],
-        format!("Vu {}", kip(r.top_vu_kips)),
-        fs,
-        Anchor::Start,
-    ));
+    let mut stacked: Vec<f64> = Vec::new();
+    for (k, case) in r.cases.iter().enumerate() {
+        for (m, f) in case.forces.iter().enumerate() {
+            let h = f.height_ft.clamp(0.0, hw);
+            let n = stacked.iter().filter(|y| (**y - h).abs() < 1e-6).count() as f64;
+            stacked.push(h);
+            let y = (h - n * fs * 2.2).max(0.0);
+            items.push(arrow(format!("applied-{k}-{m}"), [0.0, y], [u * 1.4, 0.0], String::new()));
+            items.push(note(
+                format!("applied-t-{k}-{m}"),
+                [-u * 1.4 - fs * 0.4, y + fs * 1.2],
+                format!("{} {}", case.kind.letter(), kip(f.kips)),
+                fs,
+                Anchor::Start,
+            ));
+        }
+    }
 
     let mut rows: Vec<Vec<String>> = Vec::new();
     let mut piers = 0;
@@ -458,7 +468,7 @@ fn lintel_bars(
     }
     // Jamb bars beside the opening, from below into the lintel.
     let jb = opening.map(|o| o.jamb_bar).unwrap_or(Bar::N5);
-    let cover = i.cover_in.max(0.0);
+    let cover = i.cover_in.unwrap_or(0.0).max(0.0);
     for (id, x) in [("jl", -cover - jb.dia()), ("jr", ln + cover + jb.dia())] {
         items.push(line([x, -below], [x, h - d - 1.0], Stroke::Rebar));
         items.push(line(
@@ -538,7 +548,7 @@ fn lintel_section(
     let (chord, count, hook) = opening
         .map(|o| (o.lintel_bar, o.lintel_count, o.hook_bar))
         .unwrap_or((Bar::N5, 2.0, Bar::N4));
-    let cover = i.cover_in.max(0.0);
+    let cover = i.cover_in.unwrap_or(0.0).max(0.0);
     let db = chord.dia();
     let hd = hook.dia();
     let yb = cover + hd + db / 2.0;
@@ -642,7 +652,7 @@ fn lintel_section(
 fn jamb_plan(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
     let t = i.tw_in.max(1.0);
     let len = 24.0;
-    let cover = i.cover_in.max(0.0);
+    let cover = i.cover_in.unwrap_or(0.0).max(0.0);
     let h_bar = i.horizontal_bar;
     let hd = h_bar.dia();
     let (jbar, jcount) = i
@@ -752,7 +762,7 @@ mod tests {
         i.curtains = Curtains::One;
         i.lw_ft = 16.0;
         i.hw_ft = 10.0;
-        i.vu_kips = 20.0;
+        i.loads[0].kips = 20.0;
         i.include_self_weight = false;
         i.openings = vec![OpeningInput {
             name: "W1".into(),

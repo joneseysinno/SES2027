@@ -7,6 +7,7 @@ mod shearwall;
 pub use describe::{detail_views, schedule, schema, views};
 pub use pictures::result_views;
 pub use shearwall::{
-    Curtains, EndInput, ID, LoadSource, OpeningInput, SegmentView, SpecialShearwall,
+    CaseView, CoverCondition, Curtains, DesignView, EndInput, ExtentMode, ForceView, ID, LoadKind,
+    LoadSource, OpeningInput, SegmentView, WallLoad, WebMode, SpecialShearwall,
     SpecialWallInput, SpecialWallResult, Step, StmView, VERSION, evaluate, governing,
 };

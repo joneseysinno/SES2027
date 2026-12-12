@@ -173,6 +173,17 @@ for strut-and-tie and is not given φMn as its design strength. A lintel
 in a special wall stays on `concrete.special_shearwall`. The older `beam`
 method remains the multi-material design aid.
 
+`concrete.special_shearwall` (5.0.0, ADR 0045) is described in four pods:
+Wall (geometry and openings only, drawing of the geometry), Loading (free
+body diagram; typed loads of kind wind, seismic or earth; Cs linked to the
+`seismic.cs` quantity), and Construction with sub-pods Properties (cover
+condition Exposed or ICF), General wall properties (minimum reinforcement
+by default, one curtain when tw is at most 6 in) and Boundary
+reinforcement (extent cover + s/2 unless 18.10.6 asks for more). Each
+construction choice is a numbered step on the sheet that cites provisions
+and gives the reason (ICF, low force, many openings), and the same step is
+shown under its sub-pod. Each load is its own case; cases are never combined.
+
 `wood.beam` (`calc_members::WoodBeamCalc`, engineering in
 `ses_wood::beam`) is the NDS (ASD) check for a simple-span wood beam or
 header: plies of 2x, glulam, or SCL, under floor and roof strips, a wall
@@ -226,6 +237,12 @@ was removed in ADR 0035; the generated form is the only input screen.
 * **Live ratios**: the page passes `governing` from the live preview; each
   group header shows the worst ratio of the checks its inputs `drive`, and
   the chips light up while an input that drives them is hovered or focused.
+* **Nested groups**: `Group::under(parent)` makes a sub-pod. The form draws
+  a child inside its parent's pod, below the parent's inputs; a parent's
+  `drives` include its children's. `InputSpec::fixed_rows()` is a table of
+  extra columns for an array another table owns (no add or remove).
+  `CalcForm` takes `extras: Vec<(group id, Element)>` so a page can show
+  extra material (the design basis) inside a group.
 * **`Sketch`** (`ses_calc::sketch`) is data, not SVG: regions, lines,
   dimensions, arrows and labels in model units (ft, y up). An item that
   shows an input names its path; clicking it focuses the field, and

@@ -163,6 +163,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **18.10.7.3** Other coupling beams: number or title
 - **18.10.8** Wall piers: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
+- **20.5.1.3.1** Specified cover for nonprestressed cast-in-place members: note: an ICF wall has no row of its own. ACI 318 is silent on forms left in place and ACI 332 is not in the library. This sheet reads the core as an interior wall (0.75 in for bars up to #11) and the exposed condition as weather or ground
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
 - **22.5.1.2** Upper limit on shear reinforcement: number or title
