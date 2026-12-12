@@ -1,6 +1,6 @@
 //! What the sheet chooses when it is asked to: the web reinforcement, the
 //! cover and the end zones. Each choice is the code minimum for this wall,
-//! computed from the loads, and the sheet says why (ADR 0044).
+//! computed from the loads, and the sheet says why (ADR 0045).
 
 use serde::{Deserialize, Serialize};
 use ses_concrete::rebar::Bar;

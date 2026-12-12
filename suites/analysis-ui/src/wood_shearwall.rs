@@ -299,7 +299,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                         div { class: "field",
                             label { "Species" }
                             select {
-                                value: match i.framing_species { Species::DougFirLarch => "dfl", Species::Spf => "spf" },
+                                value: match i.framing_species { Species::DougFirLarch | Species::HemFir => "dfl", Species::Spf => "spf" },
                                 onchange: move |e| {
                                     inp.write().framing_species = if e.value() == "spf" { Species::Spf } else { Species::DougFirLarch };
                                 },

@@ -133,7 +133,7 @@ fn the_building_types_read_and_name_known_kinds() {
     assert!(types.iter().all(|t| !t.checked), "types start unchecked");
     let wall = types.iter().find(|t| t.id == "wall/wood-2x6-16").unwrap();
     let header = wall.roles.iter().find(|r| r.name == "$header").unwrap();
-    assert_eq!(header.checked_by.as_deref(), Some("beam"));
+    assert_eq!(header.checked_by.as_deref(), Some("wood.beam"));
     assert_eq!(header.feeds[0].source, "span");
     let masonry = types.iter().find(|t| t.id == "wall/masonry").unwrap();
     let lintel = masonry.roles.iter().find(|r| r.name == "$lintel").unwrap();

@@ -138,6 +138,56 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
         }
+        "wood.beam" => {
+            use ses_wood::beam::{MemberKind, PointLoad, Support, TotalBasis, WoodBeamInput};
+            // A 16 ft LVL floor girder with a post from the floor above,
+            // top edge braced only at the post (aj, 2026-12-12).
+            out.push(Case::new(
+                "lvl_girder_with_post",
+                to(WoodBeamInput {
+                    span_ft: 16.0,
+                    bearing_in: 4.5,
+                    support: Support::DfStuds,
+                    member: MemberKind::Scl,
+                    plies: 3.0,
+                    scl: "lvl-2.0e-2600".into(),
+                    ply_width_in: 1.75,
+                    depth_in: 16.0,
+                    unbraced_ft: 8.0,
+                    floor_trib_ft: 14.0,
+                    floor_dead_psf: 15.0,
+                    floor_live_psf: 40.0,
+                    roof_trib_ft: 0.0,
+                    wall_plf: 0.0,
+                    point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0 }],
+                    total_basis: TotalBasis::Creep,
+                    ..WoodBeamInput::default()
+                }),
+            ));
+            // A 20 ft glulam ridge under snow, wet service.
+            out.push(Case::new(
+                "glulam_ridge_snow_wet",
+                to(WoodBeamInput {
+                    span_ft: 20.0,
+                    bearing_in: 5.5,
+                    support: Support::Beam,
+                    member: MemberKind::Glulam,
+                    glulam: "24F-V4".into(),
+                    width_in: 5.5,
+                    depth_in: 16.5,
+                    wet: true,
+                    floor_trib_ft: 0.0,
+                    roof_trib_ft: 16.0,
+                    roof_dead_psf: 15.0,
+                    roof_snow_psf: 35.0,
+                    roof_live_psf: 20.0,
+                    wall_plf: 0.0,
+                    live_limit: 240.0,
+                    total_limit: 180.0,
+                    ..WoodBeamInput::default()
+                }),
+            ));
+        }
         "wall_stud" => {
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
             use ses_wood::{Nominal, Species, stud::StudInput};

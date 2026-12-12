@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1101 provisions, 257 equations (each with golden cases), 648 table rows.
+Library: 12 editions, 1113 provisions, 258 equations (each with golden cases), 673 table rows.
 
 ## ASCE 7-16
 
@@ -214,6 +214,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **Table 2.3.5** Format conversion factor KF: number or title
 - **Table 2.3.6** Resistance factor phi: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
+- **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
+- **8.3.6** Volume factor: number or title
+- **8.3.7** Repetitive member factor: number or title
 - **16** Fire design of wood members: change: fire design provisions revised
 
 ## SDPWS 2021
@@ -258,8 +261,10 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 Scope: chapters 16 and 18 partial; the rest by reference.
 
+- **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **2304.10** Connectors and fasteners: number or title
 
 ## Utah IBC 2021
 

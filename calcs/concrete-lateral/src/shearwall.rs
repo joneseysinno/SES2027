@@ -5,7 +5,7 @@
 //!
 //! The sheet has three jobs: the wall (geometry), the loads on it, and its
 //! construction. Construction defaults to the code minimum (web, cover, end
-//! zones) and the sheet shows what it chose and why. See ADR 0044.
+//! zones) and the sheet shows what it chose and why. See ADR 0045.
 
 mod design;
 pub(crate) mod forces;
@@ -1702,7 +1702,7 @@ fn migrate_v2(input: Value) -> Result<Value, CalcError> {
     Ok(Value::Object(obj))
 }
 
-/// 4 → 5 (ADR 0044): one point load became a list of typed loads, cover got a
+/// 4 → 5 (ADR 0045): one point load became a list of typed loads, cover got a
 /// condition, and every design choice that was typed stays typed. The numbers
 /// of the stored wall do not change.
 fn migrate_v5(input: Value) -> Result<Value, CalcError> {

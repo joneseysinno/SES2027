@@ -1,4 +1,4 @@
-# 0044 Special wall sheet: geometry, loading, construction
+# 0045 Special wall sheet: geometry, loading, construction
 
 Status: Accepted 2026-12-12
 

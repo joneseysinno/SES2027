@@ -222,6 +222,10 @@ q wood.width | in | Dressed or nominal width (depth) of a member
 q wood.thickness | in | Dressed or nominal thickness (breadth) of a member
 q wood.fv_actual | psi | Actual shear stress parallel to grain
 q wood.shear | lb | Shear force
+q wood.kcr | | Time-dependent deformation (creep) factor
+q wood.cv | | Volume factor
+q wood.span | ft | Length of a bending member between points of zero moment
+q wood.cv_exponent | | Volume factor species exponent
 # --- wood lateral (SDPWS) -----------------------------------------------------------
 q lateral.v | plf | Induced unit shear
 q lateral.vn | plf | Nominal unit shear capacity
