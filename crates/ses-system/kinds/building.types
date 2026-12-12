@@ -1,7 +1,9 @@
 # Building types (system-core plan §5). Every type starts unchecked until
 # an engineer checks it. A role names the kind that may play it and the
 # method that checks it; a role with no method is drawn and scheduled only.
-# `wall_stud` checks sawn studs and reads the stud's height. `cfs_stud` is
+# `wall_stud` checks sawn studs and reads the stud's height. `wood.beam`
+# checks wood headers, ridges and beams (NDS); `beam` stays for rafters
+# and CFS headers. `cfs_stud` is
 # not written yet (the CFS table is deferred): its slots show as not run.
 
 type roof/trusses-24
@@ -16,7 +18,7 @@ type roof/rafters
     checked-by beam
     feed /span_ft span
   role $ridge member/beam
-    checked-by beam
+    checked-by wood.beam
     feed /span_ft span
   role $roof roof
     checked-by wood_diaphragm
@@ -27,7 +29,7 @@ type roof/porch
     checked-by beam
     feed /span_ft span
   role $beam member/beam
-    checked-by beam
+    checked-by wood.beam
     feed /span_ft span
 
 type wall/wood-2x6-16
@@ -37,7 +39,7 @@ type wall/wood-2x6-16
     checked-by wall_stud
     feed /height_ft size.z
   role $header member/beam/header
-    checked-by beam
+    checked-by wood.beam
     feed /span_ft span
   role $king member/column/king
     checked-by column
@@ -79,7 +81,7 @@ type wall/masonry
 type beam/engineered
   name Beam (GLB, LVL)
   role $beam member/beam
-    checked-by beam
+    checked-by wood.beam
     feed /span_ft span
 
 type post-line

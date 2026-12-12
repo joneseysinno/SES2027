@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1089 provisions, 250 equations (each with golden cases), 648 table rows.
+Library: 12 editions, 1113 provisions, 258 equations (each with golden cases), 673 table rows.
 
 ## ASCE 7-16
 
@@ -117,11 +117,19 @@ Computed differences from ASCE 7-16:
 
 ## ACI 318-19
 
-Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
+Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
 
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
+- **9.3.3.1** Net tensile strain in a beam: number or title
+- **9.4.3.2** Critical section for shear: number or title
+- **9.6.1.2** Minimum flexural reinforcement: number or title
+- **9.6.3.1** Where minimum shear reinforcement is required: number or title
+- **Table 9.6.3.1** Beams that may omit Av,min until Vu exceeds phi Vc: number or title
+- **Table 9.6.3.3** Minimum shear reinforcement: number or title
+- **9.7.6.2.2** Maximum spacing of shear reinforcement: number or title
+- **9.9.1.1** Deep beams: number or title
 - **Table 11.6.1** Minimum longitudinal and transverse wall reinforcement: number or title
 - **Eq. 11.8.3.1c** Cracked moment of inertia for slender walls: number or title
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
@@ -157,6 +165,8 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **Table 19.2.4.1a** Lambda by density: number or title
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
+- **22.5.1.2** Upper limit on shear reinforcement: number or title
+- **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
 - **23.2.7** Angle between a strut and a tie: number or title
 - **Eq. 23.4.3** Effective compressive strength of a strut: number or title
 - **Table 23.4.3a** Strut coefficient betas: number or title
@@ -166,6 +176,8 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **Table 23.9.2** Nodal zone coefficient betan: number or title
 - **23.11** Earthquake-resistant design using the strut-and-tie method: number or title
 - **Eq. 24.2.3.5a** Cracking moment: number or title
+- **Table 24.2.2** Maximum permissible calculated deflections: number or title
+- **24.2.4.1.3** Time-dependent factor at five years or more: number or title
 - **Table 24.4.3.2** Minimum ratios of deformed shrinkage and temperature reinforcement to gross area: number or title
 - **Table 25.4.2.3** Simplified development length: number or title
 - **25.4.2.4** Development length equation: number or title
@@ -201,6 +213,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **Table 2.3.5** Format conversion factor KF: number or title
 - **Table 2.3.6** Resistance factor phi: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
+- **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
+- **8.3.6** Volume factor: number or title
+- **8.3.7** Repetitive member factor: number or title
 - **16** Fire design of wood members: change: fire design provisions revised
 
 ## SDPWS 2021
@@ -245,8 +260,10 @@ Scope: chapters 16 and 18 partial; the rest by reference.
 
 Scope: chapters 16 and 18 partial; the rest by reference.
 
+- **Table 1604.3** Deflection limits: note: floors L/360 live, L/240 dead + live; roofs L/240 snow or roof live (L/360 plaster ceiling), L/180 total; note d: dry wood may use 0.5D in place of D
 - **1605** Load combinations: change: refers to ASCE 7 combinations; IBC alternative allowable stress combinations dropped
 - **Table 1806.2** Presumptive load-bearing values: note: clay and silt sliding uses cohesion 130 psf instead of a friction coefficient
+- **2304.10** Connectors and fasteners: number or title
 
 ## Utah IBC 2021
 

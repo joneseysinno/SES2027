@@ -101,10 +101,7 @@ impl JoistSection {
     pub fn label(&self) -> String {
         let base = match self {
             Self::Sawn { nominal, species, grade, .. } => {
-                let sp = match species {
-                    Species::DougFirLarch => "DF-L",
-                    Species::Spf => "SPF",
-                };
+                let sp = species.short();
                 format!("{} {sp} {}", nominal.label(), grade.label())
             }
             Self::IJoist { key, .. } => ijoist(key).map(|j| j.label.to_string()).unwrap_or_else(|| key.clone()),

@@ -85,6 +85,7 @@ pub fn joist_code(j: &JoistSection) -> String {
             let sp = match species {
                 Species::DougFirLarch => "df",
                 Species::Spf => "spf",
+                Species::HemFir => "hf",
             };
             format!("sawn:{}:{sp}:{plies}", nominal.label())
         }
@@ -97,7 +98,11 @@ pub fn parse_joist(code: &str) -> Option<JoistSection> {
     match p.as_slice() {
         ["sawn", nom, sp, plies] => Some(JoistSection::Sawn {
             nominal: NOMINALS.into_iter().find(|n| n.label() == *nom)?,
-            species: if *sp == "spf" { Species::Spf } else { Species::DougFirLarch },
+            species: match *sp {
+                "spf" => Species::Spf,
+                "hf" => Species::HemFir,
+                _ => Species::DougFirLarch,
+            },
             grade: Grade::No2,
             plies: plies.parse().ok()?,
         }),

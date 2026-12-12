@@ -38,6 +38,10 @@ sym d d wood.width
 sym b b wood.thickness
 sym fv fv wood.fv_actual
 sym V V wood.shear
+sym Kcr Kcr wood.kcr
+sym CV CV wood.cv
+sym L L wood.span
+sym x x wood.cv_exponent
 
 ch 1 | General requirements for structural design
 sec 1.1 | Scope
@@ -95,6 +99,8 @@ sec 3.1 | General
 sec 3.2 | Bending members: general
 sec 3.3 | Bending members: flexure
 sec 3.3.3 | Beam stability factor
+tab 3.3.3 | Effective length for bending members
+  note single span, any load: 2.06 lu (lu/d < 7), 1.63 lu + 3d (7 to 14.3), 1.84 lu (over 14.3)
 eq 3.3-5 | Slenderness ratio for bending members
   expr RB = sqrt(le*d/b^2)
   golden le=120 d=9.25 b=1.5 -> RB=22.211
@@ -109,7 +115,13 @@ eq 3.4-2 | Shear stress in a rectangular bending member
   expr fv = 3*V/(2*b*d)
   golden V=1000 b=1.5 d=9.25 -> fv=108.11
 sec 3.4.3 | Shear design at supports
+  note loads within d of the support face may be left out of V (3.4.3.1)
 sec 3.5 | Bending members: deflection
+sec 3.5.2 | Long-term loading
+  lookup condition -> Kcr
+  row dry | 1.5
+  row wet | 2.0
+  note dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service ?
 sec 3.6 | Compression members: general
 sec 3.7 | Solid columns
 sec 3.7.1 | Column stability factor
@@ -133,6 +145,14 @@ tab 4.3.1 | Applicability of adjustment factors for sawn lumber
 sec 4.3.6 | Size factor
 sec 4.3.7 | Flat use factor
 sec 4.3.8 | Incising factor
+  lookup property -> Ci
+  row Fb | 0.80
+  row Ft | 0.80
+  row Fc | 0.80
+  row Fv | 0.80
+  row Fc_perp | 1.00
+  row E | 0.95
+  row Emin | 0.95
 sec 4.3.9 | Repetitive member factor
   lookup case -> Cr
   row repetitive | 1.15
@@ -140,9 +160,22 @@ sec 4.3.9 | Repetitive member factor
 sec 4.4 | Special design considerations
 
 ch 5 | Structural glued laminated timber
+sec 5.3 | Adjustment of reference design values
+sec 5.3.6 | Volume factor
+eq 5.3-1 | Volume factor
+  expr CV = (21/L)^(1/x)*(12/d)^(1/x)*(5.125/b)^(1/x)
+  golden L=30 d=24 b=5.5 x=10 -> CV=0.8940 ~0.001
+  note x = 20 for Southern Pine, 10 for other species; CV ≤ 1.0; lesser of CL and CV applies
 ch 6 | Round timber poles and piles
 ch 7 | Prefabricated wood I-joists
 ch 8 | Structural composite lumber
+sec 8.3 | Adjustment of reference design values
+sec 8.3.6 | Volume factor ?
+  note per the maker's evaluation report (depth factor (12/d)^n); lesser of CL and CV applies
+sec 8.3.7 | Repetitive member factor ?
+  lookup case -> Cr
+  row repetitive | 1.04
+  row other | 1.0
 ch 9 | Wood structural panels
 ch 10 | Cross-laminated timber
 ch 11 | Mechanical connections
@@ -183,6 +216,25 @@ tab 4A | Reference design values for visually graded dimension lumber
   row 12 Fc | 1.0
   row 14 Fc | 0.9
   note size factors for Select Structural, No.1 and better, No.1, No.2, No.3, 2 and 3 in. thick; 4 in. thick Fb differs
+  lookup property -> CM
+  row Fb | 0.85
+  row Ft | 1.0
+  row Fv | 0.97
+  row Fc_perp | 0.67
+  row Fc | 0.8
+  row E | 0.9
+  row Emin | 0.9
+  note wet service (over 19% moisture); Fb 1.0 when Fb CF is 1150 psi or less, Fc 1.0 when Fc CF is 750 psi or less
 tab 4B | Reference design values for visually graded Southern Pine dimension lumber
 tab 4C | Reference design values for mechanically graded dimension lumber
 tab 4D | Reference design values for visually graded timbers
+tab 5A | Reference design values for glulam softwood combinations
+  lookup property -> CM
+  row Fb | 0.8
+  row Ft | 0.8
+  row Fv | 0.875
+  row Fc_perp | 0.53
+  row Fc | 0.73
+  row E | 0.833
+  row Emin | 0.833
+  note wet service (16% moisture or more); 24F-V4 / 24F-V8 / 24F-1.8E: Fbx+ 2400, Fvx 265, Fc⊥x 650, Ex 1.8e6, Ex,min 0.95e6 psi
