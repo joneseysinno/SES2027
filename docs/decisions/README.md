@@ -61,3 +61,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0041](0041-special-wall-boundary-triggers.md) | Special wall: boundary elements only where 18.10.6 triggers them; ordinary edges get 18.10.6.5 ties | Accepted 2026-12-10 |
 | [0042](0042-lintel-strut-and-tie-and-pictures.md) | Special wall lintels as strut-and-tie coupling beams; result pictures of forces, stresses and bars | Accepted 2026-12-10 |
 | [0043](0043-concrete-beam-and-lintel.md) | A concrete lintel is the rectangular beam check with opening loads | Accepted 2026-12-10 |
+| [0044](0044-special-wall-sheet-refactor.md) | Special wall sheet: geometry, loading and construction pods with minimum reinforcement, cover condition and default boundary extent | Accepted 2026-12-12 |

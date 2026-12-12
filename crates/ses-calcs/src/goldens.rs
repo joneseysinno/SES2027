@@ -269,6 +269,27 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 out.push(Case::new(name, to(c)));
             }
         }
+        "concrete.special_shearwall" => {
+            use calc_concrete_lateral::{CoverCondition, LoadKind, SpecialWallInput, WallLoad};
+            // The pre-v5 reference wall: 20 ft by 12 in, every design choice typed.
+            out.push(Case::new("typed_reference_wall", to(SpecialWallInput::example())));
+            // An exposed 6 in core with wind and seismic cases and a window: the
+            // sheet picks web, cover and end zones, and each load type is checked alone.
+            let mut exposed = SpecialWallInput::starter();
+            exposed.cover_condition = CoverCondition::Exposed;
+            exposed.loads.push(WallLoad {
+                name: "Wind at roof".into(),
+                kind: LoadKind::Wind,
+                kips: 6.0,
+                height_ft: None,
+            });
+            out.push(Case::new("icf_exposed_wind_and_seismic", to(exposed)));
+            // A 12 in core is over the 6 in default: two curtains.
+            let mut heavy = SpecialWallInput::starter();
+            heavy.tw_in = 12.0;
+            heavy.loads[0].kips = 25.0;
+            out.push(Case::new("twelve_inch_two_curtains", to(heavy)));
+        }
         "building_geometry" => {
             let mut c = DesignCriteria::default();
             let flat = |id: &str, x: f64, len: f64, eave: f64| ses_criteria::Block {

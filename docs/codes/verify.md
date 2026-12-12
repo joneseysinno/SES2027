@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1089 provisions, 250 equations (each with golden cases), 648 table rows.
+Library: 12 editions, 1101 provisions, 257 equations (each with golden cases), 648 table rows.
 
 ## ASCE 7-16
 
@@ -117,11 +117,19 @@ Computed differences from ASCE 7-16:
 
 ## ACI 318-19
 
-Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
+Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
 
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
+- **9.3.3.1** Net tensile strain in a beam: number or title
+- **9.4.3.2** Critical section for shear: number or title
+- **9.6.1.2** Minimum flexural reinforcement: number or title
+- **9.6.3.1** Where minimum shear reinforcement is required: number or title
+- **Table 9.6.3.1** Beams that may omit Av,min until Vu exceeds phi Vc: number or title
+- **Table 9.6.3.3** Minimum shear reinforcement: number or title
+- **9.7.6.2.2** Maximum spacing of shear reinforcement: number or title
+- **9.9.1.1** Deep beams: number or title
 - **Table 11.6.1** Minimum longitudinal and transverse wall reinforcement: number or title
 - **Eq. 11.8.3.1c** Cracked moment of inertia for slender walls: number or title
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
@@ -155,8 +163,11 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **18.10.7.3** Other coupling beams: number or title
 - **18.10.8** Wall piers: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
+- **20.5.1.3.1** Specified cover for nonprestressed cast-in-place members: note: an ICF wall has no row of its own. ACI 318 is silent on forms left in place and ACI 332 is not in the library. This sheet reads the core as an interior wall (0.75 in for bars up to #11) and the exposed condition as weather or ground
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
+- **22.5.1.2** Upper limit on shear reinforcement: number or title
+- **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
 - **23.2.7** Angle between a strut and a tie: number or title
 - **Eq. 23.4.3** Effective compressive strength of a strut: number or title
 - **Table 23.4.3a** Strut coefficient betas: number or title
@@ -166,6 +177,8 @@ Scope: every chapter outlined; chapters 5-7, 11, 13, 18 (special structural wall
 - **Table 23.9.2** Nodal zone coefficient betan: number or title
 - **23.11** Earthquake-resistant design using the strut-and-tie method: number or title
 - **Eq. 24.2.3.5a** Cracking moment: number or title
+- **Table 24.2.2** Maximum permissible calculated deflections: number or title
+- **24.2.4.1.3** Time-dependent factor at five years or more: number or title
 - **Table 24.4.3.2** Minimum ratios of deformed shrinkage and temperature reinforcement to gross area: number or title
 - **Table 25.4.2.3** Simplified development length: number or title
 - **25.4.2.4** Development length equation: number or title

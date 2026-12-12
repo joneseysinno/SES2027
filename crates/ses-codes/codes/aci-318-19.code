@@ -272,6 +272,7 @@ sec 11.7 | Reinforcement detailing
 sec 11.7.2 | Spacing of longitudinal reinforcement
 sec 11.7.2.1 | Maximum spacing of longitudinal bars
 sec 11.7.2.3 | Two layers for walls thicker than 10 in.
+  note a wall at most 10 in thick may have a single layer. Special walls are held to 18.10.2.2 as well, which asks for two curtains when hw/lw is 2 or more or Vu exceeds 2 Acv lambda sqrt(f'c)
 sec 11.7.3 | Spacing of transverse reinforcement
 sec 11.7.3.1 | Maximum spacing of transverse bars
 sec 11.8 | Alternative method for out-of-plane slender wall analysis
@@ -406,6 +407,7 @@ sec 18.10.6.2 | Displacement check for a single critical section ?
   golden lw=240 b=6 c=30 Ve=0 fc=4000 Acv=1440 -> dcap=0.015
   note (a) Eq. 18.10.6.2a: special boundary elements where 1.5 du/hw is at least lw/(600 c), i.e. c at least clim; hw/lw at least 2, continuous, one critical section. (b) where required: confinement height max(lw, Mu/4Vu) and either b at least bdrift (ii) or dcap (Eq. 18.10.6.2b) at least 1.5 du/hw (iii)
 sec 18.10.6.3 | Stress check when 18.10.6.2 is not used ?
+  note the stress at a wall edge is the factored axial and moment effect on the gross section. This sheet also applies the 0.2 f'c limit to the edges of piers beside openings; it does not design a special element there ?
   expr sigma = Pu/Ag + Mu*yt/Ig !ip
   golden Pu=400000 Ag=2880 Mu=48000000 yt=120 Ig=13824000 -> sigma=555.556
   expr signeed = 0.2*fc
@@ -452,7 +454,7 @@ sec 18.10.7.2 | Diagonal reinforcement for short, highly stressed coupling beams
 sec 18.10.7.3 | Other coupling beams ?
   note diagonal bars per 18.10.7.4, or conventional per 18.6.3 to 18.6.5
 sec 18.10.8 | Wall piers ?
-  note a vertical wall segment whose height over length is at least 2. This sheet names the shape. The column-like ties of a wall pier are not designed here
+  note a pier has hw/lw at least 2 and lw/b at most 6; shorter or stockier segments are walls. A vertical wall segment whose height over length is at least 2. This sheet names the shape. The column-like ties of a wall pier are not designed here
 
 ch 19 | Concrete: design and durability requirements
 sec 19.2 | Concrete design properties
@@ -497,6 +499,7 @@ sec 20.5 | Provisions for durability of steel reinforcement
 sec 20.5.1 | Specified concrete cover
 sec 20.5.1.3 | Specified concrete cover requirements
 sec 20.5.1.3.1 | Specified cover for nonprestressed cast-in-place members
+  note an ICF wall has no row of its own. ACI 318 is silent on forms left in place and ACI 332 is not in the library. This sheet reads the core as an interior wall (0.75 in for bars up to #11) and the exposed condition as weather or ground ?
 tab 20.5.1.3.1 | Specified concrete cover for cast-in-place nonprestressed members
   lookup exposure member bars -> cover
   row cast_against_earth all all | 3

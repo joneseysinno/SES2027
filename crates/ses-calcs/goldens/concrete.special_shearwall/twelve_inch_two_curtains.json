@@ -1,0 +1,849 @@
+{
+  "method": "concrete.special_shearwall",
+  "version": "5.0.0",
+  "input": {
+    "confinement_ft": 10.0,
+    "cover_condition": "icf",
+    "cover_in": null,
+    "cs": 0.15,
+    "curtains": "one",
+    "diaphragm_id": "",
+    "drift": null,
+    "extent_mode": "auto",
+    "fc_psi": 3000.0,
+    "fy_psi": 60000.0,
+    "fyt_psi": 60000.0,
+    "horizontal_bar": "N4",
+    "horizontal_spacing_in": 12.0,
+    "hu_ft": 10.0,
+    "hw_ft": 10.0,
+    "hx_in": 6.0,
+    "include_self_weight": true,
+    "lambda": 1.0,
+    "left": {
+      "bar": "N5",
+      "count": 2.0,
+      "length_in": 0.0,
+      "thickness_in": null
+    },
+    "legs_along_length": 2.0,
+    "legs_through_thickness": 2.0,
+    "line_label": "",
+    "load_source": "point",
+    "loads": [
+      {
+        "height_ft": null,
+        "kind": "seismic",
+        "kips": 25.0,
+        "name": "Roof diaphragm"
+      }
+    ],
+    "lw_ft": 12.0,
+    "openings": [
+      {
+        "height_ft": 4.0,
+        "hook_bar": "N4",
+        "hook_spacing_in": 8.0,
+        "jamb_bar": "N5",
+        "jamb_count": 2.0,
+        "lintel_bar": "N5",
+        "lintel_count": 2.0,
+        "name": "W1",
+        "sill_ft": 3.0,
+        "width_ft": 4.0,
+        "x_ft": 4.0
+      }
+    ],
+    "pu_kips": null,
+    "right": {
+      "bar": "N5",
+      "count": 2.0,
+      "length_in": 0.0,
+      "thickness_in": null
+    },
+    "symmetric": true,
+    "tie_bar": "N3",
+    "tie_spacing_in": 3.5,
+    "tw_in": 12.0,
+    "unit_weight_pcf": 150.0,
+    "vertical_bar": "N4",
+    "vertical_spacing_in": 12.0,
+    "web_mode": "minimum"
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "acv_in2": 1728.0,
+      "cases": [
+        {
+          "cs_w_kips": 2.34,
+          "forces": [
+            {
+              "height_ft": 10.0,
+              "kips": 25.0,
+              "name": "Roof diaphragm",
+              "note": "Roof diaphragm: seismic 25.00 kip at 10.00 ft, already strength level."
+            }
+          ],
+          "kind": "seismic",
+          "mu_kip_ft": 261.7,
+          "name": "Seismic",
+          "vu_kips": 27.34
+        }
+      ],
+      "combos": [
+        {
+          "alpha_c": 3.0,
+          "axial_ratio": 0.0,
+          "boundary_need": "none",
+          "boundary_ratio": 0.0,
+          "boundary_required": false,
+          "boundary_trigger": "18.10.6.3: σ = 76 psi ≤ 0.2f′c = 600 psi",
+          "c_in": 6.5198385236447525,
+          "development_ratio": 0.0,
+          "equilibrated": true,
+          "flexure_ratio": 0.20673579454765056,
+          "mu_kip_ft": 261.7,
+          "name": "Seismic",
+          "phi": 0.9,
+          "phi_mn_kip_ft": 1265.8669030808826,
+          "phi_pn_max_kips": 3710.7984000000006,
+          "phi_vn_kips": 374.9545303580086,
+          "pu_kips": 0.0,
+          "reinforcement_ratio": 1.0,
+          "shear_ratio": 0.07291550784543295,
+          "vu_kips": 27.34
+        }
+      ],
+      "design": {
+        "cover_entered": false,
+        "cover_exposed": false,
+        "cover_in": 0.75,
+        "cover_min_in": 0.75,
+        "cover_ratio": 1.0,
+        "cover_row": "not exposed, walls, #11 and smaller",
+        "cover_text": "0.75 in. the specified minimum (ICF core, not exposed; Table 20.5.1.3.1 asks 0.75 in.)",
+        "curtain_ratio": 0.0,
+        "curtains": 2,
+        "default_extent_in": 8.75,
+        "extent_auto": true,
+        "extent_text": "left 9 in. (cover + s/2); right 9 in. (cover + s/2)",
+        "horizontal_bar": "N4",
+        "horizontal_spacing_in": 16.0,
+        "left_extent_in": 9.0,
+        "low_shear": true,
+        "rho_l": 0.0020833333333333333,
+        "rho_l_min": 0.0020833333333333333,
+        "rho_t": 0.0020833333333333333,
+        "rho_t_min": 0.002,
+        "right_extent_in": 9.0,
+        "squat": true,
+        "vertical_bar": "N4",
+        "vertical_spacing_in": 16.0,
+        "web_minimum": true,
+        "web_text": "2 curtains: vertical #4 @ 16 in., horizontal #4 @ 16 in. (ρℓ = 0.0021, ρt = 0.0021; code minimum 0.0021 and 0.0020)",
+        "web_tight": false
+      },
+      "full_section": true,
+      "hw_over_lw": 0.8333333333333334,
+      "passes": true,
+      "rho_l": 0.0020833333333333333,
+      "rho_t": 0.0020833333333333333,
+      "segments": [
+        {
+          "axial_ratio": 0.14183914306463327,
+          "case": "Seismic",
+          "curtain_ratio": 0.0,
+          "edge_ratio": 0.1638744212962963,
+          "flexure_ratio": 0.14943133478397055,
+          "length_in": 48.0,
+          "mu_kip_ft": 27.34,
+          "name": "Pier 1",
+          "note": "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple. Edge stress 98 psi against 0.2 f′c = 600 psi (18.10.6.3).",
+          "pu_kips": -15.625,
+          "role": "pier",
+          "shape": "",
+          "shear_ratio": 0.10937326176814942,
+          "shear_stress_psi": 23.73263888888889,
+          "sigma_max_psi": 44.07118055555556,
+          "sigma_min_psi": -98.32465277777779,
+          "stm": null,
+          "vu_kips": 13.67,
+          "x0_ft": 0.0,
+          "x1_ft": 4.0,
+          "y0_ft": 3.0,
+          "y1_ft": 7.0
+        },
+        {
+          "axial_ratio": 0.14183914306463327,
+          "case": "Seismic",
+          "curtain_ratio": 0.0,
+          "edge_ratio": 0.1638744212962963,
+          "flexure_ratio": 0.14943133478397055,
+          "length_in": 48.0,
+          "mu_kip_ft": 27.34,
+          "name": "Pier 2",
+          "note": "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple. Edge stress 98 psi against 0.2 f′c = 600 psi (18.10.6.3).",
+          "pu_kips": 15.625,
+          "role": "pier",
+          "shape": "",
+          "shear_ratio": 0.10937326176814942,
+          "shear_stress_psi": 23.73263888888889,
+          "sigma_max_psi": 98.32465277777779,
+          "sigma_min_psi": -44.07118055555556,
+          "stm": null,
+          "vu_kips": 13.67,
+          "x0_ft": 8.0,
+          "x1_ft": 12.0,
+          "y0_ft": 3.0,
+          "y1_ft": 7.0
+        },
+        {
+          "axial_ratio": 0.0,
+          "case": "Seismic",
+          "curtain_ratio": 0.0,
+          "edge_ratio": 0.0,
+          "flexure_ratio": 0.8176949180260846,
+          "length_in": 36.0,
+          "mu_kip_ft": 31.25,
+          "name": "Lintel W1",
+          "note": "ℓn/h = 1.33, Vu ≤ 4λ√f′c Acw = 94.6 kip or ℓn/h ≥ 2: 18.10.7.3 lets this beam be reinforced without diagonals. Strut-and-tie: 1 panel(s), θ = 34.4°, strut 27.7 kip, chords 22.8 kip each.",
+          "pu_kips": 0.0,
+          "role": "lintel",
+          "shape": "coupling beam",
+          "shear_ratio": 0.8667340986395567,
+          "shear_stress_psi": 36.16898148148148,
+          "sigma_max_psi": 144.67592592592592,
+          "sigma_min_psi": -144.67592592592592,
+          "stm": {
+            "anchorage_in": 23.62053529241029,
+            "angle_ok": true,
+            "beta_s": 0.4,
+            "chord_area_in2": 0.62,
+            "chord_kips": 22.813688212927758,
+            "chord_ratio": 0.8176949180260846,
+            "d_prime_in": 1.5625,
+            "diagonal_required": false,
+            "distributed_ok": false,
+            "fce_psi": 816.0000000000001,
+            "hook_area_in2": 0.0,
+            "hook_kips": 0.0,
+            "hook_ratio": 0.0,
+            "panel_in": 48.0,
+            "panels": 1,
+            "phi_fns_kips": 31.903085125050993,
+            "phi_fnt_kips": 27.899999999999995,
+            "span_over_depth": 1.3333333333333333,
+            "strut_kips": 27.65149172968212,
+            "strut_ratio": 0.8667340986395567,
+            "strut_width_in": 4.344102005045069,
+            "theta_deg": 34.40708096992717,
+            "v_diagonal_kips": 94.6464579368927,
+            "z_in": 32.875
+          },
+          "vu_kips": 15.625,
+          "x0_ft": 4.0,
+          "x1_ft": 8.0,
+          "y0_ft": 7.0,
+          "y1_ft": 10.0
+        }
+      ],
+      "seismic_kips": 2.34,
+      "station": "base",
+      "steps": [
+        {
+          "check": null,
+          "formula": "Acv = ℓw × tw",
+          "n": "1",
+          "note": "A barbell flange is not shear area. Chapter 18 provisions on this sheet are flagged until they are checked against a printed ACI 318-19.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.3",
+              "source": "Aci",
+              "title": "Vu is the shear from analysis"
+            }
+          ],
+          "result": "Acv = 1728 in² (web only)",
+          "subst": "hw = 10.0 ft, ℓw = 12.0 ft, tw = 12.00 in, hw/ℓw = 0.83",
+          "title": "Wall section"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Material limits for a normalweight special wall"
+          },
+          "formula": "3000 psi ≤ f′c ≤ 10000 psi; fy ≤ 80 ksi",
+          "n": "2",
+          "note": "f′c below 3000 psi does not fail the run. The fy used in Vn is capped at 60 ksi (20.2.2.4), separately from the 80 ksi cap.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.2.5",
+              "source": "Aci",
+              "title": "f′c for special structural walls"
+            },
+            {
+              "confirm": true,
+              "loc": "18.2.6",
+              "source": "Aci",
+              "title": "fy for special structural walls"
+            }
+          ],
+          "result": "f′c does not exceed 10000 psi; fy does not exceed 80 ksi",
+          "subst": "f′c = 3000 psi, fy = 60000 psi, fyt = 60000 psi, λ = 1.00",
+          "title": "Materials"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "Cover at least the specified minimum"
+          },
+          "formula": "cover ≥ Table 20.5.1.3.1 for the exposure and the largest outermost bar",
+          "n": "3",
+          "note": "Why: an ICF core is cast inside foam forms that keep weather and ground off the concrete, so the row of Table 20.5.1.3.1 for a wall not exposed to either applies: 0.75 in. for #11 and smaller. ACI 318 does not name ICF. Where the project's form system, the manufacturer or the engineer of record asks for more (to hold bars off the foam on the form ties, say), enter it: the entered cover is used and only checked against this minimum. Choose Exposed for a face that sees weather or ground (the earth side of a basement wall, a parapet).",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 20.5.1.3.1",
+              "source": "Aci",
+              "title": "Specified cover, cast-in-place nonprestressed"
+            },
+            {
+              "confirm": false,
+              "loc": "20.5.1.3.1",
+              "source": "Aci",
+              "title": "Specified cover for nonprestressed cast-in-place members"
+            }
+          ],
+          "result": "cover = 0.75 in. the specified minimum (ICF core, not exposed; Table 20.5.1.3.1 asks 0.75 in.)",
+          "subst": "ICF core, not exposed. Outermost bars are the horizontal web bars and the boundary ties; the larger is #4. Table row: not exposed, walls, #11 and smaller. Minimum 0.75 in.",
+          "title": "Cover"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Two layers over 10 in. (11.7.2.3)"
+          },
+          "formula": "ρ = (curtains × Ab)/(tw × s) ≥ 0.0025, or Table 11.6.1 when Vu ≤ Acv λ√f′c; s ≤ min(3h, 18 in.)",
+          "n": "4",
+          "note": "Why: a wall must carry distributed steel both ways so a diagonal crack is held shut (18.10.2.1). ICF walls are usually 6 in. cores with light seismic or wind force and many windows and doors. For those, the code lets a wall with low shear use the Table 11.6.1 ratios, and does not ask for two curtains until the wall is slender, highly stressed or over 10 in. thick. One centered curtain is then the compliant and buildable layout in a 6 in. core. The curtain count follows the whole wall where a horizontal cut is solid, and each pier that is a wall segment (h/ℓ ≥ 2 but ℓ/tw over 6); a wall pier (18.10.8) is column-like and is not counted. Entered bars are checked the same way, so choosing 'Entered' never lowers a requirement.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.2.1",
+              "source": "Aci",
+              "title": "Distributed web reinforcement"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.2.2",
+              "source": "Aci",
+              "title": "Two curtains"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 11.6.1",
+              "source": "Aci",
+              "title": "Lower minimum when Vu is small"
+            },
+            {
+              "confirm": false,
+              "loc": "11.7.2.1",
+              "source": "Aci",
+              "title": "Maximum spacing of longitudinal bars"
+            },
+            {
+              "confirm": false,
+              "loc": "11.7.2.3",
+              "source": "Aci",
+              "title": "Two layers for walls thicker than 10 in."
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.4.3",
+              "source": "Aci",
+              "title": "ρℓ at least ρt when hw/ℓw ≤ 2"
+            }
+          ],
+          "result": "2 curtains: vertical #4 @ 16 in., horizontal #4 @ 16 in. (ρℓ = 0.0021, ρt = 0.0021; code minimum 0.0021 and 0.0020)",
+          "subst": "two curtains: tw = 12.0 in is more than 10 in (11.7.2.3). Vu = 27.3 kip ≤ Acv λ√f′c = 94.6 kip at the wall and every pier, so Table 11.6.1 replaces 0.0025: ρℓ ≥ 0.0021, ρt ≥ 0.0020 (18.10.2.1). hw/ℓw = 0.83 ≤ 2, so ρℓ is not taken below ρt (18.10.4.3).",
+          "title": "Web reinforcement: code minimum"
+        },
+        {
+          "check": null,
+          "formula": "default zone = cover + s/2; where 18.10.6 asks for an element or ties, ℓbe ≥ max(c − 0.1ℓw, c/2)",
+          "n": "5",
+          "note": "Why: the end zone is the width over which the end bars sit. With bars at the cover line and the next vertical bar s away, the end bar owns half the spacing, so the zone is cover + s/2 unless the code asks for more. The code asks for more only where an end needs a special element or ties (18.10.6.4(a), 18.10.6.5(a)): the length is then max(c − 0.1ℓw, c/2), measured from the compression face. A lightly stressed ICF wall has a shallow neutral axis, so that length is small and the default governs; a wall that triggers 18.10.6.2 or 18.10.6.3 grows to the code length automatically. Walls with many openings are piers between openings: each pier edge is held to 0.2 f′c at 18.10.6.3 on the pier steps, and a wall pier (18.10.8) is column-like and not detailed here. A typed zone is used as entered and checked against the same length.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.1",
+              "source": "Aci",
+              "title": "Two ways to decide: 18.10.6.2 or 18.10.6.3"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.4",
+              "source": "Aci",
+              "title": "Length of a special boundary element"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.5",
+              "source": "Aci",
+              "title": "Edges where special elements are not required"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.3",
+              "source": "Aci",
+              "title": "Stress check, applied to a pier edge"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.8",
+              "source": "Aci",
+              "title": "Wall piers"
+            }
+          ],
+          "result": "end zones: left 9 in. (cover + s/2); right 9 in. (cover + s/2)",
+          "subst": "cover = 0.75 in., s (vertical) = 16 in., so cover + s/2 = 8.75 in. Deepest neutral axis c = 6.52 in., so max(c − 0.1ℓw, c/2) = 3.26 in. Result of the edge decision, by case: no boundary elements",
+          "title": "Boundary zone extent: cover + s/2, or the code length"
+        },
+        {
+          "check": null,
+          "formula": "V(y) = Σ F above y + Cs·W above y; M(y) = Σ F (h − y) + Cs·W (ycg − y)",
+          "n": "6",
+          "note": "Net concrete weight 15.60 kip (openings removed) acts at 5.00 ft above the base. Cs comes from the design criteria and is applied to that weight as an inertial force in the seismic case only. Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.3",
+              "source": "Aci",
+              "title": "Vu is the shear from analysis"
+            }
+          ],
+          "result": "1 case, checked one at a time",
+          "subst": "Section at base. Seismic: Roof diaphragm 25.00 kip at 10.00 ft + Cs·W = 0.150 × 15.60 kip = 2.34 kip at 5.00 ft gives Vu = 27.34 kip, Mu = 261.7 kip-ft",
+          "title": "Loads and demands"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.14943133478397055,
+            "text": "Section of this segment"
+          },
+          "formula": "τ = V/(tw·L); σ = P/A ± Mc/I",
+          "n": "7.1",
+          "note": "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple. Edge stress 98 psi against 0.2 f′c = 600 psi (18.10.6.3).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.4.1",
+              "source": "Aci",
+              "title": "Nominal in-plane shear"
+            }
+          ],
+          "result": "τ = 23.7 psi, σ from -98.3 to 44.1 psi",
+          "subst": "Vu = 13.67 kip, Mu = 27.3 kip-ft, Pu = -15.62 kip",
+          "title": "Pier 1"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.14943133478397055,
+            "text": "Section of this segment"
+          },
+          "formula": "τ = V/(tw·L); σ = P/A ± Mc/I",
+          "n": "7.2",
+          "note": "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple. Edge stress 98 psi against 0.2 f′c = 600 psi (18.10.6.3).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.4.1",
+              "source": "Aci",
+              "title": "Nominal in-plane shear"
+            }
+          ],
+          "result": "τ = 23.7 psi, σ from -44.1 to 98.3 psi",
+          "subst": "Vu = 13.67 kip, Mu = 27.3 kip-ft, Pu = 15.62 kip",
+          "title": "Pier 2"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.1650880586616169,
+            "text": "Coupling beam may be built without diagonal bars"
+          },
+          "formula": "ℓn/h < 2 and Vu > 4 λ √f′c Acw → diagonal bars; otherwise diagonal or conventional",
+          "n": "7.3",
+          "note": "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all (see note on the result page).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.7",
+              "source": "Aci",
+              "title": "Coupling beams"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.7.2",
+              "source": "Aci",
+              "title": "Diagonal bars when ℓn/h < 2 and Vu > 4λ√f′c Acw"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.7.3",
+              "source": "Aci",
+              "title": "Other coupling beams"
+            }
+          ],
+          "result": "No diagonal bars required (18.10.7.3)",
+          "subst": "ℓn = 48.0 in, h = 36.0 in, ℓn/h = 1.33; Vu = 15.62 kip; 4λ√f′c Acw = 4 × 1.00 × √3000 × 36.0 × 12.0 = 94.6 kip",
+          "title": "Lintel W1 — coupling beam class"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8667340986395567,
+            "text": "Diagonal strut"
+          },
+          "formula": "C = Vu / sin θ; φFns = 0.75 × 0.8 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ",
+          "n": "7.3.1",
+          "note": "Why: the shear crosses the lintel as a diagonal compression strut from the top of one jamb to the bottom of the other; the top and bottom bars hold its ends together. Node faces are taken as 2d′ tall at the chord and 2d′ long at the jamb, which is conservative. 23.11 reduces fce to 0.8 of the static value for SDC D-F.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "23.2.7",
+              "source": "Aci",
+              "title": "Strut-to-tie angle not less than 25°"
+            },
+            {
+              "confirm": false,
+              "loc": "Eq. 23.4.3",
+              "source": "Aci",
+              "title": "fce = 0.85 βc βs f′c"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 23.4.3(a)",
+              "source": "Aci",
+              "title": "βs"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 23.9.2",
+              "source": "Aci",
+              "title": "βn"
+            },
+            {
+              "confirm": false,
+              "loc": "23.5.1",
+              "source": "Aci",
+              "title": "Distributed reinforcement for βs = 0.75"
+            },
+            {
+              "confirm": false,
+              "loc": "23.11",
+              "source": "Aci",
+              "title": "Earthquake-resistant strut-and-tie"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.1",
+              "source": "Aci",
+              "title": "φ = 0.75 for strut-and-tie"
+            }
+          ],
+          "result": "C = 27.7 kip, φFns = 31.9 kip",
+          "subst": "d′ = 1.56 in, z = h − 2d′ = 32.88 in, 1 panel(s) of 48.0 in, θ = atan(z/a) = 34.4°. βs = 0.40 (web ρ < 0.0025: 0.4), βn = 0.80 (C-C-T), fce = 816 psi. ws = 4.34 in, t = 12.0 in",
+          "title": "Lintel W1 — strut and nodes"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.8176949180260846,
+            "text": "Ties"
+          },
+          "formula": "T = Vu (ℓn + a) / (2z); φFnt = 0.75 As fy; C-hooks carry Vu at each panel point",
+          "n": "7.3.2",
+          "note": "Shear reverses, so the top and bottom chords are the same bars and each is anchored at both jambs. A C-hook wraps the top and bottom lintel bars in the single curtain; it is the vertical tie. A standard hook may replace part of the straight extension.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "23.7",
+              "source": "Aci",
+              "title": "Strength of ties"
+            },
+            {
+              "confirm": false,
+              "loc": "23.8",
+              "source": "Aci",
+              "title": "Tie anchorage"
+            },
+            {
+              "confirm": false,
+              "loc": "23.11",
+              "source": "Aci",
+              "title": "Ties develop 1.25 fy in SDC D-F"
+            },
+            {
+              "confirm": true,
+              "loc": "Eq. 25.4.2.4a",
+              "source": "Aci",
+              "title": "Development length"
+            }
+          ],
+          "result": "Chord D/C 0.82",
+          "subst": "Chords 2 #5 top and 2 bottom: T = 22.8 kip, As = 0.62 in², φFnt = 27.9 kip. One strut: no vertical tie is needed (#4 C-hooks @ 8 in hold the bars). Extend each chord 24 in past the jamb (straight ℓd at 1.25 fy)",
+          "title": "Lintel W1 — ties, C-hooks and anchorage"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.20673579454765056,
+            "text": "Mu / φMn"
+          },
+          "formula": "φMn from strain compatibility at Pu",
+          "n": "8.1",
+          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.5",
+              "source": "Aci",
+              "title": "Flexure and axial force"
+            },
+            {
+              "confirm": false,
+              "loc": "22.2.2.4.1",
+              "source": "Aci",
+              "title": "Whitney stress block"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "φ for moment and axial force"
+            }
+          ],
+          "result": "φMn = 1265.9 kip-ft",
+          "subst": "Pu = 0.0 kip, Mu = 261.7 kip-ft, c = 6.52 in, εt = 0.06260, φ = 0.90",
+          "title": "Flexure — Seismic"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Pu / φPn"
+          },
+          "formula": "φPn,max = 0.80 Po; tension uses 0.90 Σ fy As",
+          "n": "8.2",
+          "note": "Gravity axial is neglected. Out-of-plane flexure and gravity axial are another sheet. Overturning axial in the piers beside an opening is calculated with the openings.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Eq. 22.4.2.2",
+              "source": "Aci",
+              "title": "Po"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.4.2.1",
+              "source": "Aci",
+              "title": "φPn,max = 0.80 Po for ties"
+            }
+          ],
+          "result": "Pu = 0.0 kip against 3710.8 kip",
+          "subst": "Po = 4638.5 kip, φPn,max = 3710.8 kip, φPn,tension = 218.2 kip",
+          "title": "Axial — Seismic"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.07291550784543295,
+            "text": "Vu / φVn"
+          },
+          "formula": "Vn = (αc λ √f′c + ρt fy) Acv ≤ 8 Acv √f′c",
+          "n": "8.3",
+          "note": "Shear that develops Mn is 146.9 kip (Vu · Mn/Mu).",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.4.1",
+              "source": "Aci",
+              "title": "Nominal in-plane shear"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.4.4",
+              "source": "Aci",
+              "title": "Upper limit on Vn"
+            },
+            {
+              "confirm": true,
+              "loc": "21.2.4.1",
+              "source": "Aci",
+              "title": "φ of 0.60 when Vn is below the shear at Mn"
+            },
+            {
+              "confirm": false,
+              "loc": "20.2.2.4",
+              "source": "Aci",
+              "title": "fy in Vn not above 60 ksi"
+            }
+          ],
+          "result": "φVn = 375.0 kip, Vu = 27.3 kip",
+          "subst": "αc = 3.00, fy used = 60000 psi, Vn = 499.9 kip, cap = 757.2 kip, φ = 0.75",
+          "title": "Shear — Seismic"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 1.0,
+            "text": "Web reinforcement"
+          },
+          "formula": "ρℓ ≥ ρℓ,min and ρt ≥ ρt,min; s ≤ 18 in",
+          "n": "8.4",
+          "note": "Vu does not exceed Acv λ √f′c, so Table 11.6.1 may replace 0.0025.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.2.1",
+              "source": "Aci",
+              "title": "ρℓ, ρt and 18 in spacing"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.2.2",
+              "source": "Aci",
+              "title": "Two curtains"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.4.3",
+              "source": "Aci",
+              "title": "ρℓ at least ρt when hw/ℓw ≤ 2"
+            },
+            {
+              "confirm": true,
+              "loc": "Table 11.6.1",
+              "source": "Aci",
+              "title": "Lower minimum when Vu is small"
+            }
+          ],
+          "result": "spacing D/C = 0.89 and 0.89; one curtain is permitted (hw/ℓw = 0.83 < 2 and Vu ≤ 2λ√f′c Acv = 189.3 kip)",
+          "subst": "required ρℓ = 0.00120, ρt = 0.00200; provided ρℓ = 0.00208, ρt = 0.00208",
+          "title": "Web reinforcement — Seismic"
+        },
+        {
+          "check": null,
+          "formula": "σ = Pu/Ag + Mu·y/Ig (gross, linear elastic). Required where σ > 0.2 f′c; may stop where σ < 0.15 f′c",
+          "n": "8.5",
+          "note": "hw/ℓw = 0.83 < 2, so 18.10.6.2 does not apply and the stress method is the code path. Why: 0.2 f′c on an uncracked elastic section is a stand-in for a compression edge that will be worked hard in an earthquake. It is a screen, not a strain calculation, so it is more conservative than 18.10.6.2.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.1",
+              "source": "Aci",
+              "title": "Two ways to decide: 18.10.6.2 or 18.10.6.3"
+            },
+            {
+              "confirm": true,
+              "loc": "18.10.6.3",
+              "source": "Aci",
+              "title": "Stress method: 0.2 f′c on the gross section"
+            }
+          ],
+          "result": "σ = 76 psi ≤ 600 psi: special boundary elements are NOT required",
+          "subst": "Pu = 0.0 kip, Mu = 261.7 kip-ft, σ = 76 psi, 0.2 f′c = 600 psi, 0.15 f′c = 450 psi",
+          "title": "Boundary trigger, stress method — Seismic"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "Edge detailing"
+          },
+          "formula": "No special element, and ρ at each end ≤ 400/fy: no boundary ties are required",
+          "n": "8.6",
+          "note": "The tie inputs on this sheet are not used. Vu < λ √f′c Acv, so 18.10.6.5(b) does not ask for hooks or U-stirrups on the horizontal bars.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "18.10.6.5",
+              "source": "Aci",
+              "title": "Edges where special elements are not required"
+            }
+          ],
+          "result": "Neither a special boundary element nor 18.10.6.5(a) ties are required",
+          "subst": "ρ at the ends: left 0.0057, right 0.0057; 400/fy = 0.0067",
+          "title": "Edge detailing — Seismic"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "ℓd / confined core"
+          },
+          "formula": "ℓd of the horizontal bar, not less than 12 in, inside the confined core",
+          "n": "8.7",
+          "note": "Lap class is reported, not designed. A splice is Class B (1.3 ℓd) unless it qualifies as Class A.",
+          "refs": [
+            {
+              "confirm": true,
+              "loc": "Eq. 25.4.2.4a",
+              "source": "Aci",
+              "title": "Development length"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 25.5.2.1",
+              "source": "Aci",
+              "title": "Lap splice class"
+            }
+          ],
+          "result": "shorter core 7.5 in",
+          "subst": "ℓd = 16.4 in",
+          "title": "Development — Seismic"
+        }
+      ],
+      "top_vu_kips": 25.0,
+      "warnings": [],
+      "weight_kips": 15.6,
+      "y_cg_ft": 5.0
+    },
+    "governing": [
+      {
+        "label": "Shear",
+        "ratio": 0.8667340986395567,
+        "ok": true
+      },
+      {
+        "label": "Flexure",
+        "ratio": 0.8176949180260846,
+        "ok": true
+      },
+      {
+        "label": "Axial",
+        "ratio": 0.14183914306463327,
+        "ok": true
+      },
+      {
+        "label": "Reinforcement",
+        "ratio": 1.0,
+        "ok": true
+      },
+      {
+        "label": "Boundary",
+        "ratio": 0.1638744212962963,
+        "ok": true
+      }
+    ],
+    "passes": true
+  }
+}
