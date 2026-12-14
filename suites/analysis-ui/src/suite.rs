@@ -1,5 +1,6 @@
 //! The analysis suite frame: a ribbon of sheet commands, and a stage that
-//! shows the selected sheet beside its result.
+//! shows the selected sheet beside its result when there is room, or with
+//! the result on a tab at the right when there is not.
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
@@ -228,6 +229,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     }
                 }
             },
+            {action.error()}
             Stage { dense: true,
                 if scope.is_none() && matches!(selection, Selection::None | Selection::Calculator(_)) {
                     Page {
@@ -235,7 +237,6 @@ fn AnalysisSuite(selection: Selection) -> Element {
                         PodProjectPicker { picked }
                     }
                 }
-                {action.error()}
                 match &selection {
                     Selection::None => rsx! {
                         Page {

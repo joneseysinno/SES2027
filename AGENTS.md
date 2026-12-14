@@ -80,7 +80,11 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
       one centered column, one field per row.
     * Do not add `pod-grid`, `pod-grid3`, `row2`, `ff-grid`, or a side-by-side
       calc column on an analysis sheet. Other suites keep `Fields` and `Row`.
-    See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md).
+    * The input page and the results page sit side by side when the stage
+      is wide enough. When it is not, the closed page is a tab on the right
+      edge. Do not stack those pages.
+    See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md) and
+    [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md).
 
 13. **Every typed entry is a `ses_ui::EngineerInput`**: numbers (`value` +
     `on_value`, with `unit`), text (`text` + `on_text`), multi-line notes
