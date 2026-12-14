@@ -1,10 +1,14 @@
 {
   "method": "design_criteria",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
       "blocks": []
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
     },
     "code": "ibc",
     "materials": {
@@ -75,6 +79,10 @@
       "adoption": "ibc2024",
       "building": {
         "blocks": []
+      },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
       },
       "code": "ibc",
       "materials": {
@@ -149,8 +157,8 @@
         "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.",
         "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
         "Design aid only. A licensed engineer must review before relying on these values.",
+        "Draw the building in Drafting (Building parts) to get sloped, unbalanced, drift and sliding snow.",
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
-        "Enter the building on Building geometry to get sloped, unbalanced, drift and sliding snow.",
         "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.",
         "Ice, rain and wind pressures are entered by the engineer.",
         "Live-load reduction (§4.7 / §4.8.2) is not applied.",

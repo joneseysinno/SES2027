@@ -246,7 +246,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
     let g = &c.building;
     let mut notes = Vec::new();
     if g.blocks.is_empty() {
-        notes.push("Enter the building on Building geometry to get sloped, unbalanced, drift and sliding snow.".into());
+        notes.push("Draw the building in Drafting (Building parts) to get sloped, unbalanced, drift and sliding snow.".into());
         return RoofSnow { notes, ..Default::default() };
     }
     let f = crate::sheet::flat_roof(c, frame);
@@ -282,7 +282,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         let (bs, cs_cite, hd_cite) = cx.block(b);
         let k = |f: &str| format!("roof/{}/{f}", b.id);
         let mut lines: Vec<SheetLine> = gamma_line.take().into_iter().collect();
-        lines.push(SheetLine::num(&k("theta"), "θ", "Roof slope", b.slope_deg(), "deg", "Building geometry"));
+        lines.push(SheetLine::num(&k("theta"), "θ", "Roof slope", b.slope_deg(), "deg", "Drafting"));
         lines.push(SheetLine::num(&k("cs"), "Cs", "Slope factor", bs.cs, "", format!("θ, Ct {}", fmt(cx.ct))).cite(cs_cite));
         lines.push(
             SheetLine::num(&k("ps"), "ps", "Balanced roof snow", bs.ps, "psf", "Cs pf")

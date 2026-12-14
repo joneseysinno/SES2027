@@ -8,6 +8,8 @@ const SPACES: &[SpaceDecl] = &[
     spaces::ANALYSIS_CRITERIA,
     spaces::ANALYSIS_SURFACE,
     spaces::CRITERIA_VALUE,
+    spaces::CRITERIA_LIBRARY,
+    spaces::CRITERIA_PICK,
     spaces::CODE_LIBRARY,
     spaces::CODE_CHECK,
     spaces::BUILDING_PART,

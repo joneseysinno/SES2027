@@ -42,7 +42,9 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
     // Seismic and site wind are pods of the site sheet now; their old ids
     // open it.
     (ses_criteria::SEISMIC_ID, SheetGroup::DesignCriteria, false),
-    (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, true),
+    (ses_criteria::BUILDING_CRITERIA_ID, SheetGroup::DesignCriteria, true),
+    // Building parts are edited under Drafting now; the old id still opens them.
+    (ses_criteria::GEOMETRY_ID, SheetGroup::DesignCriteria, false),
     (ses_criteria::SNOW_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::SEISMIC_BUILDING_ID, SheetGroup::DesignCriteria, true),
     (ses_criteria::WIND_SITE_ID, SheetGroup::DesignCriteria, false),

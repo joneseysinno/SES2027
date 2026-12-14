@@ -52,6 +52,8 @@ pub(super) struct Sheet {
     rain_ice: ses_criteria::RainIceCriteria,
     #[serde(default)]
     seismic_building: ses_criteria::SeismicBuildingCriteria,
+    #[serde(default)]
+    building_numbers: std::collections::BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Clone, minicbor::Encode, minicbor::Decode)]
@@ -83,6 +85,7 @@ impl CriteriaBody {
                 soil: r.soil.clone(),
                 rain_ice: r.rain_ice.clone(),
                 seismic_building: r.seismic_building.clone(),
+                building_numbers: r.building_numbers.clone(),
             }),
         }
     }
@@ -102,6 +105,7 @@ impl CriteriaBody {
             soil: s.soil,
             rain_ice: s.rain_ice,
             seismic_building: s.seismic_building,
+            building_numbers: s.building_numbers,
             author,
             updated_at: self.updated_at,
         }

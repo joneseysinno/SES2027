@@ -53,7 +53,12 @@ pub fn SeismicBuildingWorkbench() -> Element {
     let c = save.criteria();
     let frame = c.frame();
     let asce = frame.edition_id("ASCE 7");
-    let systems = frame.lookup_rows("ASCE 7", "Rsys");
+    let system_label = {
+        let id = c.seismic_system();
+        ses_criteria::definitions::library()
+            .criterion(ses_criteria::building_criteria::ids::SEISMIC_SYSTEM)
+            .map_or_else(|| id.replace('_', " "), |d| d.label_of(&id))
+    };
     let structures = frame.lookup_rows("ASCE 7", "Ctp");
     let sb = c.seismic_building.clone();
     let of_kind = |k: SurfaceKind| -> Vec<(String, String)> {
@@ -86,21 +91,10 @@ pub fn SeismicBuildingWorkbench() -> Element {
             generation,
             {project_picker(save, scope)}
             Pod { collapsible: true, stack: true, title: "System and procedure",
-                p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; blocks on Building geometry; dead loads on Building loads." }
+                p { class: "muted", "SDS, SD1 and the SDC are on Site criteria; the system (R, Ω0, Cd), diaphragms and stories on Building criteria; the building in Drafting; dead loads on Building loads." }
                 Inputs {
-                    label { class: "field",
-                        span { "Seismic force-resisting system (Table 12.2-1)" }
-                        select {
-                            value: "{sb.system}",
-                            onchange: move |e| {
-                                let v = e.value();
-                                save.edit(|cr| cr.seismic_building.system = v);
-                                bump_generation(generation);
-                            },
-                            for s in systems.iter() {
-                                option { key: "{s}", value: "{s}", "{s.replace('_', \" \")}" }
-                            }
-                        }
+                    p { class: "muted",
+                        "Seismic force-resisting system: {system_label}. Choose it on Building criteria."
                     }
                     label { class: "field",
                         span { "Structure type for the period (Table 12.8-2)" }

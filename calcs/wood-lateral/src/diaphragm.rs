@@ -85,6 +85,26 @@ impl Method for WoodDiaphragm {
         P
     }
 
+    /// Project values this sheet follows (ADR 0005, ADR 0047): the roof
+    /// diaphragm pick on Building criteria sets the distribution
+    /// (semi-rigid designs for the envelope of flexible and rigid), and
+    /// Cd comes from the seismic system. Ω0 for collectors is offered but
+    /// not linked by itself, since the light-frame exception of 12.10.2.1
+    /// often lets it be 1.0.
+    fn links(&self) -> &'static [ses_calc::LinkField] {
+        const LINKS: &[ses_calc::LinkField] = &[
+            ses_calc::LinkField::pick(
+                "/distribution",
+                "Diaphragm is",
+                "roof_diaphragm",
+                &[("flexible", "flexible"), ("rigid", "rigid"), ("semi_rigid", "envelope")],
+            ),
+            ses_calc::LinkField::new("/cd", "Deflection amplification Cd", "seismic.cd", ""),
+            ses_calc::LinkField::new("/omega0", "Collector overstrength Ω0", "seismic.omega0", "").manual(),
+        ];
+        LINKS
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(WoodDiaphragmInput::default())
             .unwrap_or(Value::Object(Default::default()))

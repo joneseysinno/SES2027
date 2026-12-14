@@ -1,4 +1,4 @@
-# 0047 — A load is a name and a table of types
+# 0048 — A load is a name and a table of types
 
 **Status:** Accepted 2026-12-14
 

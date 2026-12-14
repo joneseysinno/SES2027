@@ -475,7 +475,7 @@ fn simplified_limits(c: &DesignCriteria, stories: u32) -> Vec<String> {
     if stories > 3 {
         why.push(format!("{stories} stories (three at most)"));
     }
-    let s = &c.seismic_building.system;
+    let s = c.seismic_system();
     if !(s.starts_with("A.") || s.starts_with("B.")) {
         why.push("system is not a bearing wall or building frame system".into());
     }
@@ -487,7 +487,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let mut notes = Vec::new();
     let mut out = SeismicBuildingSheet::default();
     if c.building.blocks.is_empty() {
-        notes.push("Enter the building on Building geometry to get seismic weights and forces.".into());
+        notes.push("Draw the building in Drafting (Building parts) to get seismic weights and forces.".into());
         out.notes = notes;
         return out;
     }
@@ -500,22 +500,28 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     let rc = c.site.risk_category.id();
     let cite = |loc: &str| frame.cite(F, loc);
     let ie = frame.lookup(F, "Ie", &[rc]).map_or(c.site.risk_category.seismic_importance(), |x| x.value);
-    let sys = |o: &str| frame.lookup_at(F, "Table 12.2-1", o, &[sb.system.as_str()]).ok();
-    let (Some(r), om, cd) = (sys("Rsys"), sys("Omega0"), sys("Cd")) else {
-        notes.push(format!("{} has no row {} in Table 12.2-1.", frame.edition_id(F), sb.system));
+    // The system is a project-wide pick on Building criteria (ADR 0047),
+    // which also publishes R, Ω0 and Cd as values; here they are shown.
+    let system = c.seismic_system();
+    let Some(factors) = crate::building_criteria::system_factors(c, frame, &system) else {
+        notes.push(format!("{} has no row {} in Table 12.2-1.", frame.edition_id(F), system));
         out.notes = notes;
         return out;
     };
+    let cited = |v: f64| crate::frame::Cited { value: v, cite: factors.cite.clone() };
+    let r = cited(factors.r);
+    let om = factors.omega0_used.map(cited);
+    let cd = factors.cd.map(cited);
     let rho = sb.rho.unwrap_or_else(|| rho_default(&sp.sdc));
     let mut sys_lines = vec![
-        SheetLine::text("seismic_building/system", "Seismic force-resisting system", sb.system.replace('_', " "), "entered").cite(Some(r.cite.clone())),
-        SheetLine::num("seismic_building/r", "R", "Response modification coefficient", r.value, "", "Table 12.2-1").cite(Some(r.cite.clone())).value_of("seismic.r"),
+        SheetLine::text("seismic_building/system", "Seismic force-resisting system", crate::definitions::library().criterion(crate::building_criteria::ids::SEISMIC_SYSTEM).map_or_else(|| system.replace('_', " "), |d| d.label_of(&system)), "Building criteria").cite(Some(r.cite.clone())),
+        SheetLine::num("seismic_building/r", "R", "Response modification coefficient", r.value, "", "Table 12.2-1").cite(Some(r.cite.clone())),
     ];
     if let Some(om) = &om {
-        sys_lines.push(SheetLine::num("seismic_building/omega0", "Ω0", "Overstrength factor", om.value, "", "Table 12.2-1").cite(Some(om.cite.clone())).value_of("seismic.omega0"));
+        sys_lines.push(SheetLine::num("seismic_building/omega0", "Ω0", "Overstrength factor", om.value, "", if factors.omega0_used < factors.omega0 { "Table 12.2-1, footnote g" } else { "Table 12.2-1" }).cite(Some(om.cite.clone())));
     }
     if let Some(cd) = &cd {
-        sys_lines.push(SheetLine::num("seismic_building/cd", "Cd", "Deflection amplification factor", cd.value, "", "Table 12.2-1").cite(Some(cd.cite.clone())).value_of("seismic.cd"));
+        sys_lines.push(SheetLine::num("seismic_building/cd", "Cd", "Deflection amplification factor", cd.value, "", "Table 12.2-1").cite(Some(cd.cite.clone())));
     }
     sys_lines.push(SheetLine::num("seismic_building/ie", "Ie", "Importance factor", ie, "", format!("Risk Category {rc}")));
     sys_lines.push(
@@ -629,7 +635,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     });
 
     // 12.14 simplified.
-    let stories = c.building.blocks.iter().map(|b| b.stories).max().unwrap_or(1);
+    let stories = c.stories();
     let why_not = simplified_limits(c, stories);
     let f12 = frame.lookup_at(F, "12.14.8.1", "F12", &[&stories.min(3).to_string()]).ok();
     let v_simple = f12.as_ref().and_then(|f| frame.eval_at(F, "12.14.8.1", &[("F12", f.value), ("SDS", sp.sds), ("W", w), ("Rsys", r.value)]).ok());

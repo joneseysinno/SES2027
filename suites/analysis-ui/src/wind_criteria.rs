@@ -46,7 +46,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             generation,
             {project_picker(save, scope)}
             Pod { collapsible: true, stack: true, title: "Building wind",
-                p { class: "muted", "Wind speed, exposure, Kzt and elevation are on Site criteria; blocks on Building geometry." }
+                p { class: "muted", "Wind speed, exposure, Kzt and elevation are on Site criteria; the building is drawn in Drafting." }
                 Inputs {
                     label { class: "field",
                         span { "Enclosure (Table 26.13-1)" }

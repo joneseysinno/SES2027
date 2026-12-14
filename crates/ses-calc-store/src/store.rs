@@ -696,6 +696,20 @@ impl CalcStore {
                 out.remove(&c.field);
                 continue;
             };
+            if field.is_pick() {
+                let Some(pick) = ses_codes::picks::read_pick(self.graph.as_ref(), &node)? else {
+                    return Err(SesError::Invalid(format!("{} can only follow a project pick.", field.label)));
+                };
+                let owner = ses_ports::GraphExt::follow(self.graph.as_ref(), &node, ses_codes::registry::kinds::PICK_OF, "owner")?;
+                if owner != Some(project) || pick.criterion != field.concept {
+                    return Err(SesError::Invalid(format!(
+                        "{} follows the project's {}, not {}.",
+                        field.label, field.concept, pick.criterion_label
+                    )));
+                }
+                out.insert(c.field.clone(), node);
+                continue;
+            }
             let Some(v) = ses_codes::read_value(self.graph.as_ref(), &node)? else {
                 return Err(SesError::Invalid("That value no longer exists.".into()));
             };
@@ -733,8 +747,15 @@ impl CalcStore {
             source.publish_values(project)?;
         }
         let values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        let picks = ses_codes::picks::picks_of(self.graph.as_ref(), &project)?;
         for field in method.links() {
             if out.contains_key(field.path) || !field.auto {
+                continue;
+            }
+            if field.is_pick() {
+                if let Some(p) = picks.iter().find(|p| p.criterion == field.concept) {
+                    out.insert(field.path.to_string(), p.node);
+                }
                 continue;
             }
             let mut fits = values
@@ -772,6 +793,25 @@ impl CalcStore {
         let mut out = Vec::new();
         for f in method.links() {
             let node = links.iter().find(|(p, _)| p == f.path).map(|(_, n)| *n);
+            if f.is_pick() {
+                let pick = match node {
+                    Some(n) => ses_codes::picks::read_pick(self.graph.as_ref(), &n)?,
+                    None => None,
+                };
+                let port = link_port(f.path);
+                out.push(LinkDto {
+                    field: f.path.to_string(),
+                    label: f.label.to_string(),
+                    concept: f.concept.to_string(),
+                    unit: String::new(),
+                    value: node,
+                    value_label: pick.as_ref().map(|p| format!("{}: {}", p.criterion_label, p.label)),
+                    value_now: None,
+                    stale: bindings.iter().any(|b| b.port == port && b.stale)
+                        || (node.is_some() && !bindings.iter().any(|b| b.port == port)),
+                });
+                continue;
+            }
             let value = match node {
                 Some(n) => ses_codes::read_value(self.graph.as_ref(), &n)?,
                 None => None,
@@ -1231,6 +1271,26 @@ impl CalcStore {
             let Some(field) = method.links().iter().find(|f| f.path == path) else {
                 continue;
             };
+            // A pick (ADR 0047): the input takes the choice the picked
+            // option maps to, and remembers the pick's version.
+            if field.is_pick() {
+                let Some(pick) = ses_codes::picks::read_pick(self.graph.as_ref(), node)? else {
+                    continue;
+                };
+                if let Some(choice) = field.choice_for(&pick.option) {
+                    set_pointer(&mut input, path, Value::from(choice))?;
+                }
+                bindings.insert(
+                    link_port(path),
+                    BindingRec {
+                        lost: false,
+                        source: Some(*node),
+                        version: Some(pick.version),
+                        revision: 0,
+                    },
+                );
+                continue;
+            }
             let Some(v) = ses_codes::read_value(self.graph.as_ref(), node)? else {
                 continue;
             };

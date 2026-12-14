@@ -1,6 +1,6 @@
 {
   "method": "building_geometry",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -36,6 +36,10 @@
           "y": 0.0
         }
       ]
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
     },
     "code": "ibc",
     "materials": {

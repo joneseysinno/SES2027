@@ -20,8 +20,11 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
     rsx! {
         TreeLeaf { to: base.clone(), label: "Drafting".to_string(), current: here.clone() }
         TreeGroup { label: "Building" }
+        // Where the building's shape is entered (ADR 0047): roof, walls,
+        // floors and foundation as connected parts.
+        TreeLeaf { to: format!("{base}/parts"), label: "Building parts".to_string(), depth: 1, current: here.clone() }
         match &*building.read() {
-            Some(Ok(t)) if t.building.is_none() => rsx! { TreeEmpty { message: "No building in the criteria yet" } },
+            Some(Ok(t)) if t.building.is_none() => rsx! { TreeEmpty { message: "No building drawn yet" } },
             Some(Ok(t)) => rsx! {
                 TreeLeaf { to: base.clone(), label: format!("Sheets ({} framing nodes)", t.tree.nodes.len()), depth: 1, current: String::new() }
             },

@@ -1,10 +1,14 @@
 {
   "method": "seismic_building",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
       "blocks": []
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
     },
     "code": "ibc",
     "materials": {
@@ -76,6 +80,10 @@
       "building": {
         "blocks": []
       },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,
@@ -146,7 +154,7 @@
       "base_shear_kips": null,
       "levels": [],
       "notes": [
-        "Enter the building on Building geometry to get seismic weights and forces."
+        "Draw the building in Drafting (Building parts) to get seismic weights and forces."
       ],
       "pieces": [],
       "pods": [],

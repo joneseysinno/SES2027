@@ -132,6 +132,17 @@ fn links(&self) -> &'static [LinkField] {
 A linked input overrides whatever the form sends for it; unlink to type a
 different number.
 
+**Picks** (ADR 0047). A choice input can follow a project decision the
+same way a number follows a value: `LinkField::pick(path, label,
+criterion, choices)` names a criterion of the criteria library
+(`ses-criteria/criteria/building.criteria`) and maps each of its options
+to the input's own choice id. The source is the project's pick node
+(space 50, `ses_codes::picks`): `pick.of` to the project, `pick.is` to
+the option's library node (space 49). Evaluation writes the mapped choice
+and records the pick's version; moving the pick rewrites the pick node,
+so the calc goes stale. Wood diaphragm's `/distribution` follows
+`roof_diaphragm` (semi-rigid designs for the envelope).
+
 ## Checks of things (system-core step 7)
 
 A check is a calc node that is about things in the system store.
@@ -169,7 +180,7 @@ notes.
 `concrete.beam` (`calc_members::ConcreteBeamCalc`, engineering in
 `ses_concrete::beam`) is the ACI 318-19 check for a rectangular, singly
 reinforced, simply supported beam. Superimposed load is a named load with
-D, L, S, and Lr (ADR 0047); 1.2D + 1.6L is used, and roof live or snow
+D, L, S, and Lr (ADR 0048); 1.2D + 1.6L is used, and roof live or snow
 replaces live when that combination is larger. A masonry lintel is that check with
 opening loads: bearing, wall weight, and arching when the wall above can
 form an arch. A deep member (clear span over h of 4 or less) is flagged
@@ -177,7 +188,7 @@ for strut-and-tie and is not given φMn as its design strength. A lintel
 in a special wall stays on `concrete.special_shearwall`. The older `beam`
 method remains the multi-material design aid.
 
-`concrete.special_shearwall` (5.1.0, ADR 0045, ADR 0047) is described in four pods:
+`concrete.special_shearwall` (5.1.0, ADR 0045, ADR 0048) is described in four pods:
 Wall (geometry and openings only, drawing of the geometry), Loading (free
 body diagram; each load is a label and a table of wind, seismic, and earth,
 taken from a building surface, a diaphragm line, or typed; Cs linked to the
@@ -192,7 +203,7 @@ shown under its sub-pod. Each load type is its own case; cases are never combine
 `wood.beam` (`calc_members::WoodBeamCalc`, engineering in
 `ses_wood::beam`) is the NDS (ASD) check for a simple-span wood beam or
 header: plies of 2x, glulam, or SCL. Tributary loads, point loads, and
-partial loads are each a named load with D, L, S, and Lr (ADR 0047). A
+partial loads are each a named load with D, L, S, and Lr (ADR 0048). A
 building surface supplies the pressures; a width makes the line load. Wind
 and seismic may be entered or linked from a diaphragm and are not added to
 the ASD gravity combinations. Every ASD gravity combination is
