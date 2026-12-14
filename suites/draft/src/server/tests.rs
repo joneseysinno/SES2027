@@ -481,6 +481,17 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
     // So does the drafting window's scene.
     let scene = w.draft.building_scene(&eng, project).unwrap();
     assert!(scene.nodes.iter().any(|n| n.level == ses_view::Level::Assembly));
+    // Each element says which graph node it is, so a right click in the
+    // window can ask the graph about it.
+    let el = scene
+        .nodes
+        .iter()
+        .find(|n| n.level == ses_view::Level::Element)
+        .expect("an element");
+    let about = scene.about.iter().find(|a| a.key == el.key).unwrap();
+    let node: NodeRef = about.node.as_ref().expect("a graph node").parse().unwrap();
+    assert_eq!(node.space, spaces::TREE_NODE.id);
+    assert_eq!(scene.find(&node.to_string()).map(|i| &scene.nodes[i].key), Some(&el.key));
     // Someone who does not draft cannot change it.
     let outsider = person(&w, "Olive", &[Role::Accountant]);
     assert!(
@@ -1261,4 +1272,149 @@ fn the_tree_hangs_off_the_building_things_and_rickert_draws_the_same() {
         on_part.parent
     );
     assert_eq!(w.draft.get_tree(&dft, project).unwrap().tree, tree);
+}
+
+/// ADR 0051: a drafter reads a plan PDF, checks some finds, changes one
+/// kind, marks one not structural, builds, and builds again: the walls
+/// keep their things, a find unchecked since loses its thing, and the
+/// finds link to the things they made.
+#[test]
+fn a_scanned_plan_is_checked_and_built_into_things() {
+    use crate::scan::{ScanReview, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    // Readers on the project cannot read drawings in; drafters can.
+    let outsider = person(&w, "Olive", &[Role::Engineer]);
+    assert!(matches!(w.draft.create_scan(&outsider, project, "A-1", &pdf), Err(SesError::Forbidden(_))));
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    assert_eq!(scan.views.len(), 1);
+    let v = &scan.views[0];
+    assert_eq!(v.title, "MAIN FLOOR PLAN");
+    assert!(!v.lines.is_empty());
+    let door = v.finds.iter().find(|f| f.proposed == "filler/door").unwrap();
+    assert!(door.host.is_some(), "an opening links to its wall");
+    assert_eq!(w.draft.list_scans(&eng, project).unwrap()[0].unchecked, v.finds.len());
+
+    // Nothing checked: nothing to build.
+    let r = w.draft.get_review(&dft, scan.summary.id).unwrap();
+    assert!(matches!(w.draft.build_scan(&dft, scan.summary.id, Some(r.revision)), Err(SesError::Invalid(_))));
+
+    // Check everything; the partition is a bearing wall, so change nothing
+    // there, but call the stair not structural and the window a void.
+    let mut review: ScanReview = r.review.clone();
+    for f in &mut review.finds {
+        f.status = Status::Confirmed;
+    }
+    let stair = v.finds.iter().find(|f| f.key == "S1").unwrap().id;
+    let window = v.finds.iter().find(|f| f.proposed == "filler/window").unwrap().id;
+    review.finds.iter_mut().find(|f| f.id == stair).unwrap().status = Status::Rejected;
+    review.finds.iter_mut().find(|f| f.id == window).unwrap().kind = "void/opening".into();
+    // A stale copy is refused; a kind the library lacks is refused.
+    assert!(matches!(w.draft.save_review(&dft, scan.summary.id, Some(r.revision + 7), review.clone()), Err(SesError::Conflict(_))));
+    let mut wrong = review.clone();
+    wrong.finds[0].kind = "spaceship".into();
+    assert!(matches!(w.draft.save_review(&dft, scan.summary.id, Some(r.revision), wrong), Err(SesError::Invalid(_))));
+    let saved = w.draft.save_review(&dft, scan.summary.id, Some(r.revision), review.clone()).unwrap();
+    assert!(saved.revision > r.revision);
+    assert_eq!(saved.review, review);
+    // The kind is an edge to the kind library, and who checked it is an edge.
+    let is: Vec<_> = w.graph.edges_at(&window, Some(super::scan::kinds::IS)).unwrap();
+    assert_eq!(is.len(), 1);
+    assert_eq!(is[0].role("kind"), Some(ses_system::kind_node("void/opening")));
+    assert_eq!(w.graph.edges_at(&window, Some(super::scan::kinds::CHECKED_BY)).unwrap()[0].role("person"), Some(dft.person));
+
+    let (after, notes) = w.draft.build_scan(&dft, scan.summary.id, Some(saved.revision)).unwrap();
+    assert!(notes[0].starts_with("Built"), "{notes:?}");
+    let sys = things_of(&w, &eng, project);
+    let takeoff = sys.model.things.iter().find(|t| t.kind.as_str() == crate::scan::TAKEOFF_KIND).unwrap();
+    let inside: Vec<&ses_system::Thing> = sys.model.things.iter().filter(|t| t.id != takeoff.id && sys.model.within(&t.id, &takeoff.id)).collect();
+    let count = |k: &str| inside.iter().filter(|t| t.kind.as_str() == k).count();
+    assert_eq!(count("floor"), 1);
+    assert_eq!(count("wall"), 5);
+    assert_eq!(count("void/opening"), 1, "the window, now a void; the stair was rejected");
+    assert_eq!(count("filler/door"), 1);
+    // Walls are placed on the floor by dimensions, not coordinates.
+    let floor = inside.iter().find(|t| t.kind.as_str() == "floor").unwrap();
+    assert!(inside.iter().filter(|t| t.kind.as_str() == "wall").all(|t| t.place.as_ref().is_some_and(|p| p.on == floor.id && p.face == "top")));
+    let dto = w.draft.get_scan(&eng, scan.summary.id).unwrap();
+    assert_eq!(dto.built.as_deref(), Some(takeoff.id.as_str()));
+    let made_wall = dto.views[0].finds.iter().find(|f| f.key == "W1").unwrap().made.clone().unwrap();
+
+    // Uncheck the door, build again: the door goes, W1 keeps its thing.
+    let mut review = after.review.clone();
+    let door_pick = review.finds.iter_mut().find(|f| f.id == door.id).unwrap();
+    door_pick.status = Status::Unchecked;
+    let saved = w.draft.save_review(&dft, scan.summary.id, Some(after.revision), review).unwrap();
+    w.draft.build_scan(&dft, scan.summary.id, Some(saved.revision)).unwrap();
+    let sys = things_of(&w, &eng, project);
+    assert_eq!(sys.model.things.iter().filter(|t| t.kind.as_str() == crate::scan::TAKEOFF_KIND).count(), 1);
+    assert!(!sys.model.things.iter().any(|t| t.kind.as_str() == "filler/door"));
+    let dto = w.draft.get_scan(&eng, scan.summary.id).unwrap();
+    assert_eq!(dto.views[0].finds.iter().find(|f| f.key == "W1").unwrap().made.as_deref(), Some(made_wall.as_str()));
+    assert!(dto.views[0].finds.iter().find(|f| f.id == door.id).unwrap().made.is_none());
+
+    // Deleting the set keeps what it built.
+    w.draft.delete_scan(&dft, scan.summary.id).unwrap();
+    assert!(w.draft.list_scans(&eng, project).unwrap().is_empty());
+    assert!(things_of(&w, &eng, project).model.things.iter().any(|t| t.kind.as_str() == crate::scan::TAKEOFF_KIND));
+}
+
+/// ADR 0052: the structure is proposed from the plans as checked, kept as
+/// finds a person checks like any other, proposed again without losing
+/// what was checked, built (footings) and drawn as structural sheets.
+#[test]
+fn a_read_set_proposes_its_structure_and_draws_sheets() {
+    use crate::scan::{LAYOUT_TITLE, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    let id = scan.summary.id;
+    let r = w.draft.get_review(&dft, id).unwrap();
+    // A stale revision is refused.
+    assert!(matches!(w.draft.frame_scan(&dft, id, Some(r.revision + 3)), Err(SesError::Conflict(_))));
+    let (r, notes) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    assert!(notes[0].starts_with("Proposed"), "{notes:?}");
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    let keys: Vec<&str> = layout.finds.iter().map(|f| f.key.as_str()).collect();
+    assert!(keys.iter().any(|k| k.starts_with("FTG")), "{keys:?}");
+    assert!(keys.contains(&"R1") && keys.contains(&"R2"), "{keys:?}");
+    assert!(keys.iter().any(|k| k.starts_with('H')), "headers over the openings: {keys:?}");
+    // A footing links to the wall it is under.
+    let ftg = layout.finds.iter().find(|f| f.key == "FTG1").unwrap();
+    assert!(ftg.host.is_some_and(|h| dto.views[0].finds.iter().any(|f| f.id == h)));
+
+    // Check the floor, FTG1, and call R1 a truss; propose again: all kept.
+    let mut review = r.review.clone();
+    let d = dto.views[0].finds.iter().find(|f| f.key == "D").unwrap().id;
+    review.finds.iter_mut().find(|p| p.id == d).unwrap().status = Status::Confirmed;
+    let pick = review.finds.iter_mut().find(|p| p.id == ftg.id).unwrap();
+    pick.status = Status::Confirmed;
+    let r1 = layout.finds.iter().find(|f| f.key == "R1").unwrap().id;
+    let p1 = review.finds.iter_mut().find(|p| p.id == r1).unwrap();
+    p1.kind = "member/truss".into();
+    p1.status = Status::Confirmed;
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    let (again, _) = w.draft.frame_scan(&dft, id, Some(saved.revision)).unwrap();
+    let kept = again.review.finds.iter().find(|p| p.id == ftg.id).unwrap();
+    assert_eq!(kept.status, Status::Confirmed);
+    let kept = again.review.finds.iter().find(|p| p.id == r1).unwrap();
+    assert_eq!((kept.status, kept.kind.as_str()), (Status::Confirmed, "member/truss"));
+    assert_eq!(w.draft.get_scan(&eng, id).unwrap().views.iter().filter(|v| v.title == LAYOUT_TITLE).count(), 1);
+
+    // Build: the checked footing is a thing under the floor.
+    let (_, notes) = w.draft.build_scan(&dft, id, Some(again.revision)).unwrap();
+    assert!(notes.iter().any(|n| n.contains("structural sheets")), "{notes:?}");
+    let sys = things_of(&w, &eng, project);
+    let f = sys.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some("FTG1")).unwrap();
+    assert_eq!(f.kind.as_str(), "support/footing");
+    assert_eq!(f.place.as_ref().unwrap().face, "bottom");
+
+    // The sheets: foundation, roof framing, schedules.
+    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
+    assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a checked footing carries no ?");
 }

@@ -245,34 +245,49 @@ pub mod spaces {
     // Do not `alloc_node`.
     pub const CRITERIA_PICK: SpaceDecl = SpaceDecl::new(50, "criteria_pick");
 
-    // One outside document (ADR 0049): title, tags, and the link to its
+    // A project's rule for sharing one analysis sheet among alike members
+    // (ADR 0049): one content-addressed node per project, `rule.of` to the
+    // project. Do not `alloc_node`.
+    pub const SHEET_RULE: SpaceDecl = SpaceDecl::new(51, "sheet_rule");
+
+    // Drawings read from a PDF (ADR 0051): one node per uploaded set
+    // (`scan.of` to the project), one per plan view read on it (`scan.view`
+    // to the set), one per find on a view (`scan.find` to the view; its kind
+    // is a `scan.is` edge to the kind library, what the reader proposed a
+    // `scan.proposed` edge, its host a `scan.in` edge, the thing it made a
+    // `scan.made` edge).
+    pub const SCAN: SpaceDecl = SpaceDecl::new(52, "scan");
+    pub const SCAN_VIEW: SpaceDecl = SpaceDecl::new(53, "scan_view");
+    pub const SCAN_FIND: SpaceDecl = SpaceDecl::new(54, "scan_find");
+
+    // One outside document (ADR 0053): title, tags, and the link to its
     // bytes. The id is a content address of the file's sha256, so the same
     // PDF is one document. Do not `alloc_node`.
-    pub const LIBRARY_DOC: SpaceDecl = SpaceDecl::new(51, "library_doc");
+    pub const LIBRARY_DOC: SpaceDecl = SpaceDecl::new(55, "library_doc");
 
     // The file bytes, content-addressed by sha256. Listed never; opened by
     // id. Do not `alloc_node`.
-    pub const LIBRARY_BLOB: SpaceDecl = SpaceDecl::new(52, "library_blob");
+    pub const LIBRARY_BLOB: SpaceDecl = SpaceDecl::new(56, "library_blob");
 
     // A project filing a library document. The id is a content address of
     // (project, document), so filing twice is the same node. Tags that
     // filter this project's list live here. Do not `alloc_node`.
-    pub const LIBRARY_FILING: SpaceDecl = SpaceDecl::new(53, "library_filing");
+    pub const LIBRARY_FILING: SpaceDecl = SpaceDecl::new(57, "library_filing");
 
     // A product stated by a document (a joist series, a hanger), used when
     // an element is sized. Content-addressed by (document, designation).
     // Do not `alloc_node`.
-    pub const CATALOG_PRODUCT: SpaceDecl = SpaceDecl::new(54, "catalog_product");
+    pub const CATALOG_PRODUCT: SpaceDecl = SpaceDecl::new(58, "catalog_product");
 
     // One published number of a product (depth, allowable moment). A calc
     // can link this node. Content-addressed by (product, name).
     // Do not `alloc_node`.
-    pub const CATALOG_VALUE: SpaceDecl = SpaceDecl::new(55, "catalog_value");
+    pub const CATALOG_VALUE: SpaceDecl = SpaceDecl::new(59, "catalog_value");
 
     // The choice that a thing is sized from a product. Content-addressed by
     // the thing, so a thing has one choice. Do not `alloc_node`.
-    // Next free id: 57.
-    pub const CATALOG_USE: SpaceDecl = SpaceDecl::new(56, "catalog_use");
+    // Next free id: 61.
+    pub const CATALOG_USE: SpaceDecl = SpaceDecl::new(60, "catalog_use");
 }
 
 #[cfg(test)]

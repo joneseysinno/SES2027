@@ -2,7 +2,7 @@
 
 Outside documents (a manufacturer PDF, a soils report, a cut sheet) live in
 one library. A project files a document. It does not keep a second copy of
-the bytes. Why: [ADR 0049](../decisions/0049-project-files-and-a-document-library.md).
+the bytes. Why: [ADR 0053](../decisions/0053-project-files-and-a-document-library.md).
 
 Code: `suites/library` (records, rules, `/api/library`),
 `suites/library-ui` (the project's Files page and the Library page).
@@ -12,12 +12,12 @@ The read port is `ses_ports::CatalogRead`.
 
 | Space | Node | Identity |
 | --- | --- | --- |
-| 51 `library_doc` | title, file name, media type, size, sha256, shared flag, library tags | content address of the sha256 |
-| 52 `library_blob` | the bytes | content address of the sha256. Never list this space; open it by id |
-| 53 `library_filing` | this project's tags and note | content address of (project, document) |
-| 54 `catalog_product` | designation, page | content address of (document, designation) |
-| 55 `catalog_value` | name, amount, unit | content address of (product, name) |
-| 56 `catalog_use` | the choice | content address of the thing |
+| 55 `library_doc` | title, file name, media type, size, sha256, shared flag, library tags | content address of the sha256 |
+| 56 `library_blob` | the bytes | content address of the sha256. Never list this space; open it by id |
+| 57 `library_filing` | this project's tags and note | content address of (project, document) |
+| 58 `catalog_product` | designation, page | content address of (document, designation) |
+| 59 `catalog_value` | name, amount, unit | content address of (product, name) |
+| 60 `catalog_use` | the choice | content address of the thing |
 
 Edges, all written by this suite:
 

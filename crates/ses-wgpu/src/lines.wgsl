@@ -34,7 +34,10 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
     let sa = ca.xy / ca.w * 0.5 * vp;
     let sb = cb.xy / cb.w * 0.5 * vp;
     var d = sb - sa;
-    if (length(d) < 1e-4) {
+    // Both ends at one point: a square dot as wide as the line (the
+    // nodes view's dots).
+    let dot = length(d) < 1e-4;
+    if (dot) {
         d = vec2f(1.0, 0.0);
     }
     let n = normalize(vec2f(-d.y, d.x)) * l.a.w * f.cursor.w * 0.5;
@@ -44,7 +47,11 @@ fn vs(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) -> Out {
         vec2f(1.0, -1.0), vec2f(0.0, 1.0), vec2f(1.0, 1.0),
     )[vi];
     let base = select(ca, cb, corner.x > 0.5);
-    let off = n * corner.y / (0.5 * vp) * base.w;
+    var off = n * corner.y / (0.5 * vp) * base.w;
+    if (dot) {
+        let along = vec2f(1.0, 0.0) * l.a.w * f.cursor.w * 0.5 * (corner.x * 2.0 - 1.0);
+        off += along / (0.5 * vp) * base.w;
+    }
     o.pos = vec4f(base.xy + off, 0.0, base.w);
     return o;
 }

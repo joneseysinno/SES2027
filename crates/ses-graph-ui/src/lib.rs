@@ -63,6 +63,11 @@ pub mod paths {
         format!("/api/graph/projects/{project}/views/{view}")
     }
 
+    /// One node and everything one step from it.
+    pub fn around(project: impl Display, node: impl Display) -> String {
+        format!("/api/graph/projects/{project}/around/{node}")
+    }
+
     pub fn unlink(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/unlink")
     }

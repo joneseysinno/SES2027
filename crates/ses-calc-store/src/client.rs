@@ -132,3 +132,44 @@ pub async fn auto_link(
     let path = format!("{}/auto?{}", links(id), ses_ports::ExpectVersion::query(revision));
     api.post_empty(&path).await
 }
+
+// --- Member sheets (ADR 0049) ---------------------------------------------
+
+/// The grouper's plan for a project (GET), or apply it (POST).
+pub fn sheets(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/sheets")
+}
+
+pub fn sheet_rule(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/sheets/rule")
+}
+
+pub fn covers(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/covers")
+}
+
+pub fn things_checks(thing: impl Display) -> String {
+    format!("{BASE}/things/{thing}/checks")
+}
+
+pub async fn make_sheets(
+    api: &ApiClient,
+    project: impl Display + Send,
+) -> Result<SheetRunDto, ApiError> {
+    api.post_empty(&sheets(project)).await
+}
+
+/// Save the rule; refused (409) unless it is still at `revision`.
+pub async fn save_sheet_rule(
+    api: &ApiClient,
+    project: impl Display + Send,
+    revision: u64,
+    rule: &SheetRuleDto,
+) -> Result<SheetRuleState, ApiError> {
+    let path = format!(
+        "{}?{}",
+        sheet_rule(project),
+        ses_ports::ExpectVersion::query(revision)
+    );
+    api.put(&path, rule).await
+}

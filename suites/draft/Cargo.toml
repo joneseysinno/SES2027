@@ -9,7 +9,7 @@ description = "Drafting: parts as signed distance fields, point clouds sampled f
 
 [features]
 default = []
-server = ["ses-ports/server", "dep:axum", "dep:tracing", "dep:ses-system-store"]
+server = ["ses-ports/server", "dep:axum", "dep:tracing", "dep:ses-system-store", "dep:ses-plan-read"]
 client = ["ses-ports/client"]
 
 [dependencies]
@@ -17,6 +17,7 @@ ses-building = { workspace = true }
 ses-ports = { workspace = true }
 ses-system = { workspace = true }
 ses-system-store = { workspace = true, optional = true }
+ses-plan-read = { workspace = true, optional = true }
 ses-criteria = { workspace = true }
 ses-framing = { workspace = true }
 ses-units = { workspace = true }
@@ -34,3 +35,7 @@ tracing = { workspace = true, optional = true }
 ses-graph = { workspace = true }
 suite-project = { workspace = true, features = ["server"] }
 tempfile = "3"
+
+[[example]]
+name = "scan_sheets"
+required-features = ["server"]

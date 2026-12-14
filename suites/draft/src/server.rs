@@ -3,6 +3,7 @@
 mod building;
 mod design;
 mod routes;
+mod scan;
 mod service;
 mod store;
 

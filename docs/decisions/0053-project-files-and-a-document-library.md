@@ -1,4 +1,4 @@
-# 0049 Outside documents are filed from one library
+# 0053 Outside documents are filed from one library
 
 Status: Accepted 2026-12-14
 
@@ -9,9 +9,9 @@ the numbers. Sizing an element wants the published depth or capacity, and
 the original sheet only when someone asks to see it.
 
 Decision: one library holds each file once. The bytes are a blob
-(space 52), content-addressed by sha256, so the same PDF is one node. The
-document (space 51) is the name, the media type, and the library tags, and
-points at the blob. A project files that document (space 53, one node per
+(space 56), content-addressed by sha256, so the same PDF is one node. The
+document (space 55) is the name, the media type, and the library tags, and
+points at the blob. A project files that document (space 57, one node per
 project and document). Filing tags and a note belong to the project; library
 tags belong to the document. A project's list matches every word of a query
 against the title, the file name, the note, and both sets of tags, and can
@@ -22,10 +22,11 @@ visible to the projects that file it, to the person who added it, and to an
 admin. Uploading the same bytes again does not rewrite the document and does
 not reveal a private one: the caller is told to ask for it to be shared.
 
-What an element is sized from is not the PDF. A product (space 54) is a
-designation the document states, optionally a kind in the kind library, a
-page, and catalog values (space 55): one node per published number. A thing
-is sized from one product (space 56). `CatalogRead` is the port other suites
+An element is sized from catalog rows on the document. The PDF stays the
+evidence. A product (space 58) is a designation the document states,
+optionally a kind in the kind library, a page, and catalog values
+(space 59): one node per published number. A thing is sized from one
+product (space 60). `CatalogRead` is the port other suites
 use. The original bytes are a separate read, served only when someone opens
 the file.
 

@@ -5,7 +5,9 @@
 //! cargo run -p ses-wgpu --example scene -- scene.json out.ppm [keys] [click x,y] [hover x,y]
 //!
 //! `keys` are pressed in order after the scene is framed ("t" = top, "o" =
-//! orthographic, "-" for none).
+//! orthographic, "n" = the nodes view, "-" for none). With the nodes view
+//! on, the names it would print are written beside the picture as
+//! `<out>.labels.tsv` (x, y, level, name).
 
 use ses_units::System;
 use ses_view::{Button, Controls, Mods, Scene};
@@ -40,10 +42,36 @@ fn main() {
     let mut gpu = Offscreen::new(device, queue);
     let s = c.scene.as_ref().unwrap();
     let pack = ScenePack::new(s);
-    let drawn = c.drawn();
+    let drawn = c.drawn_solid();
     gpu.renderer.set_scene(&pack);
     gpu.renderer
         .set_instances(&pack.instances(s, &c.camera, &drawn, c.picked));
+    let shown = c.boundaries();
+    gpu.renderer
+        .set_hulls(&pack.hull_instances(s, &c.camera, &shown, c.picked));
+    let lines: Vec<ses_wgpu::LineGpu> = s
+        .node_lines(&shown, c.picked)
+        .iter()
+        .map(|l| {
+            let px = if l.a == l.b {
+                9.0
+            } else if l.color == ses_view::nodes::THREAD {
+                1.0
+            } else {
+                2.5
+            };
+            ses_wgpu::LineGpu::wide(l, &c.camera, px)
+        })
+        .collect();
+    gpu.renderer.set_lines(&lines);
+    if !shown.is_empty() {
+        let tsv: String = s
+            .node_labels(&c.camera, &shown, 60)
+            .iter()
+            .map(|l| format!("{:.0}\t{:.0}\t{:?}\t{}\n", l.at.0, l.at.1, l.level, l.text))
+            .collect();
+        std::fs::write(format!("{out}.labels.tsv"), tsv).unwrap();
+    }
     let frame = FrameGpu::new(&FrameInputs {
         camera: &c.camera,
         grid: &c.grid,

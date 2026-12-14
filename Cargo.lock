@@ -5357,8 +5357,11 @@ dependencies = [
 name = "ses-plan-read"
 version = "0.1.0"
 dependencies = [
+ "fax",
+ "image",
  "lopdf",
  "serde",
+ "serde_json",
  "ses-building",
 ]
 
@@ -5881,6 +5884,7 @@ dependencies = [
  "ses-criteria",
  "ses-framing",
  "ses-graph",
+ "ses-plan-read",
  "ses-ports",
  "ses-shapes",
  "ses-system",

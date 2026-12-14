@@ -984,7 +984,7 @@ pub fn section(t: &Tree, r: &Solved, along_y: bool, at: f64, title: &str) -> Vie
 
 // ---- pages -----------------------------------------------------------
 
-fn page(number: &str, title: &str, project: &str, views: Vec<View>, grid: (usize, usize)) -> Page {
+pub(crate) fn page(number: &str, title: &str, project: &str, views: Vec<View>, grid: (usize, usize)) -> Page {
     let (w, h) = (36.0, 24.0);
     let usable = (w - 0.5 - 3.4, h - 1.0);
     let (cols, rows) = grid;

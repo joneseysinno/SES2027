@@ -66,4 +66,8 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0046](0046-one-report-audit-and-input-pictures.md) | One report and a multi-reviewer audit sheet for every analysis sheet; printed arithmetic re-checked; a picture in every input pod; input usage graph | Accepted 2026-12-13 |
 | [0047](0047-building-criteria-as-picks.md) | Building criteria are project-wide picks (data file, `pick.is` edges); Table 12.2-1 in full; geometry belongs to Drafting | Proposed 2026-12-14 |
 | [0048](0048-load-entry-from-building-and-diaphragm.md) | A load is a label and a table of types, filled from a building surface, a diaphragm line, or by hand | Accepted 2026-12-14 |
-| [0049](0049-project-files-and-a-document-library.md) | Outside documents are filed onto projects from one library; sizing reads catalog rows and opens the original on request | Accepted 2026-12-14 |
+| [0049](0049-one-sheet-per-group-of-alike-members.md) | One analysis sheet per group of alike members, fed the worst of them | Proposed 2026-12-14 |
+| [0050](0050-nodes-view-and-right-click-relationships.md) | The drafting window shows the structure as nodes (glass boundaries, dots, names, relationship wires); a right click shows one node's relationships across suites | Proposed 2026-12-14 |
+| [0051](0051-scanned-drawings-to-things.md) | Drawings read from a PDF (scanned or CAD) become checked finds on the graph, then things placed by dimensions | Proposed 2026-12-14 |
+| [0052](0052-architectural-set-to-structural-sheets.md) | An architectural set (plans, elevations, sections, notes, markups) becomes a proposed structure to check and structural sheets | Proposed 2026-12-14 |
+| [0053](0053-project-files-and-a-document-library.md) | Outside documents are filed onto projects from one library; sizing reads catalog rows and opens the original on request | Accepted 2026-12-14 |

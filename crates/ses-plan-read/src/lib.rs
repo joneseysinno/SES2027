@@ -4,10 +4,17 @@
 //! stair openings, and the title block gives the scale. What is read is a
 //! proposal; the building's parts and framing take it only when accepted.
 
+pub mod facts;
 pub mod pdf;
 pub mod plan;
+pub mod raster;
+pub mod sample;
+pub mod takeoff;
 
-pub use pdf::{Sheet, Stroke, Text, page_count, read_all, read_page};
+pub use facts::{FramingNote, LevelMark, SetFacts, set_facts};
+pub use pdf::{Markup, PlacedImage, Sheet, Stroke, Text, page_count, read_all, read_page};
+pub use raster::{ScanInfo, is_scan, read_all_any, read_page_any};
+pub use takeoff::{Find, SetTakeoff, Shape, Source, ViewTakeoff, read_set, read_takeoff};
 pub use plan::{Layers, OpeningKind, PlanView, PlanWall, Rect, WallOpening, parse_scale, plans};
 
 #[cfg(test)]

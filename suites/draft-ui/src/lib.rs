@@ -13,7 +13,9 @@ mod design_panel;
 mod drafting;
 mod draw_view;
 mod ledger;
+mod node_card;
 mod node_editor;
+mod scan;
 mod sections;
 mod tree;
 mod window;
@@ -21,6 +23,7 @@ mod window;
 pub use building::BuildingSheets;
 pub use drafting::ProjectDraftingPage;
 pub use node_editor::{NodeEditor, NodeEditorWindow};
+pub use scan::ScanDrawings;
 pub use tree::DraftTree;
 pub use window::DraftWindow;
 

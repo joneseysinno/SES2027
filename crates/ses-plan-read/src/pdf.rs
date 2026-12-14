@@ -37,6 +37,38 @@ pub struct Sheet {
     pub height: f64,
     pub strokes: Vec<Stroke>,
     pub texts: Vec<Text>,
+    /// Pictures drawn on the page (a scanned sheet is one picture).
+    pub images: Vec<PlacedImage>,
+    /// Notes a reviewer typed onto the PDF (free-text and callout
+    /// annotations), not part of the drawing.
+    pub markups: Vec<Markup>,
+}
+
+/// A typed note on the PDF: its text, the middle of its box, and where its
+/// callout arrow points, pt.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Markup {
+    pub text: String,
+    pub at: [f64; 2],
+    pub points_to: Option<[f64; 2]>,
+}
+
+/// A picture on the page: where it is and which object holds its pixels.
+/// `ctm` maps the picture's unit square (0..1, y up) to page points.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlacedImage {
+    pub ctm: [f64; 6],
+    pub object: (u32, u16),
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PlacedImage {
+    /// Its size on the page, pt.
+    pub fn area_pt(&self) -> f64 {
+        let m = self.ctm;
+        (m[0] * m[3] - m[1] * m[2]).abs()
+    }
 }
 
 impl Sheet {
@@ -85,7 +117,7 @@ pub fn read_all(bytes: &[u8]) -> Result<Vec<Sheet>, String> {
     (1..=n).map(|p| read_doc_page(&doc, p)).collect()
 }
 
-fn read_doc_page(doc: &Document, page: u32) -> Result<Sheet, String> {
+pub(crate) fn read_doc_page(doc: &Document, page: u32) -> Result<Sheet, String> {
     let pages = doc.get_pages();
     let id = *pages.get(&page).ok_or_else(|| format!("No page {page}."))?;
     let dict = doc.get_dictionary(id).map_err(|e| e.to_string())?;
@@ -96,7 +128,46 @@ fn read_doc_page(doc: &Document, page: u32) -> Result<Sheet, String> {
     let resources = inherited(doc, dict, b"Resources").and_then(|o| deref(doc, o).as_dict().ok().cloned()).unwrap_or_default();
     let mut st = State { ctm: IDENTITY, ..Default::default() };
     run(doc, &content, &resources, &mut st, &mut sheet, 0)?;
+    sheet.markups = markups(doc, dict);
     Ok(sheet)
+}
+
+/// Free-text and text annotations on a page.
+fn markups(doc: &Document, page: &Dictionary) -> Vec<Markup> {
+    let Some(annots) = page.get(b"Annots").ok().map(|o| deref(doc, o)).and_then(|o| o.as_array().ok()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for a in annots {
+        let Ok(d) = deref(doc, a).as_dict() else { continue };
+        let sub = d.get(b"Subtype").ok().and_then(|o| o.as_name().ok()).unwrap_or_default();
+        if sub != b"FreeText" && sub != b"Text" {
+            continue;
+        }
+        let Some(text) = d.get(b"Contents").ok().map(|o| deref(doc, o)).and_then(|o| o.as_str().ok()).map(pdf_text) else { continue };
+        let text = text.split(['\r', '\n']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+        if text.is_empty() {
+            continue;
+        }
+        let nums = |key: &[u8]| -> Vec<f64> { d.get(key).ok().map(|o| deref(doc, o)).and_then(|o| o.as_array().ok()).map(|a| a.iter().filter_map(|o| float(doc, o)).collect()).unwrap_or_default() };
+        let r = nums(b"Rect");
+        let at = if r.len() == 4 { [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0] } else { [0.0, 0.0] };
+        let cl = nums(b"CL");
+        let points_to = (cl.len() >= 4).then(|| [cl[0], cl[1]]);
+        out.push(Markup { text, at, points_to });
+    }
+    out
+}
+
+/// A PDF text string: UTF-16 with a byte-order mark, else PDFDocEncoding
+/// (taken as Latin-1).
+fn pdf_text(b: &[u8]) -> String {
+    if b.starts_with(&[0xFE, 0xFF]) {
+        let u: Vec<u16> = b[2..].chunks(2).filter(|c| c.len() == 2).map(|c| u16::from_be_bytes([c[0], c[1]])).collect();
+        String::from_utf16_lossy(&u)
+    } else {
+        b.iter().map(|&c| c as char).collect()
+    }
 }
 
 fn inherited<'a>(doc: &'a Document, mut dict: &'a Dictionary, key: &[u8]) -> Option<&'a Object> {
@@ -320,7 +391,15 @@ fn run(doc: &Document, content: &[u8], res: &Dictionary, st: &mut State, sheet: 
                 let Some(name) = op.operands.first().and_then(|o| o.as_name().ok()) else { continue };
                 let Some(xo) = res.get(b"XObject").ok().and_then(|o| deref(doc, o).as_dict().ok()).and_then(|x| x.get(name).ok()) else { continue };
                 let Ok(stream) = deref(doc, xo).as_stream() else { continue };
-                if stream.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok()) != Some(b"Form") {
+                let subtype = stream.dict.get(b"Subtype").ok().and_then(|o| o.as_name().ok());
+                if subtype == Some(b"Image") {
+                    if let Ok(object) = xo.as_reference() {
+                        let int = |k: &[u8]| stream.dict.get(k).ok().and_then(|o| float(doc, o)).unwrap_or(0.0) as u32;
+                        sheet.images.push(PlacedImage { ctm: st.ctm, object, width: int(b"Width"), height: int(b"Height") });
+                    }
+                    continue;
+                }
+                if subtype != Some(b"Form") {
                     continue;
                 }
                 let m = stream

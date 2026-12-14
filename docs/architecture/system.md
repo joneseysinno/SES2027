@@ -185,6 +185,20 @@ The building types of plan §5 ship as data in
 once, unchecked. A type already in the graph is never overwritten, because
 an engineer may have checked it.
 
+### One sheet per group of alike members (ADR 0049)
+
+Slots are filled by the grouper, `CalcStore::make_sheets`
+(`POST /api/calc/projects/{id}/sheets`; `GET` is the plan). It reads each
+free slot's numbers through its role's feeds, groups them with
+`ses_system::group` under the project's rule (space 51 `sheet_rule`:
+tolerance in percent or in the input's unit, per-input overrides, ignored
+properties, a cap), and keeps one sheet per group: `check.of` (attr
+`by = group`) to every member, `check.reads` per input per member, and
+evaluation feeds each input the worst of them (a feed ending in `low` is
+worst when smallest). A hand-made or issued check pins its slot. A sheet
+lists its members at `GET /api/calc/nodes/{id}/covers`; a member finds its
+sheet at `GET /api/calc/things/{id}/checks`.
+
 ## Flows run the checks (step 8)
 
 A library says which relationships make which flows, in a `.flows` file
@@ -242,6 +256,26 @@ Not yet: `tributary` and `stiffness` shares, what a shear wall passes down
 making wall lines and `braces` relationships by itself, and staleness when
 a new flow is added into a thing whose check already ran (re-run it, or
 run the project).
+
+## Drawings read from a PDF (ADR 0051)
+
+`ses-plan-read` reads a plan set, CAD or scanned (a scan is vectorized into
+the same strokes first), into a takeoff of finds. `suite-draft` keeps the
+review on the graph: set (`scan`) > view (`scan_view`) > find (`scan_find`),
+the find's kind a `scan.is` edge to the kind library, the reader's guess a
+`scan.proposed` edge, the person who ticked it `scan.checked_by`. Build
+makes one `takeoff` thing and places only the ticked finds on faces
+(storeys on the diaphragm below's top, footings under, stem walls on
+footings, openings on a wall's front or right face). `scan.made` keeps a
+thing's id across rebuilds. Screen: Drafting > Read drawings (PDF).
+
+An architect's set (ADR 0052) also gives levels, pitches and framing notes
+(`ses_plan_read::facts`, kept on the set), and plans are lined up over each
+other (`offset` on the view). "Propose structure" adds a view of proposed
+footings, joist bays, headers, ridge beam and rafters
+(`suite_draft::scan::frame`), checked like any find; "Structural sheets"
+draws S-1 foundation, framing per floor, roof framing and schedules
+(`suite_draft::scan::sheets`).
 
 ## What a suite does
 

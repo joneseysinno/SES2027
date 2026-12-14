@@ -45,6 +45,24 @@ fn containment(level: Level) -> AxisValue {
     AxisValue::rank(rank, level.name())
 }
 
+/// What a person reads about a thing: its kind, the role a type gave it,
+/// and its properties (material, form, the numbers that place it). Keys
+/// that only keep order or a relationship's stored numbers (`order`,
+/// `link.0001`) are left out: the links say those.
+fn facts(thing: &ses_system::Thing) -> Vec<(String, String)> {
+    let mut out = vec![("kind".to_string(), thing.kind.to_string())];
+    if let Some(role) = &thing.plays {
+        out.push(("plays".into(), role.clone()));
+    }
+    for (k, v) in &thing.props {
+        if k == "order" || k.starts_with("link.") || v.is_empty() {
+            continue;
+        }
+        out.push((k.clone(), v.clone()));
+    }
+    out
+}
+
 impl GraphSource for SystemGraph {
     fn suite(&self) -> &'static str {
         self.suite
@@ -92,6 +110,7 @@ impl GraphSource for SystemGraph {
             };
             let info = NodeInfo {
                 subtitle: thing.kind.to_string(),
+                facts: facts(thing),
                 ..NodeInfo::new(title, self.suite)
             }
             .axis(axes::CONTAINMENT, containment(thing.level))
@@ -144,6 +163,47 @@ impl ses_ports::ThingReader for SystemGraph {
             .into_iter()
             .map(|e| (e.thing, e.role, e.method))
             .collect())
+    }
+
+    fn slots(&self, project: NodeRef) -> SesResult<Vec<ses_ports::Slot>> {
+        Ok(crate::types::expected(self.graph.as_ref(), project)?
+            .into_iter()
+            .map(|e| ses_ports::Slot {
+                thing: e.thing,
+                role: e.role,
+                method: e.method,
+                feeds: e
+                    .feeds
+                    .into_iter()
+                    .map(|f| ses_ports::SlotFeed {
+                        input: f.input,
+                        source: f.source,
+                        low: f.worst == ses_system::Worst::Low,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    fn about(&self, project: NodeRef) -> SesResult<Vec<ses_ports::ThingAbout>> {
+        let saved = Store::trusted(self.graph.as_ref()).load(&crate::store::nobody(), project)?;
+        saved
+            .model
+            .things
+            .iter()
+            .map(|t| {
+                Ok(ses_ports::ThingAbout {
+                    thing: t
+                        .id
+                        .as_str()
+                        .parse()
+                        .map_err(|_| SesError::Internal(format!("{} is not a node", t.id)))?,
+                    name: t.name.clone(),
+                    kind: t.kind.to_string(),
+                    props: t.props.clone(),
+                })
+            })
+            .collect()
     }
 
     fn project_of(&self, thing: NodeRef) -> SesResult<NodeRef> {

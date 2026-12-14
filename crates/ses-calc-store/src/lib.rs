@@ -31,7 +31,8 @@ pub mod view;
 pub use routes::router;
 #[cfg(feature = "server")]
 pub use store::{
-    CalcStore, PortSource, Resolved, check_project_access, converters, dependents, used_as_input,
+    CalcStore, PortSource, Resolved, check_project_access, converters, default_rule, dependents,
+    rule_node, used_as_input,
 };
 
 pub use ses_calc::{Governing, MethodInfo, MethodVersion, PortKind};
@@ -39,7 +40,11 @@ pub use ses_calc::{Governing, MethodInfo, MethodVersion, PortKind};
 use ses_ports::{SpaceDecl, spaces};
 
 /// The graph spaces this crate writes. The composition root declares them.
-pub const SPACES: &[SpaceDecl] = &[spaces::ANALYSIS_RUN, spaces::ANALYSIS_REVISION];
+pub const SPACES: &[SpaceDecl] = &[
+    spaces::ANALYSIS_RUN,
+    spaces::ANALYSIS_REVISION,
+    spaces::SHEET_RULE,
+];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).
 pub mod keys {
@@ -48,6 +53,11 @@ pub mod keys {
     /// One calc node, as screens open it and as saves announce it.
     pub fn node(id: impl Display) -> String {
         format!("calc/node/{id}")
+    }
+
+    /// A project's rule for sharing sheets among alike members.
+    pub fn sheet_rule(project: impl Display) -> String {
+        format!("calc/sheet-rule/{project}")
     }
 }
 
@@ -80,6 +90,9 @@ pub mod kinds {
     /// input is read from the thing. What was read, at which versions, is
     /// `calc.input` bindings `geo:<field>#<n>`.
     pub const READS: &str = "check.reads";
+    /// sheet rule (role `rule`) - project (role `project`): the project's
+    /// rule for sharing a sheet among alike members (ADR 0049).
+    pub const RULE_OF: &str = "rule.of";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

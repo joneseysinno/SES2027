@@ -1,4 +1,4 @@
-//! Product data a project sizes from (ADR 0049).
+//! Product data a project sizes from (ADR 0053).
 //!
 //! The library suite stores it and implements [`CatalogRead`]. A calculator
 //! or another suite reads the trait and never names that suite. The numbers

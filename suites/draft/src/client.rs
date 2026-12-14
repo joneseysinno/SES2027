@@ -217,3 +217,64 @@ pub async fn save_design(
 pub async fn delete_design(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
     api.delete(&design(id)).await
 }
+
+// --- drawings read from a PDF (ADR 0051) --------------------------------------
+
+pub fn scans(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/scans")
+}
+
+pub fn scan(id: impl Display) -> String {
+    format!("{BASE}/scans/{id}")
+}
+
+pub async fn scan_kinds(api: &ApiClient) -> Result<Vec<crate::scan::KindChoice>, ApiError> {
+    api.get(&format!("{BASE}/scan-kinds")).await
+}
+
+pub async fn list_scans(api: &ApiClient, project: NodeRef) -> Result<Vec<crate::scan::ScanSummary>, ApiError> {
+    api.get(&scans(project)).await
+}
+
+/// Send a PDF to be read. `name` names the set.
+pub async fn create_scan(api: &ApiClient, project: NodeRef, name: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+    let mut q = String::new();
+    for b in name.bytes() {
+        if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
+            q.push(b as char);
+        } else {
+            q.push_str(&format!("%{b:02X}"));
+        }
+    }
+    api.post_bytes(&format!("{}?name={q}", scans(project)), "application/pdf", pdf).await
+}
+
+pub async fn get_scan(api: &ApiClient, id: NodeRef) -> Result<crate::scan::ScanDto, ApiError> {
+    api.get(&scan(id)).await
+}
+
+pub async fn delete_scan(api: &ApiClient, id: NodeRef) -> Result<(), ApiError> {
+    api.delete(&scan(id)).await
+}
+
+pub async fn get_review(api: &ApiClient, id: NodeRef) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.get(&format!("{}/review", scan(id))).await
+}
+
+pub async fn save_review(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::ScanReview) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.put(&format!("{}/review?version={version}", scan(id)), body).await
+}
+
+pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
+    api.post_empty(&format!("{}/build?version={version}", scan(id))).await
+}
+
+/// Propose the structure (ADR 0052) as a view of finds to check.
+pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
+    api.post_empty(&format!("{}/frame?version={version}", scan(id))).await
+}
+
+/// The structural sheets, drawn.
+pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
+    api.get(&format!("{}/sheets", scan(id))).await
+}

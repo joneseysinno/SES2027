@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 
 use glam::{DMat3, DQuat, DVec3};
 use ses_criteria::geometry::{Axis, RoofForm, Side};
-use ses_criteria::parts::{PartKind, Structure};
+use ses_criteria::parts::{Link, PartKind, Structure};
 use ses_units::Length;
 use ses_view::Frame;
 use ses_view::lvec::LVec3;
@@ -229,6 +229,7 @@ pub fn from_assembly(asm: &Assembly) -> Scene {
         up: [0.0, 0.0, 1.0],
         nodes,
         notes,
+        ..Default::default()
     }
 }
 
@@ -280,9 +281,26 @@ fn kind_label(k: Kind) -> &'static str {
 }
 
 /// The building: assemblies as their envelopes, elements inside them.
-pub fn from_building(name: &str, tree: &Tree, solved: &Solved) -> Scene {
+///
+/// `ids` names the graph node each scene node stands for, by key (a part's
+/// mark to its thing, a tree node's id to its node): the right-click card
+/// asks the graph about that node. Keys not in it are view-only.
+pub fn from_building(
+    name: &str,
+    tree: &Tree,
+    solved: &Solved,
+    ids: &BTreeMap<String, String>,
+) -> Scene {
     let s: &Structure = &solved.structure;
     let mut notes = Vec::new();
+    let mut about: Vec<ses_view::About> = vec![ses_view::About {
+        key: "building".into(),
+        node: ids.get("building").cloned(),
+        facts: vec![
+            ("parts".into(), s.parts.len().to_string()),
+            ("elements".into(), solved.members.len().to_string()),
+        ],
+    }];
     let mut nodes = vec![Node {
         key: "building".into(),
         label: if name.is_empty() {
@@ -365,6 +383,18 @@ pub fn from_building(name: &str, tree: &Tree, solved: &Solved) -> Scene {
             ),
         };
         let (centre, pieces) = made;
+        about.push(ses_view::About {
+            key: part.id.clone(),
+            node: ids.get(&part.id).cloned(),
+            facts: vec![
+                ("kind".into(), part.kind.label().to_string()),
+                ("mark".into(), part.id.clone()),
+                ("material".into(), tone_word(tone).into()),
+                ("plan".into(), format!("{} x {}", feet(r.length), feet(r.width))),
+                ("bottom".into(), feet(pl.bottom)),
+                ("top".into(), feet(pl.top)),
+            ],
+        });
         index.insert(part.id.clone(), nodes.len() as u32);
         nodes.push(Node {
             key: part.id.clone(),
@@ -406,6 +436,25 @@ pub fn from_building(name: &str, tree: &Tree, solved: &Solved) -> Scene {
             format!("{} {}", node.mark, kind_label(node.kind))
         };
         let element = nodes.len() as u32;
+        let mut facts = vec![("kind".into(), kind_label(node.kind).to_string())];
+        if !node.mark.is_empty() {
+            facts.push(("mark".into(), node.mark.clone()));
+        }
+        if !node.spec.is_empty() {
+            facts.push(("spec".into(), node.spec.clone()));
+        }
+        facts.push(("size".into(), format!("{} x {}", feet(m.b), feet(m.d))));
+        facts.push(("length".into(), feet((m.end - m.start).abs())));
+        facts.push(("material".into(), tone_word(kind_tone(node.kind)).into()));
+        facts.push(("copies".into(), m.stations.len().to_string()));
+        for (k, v) in &node.params {
+            facts.push((k.clone(), v.clone()));
+        }
+        about.push(ses_view::About {
+            key: id.clone(),
+            node: ids.get(id).cloned(),
+            facts,
+        });
         nodes.push(Node {
             key: id.clone(),
             label: label.clone(),
@@ -451,11 +500,58 @@ pub fn from_building(name: &str, tree: &Tree, solved: &Solved) -> Scene {
             solved.flags.len()
         ));
     }
+    // The relationships between parts, as wires for the nodes view.
+    let mut links = Vec::new();
+    for l in &s.links {
+        let pairs: Vec<(&str, &str)> = match l {
+            Link::On { upper, lower } => lower.iter().map(|lo| (upper.as_str(), lo.as_str())).collect(),
+            Link::Attached { part, host, .. } | Link::Beside { part, host, .. } => {
+                vec![(part.as_str(), host.as_str())]
+            }
+            Link::Held { part, support } => vec![(support.as_str(), part.as_str())],
+        };
+        let word = match l {
+            Link::On { .. } => "bears on",
+            Link::Attached { .. } => "attached to",
+            Link::Held { .. } => "supports",
+            Link::Beside { .. } => "abuts",
+        };
+        for (a, b) in pairs {
+            if index.contains_key(a) && index.contains_key(b) {
+                links.push(ses_view::SceneLink {
+                    from: a.to_string(),
+                    to: b.to_string(),
+                    label: word.to_string(),
+                });
+            }
+        }
+    }
     Scene {
         name: nodes[0].label.clone(),
         up: [0.0, 0.0, 1.0],
         nodes,
         notes,
+        about,
+        links,
+    }
+}
+
+/// A length in feet, as a drafter writes it (12'-6 1/2").
+fn feet(ft: f64) -> String {
+    ses_units::Format::default_for(ses_units::System::Imperial)
+        .format(ses_units::Length::from_in_f64(ft * 12.0))
+}
+
+fn tone_word(t: Tone) -> &'static str {
+    match t {
+        Tone::Concrete => "concrete",
+        Tone::Wood | Tone::Sheathing => "wood",
+        Tone::Steel => "steel",
+        Tone::Weld => "weld",
+        Tone::Finish => "finish",
+        Tone::Wall => "wall (by its framing)",
+        Tone::Roof => "roof (by its framing)",
+        Tone::Other => "not set",
     }
 }
 
@@ -719,7 +815,7 @@ mod tests {
     fn rickert_building_has_assemblies_and_joists() {
         let (s, t) = crate::tree::rickert::rickert();
         let solved = t.solve(&s);
-        let scene = from_building("Rickert", &t, &solved);
+        let scene = from_building("Rickert", &t, &solved, &BTreeMap::new());
         let assemblies = scene
             .nodes
             .iter()
@@ -744,6 +840,17 @@ mod tests {
         let el = &scene.nodes[joist.parent.unwrap() as usize];
         let asm = &scene.nodes[el.parent.unwrap() as usize];
         assert_eq!(asm.level, Level::Assembly, "{}", asm.label);
+        // The nodes view's wires: every relationship between parts, by key.
+        assert!(scene.links.iter().any(|l| l.label == "bears on"), "{:?}", scene.links);
+        assert!(scene.links.iter().all(|l| scene.nodes.iter().any(|n| n.key == l.from)));
+        // Each part and element says what it is; no graph ids were given.
+        let about = |k: &str| scene.about.iter().find(|a| a.key == k).unwrap();
+        assert!(about(&asm.key).facts.iter().any(|(k, _)| k == "material"));
+        assert!(about(&el.key).facts.iter().any(|(k, _)| k == "size"));
+        assert!(scene.about.iter().all(|a| a.node.is_none()));
+        let ids: BTreeMap<String, String> = [(asm.key.clone(), "n24:9".to_string())].into();
+        let linked = from_building("Rickert", &t, &solved, &ids);
+        assert_eq!(linked.find("n24:9").map(|i| &linked.nodes[i].key), Some(&asm.key));
         if let Ok(dir) = std::env::var("SES_SCENE_OUT") {
             std::fs::write(
                 format!("{dir}/rickert.json"),

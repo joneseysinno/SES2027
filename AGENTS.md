@@ -134,7 +134,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  document filter a project's list. Sizing reads catalog values linked to
  the document, and opens the original only when someone asks. See
  [docs/architecture/files.md](docs/architecture/files.md) and
- [ADR 0049](docs/decisions/0049-project-files-and-a-document-library.md).
+ [ADR 0053](docs/decisions/0053-project-files-and-a-document-library.md).
 
 ## Before you finish
 

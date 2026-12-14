@@ -22,7 +22,7 @@ use ses_ports::migrate::{content_id, link_id};
 use ses_ports::{
     Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, spaces,
 };
-use ses_system::{Feed, KindRef, Role, ThingId, Type};
+use ses_system::{Feed, KindRef, Role, ThingId, Type, Worst};
 
 use crate::Store;
 
@@ -55,6 +55,10 @@ struct FeedRec {
     input: String,
     #[n(1)]
     source: String,
+    /// `Some(true)` when a smaller number is harder on the check. Older
+    /// records have no entry: bigger is harder.
+    #[n(2)]
+    low: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, minicbor::Encode, minicbor::Decode)]
@@ -151,6 +155,7 @@ pub fn save_type(graph: &dyn Graph, t: &Type) -> SesResult<u64> {
                 .map(|f| FeedRec {
                     input: f.input.clone(),
                     source: f.source.clone(),
+                    low: (f.worst == Worst::Low).then_some(true),
                 })
                 .collect(),
             order: k as u32,
@@ -222,6 +227,7 @@ pub fn load_type(graph: &dyn Graph, id: &str) -> SesResult<Option<(Type, u64)>> 
                     .map(|f| Feed {
                         input: f.input,
                         source: f.source,
+                        worst: if f.low == Some(true) { Worst::Low } else { Worst::High },
                     })
                     .collect(),
             })
@@ -357,6 +363,8 @@ pub struct Expected {
     pub thing: NodeRef,
     pub role: String,
     pub method: String,
+    /// How the role's check is fed, as the type says.
+    pub feeds: Vec<Feed>,
 }
 
 /// Every check slot in `project`: each thing that plays a role with a
@@ -382,6 +390,15 @@ pub fn expected(graph: &dyn Graph, project: NodeRef) -> SesResult<Vec<Expected>>
                     thing,
                     role: r.name,
                     method: r.checked_by,
+                    feeds: r
+                        .feeds
+                        .into_iter()
+                        .map(|f| Feed {
+                            input: f.input,
+                            source: f.source,
+                            worst: if f.low == Some(true) { Worst::Low } else { Worst::High },
+                        })
+                        .collect(),
                 });
             }
         }
