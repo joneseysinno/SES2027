@@ -11,13 +11,17 @@
 //!   role <$name> <kind path>
 //!     checked-by <method id>
 //!     makes <rule>
-//!     feed <input> <source words>
+//!     feed <input> <source words> [low]
 //! ```
+//!
+//! A feed that ends in the word `low` is harder on the check when its number
+//! is smaller; every other feed is harder when it is bigger. A sheet that
+//! covers several things is fed the worst number of them all.
 //!
 //! `checked-by`, `makes` and `feed` belong to the role above them.
 
 use crate::kind::KindRef;
-use crate::spec::{Feed, Role, Type};
+use crate::spec::{Feed, Role, Type, Worst};
 
 fn split(line: &str) -> (&str, &str) {
     match line.split_once(char::is_whitespace) {
@@ -90,12 +94,18 @@ pub fn parse_types(text: &str) -> Result<Vec<Type>, String> {
                     "makes" => role.makes = rest.to_string(),
                     _ => {
                         let (input, source) = split(rest);
+                        let (source, worst) = match source.rsplit_once(char::is_whitespace) {
+                            Some((s, "low")) => (s.trim(), Worst::Low),
+                            Some((s, "high")) => (s.trim(), Worst::High),
+                            _ => (source, Worst::High),
+                        };
                         if source.is_empty() {
                             return Err(format!("line {at}: feed needs an input and a source"));
                         }
                         role.feeds.push(Feed {
                             input: input.to_string(),
                             source: source.to_string(),
+                            worst,
                         });
                     }
                 }
@@ -120,6 +130,7 @@ type box/pair
   role $a box
     checked-by test.span
     feed /span_ft span
+    feed /length_ft size.x low
   role $b box
 ";
         let t = &parse_types(text).unwrap()[0];
@@ -130,6 +141,9 @@ type box/pair
         assert_eq!(t.roles.len(), 2);
         assert_eq!(t.roles[0].checked_by.as_deref(), Some("test.span"));
         assert_eq!(t.roles[0].feeds[0].source, "span");
+        assert_eq!(t.roles[0].feeds[0].worst, Worst::High);
+        assert_eq!(t.roles[0].feeds[1].source, "size.x");
+        assert_eq!(t.roles[0].feeds[1].worst, Worst::Low);
         assert!(parse_types("role $a box").is_err());
         assert!(parse_types("type a\n  role a box").is_err());
     }

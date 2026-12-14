@@ -242,8 +242,13 @@ pub mod spaces {
     // A project's pick (ADR 0047): one content-addressed node per (owner,
     // criterion); `pick.of` to the owner, `pick.is` to the chosen option.
     // Its version moves when the pick does, so linked calcs go stale.
-    // Do not `alloc_node`. Next free id: 51.
+    // Do not `alloc_node`.
     pub const CRITERIA_PICK: SpaceDecl = SpaceDecl::new(50, "criteria_pick");
+
+    // A project's rule for sharing one analysis sheet among alike members
+    // (ADR 0049): one content-addressed node per project, `rule.of` to the
+    // project. Do not `alloc_node`. Next free id: 52.
+    pub const SHEET_RULE: SpaceDecl = SpaceDecl::new(51, "sheet_rule");
 }
 
 #[cfg(test)]

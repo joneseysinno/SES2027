@@ -31,6 +31,10 @@ pub struct ThingInput {
     pub thing: NodeRef,
     pub reading: String,
     pub unit: String,
+    /// When several things feed `field` (a sheet that covers a group),
+    /// the smallest is the worst instead of the biggest (ADR 0049).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub low: bool,
 }
 
 /// A thing a check is of, and the role it plays for it.
@@ -246,4 +250,177 @@ pub struct DependentDto {
     /// 1 = reads the node directly, 2 = reads a calc that does, ...
     pub depth: u32,
     pub stale: bool,
+}
+
+// --- Member sheets (ADR 0049) ---------------------------------------------
+
+/// One input's own tolerance.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct InputToleranceDto {
+    /// The input pointer (`/span_ft`).
+    pub input: String,
+    pub percent: f64,
+    #[serde(default)]
+    pub absolute: f64,
+}
+
+/// A project's rule for sharing one sheet among alike members.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SheetRuleDto {
+    /// Allowance under the worst number, in percent of it.
+    pub percent: f64,
+    /// Allowance in the input's own unit; the bigger allowance applies.
+    #[serde(default)]
+    pub absolute: f64,
+    /// Inputs with their own tolerance.
+    #[serde(default)]
+    pub inputs: Vec<InputToleranceDto>,
+    /// Properties that need not match.
+    #[serde(default)]
+    pub ignore: Vec<String>,
+    /// At most this many members on one sheet; 0 is no limit.
+    #[serde(default)]
+    pub most: u32,
+}
+
+/// One number a member feeds its sheet.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MemberNumberDto {
+    pub input: String,
+    pub value: f64,
+    /// The unit the input is in (`ft`, `in`, `lb`, empty for a count).
+    pub unit: String,
+    /// A smaller number is harder on the check.
+    #[serde(default)]
+    pub low: bool,
+    /// Nothing upstream is checked yet, so this number is not known.
+    #[serde(default)]
+    pub lost: bool,
+}
+
+/// A member a sheet covers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CoveredDto {
+    pub thing: NodeRef,
+    pub name: String,
+    pub kind: String,
+    pub role: String,
+    pub numbers: Vec<MemberNumberDto>,
+    /// The inputs whose worst number is this member's.
+    pub governs: Vec<String>,
+}
+
+/// The worst number of one input over a sheet's members.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct EnvelopeDto {
+    pub input: String,
+    pub value: f64,
+    pub unit: String,
+    #[serde(default)]
+    pub low: bool,
+    /// The member it came from.
+    pub governing: NodeRef,
+    pub governing_name: String,
+    #[serde(default)]
+    pub lost: bool,
+}
+
+/// What applying the plan does to a sheet.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SheetChange {
+    /// A sheet is made for these members.
+    New,
+    /// The sheet already covers exactly these members.
+    Keep,
+    /// An existing sheet is moved to cover these members.
+    Change,
+}
+
+/// One sheet of the plan.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PlannedSheetDto {
+    pub method: String,
+    pub method_name: String,
+    pub role: String,
+    pub title: String,
+    pub change: SheetChange,
+    /// The existing sheet kept or changed.
+    #[serde(default)]
+    pub check: Option<NodeRef>,
+    /// Governing first.
+    pub members: Vec<CoveredDto>,
+    pub envelope: Vec<EnvelopeDto>,
+}
+
+/// A slot left alone: a check made by hand, or an issued sheet, fills it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct PinnedDto {
+    pub thing: NodeRef,
+    pub name: String,
+    pub role: String,
+    pub method: String,
+    pub check: NodeRef,
+    pub why: String,
+}
+
+/// A slot whose numbers could not be read (a member that spans nothing).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct UnreadDto {
+    pub thing: NodeRef,
+    pub name: String,
+    pub role: String,
+    pub method: String,
+    pub why: String,
+}
+
+/// What `POST /projects/{id}/sheets` would do, and the rule it used.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SheetPlanDto {
+    pub rule: SheetRuleDto,
+    /// The rule node's version, for saving it back.
+    pub rule_revision: u64,
+    pub sheets: Vec<PlannedSheetDto>,
+    /// Sheets the grouper made that would cover nothing: deleted.
+    pub retire: Vec<NodeRef>,
+    pub pinned: Vec<PinnedDto>,
+    pub unread: Vec<UnreadDto>,
+}
+
+impl SheetPlanDto {
+    /// Applying this plan changes nothing.
+    pub fn settled(&self) -> bool {
+        self.retire.is_empty() && self.sheets.iter().all(|s| s.change == SheetChange::Keep)
+    }
+}
+
+/// What applying the plan did.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SheetRunDto {
+    pub created: Vec<NodeRef>,
+    pub changed: Vec<NodeRef>,
+    pub kept: Vec<NodeRef>,
+    pub retired: Vec<NodeRef>,
+    /// Sheets that could not be made or moved, with why.
+    pub failed: Vec<(String, String)>,
+    /// Plans applied: more than one when loads arriving from sheets made in
+    /// one pass regrouped the members they feed.
+    pub passes: u32,
+}
+
+/// The members one sheet covers, for the sheet's own page.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CoversDto {
+    pub check: NodeRef,
+    /// The grouper made it (it may be regrouped).
+    pub grouped: bool,
+    pub members: Vec<CoveredDto>,
+    pub envelope: Vec<EnvelopeDto>,
+}
+
+/// A project's rule as saved, with its version (send it back as `?version=`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SheetRuleState {
+    pub rule: SheetRuleDto,
+    pub revision: u64,
 }

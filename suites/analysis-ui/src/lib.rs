@@ -14,6 +14,7 @@ mod parts_editor;
 mod groups;
 mod history;
 mod load_entry;
+mod member_sheets;
 mod page_save;
 mod print;
 mod ratios;
