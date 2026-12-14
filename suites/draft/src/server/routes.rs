@@ -61,6 +61,11 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/frame", post(frame_scan))
         .route("/scans/{id}/sheets", get(scan_sheets))
         .route("/scans/{id}/scene", get(scan_scene))
+        // The learner (ADR 0058).
+        .route("/scans/{id}/learned", get(scan_learned))
+        .route("/scans/{id}/profile", axum::routing::put(set_scan_profile))
+        .route("/read-profiles", get(list_profiles))
+        .route("/read-profiles/{id}", axum::routing::put(edit_profile))
         .with_state(service)
 }
 
@@ -407,4 +412,33 @@ async fn delete_design(
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |svc| svc.delete_design(&p, id)).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+// --- the learner (ADR 0058) ---------------------------------------------------
+
+async fn scan_learned(State(s): S, Extension(p): Who, Path(id): Path<NodeRef>) -> Result<Json<crate::learn::LearnedDto>, SesError> {
+    blocking(s, move |svc| svc.learned(&p, id)).await
+}
+
+async fn set_scan_profile(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<crate::learn::SetProfile>,
+) -> Result<Json<crate::learn::LearnedDto>, SesError> {
+    blocking(s, move |svc| svc.set_scan_profile(&p, id, body)).await
+}
+
+async fn list_profiles(State(s): S, Extension(p): Who) -> Result<Json<Vec<crate::learn::ProfileDto>>, SesError> {
+    blocking(s, move |svc| svc.list_profiles(&p)).await
+}
+
+async fn edit_profile(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<crate::learn::EditProfile>,
+) -> Result<Json<crate::learn::ProfileDto>, SesError> {
+    blocking(s, move |svc| svc.edit_profile(&p, id, v.version, body)).await
 }

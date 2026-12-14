@@ -125,6 +125,7 @@ pub fn ScanDrawings(project: String) -> Element {
 
     rsx! {
         style { {CSS} }
+        style { {crate::learn::CSS} }
         if sets.is_empty() {
             Pod { collapsible: true, stack: true, title: "Read a drawing set",
                 p { class: "muted",
@@ -179,6 +180,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut only_unchecked = use_signal(|| false);
     let mut notes = use_signal(Vec::<String>::new);
     let mut sheets_on = use_signal(|| false);
+    // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
+    let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
 
     let Some(Ok(scan)) = &*data.read() else {
         return match &*data.read() {
@@ -273,6 +276,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     // reader's guess.
     let roles_of = suite_draft::scan::frame::wall_roles(&scan.views, &review, &scan.facts);
     let finds: Vec<(FindDto, FindPick)> = view.finds.iter().filter_map(|f| pick_of(f.id).map(|p| (f.clone(), p))).collect();
+    let learn_views: Vec<Vec<NodeRef>> = scan.views.iter().map(|v| v.finds.iter().map(|f| f.id).collect()).collect();
     let shown: Vec<(FindDto, FindPick)> = finds.iter().filter(|(_, p)| !only_unchecked() || p.status == Status::Unchecked).cloned().collect();
     let sel: Option<(FindDto, FindPick)> = picked().and_then(|id| finds.iter().find(|(f, _)| f.id == id).cloned());
     let notes_now = notes();
@@ -289,6 +293,16 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 Button { small: true, onclick: propose, "Propose structure" }
                 Button { small: true, primary: true, onclick: build, disabled: checked == 0, "Build checked" }
             }
+        }
+        crate::learn::LearnPanel { id, revision: doc.revision(), can_edit, learned,
+            on_pick: move |f: NodeRef| {
+                if let Some(i) = learn_views.iter().position(|ids| ids.contains(&f)) {
+                    view_at.set(i);
+                }
+                sheets_on.set(false);
+                only_unchecked.set(false);
+                picked.set(Some(f));
+            },
         }
         div { class: "sc-tabs",
             for (i, v) in scan.views.iter().enumerate() {
@@ -365,6 +379,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     for (f, p) in shown {
                         FindRow { key: "{f.id}", find: f.clone(), pick: p.clone(), kinds: kinds.clone(), on: picked() == Some(f.id), can_edit,
                             roles: roles_of.get(&f.id).cloned(),
+                            learned: learned.read().as_ref().and_then(|l| l.find(f.id).cloned()),
                             on_pick: move |id: NodeRef| { if *picked.peek() != Some(id) { piece.set(0); } picked.set(Some(id)); },
                             on_status: move |s: Status| set_pick(f.id, Box::new(move |p: &mut FindPick| p.status = s)),
                             on_kind: move |k: String| set_pick(f.id, Box::new(move |p: &mut FindPick| { p.kind = k; p.status = Status::Confirmed; })),
@@ -538,6 +553,7 @@ fn FindRow(
     on: bool,
     can_edit: bool,
     roles: Option<(Roles, String)>,
+    learned: Option<suite_draft::learn::LearnedFind>,
     on_pick: EventHandler<NodeRef>,
     on_status: EventHandler<Status>,
     on_kind: EventHandler<String>,
@@ -621,6 +637,11 @@ fn FindRow(
                     "{find.why}"
                     if changed { " Read as {find.proposed}; you changed it." }
                 }
+            }
+            // The learner (ADR 0059): always when it disagrees, else on the
+            // open row.
+            if let Some(l) = learned.filter(|l| !l.agrees || on) {
+                crate::learn::LearnLine { find: l }
             }
         }
     }

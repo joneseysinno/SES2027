@@ -1,0 +1,120 @@
+[
+  {
+    "label": "none",
+    "sure": 0.9739760974161158,
+    "runner_up": [
+      "a",
+      0.026023902583884196
+    ],
+    "agrees": false,
+    "reasons": [
+      "Like a-thick-00, which was answered none (100% alike).",
+      "length 3 is usual for none in this group (average 4.1 over 12).",
+      "\"source scan\" came with none in this group 12 of 12 times."
+    ],
+    "like": {
+      "id": "a-thick-00",
+      "name": "a-thick-00",
+      "answer": "none",
+      "distance": 0.0
+    },
+    "lessons": 46,
+    "weight": 0.7540983606557377
+  },
+  {
+    "label": "a",
+    "sure": 0.9939983094452961,
+    "runner_up": [
+      "none",
+      0.006001690554703898
+    ],
+    "agrees": true,
+    "reasons": [
+      "Like a-thin-02, which was answered a (100% alike).",
+      "thickness 5.6 is usual for a in this group (average 5.55 over 20).",
+      "\"outline\" came with a in this group 20 of 20 times.",
+      "\"source cad\" came with a in this group 20 of 20 times."
+    ],
+    "like": {
+      "id": "a-thin-02",
+      "name": "a-thin-02",
+      "answer": "a",
+      "distance": 0.0
+    },
+    "lessons": 46,
+    "weight": 0.7540983606557377
+  },
+  {
+    "label": "a",
+    "sure": 0.9899787849406418,
+    "runner_up": [
+      "none",
+      0.010021215059358157
+    ],
+    "agrees": true,
+    "reasons": [
+      "Like b-thick-02, which was answered a (100% alike).",
+      "length 22 is usual for a (average 22.38 over 34)."
+    ],
+    "like": {
+      "id": "b-thick-02",
+      "name": "b-thick-02",
+      "answer": "a",
+      "distance": 0.002556687572843972
+    },
+    "lessons": 46,
+    "weight": 0.7540983606557377
+  },
+  {
+    "label": "a",
+    "sure": 0.7028603628014003,
+    "runner_up": [
+      "none",
+      0.29713963719859976
+    ],
+    "agrees": true,
+    "reasons": [],
+    "like": null,
+    "lessons": 46,
+    "weight": 0.7540983606557377
+  },
+  {
+    "label": "none",
+    "sure": 0.9734437764763191,
+    "runner_up": [
+      "a",
+      0.026556223523680925
+    ],
+    "agrees": false,
+    "reasons": [
+      "Like a-thick-04, which was answered none (90% alike).",
+      "length 4 is usual for none (average 4.1 over 12).",
+      "thickness 12 is usual for none (average 12.05 over 12).",
+      "\"source scan\" came with none 12 of 12 times."
+    ],
+    "like": {
+      "id": "a-thick-04",
+      "name": "a-thick-04",
+      "answer": "none",
+      "distance": 0.1017116960772739
+    },
+    "lessons": 46,
+    "weight": 0.7540983606557377
+  },
+  {
+    "label": "c/x",
+    "sure": 0.693877551020408,
+    "runner_up": [
+      "a",
+      0.22321428571428573
+    ],
+    "agrees": true,
+    "reasons": [
+      "Breaks a rule as c/x: It has to sit in an a.",
+      "Few lessons about c/x yet (0)."
+    ],
+    "like": null,
+    "lessons": 46,
+    "weight": 0.0
+  }
+]

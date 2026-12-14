@@ -29,6 +29,7 @@ members = [
     "crates/ses-criteria",
     "crates/ses-framing",
     "crates/ses-plan-read",
+    "crates/ses-learn",
     "crates/ses-concrete",
     "crates/ses-soil",
     "crates/ses-wood",
@@ -99,6 +100,7 @@ calc-concrete-lateral = { path = "calcs/concrete-lateral" }
 ses-criteria = { path = "crates/ses-criteria" }
 ses-framing = { path = "crates/ses-framing" }
 ses-plan-read = { path = "crates/ses-plan-read" }
+ses-learn = { path = "crates/ses-learn" }
 ses-concrete = { path = "crates/ses-concrete" }
 ses-soil = { path = "crates/ses-soil" }
 ses-wood = { path = "crates/ses-wood" }

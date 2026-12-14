@@ -23,6 +23,9 @@ const SPACES: &[SpaceDecl] = &[
     spaces::SCAN,
     spaces::SCAN_VIEW,
     spaces::SCAN_FIND,
+    // Reading profiles and measured styles (ADR 0058).
+    spaces::READ_PROFILE,
+    spaces::READ_STYLE,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

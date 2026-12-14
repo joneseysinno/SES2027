@@ -283,3 +283,22 @@ pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<cr
 pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
     api.get(&format!("{}/sheets", scan(id))).await
 }
+
+// --- the learner (ADR 0058) ---------------------------------------------------
+
+/// What the learner makes of a set.
+pub fn scan_learned(id: impl Display) -> String {
+    format!("{BASE}/scans/{id}/learned")
+}
+
+pub async fn set_scan_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::SetProfile) -> Result<crate::learn::LearnedDto, ApiError> {
+    api.put(&format!("{}/profile", scan(id)), body).await
+}
+
+pub fn read_profiles() -> String {
+    format!("{BASE}/read-profiles")
+}
+
+pub async fn edit_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::EditProfile) -> Result<crate::learn::ProfileDto, ApiError> {
+    api.put(&format!("{}/{id}", read_profiles()), body).await
+}

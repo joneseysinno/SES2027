@@ -13,6 +13,9 @@
 //!   window, placed by relationships (ADR 0027).
 //! * `scan`: drawings read from a PDF (CAD or scanned), checked by a
 //!   person, built as things placed by dimensions (ADR 0051).
+//! * `learn`: what the learner (`ses_learn`) sees of a find, the rules
+//!   it starts from, and the style the structural sheets are drawn in
+//!   (ADR 0059).
 //! * `starters`: example assemblies (the 100 t tapered spreader bar).
 //!
 //! Everything outside `server` and `client` is pure Rust with no I/O, so
@@ -25,6 +28,7 @@ pub mod expr;
 pub mod fingerprint;
 pub mod geom;
 pub mod index;
+pub mod learn;
 mod meta;
 pub mod model;
 pub mod relate;
