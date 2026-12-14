@@ -66,7 +66,7 @@ pub fn schema() -> Schema {
             .note("Geometry only: height, length, thickness and openings. Openings are measured from the left end and from the base; openings that overlap are refused. Their reinforcement is under Construction."),
         Group::new("loading", "Loading")
             .view("fbd")
-            .note("Each load has a type: wind, seismic or earth. A type is its own case and is checked alone; types are not combined here. Forces are strength level, in the plane of the wall, and a blank height is the top. Cs comes from the design criteria. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic."),
+            .note("Add a load from the building, link a diaphragm wall line, or label one and type wind, seismic and earth. Each type is its own case. A diaphragm line is strength level. Cs comes from the design criteria."),
         Group::new("construction", "Construction")
             .view("section")
             .note("Cover, web reinforcement and the end zones default to the code minimum for this wall, and the sheet shows why. Choose Entered to check bars you typed; an entered design is held to the same limits."),
@@ -87,10 +87,7 @@ pub fn schema() -> Schema {
     ];
     let entered_web = when_is("/web_mode", "entered");
     let entered_extent = when_is("/extent_mode", "entered");
-    let point = when_is("/load_source", "point");
-    let diaphragm = when_is("/load_source", "diaphragm");
     let weight = When::is("/include_self_weight", &[json!(true)]);
-    let kinds: &[(&str, &str)] = &[("wind", "Wind"), ("seismic", "Seismic"), ("earth", "Earth")];
     let inputs = vec![
         num("/hw_ft", "Height hw", "wall", "ft", Dim::Length)
             .symbol("hw")
@@ -134,49 +131,6 @@ pub fn schema() -> Schema {
         .help("Windows and doors. A wall with many openings is a set of piers and lintels; the sheet checks each.")
         .code(aci("18.10.7", "Coupling beams"))
         .code(aci("18.10.8", "Wall piers")),
-        choice(
-            "/load_source",
-            "Source",
-            "loading",
-            &[("point", "Typed loads"), ("diaphragm", "Diaphragm")],
-        )
-        .code(aci("18.10.3", "Factored shear from analysis")),
-        InputSpec::new(
-            "/loads",
-            "Loads",
-            "loading",
-            Kind::Table {
-                columns: vec![
-                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
-                    InputSpec::new("/kind", "Type", "", Kind::choice(kinds)),
-                    InputSpec::new("/kips", "Force", "", Kind::number(Dim::Force, "kips")),
-                    InputSpec::new(
-                        "/height_ft",
-                        "Height",
-                        "",
-                        Kind::Number {
-                            dim: Dim::Length,
-                            unit: "ft".into(),
-                            min: None,
-                            max: None,
-                            optional: true,
-                        },
-                    ),
-                ],
-                blank: json!({"name": "", "kind": "wind", "kips": 10.0, "height_ft": null}),
-            },
-        )
-        .drives(GOVERNING)
-        .help("Strength-level force in the plane of the wall. Height blank: the top of the wall.")
-        .when(point),
-        InputSpec::new(
-            "/line_label",
-            "Wall line",
-            "loading",
-            Kind::Text { multiline: false },
-        )
-        .help("The line label on the linked diaphragm.")
-        .when(diaphragm),
         InputSpec::new(
             "/include_self_weight",
             "Include seismic self-weight",
@@ -642,19 +596,31 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
     let reach = lw.max(1.0) * 0.18;
     let mut at_height: Vec<f64> = Vec::new();
     let forces: Vec<(String, LoadKind, f64, f64)> = match i.load_source {
-        LoadSource::Point => i
-            .loads
-            .iter()
-            .enumerate()
-            .map(|(n, l)| {
+        LoadSource::Point => {
+            let mut out = Vec::new();
+            for (n, l) in i.loads.iter().enumerate() {
                 let name = if l.name.trim().is_empty() {
                     format!("{} {}", l.kind.label(), n + 1)
                 } else {
                     l.name.trim().to_string()
                 };
-                (name, l.kind, l.kips, l.height_ft.unwrap_or(hw).clamp(0.0, hw))
-            })
-            .collect(),
+                let h = l.height_ft.unwrap_or(hw).clamp(0.0, hw);
+                if l.cases.is_empty() {
+                    out.push((name, l.kind, l.kips, h));
+                } else {
+                    for c in &l.cases {
+                        let Some(kind) = LoadKind::from_id(&c.load) else {
+                            continue;
+                        };
+                        let kips = ses_calc::loads::in_unit(c.value, &c.unit, "kips", l.width_ft, i.lw_ft);
+                        if kips.abs() > 1e-9 {
+                            out.push((name.clone(), kind, kips, h));
+                        }
+                    }
+                }
+            }
+            out
+        }
         LoadSource::Diaphragm => Vec::new(),
     };
     for (n, (name, kind, kips, h)) in forces.iter().enumerate() {

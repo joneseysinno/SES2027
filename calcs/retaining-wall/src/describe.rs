@@ -112,7 +112,7 @@ pub fn schema() -> Schema {
         Group::new("stability", "Stability (cantilever)").view("stability").when(cantilever()),
         Group::new("loads", "Loads")
             .view("section")
-            .note("A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together."),
+            .note("Add a building surface, link a diaphragm line, or label a load and type D, L, Lr, and S. Top of wall is plf; backfill is psf. Roof live and snow are never added together. Wind and seismic on a gravity line are shown and are not in the stability combinations."),
         Group::new("concrete", "Concrete and reinforcement").view("bars"),
         Group::new("design", "Designer limits"),
         Group::new("whatif", "Your reinforcement").view("bars").note(
@@ -430,33 +430,6 @@ pub fn schema() -> Schema {
         .code(asce("2.3.6", "Load combinations with seismic load effects"))
         .drives(ALL),
         // --- loads ----------------------------------------------------------
-        InputSpec::new(
-            "/loads/lines",
-            "Load lines",
-            "loads",
-            Kind::Table {
-                columns: vec![
-                    InputSpec::new("/title", "Title", "loads", Kind::Text { multiline: false }),
-                    InputSpec::new(
-                        "/kind",
-                        "Kind",
-                        "loads",
-                        Kind::choice(&[("Dead", "Dead (D)"), ("Live", "Live (L)"), ("RoofLive", "Roof live (Lr)"), ("Snow", "Snow (S)")]),
-                    ),
-                    InputSpec::new(
-                        "/place",
-                        "Where",
-                        "loads",
-                        Kind::choice(&[("WallTop", "Top of wall (plf)"), ("Backfill", "Backfill surcharge (psf)")]),
-                    ),
-                    InputSpec::new("/value", "Value", "loads", Kind::range(Dim::Ratio, "", Some(0.0), None)),
-                ],
-                blank: json!({ "title": "", "kind": "Dead", "place": "WallTop", "value": 0.0 }),
-            },
-        )
-        .code(asce("2.3.1", "Strength load combinations"))
-        .sketch("loads")
-        .drives(ALL),
         // --- concrete -------------------------------------------------------
         InputSpec::new(
             "/wall/fc",

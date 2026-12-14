@@ -26,13 +26,12 @@ pub use design::DesignView;
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(5, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(5, 1, 0);
 
-const PORTS: &[Port] = &[Port::optional(
-    "diaphragm",
-    PortKind::Json,
-    "Wood diaphragm",
-)];
+const PORTS: &[Port] = &[
+    Port::CRITERIA,
+    Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
+];
 
 const LINKS: &[LinkField] = &[
     LinkField::new("/fc_psi", "f′c", "concrete.fc", "psi"),
@@ -112,9 +111,30 @@ impl LoadKind {
             LoadKind::Earth => "H",
         }
     }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            LoadKind::Wind => "wind",
+            LoadKind::Seismic => "seismic",
+            LoadKind::Earth => "earth",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<LoadKind> {
+        match id {
+            "wind" => Some(LoadKind::Wind),
+            "seismic" => Some(LoadKind::Seismic),
+            "earth" => Some(LoadKind::Earth),
+            _ => None,
+        }
+    }
 }
 
 /// One lateral force on the wall, strength level, in the plane of the wall.
+///
+/// `cases` empty keeps `kind` and `kips`. A list is one force per type, in
+/// the unit stored on the case (`kips`, or `lb` / `psf` converted with the
+/// wall length and `width_ft`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WallLoad {
     #[serde(default)]
@@ -124,6 +144,39 @@ pub struct WallLoad {
     /// Height above the base. Absent: the top of the wall.
     #[serde(default)]
     pub height_ft: Option<f64>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub surface_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub diaphragm_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width_ft: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<ses_calc::loads::CaseAmount>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
+}
+
+impl Default for WallLoad {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            kind: LoadKind::Wind,
+            kips: 0.0,
+            height_ft: None,
+            source: String::new(),
+            surface_id: String::new(),
+            diaphragm_id: String::new(),
+            line: String::new(),
+            width_ft: 0.0,
+            cases: Vec::new(),
+        }
+    }
 }
 
 /// Which row of Table 20.5.1.3.1 the cover comes from.
@@ -347,6 +400,7 @@ impl SpecialWallInput {
                 kind: LoadKind::Seismic,
                 kips: 8.0,
                 height_ft: None,
+                ..WallLoad::default()
             }],
             line_label: String::new(),
             diaphragm_id: String::new(),
@@ -406,6 +460,7 @@ impl SpecialWallInput {
                 kind: LoadKind::Seismic,
                 kips: 80.0,
                 height_ft: None,
+                ..WallLoad::default()
             }],
             line_label: String::new(),
             diaphragm_id: String::new(),
@@ -1744,6 +1799,47 @@ fn migrate_v5(input: Value) -> Result<Value, CalcError> {
     Ok(Value::Object(obj))
 }
 
+fn refresh_wall_loads(input: &mut SpecialWallInput, inputs: &Inputs<'_>) {
+    let criteria = inputs.port::<ses_criteria::DesignCriteria>("criteria").ok();
+    let doc = inputs
+        .bound
+        .get("diaphragms")
+        .or(inputs.bound.get("diaphragm"));
+    for load in &mut input.loads {
+        if load.source == ses_calc::loads::source_diaphragm() {
+            if let Some(doc) = doc {
+                if let Ok(forces) = ses_calc::loads::line_forces(doc, &load.diaphragm_id, &load.line) {
+                    if load.name.is_empty() {
+                        load.name = format!("Line {}", load.line.trim());
+                    }
+                    load.cases = vec![
+                        ses_calc::loads::CaseAmount::new("wind", forces.wind_lb, "lb"),
+                        ses_calc::loads::CaseAmount::new("seismic", forces.seismic_lb, "lb"),
+                        ses_calc::loads::CaseAmount::new("earth", forces.earth_lb, "lb"),
+                    ];
+                }
+            }
+        }
+        if load.source == ses_calc::loads::source_building() {
+            if let Some(c) = &criteria {
+                let mut typed = ses_calc::loads::TypedLoad {
+                    label: load.name.clone(),
+                    source: load.source.clone(),
+                    surface_id: load.surface_id.clone(),
+                    width_ft: load.width_ft,
+                    cases: load.cases.clone(),
+                    ..ses_calc::loads::TypedLoad::default()
+                };
+                ses_criteria::loads::refresh_building(&mut typed, c);
+                if load.name.is_empty() {
+                    load.name = typed.label;
+                }
+                load.cases = typed.cases;
+            }
+        }
+    }
+}
+
 /// The method the registry holds.
 #[derive(Debug, Clone, Copy)]
 pub struct SpecialShearwall;
@@ -1771,8 +1867,12 @@ impl Method for SpecialShearwall {
         serde_json::to_value(SpecialWallInput::starter()).unwrap_or(json!({}))
     }
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<ses_calc::Outcome, CalcError> {
-        let input = inputs.parse::<SpecialWallInput>()?;
-        let diaphragm = inputs.bound.get("diaphragm");
+        let mut input = inputs.parse::<SpecialWallInput>()?;
+        refresh_wall_loads(&mut input, &inputs);
+        let diaphragm = inputs
+            .bound
+            .get("diaphragms")
+            .or(inputs.bound.get("diaphragm"));
         let result = evaluate(&input, diaphragm)?;
         let gov = governing(&result);
         let passes = result.passes;
@@ -2168,6 +2268,7 @@ mod tests {
             kind: LoadKind::Wind,
             kips: 6.0,
             height_ft: Some(8.0),
+            ..WallLoad::default()
         });
         let r = evaluate(&i, None).unwrap();
         let names: Vec<_> = r.cases.iter().map(|c| c.name.as_str()).collect();

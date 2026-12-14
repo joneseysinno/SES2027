@@ -6,12 +6,13 @@
 //! the same function the server runs when the run is saved.
 
 use calc_retaining_wall::{
-    ID, Inputs, MATH_CSS, RetainingWallResult, Step, WallType, detail_results_html,
+    ID, Inputs, LoadKind, LoadLine, LoadPlace, MATH_CSS, RetainingWallResult, Step, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html, loads_svg,
     one_page_html, schedule_html, sdc_requires_seismic_earth, section_detail_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
 use dioxus::prelude::*;
+use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_calc::{Method, StepCheck, WorkStep};
 use ses_calc_ui::CalcForm;
 use ses_criteria::DesignCriteria;
@@ -23,6 +24,7 @@ use suite_analysis::dto::*;
 
 use super::criteria_save::use_criteria_doc;
 use super::history::HistoryRestore;
+use super::load_entry::{LoadColumn, LoadEntries, LoadPlaceOpt};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
@@ -266,6 +268,20 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     governing: calc_retaining_wall::governing(&result.sheet),
                     views: describe::views(&i),
                     steps: work_steps(&result.sheet),
+                    extras: vec![(
+                        "loads".into(),
+                        rsx! {
+                            LoadEntries {
+                                loads: shown_retaining(&i.loads.lines),
+                                columns: retaining_columns(),
+                                show_width: true,
+                                places: retaining_places(),
+                                on_change: move |loads: Vec<TypedLoad>| {
+                                    inp.write().loads.lines = store_retaining(loads);
+                                },
+                            }
+                        },
+                    )],
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         RetainingWall.edit(&mut v, &path, val);
@@ -728,4 +744,71 @@ fn DesignCompare(
             }
         }
     }
+}
+
+fn retaining_columns() -> Vec<LoadColumn> {
+    vec![
+        LoadColumn { id: "dead", label: "D", unit: "" },
+        LoadColumn { id: "live", label: "L", unit: "" },
+        LoadColumn { id: "roof_live", label: "Lr", unit: "" },
+        LoadColumn { id: "snow", label: "S", unit: "" },
+        LoadColumn { id: "wind", label: "W", unit: "" },
+        LoadColumn { id: "seismic", label: "E", unit: "" },
+    ]
+}
+
+fn retaining_places() -> Vec<LoadPlaceOpt> {
+    vec![
+        LoadPlaceOpt { id: "WallTop", label: "Top of wall (plf)" },
+        LoadPlaceOpt { id: "Backfill", label: "Backfill (psf)" },
+    ]
+}
+
+fn kind_id(kind: LoadKind) -> &'static str {
+    match kind {
+        LoadKind::Dead => "dead",
+        LoadKind::Live => "live",
+        LoadKind::RoofLive => "roof_live",
+        LoadKind::Snow => "snow",
+    }
+}
+
+fn shown_retaining(lines: &[LoadLine]) -> Vec<TypedLoad> {
+    lines.iter().map(|l| {
+        let mut t = TypedLoad::default();
+        t.label = l.title.clone();
+        t.place = match l.place {
+            LoadPlace::WallTop => "WallTop".into(),
+            LoadPlace::Backfill => "Backfill".into(),
+        };
+        t.source = l.source.clone();
+        t.surface_id = l.surface_id.clone();
+        t.diaphragm_id = l.diaphragm_id.clone();
+        t.line = l.line.clone();
+        t.width_ft = l.width_ft;
+        t.cases = if l.cases.is_empty() {
+            vec![CaseAmount::new(kind_id(l.kind), l.value, l.place.unit())]
+        } else {
+            l.cases.clone()
+        };
+        t
+    }).collect()
+}
+
+fn store_retaining(loads: Vec<TypedLoad>) -> Vec<LoadLine> {
+    loads.into_iter().map(|t| {
+        let place = if t.place == "Backfill" {
+            LoadPlace::Backfill
+        } else {
+            LoadPlace::WallTop
+        };
+        let mut line = LoadLine::new(&t.label, LoadKind::Dead, place, 0.0);
+        line.source = t.source;
+        line.surface_id = t.surface_id;
+        line.diaphragm_id = t.diaphragm_id;
+        line.line = t.line;
+        line.width_ft = t.width_ft;
+        line.cases = t.cases;
+        line
+    }).collect()
 }

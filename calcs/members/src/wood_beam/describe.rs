@@ -13,20 +13,12 @@ fn nds(loc: &str, title: &str) -> ClauseRef {
     ClauseRef::new("nds-2024", loc, title)
 }
 
-fn asce(loc: &str, title: &str) -> ClauseRef {
-    ClauseRef::new("asce-7-22", loc, title)
-}
-
 fn ibc(loc: &str, title: &str) -> ClauseRef {
     ClauseRef::new("ibc-2024", loc, title)
 }
 
 fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec {
     InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
-}
-
-fn col(path: &str, label: &str, unit: &str, dim: Dim) -> InputSpec {
-    InputSpec::new(path, label, "", Kind::number(dim, unit))
 }
 
 fn member_is(kinds: &[&str]) -> When {
@@ -40,23 +32,6 @@ pub fn schema() -> Schema {
     let scl = member_is(&["scl"]);
     let glulam_opts: Vec<(&str, &str)> = products::GLULAM.iter().map(|p| (p.key, p.label)).collect();
     let scl_opts: Vec<(&str, &str)> = products::SCL.iter().map(|p| (p.key, p.label)).collect();
-    let point_cols = vec![
-        InputSpec::new("/label", "Name", "", Kind::Text { multiline: false }),
-        col("/x_ft", "x (ft)", "ft", Dim::Length),
-        col("/dead", "D (lb)", "lb", Dim::Force),
-        col("/live", "L (lb)", "lb", Dim::Force),
-        col("/snow", "S (lb)", "lb", Dim::Force),
-        col("/roof_live", "Lr (lb)", "lb", Dim::Force),
-    ];
-    let line_cols = vec![
-        InputSpec::new("/label", "Name", "", Kind::Text { multiline: false }),
-        col("/from_ft", "From (ft)", "ft", Dim::Length),
-        col("/to_ft", "To (ft)", "ft", Dim::Length),
-        col("/dead", "D (plf)", "plf", Dim::LineLoad),
-        col("/live", "L (plf)", "plf", Dim::LineLoad),
-        col("/snow", "S (plf)", "plf", Dim::LineLoad),
-        col("/roof_live", "Lr (plf)", "plf", Dim::LineLoad),
-    ];
     Schema {
         groups: vec![
             Group::new("span", "Span and supports").view("elevation").note(
@@ -69,10 +44,10 @@ pub fn schema() -> Schema {
                 .view("factors")
                 .note("Dry service and normal temperatures unless marked. CD is applied per load combination, not chosen here."),
             Group::new("loads", "Tributary loads").view("tributary").note(
-                "Service loads. Floor and roof widths are the strip each side carries to this beam (half the joist or rafter span each side). Roof width is the horizontal projection.",
+                "Add a building surface or label a strip and type D, L, S, and Lr. Width is the tributary, in feet. Wind and seismic on a gravity beam are shown and are not added to the ASD combinations.",
             ),
             Group::new("points", "Point and partial loads").view("elevation").note(
-                "Posts, girder trusses, or a load over part of the span. x is measured from the left support.",
+                "Posts, girder trusses, or a load over part of the span. x is measured from the left support. A diaphragm line is a strength-level force; the beam checks D, L, S, and Lr.",
             ),
             Group::new("deflection", "Deflection").view("deflected").note(
                 "Transient is live, snow, or roof live (the largest of the combinations). IBC Table 1604.3: floors L/360 and L/240; roofs with no ceiling L/240 and L/180. Headers under brittle finishes often use L/600.",
@@ -169,27 +144,7 @@ pub fn schema() -> Schema {
                 .code(nds("4.3.9", "Repetitive member factor"))
                 .code(nds("8.3.7", "Repetitive member factor for SCL"))
                 .drives(GOVERNING),
-            num("/floor_trib_ft", "Floor width carried", "loads", "ft", Dim::Length).sketch("floor"),
-            num("/floor_dead_psf", "Floor dead", "loads", "psf", Dim::Pressure).symbol("D"),
-            num("/floor_live_psf", "Floor live", "loads", "psf", Dim::Pressure).symbol("L"),
-            num("/roof_trib_ft", "Roof width carried", "loads", "ft", Dim::Length).sketch("roof"),
-            num("/roof_dead_psf", "Roof dead", "loads", "psf", Dim::Pressure).symbol("D"),
-            num("/roof_snow_psf", "Roof snow", "loads", "psf", Dim::Pressure).symbol("S"),
-            num("/roof_live_psf", "Roof live", "loads", "psf", Dim::Pressure)
-                .symbol("Lr")
-                .code(asce("2.4.1", "Basic combinations")),
-            num("/wall_plf", "Wall above (dead)", "loads", "plf", Dim::LineLoad),
             InputSpec::new("/self_weight", "Add beam weight", "loads", Kind::Toggle).drives(GOVERNING),
-            InputSpec::new("/point_loads", "Point loads", "points", Kind::Table {
-                columns: point_cols,
-                blank: json!({ "label": "", "x_ft": 0.0, "dead": 0.0, "live": 0.0, "snow": 0.0, "roof_live": 0.0 }),
-            })
-            .drives(GOVERNING),
-            InputSpec::new("/line_loads", "Partial line loads", "points", Kind::Table {
-                columns: line_cols,
-                blank: json!({ "label": "", "from_ft": 0.0, "to_ft": 0.0, "dead": 0.0, "live": 0.0, "snow": 0.0, "roof_live": 0.0 }),
-            })
-            .drives(GOVERNING),
             num("/live_limit", "Transient limit L/", "deflection", "", Dim::Ratio)
                 .code(ibc("Table 1604.3", "Deflection limits")),
             num("/total_limit", "Total limit L/", "deflection", "", Dim::Ratio),

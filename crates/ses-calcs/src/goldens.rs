@@ -159,7 +159,7 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                     floor_live_psf: 40.0,
                     roof_trib_ft: 0.0,
                     wall_plf: 0.0,
-                    point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0 }],
+                    point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0, ..Default::default() }],
                     total_basis: TotalBasis::Creep,
                     ..WoodBeamInput::default()
                 }),
@@ -332,6 +332,7 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 kind: LoadKind::Wind,
                 kips: 6.0,
                 height_ft: None,
+                ..WallLoad::default()
             });
             out.push(Case::new("icf_exposed_wind_and_seismic", to(exposed)));
             // A 12 in core is over the 6 in default: two curtains.

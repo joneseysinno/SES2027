@@ -5,6 +5,7 @@
 //! wall is a different check.
 
 use serde::{Deserialize, Serialize};
+use ses_calc::loads::TypedLoad;
 
 use ses_check::{Check, Step, aci};
 
@@ -39,6 +40,10 @@ pub struct ConcreteBeamInput {
     /// Superimposed dead, plf. A lintel's own weight is added separately.
     pub dead_plf: f64,
     pub live_plf: f64,
+    /// Named uniform loads. `None` keeps `dead_plf` and `live_plf`.
+    /// `Some` replaces them, including an empty list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uniform_loads: Option<Vec<TypedLoad>>,
     /// Masonry above the member, in.
     #[serde(default)]
     pub wall_above_in: f64,
@@ -77,6 +82,7 @@ impl Default for ConcreteBeamInput {
             fy: 60_000.0,
             dead_plf: 1_000.0,
             live_plf: 600.0,
+            uniform_loads: None,
             wall_above_in: 0.0,
             wall_psf: 0.0,
             self_weight_plf: 0.0,
@@ -235,6 +241,7 @@ struct Parts {
     self_weight: f64,
     dead_uniform: f64,
     live: f64,
+    superimposed: f64,
     w_peak: f64,
     x: f64,
     span_in: f64,
@@ -293,19 +300,37 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         && input.jambs_take_thrust
         && input.wall_above_in + 1e-9 >= span_in / 2.0 + 8.0;
 
-    let (dead_uniform, live, w_peak) = if arching {
-        let peak = input.wall_psf.max(0.0) * (span_in / 2.0) / 12.0;
-        (self_weight, 0.0, peak)
+    let wall = if input.lintel && !arching {
+        input.wall_psf.max(0.0) * input.wall_above_in.max(0.0) / 12.0
     } else {
-        let wall = if input.lintel {
-            input.wall_psf.max(0.0) * input.wall_above_in.max(0.0) / 12.0
-        } else {
-            0.0
-        };
+        0.0
+    };
+    let (dead_uniform, live, w_peak, superimposed) = if arching {
+        let peak = input.wall_psf.max(0.0) * (span_in / 2.0) / 12.0;
+        (self_weight, 0.0, peak, 0.0)
+    } else if let Some(loads) = &input.uniform_loads {
+        let mut dead = 0.0;
+        let mut live_sum = 0.0;
+        let mut roof_live = 0.0;
+        let mut snow = 0.0;
+        for load in loads {
+            dead += load.in_unit("dead", "plf", input.span_ft).max(0.0);
+            live_sum += load.in_unit("live", "plf", input.span_ft).max(0.0);
+            roof_live += load.in_unit("roof_live", "plf", input.span_ft).max(0.0);
+            snow += load.in_unit("snow", "plf", input.span_ft).max(0.0);
+        }
+        let r = roof_live.max(snow);
+        let transient = (1.6 * live_sum)
+            .max(1.6 * live_sum + 0.5 * r)
+            .max(1.6 * r + 0.5 * live_sum);
+        let live_eq = if transient > 0.0 { transient / 1.6 } else { 0.0 };
+        (self_weight + wall + dead, live_eq, 0.0, dead)
+    } else {
         (
             self_weight + wall + input.dead_plf.max(0.0),
             input.live_plf.max(0.0),
             0.0,
+            input.dead_plf.max(0.0),
         )
     };
 
@@ -338,6 +363,7 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         self_weight,
         dead_uniform,
         live,
+        superimposed,
         w_peak,
         x,
         span_in,
@@ -617,8 +643,8 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
         format!(
             "{span}; w_D = {} self + {} wall + {} superimposed = {} plf; w_L = {} plf; M_u = (1.2 × {} + 1.6 × {}) × {}²/96 / 12,000",
             g(q.self_weight),
-            g(q.dead_uniform - q.self_weight - i.dead_plf.max(0.0)),
-            g(i.dead_plf.max(0.0)),
+            g(q.dead_uniform - q.self_weight - q.superimposed),
+            g(q.superimposed),
             g(q.dead_uniform),
             g(q.live),
             g(q.dead_uniform), g(q.live), g(q.span_in)

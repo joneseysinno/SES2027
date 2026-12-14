@@ -19,6 +19,7 @@ pub mod products;
 pub mod statics;
 
 use serde::{Deserialize, Serialize};
+use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_check::{CaseLoad, CaseLoads, LoadCase};
 
 use crate::lumber::{Grade, Species, values};
@@ -83,6 +84,24 @@ pub struct LineLoad {
     pub snow: f64,
     #[serde(default)]
     pub roof_live: f64,
+    /// Building surface, diaphragm line, or entered. Empty cases keep the
+    /// four numbers above.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub surface_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub diaphragm_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width_ft: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<CaseAmount>,
+}
+
+fn is_zero(v: &f64) -> bool {
+    *v == 0.0
 }
 
 /// A point load, lb by case (a post or girder truss from above).
@@ -99,6 +118,18 @@ pub struct PointLoad {
     pub snow: f64,
     #[serde(default)]
     pub roof_live: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub surface_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub diaphragm_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width_ft: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<CaseAmount>,
 }
 
 /// What the sheet checks. Flat, so each field is one row on the form.
@@ -163,9 +194,13 @@ pub struct WoodBeamInput {
     pub roof_snow_psf: f64,
     #[serde(default)]
     pub roof_live_psf: f64,
-    /// Wall above, dead, plf.
+    /// Wall above, dead, plf. Used when [`Self::strips`] is absent.
     #[serde(default)]
     pub wall_plf: f64,
+    /// Named tributary loads. `None` keeps the floor, roof, and wall fields.
+    /// `Some` replaces them, including an empty list.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strips: Option<Vec<TypedLoad>>,
     /// Add the beam's own weight to dead.
     #[serde(default = "yes")]
     pub self_weight: bool,
@@ -216,6 +251,7 @@ impl Default for WoodBeamInput {
             roof_snow_psf: 30.0,
             roof_live_psf: 20.0,
             wall_plf: 100.0,
+            strips: None,
             self_weight: true,
             line_loads: Vec::new(),
             point_loads: Vec::new(),
@@ -597,14 +633,41 @@ fn beam_stability(f: &Factors, fb_star: f64) -> f64 {
     (t - (t * t - a / 0.95).max(0.0).sqrt()).clamp(0.0, 1.0)
 }
 
+fn typed(cases: &[CaseAmount], id: &str, unit: &str, width_ft: f64, span_ft: f64) -> f64 {
+    cases
+        .iter()
+        .find(|c| c.load == id)
+        .map(|c| ses_calc::loads::in_unit(c.value, &c.unit, unit, width_ft, span_ft))
+        .unwrap_or(0.0)
+}
+
 /// Loads by case, and the uniform part (plf) that came from the surfaces.
 fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64; 4]), String> {
     let l = i.span_ft;
-    let dead = i.floor_trib_ft * i.floor_dead_psf
-        + i.roof_trib_ft * i.roof_dead_psf
-        + i.wall_plf
-        + if i.self_weight { sec.weight_plf } else { 0.0 };
-    let uniform = [dead, i.floor_trib_ft * i.floor_live_psf, i.roof_trib_ft * i.roof_snow_psf, i.roof_trib_ft * i.roof_live_psf];
+    let uniform = if let Some(strips) = &i.strips {
+        let mut u = [0.0; 4];
+        if i.self_weight {
+            u[0] += sec.weight_plf;
+        }
+        for s in strips {
+            u[0] += s.in_unit("dead", "plf", l);
+            u[1] += s.in_unit("live", "plf", l);
+            u[2] += s.in_unit("snow", "plf", l);
+            u[3] += s.in_unit("roof_live", "plf", l);
+        }
+        u
+    } else {
+        let dead = i.floor_trib_ft * i.floor_dead_psf
+            + i.roof_trib_ft * i.roof_dead_psf
+            + i.wall_plf
+            + if i.self_weight { sec.weight_plf } else { 0.0 };
+        [
+            dead,
+            i.floor_trib_ft * i.floor_live_psf,
+            i.roof_trib_ft * i.roof_snow_psf,
+            i.roof_trib_ft * i.roof_live_psf,
+        ]
+    };
     let mut cases: [SpanLoads; 4] = Default::default();
     for (k, w) in uniform.iter().enumerate() {
         if *w != 0.0 {
@@ -616,7 +679,13 @@ fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64;
         if a < 0.0 || a >= l {
             return Err(format!("Line load {} starts off the span (0 to {l} ft)", n + 1));
         }
-        for (k, w) in [ll.dead, ll.live, ll.snow, ll.roof_live].into_iter().enumerate() {
+        let weights = if ll.cases.is_empty() {
+            [ll.dead, ll.live, ll.snow, ll.roof_live]
+        } else {
+            ["dead", "live", "snow", "roof_live"]
+                .map(|id| typed(&ll.cases, id, "plf", ll.width_ft, l))
+        };
+        for (k, w) in weights.into_iter().enumerate() {
             if w != 0.0 && b > a {
                 cases[k].pieces.push(Piece { x0: a, x1: b, w });
             }
@@ -626,7 +695,13 @@ fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64;
         if !(p.x_ft >= 0.0 && p.x_ft <= l) {
             return Err(format!("Point load {} is off the span (0 to {l} ft)", n + 1));
         }
-        for (k, v) in [p.dead, p.live, p.snow, p.roof_live].into_iter().enumerate() {
+        let weights = if p.cases.is_empty() {
+            [p.dead, p.live, p.snow, p.roof_live]
+        } else {
+            ["dead", "live", "snow", "roof_live"]
+                .map(|id| typed(&p.cases, id, "lb", p.width_ft, l))
+        };
+        for (k, v) in weights.into_iter().enumerate() {
             if v != 0.0 {
                 cases[k].points.push(Point { x: p.x_ft, p: v });
             }

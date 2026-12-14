@@ -1129,9 +1129,10 @@ impl CalcStore {
 
     // --- internals -------------------------------------------------------
 
-    /// The wall names a wood-diaphragm calc in `diaphragm_id`. That result
-    /// is the `diaphragm` port, and the edge makes the wall stale when the
-    /// diaphragm changes. A point load does not read it.
+    /// A load names a wood-diaphragm calc. That result is bound under
+    /// `diaphragm` (one legacy id, or the only id) and `diaphragms` (every
+    /// id). The edge makes this calc stale when the diaphragm changes.
+    /// Entered loads do not read one.
     fn bind_diaphragm(
         &self,
         method: &dyn Method,
@@ -1143,16 +1144,60 @@ impl CalcStore {
         if !method.ports().iter().any(|p| p.name == "diaphragm") {
             return Ok(());
         }
-        if input.get("load_source").and_then(Value::as_str) != Some("diaphragm") {
+        let ids = ses_calc::loads::diaphragm_ids(input);
+        if ids.is_empty() {
             return Ok(());
         }
-        let Some(id) = input
-            .get("diaphragm_id")
+        let legacy = input
+            .get("load_source")
+            .and_then(Value::as_str)
+            .filter(|s| *s == "diaphragm")
+            .and_then(|_| input.get("diaphragm_id"))
             .and_then(Value::as_str)
             .filter(|s| !s.is_empty())
-        else {
-            return Ok(());
-        };
+            .map(str::to_string);
+        let mut map = serde_json::Map::new();
+        for id in &ids {
+            let (node, result, version) = self.diaphragm_result(project, id)?;
+            map.insert(id.clone(), result);
+            let key = if legacy.as_deref() == Some(id.as_str()) {
+                "diaphragm".to_string()
+            } else {
+                format!("diaphragm:{id}")
+            };
+            bindings.insert(
+                key,
+                BindingRec {
+                    lost: false,
+                    source: Some(node),
+                    version: Some(version),
+                    revision: 0,
+                },
+            );
+        }
+        let primary = legacy
+            .as_ref()
+            .or_else(|| (ids.len() == 1).then(|| ids.first()).flatten());
+        if let Some(id) = primary {
+            if let Some(result) = map.get(id) {
+                values.insert("diaphragm".into(), result.clone());
+                if legacy.is_none() {
+                    // The only load-level link still fills the single port.
+                    if let Some(b) = bindings.remove(&format!("diaphragm:{id}")) {
+                        bindings.insert("diaphragm".into(), b);
+                    }
+                }
+            }
+        }
+        values.insert("diaphragms".into(), Value::Object(map));
+        Ok(())
+    }
+
+    fn diaphragm_result(
+        &self,
+        project: NodeRef,
+        id: &str,
+    ) -> SesResult<(NodeRef, Value, u64)> {
         let node: NodeRef = id
             .parse()
             .map_err(|_| SesError::Invalid("The diaphragm run id is not a calculation.".into()))?;
@@ -1166,17 +1211,7 @@ impl CalcStore {
             return Err(SesError::Invalid("Link a wood diaphragm run.".into()));
         }
         let version = self.graph.version(&node)?;
-        values.insert("diaphragm".into(), rec.result);
-        bindings.insert(
-            "diaphragm".into(),
-            BindingRec {
-                lost: false,
-                source: Some(node),
-                version: Some(version),
-                revision: 0,
-            },
-        );
-        Ok(())
+        Ok((node, rec.result, version))
     }
 
     fn evaluate(
@@ -1439,7 +1474,7 @@ impl CalcStore {
                         // current source of that port kind. It stays current
                         // while that calc still exists; its version is
                         // compared below.
-                        if port == "diaphragm" {
+                        if port == "diaphragm" || port.starts_with("diaphragm:") {
                             match b.source {
                                 Some(n) => match self.load(n) {
                                     Ok(_) => Some(n),

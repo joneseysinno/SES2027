@@ -2,12 +2,12 @@
 //! schema. The chips are the method's governing ratios.
 
 use calc_concrete_lateral::{
-    ID, LoadSource, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step, detail_views,
-    result_views,
-    evaluate, governing, schedule, schema, views,
+    ID, LoadKind, LoadSource, SpecialShearwall, SpecialWallInput, SpecialWallResult, Step, WallLoad,
+    detail_views, result_views, evaluate, governing, schedule, schema, views,
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
+use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::{pct, svg::view_html};
 use ses_ui::{
@@ -18,6 +18,7 @@ use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
+use super::load_entry::{LoadColumn, LoadEntries};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::special_shearwall_ratios;
@@ -110,16 +111,17 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
 
     let preview = use_sheet(generation, move || {
         let input = inp();
-        let bound = diaphragms.read().as_ref().and_then(|result| {
-            result.as_ref().ok().and_then(|list| {
-                list.as_ref()?
-                    .iter()
-                    .find(|run| {
-                        run.calculator == "wood_diaphragm"
-                            && run.id.to_string() == input.diaphragm_id
-                    })
-                    .map(|run| run.result.clone())
-            })
+        let bound = diaphragms
+            .read()
+            .as_ref()
+            .and_then(|result| result.as_ref().ok())
+            .and_then(|list| list.as_ref())
+            .map(|list| {
+            let mut map = serde_json::Map::new();
+            for run in list.iter().filter(|r| r.calculator == "wood_diaphragm") {
+                map.insert(run.id.to_string(), run.result.clone());
+            }
+            serde_json::Value::Object(map)
         });
         evaluate(&input, bound.as_ref()).map_err(|e| e.to_string())
     });
@@ -139,19 +141,6 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         .warnings(live_result.as_ref().map(|r| r.warnings.clone()).unwrap_or_default())
         .linked(save.locked())
         .engineer(&engineer);
-    let diaphragm_runs: Vec<RunDto> = diaphragms
-        .read()
-        .as_ref()
-        .and_then(|result| result.as_ref().ok())
-        .and_then(|list| list.as_ref())
-        .map(|list| {
-            list.iter()
-                .filter(|r| r.calculator == "wood_diaphragm")
-                .cloned()
-                .collect()
-        })
-        .unwrap_or_default();
-
     let on_commit = {
         let save = save.clone();
         move |_| save.commit()
@@ -189,16 +178,29 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     governing: gov,
                     views: views(&i),
                     steps: work.clone(),
-                    extras: design_extras(live_result.as_ref()),
-                    insert_into: "loading",
-                    insert: Some(rsx! {
-                        DiaphragmPick {
-                            inp,
-                            generation,
-                            runs: diaphragm_runs.clone(),
-                            line_label: i.line_label.clone(),
-                        }
-                    }),
+                    extras: {
+                        let mut extras = design_extras(live_result.as_ref());
+                        extras.insert(0, (
+                            "loading".into(),
+                            rsx! {
+                                LoadEntries {
+                                    loads: shown_wall(&i),
+                                    columns: wall_columns(),
+                                    span_ft: i.lw_ft,
+                                    show_width: true,
+                                    show_height: true,
+                                    refresh: wall_refresh(&i),
+                                    on_change: move |loads: Vec<TypedLoad>| {
+                                        let mut next = inp.peek().clone();
+                                        apply_wall(&mut next, loads);
+                                        inp.set(next);
+                                        bump_generation(generation);
+                                    },
+                                }
+                            },
+                        ));
+                        extras
+                    },
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         SpecialShearwall.edit(&mut v, &path, val);
@@ -489,73 +491,85 @@ fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
     }
 }
 
-/// The diaphragm run is a calc in this project, so the schema cannot list it.
-#[component]
-fn DiaphragmPick(
-    mut inp: Signal<SpecialWallInput>,
-    generation: Signal<u64>,
-    runs: Vec<RunDto>,
-    line_label: String,
-) -> Element {
-    let selected = inp.read().diaphragm_id.clone();
-    let hint = runs
-        .iter()
-        .find(|r| r.id.to_string() == selected)
-        .map(|run| line_hint(run, &line_label));
-    rsx! {
-        label { class: "field",
-            span { "Diaphragm run" }
-            select {
-                value: "{selected}",
-                onchange: move |e: Event<FormData>| {
-                    let v = e.value();
-                    let mut next = inp.peek().clone();
-                    next.diaphragm_id = v.clone();
-                    if !v.is_empty() {
-                        next.load_source = LoadSource::Diaphragm;
-                    }
-                    inp.set(next);
-                    bump_generation(generation);
-                },
-                option { value: "", "None" }
-                for run in runs.iter() {
-                    option { value: "{run.id}", "{run.title}" }
-                }
-            }
-        }
-        if let Some(hint) = hint {
-            p { class: "note", "{hint}" }
-        }
-    }
+fn wall_columns() -> Vec<LoadColumn> {
+    vec![
+        LoadColumn { id: "wind", label: "W", unit: "kips" },
+        LoadColumn { id: "seismic", label: "E", unit: "kips" },
+        LoadColumn { id: "earth", label: "H", unit: "kips" },
+    ]
 }
 
-fn line_hint(run: &RunDto, label: &str) -> String {
-    let Some(lines) = run.result.get("lines").and_then(|v| v.as_array()) else {
-        return "This run has no wall lines.".into();
-    };
-    if label.trim().is_empty() {
-        let names: Vec<_> = lines
-            .iter()
-            .filter_map(|l| l.get("label").and_then(|v| v.as_str()))
-            .collect();
-        return if names.is_empty() {
-            "This run has no wall lines.".into()
+fn legacy_diaphragm(i: &SpecialWallInput) -> bool {
+    i.load_source == LoadSource::Diaphragm && !i.loads.iter().any(|l| l.source == "diaphragm")
+}
+
+fn wall_refresh(i: &SpecialWallInput) -> bool {
+    !legacy_diaphragm(i)
+}
+
+fn shown_wall(i: &SpecialWallInput) -> Vec<TypedLoad> {
+    let mut rows: Vec<TypedLoad> = i.loads.iter().map(wall_row).collect();
+    if legacy_diaphragm(i) {
+        let mut t = TypedLoad::default();
+        t.source = "diaphragm".into();
+        t.diaphragm_id = i.diaphragm_id.clone();
+        t.line = i.line_label.clone();
+        t.label = if i.line_label.trim().is_empty() {
+            "Diaphragm".into()
         } else {
-            format!("Wall lines: {}.", names.join(", "))
+            format!("Line {}", i.line_label.trim())
         };
+        rows.insert(0, t);
     }
-    match lines
+    rows
+}
+
+fn wall_row(l: &WallLoad) -> TypedLoad {
+    let mut t = TypedLoad::default();
+    t.label = l.name.clone();
+    t.height_ft = l.height_ft;
+    t.source = if l.source.is_empty() { "entered".into() } else { l.source.clone() };
+    t.surface_id = l.surface_id.clone();
+    t.diaphragm_id = l.diaphragm_id.clone();
+    t.line = l.line.clone();
+    t.width_ft = l.width_ft;
+    t.cases = if l.cases.is_empty() {
+        vec![CaseAmount::new(l.kind.id(), l.kips, "kips")]
+    } else {
+        l.cases.clone()
+    };
+    t
+}
+
+fn apply_wall(inp: &mut SpecialWallInput, loads: Vec<TypedLoad>) {
+    inp.load_source = LoadSource::Point;
+    inp.diaphragm_id.clear();
+    inp.line_label.clear();
+    inp.loads = loads.into_iter().map(typed_wall).collect();
+}
+
+fn typed_wall(t: TypedLoad) -> WallLoad {
+    let kind = t
+        .cases
         .iter()
-        .find(|l| l.get("label").and_then(|v| v.as_str()) == Some(label.trim()))
-    {
-        None => format!("No wall line named \"{}\".", label.trim()),
-        Some(line) => {
-            let lb = line
-                .get("reaction_lb")
-                .and_then(|v| v.as_f64())
-                .unwrap_or(0.0);
-            let g = line.get("governing").and_then(|v| v.as_str()).unwrap_or("");
-            format!("ASD reaction {:.0} lb, governing {g}.", lb.abs())
-        }
+        .find_map(|c| LoadKind::from_id(&c.load))
+        .unwrap_or(LoadKind::Wind);
+    let kips = t
+        .cases
+        .iter()
+        .find(|c| c.load == kind.id())
+        .map(|c| c.value)
+        .unwrap_or(0.0);
+    WallLoad {
+        name: t.label,
+        kind,
+        kips,
+        height_ft: t.height_ft,
+        source: t.source,
+        surface_id: t.surface_id,
+        diaphragm_id: t.diaphragm_id,
+        line: t.line,
+        width_ft: t.width_ft,
+        cases: t.cases,
     }
 }

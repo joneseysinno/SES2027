@@ -178,6 +178,58 @@ pub fn resolve(surface: &BuildingSurface, load: &SurfaceLoad, c: &DesignCriteria
     }
 }
 
+/// Dead, live, and every resolved extra load on the surface named `surface_id`,
+/// in psf. The name is the surface's. `None` when the project has no such surface.
+pub fn surface_amounts(c: &DesignCriteria, surface_id: &str) -> Option<(String, Vec<(String, f64)>)> {
+    let surface = c.surfaces.iter().find(|s| s.id == surface_id)?;
+    let mut out = vec![
+        ("dead".into(), surface.dead_psf),
+        ("live".into(), surface.resolved_live_psf(&c.surfaces)),
+    ];
+    for line in load_lines(surface, c) {
+        if let Some(v) = line.psf {
+            if !out.iter().any(|(id, _)| id == line.load.id()) {
+                out.push((line.load.id().into(), v));
+            }
+        }
+    }
+    Some((surface.name.clone(), out))
+}
+
+/// Copy linked building surfaces and diaphragm lines onto `loads`.
+///
+/// A load that is typed by hand is left as it is. A missing surface or line
+/// leaves the stored magnitudes.
+pub fn refresh_loads(
+    loads: &mut [ses_calc::loads::TypedLoad],
+    c: &DesignCriteria,
+    diaphragms: Option<&serde_json::Value>,
+) {
+    for load in loads {
+        if let Some(docs) = diaphragms {
+            ses_calc::loads::refresh_diaphragm(load, docs);
+        }
+        refresh_building(load, c);
+    }
+}
+
+/// Copy a building surface's pressures onto a load that points at it.
+pub fn refresh_building(load: &mut ses_calc::loads::TypedLoad, c: &DesignCriteria) {
+    if load.source != ses_calc::loads::source_building() {
+        return;
+    }
+    let Some((name, amounts)) = surface_amounts(c, &load.surface_id) else {
+        return;
+    };
+    if load.label.is_empty() {
+        load.label = name;
+    }
+    load.cases = amounts
+        .into_iter()
+        .map(|(id, v)| ses_calc::loads::CaseAmount::new(&id, v, "psf"))
+        .collect();
+}
+
 /// Every extra load on `surface`, resolved.
 pub fn load_lines(surface: &BuildingSurface, c: &DesignCriteria) -> Vec<LoadLine> {
     surface

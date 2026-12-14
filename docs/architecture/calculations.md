@@ -88,12 +88,14 @@ returns just the node, cheaply, for staleness checks; `publish_values`
 creates the project's shared value nodes on demand (projects saved before
 values were nodes).
 
-A method may also name one calc in its own input. The special structural
-wall's optional JSON port `diaphragm` is not a project-wide source. When
-`load_source` is `diaphragm`, evaluation reads `diaphragm_id`, loads that
-wood-diaphragm calc's result, and records a `calc.input` edge. The wall is
-stale when that calc's version moves or the calc is deleted. The method
-divides the stored ASD reaction; the store only passes the result through.
+A method may also name one calc in its own input. The optional JSON port
+`diaphragm` is not a project-wide source. A load with `source` `diaphragm`,
+or a special wall still on `load_source` `diaphragm`, names a wood-diaphragm
+calc. Evaluation loads that result (one id under `diaphragm`, every id under
+`diaphragms`) and records a `calc.input` edge. The calc is stale when that
+diaphragm's version moves or the calc is deleted. The store only passes the
+result through. A legacy special-wall link divides the governing ASD
+reaction. A load row takes the line's strength-level wind, seismic, and earth.
 
 ## Linking inputs to shared values
 
@@ -166,28 +168,34 @@ notes.
 
 `concrete.beam` (`calc_members::ConcreteBeamCalc`, engineering in
 `ses_concrete::beam`) is the ACI 318-19 check for a rectangular, singly
-reinforced, simply supported beam. A masonry lintel is that check with
+reinforced, simply supported beam. Superimposed load is a named load with
+D, L, S, and Lr (ADR 0047); 1.2D + 1.6L is used, and roof live or snow
+replaces live when that combination is larger. A masonry lintel is that check with
 opening loads: bearing, wall weight, and arching when the wall above can
 form an arch. A deep member (clear span over h of 4 or less) is flagged
 for strut-and-tie and is not given φMn as its design strength. A lintel
 in a special wall stays on `concrete.special_shearwall`. The older `beam`
 method remains the multi-material design aid.
 
-`concrete.special_shearwall` (5.0.0, ADR 0045) is described in four pods:
+`concrete.special_shearwall` (5.1.0, ADR 0045, ADR 0047) is described in four pods:
 Wall (geometry and openings only, drawing of the geometry), Loading (free
-body diagram; typed loads of kind wind, seismic or earth; Cs linked to the
+body diagram; each load is a label and a table of wind, seismic, and earth,
+taken from a building surface, a diaphragm line, or typed; Cs linked to the
 `seismic.cs` quantity), and Construction with sub-pods Properties (cover
 condition Exposed or ICF), General wall properties (minimum reinforcement
 by default, one curtain when tw is at most 6 in) and Boundary
 reinforcement (extent cover + s/2 unless 18.10.6 asks for more). Each
 construction choice is a numbered step on the sheet that cites provisions
 and gives the reason (ICF, low force, many openings), and the same step is
-shown under its sub-pod. Each load is its own case; cases are never combined.
+shown under its sub-pod. Each load type is its own case; cases are never combined.
 
 `wood.beam` (`calc_members::WoodBeamCalc`, engineering in
 `ses_wood::beam`) is the NDS (ASD) check for a simple-span wood beam or
-header: plies of 2x, glulam, or SCL, under floor and roof strips, a wall
-above, point and partial loads by case. Every ASD gravity combination is
+header: plies of 2x, glulam, or SCL. Tributary loads, point loads, and
+partial loads are each a named load with D, L, S, and Lr (ADR 0047). A
+building surface supplies the pressures; a width makes the line load. Wind
+and seismic may be entered or linked from a diaphragm and are not added to
+the ASD gravity combinations. Every ASD gravity combination is
 checked with its own CD (and so its own CL). Shear at d, bearing on the
 beam and on the studs below, and live and total deflection are checked.
 `size_options` runs the same check over common sections for the sheet's

@@ -7,7 +7,7 @@ mod describe;
 
 pub use describe::{schema, views};
 use serde_json::Value;
-use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome};
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_concrete::{ConcreteBeamInput, ConcreteBeamResult, check_beam};
 
@@ -34,7 +34,15 @@ impl Method for ConcreteBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 1, 0)
+        MethodVersion::new(1, 2, 0)
+    }
+
+    fn ports(&self) -> &'static [Port] {
+        const PORTS: &[Port] = &[
+            Port::CRITERIA,
+            Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
+        ];
+        PORTS
     }
 
     fn links(&self) -> &'static [LinkField] {
@@ -47,7 +55,10 @@ impl Method for ConcreteBeamCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let input: ConcreteBeamInput = inputs.parse()?;
+        let mut input: ConcreteBeamInput = inputs.parse()?;
+        if let Some(loads) = input.uniform_loads.as_mut() {
+            refresh_typed(loads, &inputs);
+        }
         let result = check_beam(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
         let passes = gov.iter().all(|g| g.ok);
@@ -61,6 +72,17 @@ impl Method for ConcreteBeamCalc {
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
     }
+}
+
+fn refresh_typed(loads: &mut [ses_calc::loads::TypedLoad], inputs: &Inputs<'_>) {
+    let criteria = inputs
+        .port::<ses_criteria::DesignCriteria>("criteria")
+        .unwrap_or_default();
+    let docs = inputs
+        .bound
+        .get("diaphragms")
+        .or(inputs.bound.get("diaphragm"));
+    ses_criteria::loads::refresh_loads(loads, &criteria, docs);
 }
 
 pub fn governing(r: &ConcreteBeamResult) -> Vec<Governing> {

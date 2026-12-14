@@ -3,7 +3,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 
-use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
+use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 
 pub const ID: &str = "wood_shearwall";
 pub const VERSION: u32 = 1;
@@ -48,6 +48,17 @@ pub fn governing(result: &WoodShearwallResult) -> Vec<Governing> {
     out
 }
 
+fn refresh_typed(loads: &mut [ses_calc::loads::TypedLoad], inputs: &Inputs<'_>) {
+    let criteria = inputs
+        .port::<ses_criteria::DesignCriteria>("criteria")
+        .unwrap_or_default();
+    let docs = inputs
+        .bound
+        .get("diaphragms")
+        .or(inputs.bound.get("diaphragm"));
+    ses_criteria::loads::refresh_loads(loads, &criteria, docs);
+}
+
 pub struct WoodShearwall;
 
 impl Method for WoodShearwall {
@@ -64,7 +75,15 @@ impl Method for WoodShearwall {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::legacy(VERSION)
+        MethodVersion::new(1, 1, 0)
+    }
+
+    fn ports(&self) -> &'static [Port] {
+        const PORTS: &[Port] = &[
+            Port::CRITERIA,
+            Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
+        ];
+        PORTS
     }
 
     fn blank(&self) -> Value {
@@ -73,7 +92,10 @@ impl Method for WoodShearwall {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: WoodShearwallInput = inputs.parse()?;
+        let mut parsed: WoodShearwallInput = inputs.parse()?;
+        if let Some(loads) = parsed.loads.as_mut() {
+            refresh_typed(loads, &inputs);
+        }
         let result = evaluate_wood_shearwall(&parsed)?;
         let gov = governing(&result);
         let passes = gov.iter().all(|g| g.ok);

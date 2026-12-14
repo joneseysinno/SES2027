@@ -573,13 +573,15 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
         .lines
         .iter()
         .filter(|l| l.place == LoadPlace::WallTop)
-        .map(|l| {
-            (
-                format!("{} ({})", l.title, l.kind.symbol()),
-                l.value,
-                xw,
-                l.kind,
-            )
+        .flat_map(|l| {
+            l.contributions().into_iter().map(|(kind, value)| {
+                (
+                    format!("{} ({})", l.title, kind.symbol()),
+                    value,
+                    xw,
+                    kind,
+                )
+            })
         })
         .collect();
     items.push(("Wall self-weight (D)".into(), w_wall, xw, LoadKind::Dead));
@@ -596,16 +598,18 @@ pub(crate) fn footing_service(inp: &Inputs, m_base: f64) -> FootingService {
         LoadKind::Dead,
     ));
     for l in ld.lines.iter().filter(|l| l.place == LoadPlace::Backfill) {
-        items.push((
-            format!(
-                "{} over soil-side projection ({})",
-                l.title,
-                l.kind.symbol()
-            ),
-            gross * l.value * heel,
-            heel / 2.0,
-            l.kind,
-        ));
+        for (kind, value) in l.contributions() {
+            items.push((
+                format!(
+                    "{} over soil-side projection ({})",
+                    l.title,
+                    kind.symbol()
+                ),
+                gross * value * heel,
+                heel / 2.0,
+                kind,
+            ));
+        }
     }
     let mut fs = FootingService {
         heel,

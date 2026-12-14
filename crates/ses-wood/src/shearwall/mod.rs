@@ -16,6 +16,7 @@ pub use tables::{
 };
 
 use serde::{Deserialize, Serialize};
+use ses_calc::loads::TypedLoad;
 use ses_check::{CalcError, Check, Step, awc_confirm};
 
 use crate::diaphragm::{CommonNail, FramingFace, PanelGrade, PanelMaterial, PanelThickness};
@@ -32,15 +33,20 @@ pub struct WoodShearwallInput {
     #[serde(default)]
     pub openings: Vec<Opening>,
 
-    /// Strength-level wind story shear, lb.
+    /// Strength-level wind story shear, lb. Used when [`Self::loads`] is absent.
     #[serde(default)]
     pub wind_lb: f64,
-    /// Strength-level seismic story shear, lb.
+    /// Strength-level seismic story shear, lb. Used when [`Self::loads`] is absent.
     #[serde(default)]
     pub seismic_lb: f64,
     /// Uniform dead load along the wall (plf) resisting overturning.
+    /// Used when [`Self::loads`] is absent.
     #[serde(default)]
     pub dead_plf: f64,
+    /// Named loads. `None` keeps `wind_lb`, `seismic_lb`, and `dead_plf`.
+    /// `Some` replaces them, including an empty list (no story shear).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loads: Option<Vec<TypedLoad>>,
 
     pub side_a: SheathingFace,
     #[serde(default)]
@@ -91,6 +97,7 @@ impl Default for WoodShearwallInput {
             wind_lb: 5000.0,
             seismic_lb: 4000.0,
             dead_plf: 100.0,
+            loads: None,
             side_a: SheathingFace::WoodStructuralPanel {
                 grade: PanelGrade::RatedSheathing,
                 material: PanelMaterial::Osb,
@@ -216,7 +223,35 @@ pub struct WoodShearwallResult {
     pub assumptions: Vec<String>,
 }
 
+/// Story shear and the dead line load the checks use.
+///
+/// Absent `loads` keeps the three legacy fields. A list, even an empty one,
+/// is the whole story: wind and seismic in lb, dead in plf.
+pub fn applied_story(input: &WoodShearwallInput) -> (f64, f64, f64) {
+    let Some(loads) = &input.loads else {
+        return (input.wind_lb, input.seismic_lb, input.dead_plf);
+    };
+    let mut wind = 0.0;
+    let mut seismic = 0.0;
+    let mut dead = 0.0;
+    for load in loads {
+        wind += load.in_unit("wind", "lb", input.length_ft);
+        seismic += load.in_unit("seismic", "lb", input.length_ft);
+        dead += load.in_unit("dead", "plf", input.length_ft);
+    }
+    (wind, seismic, dead)
+}
+
 pub fn evaluate(input: &WoodShearwallInput) -> Result<WoodShearwallResult, CalcError> {
+    let (wind_lb, seismic_lb, dead_plf) = applied_story(input);
+    let input = WoodShearwallInput {
+        wind_lb,
+        seismic_lb,
+        dead_plf,
+        loads: None,
+        ..input.clone()
+    };
+    let input = &input;
     let geom = Geometry {
         length_ft: input.length_ft,
         height_ft: input.height_ft,
