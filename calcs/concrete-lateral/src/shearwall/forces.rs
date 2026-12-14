@@ -31,6 +31,17 @@ pub struct LoadCase {
     pub vu_lb: f64,
     pub mu_lb_in: f64,
     pub cut: OpeningForces,
+    /// Point loads factored to go with this case, (x in, lb): most and
+    /// least compression.
+    pub points_max: Vec<(f64, f64)>,
+    pub points_min: Vec<(f64, f64)>,
+}
+
+impl LoadCase {
+    pub fn point_total(&self, most: bool) -> f64 {
+        let list = if most { &self.points_max } else { &self.points_min };
+        list.iter().map(|(_, p)| p).sum()
+    }
 }
 
 /// Everything the loads settle before any reinforcement is chosen.
@@ -66,6 +77,8 @@ pub struct CheckedSegment {
     pub vu_kips: f64,
     pub mu_kip_ft: f64,
     pub pu_kips: f64,
+    /// Gravity on the segment with this case, most compression, kips.
+    pub gravity_kips: f64,
     pub shear_stress_psi: f64,
     pub sigma_max_psi: f64,
     pub sigma_min_psi: f64,
@@ -187,6 +200,11 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
         } else {
             kind.label().to_string()
         };
+        let factored: Vec<(f64, super::gravity::Factored)> = input
+            .point_loads
+            .iter()
+            .map(|p| (p.x_ft * 12.0, super::gravity::with_lateral(p, kind)))
+            .collect();
         cases.push(LoadCase {
             name,
             kind,
@@ -195,6 +213,8 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
             vu_lb,
             mu_lb_in,
             cut,
+            points_max: factored.iter().map(|(x, f)| (*x, f.max_lb)).collect(),
+            points_min: factored.iter().map(|(x, f)| (*x, f.min_lb)).collect(),
         });
     }
     let mut warnings = warnings;
@@ -336,14 +356,19 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
     let two = input.curtains.count() >= 2;
     let mut segments = Vec::new();
     let mut pier_n = 0;
-    for p in &case.cut.piers {
+    let pu_entered = input.pu_kips.unwrap_or(0.0) * 1000.0;
+    let g_max = super::gravity::on_piers(&case.cut.piers, &case.points_max, pu_entered);
+    let g_min = super::gravity::on_piers(&case.cut.piers, &case.points_min, pu_entered);
+    for (k, p) in case.cut.piers.iter().enumerate() {
         pier_n += 1;
         let length = p.x1 - p.x0;
-        let (flex, shear, axial) = pier_ratios(input, p, length);
+        let (gmax, gmin) = (g_max[k], g_min[k]);
+        let (flex, shear, axial) = pier_ratios(input, p, length, gmax, gmin);
         let hl = (p.y1 - p.y0) / length;
         let wall_pier = is_wall_pier(p, tw);
         let slender = !wall_pier && hl >= 2.0 - 1e-9;
-        let sigma_edge = p.axial.abs() / (length * tw) + 6.0 * p.m / (tw * length * length);
+        let sigma_edge =
+            (gmax + p.axial.abs()).max(0.0) / (length * tw) + 6.0 * p.m.abs() / (tw * length * length);
         let edge_ratio = if wall_pier {
             0.0
         } else {
@@ -381,6 +406,14 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         if curtain_ratio > 1.0 {
             note.push_str(" Two curtains are asked for by 18.10.2.2 and one is provided.");
         }
+        if gmax.abs() > 1e-6 || gmin.abs() > 1e-6 {
+            note.push_str(&format!(
+                " Gravity on this pier: {:.1} kip most, {:.1} kip least ({}); checked with the couple both ways.",
+                gmax / 1000.0,
+                gmin / 1000.0,
+                super::gravity::label_with(case.kind)
+            ));
+        }
         segments.push(CheckedSegment {
             name: format!("Pier {pier_n}"),
             role: "pier".into(),
@@ -390,6 +423,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
             vu_kips: p.v / 1000.0,
             mu_kip_ft: p.m / 12_000.0,
             pu_kips: p.axial / 1000.0,
+            gravity_kips: gmax / 1000.0,
             shear_stress_psi: p.shear_stress,
             sigma_max_psi: p.sigma_max,
             sigma_min_psi: p.sigma_min,
@@ -414,6 +448,17 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         let Some(opening) = opening else {
             continue;
         };
+        // Gravity from point loads over the opening: with the lateral case,
+        // and alone. The strut-and-tie model takes the larger shear.
+        let rects = rects_of(input);
+        let alone: Vec<(f64, f64)> = input
+            .point_loads
+            .iter()
+            .map(|p| (p.x_ft * 12.0, super::gravity::alone(p).0))
+            .collect();
+        let (vg, mg) = super::gravity::on_lintel(lintel, &rects, &case.points_max);
+        let (vg_alone, mg_alone) = super::gravity::on_lintel(lintel, &rects, &alone);
+        let vu_lintel = (lintel.v + vg).max(vg_alone);
         let cover = input.cover_in.unwrap_or(0.0);
         let stm = lintel_stm(LintelStmInput {
             ln: lintel.width,
@@ -445,10 +490,21 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
             } else {
                 0.0
             }),
-            vu: lintel.v,
+            vu: vu_lintel,
             seismic: true,
         });
-        let note = lintel_note(&stm);
+        let mut note = lintel_note(&stm);
+        if vg_alone > 1e-6 || vg > 1e-6 {
+            note.push_str(&format!(
+                " Point loads over the opening add {:.1} kip end shear with the {} case ({:.1} kip-ft simple-span moment) and {:.1} kip alone ({:.1} kip-ft); the model uses Vu = {:.1} kip.",
+                vg / 1000.0,
+                case.kind.label().to_lowercase(),
+                mg / 12_000.0,
+                vg_alone / 1000.0,
+                mg_alone / 12_000.0,
+                vu_lintel / 1000.0
+            ));
+        }
         let name = if opening.name.trim().is_empty() {
             format!("Lintel {}", i + 1)
         } else {
@@ -460,9 +516,10 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
             shape: "coupling beam".into(),
             case: case.name.clone(),
             length_in: lintel.depth,
-            vu_kips: lintel.v / 1000.0,
+            vu_kips: vu_lintel / 1000.0,
             mu_kip_ft: lintel.m / 12_000.0,
             pu_kips: 0.0,
+            gravity_kips: vg_alone.max(vg) / 1000.0,
             shear_stress_psi: lintel.shear_stress,
             sigma_max_psi: lintel.sigma,
             sigma_min_psi: -lintel.sigma,
@@ -746,6 +803,8 @@ fn pier_ratios(
     input: &SpecialWallInput,
     pier: &ses_concrete::wall::PierForce,
     length: f64,
+    g_max: f64,
+    g_min: f64,
 ) -> (f64, f64, f64) {
     let at = |pu: f64| {
         segment_ratios(
@@ -759,9 +818,15 @@ fn pier_ratios(
             pier,
         )
     };
-    let (f1, s1, a1) = at(pier.axial);
-    let (f2, s2, a2) = at(-pier.axial);
-    (f1.max(f2), s1.max(s2), a1.max(a2))
+    // The couple reverses with the load; gravity does not.
+    let mut worst = (0.0_f64, 0.0_f64, 0.0_f64);
+    for g in [g_max, g_min] {
+        for sign in [1.0, -1.0] {
+            let (f, s, a) = at(g + sign * pier.axial);
+            worst = (worst.0.max(f), worst.1.max(s), worst.2.max(a));
+        }
+    }
+    worst
 }
 
 fn segment_ratios(

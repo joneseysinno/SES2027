@@ -66,7 +66,7 @@ pub fn schema() -> Schema {
             .note("Geometry only: height, length, thickness and openings. Openings are measured from the left end and from the base; openings that overlap are refused. Their reinforcement is under Construction."),
         Group::new("loading", "Loading")
             .view("fbd")
-            .note("Add a load from the building, link a diaphragm wall line, or label one and type wind, seismic and earth. Each type is its own case. A diaphragm line is strength level. Cs comes from the design criteria."),
+            .note("Add a load from the building, link a diaphragm wall line, or label one and type wind, seismic and earth. Each type is its own case. A diaphragm line is strength level. Cs comes from the design criteria. Point loads are gravity on the top of the wall (service D, L, Lr, S): they go into every case and get bearing and effective-length checks."),
         Group::new("construction", "Construction")
             .view("section")
             .note("Cover, web reinforcement and the end zones default to the code minimum for this wall, and the sheet shows why. Choose Entered to check bars you typed; an entered design is held to the same limits."),
@@ -151,7 +151,47 @@ pub fn schema() -> Schema {
         .when(weight),
         opt("/pu_kips", "Pu", "loading", "kips", Dim::Force)
             .symbol("Pu")
-            .help("Compression positive. Blank: gravity axial is neglected."),
+            .help("Compression positive, strength level, at the middle of the wall. Blank: no distributed gravity axial. Point loads go below."),
+        InputSpec::new(
+            "/point_loads",
+            "Point loads",
+            "loading",
+            Kind::Table {
+                columns: vec![
+                    InputSpec::new("/name", "Name", "", Kind::Text { multiline: false }),
+                    InputSpec::new("/x_ft", "From left", "", Kind::number(Dim::Length, "ft")),
+                    InputSpec::new("/bearing_in", "Bearing", "", Kind::number(Dim::Length, "in")),
+                    InputSpec::new("/dead_kips", "D", "", Kind::number(Dim::Force, "kips")),
+                    InputSpec::new("/live_kips", "L", "", Kind::number(Dim::Force, "kips")),
+                    InputSpec::new("/roof_live_kips", "Lr", "", Kind::number(Dim::Force, "kips")),
+                    InputSpec::new("/snow_kips", "S", "", Kind::number(Dim::Force, "kips")),
+                ],
+                blank: json!({
+                    "name": "",
+                    "x_ft": 4.0,
+                    "bearing_in": 3.5,
+                    "dead_kips": 0.0,
+                    "live_kips": 0.0,
+                    "roof_live_kips": 0.0,
+                    "snow_kips": 0.0
+                }),
+            },
+        )
+        .help("Concentrated gravity loads on the top of the wall: a girder, beam or post. Service kips by type; the sheet factors them. Bearing is the length along the wall; the load is taken centred on the core.")
+        .code(aci("11.2.3.1", "Effective length for a concentrated load"))
+        .code(aci("22.8.3.2", "Design bearing strength")),
+        choice(
+            "/wall_ends",
+            "Wall ends (for k)",
+            "loading",
+            &[
+                ("restrained", "Braced, restrained at an end (k 0.8)"),
+                ("pinned", "Braced top and bottom (k 1.0)"),
+                ("unbraced", "Not braced (k 2.0)"),
+            ],
+        )
+        .help("For the simplified axial strength under each point load.")
+        .code(aci("Table 11.5.3.2", "Effective length factor k")),
         choice(
             "/cover_condition",
             "Cover condition",
@@ -674,6 +714,40 @@ fn fbd(i: &SpecialWallInput) -> Sketch {
             dir: [0.0, -hw * 0.18],
             text: format!("Pu {p:.1} kip"),
             input: Some("/pu_kips".into()),
+        });
+    }
+    // Point loads: a short tag on the arrow, the amounts in a key below.
+    let mut rows = Vec::new();
+    for (n, p) in i.point_loads.iter().enumerate() {
+        let tag = format!("G{}", n + 1);
+        items.push(Item::Arrow {
+            id: format!("point-{n}"),
+            at: [p.x_ft.clamp(0.0, lw), hw],
+            dir: [0.0, -hw * 0.15],
+            text: tag.clone(),
+            input: Some("/point_loads".into()),
+        });
+        rows.push(vec![
+            tag,
+            if p.name.trim().is_empty() {
+                format!("Point load {}", n + 1)
+            } else {
+                p.name.trim().to_string()
+            },
+            format!("{:.2}", p.x_ft),
+            format!("{:.2}", p.dead_kips),
+            format!("{:.2}", p.live_kips),
+            format!("{:.2}", p.roof_live_kips),
+            format!("{:.2}", p.snow_kips),
+        ]);
+    }
+    if !rows.is_empty() {
+        items.push(Item::Key {
+            id: "point-key".into(),
+            head: ["", "Point load", "x ft", "D k", "L k", "Lr k", "S k"]
+                .map(String::from)
+                .to_vec(),
+            rows,
         });
     }
     items.push(Item::Label {
