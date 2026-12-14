@@ -1,6 +1,6 @@
 //! Scanned sheets: a page that is one picture (a scan, a photo, a print to
 //! PDF of a raster) is turned back into lines, and the lines into a
-//! [`Sheet`] the plan reader already understands (ADR 0049).
+//! [`Sheet`] the plan reader already understands (ADR 0051).
 //!
 //! The steps are the ones a person does with a printed set and a scale:
 //!

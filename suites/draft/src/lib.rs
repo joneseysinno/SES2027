@@ -12,7 +12,7 @@
 //! * `design`: parts and elements made from scratch in the drafting
 //!   window, placed by relationships (ADR 0027).
 //! * `scan`: drawings read from a PDF (CAD or scanned), checked by a
-//!   person, built as things placed by dimensions (ADR 0049).
+//!   person, built as things placed by dimensions (ADR 0051).
 //! * `starters`: example assemblies (the 100 t tapered spreader bar).
 //!
 //! Everything outside `server` and `client` is pure Rust with no I/O, so
@@ -58,7 +58,7 @@ pub mod keys {
     pub fn design(id: impl std::fmt::Display) -> String {
         format!("draft/design/{id}")
     }
-    /// The review of one scanned drawing set (ADR 0049).
+    /// The review of one scanned drawing set (ADR 0051).
     pub fn scan(id: impl std::fmt::Display) -> String {
         format!("draft/scan/{id}")
     }

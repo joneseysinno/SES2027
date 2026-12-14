@@ -1263,7 +1263,7 @@ fn the_tree_hangs_off_the_building_things_and_rickert_draws_the_same() {
     assert_eq!(w.draft.get_tree(&dft, project).unwrap().tree, tree);
 }
 
-/// ADR 0049: a drafter reads a plan PDF, checks some finds, changes one
+/// ADR 0051: a drafter reads a plan PDF, checks some finds, changes one
 /// kind, marks one not structural, builds, and builds again: the walls
 /// keep their things, a find unchecked since loses its thing, and the
 /// finds link to the things they made.

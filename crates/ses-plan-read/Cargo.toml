@@ -13,3 +13,6 @@ lopdf = { workspace = true }
 image = { workspace = true }
 fax = { workspace = true }
 serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

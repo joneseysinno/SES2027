@@ -237,7 +237,7 @@ kind roof
   face front
   face back
 
-# What was read off a drawing set (ADR 0049): it holds the floors, walls,
+# What was read off a drawing set (ADR 0051): it holds the floors, walls,
 # openings and footings a person confirmed, each placed by dimensions from
 # the floor it stands on.
 kind takeoff

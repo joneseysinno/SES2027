@@ -1,6 +1,6 @@
 //! A takeoff: everything structural read off a drawing set, each item a
 //! **find** with the kind the reader thinks it is, how sure it is and why
-//! (ADR 0049). Nothing here is the building. A person checks each find (or
+//! (ADR 0051). Nothing here is the building. A person checks each find (or
 //! changes its kind) and only then are things made from them.
 //!
 //! What is found, per plan view:

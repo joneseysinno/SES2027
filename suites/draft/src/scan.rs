@@ -1,4 +1,4 @@
-//! Drawings read from a PDF (ADR 0049): the review a person does, and the
+//! Drawings read from a PDF (ADR 0051): the review a person does, and the
 //! things made from what they confirmed.
 //!
 //! A scan is one uploaded set. The reader (`ses-plan-read`) proposes

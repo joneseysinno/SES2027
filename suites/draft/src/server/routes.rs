@@ -61,7 +61,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .with_state(service)
 }
 
-// --- drawings read from a PDF (ADR 0049) --------------------------------------
+// --- drawings read from a PDF (ADR 0051) --------------------------------------
 
 #[derive(Deserialize)]
 struct ScanName {

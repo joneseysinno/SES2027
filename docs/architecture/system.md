@@ -243,6 +243,18 @@ making wall lines and `braces` relationships by itself, and staleness when
 a new flow is added into a thing whose check already ran (re-run it, or
 run the project).
 
+## Drawings read from a PDF (ADR 0051)
+
+`ses-plan-read` reads a plan set, CAD or scanned (a scan is vectorized into
+the same strokes first), into a takeoff of finds. `suite-draft` keeps the
+review on the graph: set (`scan`) > view (`scan_view`) > find (`scan_find`),
+the find's kind a `scan.is` edge to the kind library, the reader's guess a
+`scan.proposed` edge, the person who ticked it `scan.checked_by`. Build
+makes one `takeoff` thing and places only the ticked finds on faces
+(storeys on the diaphragm below's top, footings under, stem walls on
+footings, openings on a wall's front or right face). `scan.made` keeps a
+thing's id across rebuilds. Screen: Drafting > Read drawings (PDF).
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

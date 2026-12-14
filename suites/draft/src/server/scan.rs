@@ -1,10 +1,10 @@
-//! Drawings read from a PDF, on the graph (ADR 0049).
+//! Drawings read from a PDF, on the graph (ADR 0051).
 //!
 //! | node (space) | record | edges (this role, other role) |
 //! |---|---|---|
-//! | set (`scan`, 51) | name, when, pages, edits | `scan.of` (scan, project) |
-//! | view (`scan_view`, 52) | sheet, title, scale, source, size, notes, lines | `scan.view` (view, scan) attr `order` |
-//! | find (`scan_find`, 53) | key, confidence, why, shape, numbers, status | `scan.find` (find, view) attr `order`; `scan.is` (find, kind); `scan.proposed` (find, kind); `scan.in` (find, host); `scan.checked_by` (find, person); `scan.made` (find, thing) |
+//! | set (`scan`, 52) | name, when, pages, edits | `scan.of` (scan, project) |
+//! | view (`scan_view`, 53) | sheet, title, scale, source, size, notes, lines | `scan.view` (view, scan) attr `order` |
+//! | find (`scan_find`, 54) | key, confidence, why, shape, numbers, status | `scan.find` (find, view) attr `order`; `scan.is` (find, kind); `scan.proposed` (find, kind); `scan.in` (find, host); `scan.checked_by` (find, person); `scan.made` (find, thing) |
 //!
 //! A find's kind is never a field: it is the `scan.is` edge to the kind's
 //! node in the kind library, so changing a find's kind is relinking it.

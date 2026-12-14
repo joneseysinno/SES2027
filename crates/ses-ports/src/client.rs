@@ -203,6 +203,49 @@ impl ApiClient {
         self.send(Method::DELETE, path, None).await.map(|_| ())
     }
 
+    /// POST a file as it is (a PDF, a picture), answered with JSON.
+    pub async fn post_bytes<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<T, ApiError> {
+        let access = self.tokens().map(|t| t.access);
+        let url = format!("{}{}", self.base_url(), path);
+        let send = |access: Option<String>| {
+            let mut request = self
+                .inner
+                .http
+                .request(Method::POST, url.clone())
+                .header(reqwest::header::CONTENT_TYPE, content_type.to_string())
+                .body(bytes.clone());
+            if let Some(token) = access.filter(|t| !t.is_empty()) {
+                request = request.bearer_auth(token);
+            }
+            request.send()
+        };
+        let mut response = send(access.clone()).await.map_err(ApiError::network)?;
+        if response.status().as_u16() == 401 && self.tokens().is_some() {
+            {
+                let _one_at_a_time = self.inner.refreshing.lock().await;
+                if self.tokens().map(|t| t.access) == access {
+                    self.refresh().await?;
+                }
+            }
+            response = send(self.tokens().map(|t| t.access)).await.map_err(ApiError::network)?;
+        }
+        if !response.status().is_success() {
+            let status = response.status().as_u16();
+            let text = response.text().await.unwrap_or_default();
+            let message = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|v| v.get("error").and_then(|e| e.as_str().map(str::to_string)))
+                .unwrap_or_else(|| format!("The server answered {status}."));
+            return Err(ApiError { status, message });
+        }
+        decode(response).await
+    }
+
     pub async fn get_bytes(&self, path: &str) -> Result<Vec<u8>, ApiError> {
         let response = self.send(Method::GET, path, None).await?;
         response
