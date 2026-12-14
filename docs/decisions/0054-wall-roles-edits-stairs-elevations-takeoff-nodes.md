@@ -1,4 +1,4 @@
-# 0053 Walls say what they do, finds can be moved, stairs and elevations are read, and the takeoff is drawn as nodes
+# 0054 Walls say what they do, finds can be moved, stairs and elevations are read, and the takeoff is drawn as nodes
 
 Status: Proposed 2026-12-14
 Context: aj, after the first Anderson proposal (ADR 0052):

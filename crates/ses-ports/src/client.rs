@@ -94,7 +94,13 @@ impl ApiClient {
             password: password.to_string(),
         };
         let response = self
-            .send_once(Method::POST, "/api/auth/login", Some(encode(&body)?), None)
+            .send_once(
+                Method::POST,
+                "/api/auth/login",
+                Some(encode(&body)?),
+                None,
+                None,
+            )
             .await?;
         let login: LoginResponse = decode(response).await?;
         self.set_tokens(Some(login.tokens));
@@ -128,6 +134,7 @@ impl ApiClient {
                 "/api/auth/refresh",
                 Some(encode(&body)?),
                 None,
+                None,
             )
             .await
         {
@@ -156,7 +163,7 @@ impl ApiClient {
 
     /// GET with no bearer token and no refresh retry. Used for public/dev probes.
     pub async fn get_public<T: DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
-        decode(self.send_once(Method::GET, path, None, None).await?).await
+        decode(self.send_once(Method::GET, path, None, None, None).await?).await
     }
 
     pub async fn post<B: Serialize, T: DeserializeOwned>(
@@ -165,6 +172,20 @@ impl ApiClient {
         body: &B,
     ) -> Result<T, ApiError> {
         decode(self.send(Method::POST, path, Some(encode(body)?)).await?).await
+    }
+
+    /// POST raw bytes (a file). `content_type` is sent as-is, not JSON.
+    pub async fn post_raw<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        content_type: &str,
+        bytes: Vec<u8>,
+    ) -> Result<T, ApiError> {
+        decode(
+            self.send_typed(Method::POST, path, Some(bytes), Some(content_type))
+                .await?,
+        )
+        .await
     }
 
     /// POST for endpoints that answer `204 No Content`.
@@ -261,9 +282,25 @@ impl ApiClient {
         path: &str,
         body: Option<Vec<u8>>,
     ) -> Result<reqwest::Response, ApiError> {
+        self.send_typed(method, path, body, None).await
+    }
+
+    async fn send_typed(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Vec<u8>>,
+        content_type: Option<&str>,
+    ) -> Result<reqwest::Response, ApiError> {
         let access = self.tokens().map(|t| t.access);
         match self
-            .send_once(method.clone(), path, body.clone(), access.as_deref())
+            .send_once(
+                method.clone(),
+                path,
+                body.clone(),
+                access.as_deref(),
+                content_type,
+            )
             .await
         {
             Err(e) if e.status == 401 && self.tokens().is_some() => {
@@ -277,7 +314,8 @@ impl ApiClient {
                     }
                 }
                 let access = self.tokens().map(|t| t.access);
-                self.send_once(method, path, body, access.as_deref()).await
+                self.send_once(method, path, body, access.as_deref(), content_type)
+                    .await
             }
             other => other,
         }
@@ -289,6 +327,7 @@ impl ApiClient {
         path: &str,
         body: Option<Vec<u8>>,
         access: Option<&str>,
+        content_type: Option<&str>,
     ) -> Result<reqwest::Response, ApiError> {
         let url = format!("{}{}", self.base_url(), path);
         let mut request = self.inner.http.request(method, url);
@@ -297,7 +336,10 @@ impl ApiClient {
         }
         if let Some(bytes) = body {
             request = request
-                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(
+                    reqwest::header::CONTENT_TYPE,
+                    content_type.unwrap_or("application/json"),
+                )
                 .body(bytes);
         }
         let response = request.send().await.map_err(ApiError::network)?;

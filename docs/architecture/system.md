@@ -277,7 +277,7 @@ footings, joist bays, headers, ridge beam and rafters
 draws S-1 foundation, framing per floor, roof framing and schedules
 (`suite_draft::scan::sheets`).
 
-ADR 0053 adds a wall's roles (bearing, shear, non-structural: a person's
+ADR 0054 adds a wall's roles (bearing, shear, non-structural: a person's
 ticks over the reader's guess), moved finds and typed-over values on the
 review (`FindPick.roles`, `moved`, `set`), stairs (stringers, a footing at
 the foot, the opening's header and trimmers), heads and sills from the
