@@ -9,6 +9,7 @@
 
 mod design;
 pub(crate) mod forces;
+pub(crate) mod gravity;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -26,7 +27,7 @@ pub use design::DesignView;
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(5, 1, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(6, 0, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -252,6 +253,57 @@ pub struct OpeningInput {
     pub hook_spacing_in: f64,
 }
 
+/// A concentrated gravity load on the top of the wall: a girder, beam or
+/// post bearing on the core. Service kips per type; the sheet factors them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PointLoadInput {
+    #[serde(default)]
+    pub name: String,
+    /// Centre of the bearing from the left end, ft.
+    pub x_ft: f64,
+    /// Bearing length along the wall, in.
+    #[serde(default = "bearing_len")]
+    pub bearing_in: f64,
+    /// Bearing depth across the wall, in. Absent: the full core.
+    #[serde(default)]
+    pub bearing_depth_in: Option<f64>,
+    #[serde(default)]
+    pub dead_kips: f64,
+    #[serde(default)]
+    pub live_kips: f64,
+    #[serde(default)]
+    pub roof_live_kips: f64,
+    #[serde(default)]
+    pub snow_kips: f64,
+}
+
+fn bearing_len() -> f64 {
+    3.5
+}
+
+/// How the wall is held at its top and bottom, for k in 11.5.3.1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum WallEnds {
+    /// Braced top and bottom, restrained against rotation at one or both ends: k = 0.8.
+    Restrained,
+    /// Braced top and bottom, free to rotate at both ends: k = 1.0.
+    #[default]
+    Pinned,
+    /// Not braced against lateral translation: k = 2.0.
+    Unbraced,
+}
+
+impl WallEnds {
+    pub fn k(self) -> f64 {
+        match self {
+            WallEnds::Restrained => 0.8,
+            WallEnds::Pinned => 1.0,
+            WallEnds::Unbraced => 2.0,
+        }
+    }
+}
+
 fn two_bars() -> f64 {
     2.0
 }
@@ -334,6 +386,12 @@ pub struct SpecialWallInput {
     /// Gravity axial, compression positive. Absent: zero.
     #[serde(default)]
     pub pu_kips: Option<f64>,
+    /// Concentrated gravity loads on the top of the wall.
+    #[serde(default)]
+    pub point_loads: Vec<PointLoadInput>,
+    /// End conditions for the simplified axial check under a point load.
+    #[serde(default)]
+    pub wall_ends: WallEnds,
 }
 
 impl Default for SpecialWallInput {
@@ -408,6 +466,8 @@ impl SpecialWallInput {
             cs: 0.15,
             unit_weight_pcf: 150.0,
             pu_kips: None,
+            point_loads: Vec::new(),
+            wall_ends: WallEnds::Pinned,
         }
     }
 
@@ -468,6 +528,8 @@ impl SpecialWallInput {
             cs: 0.1,
             unit_weight_pcf: 150.0,
             pu_kips: None,
+            point_loads: Vec::new(),
+            wall_ends: WallEnds::Pinned,
         }
     }
 }
@@ -514,6 +576,10 @@ pub struct SegmentView {
     pub vu_kips: f64,
     pub mu_kip_ft: f64,
     pub pu_kips: f64,
+    /// Gravity on the segment, kips: pier axial (entered Pu and point
+    /// loads), or a lintel's end shear from point loads over its opening.
+    #[serde(default)]
+    pub gravity_kips: f64,
     pub shear_stress_psi: f64,
     pub sigma_max_psi: f64,
     pub sigma_min_psi: f64,
@@ -602,6 +668,28 @@ impl StmView {
     }
 }
 
+/// The local checks under one point load.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PointLoadView {
+    pub name: String,
+    pub x_ft: f64,
+    /// Gravity combination that governs, and its force.
+    pub combo: String,
+    pub pu_kips: f64,
+    /// Entered wall axial inside the effective length, kips.
+    pub pu_wall_kips: f64,
+    /// 11.2.3.1 effective length, in.
+    pub be_in: f64,
+    pub phi_pn_kips: f64,
+    pub axial_ratio: f64,
+    pub bearing_in: f64,
+    pub depth_in: f64,
+    pub root: f64,
+    pub phi_bn_kips: f64,
+    pub bearing_ratio: f64,
+    pub near_opening: bool,
+}
+
 /// One force of a load case, as the free body diagram draws it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ForceView {
@@ -645,6 +733,9 @@ pub struct SpecialWallResult {
     pub design: DesignView,
     pub combos: Vec<ComboView>,
     pub segments: Vec<SegmentView>,
+    /// Bearing and effective-length checks under each point load.
+    #[serde(default)]
+    pub point_loads: Vec<PointLoadView>,
     pub steps: Vec<Step>,
 }
 
@@ -715,7 +806,28 @@ pub fn evaluate(
         combos.push(view);
     }
     let segments: Vec<SegmentView> = checked.iter().map(segment_view).collect();
-    let gov = governing_of(&combos, &segments, loads.full_section, &design);
+    let local = gravity::local_checks(i, &forces::rects_of(i));
+    steps.extend(point_steps(8 + answer.combos.len(), i, &local));
+    let point_loads: Vec<PointLoadView> = local
+        .iter()
+        .map(|c| PointLoadView {
+            name: c.name.clone(),
+            x_ft: c.x_in / 12.0,
+            combo: c.combo.into(),
+            pu_kips: c.pu_lb / 1000.0,
+            pu_wall_kips: c.pu_wall_lb / 1000.0,
+            be_in: c.be_in,
+            phi_pn_kips: c.axial.phi_pn / 1000.0,
+            axial_ratio: c.axial.ratio,
+            bearing_in: c.bearing.a1 / c.depth_in.max(1e-9),
+            depth_in: c.depth_in,
+            root: c.bearing.root,
+            phi_bn_kips: c.bearing.phi_bn / 1000.0,
+            bearing_ratio: c.bearing.ratio,
+            near_opening: c.near_opening,
+        })
+        .collect();
+    let gov = governing_of(&combos, &segments, loads.full_section, &design, &point_loads);
     let passes = gov.iter().all(|g| g.ok);
     let cases = loads
         .cases
@@ -756,6 +868,7 @@ pub fn evaluate(
         design,
         combos,
         segments,
+        point_loads,
         steps,
     })
 }
@@ -770,6 +883,7 @@ fn segment_view(s: &CheckedSegment) -> SegmentView {
         vu_kips: s.vu_kips,
         mu_kip_ft: s.mu_kip_ft,
         pu_kips: s.pu_kips,
+        gravity_kips: s.gravity_kips,
         shear_stress_psi: s.shear_stress_psi,
         sigma_max_psi: s.sigma_max_psi,
         sigma_min_psi: s.sigma_min_psi,
@@ -793,6 +907,7 @@ pub fn governing(result: &SpecialWallResult) -> Vec<Governing> {
         &result.segments,
         result.full_section,
         &result.design,
+        &result.point_loads,
     )
 }
 
@@ -801,6 +916,7 @@ fn governing_of(
     segments: &[SegmentView],
     full_section: bool,
     design: &DesignView,
+    points: &[PointLoadView],
 ) -> Vec<Governing> {
     let mut shear = segments
         .iter()
@@ -810,9 +926,11 @@ fn governing_of(
         .iter()
         .map(|s| s.flexure_ratio)
         .fold(0.0_f64, f64::max);
+    // Bearing and the wall under a point load are axial checks.
     let mut axial = segments
         .iter()
         .map(|s| s.axial_ratio)
+        .chain(points.iter().map(|p| p.axial_ratio.max(p.bearing_ratio)))
         .fold(0.0_f64, f64::max);
     let mut reinf = segments
         .iter()
@@ -881,11 +999,30 @@ fn problem(i: &SpecialWallInput, loads: &forces::Loads) -> WallProblem {
         demands: loads
             .cases
             .iter()
-            .map(|c| Demand {
-                name: c.name.clone(),
-                pu_lb: loads.pu_lb,
-                mu_lb_in: c.mu_lb_in,
-                vu_lb: c.vu_lb,
+            .flat_map(|c| {
+                if i.point_loads.is_empty() {
+                    return vec![Demand {
+                        name: c.name.clone(),
+                        pu_lb: loads.pu_lb,
+                        mu_lb_in: c.mu_lb_in,
+                        vu_lb: c.vu_lb,
+                    }];
+                }
+                // Point loads: most and least compression with this case.
+                // Their in-plane moment about the middle adds to the lateral one.
+                let lw = i.lw_ft * 12.0;
+                [(true, "most gravity"), (false, "least gravity")]
+                    .into_iter()
+                    .map(|(most, tag)| {
+                        let pts = if most { &c.points_max } else { &c.points_min };
+                        Demand {
+                            name: format!("{}, {tag}", c.name),
+                            pu_lb: loads.pu_lb + c.point_total(most),
+                            mu_lb_in: c.mu_lb_in + gravity::moment_about_middle(pts, lw),
+                            vu_lb: c.vu_lb,
+                        }
+                    })
+                    .collect()
             })
             .collect(),
     }
@@ -1019,10 +1156,10 @@ fn combo_steps(
             axial_cap / 1000.0
         ),
         Some(chk(c.axial_ratio <= 1.0, "Pu / φPn", c.axial_ratio)),
-        if i.pu_kips.unwrap_or(0.0).abs() < 1e-9 {
+        if i.pu_kips.unwrap_or(0.0).abs() < 1e-9 && i.point_loads.is_empty() {
             "Gravity axial is neglected. Out-of-plane flexure and gravity axial are another sheet. Overturning axial in the piers beside an opening is calculated with the openings."
         } else {
-            "Pu is the axial entered here, or carried on the diaphragm. Overturning axial beside an opening is separate, on the pier steps."
+            "Pu is the axial entered here (or carried on the diaphragm) plus the point loads, factored with this case: most and least compression are separate combinations. Overturning axial beside an opening is separate, on the pier steps."
         },
     );
     let shear = step(
@@ -1433,13 +1570,33 @@ fn load_step(i: &SpecialWallInput, l: &forces::Loads) -> Step {
     } else {
         "Wall self-weight is not included.".into()
     };
+    for (n, p) in i.point_loads.iter().enumerate() {
+        lines.push(format!(
+            "{}: D {:.2}, L {:.2}, Lr {:.2}, S {:.2} kip at {:.2} ft",
+            if p.name.trim().is_empty() {
+                format!("Point load {}", n + 1)
+            } else {
+                p.name.trim().to_string()
+            },
+            p.dead_kips,
+            p.live_kips,
+            p.roof_live_kips,
+            p.snow_kips,
+            p.x_ft
+        ));
+    }
     let basis = if i.load_source == LoadSource::Diaphragm {
         format!("{} ", l.notes.join(" "))
     } else {
         String::new()
     };
     let note = format!(
-        "{weight} Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic.",
+        "{weight} Wind, seismic and earth are separate cases: each is a strength-level force, none is combined with another, and every case is checked on its own. A typed force is not divided. A diaphragm reaction is ASD and is divided by 0.6 for wind or 0.7 for seismic.{}",
+        if i.point_loads.is_empty() {
+            ""
+        } else {
+            " Point loads are service loads, factored with each case for the most compression (1.2D + 0.5L + 0.2S with seismic; 1.2D + 0.5L + 0.5(Lr or S) with wind) and the least (0.9D). The 0.5 on L is the ASCE 7 exception for L₀ ≤ 100 psf; Ev is not added. Their in-plane moment about the middle of the wall is added to the lateral moment. Each pier takes the loads above it, and a load over an opening splits to the piers beside it by the lever rule."
+        }
     );
     step(
         "6",
@@ -1455,6 +1612,83 @@ fn load_step(i: &SpecialWallInput, l: &forces::Loads) -> Step {
         None,
         &note,
     )
+}
+
+/// Under each point load: the wall length that carries it and its axial
+/// strength (11.2.3.1, 11.5.3.1), then bearing (22.8).
+fn point_steps(n: usize, i: &SpecialWallInput, checks: &[gravity::LocalCheck]) -> Vec<Step> {
+    let mut out = Vec::new();
+    for (k, c) in checks.iter().enumerate() {
+        let spacing = c
+            .spacing_in
+            .map(|s| format!("{s:.1} in to the next load"))
+            .unwrap_or_else(|| "no other load".into());
+        let mut note = format!(
+            "Gravity alone, {}. The load is taken centred on the core: a beam pocket at one face puts the resultant outside the middle third, and that is an out-of-plane design. k = {:.1} ({}); ℓc = {:.1} ft.",
+            c.combo,
+            c.k,
+            match i.wall_ends {
+                WallEnds::Restrained => "braced, restrained against rotation at an end",
+                WallEnds::Pinned => "braced top and bottom, free to rotate",
+                WallEnds::Unbraced => "not braced against sway",
+            },
+            c.lc_in / 12.0
+        );
+        if c.near_opening {
+            note.push_str(" An opening is inside the effective length: the pier and lintel steps carry this load too.");
+        }
+        out.push(step(
+            &format!("{n}.{}", 2 * k + 1),
+            format!("{} — wall under the load", c.name),
+            vec![
+                aci("11.2.3.1", "Effective length for a concentrated load"),
+                aci("11.5.3.1", "Simplified axial strength of a wall"),
+                aci("Table 11.5.3.2", "Effective length factor k"),
+            ],
+            "be = min(b + 4 tw, spacing); φPn = 0.65 · 0.55 f′c be tw [1 − (k ℓc / 32 tw)²]",
+            &format!(
+                "b = {:.1} in, tw = {:.1} in, {spacing}; be = {:.1} in. Pu = {:.2} + {:.2} kip (entered Pu over be) at x = {:.2} ft",
+                c.bearing.a1 / c.depth_in.max(1e-9),
+                i.tw_in,
+                c.be_in,
+                c.pu_lb / 1000.0,
+                c.pu_wall_lb / 1000.0,
+                c.x_in / 12.0
+            ),
+            &format!(
+                "φPn = {:.1} kip (slenderness term {:.3})",
+                c.axial.phi_pn / 1000.0,
+                c.axial.slender
+            ),
+            Some(chk(c.axial.ratio <= 1.0, "Pu / φPn", c.axial.ratio)),
+            &note,
+        ));
+        out.push(step(
+            &format!("{n}.{}", 2 * k + 2),
+            format!("{} — bearing", c.name),
+            vec![
+                aci("22.8.3.2", "Design bearing strength"),
+                aci("Table 21.2.1", "φ = 0.65 for bearing"),
+            ],
+            "φBn = 0.65 · min(√(A2/A1), 2) · 0.85 f′c A1",
+            &format!(
+                "A1 = {:.1} × {:.1} = {:.1} in², A2 = {:.1} in², √(A2/A1) = {:.2}",
+                c.bearing.a1 / c.depth_in.max(1e-9),
+                c.depth_in,
+                c.bearing.a1,
+                c.bearing.a2,
+                c.bearing.root
+            ),
+            &format!(
+                "φBn = {:.1} kip, Pu = {:.2} kip",
+                c.bearing.phi_bn / 1000.0,
+                c.pu_lb / 1000.0
+            ),
+            Some(chk(c.bearing.ratio <= 1.0, "Pu / φBn", c.bearing.ratio)),
+            "A2 grows the same amount on every side of A1 (a 1:2 frustum inside the wall), so a bearing as deep as the core gets no increase. A steel bearing plate is its own design.",
+        ));
+    }
+    out
 }
 
 fn segment_steps(i: &SpecialWallInput, segments: &[CheckedSegment]) -> Vec<Step> {

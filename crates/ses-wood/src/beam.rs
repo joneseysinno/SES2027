@@ -462,6 +462,10 @@ pub struct WoodBeamResult {
     /// Unfactored reactions for a post or footing below.
     pub link_left: CaseLoads,
     pub link_right: CaseLoads,
+    /// The larger end, case by case: what the beam passes down a force flow
+    /// to the post, trimmer or footing under either end.
+    #[serde(default)]
+    pub link: CaseLoads,
     pub ratio: f64,
     pub passes: bool,
     pub notes: Vec<String>,
@@ -882,6 +886,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     let lc = [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive];
     let link_left = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.left, 0.0, 0.0)).collect());
     let link_right = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.right, 0.0, 0.0)).collect());
+    let link = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, if r.left.abs() >= r.right.abs() { r.left } else { r.right }, 0.0, 0.0)).collect());
 
     // Notes an engineer should see.
     if let Some(p) = product
@@ -919,6 +924,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
         steps,
         link_left,
         link_right,
+        link,
         ratio,
         passes: ratio <= 1.0,
         notes,

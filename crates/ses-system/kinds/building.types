@@ -3,7 +3,9 @@
 # method that checks it; a role with no method is drawn and scheduled only.
 # `wall_stud` checks sawn studs and reads the stud's height. `wood.beam`
 # checks wood headers, ridges and beams (NDS); `beam` stays for rafters
-# and CFS headers. `cfs_stud` is
+# and CFS headers. Wood kings, trimmers and posts are `wood.column` (NDS),
+# a concrete column `concrete.column` (ACI); CFS kings and trimmers stay on
+# the multi-material `column` aid. `cfs_stud` is
 # not written yet (the CFS table is deferred): its slots show as not run.
 # A feed ending in `low` is harder on the check when it is smaller (a
 # shorter wall resists the same force). When one sheet covers several
@@ -45,11 +47,13 @@ type wall/wood-2x6-16
     checked-by wood.beam
     feed /span_ft span
   role $king member/column/king
-    checked-by column
+    checked-by wood.column
     feed /loads flow.force
+    feed /height_ft size.z
   role $trimmer member/column/trimmer
-    checked-by column
+    checked-by wood.column
     feed /loads flow.force
+    feed /height_ft size.z
   role $opening void/opening
   role $wall wall
     checked-by wood_shearwall
@@ -90,8 +94,19 @@ type beam/engineered
 type post-line
   name Post line
   role $post member/column/post
-    checked-by column
+    checked-by wood.column
     feed /loads flow.force
+    feed /height_ft size.z
+  role $footing support/footing
+    checked-by foundation
+    feed /loads flow.force
+
+type column/concrete
+  name Concrete column
+  role $column member/column
+    checked-by concrete.column
+    feed /loads flow.force
+    feed /height_ft size.z
   role $footing support/footing
     checked-by foundation
     feed /loads flow.force

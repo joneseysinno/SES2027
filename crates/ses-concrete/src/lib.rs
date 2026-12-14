@@ -2,6 +2,7 @@
 
 pub mod axial;
 pub mod beam;
+pub mod column;
 pub mod detailing;
 pub mod flexure;
 pub mod rebar;

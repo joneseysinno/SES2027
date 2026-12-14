@@ -16,6 +16,8 @@ use crate::groups::SheetGroup;
 
 use super::concrete_beam::ConcreteBeamWorkbench;
 use super::wood_beam::WoodBeamWorkbench;
+use super::wood_column::WoodColumnWorkbench;
+use super::concrete_column::ConcreteColumnWorkbench;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
@@ -355,6 +357,16 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodBeamWorkbench { key: "{key}", seed } }
+        }
+        calc_members::wood_column::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { WoodColumnWorkbench { key: "{key}", seed } }
+        }
+        calc_members::concrete_column::ID => {
+            let seed = seeded.cloned();
+            let key = run_key(seeded);
+            rsx! { ConcreteColumnWorkbench { key: "{key}", seed } }
         }
         other => rsx! {
             Page { title: "Unknown calculator",

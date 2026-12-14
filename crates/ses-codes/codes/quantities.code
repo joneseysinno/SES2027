@@ -219,6 +219,8 @@ q wood.kf | | Format conversion factor (LRFD)
 q wood.lambda | | Time effect factor (LRFD)
 q wood.rb | | Slenderness ratio for bending members
 q wood.le | in | Effective length
+q wood.ke | | Buckling length coefficient of a column
+q wood.kf_builtup | | Stability coefficient of a built-up column
 q wood.width | in | Dressed or nominal width (depth) of a member
 q wood.thickness | in | Dressed or nominal thickness (breadth) of a member
 q wood.fv_actual | psi | Actual shear stress parallel to grain

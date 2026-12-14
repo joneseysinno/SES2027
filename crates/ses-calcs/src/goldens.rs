@@ -188,6 +188,77 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
         }
+        "wood.column" => {
+            use ses_check::{CaseLoad, CaseLoads, LoadCase};
+            use ses_wood::column::{Base, ColumnKind, Ends, Ply, Post, WoodColumnInput};
+            // A (3) 2x6 trimmer pack in a sheathed wall under a header's
+            // reaction, as a force flow delivers it.
+            out.push(Case::new(
+                "built_up_trimmer_from_flow",
+                to(WoodColumnInput {
+                    height_ft: 9.0,
+                    sheathed: true,
+                    kind: ColumnKind::BuiltUp,
+                    plies: 3.0,
+                    ply: Ply::P2x6,
+                    base: Base::SpfPlate,
+                    loads: CaseLoads::new(vec![
+                        CaseLoad::new(LoadCase::Dead, 2_400.0, 0.0, 0.0),
+                        CaseLoad::new(LoadCase::Live, 2_800.0, 0.0, 0.0),
+                        CaseLoad::new(LoadCase::Snow, 3_100.0, 0.0, 0.0),
+                    ]),
+                    areas: vec![],
+                    ..WoodColumnInput::default()
+                }),
+            ));
+            // A 12 ft 6x6 porch post with a beam on one side of its cap and
+            // wind on its face, on a concrete pier.
+            out.push(Case::new(
+                "timber_post_eccentric_wind",
+                to(WoodColumnInput {
+                    height_ft: 12.0,
+                    ends: Ends::Pinned,
+                    kind: ColumnKind::Sawn,
+                    post: Post::P6x6,
+                    ecc_in: 2.0,
+                    wind_psf: 30.0,
+                    wind_width_ft: 2.0,
+                    ..WoodColumnInput::default()
+                }),
+            ));
+        }
+        "concrete.column" => {
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_concrete::Bar;
+            use ses_concrete::column::{ConcreteColumnInput, Shape, Transverse};
+            // An 18 ft slender 14 x 14 at the office f'c, single curvature.
+            out.push(Case::new(
+                "slender_14x14",
+                to(ConcreteColumnInput { height_ft: 18.0, b_in: 14.0, h_in: 14.0, bars_b: 3.0, bars_h: 3.0, ..ConcreteColumnInput::default() }),
+            ));
+            // A round spiral column with wind moments in a sway frame.
+            let mut wind = TypedLoad::entered("Top");
+            wind.x_ft = Some(12.0);
+            wind.cases = vec![CaseAmount::new("dead", 3_000.0, "ft·lb"), CaseAmount::new("wind", 25_000.0, "ft·lb")];
+            out.push(Case::new(
+                "round_spiral_sway_wind",
+                to(ConcreteColumnInput {
+                    height_ft: 12.0,
+                    k: 1.3,
+                    sway: true,
+                    shape: Shape::Round,
+                    dia_in: 18.0,
+                    bar: Bar::N7,
+                    bars_round: 8.0,
+                    transverse: Transverse::Spiral,
+                    tie: Bar::N3,
+                    tie_spacing_in: 2.5,
+                    fc: 4_000.0,
+                    moments: vec![wind],
+                    ..ConcreteColumnInput::default()
+                }),
+            ));
+        }
         "wall_stud" => {
             // A 2x4 SPF stud in a 10 ft wall under a floor and a roof.
             use ses_wood::{Nominal, Species, stud::StudInput};
@@ -340,6 +411,21 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             heavy.tw_in = 12.0;
             heavy.loads[0].kips = 25.0;
             out.push(Case::new("twelve_inch_two_curtains", to(heavy)));
+            // A girder over the window and a post near the right end: gravity
+            // reaches the lintel and piers, with bearing and 11.2.3.1 under each.
+            let mut girder = SpecialWallInput::starter();
+            let point = |name: &str, x: f64, b: f64, d: f64, l: f64, s: f64| calc_concrete_lateral::PointLoadInput {
+                name: name.into(),
+                x_ft: x,
+                bearing_in: b,
+                bearing_depth_in: None,
+                dead_kips: d,
+                live_kips: l,
+                roof_live_kips: 0.0,
+                snow_kips: s,
+            };
+            girder.point_loads = vec![point("Girder", 6.0, 5.5, 4.0, 6.0, 0.0), point("Post", 11.5, 3.5, 2.0, 0.0, 3.0)];
+            out.push(Case::new("icf_point_loads", to(girder)));
         }
         "building_criteria" => {
             // SDC D, light-frame wood with flexible diaphragms: footnote g.

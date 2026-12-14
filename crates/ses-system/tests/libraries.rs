@@ -139,6 +139,17 @@ fn the_building_types_read_and_name_known_kinds() {
     let lintel = masonry.roles.iter().find(|r| r.name == "$lintel").unwrap();
     assert_eq!(lintel.checked_by.as_deref(), Some("concrete.beam"));
     assert_eq!(lintel.feeds[0].source, "span");
+    // Columns: wood kings, trimmers and posts on the NDS column check, fed
+    // the load from above and their own height; a concrete column on ACI.
+    for (t, role) in [("wall/wood-2x6-16", "$king"), ("wall/wood-2x6-16", "$trimmer"), ("post-line", "$post")] {
+        let r = types.iter().find(|x| x.id == t).unwrap().roles.iter().find(|r| r.name == role).unwrap();
+        assert_eq!(r.checked_by.as_deref(), Some("wood.column"), "{t} {role}");
+        assert!(r.feeds.iter().any(|f| f.source == "flow.force"));
+        assert!(r.feeds.iter().any(|f| f.source == "size.z"));
+    }
+    let concrete = types.iter().find(|t| t.id == "column/concrete").unwrap();
+    let col = concrete.roles.iter().find(|r| r.name == "$column").unwrap();
+    assert_eq!(col.checked_by.as_deref(), Some("concrete.column"));
 }
 
 #[test]

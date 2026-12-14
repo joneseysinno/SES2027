@@ -47,6 +47,9 @@ pub fn LoadEntries(
     span_ft: f64,
     #[props(default)] show_width: bool,
     #[props(default)] show_height: bool,
+    /// Header of the height column ("Height (ft)" when not given): a
+    /// column's tributary rows use it for the length.
+    #[props(default)] height_label: Option<String>,
     #[props(default)] show_x: bool,
     #[props(default)] show_ends: bool,
     #[props(default)] places: Vec<LoadPlaceOpt>,
@@ -218,7 +221,7 @@ pub fn LoadEntries(
                                 if show_width { th { "Width (ft)" } }
                                 if show_x { th { "x (ft)" } }
                                 if show_ends { th { "From" } th { "To" } }
-                                if show_height { th { "Height (ft)" } }
+                                if show_height { th { {height_label.clone().unwrap_or_else(|| "Height (ft)".into())} } }
                                 for col in columns.iter() {
                                     th {
                                         if col.unit.is_empty() { "{col.label}" } else { "{col.label} ({col.unit})" }

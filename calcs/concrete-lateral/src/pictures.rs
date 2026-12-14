@@ -71,6 +71,10 @@ fn dot(id: impl Into<String>, x: f64, y: f64, d: f64) -> Item {
     }
 }
 
+fn gravity(v: f64) -> String {
+    if v.abs() < 0.05 { "–".into() } else { format!("{v:.1}") }
+}
+
 fn kip(v: f64) -> String {
     format!("{:.1} k", v.abs())
 }
@@ -80,10 +84,14 @@ pub fn result_views(i: &SpecialWallInput, r: &SpecialWallResult) -> Vec<View> {
     let designed = i.with_design(&r.design);
     let i = &designed;
     let mut out = Vec::new();
-    if !r.segments.is_empty() {
+    if !r.segments.is_empty() || !r.point_loads.is_empty() {
         out.push(View {
             id: "opening-forces".into(),
-            title: "Forces and stresses at the openings".into(),
+            title: if r.segments.is_empty() {
+                "Point loads on the wall".into()
+            } else {
+                "Forces and stresses at the openings".into()
+            },
             sketch: opening_forces(i, r),
         });
     }
@@ -202,6 +210,7 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
                 } else {
                     "0".into()
                 },
+                gravity(s.gravity_kips),
                 format!("{:.1}", s.mu_kip_ft),
                 format!("{:.0}", s.shear_stress_psi),
                 format!("{:+.0} / {:+.0}", s.sigma_min_psi, s.sigma_max_psi),
@@ -224,10 +233,17 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
             items.push(arrow(format!("lv0-{n}"), [x0, y0 + d], [0.0, -u * 0.5], String::new()));
             items.push(arrow(format!("lv1-{n}"), [x1, y1 - d], [0.0, u * 0.5], String::new()));
             let t = fs.min((y1 - y0) * 0.5).max(fs * 0.5);
+            // Step aside from a point-load arrow that comes down here.
+            let mut lx = xm;
+            for p in &i.point_loads {
+                if (p.x_ft - lx).abs() < t * 1.2 {
+                    lx = p.x_ft + if lx >= p.x_ft { 1.0 } else { -1.0 } * t * 1.6;
+                }
+            }
             items.push(note(
                 format!("ltag-{n}"),
                 // Above the wall top, clear of the strut and ties.
-                [xm, y1 + t * 1.1],
+                [lx, y1 + t * 1.1],
                 tag.clone(),
                 t * 1.2,
                 Anchor::Middle,
@@ -237,6 +253,7 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
                 s.name.clone(),
                 format!("{:.1}", s.vu_kips.abs()),
                 "–".into(),
+                gravity(s.gravity_kips),
                 format!("±{:.1}", s.mu_kip_ft),
                 format!("{:.0}", s.shear_stress_psi),
                 format!("±{:.0}", s.sigma_max_psi),
@@ -247,19 +264,54 @@ fn opening_forces(i: &SpecialWallInput, r: &SpecialWallResult) -> Sketch {
     }
     // Base shear below the axial arrows that cross the ground line.
     items.push(arrow("base", [lw * 0.5, -u * 0.6 - fs * 0.9], [-u * 1.2, 0.0], String::new()));
+    // Point loads come down on the top; their checks are a second key.
+    let mut point_rows = Vec::new();
+    for (n, p) in i.point_loads.iter().enumerate() {
+        let tag = format!("G{}", n + 1);
+        let x = p.x_ft.clamp(0.0, lw);
+        items.push(arrow(format!("pt-{n}"), [x, hw], [0.0, -u], String::new()));
+        items.push(note(format!("pt-t-{n}"), [x, hw + u + fs * 0.7], tag.clone(), fs, Anchor::Middle));
+        if let Some(c) = r.point_loads.get(n) {
+            point_rows.push(vec![
+                tag,
+                c.name.clone(),
+                format!("{:.2}", c.x_ft),
+                format!("{:.1}", c.pu_kips),
+                format!("{:.0}", c.be_in),
+                format!("{:.1}", c.phi_pn_kips),
+                format!("{:.1}", c.phi_bn_kips),
+                format!("{:.2}", c.axial_ratio.max(c.bearing_ratio)),
+            ]);
+        }
+    }
     // The numbers go in a key under the picture: tags on the drawing, rows here.
-    items.push(Item::Key {
-        id: "key".into(),
-        head: ["", "Part", "V k", "P k", "M k-ft", "τ psi", "σ psi", "Strut C k", "Ties T k"]
+    if !rows.is_empty() {
+        items.push(Item::Key {
+            id: "key".into(),
+            head: [
+                "", "Part", "V k", "P k", "Gravity k", "M k-ft", "τ psi", "σ psi", "Strut C k",
+                "Ties T k",
+            ]
             .map(String::from)
             .to_vec(),
-        rows,
-    });
+            rows,
+        });
+    }
+    if !point_rows.is_empty() {
+        items.push(Item::Key {
+            id: "point-key".into(),
+            head: ["", "Point load", "x ft", "Pu k", "be in", "φPn k", "φBn k", "D/C"]
+                .map(String::from)
+                .to_vec(),
+            rows: point_rows,
+        });
+    }
     Sketch {
         items,
         warnings: vec![
             "Load to the right; in an earthquake it reverses, and so does every force and stress. P is the axial from the overturning couple (arrows at the bottom of each pier). σ is psi at the bottom of the pier band, left edge / right edge, + compression (P/A ± Mc/I).".into(),
             "Lintel: blue dashed is the concrete strut (C), red the top and bottom bars as ties (T); arrows are its end shears.".into(),
+            "Gravity: a pier's axial from the entered Pu and the point loads with the governing case (most compression); a lintel's end shear from point loads over its opening. G: point loads, with gravity alone (Pu), the effective length be (11.2.3.1), and the wall (φPn, 11.5.3.1) and bearing (φBn, 22.8) under each.".into(),
         ],
     }
 }

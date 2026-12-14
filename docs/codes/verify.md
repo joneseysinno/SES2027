@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1130 provisions, 258 equations (each with golden cases), 835 table rows.
+Library: 12 editions, 1167 provisions, 260 equations (each with golden cases), 852 table rows.
 
 ## ASCE 7-16
 
@@ -124,6 +124,7 @@ Computed differences from ASCE 7-16:
 
 Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural walls), 19-22, 24, 25 in depth for the SES calculators.
 
+- **6.2.6** Second-order analysis required for very slender columns: number or title
 - **7.7.3.3** Extension of d or 12db past the point where reinforcement is no longer required: number or title
 - **7.7.3.4** Continuing reinforcement embedded ld past the point where bars are terminated: number or title
 - **7.7.3.5** Termination of flexural tension reinforcement in a tension zone: number or title
@@ -135,6 +136,9 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **Table 9.6.3.3** Minimum shear reinforcement: number or title
 - **9.7.6.2.2** Maximum spacing of shear reinforcement: number or title
 - **9.9.1.1** Deep beams: number or title
+- **11.2.3.1** Effective length for a concentrated load: number or title
+- **11.5.3.1** Simplified axial strength of a wall: number or title
+- **Table 11.5.3.2** Effective length factor k for walls: number or title
 - **Table 11.6.1** Minimum longitudinal and transverse wall reinforcement: number or title
 - **Eq. 11.8.3.1c** Cracked moment of inertia for slender walls: number or title
 - **Eq. 11.8.3.1d** Factored moment including second-order deflection: number or title
@@ -173,6 +177,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **21.2.4.1** phi of 0.60 when nominal shear is below the shear that develops Mn: number or title
 - **22.5.1.2** Upper limit on shear reinforcement: number or title
 - **22.5.8.5.3** Shear strength from perpendicular stirrups: number or title
+- **22.8.3.2** Design bearing strength: number or title
 - **23.2.7** Angle between a strut and a tie: number or title
 - **Eq. 23.4.3** Effective compressive strength of a strut: number or title
 - **Table 23.4.3a** Strut coefficient betas: number or title
@@ -222,6 +227,8 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
+- **15.3** Built-up columns: number or title
+- **15.3.2** Column stability factor for built-up columns: number or title
 - **16** Fire design of wood members: change: fire design provisions revised
 
 ## SDPWS 2021
