@@ -1,0 +1,426 @@
+use std::sync::Arc;
+
+use ses_graph::GraphDb;
+use ses_ports::{
+    CatalogRead, Graph, NodeRef, Op, Principal, ProjectBasics, ProjectWork, Role, SesError,
+    SuiteMeta, spaces,
+};
+use suite_project::server::ProjectService;
+
+use super::LibraryService;
+use crate::LibrarySuite;
+use crate::dto::*;
+
+struct World {
+    library: LibraryService,
+    projects: Arc<ProjectService>,
+    graph: Arc<GraphDb>,
+    _dir: tempfile::TempDir,
+}
+
+fn world() -> World {
+    let dir = tempfile::tempdir().unwrap();
+    let graph = Arc::new(GraphDb::open(dir.path()).unwrap());
+    graph
+        .declare(&[spaces::PERSON, spaces::KIND_LIBRARY, spaces::SYSTEM_THING])
+        .unwrap();
+    graph.declare(suite_project::ProjectSuite.spaces()).unwrap();
+    graph.declare(LibrarySuite.spaces()).unwrap();
+    let projects = Arc::new(ProjectService::new(graph.clone()));
+    let library = LibraryService::new(graph.clone(), projects.clone());
+    World {
+        library,
+        projects,
+        graph,
+        _dir: dir,
+    }
+}
+
+fn person(w: &World, name: &str, roles: &[Role]) -> Principal {
+    let node = w.graph.alloc_node(spaces::PERSON).unwrap();
+    w.graph
+        .apply(vec![Op::Put {
+            node,
+            payload: vec![1],
+            tags: vec![],
+        }])
+        .unwrap();
+    Principal {
+        person: node,
+        name: name.into(),
+        email: format!("{name}@example.com"),
+        roles: roles.to_vec(),
+    }
+}
+
+fn project(w: &World, p: &Principal, code: &str) -> NodeRef {
+    let client = w
+        .projects
+        .create_client(
+            p,
+            suite_project::dto::NewClient {
+                name: format!("{code} client"),
+                ..Default::default()
+            },
+        )
+        .unwrap()
+        .id;
+    ProjectWork::create_project(
+        w.projects.as_ref(),
+        p,
+        ProjectBasics {
+            code: code.into(),
+            name: code.into(),
+            client: Some(client),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id
+}
+
+fn upload(
+    w: &World,
+    p: &Principal,
+    project: NodeRef,
+    name: &str,
+    bytes: &[u8],
+    shared: bool,
+    tags: &str,
+    file_tags: &str,
+) -> ProjectFile {
+    w.library
+        .upload_to_project(
+            p,
+            project,
+            &UploadMeta {
+                filename: name.into(),
+                title: String::new(),
+                media: "application/pdf".into(),
+                shared,
+                tags: tags.into(),
+                file_tags: file_tags.into(),
+                note: String::new(),
+            },
+            bytes.to_vec(),
+        )
+        .unwrap()
+}
+
+#[test]
+fn the_same_pdf_is_one_document_filed_on_many_projects() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let pa = project(&w, &a, "ADA1");
+    let pb = project(&w, &b, "BEA1");
+    let bytes = b"%PDF-1.4 hanger catalog";
+
+    let first = upload(
+        &w,
+        &a,
+        pa,
+        "LUS.pdf",
+        bytes,
+        true,
+        "Simpson, hanger",
+        "roof",
+    );
+    let second = upload(&w, &b, pb, "LUS.pdf", bytes, true, "ignored", "wall");
+
+    assert_eq!(first.doc.id, second.doc.id);
+    assert_eq!(
+        w.graph.version(&store_blob(&first)).unwrap(),
+        1,
+        "bytes stored once"
+    );
+    assert_eq!(
+        first.doc.version, 1,
+        "the second upload does not rewrite the document"
+    );
+    assert_eq!(second.tags, vec!["wall".to_string()]);
+    assert_eq!(
+        second.doc.tags,
+        vec!["Simpson".to_string(), "hanger".to_string()]
+    );
+
+    let listed = w.library.files_of(&b, pb, "hanger", "").unwrap();
+    assert_eq!(listed.files.len(), 1);
+    assert!(
+        w.library
+            .files_of(&b, pb, "", "roof")
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    assert_eq!(
+        w.library.files_of(&b, pb, "", "wall").unwrap().files.len(),
+        1
+    );
+
+    let (name, media, opened) = w.library.open(&b, first.doc.id).unwrap();
+    assert_eq!(name, "LUS.pdf");
+    assert_eq!(media, "application/pdf");
+    assert_eq!(opened, bytes);
+}
+
+#[test]
+fn a_private_file_stays_with_the_projects_that_filed_it() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let b = person(&w, "bea", &[Role::Engineer]);
+    let pa = project(&w, &a, "ADA2");
+    let pb = project(&w, &b, "BEA2");
+    let bytes = b"geotech report";
+    let file = upload(&w, &a, pa, "report.pdf", bytes, false, "soils", "site");
+
+    assert!(w.library.docs(&b, "").unwrap().is_empty());
+    let err = w.library.open(&b, file.doc.id).unwrap_err();
+    assert!(matches!(err, SesError::NotFound(_)));
+    let err = w
+        .library
+        .upload_to_project(
+            &b,
+            pb,
+            &UploadMeta {
+                filename: "report.pdf".into(),
+                media: "application/pdf".into(),
+                ..UploadMeta::blank()
+            },
+            bytes.to_vec(),
+        )
+        .unwrap_err();
+    assert!(matches!(err, SesError::Conflict(_)));
+
+    w.library
+        .update_doc(
+            &a,
+            file.doc.id,
+            file.doc.version,
+            &DocDraft {
+                title: "Soils report".into(),
+                tags: "soils".into(),
+                shared: true,
+            },
+        )
+        .unwrap();
+    let filed = w
+        .library
+        .file_on(
+            &b,
+            pb,
+            &FileOn {
+                doc: file.doc.id,
+                tags: "foundation".into(),
+                note: String::new(),
+            },
+        )
+        .unwrap();
+    assert_eq!(filed.doc.id, file.doc.id);
+    assert_eq!(w.library.files_of(&a, pa, "", "").unwrap().files.len(), 1);
+    assert_eq!(w.library.open(&b, file.doc.id).unwrap().2, bytes);
+}
+
+#[test]
+fn products_are_what_a_project_sizes_from_and_the_file_stays_put() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let project = project(&w, &a, "ADA3");
+    let file = upload(
+        &w,
+        &a,
+        project,
+        "TJI.pdf",
+        b"span tables",
+        true,
+        "joist",
+        "",
+    );
+    w.graph
+        .apply(vec![
+            Op::put_cbor(super::store::kind_node("member/joist"), &1u8).unwrap(),
+        ])
+        .unwrap();
+
+    let err = w
+        .library
+        .create_product(
+            &a,
+            file.doc.id,
+            &ProductBody {
+                designation: "TJI 230".into(),
+                page: "42".into(),
+                kind: "member/missing".into(),
+                quantities: vec![],
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(err, SesError::Invalid(_)));
+
+    let product = w
+        .library
+        .create_product(
+            &a,
+            file.doc.id,
+            &ProductBody {
+                designation: "TJI 230".into(),
+                page: "42".into(),
+                kind: "member/joist".into(),
+                quantities: vec![
+                    QuantityInput {
+                        name: "depth".into(),
+                        amount: "9.5".into(),
+                        unit: "in".into(),
+                    },
+                    QuantityInput {
+                        name: "moment".into(),
+                        amount: "4000".into(),
+                        unit: "lb-ft".into(),
+                    },
+                ],
+            },
+        )
+        .unwrap();
+    assert_eq!(product.kind, "member/joist");
+    assert_eq!(product.quantities.len(), 2);
+
+    let updated = w
+        .library
+        .update_product(
+            &a,
+            product.id,
+            product.version,
+            &ProductBody {
+                designation: "TJI 230".into(),
+                page: "43".into(),
+                kind: "member/joist".into(),
+                quantities: vec![QuantityInput {
+                    name: "depth".into(),
+                    amount: "9.50".into(),
+                    unit: "in".into(),
+                }],
+            },
+        )
+        .unwrap();
+    assert_eq!(updated.page, "43");
+    assert_eq!(updated.quantities.len(), 1);
+    assert_eq!(updated.quantities[0].amount, "9.50");
+    assert!(updated.version > product.version);
+
+    let stale = w.library.update_product(
+        &a,
+        product.id,
+        product.version,
+        &ProductBody {
+            designation: "TJI 230".into(),
+            page: "44".into(),
+            kind: String::new(),
+            quantities: vec![],
+        },
+    );
+    assert!(matches!(stale.unwrap_err(), SesError::Conflict(_)));
+
+    assert_eq!(w.library.products_for(project).unwrap().len(), 1);
+    w.library
+        .unfile(&a, file.filing, Some(file.version))
+        .unwrap();
+    assert!(w.library.products_for(project).unwrap().is_empty());
+    assert_eq!(w.library.products_of_doc(&a, file.doc.id).unwrap().len(), 1);
+
+    let thing = w.graph.alloc_node(spaces::SYSTEM_THING).unwrap();
+    w.graph
+        .apply(vec![
+            Op::put_cbor(thing, &1u8).unwrap(),
+            Op::Link(ses_ports::NewEdge::new(
+                crate::kinds::SYSTEM_HAS,
+                vec![
+                    ses_ports::Endpoint::new("thing", thing),
+                    ses_ports::Endpoint::new("project", project),
+                ],
+            )),
+        ])
+        .unwrap();
+    // The document is still shared, so the project can size from it
+    // without filing a second copy of the PDF.
+    let sizing = w.library.set_sizing(&a, thing, product.id, 0).unwrap();
+    assert_eq!(sizing.product.designation, "TJI 230");
+    assert_eq!(sizing.filename, "TJI.pdf");
+    let (name, _, bytes) = w.library.open(&a, sizing.product.document).unwrap();
+    assert_eq!(name, "TJI.pdf");
+    assert_eq!(bytes, b"span tables");
+    assert_eq!(w.library.sizing_of(thing).unwrap().unwrap().id, product.id);
+
+    let err = w
+        .library
+        .update_filing(
+            &a,
+            file.filing,
+            file.version,
+            &FilingDraft {
+                tags: "gone".into(),
+                note: String::new(),
+            },
+        )
+        .unwrap_err();
+    assert!(matches!(err, SesError::NotFound(_) | SesError::Conflict(_)));
+}
+
+#[test]
+fn outsiders_cannot_read_a_project_and_empty_files_are_refused() {
+    let w = world();
+    let a = person(&w, "ada", &[Role::Engineer]);
+    let outsider = person(&w, "cam", &[Role::Drafter]);
+    let accountant = person(&w, "dee", &[Role::Accountant]);
+    let project = project(&w, &a, "ADA4");
+    upload(&w, &a, project, "note.pdf", b"hello", false, "", "");
+
+    assert!(matches!(
+        w.library.files_of(&outsider, project, "", "").unwrap_err(),
+        SesError::Forbidden(_)
+    ));
+    assert!(
+        !w.library
+            .files_of(&accountant, project, "", "")
+            .unwrap()
+            .can_work
+    );
+    let err = w
+        .library
+        .upload_to_project(
+            &a,
+            project,
+            &UploadMeta {
+                filename: "x.pdf".into(),
+                ..UploadMeta::blank()
+            },
+            vec![],
+        )
+        .unwrap_err();
+    assert!(matches!(err, SesError::Invalid(_)));
+}
+
+#[test]
+fn kind_ids_match_the_system_catalog() {
+    assert_eq!(
+        super::store::kind_node("member/beam"),
+        ses_system::kind_node("member/beam")
+    );
+}
+
+fn store_blob(file: &ProjectFile) -> NodeRef {
+    super::store::blob_id(&file.doc.sha256)
+}
+
+impl UploadMeta {
+    fn blank() -> Self {
+        Self {
+            filename: String::new(),
+            title: String::new(),
+            media: String::new(),
+            shared: false,
+            tags: String::new(),
+            file_tags: String::new(),
+            note: String::new(),
+        }
+    }
+}

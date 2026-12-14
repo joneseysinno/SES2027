@@ -47,6 +47,8 @@ members = [
     "suites/plan-ui",
     "suites/draft",
     "suites/draft-ui",
+    "suites/library",
+    "suites/library-ui",
 ]
 
 [workspace.package]
@@ -114,6 +116,8 @@ suite-plan = { path = "suites/plan", default-features = false }
 suite-plan-ui = { path = "suites/plan-ui" }
 suite-draft = { path = "suites/draft", default-features = false }
 suite-draft-ui = { path = "suites/draft-ui" }
+suite-library = { path = "suites/library", default-features = false }
+suite-library-ui = { path = "suites/library-ui" }
 
 # Storage: infinite-db 0.5 (claim ledger). ses-graph is the only crate that
 # calls it. Pinned exactly: SES is the test bed for the 0.5 line, and every
