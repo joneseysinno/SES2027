@@ -96,6 +96,18 @@ pub struct ViewTakeoff {
     /// checks the finds against: `[ax, ay, bx, by]`.
     pub lines: Vec<[f32; 4]>,
     pub notes: Vec<String>,
+    /// Where this view's south-west corner sits in the set's frame (the
+    /// lowest plan's), ft: plans of one building are drawn apart on the
+    /// sheets, and their walls line up once shifted by this.
+    pub offset: [f64; 2],
+}
+
+/// A whole set: its plan views, lined up, and what the elevations,
+/// sections and notes say.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SetTakeoff {
+    pub views: Vec<ViewTakeoff>,
+    pub facts: crate::facts::SetFacts,
 }
 
 impl ViewTakeoff {
@@ -150,9 +162,113 @@ pub fn read_takeoff(bytes: &[u8]) -> Result<Vec<ViewTakeoff>, String> {
     Ok(out)
 }
 
+/// The takeoff of a whole set: plan views lined up over each other, and
+/// the set's levels, pitches and framing notes.
+pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
+    let pages = crate::raster::read_all_any(bytes)?;
+    let mut views = Vec::new();
+    let mut problems = Vec::new();
+    for (sheet, scan) in &pages {
+        views.extend(sheet_takeoff(sheet, scan.as_ref()));
+        if let Some(s) = scan
+            && s.notes.iter().any(|n| n.contains("cannot read"))
+        {
+            problems.extend(s.notes.clone());
+        }
+    }
+    if views.is_empty() && !problems.is_empty() {
+        return Err(problems.join(" "));
+    }
+    let sheets: Vec<Sheet> = pages.into_iter().map(|(s, _)| s).collect();
+    let facts = crate::facts::set_facts(&sheets);
+    line_up(&mut views);
+    Ok(SetTakeoff { views, facts })
+}
+
+/// Shift each plan so its walls land on the lowest plan's: the shift that
+/// puts the most wall length on top of a wall of the same thickness.
+pub fn line_up(views: &mut [ViewTakeoff]) {
+    type W = (bool, f64, f64, f64, f64);
+    let walls = |v: &ViewTakeoff| -> Vec<W> {
+        v.finds
+            .iter()
+            .filter(|f| f.kind == "wall" || f.kind.starts_with("support/stem"))
+            .filter_map(|f| match &f.shape {
+                Shape::Line { a, b, width } if (a[1] - b[1]).abs() < 1e-6 => Some((true, a[1], a[0].min(b[0]), a[0].max(b[0]), *width)),
+                Shape::Line { a, b, width } if (a[0] - b[0]).abs() < 1e-6 => Some((false, a[0], a[1].min(b[1]), a[1].max(b[1]), *width)),
+                _ => None,
+            })
+            .collect()
+    };
+    let order: Vec<usize> = {
+        let mut o: Vec<usize> = (0..views.len()).collect();
+        o.sort_by_key(|&i| (views[i].storey().unwrap_or(9), views[i].page));
+        o
+    };
+    let Some(&base) = order.first() else { return };
+    let rw = walls(&views[base]);
+    for &i in &order[1..] {
+        let vw = walls(&views[i]);
+        let score = |dx: f64, dy: f64| -> f64 {
+            let mut s = 0.0;
+            for w in &vw {
+                let (c, s0, s1) = if w.0 { (w.1 + dy, w.2 + dx, w.3 + dx) } else { (w.1 + dx, w.2 + dy, w.3 + dy) };
+                let best = rw
+                    .iter()
+                    .filter(|r| r.0 == w.0 && (r.1 - c).abs() < 0.2 && (r.4 - w.4).abs() < 0.1)
+                    .map(|r| (r.3.min(s1) - r.2.max(s0)).max(0.0))
+                    .fold(0.0, f64::max);
+                s += best;
+            }
+            s
+        };
+        let mut cands: Vec<(f64, f64)> = vec![(0.0, 0.0)];
+        let (hs_r, vs_r): (Vec<&W>, Vec<&W>) = rw.iter().partition(|r| r.0);
+        let (hs_v, vs_v): (Vec<&W>, Vec<&W>) = vw.iter().partition(|r| r.0);
+        // A horizontal wall pair fixes dy; a vertical pair fixes dx.
+        let mut dys: Vec<f64> = Vec::new();
+        for r in &hs_r {
+            for w in &hs_v {
+                if (r.4 - w.4).abs() < 0.1 {
+                    dys.push(r.1 - w.1);
+                }
+            }
+        }
+        let mut dxs: Vec<f64> = Vec::new();
+        for r in &vs_r {
+            for w in &vs_v {
+                if (r.4 - w.4).abs() < 0.1 {
+                    dxs.push(r.1 - w.1);
+                }
+            }
+        }
+        let q = |v: f64| (v * 48.0).round() / 48.0;
+        dys.iter_mut().for_each(|v| *v = q(*v));
+        dxs.iter_mut().for_each(|v| *v = q(*v));
+        dys.sort_by(f64::total_cmp);
+        dys.dedup();
+        dxs.sort_by(f64::total_cmp);
+        dxs.dedup();
+        dxs.push(0.0);
+        dys.push(0.0);
+        for dx in &dxs {
+            for dy in &dys {
+                cands.push((*dx, *dy));
+            }
+        }
+        let best = cands.into_iter().map(|(dx, dy)| (score(dx, dy), dx, dy)).max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.abs().total_cmp(&a.1.abs())).then(b.2.abs().total_cmp(&a.2.abs())));
+        if let Some((s, dx, dy)) = best {
+            views[i].offset = [dx, dy];
+            if s < 10.0 {
+                views[i].notes.push("Few walls line up with the lowest plan; check how this plan sits over it.".into());
+            }
+        }
+    }
+}
+
 /// The takeoff of one page.
 pub fn sheet_takeoff(sheet: &Sheet, scan: Option<&ScanInfo>) -> Vec<ViewTakeoff> {
-    let layers = if scan.is_some() { Layers::scanned() } else { Layers::default() };
+    let layers = if scan.is_some() { Layers::scanned() } else { Layers::for_sheet(sheet) };
     let label = sheet.number().unwrap_or_else(|| format!("Page {}", sheet.page));
     crate::plan::plans(sheet, &layers)
         .into_iter()
@@ -353,7 +469,7 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
         notes.push("Only the 12,000 longest lines are shown.".into());
     }
 
-    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes }
+    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0] }
 }
 
 fn side(w: &PlanWall) -> &'static str {
@@ -524,5 +640,29 @@ mod tests {
         let p = pads(&ls, &[w]);
         assert_eq!(p.len(), 1, "{p:?}");
         assert!((p[0].x0 - 5.0).abs() < 1e-9);
+    }
+
+    fn wall_find(key: &str, a: [f64; 2], b: [f64; 2]) -> Find {
+        Find { key: key.into(), kind: "wall".into(), confidence: 0.8, why: String::new(), shape: Shape::Line { a, b, width: 1.0 }, host: None, props: vec![] }
+    }
+
+    #[test]
+    fn plans_drawn_apart_line_up_on_their_walls() {
+        let view = |title: &str, dx: f64| ViewTakeoff {
+            sheet: "A1".into(),
+            page: 1,
+            title: title.into(),
+            scale_text: String::new(),
+            source: Source::Cad,
+            size: [40.0, 30.0],
+            finds: vec![wall_find("W1", [0.5 + dx, 0.5], [39.5 + dx, 0.5]), wall_find("W2", [0.5 + dx, 29.5], [39.5 + dx, 29.5]), wall_find("W3", [0.5 + dx, 0.5], [0.5 + dx, 29.5]), wall_find("W4", [39.5 + dx, 0.5], [39.5 + dx, 29.5])],
+            lines: vec![],
+            notes: vec![],
+            offset: [0.0, 0.0],
+        };
+        let mut v = vec![view("SECOND FLOOR PLAN", 4.5), view("MAIN FLOOR PLAN", 0.0)];
+        line_up(&mut v);
+        assert_eq!(v[1].offset, [0.0, 0.0]);
+        assert_eq!(v[0].offset, [-4.5, 0.0]);
     }
 }

@@ -21,6 +21,9 @@
 //! A find keeps the thing it made (`scan.made`), so building again keeps
 //! each thing's id and the links other suites hold to it.
 
+pub mod frame;
+pub mod sheets;
+
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -105,6 +108,82 @@ impl FindShape {
     }
 }
 
+// --- what the set says about heights and framing ----------------------------
+
+/// A level mark read off the elevations and sections.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LevelDto {
+    /// "FINISH FLOOR", "T.O. FOOTING", "T.O. ICF", "B.O. BEAM".
+    pub name: String,
+    pub elev_ft: f64,
+    pub seen: u32,
+}
+
+/// A framing note, from the drawing or a reviewer's markup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NoteDto {
+    pub text: String,
+    pub sheet: String,
+    /// "joist", "truss", "rafter", "beam", "footing", "wall".
+    pub about: String,
+    pub markup: bool,
+    pub elev_ft: Option<f64>,
+}
+
+/// Everything the set's elevations, sections and notes say (ADR 0052).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct SetFactsDto {
+    pub levels: Vec<LevelDto>,
+    /// Rise per 12 and how often each is drawn.
+    pub pitches: Vec<(f64, u32)>,
+    pub notes: Vec<NoteDto>,
+}
+
+impl SetFactsDto {
+    /// Elevations of any level named like `names`, lowest first.
+    pub fn named(&self, names: &[&str]) -> Vec<(f64, u32)> {
+        let mut v: Vec<(f64, u32)> = self.levels.iter().filter(|l| names.iter().any(|n| l.name.contains(n))).map(|l| (l.elev_ft, l.seen)).collect();
+        v.sort_by(|a, b| a.0.total_cmp(&b.0));
+        v
+    }
+
+    /// The most often seen mark among `names` strictly between `lo` and
+    /// `hi`.
+    pub fn usual(&self, names: &[&str], lo: f64, hi: f64) -> Option<f64> {
+        self.named(names).into_iter().filter(|(e, _)| *e > lo + 0.01 && *e < hi - 0.01).max_by(|a, b| a.1.cmp(&b.1).then(b.0.total_cmp(&a.0))).map(|p| p.0)
+    }
+
+    /// The finish floors, lowest first (each elevation once).
+    pub fn floors(&self) -> Vec<f64> {
+        let mut f: Vec<f64> = self.named(&["FINISH FLOOR"]).into_iter().map(|p| p.0).collect();
+        f.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        f
+    }
+
+    pub fn main_pitch(&self) -> Option<f64> {
+        self.pitches.iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.total_cmp(&a.0))).map(|p| p.0)
+    }
+}
+
+#[cfg(feature = "server")]
+impl From<&ses_plan_read::SetFacts> for SetFactsDto {
+    fn from(f: &ses_plan_read::SetFacts) -> Self {
+        SetFactsDto {
+            levels: f.levels.iter().map(|l| LevelDto { name: l.name.clone(), elev_ft: l.elev_ft, seen: l.seen }).collect(),
+            pitches: f.pitches.clone(),
+            notes: f.notes.iter().map(|n| NoteDto { text: n.text.clone(), sheet: n.sheet.clone(), about: n.about.clone(), markup: n.markup, elev_ft: n.elev_ft }).collect(),
+        }
+    }
+}
+
+/// The title of the view that holds the proposed structure.
+pub const LAYOUT_TITLE: &str = "STRUCTURAL LAYOUT (PROPOSED)";
+
+/// The view of proposed structure, not a plan read off the set.
+pub fn is_layout(title: &str) -> bool {
+    title == LAYOUT_TITLE
+}
+
 // --- the review document (saved through ses_ui::Doc) ------------------------
 
 /// What a person decided about each find. This is the document the review
@@ -147,6 +226,9 @@ pub struct ScanSummary {
 pub struct ScanDto {
     pub summary: ScanSummary,
     pub views: Vec<ScanViewDto>,
+    /// Levels, pitches and notes read off the set.
+    #[serde(default)]
+    pub facts: SetFactsDto,
     /// The takeoff thing, once built.
     pub built: Option<String>,
     pub can_edit: bool,
@@ -166,6 +248,10 @@ pub struct ScanViewDto {
     /// The drawing's lines near the view, ft: `[ax, ay, bx, by]`.
     pub lines: Vec<[f32; 4]>,
     pub finds: Vec<FindDto>,
+    /// Where the view's corner sits in the set's frame, ft (plans line up
+    /// over each other once shifted by this).
+    #[serde(default)]
+    pub offset: [f64; 2],
 }
 
 impl ScanViewDto {
@@ -203,6 +289,14 @@ impl FindDto {
 pub struct BuildDto {
     pub review: ReviewDto,
     pub notes: Vec<String>,
+}
+
+/// One structural sheet, drawn (ADR 0052).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SheetSvg {
+    pub number: String,
+    pub title: String,
+    pub svg: String,
 }
 
 /// A kind a find may be changed to.
@@ -276,6 +370,8 @@ pub struct BuildView {
     pub sheet: String,
     pub size: [f64; 2],
     pub finds: Vec<BuildFind>,
+    /// The view's corner in the set's frame, ft.
+    pub offset: [f64; 2],
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -338,7 +434,7 @@ fn read_props(f: &BuildFind, view: &BuildView) -> BTreeMap<String, String> {
 
 /// Make things from the confirmed finds. `views` holds only confirmed
 /// finds. `takeoff` is the takeoff thing's id (kept from the last build).
-pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) -> Built {
+pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], heights: &frame::Heights) -> Built {
     let mut notes = Vec::new();
     let mut things = Vec::new();
     let mut made = Vec::new();
@@ -352,6 +448,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) 
     let mut order: Vec<(u32, usize)> = views
         .iter()
         .enumerate()
+        .filter(|(_, v)| !is_layout(&v.title))
         .map(|(i, v)| (storey_of(&v.title).map(u32::from).unwrap_or(10 + i as u32), i))
         .collect();
     order.sort();
@@ -363,7 +460,23 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) 
         }
     }
     let id_for = |f: &BuildFind| f.made.clone().unwrap_or_else(|| ThingId::new(format!("new:scan:{}", f.id)));
-    let mut below: Option<(ThingId, f64)> = None;
+    // Storey heights from the set's levels where it has them: finish floors
+    // go to the storeys that are floors, lowest first.
+    let mut floor_elev: BTreeMap<u32, f64> = BTreeMap::new();
+    {
+        let mut fl = heights.floors.iter();
+        for (s, list) in &storeys {
+            if *s != 0 && list.iter().any(|i| !views[*i].finds.is_empty()) {
+                if let Some(e) = fl.next() {
+                    floor_elev.insert(*s, *e);
+                }
+            }
+        }
+    }
+    let live: Vec<u32> = storeys.iter().filter(|(_, l)| l.iter().any(|i| !views[*i].finds.is_empty())).map(|(s, _)| *s).collect();
+    // (thing, its top's height above the storey's floor, its offset)
+    let mut below: Option<(ThingId, f64, [f64; 2])> = None;
+    let mut lowest: Option<(ThingId, [f64; 2])> = None;
     for (s, list) in &storeys {
         if list.iter().all(|i| views[*i].finds.is_empty()) {
             continue;
@@ -387,13 +500,28 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) 
         let depth = if dkind == "foundation" { SLAB_DEPTH } else { FLOOR_DEPTH };
         let mut dp = dprops;
         dp.insert("depth.assumed".into(), "true".into());
-        let dplace = below.as_ref().map(|(on, h)| {
-            dp.insert("height.assumed".into(), "true".into());
-            place(on, "top", [0.0, 0.0], *h, false)
+        let off = views[dview].offset;
+        if let Some(e) = floor_elev.get(s) {
+            dp.insert("elev_ft".into(), format!("{e}"));
+        }
+        let dplace = below.as_ref().map(|(on, h, boff)| {
+            if !floor_elev.contains_key(s) {
+                dp.insert("height.assumed".into(), "true".into());
+            }
+            place(on, "top", [off[0] - boff[0], off[1] - boff[1]], *h, false)
         });
         let dname = if views[dview].title.is_empty() { format!("Storey {}", storeys.iter().position(|x| x.0 == *s).unwrap_or(0) + 1) } else { title_case(&views[dview].title) };
         things.push(thing(did.clone(), &dkind, dname, &takeoff, [dsize[0], dsize[1], depth], dplace, dp));
-        let mut storey_height = if dkind == "foundation" { STEM_WALL_HEIGHT } else { WALL_HEIGHT };
+        // Walls stand from this floor's top to the next floor's bottom (or
+        // to the top-of-wall level on the top storey).
+        let next = live.iter().position(|x| x == s).and_then(|i| live.get(i + 1)).and_then(|n| floor_elev.get(n));
+        let read_height = match (floor_elev.get(s), next) {
+            (Some(e), Some(n)) => Some(n - e - FLOOR_DEPTH),
+            (Some(e), None) => heights.wall_top.map(|t| t - e),
+            _ => None,
+        }
+        .filter(|h| *h > 1.0);
+        let mut storey_height = read_height.unwrap_or(if dkind == "foundation" { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
 
         // Walls, footings, openings, pads, stairs of every view of this
         // storey; a wall drawn on two sheets is built once.
@@ -431,11 +559,13 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) 
             let b = f.shape.bounds();
             let (l, t) = if runs_x { (b[2] - b[0], b[3] - b[1]) } else { (b[3] - b[1], b[2] - b[0]) };
             let stem = f.kind == "support/stem-wall";
-            let h = if stem { STEM_WALL_HEIGHT } else { WALL_HEIGHT };
+            let h = read_height.unwrap_or(if stem { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
             storey_height = storey_height.max(h);
             let size = if runs_x { [l, t, h] } else { [t, l, h] };
             let mut p = read_props(f, v);
-            p.insert("height.assumed".into(), "true".into());
+            if read_height.is_none() {
+                p.insert("height.assumed".into(), "true".into());
+            }
             p.insert("run".into(), if runs_x { "x".into() } else { "y".into() });
             let pl = match footing_of_wall.get(&f.id) {
                 Some((fid, fb)) if stem => place(fid, "top", [b[0] - fb[0], b[1] - fb[1]], 0.0, false),
@@ -487,7 +617,36 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView]) 
         for (_, f) in all.iter().filter(|(_, f)| !(is_diaphragm(&f.kind) || is_wall(&f.kind) || is_opening(&f.kind) || f.kind == "support/footing" || f.kind.starts_with("member/"))) {
             notes.push(format!("{} ({}) is not built yet: SES places floors, walls, openings, footings and posts from a scan.", f.key, f.kind));
         }
-        below = Some((did, storey_height));
+        if lowest.is_none() {
+            lowest = Some((did.clone(), off));
+        }
+        below = Some((did, storey_height, off));
+    }
+
+    // The proposed structure: footings and pads go under the lowest
+    // storey; framing members are drawn on the sheets for now.
+    let mut framing = 0;
+    for v in views.iter().filter(|v| is_layout(&v.title)) {
+        for f in &v.finds {
+            if f.kind == "support/footing" {
+                let Some((low, loff)) = &lowest else {
+                    notes.push(format!("{} is not built: footings hang under the lowest floor, so check that plan's outline first.", f.key));
+                    continue;
+                };
+                let b = f.shape.bounds();
+                let b = [b[0] - loff[0], b[1] - loff[1], b[2] - loff[0], b[3] - loff[1]];
+                let spread = f.props.iter().any(|(k, v)| k == "form" && v == "spread");
+                let depth = f.props.iter().find(|(k, _)| k == "depth_in").and_then(|(_, v)| v.parse::<f64>().ok()).map(|d| d / 12.0).unwrap_or(if spread { PAD_DEPTH } else { FOOTING_DEPTH });
+                let id = id_for(f);
+                made.push((f.id, id.clone()));
+                things.push(thing(id, &f.kind, format!("Footing {}", f.key), low, [b[2] - b[0], b[3] - b[1], depth], Some(place(low, "bottom", [b[0], b[1]], depth, true)), read_props(f, v)));
+            } else {
+                framing += 1;
+            }
+        }
+    }
+    if framing > 0 {
+        notes.push(format!("{framing} checked framing members (joists, headers, beams, rafters) are on the structural sheets; making them things placed on their walls comes next."));
     }
     Built { things, made, notes }
 }
@@ -548,6 +707,7 @@ mod tests {
                 f(3, "F1", "support/footing", line([0.0, t / 2.0], [30.0, t / 2.0], 2.0), Some(2)),
                 f(4, "P1", "support/footing", FindShape::Rect { x0: 10.0, y0: 10.0, x1: 12.0, y1: 12.0 }, None),
             ],
+            offset: [0.0, 0.0],
         };
         let main = BuildView {
             title: "MAIN FLOOR PLAN".into(),
@@ -560,9 +720,10 @@ mod tests {
                 f(13, "W2", "wall", line([29.75, 0.0], [29.75, 20.0], 0.5), None),
                 f(14, "W2.O1", "filler/window", line([29.75, 4.0], [29.75, 8.0], 0.5), Some(13)),
             ],
+            offset: [0.0, 0.0],
         };
         let root = ThingId::new("root");
-        let built = build("Rickert set", ThingId::new("new:takeoff"), &root, &[main, basement]);
+        let built = build("Rickert set", ThingId::new("new:takeoff"), &root, &[main, basement], &Default::default());
         assert!(built.notes.is_empty(), "{:?}", built.notes);
         assert_eq!(built.things.len(), 1 + 4 + 5, "{:#?}", built.things.iter().map(|t| &t.name).collect::<Vec<_>>());
         assert_eq!(built.made.len(), 9);
@@ -618,9 +779,9 @@ mod tests {
 
     #[test]
     fn a_wall_drawn_on_two_sheets_is_built_once() {
-        let a = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [10.0, 10.0], finds: vec![f(1, "W1", "wall", line([0.0, 0.25], [10.0, 0.25], 0.5), None)] };
-        let b = BuildView { title: "MAIN FLOOR FRAMING PLAN".into(), sheet: "S-1".into(), size: [10.0, 10.0], finds: vec![f(2, "W4", "wall", line([0.02, 0.27], [10.0, 0.27], 0.5), None)] };
-        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[a, b]);
+        let a = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [10.0, 10.0], finds: vec![f(1, "W1", "wall", line([0.0, 0.25], [10.0, 0.25], 0.5), None)], offset: [0.0, 0.0] };
+        let b = BuildView { title: "MAIN FLOOR FRAMING PLAN".into(), sheet: "S-1".into(), size: [10.0, 10.0], finds: vec![f(2, "W4", "wall", line([0.02, 0.27], [10.0, 0.27], 0.5), None)], offset: [0.0, 0.0] };
+        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[a, b], &Default::default());
         assert_eq!(built.things.iter().filter(|t| t.kind.as_str() == "wall").count(), 1);
         let walls: Vec<&ThingId> = built.made.iter().filter(|(f, _)| *f == n(1) || *f == n(2)).map(|(_, t)| t).collect();
         assert_eq!(walls.len(), 2, "{:?}", built.made);
@@ -631,8 +792,40 @@ mod tests {
     fn a_rebuild_keeps_each_things_id() {
         let mut w = f(1, "W1", "wall", line([0.0, 0.25], [10.0, 0.25], 0.5), None);
         w.made = Some(ThingId::new("44.abc"));
-        let v = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [10.0, 10.0], finds: vec![w] };
-        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[v]);
+        let v = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [10.0, 10.0], finds: vec![w], offset: [0.0, 0.0] };
+        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[v], &Default::default());
         assert!(built.things.iter().any(|t| t.id.as_str() == "44.abc"));
+    }
+
+    /// ADR 0052: storeys stack at the set's levels, and a plan drawn apart
+    /// on its sheet is placed by its offset.
+    #[test]
+    fn storeys_stand_at_the_read_levels() {
+        let main = BuildView {
+            title: "MAIN FLOOR PLAN".into(),
+            sheet: "A1".into(),
+            size: [30.0, 20.0],
+            finds: vec![f(1, "D", "floor", FindShape::Rect { x0: 0.0, y0: 0.0, x1: 30.0, y1: 20.0 }, None), f(2, "W1", "wall", line([0.0, 0.5], [30.0, 0.5], 1.0), None)],
+            offset: [0.0, 0.0],
+        };
+        let second = BuildView {
+            title: "SECOND FLOOR PLAN".into(),
+            sheet: "A2".into(),
+            size: [30.0, 20.0],
+            finds: vec![f(3, "D", "floor", FindShape::Rect { x0: 0.0, y0: 0.0, x1: 30.0, y1: 20.0 }, None), f(4, "W1", "wall", line([0.0, 0.5], [30.0, 0.5], 1.0), None)],
+            offset: [-4.5, 0.0],
+        };
+        let h = frame::Heights { footing_top: Some(98.0), floors: vec![100.0, 111.0], wall_top: Some(116.0), ridge_beam_bottom: None, pitch: Some(10.0) };
+        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[main, second], &h);
+        let by = |key: &str, kind: &str| built.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(key) && t.kind.as_str() == kind).unwrap().clone();
+        let upper = built.things.iter().find(|t| t.name.starts_with("Second")).unwrap();
+        let pl = upper.place.as_ref().unwrap();
+        assert!((pl.gap.to_ft_f64() - 10.0).abs() < 1e-6, "111 - 1 ft floor - 100");
+        assert!((pl.at[0].to_ft_f64() + 4.5).abs() < 1e-6);
+        assert!(!upper.props.contains_key("height.assumed"));
+        let main_wall = by("W1", "wall");
+        assert!((main_wall.body.sizes()[2].to_ft_f64() - 10.0).abs() < 1e-6, "{:?}", main_wall.body);
+        let top_wall = built.things.iter().filter(|t| t.kind.as_str() == "wall").last().unwrap();
+        assert!((top_wall.body.sizes()[2].to_ft_f64() - 5.0).abs() < 1e-6, "116 - 111");
     }
 }

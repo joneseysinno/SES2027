@@ -1359,3 +1359,62 @@ fn a_scanned_plan_is_checked_and_built_into_things() {
     assert!(w.draft.list_scans(&eng, project).unwrap().is_empty());
     assert!(things_of(&w, &eng, project).model.things.iter().any(|t| t.kind.as_str() == crate::scan::TAKEOFF_KIND));
 }
+
+/// ADR 0052: the structure is proposed from the plans as checked, kept as
+/// finds a person checks like any other, proposed again without losing
+/// what was checked, built (footings) and drawn as structural sheets.
+#[test]
+fn a_read_set_proposes_its_structure_and_draws_sheets() {
+    use crate::scan::{LAYOUT_TITLE, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    let id = scan.summary.id;
+    let r = w.draft.get_review(&dft, id).unwrap();
+    // A stale revision is refused.
+    assert!(matches!(w.draft.frame_scan(&dft, id, Some(r.revision + 3)), Err(SesError::Conflict(_))));
+    let (r, notes) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    assert!(notes[0].starts_with("Proposed"), "{notes:?}");
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    let keys: Vec<&str> = layout.finds.iter().map(|f| f.key.as_str()).collect();
+    assert!(keys.iter().any(|k| k.starts_with("FTG")), "{keys:?}");
+    assert!(keys.contains(&"R1") && keys.contains(&"R2"), "{keys:?}");
+    assert!(keys.iter().any(|k| k.starts_with('H')), "headers over the openings: {keys:?}");
+    // A footing links to the wall it is under.
+    let ftg = layout.finds.iter().find(|f| f.key == "FTG1").unwrap();
+    assert!(ftg.host.is_some_and(|h| dto.views[0].finds.iter().any(|f| f.id == h)));
+
+    // Check the floor, FTG1, and call R1 a truss; propose again: all kept.
+    let mut review = r.review.clone();
+    let d = dto.views[0].finds.iter().find(|f| f.key == "D").unwrap().id;
+    review.finds.iter_mut().find(|p| p.id == d).unwrap().status = Status::Confirmed;
+    let pick = review.finds.iter_mut().find(|p| p.id == ftg.id).unwrap();
+    pick.status = Status::Confirmed;
+    let r1 = layout.finds.iter().find(|f| f.key == "R1").unwrap().id;
+    let p1 = review.finds.iter_mut().find(|p| p.id == r1).unwrap();
+    p1.kind = "member/truss".into();
+    p1.status = Status::Confirmed;
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    let (again, _) = w.draft.frame_scan(&dft, id, Some(saved.revision)).unwrap();
+    let kept = again.review.finds.iter().find(|p| p.id == ftg.id).unwrap();
+    assert_eq!(kept.status, Status::Confirmed);
+    let kept = again.review.finds.iter().find(|p| p.id == r1).unwrap();
+    assert_eq!((kept.status, kept.kind.as_str()), (Status::Confirmed, "member/truss"));
+    assert_eq!(w.draft.get_scan(&eng, id).unwrap().views.iter().filter(|v| v.title == LAYOUT_TITLE).count(), 1);
+
+    // Build: the checked footing is a thing under the floor.
+    let (_, notes) = w.draft.build_scan(&dft, id, Some(again.revision)).unwrap();
+    assert!(notes.iter().any(|n| n.contains("structural sheets")), "{notes:?}");
+    let sys = things_of(&w, &eng, project);
+    let f = sys.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some("FTG1")).unwrap();
+    assert_eq!(f.kind.as_str(), "support/footing");
+    assert_eq!(f.place.as_ref().unwrap().face, "bottom");
+
+    // The sheets: foundation, roof framing, schedules.
+    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
+    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
+    assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a checked footing carries no ?");
+}

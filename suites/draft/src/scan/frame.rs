@@ -1,0 +1,751 @@
+//! A proposed structure for a read drawing set (ADR 0052).
+//!
+//! An architect's set shows rooms, walls, doors and windows, and on its
+//! sections the levels and a few framing notes. It seldom shows the
+//! structure: no foundation plan, no framing plans, no headers. This
+//! module proposes one from what was read, the way an engineer starts a
+//! set:
+//!
+//! 1. **Bearing walls**: exterior walls, concrete or ICF walls (7" and
+//!    thicker), and interior walls with a wall standing on them above.
+//! 2. **Footings** under every bearing wall of the lowest storey, a pad
+//!    under every post with nothing under it.
+//! 3. **Floor framing** for each floor above the lowest: the joists run
+//!    the way that makes the longest span shortest, between the bearing
+//!    walls below. Bays are strips between the same supports.
+//! 4. **Headers** over every opening in a bearing wall (a lintel in a
+//!    concrete or ICF wall).
+//! 5. **The roof**: the ridge along the long side of the top storey, a
+//!    ridge beam where a section shows one (a "B.O. BEAM" level or a
+//!    ridge beam note), rafters both sides at the drawn pitch.
+//!
+//! Sizes and spacings come from the set's notes where it has them (the
+//! note is quoted) and are otherwise typical starting values, marked as
+//! assumed. Everything proposed is a find like any other: a person ticks
+//! it, changes its kind or rejects it, and the engineer sizes it.
+//!
+//! All coordinates are ft in the set's frame (the lowest plan's corner).
+
+use serde::{Deserialize, Serialize};
+use ses_ports::NodeRef;
+
+use super::{FindShape, ScanReview, ScanViewDto, SetFactsDto, Status};
+
+/// One proposed piece of structure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Proposal {
+    /// `FTG1`, `PAD1`, `J2.1`, `H3`, `RB1`, `R1`.
+    pub key: String,
+    pub kind: String,
+    pub confidence: f64,
+    pub why: String,
+    /// Set frame, ft.
+    pub shape: FindShape,
+    /// The read find it belongs to (a header's wall, a footing's wall).
+    pub host: Option<NodeRef>,
+    pub props: Vec<(String, String)>,
+    /// Which drawing it goes on: `foundation`, `floor:<storey title>`,
+    /// `roof`.
+    pub plan: String,
+}
+
+impl Proposal {
+    pub fn prop(&self, key: &str) -> Option<&str> {
+        self.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+}
+
+/// A wall as the proposal sees it, set frame.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrameWall {
+    pub id: NodeRef,
+    pub key: String,
+    pub storey: usize,
+    pub runs_x: bool,
+    /// Centerline position across the run.
+    pub at: f64,
+    pub s0: f64,
+    pub s1: f64,
+    pub thk_in: f64,
+    pub exterior: bool,
+    pub bearing: bool,
+    /// Why it bears.
+    pub bears_why: String,
+    /// Openings: (find id, key, kind, start, end) along the run.
+    pub openings: Vec<(NodeRef, String, String, f64, f64)>,
+}
+
+impl FrameWall {
+    /// `s` along the run falls on the wall (its ends count out to the
+    /// corners of the walls it meets).
+    pub fn covers(&self, s: f64) -> bool {
+        let h = self.thk_in / 24.0 + 0.1;
+        s >= self.s0 - h && s <= self.s1 + h
+    }
+    pub fn line(&self) -> ([f64; 2], [f64; 2]) {
+        if self.runs_x { ([self.s0, self.at], [self.s1, self.at]) } else { ([self.at, self.s0], [self.at, self.s1]) }
+    }
+}
+
+/// A storey: its plan's outline and walls, and its floor's elevation.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrameStorey {
+    pub title: String,
+    pub outline: [f64; 4],
+    pub floor_ft: Option<f64>,
+    pub walls: Vec<FrameWall>,
+    /// Posts: (find id, key, rect).
+    pub posts: Vec<(NodeRef, String, [f64; 4])>,
+    pub foundation: bool,
+}
+
+/// The heights the proposal uses, ft, each with where it came from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct Heights {
+    pub footing_top: Option<f64>,
+    pub floors: Vec<f64>,
+    pub wall_top: Option<f64>,
+    pub ridge_beam_bottom: Option<f64>,
+    pub pitch: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Frame {
+    pub storeys: Vec<FrameStorey>,
+    pub heights: Heights,
+    pub proposals: Vec<Proposal>,
+    pub notes: Vec<String>,
+}
+
+/// Typical footing for a concrete or ICF wall and for a stud wall, in.
+const FTG_CONCRETE: (f64, f64) = (24.0, 12.0);
+const FTG_STUD: (f64, f64) = (20.0, 10.0);
+const PAD: (f64, f64) = (24.0, 12.0);
+const OVERHANG_FT: f64 = 1.5;
+
+fn ft(v: f64) -> String {
+    let neg = v < 0.0;
+    let q = (v.abs() * 48.0).round() as i64;
+    let (f, rest) = (q / 48, q % 48);
+    let (i, frac) = (rest / 4, rest % 4);
+    let frac = ["", " 1/4", " 1/2", " 3/4"][frac as usize];
+    format!("{}{f}'-{i}{frac}\"", if neg { "-" } else { "" })
+}
+
+fn num(v: f64) -> String {
+    let r = (v * 100.0).round() / 100.0;
+    if (r - r.round()).abs() < 1e-9 { format!("{}", r.round() as i64) } else { format!("{r}") }
+}
+
+/// The storeys, lowest first, from the views and what a person decided:
+/// rejected finds are left out, a changed kind is used.
+pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> Vec<FrameStorey> {
+    let pick = |id: &NodeRef| review.finds.iter().find(|p| p.id == *id);
+    let mut order: Vec<(u32, usize)> = views.iter().enumerate().filter(|(_, v)| v.storey() != Some(3) && !super::is_layout(&v.title)).map(|(i, v)| (v.storey().map(u32::from).unwrap_or(10 + i as u32), i)).collect();
+    order.sort();
+    let floors = facts.floors();
+    let mut out: Vec<FrameStorey> = Vec::new();
+    let mut last: Option<u32> = None;
+    for (s, i) in order {
+        let v = &views[i];
+        let new = last != Some(s);
+        last = Some(s);
+        if new {
+            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], foundation: s == 0 });
+        }
+        let k = out.len() - 1;
+        let st = out.last_mut().unwrap();
+        let off = v.offset;
+        let shift = |b: [f64; 4]| [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]];
+        let kind_of = |f: &super::FindDto| pick(&f.id).map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
+        let live = |f: &super::FindDto| pick(&f.id).is_none_or(|p| p.status != Status::Rejected);
+        for f in v.finds.iter().filter(|f| live(f)) {
+            let kind = kind_of(f);
+            let b = shift(f.shape.bounds());
+            if matches!(kind.as_str(), "floor" | "foundation") {
+                st.outline = [st.outline[0].min(b[0]), st.outline[1].min(b[1]), st.outline[2].max(b[2]), st.outline[3].max(b[3])];
+            } else if kind == "wall" || kind == "support/stem-wall" {
+                let Some(runs_x) = f.shape.runs_x() else { continue };
+                let FindShape::Line { a, b: e, width } = &f.shape else { continue };
+                let (a, e) = ([a[0] + off[0], a[1] + off[1]], [e[0] + off[0], e[1] + off[1]]);
+                let (at, s0, s1) = if runs_x { (a[1], a[0].min(e[0]), a[0].max(e[0])) } else { (a[0], a[1].min(e[1]), a[1].max(e[1])) };
+                if st.walls.iter().any(|w| w.runs_x == runs_x && (w.at - at).abs() < 0.25 && w.s1.min(s1) - w.s0.max(s0) > 0.8 * (s1 - s0).min(w.s1 - w.s0)) {
+                    continue;
+                }
+                let thk_in = f.prop("thickness_in").and_then(|t| t.parse().ok()).unwrap_or(width * 12.0);
+                let exterior = f.prop("exterior") == Some("true");
+                let mut openings = Vec::new();
+                for o in v.finds.iter().filter(|o| o.host == Some(f.id) && live(o)) {
+                    let ob = shift(o.shape.bounds());
+                    let (o0, o1) = if runs_x { (ob[0], ob[2]) } else { (ob[1], ob[3]) };
+                    let ok = kind_of(o);
+                    if ok.starts_with("filler") || ok.starts_with("void") {
+                        openings.push((o.id, o.key.clone(), ok, o0, o1));
+                    }
+                }
+                openings.sort_by(|a, b| a.3.total_cmp(&b.3));
+                st.walls.push(FrameWall { id: f.id, key: f.key.clone(), storey: k, runs_x, at, s0, s1, thk_in, exterior, bearing: false, bears_why: String::new(), openings });
+            } else if kind.starts_with("member/column") {
+                st.posts.push((f.id, f.key.clone(), b));
+            }
+        }
+        if st.outline[0] == f64::MAX {
+            // No outline checked: the walls' extent, else the view's.
+            st.outline = [off[0], off[1], off[0] + v.size[0], off[1] + v.size[1]];
+            let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+            for w in &st.walls {
+                let h = w.thk_in / 24.0;
+                let (a, e) = w.line();
+                b = [b[0].min(a[0].min(e[0]) - h), b[1].min(a[1].min(e[1]) - h), b[2].max(a[0].max(e[0]) + h), b[3].max(a[1].max(e[1]) + h)];
+            }
+            if b[0] < b[2] {
+                st.outline = b;
+            }
+        }
+    }
+    // Finish floors go to the storeys that are floors, lowest first.
+    let mut fi = floors.iter();
+    for st in out.iter_mut().filter(|s| !s.foundation) {
+        st.floor_ft = fi.next().copied();
+    }
+    out
+}
+
+/// Decide which walls bear: exterior, concrete or ICF, or carrying a wall
+/// above. A wall under 3 1/2" is a rail or a pony wall, not bearing.
+pub fn mark_bearing(storeys: &mut [FrameStorey]) {
+    for k in 0..storeys.len() {
+        let above: Vec<FrameWall> = storeys.get(k + 1).map(|s| s.walls.clone()).unwrap_or_default();
+        for w in &mut storeys[k].walls {
+            let carried: f64 = above.iter().filter(|a| a.runs_x == w.runs_x && (a.at - w.at).abs() < 0.5).map(|a| (a.s1.min(w.s1) - a.s0.max(w.s0)).max(0.0)).sum();
+            let (b, why) = if w.thk_in < 3.5 {
+                (false, String::new())
+            } else if w.exterior {
+                (true, "an exterior wall".to_string())
+            } else if w.thk_in >= 7.0 {
+                (true, format!("a {}\" concrete or ICF wall", num(w.thk_in)))
+            } else if carried >= 4.0 {
+                (true, format!("it carries {} of wall above", ft(carried)))
+            } else {
+                (false, String::new())
+            };
+            w.bearing = b;
+            w.bears_why = why;
+        }
+    }
+}
+
+/// Read the set's heights for a building of `floors` floor plans: the
+/// lowest finish floors go to them (an elevation may mark a level no plan
+/// shows), and the top of wall and ridge are read above the top one.
+pub fn heights(facts: &SetFactsDto, floors: usize) -> Heights {
+    let mut floors: Vec<f64> = facts.floors().into_iter().take(floors.max(1)).collect();
+    if floors.is_empty() {
+        floors = Vec::new();
+    }
+    let top = floors.last().copied();
+    let wall_top = top.and_then(|t| facts.usual(&["T.O. ICF", "T.O. WALL", "T.O. PLATE", "TOP OF WALL", "T.O. CONC"], t, t + 20.0));
+    let ridge = top.and_then(|t| facts.usual(&["B.O. BEAM", "B.O. RIDGE"], t, t + 40.0));
+    Heights { footing_top: facts.named(&["T.O. FOOTING", "T.O. FTG", "TOP OF FOOTING"]).first().map(|p| p.0), floors, wall_top, ridge_beam_bottom: ridge, pitch: facts.main_pitch() }
+}
+
+/// A floor or roof framing spec read from the notes: depth (in), what
+/// (`floor truss`, `TJI`, `joist`), spacing (in), and the notes it came
+/// from.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Spec {
+    pub depth_in: Option<f64>,
+    pub what: Option<String>,
+    pub spacing_in: Option<f64>,
+    pub from: Vec<String>,
+}
+
+fn inches_before(text: &str, words: &[&str]) -> Option<f64> {
+    let u = text.to_ascii_uppercase();
+    for w in words {
+        if let Some(i) = u.find(w) {
+            let head = u[..i].trim_end();
+            let head = head.trim_end_matches(['"', '\u{201d}', ' ']);
+            let n: String = head.chars().rev().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ' ' || *c == '/').collect::<Vec<_>>().into_iter().rev().collect();
+            let n = n.trim();
+            let mut total = 0.0;
+            let mut ok = false;
+            for part in n.split_whitespace() {
+                if let Some((a, b)) = part.split_once('/') {
+                    if let (Ok(a), Ok(b)) = (a.parse::<f64>(), b.parse::<f64>()) {
+                        total += a / b;
+                        ok = true;
+                    }
+                } else if let Ok(v) = part.parse::<f64>() {
+                    total += v;
+                    ok = true;
+                }
+            }
+            if ok && total > 0.0 {
+                return Some(total);
+            }
+        }
+    }
+    None
+}
+
+/// The framing notes for floors (`roof` false) or the roof.
+pub fn spec(facts: &SetFactsDto, roof: bool, h: &Heights) -> Spec {
+    let top = h.floors.last().copied();
+    let mut s = Spec::default();
+    for n in &facts.notes {
+        let u = n.text.to_ascii_uppercase();
+        let says_roof = u.contains("ROOF") || u.contains("RAFTER") || n.elev_ft.zip(h.wall_top.or(top.map(|t| t + 4.0))).is_some_and(|(e, t)| e > t);
+        let says_floor = u.contains("FLOOR") || (!says_roof && n.elev_ft.is_some());
+        if !matches!(n.about.as_str(), "joist" | "truss" | "rafter") || (roof && !says_roof) || (!roof && !says_floor) {
+            continue;
+        }
+        let mut used = false;
+        if s.spacing_in.is_none()
+            && let Some(v) = inches_before(&n.text, &["O.C.", "OC"])
+        {
+            s.spacing_in = Some(v);
+            used = true;
+        }
+        if s.depth_in.is_none() {
+            for (words, what) in [(&["FLOOR TRUSS", "TRUSS"][..], "floor truss"), (&["TJI", "I-JOIST"][..], "TJI"), (&["JOIST", "RAFTER"][..], "joist")] {
+                if let Some(v) = inches_before(&n.text, words) {
+                    s.depth_in = Some(v);
+                    s.what = Some(if roof && what == "floor truss" { "truss".into() } else { what.into() });
+                    used = true;
+                    break;
+                }
+            }
+        }
+        if used {
+            s.from.push(format!("\"{}\" ({}{})", n.text, n.sheet, if n.markup { ", reviewer markup" } else { "" }));
+        }
+    }
+    s
+}
+
+/// The joist size a span calls for, as a starting point (depth in,
+/// what): I-joists to 21 ft, floor trusses past it.
+fn typical_floor(span: f64) -> (f64, &'static str) {
+    if span <= 15.0 {
+        (11.875, "TJI")
+    } else if span <= 18.5 {
+        (14.0, "TJI")
+    } else if span <= 21.0 {
+        (16.0, "TJI")
+    } else {
+        (18.0, "floor truss")
+    }
+}
+
+/// Spans along one direction: for joists running along x (`along_x`),
+/// sample rows across y; each row's supports are the bearing walls running
+/// across it. Returns per row: (y, supports x sorted).
+fn rows(region: [f64; 4], walls: &[&FrameWall], along_x: bool) -> Vec<(f64, Vec<f64>)> {
+    let (c0, c1, s0, s1) = if along_x { (region[1], region[3], region[0], region[2]) } else { (region[0], region[2], region[1], region[3]) };
+    let mut out = Vec::new();
+    let step = 0.5;
+    let mut c = c0 + step / 2.0;
+    while c < c1 {
+        let mut sup: Vec<f64> = walls.iter().filter(|w| w.runs_x != along_x && w.covers(c) && w.at > s0 - 1.0 && w.at < s1 + 1.0).map(|w| (w.at * 4.0).round() / 4.0).collect();
+        sup.sort_by(f64::total_cmp);
+        sup.dedup_by(|a, b| (*a - *b).abs() < 0.3);
+        out.push((c, sup));
+        c += step;
+    }
+    out
+}
+
+/// The worst span and cantilever of a direction.
+fn worst(region: [f64; 4], rows: &[(f64, Vec<f64>)], along_x: bool) -> (f64, f64) {
+    let (s0, s1) = if along_x { (region[0], region[2]) } else { (region[1], region[3]) };
+    let mut span: f64 = 0.0;
+    let mut cant: f64 = 0.0;
+    for (_, sup) in rows {
+        if sup.is_empty() {
+            // Nothing bears across this row this way (a bump-out or a
+            // balcony): it is framed the other way or on a beam.
+            continue;
+        }
+        for w in sup.windows(2) {
+            span = span.max(w[1] - w[0]);
+        }
+        cant = cant.max(sup[0] - s0).max(s1 - sup[sup.len() - 1]);
+    }
+    (span, cant)
+}
+
+/// Propose the structure.
+pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> Frame {
+    let mut st = storeys(views, review, facts);
+    mark_bearing(&mut st);
+    let h = heights(facts, st.iter().filter(|s| !s.foundation).count());
+    let mut props: Vec<Proposal> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
+    if st.is_empty() {
+        notes.push("No plan was read, so there is nothing to frame.".into());
+        return Frame { storeys: st, heights: h, proposals: props, notes };
+    }
+
+    // 1. Footings under the lowest storey's bearing walls.
+    let low = &st[0];
+    let has_footings = views.iter().filter(|v| !super::is_layout(&v.title)).flat_map(|v| &v.finds).any(|f| f.proposed == "support/footing" && review.finds.iter().find(|p| p.id == f.id).is_none_or(|p| p.status != Status::Rejected));
+    if has_footings {
+        notes.push("The set has a foundation plan with footings; they are used as drawn and none are added.".into());
+    } else {
+        let ftop = h.footing_top.map(|t| format!(", top at elevation {}", ft(t))).unwrap_or_default();
+        for (i, w) in low.walls.iter().filter(|w| w.bearing).enumerate() {
+            let (wd, dp) = if w.thk_in >= 7.0 { FTG_CONCRETE } else { FTG_STUD };
+            let (a, b) = w.line();
+            let ext = wd / 24.0;
+            let (a, b) = if w.runs_x { ([a[0] - ext, a[1]], [b[0] + ext, b[1]]) } else { ([a[0], a[1] - ext], [b[0], b[1] + ext]) };
+            props.push(Proposal {
+                key: format!("FTG{}", i + 1),
+                kind: "support/footing".into(),
+                confidence: 0.7,
+                why: format!("Under {} ({}){ftop}. {}\" wide x {}\" deep is a typical start for this wall; the engineer sizes it for the soil and the load.", w.key, w.bears_why, num(wd), num(dp)),
+                shape: FindShape::Line { a, b, width: wd / 12.0 },
+                host: Some(w.id),
+                props: vec![("form".into(), "continuous".into()), ("width_in".into(), num(wd)), ("depth_in".into(), num(dp)), ("size.assumed".into(), "true".into())],
+                plan: "foundation".into(),
+            });
+        }
+    }
+    // Pads under posts with nothing below them.
+    let mut pad = 0;
+    for (k, s) in st.iter().enumerate() {
+        for (pid, pkey, r) in &s.posts {
+            let c = [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0];
+            let on_wall = st[..k].iter().flat_map(|b| &b.walls).any(|w| w.covers(if w.runs_x { c[0] } else { c[1] }) && (if w.runs_x { c[1] } else { c[0] } - w.at).abs() < w.thk_in / 24.0 + 0.5);
+            if on_wall {
+                continue;
+            }
+            pad += 1;
+            let half = PAD.0 / 24.0;
+            props.push(Proposal {
+                key: format!("PAD{pad}"),
+                kind: "support/footing".into(),
+                confidence: 0.6,
+                why: format!("Post {pkey} ({}) has no wall under it, so it comes down to a pad. {}\" square x {}\" deep is a starting size.", s.title, num(PAD.0), num(PAD.1)),
+                shape: FindShape::Rect { x0: c[0] - half, y0: c[1] - half, x1: c[0] + half, y1: c[1] + half },
+                host: Some(*pid),
+                props: vec![("form".into(), "spread".into()), ("width_in".into(), num(PAD.0)), ("depth_in".into(), num(PAD.1)), ("size.assumed".into(), "true".into())],
+                plan: "foundation".into(),
+            });
+        }
+    }
+
+    // 2. Floor framing for each floor above the lowest.
+    let fspec = spec(facts, false, &h);
+    for k in 1..st.len() {
+        let region = st[k].outline;
+        let below: Vec<&FrameWall> = st[k - 1].walls.iter().filter(|w| w.bearing).collect();
+        let rx = rows(region, &below, true);
+        let ry = rows(region, &below, false);
+        let (sx, cx) = worst(region, &rx, true);
+        let (sy, cy) = worst(region, &ry, false);
+        // The longest span between supports decides; what runs past the
+        // last support (a bump-out, a balcony) is flagged either way.
+        let score = |s: f64, _c: f64| s;
+        let along_x = score(sx, cx) < score(sy, cy);
+        let (rws, span, cant) = if along_x { (rx, sx, cx) } else { (ry, sy, cy) };
+        let (depth, what, depth_from) = match (fspec.depth_in, fspec.what.clone()) {
+            (Some(d), Some(w)) => (d, w, "from the set's notes"),
+            _ => {
+                let (d, w) = typical_floor(span);
+                (d, w.to_string(), "typical for the span (assumed)")
+            }
+        };
+        let spacing = fspec.spacing_in.unwrap_or(16.0);
+        let floor_name = if st[k].title.is_empty() { format!("Storey {}", k + 1) } else { st[k].title.clone() };
+        // Strips: runs of rows with the same supports.
+        let mut strips: Vec<(f64, f64, Vec<f64>)> = Vec::new();
+        for (c, sup) in &rws {
+            match strips.last_mut() {
+                Some(s) if s.2 == *sup => s.1 = c + 0.25,
+                _ => strips.push((c - 0.25, c + 0.25, sup.clone())),
+            }
+        }
+        let (r0, r1) = if along_x { (region[0], region[2]) } else { (region[1], region[3]) };
+        // Bays: between consecutive supports, merged across strips.
+        let mut bays: Vec<(f64, f64, f64, f64, bool)> = Vec::new();
+        for (c0, c1, sup) in &strips {
+            let mut stations: Vec<(f64, bool)> = Vec::new();
+            if sup.first().is_none_or(|f| f - r0 > 0.5) {
+                stations.push((r0, false));
+            }
+            stations.extend(sup.iter().map(|s| (*s, true)));
+            if sup.last().is_none_or(|l| r1 - l > 0.5) {
+                stations.push((r1, false));
+            }
+            for w in stations.windows(2) {
+                let (a, b) = (w[0].0, w[1].0);
+                if b - a < 1.0 {
+                    continue;
+                }
+                let supported = w[0].1 && w[1].1;
+                match bays.iter_mut().find(|x| (x.0 - a).abs() < 0.05 && (x.1 - b).abs() < 0.05 && (x.3 - c0).abs() < 0.3) {
+                    Some(x) => x.3 = *c1,
+                    None => bays.push((a, b, *c0, *c1, supported)),
+                }
+            }
+        }
+        bays.retain(|b| b.3 - b.2 >= 1.0);
+        for (i, (a, b, c0, c1, supported)) in bays.iter().enumerate() {
+            let rect = if along_x { [*a, *c0, *b, *c1] } else { [*c0, *a, *c1, *b] };
+            let len = b - a;
+            let why = if *supported {
+                format!("{} span {} {} between bearing walls of the storey below; this way the longest span is {} (the other way {}). {}\" {} at {}\" o.c., {}.", title_word(&plural(&what)), ft(len), if along_x { "east-west" } else { "north-south" }, ft(span), ft(if along_x { sy } else { sx }), num(depth), what, num(spacing), depth_from)
+            } else {
+                format!("Past the last bearing wall below by {}: a cantilever or a beam is needed here; the engineer decides.", ft(len))
+            };
+            props.push(Proposal {
+                key: format!("J{}.{}", k + 1, i + 1),
+                kind: if what.contains("truss") { "member/truss".into() } else { "member/beam/joist".into() },
+                confidence: if *supported { 0.7 } else { 0.4 },
+                why,
+                shape: FindShape::Rect { x0: rect[0], y0: rect[1], x1: rect[2], y1: rect[3] },
+                host: None,
+                props: vec![
+                    ("span".into(), if along_x { "x".into() } else { "y".into() }),
+                    ("span_ft".into(), ft(len)),
+                    ("depth_in".into(), num(depth)),
+                    ("spacing_in".into(), num(spacing)),
+                    ("what".into(), what.clone()),
+                    ("supported".into(), supported.to_string()),
+                ],
+                plan: format!("floor:{floor_name}"),
+            });
+        }
+        if cant > 0.5 {
+            notes.push(format!("{floor_name}: the floor runs {} past the bearing walls below; a cantilever or beam is needed there.", ft(cant)));
+        }
+        if !fspec.from.is_empty() {
+            notes.push(format!("Floor framing read from {}.", fspec.from.join("; ")));
+        }
+    }
+
+    // 3. Headers over openings in bearing walls.
+    let mut hn = 0;
+    for s in &st {
+        for w in s.walls.iter().filter(|w| w.bearing) {
+            for (oid, okey, okind, o0, o1) in &w.openings {
+                hn += 1;
+                let concrete = w.thk_in >= 7.0;
+                let (a, b) = if w.runs_x { ([*o0, w.at], [*o1, w.at]) } else { ([w.at, *o0], [w.at, *o1]) };
+                let span = o1 - o0;
+                props.push(Proposal {
+                    key: format!("H{hn}"),
+                    kind: if concrete { "member/beam/lintel".into() } else { "member/beam/header".into() },
+                    confidence: 0.75,
+                    why: format!("Over {okey} ({}, {}) in {} ({}), {}: a {} the engineer sizes.", okind.rsplit('/').next().unwrap_or(okind), ft(span), w.key, w.bears_why, s.title, if concrete { "concrete lintel" } else { "header" }),
+                    shape: FindShape::Line { a, b, width: w.thk_in / 12.0 },
+                    host: Some(*oid),
+                    props: vec![("span_ft".into(), ft(span)), ("wall".into(), w.key.clone()), ("storey".into(), s.title.clone())],
+                    plan: if s.foundation { "foundation".into() } else { format!("walls:{}", s.title) },
+                });
+            }
+        }
+    }
+
+    // 4. The roof over the top storey.
+    let top = st.last().unwrap();
+    // The roof covers the top storey's bearing walls (rails and decks out).
+    let o = {
+        let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for w in top.walls.iter().filter(|w| w.bearing) {
+            let h = w.thk_in / 24.0;
+            let (a, e) = w.line();
+            b = [b[0].min(a[0].min(e[0]) - h), b[1].min(a[1].min(e[1]) - h), b[2].max(a[0].max(e[0]) + h), b[3].max(a[1].max(e[1]) + h)];
+        }
+        if b[0] < b[2] { b } else { top.outline }
+    };
+    let along_x = o[2] - o[0] >= o[3] - o[1];
+    let rspec = spec(facts, true, &h);
+    let pitch = h.pitch.unwrap_or(6.0);
+    let mid = if along_x { (o[1] + o[3]) / 2.0 } else { (o[0] + o[2]) / 2.0 };
+    let (r0, r1) = if along_x { (o[0], o[2]) } else { (o[1], o[3]) };
+    let beam_note = facts.notes.iter().find(|n| n.about == "beam" && n.text.to_ascii_uppercase().contains("RIDGE"));
+    let ridge_beam = h.ridge_beam_bottom.is_some() || beam_note.is_some();
+    let (ra, rb) = if along_x { ([r0, mid], [r1, mid]) } else { ([mid, r0], [mid, r1]) };
+    if ridge_beam {
+        let depth = beam_note.and_then(|n| inches_before(&n.text, &["DEEP"]));
+        let mut why = format!("A ridge beam along the long side ({} long) at the middle", ft(r1 - r0));
+        if let Some(b) = h.ridge_beam_bottom {
+            why.push_str(&format!("; the section marks its bottom at {}", ft(b)));
+        }
+        if let Some(n) = beam_note {
+            why.push_str(&format!("; note \"{}\" ({}{})", n.text, n.sheet, if n.markup { ", reviewer markup" } else { "" }));
+        }
+        why.push_str(". It bears on the gable walls; posts under any splice are the engineer's call.");
+        let mut p = vec![("length_ft".to_string(), ft(r1 - r0))];
+        if let Some(d) = depth {
+            p.push(("depth_in".into(), num(d)));
+        }
+        let u = beam_note.map(|n| n.text.to_ascii_uppercase()).unwrap_or_default();
+        if u.contains("GLB") || u.contains("GLULAM") {
+            p.push(("material".into(), "glulam".into()));
+        }
+        props.push(Proposal { key: "RB1".into(), kind: "system/beam".into(), confidence: 0.75, why, shape: FindShape::Line { a: ra, b: rb, width: 0.5 }, host: None, props: p, plan: "roof".into() });
+    } else {
+        notes.push("No ridge beam is shown; the rafters meet at a ridge board (rafters tied by ceiling joists or a structural ridge is the engineer's call).".into());
+    }
+    let (rdepth, rwhat, rfrom) = match (rspec.depth_in, rspec.what.clone()) {
+        (Some(d), Some(w)) => (d, w, "from the set's notes"),
+        _ => (if (o[3] - o[1]).min(o[2] - o[0]) / 2.0 > 14.0 { 11.875 } else { 9.25 }, "joist".to_string(), "typical (assumed)"),
+    };
+    let rspacing = rspec.spacing_in.unwrap_or(24.0);
+    let run = (if along_x { o[3] - o[1] } else { o[2] - o[0] }) / 2.0 + OVERHANG_FT;
+    let slope_len = run * (1.0 + (pitch / 12.0).powi(2)).sqrt();
+    for (i, (c0, c1)) in [(if along_x { o[1] } else { o[0] } - OVERHANG_FT, mid), (mid, if along_x { o[3] } else { o[2] } + OVERHANG_FT)].into_iter().enumerate() {
+        let rect = if along_x { [o[0] - OVERHANG_FT, c0, o[2] + OVERHANG_FT, c1] } else { [c0, o[1] - OVERHANG_FT, c1, o[3] + OVERHANG_FT] };
+        props.push(Proposal {
+            key: format!("R{}", i + 1),
+            kind: if rwhat.contains("truss") { "member/truss".into() } else { "member/beam/rafter".into() },
+            confidence: 0.65,
+            why: format!(
+                "Rafters from the {} to the eave at {}:12 ({} along the slope with a {} overhang, assumed). {}\" {} at {}\" o.c., {}.",
+                if ridge_beam { "ridge beam" } else { "ridge" },
+                num(pitch),
+                ft(slope_len),
+                ft(OVERHANG_FT),
+                num(rdepth),
+                if rwhat == "joist" { "rafters" } else { &rwhat },
+                num(rspacing),
+                rfrom
+            ),
+            shape: FindShape::Rect { x0: rect[0], y0: rect[1], x1: rect[2], y1: rect[3] },
+            host: None,
+            props: vec![("span".into(), if along_x { "y".into() } else { "x".into() }), ("pitch".into(), num(pitch)), ("depth_in".into(), num(rdepth)), ("spacing_in".into(), num(rspacing)), ("what".into(), rwhat.clone())],
+            plan: "roof".into(),
+        });
+    }
+    if !rspec.from.is_empty() {
+        notes.push(format!("Roof framing read from {}.", rspec.from.join("; ")));
+    }
+    Frame { storeys: st, heights: h, proposals: props, notes }
+}
+
+fn title_word(w: &str) -> String {
+    let mut c = w.chars();
+    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+}
+
+fn plural(what: &str) -> String {
+    if what.contains("truss") { "trusses".into() } else { "joists".into() }
+}
+
+#[cfg(test)]
+pub(crate) mod tests_support {
+    use super::*;
+    use crate::scan::{FindDto, LevelDto, NoteDto};
+
+    pub(crate) fn n(i: u128) -> NodeRef {
+        NodeRef::new(54, i)
+    }
+
+    pub(crate) fn wall(i: u128, key: &str, a: [f64; 2], b: [f64; 2], thk: f64, ext: bool) -> FindDto {
+        FindDto {
+            id: n(i),
+            key: key.into(),
+            proposed: "wall".into(),
+            confidence: 0.8,
+            why: String::new(),
+            shape: FindShape::Line { a, b, width: thk / 12.0 },
+            host: None,
+            props: vec![("thickness_in".into(), num(thk)), ("exterior".into(), ext.to_string())],
+            made: None,
+        }
+    }
+
+    pub(crate) fn view(title: &str, size: [f64; 2], offset: [f64; 2], finds: Vec<FindDto>) -> ScanViewDto {
+        ScanViewDto { id: n(9000 + title.len() as u128), sheet: "A1".into(), page: 1, title: title.into(), scale_text: String::new(), source: "cad".into(), size, notes: vec![], lines: vec![], finds, offset }
+    }
+
+    /// A 40 x 30 ft two storey box: 12" ICF outside, an interior 12" wall
+    /// at x = 16 on the main floor, a door in the south wall, and the
+    /// second floor drawn 4 ft to the left on its sheet.
+    pub(crate) fn set() -> (Vec<ScanViewDto>, SetFactsDto) {
+        let box_walls = |base: u128, dx: f64| {
+            vec![
+                wall(base + 1, "W1", [0.5 + dx, 0.5], [39.5 + dx, 0.5], 12.0, true),
+                wall(base + 2, "W2", [0.5 + dx, 29.5], [39.5 + dx, 29.5], 12.0, true),
+                wall(base + 3, "W3", [0.5 + dx, 0.5], [0.5 + dx, 29.5], 12.0, true),
+                wall(base + 4, "W4", [39.5 + dx, 0.5], [39.5 + dx, 29.5], 12.0, true),
+            ]
+        };
+        let mut main = box_walls(100, 0.0);
+        main.push(wall(105, "W5", [16.0, 0.5], [16.0, 29.5], 12.0, false));
+        main.push(FindDto { id: n(106), key: "W1.O1".into(), proposed: "filler/door".into(), confidence: 0.8, why: String::new(), shape: FindShape::Line { a: [5.0, 0.5], b: [8.0, 0.5], width: 1.0 }, host: Some(n(101)), props: vec![], made: None });
+        let second = box_walls(200, 4.0);
+        let facts = SetFactsDto {
+            levels: vec![
+                LevelDto { name: "T.O. FOOTING".into(), elev_ft: 98.0, seen: 3 },
+                LevelDto { name: "FINISH FLOOR".into(), elev_ft: 100.0, seen: 3 },
+                LevelDto { name: "FINISH FLOOR".into(), elev_ft: 111.0, seen: 3 },
+                LevelDto { name: "T.O. ICF".into(), elev_ft: 116.0, seen: 3 },
+                LevelDto { name: "B.O. BEAM".into(), elev_ft: 127.0 + 11.0 / 12.0, seen: 2 },
+            ],
+            pitches: vec![(10.0, 8), (6.0, 6)],
+            notes: vec![
+                NoteDto { text: "19.2\" o.c.".into(), sheet: "Page 5".into(), about: "joist".into(), markup: false, elev_ft: Some(110.2) },
+                NoteDto { text: "12\" tji at 24\" o.c.".into(), sheet: "Page 5".into(), about: "joist".into(), markup: false, elev_ft: Some(129.0) },
+                NoteDto { text: "18\" floor truss - 1.5\" gypcrete".into(), sheet: "Page 2".into(), about: "truss".into(), markup: true, elev_ft: None },
+                NoteDto { text: "42ft glb ridge beam 30\" deep".into(), sheet: "Page 2".into(), about: "beam".into(), markup: true, elev_ft: None },
+            ],
+        };
+        (vec![view("MAIN FLOOR PLAN", [40.0, 30.0], [0.0, 0.0], main), view("SECOND FLOOR PLAN", [40.0, 30.0], [-4.0, 0.0], second)], facts)
+    }
+
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::tests_support::*;
+
+    #[test]
+    fn the_set_frames_like_an_engineer_would_start() {
+        let (views, facts) = set();
+        let f = propose(&views, &ScanReview::default(), &facts);
+        // Heights from the levels.
+        assert_eq!(f.heights.floors, vec![100.0, 111.0]);
+        assert_eq!(f.heights.wall_top, Some(116.0));
+        assert_eq!(f.heights.footing_top, Some(98.0));
+        assert_eq!(f.storeys[1].floor_ft, Some(111.0));
+        // The second floor lines up over the main floor.
+        assert!((f.storeys[1].outline[0] - f.storeys[0].outline[0]).abs() < 1.0, "{:?}", f.storeys[1].outline);
+        // Footings under all five ICF walls, none under nothing.
+        let ftg: Vec<&Proposal> = f.proposals.iter().filter(|p| p.key.starts_with("FTG")).collect();
+        assert_eq!(ftg.len(), 5);
+        assert!(ftg.iter().all(|p| p.prop("width_in") == Some("24")));
+        // The floor spans north-south (29 ft) rather than east-west, where
+        // the interior wall splits 39 ft into 15.5 and 23.5 ft: 23.5 is
+        // shorter than 29, so it runs east-west.
+        let joists: Vec<&Proposal> = f.proposals.iter().filter(|p| p.key.starts_with("J2.")).collect();
+        assert_eq!(joists.len(), 2, "{joists:#?}");
+        assert!(joists.iter().all(|p| p.prop("span") == Some("x")));
+        assert!(joists.iter().all(|p| p.kind == "member/truss" && p.prop("depth_in") == Some("18") && p.prop("spacing_in") == Some("19.2")));
+        // A lintel over the door in the ICF wall.
+        let h = f.proposals.iter().find(|p| p.key == "H1").unwrap();
+        assert_eq!(h.kind, "member/beam/lintel");
+        assert_eq!(h.host, Some(n(106)));
+        // Ridge beam, rafters from the roof note at 10:12.
+        let rb = f.proposals.iter().find(|p| p.key == "RB1").unwrap();
+        assert_eq!(rb.prop("depth_in"), Some("30"));
+        assert_eq!(rb.prop("material"), Some("glulam"));
+        let r = f.proposals.iter().find(|p| p.key == "R1").unwrap();
+        assert_eq!((r.prop("pitch"), r.prop("depth_in"), r.prop("spacing_in"), r.prop("what")), (Some("10"), Some("12"), Some("24"), Some("TJI")));
+    }
+
+    #[test]
+    fn a_rejected_wall_does_not_bear() {
+        let (views, facts) = set();
+        let mut review = ScanReview::default();
+        review.finds.push(crate::scan::FindPick { id: n(105), status: Status::Rejected, kind: "wall".into() });
+        let f = propose(&views, &review, &facts);
+        assert_eq!(f.proposals.iter().filter(|p| p.key.starts_with("FTG")).count(), 4);
+        // Without the interior wall the floor spans the short way.
+        assert!(f.proposals.iter().filter(|p| p.key.starts_with("J2.")).all(|p| p.prop("span") == Some("y")));
+    }
+}

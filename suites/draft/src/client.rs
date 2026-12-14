@@ -268,3 +268,13 @@ pub async fn save_review(api: &ApiClient, id: NodeRef, version: u64, body: &crat
 pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
     api.post_empty(&format!("{}/build?version={version}", scan(id))).await
 }
+
+/// Propose the structure (ADR 0052) as a view of finds to check.
+pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
+    api.post_empty(&format!("{}/frame?version={version}", scan(id))).await
+}
+
+/// The structural sheets, drawn.
+pub async fn scan_sheets(api: &ApiClient, id: NodeRef) -> Result<Vec<crate::scan::SheetSvg>, ApiError> {
+    api.get(&format!("{}/sheets", scan(id))).await
+}
