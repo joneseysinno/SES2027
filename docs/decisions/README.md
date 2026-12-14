@@ -75,3 +75,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0055](0055-stage-pages-side-by-side-or-a-right-tab.md) | Stage pages sit side by side when they fit; otherwise the closed page is a tab on the right | Accepted 2026-12-14 |
 | [0056](0056-point-loads-on-a-special-wall.md) | Point loads on the special wall: factored per case, split to piers and lintels, with bearing (22.8) and effective-length (11.2.3.1, 11.5.3.1) checks | Accepted 2026-12-14 |
 | [0057](0057-wood-and-concrete-columns.md) | Wood and concrete columns are two worksheets fed by the force flow and sized by an optimizer shown beside the engineer's choice | Proposed 2026-12-14 |
+| [0058](0058-handles-pieces-roof-slopes-stair-sheet-walls-in-3d.md) | Every find has handles; outlines and roof bays split into pieces checked for re-entrant corners; roof slopes come off the elevations; stairs get a sheet; walls show their openings in 3D and open up close | Proposed 2026-12-14 |
