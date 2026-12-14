@@ -241,6 +241,7 @@ pub fn solve(model: &Model, library: &Library) -> Solved {
             let ready = model.things[i]
                 .rels
                 .iter()
+                .filter(|r| places(r.meaning))
                 .all(|r| match model.index(&r.to) {
                     Some(k) => poses[k].is_some(),
                     None => true,
@@ -325,6 +326,12 @@ fn pose_on(
     })
 }
 
+/// Only flush, centered and up-to move a thing; the rest (bears on,
+/// braces) say how load goes, not where it sits.
+fn places(m: Meaning) -> bool {
+    matches!(m, Meaning::Flush | Meaning::Centered | Meaning::UpTo)
+}
+
 fn relate_all(
     model: &Model,
     library: &Library,
@@ -337,7 +344,7 @@ fn relate_all(
     let sits = mv(pose.rot, [0, 0, 1]);
     let id = model.things[i].id.clone();
     let rels = model.things[i].rels.clone();
-    for r in &rels {
+    for r in rels.iter().filter(|r| places(r.meaning)) {
         let res = match model.index(&r.to) {
             None => Err(format!("{} is not in this system", r.to)),
             Some(t) if t == i => Err("a thing cannot relate to itself".into()),

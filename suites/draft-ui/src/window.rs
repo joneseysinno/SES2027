@@ -72,6 +72,8 @@ enum Source {
     Building,
     Assembly(NodeRef),
     Design(NodeRef),
+    /// What a scanned drawing set built, as nested nodes.
+    Takeoff(NodeRef),
 }
 
 const TOOLS: [(&str, &str, &str); 8] = [
@@ -142,7 +144,9 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let scene = use_get::<serde_json::Value>(move || match source() {
         Source::Building | Source::Design(_) => client::building_scene(project()),
         Source::Assembly(id) => client::assembly_scene(id),
+        Source::Takeoff(id) => client::scan_scene(id),
     });
+    let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
     let design_id = match source() {
         Source::Design(id) => Some(id),
         _ => None,
@@ -227,6 +231,10 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         Some(Ok(a)) => a.clone(),
         _ => Vec::new(),
     };
+    let takeoff_list: Vec<suite_draft::scan::ScanSummary> = match &*takeoffs.read() {
+        Some(Ok(a)) => a.iter().filter(|s| s.built).cloned().collect(),
+        _ => Vec::new(),
+    };
     let design_list: Vec<DesignSummary> = match &*designs.read() {
         Some(Ok(a)) => a.clone(),
         _ => Vec::new(),
@@ -295,6 +303,18 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     class: if source() == Source::Assembly(a.id) { "dw-chip on" } else { "dw-chip" },
                     onclick: move |_| source.set(Source::Assembly(a.id)),
                     "{a.name}"
+                }
+            }
+            for t in takeoff_list {
+                button { key: "{t.id}",
+                    class: if source() == Source::Takeoff(t.id) { "dw-chip on" } else { "dw-chip" },
+                    title: "What the drawing set built: storeys hold their walls, walls their openings (press N to see the nesting)",
+                    onclick: move |_| {
+                        source.set(Source::Takeoff(t.id));
+                        nodes_on.set(true);
+                        document::eval(&win_js("set_nodes_view(true)"));
+                    },
+                    "▦ {t.name}"
                 }
             }
             for d in design_list {

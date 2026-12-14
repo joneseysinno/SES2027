@@ -46,8 +46,9 @@ pub fn members(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                     return None;
                 }
                 let plan = f.prop("plan").unwrap_or("").to_string();
+                let shape = pk.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone());
                 Some(Member {
-                    p: Proposal { key: f.key.clone(), kind: pk.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone()), confidence: f.confidence, why: f.why.clone(), shape: f.shape.clone(), host: f.host, props: f.props.clone(), plan },
+                    p: Proposal { key: f.key.clone(), kind: pk.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone()), confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan },
                     status,
                 })
             })
@@ -116,7 +117,70 @@ fn walls(st: &FrameStorey, groups: &mut Vec<Group>, only_bearing_grey: bool) {
         if end > s {
             p.rect(piece(s, end), class);
         }
+        if w.shear {
+            // A shear wall: its line dash-dotted down the middle, tagged.
+            let (a, b) = w.line();
+            p.line(a, b, "beam");
+            let c = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            let off = w.thk_in / 24.0 + 0.45;
+            let at = if w.runs_x { [c[0], c[1] - off - 0.1] } else { [c[0] + off, c[1]] };
+            p.text(at, format!("SW-{}", w.key), NOTE, if w.runs_x { 0.0 } else { 90.0 }, "middle");
+        }
         groups.push(p.done());
+    }
+}
+
+/// A flight of stairs: its outline, an arrow up the way it climbs from its
+/// foot, and its stringers.
+fn stair(m: &Member, groups: &mut Vec<Group>) {
+    let b = m.p.shape.bounds();
+    let mut p = Pen::new(&m.p.key);
+    p.rect(b, "finish");
+    let along_x = m.p.prop("climbs") == Some("x");
+    let at_start = m.p.prop("foot") != Some("end");
+    let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    let (lo, hi) = if along_x { ([b[0] + 0.3, c[1]], [b[2] - 0.3, c[1]]) } else { ([c[0], b[1] + 0.3], [c[0], b[3] - 0.3]) };
+    let (foot, head) = if at_start { (lo, hi) } else { (hi, lo) };
+    p.line(foot, head, "callout");
+    let d = if along_x { [(foot[0] - head[0]).signum() * 0.5, 0.0] } else { [0.0, (foot[1] - head[1]).signum() * 0.5] };
+    let side = if along_x { [0.0, 0.3] } else { [0.3, 0.0] };
+    p.line(head, [head[0] + d[0] + side[0], head[1] + d[1] + side[1]], "callout");
+    p.line(head, [head[0] + d[0] - side[0], head[1] + d[1] - side[1]], "callout");
+    // Each stringer, as a thin line up the flight.
+    let n: usize = m.p.prop("count").and_then(|v| v.parse().ok()).unwrap_or(3);
+    for i in 0..n {
+        let t = if n > 1 { i as f64 / (n - 1) as f64 } else { 0.5 };
+        let (a, e) = if along_x {
+            let y = b[1] + 0.1 + t * (b[3] - b[1] - 0.2);
+            ([b[0], y], [b[2], y])
+        } else {
+            let x = b[0] + 0.1 + t * (b[2] - b[0] - 0.2);
+            ([x, b[1]], [x, b[3]])
+        };
+        p.line(a, e, "hidden");
+    }
+    let rot = if along_x { 0.0 } else { 90.0 };
+    let words = format!("{} ({}) {}", m.mark(), n, upper(m.p.prop("what").unwrap_or("stringers")));
+    let at = if along_x { [c[0], b[3] + 0.45] } else { [b[0] - 0.45, c[1]] };
+    p.text(at, words, NOTE, rot, "middle");
+    p.text(foot, "UP", NOTE, 0.0, "middle");
+    groups.push(p.done());
+}
+
+/// Draw a proposed member where it belongs on a framing plan.
+fn framed(m: &Member, groups: &mut Vec<Group>) {
+    if m.p.kind.ends_with("stringer") {
+        stair(m, groups);
+    } else if matches!(m.p.shape, FindShape::Line { .. }) {
+        let what = m.p.prop("what").map(upper).unwrap_or_default();
+        beam(m, groups, &what);
+    } else {
+        let mut lines = vec![framing_words(m)];
+        lines.push(format!("SPAN {}", m.p.prop("span_ft").unwrap_or("?")));
+        if m.p.prop("supported") == Some("false") {
+            lines.push("CANTILEVER OR BEAM: BY ENGINEER".into());
+        }
+        bay(m, groups, &lines);
     }
 }
 
@@ -264,7 +328,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
             footing(m, &mut g);
         }
         for m in ms.iter().filter(|m| m.p.plan == "foundation" && m.p.kind.starts_with("member/beam")) {
-            beam(m, &mut g, "");
+            framed(m, &mut g);
         }
         dims(low.outline, &mut g);
         let mut n = Pen::new("");
@@ -272,7 +336,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         let y = low.outline[1] - 6.5;
         let ftop = h.footing_top.map(|t| format!("T.O. FOOTING ELEV. {}", ft(t))).unwrap_or_else(|| "T.O. FOOTING: SEE SECTIONS".into());
         let floor = h.floors.first().map(|f| format!("FINISH FLOOR ELEV. {}", ft(*f))).unwrap_or_default();
-        for (i, t) in [ftop, floor, "GREY: BEARING WALLS. DASHED: FOOTINGS (SEE SCHEDULE ON S-4).".to_string()].iter().filter(|t| !t.is_empty()).enumerate() {
+        for (i, t) in [ftop, floor, "GREY: BEARING WALLS. WHITE: NOT STRUCTURAL. SW: SHEAR WALL. DASHED: FOOTINGS (SEE SCHEDULE).".to_string()].iter().filter(|t| !t.is_empty()).enumerate() {
             n.text([x, y - i as f64 * 0.7], t.clone(), NOTE, 0.0, "start");
         }
         g.push(n.done());
@@ -285,19 +349,14 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
     // S-2...: a framing plan for each floor above the lowest.
     let mut sheet_no = 2;
     for k in 1..st.len() {
-        let name = if st[k].title.is_empty() { format!("Storey {}", k + 1) } else { st[k].title.clone() };
+        let name = frame::floor_name(&st, k);
         let mut g = Vec::new();
         walls(&st[k - 1], &mut g, true);
         let mut o = Pen::new("");
         o.rect(st[k].outline, "thin");
         g.push(o.done());
         for m in ms.iter().filter(|m| m.p.plan == format!("floor:{name}")) {
-            let mut lines = vec![framing_words(m)];
-            lines.push(format!("SPAN {}", m.p.prop("span_ft").unwrap_or("?")));
-            if m.p.prop("supported") == Some("false") {
-                lines.push("CANTILEVER OR BEAM: BY ENGINEER".into());
-            }
-            bay(m, &mut g, &lines);
+            framed(m, &mut g);
         }
         let below_title = st[k - 1].title.clone();
         for m in ms.iter().filter(|m| m.p.plan == format!("walls:{below_title}")) {
@@ -353,10 +412,15 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
 
     // Schedules and notes.
     {
-        let mut hdr: Vec<(bool, String)> = vec![(true, "HEADER AND LINTEL SCHEDULE".into()), (false, "MARK|WALL / STOREY|CLEAR SPAN|TYPE|SIZE".into())];
+        let mut hdr: Vec<(bool, String)> = vec![(true, "HEADER AND LINTEL SCHEDULE".into()), (false, "MARK|WALL / STOREY|CLEAR SPAN|HEAD / ROOM ABOVE|TYPE|SIZE".into())];
         for m in ms.iter().filter(|m| m.p.kind.contains("header") || m.p.kind.contains("lintel")) {
             let ty = if m.p.kind.contains("lintel") { "CONCRETE LINTEL" } else { "HEADER" };
-            hdr.push((false, format!("{}|{} / {}|{}|{ty}|BY ENGINEER", m.mark(), m.p.prop("wall").unwrap_or("?"), upper(m.p.prop("storey").unwrap_or("")), m.p.prop("span_ft").unwrap_or("?"))));
+            let head = match (m.p.prop("head_ft").and_then(|v| v.parse::<f64>().ok()), m.p.prop("room_in")) {
+                (Some(h), Some(r)) => format!("{} / {r}\"", ft(h)),
+                (Some(h), None) => ft(h),
+                _ => "-".into(),
+            };
+            hdr.push((false, format!("{}|{} / {}|{}|{head}|{ty}|BY ENGINEER", m.mark(), m.p.prop("wall").unwrap_or("?"), upper(m.p.prop("storey").unwrap_or("")), m.p.prop("span_ft").unwrap_or("?"))));
         }
         hdr.push((false, String::new()));
         hdr.push((true, "FOOTING SCHEDULE".into()));
@@ -385,7 +449,7 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         lv.push((false, "1. THIS STRUCTURE WAS PROPOSED FROM THE ARCHITECTURAL SET BY SES AND CHECKED PIECE BY PIECE.".into()));
         lv.push((false, "2. SIZES MARKED AS STARTING SIZES ARE TYPICAL VALUES; THE ENGINEER OF RECORD SIZES EVERY MEMBER.".into()));
         lv.push((false, format!("3. {status_line}.")));
-        let mut p = page(&format!("S-{sheet_no}"), "SCHEDULES & NOTES", project, vec![notes_view("SCHEDULES", &hdr, &[0.0, 3.0, 17.0, 23.0, 31.0]), notes_view("LEVELS AND NOTES", &lv, &[0.0, 9.0, 15.0])], (2, 1));
+        let mut p = page(&format!("S-{sheet_no}"), "SCHEDULES & NOTES", project, vec![notes_view("SCHEDULES", &hdr, &[0.0, 3.0, 15.0, 20.0, 27.0, 33.0]), notes_view("LEVELS AND NOTES", &lv, &[0.0, 9.0, 15.0])], (2, 1));
         p.subtitle = status_line;
         pages.push(p);
     }
