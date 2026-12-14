@@ -1120,7 +1120,36 @@ impl DraftService {
             .summary(project)
             .map(|x| x.name)
             .unwrap_or_default();
-        Ok(crate::scene::from_building(&name, &dto.tree, &solved))
+        let ids = self.scene_ids(project)?;
+        Ok(crate::scene::from_building(&name, &dto.tree, &solved, &ids))
+    }
+
+    /// The graph node behind each scene key: the building and its parts are
+    /// things (by mark), elements are tree nodes (by id). The right-click
+    /// card asks the graph about these.
+    fn scene_ids(&self, project: NodeRef) -> SesResult<BTreeMap<String, String>> {
+        use ses_criteria::parts::things;
+        let mut ids: BTreeMap<String, String> = self
+            .part_things(project)?
+            .into_iter()
+            .map(|(mark, n)| (mark, n.to_string()))
+            .collect();
+        let saved = ses_system_store::Store::trusted(self.graph.as_ref())
+            .load(&super::design::service_principal(), project)?;
+        if let Some(b) = saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.kind.as_str() == things::KIND)
+        {
+            ids.insert("building".into(), b.id.to_string());
+        }
+        if let Some((tree, _)) = self.tree_node(project)? {
+            for (n, rec) in self.node_recs(tree)? {
+                ids.insert(rec.node.id.clone(), n.to_string());
+            }
+        }
+        Ok(ids)
     }
 
     /// One sheet of the project's set as SVG.

@@ -67,4 +67,5 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0047](0047-building-criteria-as-picks.md) | Building criteria are project-wide picks (data file, `pick.is` edges); Table 12.2-1 in full; geometry belongs to Drafting | Proposed 2026-12-14 |
 | [0048](0048-load-entry-from-building-and-diaphragm.md) | A load is a label and a table of types, filled from a building surface, a diaphragm line, or by hand | Accepted 2026-12-14 |
 | [0049](0049-one-sheet-per-group-of-alike-members.md) | One analysis sheet per group of alike members, fed the worst of them | Proposed 2026-12-14 |
+| [0050](0050-nodes-view-and-right-click-relationships.md) | The drafting window shows the structure as nodes (glass boundaries, dots, names, relationship wires); a right click shows one node's relationships across suites | Proposed 2026-12-14 |
 | [0051](0051-scanned-drawings-to-things.md) | Drawings read from a PDF (scanned or CAD) become checked finds on the graph, then things placed by dimensions | Proposed 2026-12-14 |

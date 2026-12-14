@@ -481,6 +481,17 @@ fn the_building_tree_is_nodes_and_relationship_edges_and_reads_back_the_same() {
     // So does the drafting window's scene.
     let scene = w.draft.building_scene(&eng, project).unwrap();
     assert!(scene.nodes.iter().any(|n| n.level == ses_view::Level::Assembly));
+    // Each element says which graph node it is, so a right click in the
+    // window can ask the graph about it.
+    let el = scene
+        .nodes
+        .iter()
+        .find(|n| n.level == ses_view::Level::Element)
+        .expect("an element");
+    let about = scene.about.iter().find(|a| a.key == el.key).unwrap();
+    let node: NodeRef = about.node.as_ref().expect("a graph node").parse().unwrap();
+    assert_eq!(node.space, spaces::TREE_NODE.id);
+    assert_eq!(scene.find(&node.to_string()).map(|i| &scene.nodes[i].key), Some(&el.key));
     // Someone who does not draft cannot change it.
     let outsider = person(&w, "Olive", &[Role::Accountant]);
     assert!(

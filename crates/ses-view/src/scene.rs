@@ -123,6 +123,35 @@ pub struct Scene {
     /// Notes on what could not be shown exactly.
     #[serde(default)]
     pub notes: Vec<String>,
+    /// What some nodes are in the graph (by node key): the graph node they
+    /// stand for and their facts. A node not listed is view-only (a copy
+    /// of a repeated element).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub about: Vec<About>,
+    /// Relationships between nodes, by key, for the nodes view's wires.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<SceneLink>,
+}
+
+/// What a scene node is in the graph.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct About {
+    pub key: String,
+    /// The graph node (its id as text) this scene node stands for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// Label and value pairs a person reads (kind, size, material).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<(String, String)>,
+}
+
+/// A relationship between two scene nodes, drawn as a wire in the nodes
+/// view. `label` is the relationship's word.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SceneLink {
+    pub from: String,
+    pub to: String,
+    pub label: String,
 }
 
 fn up_z() -> [f64; 3] {
@@ -608,6 +637,7 @@ mod tests {
             up: up_z(),
             nodes,
             notes: vec![],
+            ..Default::default()
         }
     }
 

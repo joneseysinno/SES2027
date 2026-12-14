@@ -17,11 +17,17 @@ pub const LINE_PX: f32 = 2.0;
 
 impl LineGpu {
     pub fn of(seg: &Seg, cam: &Camera) -> LineGpu {
+        Self::wide(seg, cam, LINE_PX)
+    }
+
+    /// As [`LineGpu::of`], `px` CSS pixels wide. A segment with both ends
+    /// at one point draws as a square dot that wide.
+    pub fn wide(seg: &Seg, cam: &Camera, px: f32) -> LineGpu {
         let a = seg.a.rte_mm(cam.eye);
         let b = seg.b.rte_mm(cam.eye);
         LineGpu {
-            a: [a.x, a.y, a.z, LINE_PX],
-            b: [b.x, b.y, b.z, LINE_PX],
+            a: [a.x, a.y, a.z, px],
+            b: [b.x, b.y, b.z, px],
             color: seg.color,
         }
     }

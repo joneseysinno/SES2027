@@ -241,6 +241,7 @@ mod parts {
             up: [0.0, 0.0, 1.0],
             nodes,
             notes: vec![],
+            ..Default::default()
         }
     }
 
@@ -293,6 +294,57 @@ mod parts {
             (SIZE.0 as f64, SIZE.1 as f64),
         );
         assert!(s.visible(&far).contains(&0));
+    }
+
+    /// The nodes view: the floor the joists sit in shows as glass over
+    /// them (lighter than the bare joist below it, but still the joist's
+    /// colour through it), and its dot is drawn at its heart.
+    #[test]
+    fn the_nodes_view_draws_see_through_boundaries_and_dots() {
+        use ses_wgpu::LineGpu;
+        let Some(mut gpu) = gpu() else { return };
+        let s = scene();
+        let cam = Camera::looking_at(
+            p(-4.0, -8.0, 9.0),
+            p(5.0, 4.0, 0.0),
+            DVec3::Z,
+            Projection::Perspective {
+                fov_y: 45f64.to_radians(),
+            },
+            (SIZE.0 as f64, SIZE.1 as f64),
+        );
+        let grid = floor(LVec3::ZERO, System::Imperial);
+        let pack = ScenePack::new(&s);
+        let drawn = s.visible(&cam);
+        let shown = s.boundaries(&drawn);
+        assert_eq!(shown, vec![0], "the floor holds what is drawn");
+        gpu.renderer.set_scene(&pack);
+        gpu.renderer
+            .set_instances(&pack.instances(&s, &cam, &drawn, None));
+        let bare = draw(&mut gpu, "nodes-off", inputs(&cam, &grid, p(5.0, 4.0, 0.0)));
+        gpu.renderer
+            .set_hulls(&pack.hull_instances(&s, &cam, &shown, None));
+        let lines: Vec<LineGpu> = s
+            .node_lines(&shown, None)
+            .iter()
+            .map(|l| LineGpu::wide(l, &cam, 9.0))
+            .collect();
+        assert_eq!(lines.len(), 1, "one dot, no parent, no links");
+        gpu.renderer.set_lines(&lines);
+        let glass = draw(&mut gpu, "nodes-on", inputs(&cam, &grid, p(5.0, 4.0, 0.0)));
+
+        let (jx, jy) = cam
+            .project(p(0.5 + 5.0 * 16.0 / 12.0, 5.0, 9.25 / 12.0))
+            .unwrap();
+        let (a, b) = (bare.px(jx, jy), glass.px(jx, jy));
+        assert_ne!(a, b, "glass over the joist");
+        assert!(b[0] > b[2] + 20, "still wood through the glass: {b:?}");
+        // The dot at the floor's heart: the assembly's blue, opaque.
+        let (hx, hy) = cam.project(s.heart(0).unwrap()).unwrap();
+        let d = glass.px(hx, hy);
+        assert!(d[2] > 200 && d[1] > 150, "dot at {hx},{hy}: {d:?}");
+        gpu.renderer.set_hulls(&[]);
+        gpu.renderer.set_lines(&[]);
     }
 }
 

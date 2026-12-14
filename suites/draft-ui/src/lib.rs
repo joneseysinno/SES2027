@@ -13,6 +13,7 @@ mod design_panel;
 mod drafting;
 mod draw_view;
 mod ledger;
+mod node_card;
 mod node_editor;
 mod scan;
 mod sections;
