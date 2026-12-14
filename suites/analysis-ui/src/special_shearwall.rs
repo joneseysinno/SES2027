@@ -325,6 +325,10 @@ fn WallResult(result: SpecialWallResult) -> Element {
             h3 { class: "rs-group", "Piers and lintels" }
             ResultTable { head: shead, rows: srows }
         }
+        if !result.point_loads.is_empty() {
+            h3 { class: "rs-group", "Point loads (11.2.3.1, 11.5.3.1, 22.8)" }
+            ResultTable { head: strings(&POINT_HEAD), rows: point_rows(&result) }
+        }
     }
 }
 
@@ -359,8 +363,8 @@ fn combo_rows(r: &SpecialWallResult) -> (Vec<String>, Vec<Vec<String>>) {
     (strings(&COMBO_HEAD), rows)
 }
 
-const SEGMENT_HEAD: [&str; 13] = [
-    "Segment", "Shape", "Vu, kip", "Mu, kip-ft", "Pu, kip", "Case", "τ, psi", "σ max, psi",
+const SEGMENT_HEAD: [&str; 14] = [
+    "Segment", "Shape", "Vu, kip", "Mu, kip-ft", "Pu, kip", "Gravity, kip", "Case", "τ, psi", "σ max, psi",
     "σ min, psi", "Flexure", "Shear", "Edge σ/0.2f′c", "One curtain",
 ];
 
@@ -375,6 +379,7 @@ fn segment_rows(r: &SpecialWallResult) -> (Vec<String>, Vec<Vec<String>>) {
                 format!("{:.1}", s.vu_kips),
                 format!("{:.1}", s.mu_kip_ft),
                 format!("{:.1}", s.pu_kips),
+                format!("{:.1}", s.gravity_kips),
                 s.case.clone(),
                 format!("{:.1}", s.shear_stress_psi),
                 format!("{:.0}", s.sigma_max_psi),
@@ -387,6 +392,30 @@ fn segment_rows(r: &SpecialWallResult) -> (Vec<String>, Vec<Vec<String>>) {
         })
         .collect();
     (strings(&SEGMENT_HEAD), rows)
+}
+
+const POINT_HEAD: [&str; 9] = [
+    "Point load", "x, ft", "Combination", "Pu, kip", "be, in", "φPn, kip", "Wall", "φBn, kip",
+    "Bearing",
+];
+
+fn point_rows(r: &SpecialWallResult) -> Vec<Vec<String>> {
+    r.point_loads
+        .iter()
+        .map(|p| {
+            vec![
+                p.name.clone(),
+                format!("{:.2}", p.x_ft),
+                p.combo.clone(),
+                format!("{:.1}", p.pu_kips + p.pu_wall_kips),
+                format!("{:.1}", p.be_in),
+                format!("{:.1}", p.phi_pn_kips),
+                pct(p.axial_ratio),
+                format!("{:.1}", p.phi_bn_kips),
+                pct(p.bearing_ratio),
+            ]
+        })
+        .collect()
 }
 
 const SCHEDULE_HEAD: [&str; 5] = ["Mark", "Bar", "Count or spacing", "Length", "Where"];
@@ -426,6 +455,10 @@ fn report_body(rep: &mut ses_report::Report, input: &SpecialWallInput, r: &Speci
         let (head, rows) = segment_rows(r);
         let head: Vec<&str> = head.iter().map(String::as_str).collect();
         rep.table(&head, &rows, None);
+    }
+    if !r.point_loads.is_empty() {
+        rep.h2("Point loads");
+        rep.table(&POINT_HEAD, &point_rows(r), None);
     }
     rep.h2("Drawings");
     for v in wall_pictures(input, r) {

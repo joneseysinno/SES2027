@@ -411,6 +411,21 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             heavy.tw_in = 12.0;
             heavy.loads[0].kips = 25.0;
             out.push(Case::new("twelve_inch_two_curtains", to(heavy)));
+            // A girder over the window and a post near the right end: gravity
+            // reaches the lintel and piers, with bearing and 11.2.3.1 under each.
+            let mut girder = SpecialWallInput::starter();
+            let point = |name: &str, x: f64, b: f64, d: f64, l: f64, s: f64| calc_concrete_lateral::PointLoadInput {
+                name: name.into(),
+                x_ft: x,
+                bearing_in: b,
+                bearing_depth_in: None,
+                dead_kips: d,
+                live_kips: l,
+                roof_live_kips: 0.0,
+                snow_kips: s,
+            };
+            girder.point_loads = vec![point("Girder", 6.0, 5.5, 4.0, 6.0, 0.0), point("Post", 11.5, 3.5, 2.0, 0.0, 3.0)];
+            out.push(Case::new("icf_point_loads", to(girder)));
         }
         "building_criteria" => {
             // SDC D, light-frame wood with flexible diaphragms: footnote g.

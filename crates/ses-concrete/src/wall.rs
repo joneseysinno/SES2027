@@ -4,11 +4,13 @@
 //! reinforcement and special boundary elements are checked at one factored
 //! section. Openings are cut into that diagram in `loads`: the section
 //! check is then run again on each pier and lintel by the method.
+//! Concentrated gravity loads are checked locally in `point`.
 
 mod boundary;
 mod checks;
 mod loads;
 mod minimum;
+mod point;
 mod section;
 mod shear;
 mod stm;
@@ -27,6 +29,9 @@ pub use minimum::{
     minimum_web,
 };
 pub use checks::{ReinforcementReport, development_length, reinforcement_report, rho_table_11_6};
+pub use point::{
+    Bearing, PHI_BEARING, PHI_WALL_AXIAL, WallAxial, bearing, effective_length, simplified_axial,
+};
 pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};
 pub use shear::{ShearInput, ShearReport, alpha_c, shear_report};
 pub use stm::{

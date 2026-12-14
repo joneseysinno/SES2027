@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "confinement_ft": 10.0,
     "cover_condition": "icf",
@@ -54,6 +54,7 @@
         "x_ft": 4.0
       }
     ],
+    "point_loads": [],
     "pu_kips": null,
     "right": {
       "bar": "N5",
@@ -68,6 +69,7 @@
     "unit_weight_pcf": 150.0,
     "vertical_bar": "N4",
     "vertical_spacing_in": 12.0,
+    "wall_ends": "pinned",
     "web_mode": "minimum"
   },
   "bound": {},
@@ -147,6 +149,7 @@
       "full_section": true,
       "hw_over_lw": 0.8333333333333334,
       "passes": true,
+      "point_loads": [],
       "rho_l": 0.0020833333333333333,
       "rho_t": 0.0020833333333333333,
       "segments": [
@@ -156,6 +159,7 @@
           "curtain_ratio": 0.0,
           "edge_ratio": 0.1638744212962963,
           "flexure_ratio": 0.14943133478397055,
+          "gravity_kips": 0.0,
           "length_in": 48.0,
           "mu_kip_ft": 27.34,
           "name": "Pier 1",
@@ -180,6 +184,7 @@
           "curtain_ratio": 0.0,
           "edge_ratio": 0.1638744212962963,
           "flexure_ratio": 0.14943133478397055,
+          "gravity_kips": 0.0,
           "length_in": 48.0,
           "mu_kip_ft": 27.34,
           "name": "Pier 2",
@@ -204,6 +209,7 @@
           "curtain_ratio": 0.0,
           "edge_ratio": 0.0,
           "flexure_ratio": 0.8176949180260846,
+          "gravity_kips": 0.0,
           "length_in": 36.0,
           "mu_kip_ft": 31.25,
           "name": "Lintel W1",
