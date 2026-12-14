@@ -182,6 +182,12 @@ sec 5.3.13 | Live and roof live loads (load factor rules)
 ch 6 | Structural analysis
 sec 6.2 | Modeling assumptions
 sec 6.2.5 | Slenderness effects
+sec 6.2.5.1 | Slenderness effects may be neglected
+  note sway: k lu/r <= 22; nonsway: k lu/r <= 34 + 12(M1/M2) and <= 40, M1/M2 negative in single curvature
+sec 6.2.5.2 | Radius of gyration
+  note r = 0.30 h for rectangular and 0.25 D for circular sections, or from the gross section
+sec 6.2.6 | Second-order analysis required for very slender columns ?
+  note k lu/r over 100: nonlinear second-order analysis
 sec 6.6 | Linear elastic first-order analysis
 sec 6.6.4 | Slenderness effects (moment magnification)
 sec 6.6.4.4 | Stability properties
@@ -193,6 +199,12 @@ sec 6.6.4.4.4 | Effective flexural stiffness
   golden Ec=3605000 Ig=1728 beta_dns=0.6 -> EIeff=1557360000
 eq 6.6.4.4.4a | (EI)eff from gross section
 sec 6.6.4.5 | Moment magnification method: nonsway frames
+sec 6.6.4.5.2 | Magnified moment for nonsway columns
+  note Mc = delta M2, delta = Cm/(1 - Pu/(0.75 Pc)) >= 1.0
+sec 6.6.4.5.3 | Factor Cm
+  note Cm = 0.6 - 0.4 M1/M2 without transverse load between supports; 1.0 with it
+sec 6.6.4.5.4 | Minimum factored moment
+  note M2,min = Pu (0.6 + 0.03 h), h in inches; when it governs, Cm = 1.0 or from the end moments
 sec 6.6.4.6 | Moment magnification method: sway frames
 sec 6.6.4.6.2 | Sway magnifier
   expr delta = max(1/(1 - Pu/(0.75*Pc)), 1)
@@ -246,6 +258,15 @@ sec 9.7.6.2.2 | Maximum spacing of shear reinforcement ?
 sec 9.9.1.1 | Deep beams ?
   note clear span over overall depth of 4 or less is designed by strut-and-tie
 ch 10 | Columns
+sec 10.5 | Design strength
+sec 10.5.1.1 | Design strength of columns
+  note phi Pn >= Pu and phi Mn >= Mu at each section for each combination
+sec 10.6 | Reinforcement limits
+sec 10.6.1.1 | Minimum and maximum longitudinal reinforcement
+  note Ast from 0.01 Ag to 0.08 Ag
+sec 10.7 | Reinforcement detailing
+sec 10.7.3.1 | Minimum number of longitudinal bars
+  note 4 within rectangular or circular ties, 3 within triangular ties, 6 enclosed by spirals
 
 ch 11 | Walls
 sec 11.3 | Design limits
@@ -664,6 +685,20 @@ tab 24.4.3.2 | Minimum ratios of deformed shrinkage and temperature reinforcemen
   note 318-19 uses 0.0018 for all grades; verify
 
 ch 25 | Reinforcement details
+sec 25.2.3 | Minimum spacing of longitudinal bars in columns
+  note clear spacing at least the greatest of 1.5 in, 1.5 db and 4/3 dagg
+sec 25.7.2 | Ties
+sec 25.7.2.1 | Tie spacing
+  note clear spacing at least 4/3 dagg; center spacing not over 16 db longitudinal, 48 db tie, least column dimension
+sec 25.7.2.2 | Tie bar size
+  note No. 3 ties for No. 10 and smaller longitudinal bars; No. 4 for No. 11 and larger and bundles
+sec 25.7.2.3 | Lateral support of longitudinal bars
+  note every corner and alternate bar supported by a tie corner of 135 degrees or less; no unsupported bar more than 6 in clear from a supported bar
+sec 25.7.3 | Spirals
+sec 25.7.3.1 | Spiral pitch
+  note clear spacing 1 in to 3 in
+sec 25.7.3.3 | Minimum spiral ratio
+  note rho_s >= 0.45 (Ag/Ach - 1) f'c/fyt
 sec 25.4 | Development of reinforcement
 sec 25.4.2 | Development of deformed bars and deformed wires in tension
 tab 25.4.2.3 | Simplified development length ?

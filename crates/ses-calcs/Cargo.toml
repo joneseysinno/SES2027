@@ -26,3 +26,4 @@ ses-ports = { workspace = true }
 tempfile = "3"
 ses-wood = { workspace = true }
 ses-concrete = { workspace = true }
+ses-check = { workspace = true }

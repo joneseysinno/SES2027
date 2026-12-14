@@ -1,4 +1,5 @@
-//! Structural member modules: beam, wall, column, diaphragm, foundation.
+//! Structural member modules: beam, wall, column (wood and concrete),
+//! diaphragm, foundation.
 //!
 //! Links between modules carry the full unfactored [`ses_check::CaseLoads`]
 //! set. Each calculator applies its own factors and member parameters.
@@ -6,17 +7,21 @@
 pub mod beam;
 pub mod column;
 pub mod concrete_beam;
+pub mod concrete_column;
 pub mod diaphragm;
 pub mod foundation;
 pub mod joist;
 pub mod stud;
 pub mod wall;
 pub mod wood_beam;
+pub mod wood_column;
 
 pub use beam::BeamCalc;
 pub use column::ColumnCalc;
 pub use concrete_beam::ConcreteBeamCalc;
+pub use concrete_column::ConcreteColumnCalc;
 pub use foundation::FoundationCalc;
 pub use joist::FloorJoistCalc;
 pub use stud::WallStudCalc;
 pub use wood_beam::WoodBeamCalc;
+pub use wood_column::WoodColumnCalc;

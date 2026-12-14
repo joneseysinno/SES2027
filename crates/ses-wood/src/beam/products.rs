@@ -44,6 +44,11 @@ pub const SCL: &[Product] = &[
     Product { key: "lsl-1.55e-2325", label: "LSL 1.55E-2325Fb", fb: 2325.0, fv: 310.0, fc_perp: 800.0, e: 1_550_000.0, e_min: 788_000.0, density_pcf: 42.0, depth_exp: 0.092, verify: true },
 ];
 
+/// SCL sold as columns only (not offered for beams). Generic grade.
+pub const SCL_COLUMN: &[Product] = &[
+    Product { key: "psl-1.8e-2400", label: "PSL 1.8E column", fb: 2400.0, fv: 190.0, fc_perp: 425.0, e: 1_800_000.0, e_min: 915_000.0, density_pcf: 45.0, depth_exp: 0.111, verify: true },
+];
+
 pub fn glulam(key: &str) -> Option<&'static Product> {
     GLULAM.iter().find(|p| p.key == key)
 }

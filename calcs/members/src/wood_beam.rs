@@ -41,7 +41,14 @@ impl Method for WoodBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 1, 0)
+        MethodVersion::new(1, 2, 0)
+    }
+
+    /// The larger end reaction by case, unfactored, for the post, trimmer
+    /// or footing below (a flow gives it to each end whole).
+    fn passes(&self) -> &'static [ses_calc::Pass] {
+        const P: &[ses_calc::Pass] = &[ses_calc::Pass::new("force", "/link", PortKind::CaseLoads)];
+        P
     }
 
     fn ports(&self) -> &'static [Port] {

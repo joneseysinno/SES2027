@@ -1,0 +1,94 @@
+//! Reinforced concrete column: ACI 318-19 strength design, tied or spiral,
+//! rectangular or round. Slenderness by moment magnification, a P–M
+//! interaction diagram by strain compatibility, shear, and detailing. Math
+//! is [`ses_concrete::column::check_column`]; the optimizer is
+//! [`ses_concrete::column::optimize`].
+
+mod describe;
+
+pub use describe::{GOVERNING, interaction_view, schema, section_view, views};
+use serde_json::{Value, json};
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Pass, Port, PortKind};
+use ses_check::CalcError;
+pub use ses_concrete::column::{
+    ConcreteColumnInput, ConcreteColumnOption, ConcreteColumnPick, ConcreteColumnResult, Shape,
+    Transverse, check_and_optimize, check_column, optimize, size_options,
+};
+
+pub const ID: &str = "concrete.column";
+
+const LINKS: &[LinkField] = &[
+    LinkField::new("/fc", "f′c", "concrete.fc", "psi"),
+    LinkField::new("/fy", "fy", "rebar.fy", "psi"),
+];
+
+pub struct ConcreteColumnCalc;
+
+impl Method for ConcreteColumnCalc {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Concrete column"
+    }
+
+    fn description(&self) -> &'static str {
+        "ACI 318-19 column, tied or spiral, rectangular or round. Every Table 5.3.1 combination, slenderness by moment magnification (nonsway or sway) with the minimum moment, a P–M interaction diagram by strain compatibility about each axis, shear with the axial load, and the 1% to 8% steel, bar spacing, tie and spiral rules. The optimizer gives the smallest section with the least steel beside yours."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+
+    fn ports(&self) -> &'static [Port] {
+        const PORTS: &[Port] = &[Port::CRITERIA, Port::optional("diaphragm", PortKind::Json, "Wood diaphragm")];
+        PORTS
+    }
+
+    fn links(&self) -> &'static [LinkField] {
+        LINKS
+    }
+
+    /// Its loads at the base, unfactored, for the footing below.
+    fn passes(&self) -> &'static [Pass] {
+        const P: &[Pass] = &[Pass::new("force", "/link", PortKind::CaseLoads)];
+        P
+    }
+
+    fn blank(&self) -> Value {
+        serde_json::to_value(ConcreteColumnInput::default()).unwrap_or(Value::Object(Default::default()))
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let mut input: ConcreteColumnInput = inputs.parse()?;
+        crate::wood_column::refresh(&mut input.axial, &inputs);
+        let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
+        let gov = governing(&result);
+        Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        describe::views_value(input)
+    }
+
+    /// A spiral column is round in practice; ties take #3 at 12 in to start.
+    fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        ses_calc::schema::set(input, path, value.clone());
+        if path == "/transverse" && value.as_str() == Some("spiral") {
+            ses_calc::schema::set(input, "/shape", json!("round"));
+            ses_calc::schema::set(input, "/tie_spacing_in", json!(2.5));
+        }
+        if path == "/transverse" && value.as_str() == Some("ties") {
+            ses_calc::schema::set(input, "/tie_spacing_in", json!(12.0));
+        }
+    }
+}
+
+pub fn governing(r: &ConcreteColumnResult) -> Vec<Governing> {
+    r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect()
+}

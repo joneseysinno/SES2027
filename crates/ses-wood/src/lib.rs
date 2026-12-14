@@ -1,6 +1,7 @@
 //! AWC NDS 2024 wood member checks and SDPWS 2021 diaphragms / shear walls.
 
 pub mod beam;
+pub mod column;
 pub mod diaphragm;
 pub mod joist;
 pub mod lumber;
