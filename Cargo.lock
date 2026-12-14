@@ -5356,6 +5356,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-learn"
+version = "0.1.0"
+dependencies = [
+ "minicbor",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ses-plan-read"
 version = "0.1.0"
 dependencies = [
@@ -5886,6 +5895,7 @@ dependencies = [
  "ses-criteria",
  "ses-framing",
  "ses-graph",
+ "ses-learn",
  "ses-plan-read",
  "ses-ports",
  "ses-shapes",

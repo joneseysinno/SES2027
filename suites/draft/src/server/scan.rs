@@ -217,7 +217,7 @@ impl DraftService {
             .collect())
     }
 
-    fn scan_project(&self, id: NodeRef) -> SesResult<NodeRef> {
+    pub(super) fn scan_project(&self, id: NodeRef) -> SesResult<NodeRef> {
         if id.space != spaces::SCAN.id {
             return Err(bad("That is not a scanned set"));
         }
@@ -304,6 +304,9 @@ impl DraftService {
             }
         }
         self.graph.apply(ops)?;
+        // What the set looks like, and which office it most likely came
+        // from (ADR 0058). A failure here does not lose the read.
+        self.after_read(scan, bytes);
         let version = self.graph.version(&scan)?;
         self.changes.changed(&crate::keys::scan(scan), version);
         self.note(project, p, &format!("Read drawing set \"{name}\": {} plan views", views.len()));
@@ -368,6 +371,12 @@ impl DraftService {
     pub fn get_scan(&self, p: &Principal, id: NodeRef) -> SesResult<ScanDto> {
         let project = self.scan_project(id)?;
         let a = self.access(p, project)?;
+        self.scan_dto(id, Self::can_edit(p, a))
+    }
+
+    /// The set as the screen sees it, with no access check (the learner
+    /// reads every set's answers; ADR 0058).
+    pub(super) fn scan_dto(&self, id: NodeRef, can_edit: bool) -> SesResult<ScanDto> {
         let paths = self.kind_paths();
         let mut views = Vec::new();
         for (v, rec, finds) in self.scan_tree(id)? {
@@ -401,7 +410,7 @@ impl DraftService {
         }
         let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| t.to_string());
         let facts = self.scan_rec(id)?.facts.map(|f| f.dto()).unwrap_or_default();
-        Ok(ScanDto { summary: self.summary(id)?, views, facts, built, can_edit: Self::can_edit(p, a) })
+        Ok(ScanDto { summary: self.summary(id)?, views, facts, built, can_edit })
     }
 
     pub fn get_review(&self, p: &Principal, id: NodeRef) -> SesResult<ReviewDto> {
@@ -410,7 +419,7 @@ impl DraftService {
         self.review_of(id)
     }
 
-    fn review_of(&self, id: NodeRef) -> SesResult<ReviewDto> {
+    pub(super) fn review_of(&self, id: NodeRef) -> SesResult<ReviewDto> {
         let paths = self.kind_paths();
         let mut finds = Vec::new();
         for (_, _, fs) in self.scan_tree(id)? {
@@ -737,9 +746,21 @@ impl DraftService {
         let dto = self.get_scan(p, id)?;
         let review = self.review_of(id)?.review;
         let name = self.scan_rec(id)?.name;
+        // Drawn in the style a profile learnt, when there is one (ADR 0058).
+        let style = self.sheet_style(id)?;
+        let pens = style.as_ref().map(crate::learn::pen_css).unwrap_or_default();
         Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts)
-            .iter()
-            .map(|pg| crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg: crate::tree::svg::page_svg(pg, None) })
+            .into_iter()
+            .map(|mut pg| {
+                if let Some(s) = &style {
+                    crate::learn::restyle(&mut pg, s);
+                }
+                let mut svg = crate::tree::svg::page_svg(&pg, None);
+                if !pens.is_empty() {
+                    svg = svg.replacen("</style>", &format!("{pens}</style>"), 1);
+                }
+                crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg }
+            })
             .collect())
     }
 
@@ -768,6 +789,7 @@ impl DraftService {
             nodes.extend(finds.into_iter().map(|(f, _)| f));
             nodes.push(v);
         }
+        nodes.extend(self.learn_nodes(id)?);
         nodes.push(id);
         // The things it built stay: they are the project's now.
         let mut ops = Vec::new();

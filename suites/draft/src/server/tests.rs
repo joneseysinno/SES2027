@@ -1502,3 +1502,92 @@ fn wall_roles_moves_overhangs_stairs_and_the_takeoff_scene() {
     assert_eq!(scene.nodes[parent].level, ses_view::scene::Level::Assembly, "a wall sits in its storey");
     assert!(scene.links.iter().any(|l| l.label.starts_with("Braces at")), "{:?}", scene.links);
 }
+
+/// ADR 0058: a set is measured when read and linked to an office; its
+/// answers teach the learner; the next set from the same office is linked
+/// without asking, and the learner proposes what the person answered last
+/// time (a rejected wall, a changed kind), with reasons; the sheets are
+/// drawn in the office's pens; deleting a set forgets its style.
+#[test]
+fn the_learner_remembers_an_office() {
+    use crate::learn::{EditProfile, NONE, SetProfile};
+    use crate::scan::Status;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let one = w.draft.create_scan(&dft, project, "Set one", &pdf).unwrap().summary.id;
+    let l = w.draft.learned(&dft, one).unwrap();
+    assert_eq!(l.profile, None, "no office yet");
+    let style = l.style.clone().expect("a CAD set is measured");
+    assert!(style.pens_in[0] > 0.0 && !style.text_in.is_empty(), "{style:?}");
+    assert!(style.layers.iter().any(|(n, _)| n == "A-WALL"), "{:?}", style.layers);
+    assert_eq!(l.lessons, 0);
+    assert!(l.finds.iter().all(|f| f.agrees), "with no lessons the learner agrees with the reader");
+
+    let l = w.draft.set_scan_profile(&dft, one, SetProfile { profile: None, new_name: Some("Anderson Architects".into()) }).unwrap();
+    let office = l.profile.expect("linked");
+    assert_eq!(l.profile_name, "Anderson Architects");
+
+    // The person answers each set: the same wall rejected, the rest ticked.
+    let dto = w.draft.get_scan(&dft, one).unwrap();
+    let wall = dto.views[0].finds.iter().filter(|f| f.proposed == "wall").max_by_key(|f| f.key.clone()).unwrap().clone();
+    let answer = |id| {
+        let keys: std::collections::BTreeMap<_, _> = w.draft.get_scan(&dft, id).unwrap().views[0].finds.iter().map(|f| (f.id, f.key.clone())).collect();
+        let r = w.draft.get_review(&dft, id).unwrap();
+        let mut review = r.review.clone();
+        for p in &mut review.finds {
+            p.status = if keys[&p.id] == wall.key { Status::Rejected } else { Status::Confirmed };
+        }
+        w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    };
+    answer(one);
+    let per_set = dto.views[0].finds.len();
+
+    // Set two, same office: linked by its look.
+    let two = w.draft.create_scan(&dft, project, "Set two", &pdf).unwrap().summary.id;
+    let l = w.draft.learned(&dft, two).unwrap();
+    assert_eq!(l.profile, Some(office), "linked by likeness {:?}", l.likely);
+    assert_eq!(l.likely[0].0, office);
+    assert!(l.likely[0].2 > 0.99);
+    assert!(l.lessons < 10 && l.finds.iter().all(|f| f.agrees), "still learning");
+    answer(two);
+
+    // Set three: the learner remembers.
+    let two = w.draft.create_scan(&dft, project, "Set three", &pdf).unwrap();
+    let l = w.draft.learned(&dft, two.summary.id).unwrap();
+    let answered = 2 * per_set;
+    assert_eq!(l.lessons, answered);
+    assert_eq!(l.profile_lessons, answered);
+    let twin = two.views[0].finds.iter().find(|f| f.key == wall.key).unwrap();
+    let said = l.find(twin.id).unwrap();
+    assert_eq!(said.label, NONE, "{said:?}");
+    assert!(!said.agrees);
+    assert!(said.reasons.iter().any(|r| r.starts_with("Like ")), "{:?}", said.reasons);
+    // The rejected twin is the least sure (it disagrees with the reader).
+    assert_eq!(l.order[0], twin.id, "{:?}", l.finds);
+    let other = two.views[0].finds.iter().find(|f| f.key != wall.key && f.proposed == "wall").unwrap();
+    assert!(l.find(other.id).unwrap().agrees);
+
+    // The profile page: lessons, what was answered, the look.
+    let profiles = w.draft.list_profiles(&dft).unwrap();
+    assert_eq!(profiles.len(), 1);
+    let pr = &profiles[0];
+    assert_eq!((pr.sets, pr.lessons), (3, answered));
+    assert!(pr.answers.iter().any(|(g, a, n)| g == "wall" && a == NONE && *n == 2), "{:?}", pr.answers);
+    assert!(pr.style.is_some());
+
+    // Sheets are drawn in the office's pens.
+    let pen = format!("stroke-width: {:.4}", style.pens_in[2]);
+    let sheets = w.draft.scan_sheets(&dft, two.summary.id).unwrap();
+    assert!(!sheets.is_empty() && sheets[0].svg.contains(&pen), "{pen}");
+    let pr = w.draft.edit_profile(&dft, office, None, EditProfile { name: Some("Anderson".into()), ours: Some(true) }).unwrap();
+    assert!(pr.ours && pr.name == "Anderson");
+    assert_eq!(w.draft.learned(&dft, two.summary.id).unwrap().writes_as.as_deref(), Some("Anderson"));
+
+    // Deleting a set takes its measured style with it.
+    let styles = |w: &World| w.graph.list(ses_ports::spaces::READ_STYLE).unwrap().len();
+    assert_eq!(styles(&w), 3);
+    w.draft.delete_scan(&dft, one).unwrap();
+    assert_eq!(styles(&w), 2);
+    assert_eq!(w.draft.list_profiles(&dft).unwrap()[0].sets, 2);
+}

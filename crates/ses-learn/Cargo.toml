@@ -1,0 +1,15 @@
+[package]
+name = "ses-learn"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "A small learner over a person's corrections: per-group tallies, nearest past cases, rules as priors, least-sure-first ordering, and a house style measured from drawings (no domain, no GPU, deterministic)"
+
+[dependencies]
+serde = { workspace = true }
+minicbor = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

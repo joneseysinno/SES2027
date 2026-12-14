@@ -286,8 +286,19 @@ pub mod spaces {
 
     // The choice that a thing is sized from a product. Content-addressed by
     // the thing, so a thing has one choice. Do not `alloc_node`.
-    // Next free id: 61.
     pub const CATALOG_USE: SpaceDecl = SpaceDecl::new(60, "catalog_use");
+
+    // Reading profiles (ADR 0058): one node per office (or other source)
+    // whose drawings are read, named by a person; a set links to it with
+    // `read.from` (scan, profile). What the profile has learnt is not
+    // stored: it is rebuilt from the answers on its sets' finds.
+    pub const READ_PROFILE: SpaceDecl = SpaceDecl::new(61, "read_profile");
+
+    // How one read set is drawn (text heights, pens, sheet size, layer
+    // names), measured from the PDF when it was read; `read.style`
+    // (style, scan). Kept because the PDF is not.
+    // Next free id: 63.
+    pub const READ_STYLE: SpaceDecl = SpaceDecl::new(62, "read_style");
 }
 
 #[cfg(test)]
