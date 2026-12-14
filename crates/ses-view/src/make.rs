@@ -1350,6 +1350,7 @@ mod tests {
             up: [0.0, 0.0, 1.0],
             nodes: vec![block("P1", 0), block("P2", 5)],
             notes: vec![],
+            ..Default::default()
         });
         // A rod on top of P1.
         c.key("r");
@@ -1417,6 +1418,7 @@ mod tests {
                 p2,
             ],
             notes: vec![],
+            ..Default::default()
         });
         // Nothing picked: Tab is not ours.
         assert!(!c.key("Tab"));
@@ -1465,6 +1467,7 @@ mod tests {
             up: [0.0, 0.0, 1.0],
             nodes: vec![block("P1", 0), block("P2", 5)],
             notes: vec![],
+            ..Default::default()
         });
         assert!(c.key("a"));
         assert_eq!(c.maker.tool, Tool::Relate);

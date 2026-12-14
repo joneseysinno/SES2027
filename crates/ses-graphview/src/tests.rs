@@ -623,3 +623,69 @@ mod saved_views {
         assert!(list(&graph, project).unwrap().is_empty());
     }
 }
+
+/// What a right click on a node shows: its container, what it holds, and
+/// each link read from its own side, across suites.
+#[test]
+fn around_reads_each_link_from_the_nodes_side() {
+    use ses_ports::describe::GraphPart;
+    let decls = vec![
+        LinkDecl::new("rel.bears_on", "drafting", "Bears on", "thing", "to"),
+        LinkDecl::new("check.of", "analysis", "Checks", "check", "thing"),
+        LinkDecl::new("flow.*", "drafting", "Flow", "from", "to"),
+    ];
+    let mut d = GraphPart::default();
+    for (id, t) in [(1, "Whole"), (2, "Middle"), (3, "Base"), (4, "Top")] {
+        d.nodes.insert(n(id), NodeInfo::new(t, "drafting"));
+    }
+    for c in [2, 3, 4] {
+        d.nests.push((n(c), n(1)));
+    }
+    d.links.push(edge(10, "rel.bears_on", &[("thing", n(2)), ("to", n(3))]));
+    d.links.push(edge(11, "rel.bears_on", &[("thing", n(4)), ("to", n(2))]));
+    d.links.push(edge(12, "flow.gravity", &[("from", n(4)), ("to", n(2))]));
+    let mut a = GraphPart::default();
+    a.nodes.insert(
+        n(20),
+        NodeInfo::new("Middle check", "analysis").opens_at("/projects/p/engineering/runs/20"),
+    );
+    a.links.push(edge(13, "check.of", &[("check", n(20)), ("thing", n(2))]));
+    // A link that does not touch the middle is not its business.
+    a.links.push(edge(14, "check.of", &[("check", n(20)), ("thing", n(3))]));
+
+    let parts = [d, a];
+    let out = crate::around(&parts, &decls, n(2));
+    assert_eq!(out.info.as_ref().unwrap().title, "Middle");
+    assert_eq!(out.within.len(), 1);
+    assert_eq!(out.within[0].node, n(1));
+    assert!(out.holds.is_empty());
+    let read: Vec<(bool, &str, String)> = out
+        .links
+        .iter()
+        .map(|l| {
+            (
+                l.outgoing,
+                l.label.as_str(),
+                l.other.info.as_ref().unwrap().title.clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        vec![
+            (true, "Bears on", "Base".to_string()),
+            (false, "Bears on", "Top".to_string()),
+            (false, "Checks", "Middle check".to_string()),
+            (false, "Gravity", "Top".to_string()),
+        ]
+    );
+    let check = out.links.iter().find(|l| l.kind == "check.of").unwrap();
+    assert_eq!(
+        check.other.info.as_ref().unwrap().open.as_deref(),
+        Some("/projects/p/engineering/runs/20")
+    );
+    // The whole holds three things, and sits in nothing.
+    let b = crate::around(&parts, &decls, n(1));
+    assert_eq!(b.holds.len(), 3);
+    assert!(b.within.is_empty());
+}

@@ -1051,6 +1051,17 @@ async fn the_node_editor_draws_a_planned_project_and_sees_the_next_change() {
     let card = |r: &Value| r["scene"]["cards"].as_array().unwrap().iter().find(|c| c["node"] == tid.as_str()).unwrap()["badge"]["text"].clone();
     assert_eq!(card(&reply), "To do");
 
+    // One node and what it is linked to, read from its side (the drafting
+    // window's right click asks this way).
+    let around = format!("/api/graph/projects/{pid}/around/{tid}");
+    let (status, near) = call(&h, Method::GET, &around, Some(&token), None).await;
+    assert_eq!(status, StatusCode::OK, "{near}");
+    assert_eq!(near["node"], json!(tid));
+    assert_eq!(near["info"]["suite"], "planning");
+    assert!(!near["links"].as_array().unwrap().is_empty(), "a task depends or is depended on: {near}");
+    let l = &near["links"][0];
+    assert!(l["label"].is_string() && l["outgoing"].is_boolean() && l["other"]["info"]["title"].is_string(), "{l}");
+
     let (status, _) = call(&h, Method::PATCH, &format!("/api/plan/tasks/{tid}"), Some(&token), Some(json!({ "stage": "done" }))).await;
     assert_eq!(status, StatusCode::OK);
     let (_, reply) = call(&h, Method::POST, &path, Some(&token), Some(ask.clone())).await;

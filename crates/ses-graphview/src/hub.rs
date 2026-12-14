@@ -160,6 +160,19 @@ impl GraphHub {
         }
     }
 
+    /// One node and everything one step from it, across every suite that
+    /// answers for `p` (see [`crate::around`]).
+    pub fn around(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        node: NodeRef,
+    ) -> SesResult<ses_ports::describe::Around> {
+        let parts = self.parts(p, project)?;
+        let (_, links) = self.declarations();
+        Ok(crate::around::around(&parts, &links, node))
+    }
+
     /// `p` may read `project` (some source answers for them).
     pub fn readable(&self, p: &Principal, project: NodeRef) -> SesResult<()> {
         self.parts(p, project).map(|_| ())

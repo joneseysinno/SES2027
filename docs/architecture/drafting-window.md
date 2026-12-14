@@ -47,7 +47,21 @@ The window: `win.set_scene(json)`, `win.picked()` (the clicked node's key).
 
 Keys: middle-drag orbit, shift+middle or right-drag pan, wheel zoom, click
 the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
-ortho/perspective, T top, L loupe, F home.
+ortho/perspective, T top, L loupe, F home, N nodes view; right click (no
+drag) for a node's relationships.
+
+## Nodes view and right click (ADR 0050)
+
+| Need | Use |
+| --- | --- |
+| Turn it on | key N, `win.set_nodes_view(true)`, the Nodes button; `Controls::nodes_view` |
+| Which boundaries | `Controls::boundaries()` (what holds the drawn parts, plus drawn systems and assemblies); `Controls::drawn_solid()` is what stays opaque |
+| Boundary maths | `ses_view::nodes`: `Scene::subtree_extent`, `heart`, `boundaries`, `pick_boundary`, `node_lines` (dots, threads, wires), `node_labels`, `margin_in(level)` |
+| GPU | `ScenePack::hull_instances(..)`, `Renderer::set_hulls`; `fs_hull` in parts.wgsl (blended, depth tested, not written); a `LineGpu::wide` with both ends at one point is a dot |
+| What a node is in the graph | `Scene.about` (key to graph node + facts), `Scene.links`; `Scene::chain(i)`, `Scene::find(key or node)` |
+| Right click | a right press released within 4 px; `Controls::take_context()`; the window calls `on_context(json)` with `{x, y, chain}`; `win.focus(key or node)` flies to a node |
+| The card | `suites/draft-ui/src/node_card.rs`, asking `GET /api/graph/projects/{id}/around/{node}` (`ses_graphview::around`) |
+| Names | the window writes them into the element given to `win.set_labels(id)` |
 
 ## Making parts (ADR 0027)
 

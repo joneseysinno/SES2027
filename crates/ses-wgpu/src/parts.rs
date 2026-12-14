@@ -40,6 +40,10 @@ pub struct ScenePack {
     pub data: Vec<[f32; 4]>,
     /// Per node: first piece, piece count, own bounds lo/hi (mm).
     pub nodes: Vec<(u32, u32, [f32; 3], [f32; 3])>,
+    /// Per node, its boundary in the nodes view: its own pieces, or for a
+    /// node with none, one box around everything under it (added after the
+    /// scene's own pieces). Same layout as `nodes`; count 0 = none.
+    pub hulls: Vec<(u32, u32, [f32; 3], [f32; 3])>,
 }
 
 /// Colours per kind of material, straight RGB.
@@ -125,6 +129,52 @@ impl ScenePack {
                 .unwrap_or(([0.0; 3], [0.0; 3]));
             pack.nodes.push((first, node.pieces.len() as u32, lo, hi));
         }
+        // Boundaries: a node with a field uses it; a grouping node gets a
+        // box (in its own frame) around everything under it.
+        for (i, node) in scene.nodes.iter().enumerate() {
+            let own = pack.nodes[i];
+            if own.1 > 0 {
+                pack.hulls.push(own);
+                continue;
+            }
+            let Some((lo, hi)) = scene.subtree_extent(i) else {
+                pack.hulls.push((0, 0, [0.0; 3], [0.0; 3]));
+                continue;
+            };
+            let inv = node.frame.rot.inverse();
+            let centre = inv * ((lo + hi) / 2.0 - node.frame.pos.q());
+            let half = (hi - lo) / 2.0;
+            let [c0, c1, c2] = axes(inv);
+            let first = pack.pieces.len() as u32;
+            pack.pieces.push(PieceGpu {
+                info: [0, 0, 0, 0],
+                info2: [0; 4],
+                c0,
+                c1,
+                c2,
+                pos: [mm(centre.x), mm(centre.y), mm(centre.z), 0.0],
+                p: [mm(half.x), mm(half.y), mm(half.z), 0.0],
+            });
+            // The box's bounds in the node frame: its corners turned back.
+            let mut blo = DVec3::splat(f64::INFINITY);
+            let mut bhi = DVec3::splat(f64::NEG_INFINITY);
+            for k in 0..8 {
+                let c = DVec3::new(
+                    if k & 1 == 0 { lo.x } else { hi.x },
+                    if k & 2 == 0 { lo.y } else { hi.y },
+                    if k & 4 == 0 { lo.z } else { hi.z },
+                );
+                let l = inv * (c - node.frame.pos.q());
+                blo = blo.min(l);
+                bhi = bhi.max(l);
+            }
+            pack.hulls.push((
+                first,
+                1,
+                [mm(blo.x), mm(blo.y), mm(blo.z)],
+                [mm(bhi.x), mm(bhi.y), mm(bhi.z)],
+            ));
+        }
         if pack.data.is_empty() {
             // Storage buffers may not be empty.
             pack.data.push([0.0; 4]);
@@ -168,6 +218,58 @@ impl ScenePack {
     }
 }
 
+impl ScenePack {
+    /// The nodes view's boundaries this frame, outermost first (as
+    /// `Scene::boundaries` orders them), each grown by its level's margin
+    /// and given its opacity.
+    pub fn hull_instances(
+        &self,
+        scene: &Scene,
+        cam: &Camera,
+        shown: &[usize],
+        picked: Option<usize>,
+    ) -> Vec<InstGpu> {
+        use ses_view::Level;
+        use ses_view::nodes::margin_in;
+        shown
+            .iter()
+            .filter(|&&i| self.hulls.get(i).is_some_and(|h| h.1 > 0))
+            .map(|&i| {
+                let node = &scene.nodes[i];
+                let (first, count, lo, hi) = self.hulls[i];
+                let [c0, c1, c2] = axes(node.frame.rot);
+                let pos = node.frame.pos.rte_mm(cam.eye);
+                // Colour, base opacity, and how strongly edges glow (w).
+                // Systems and assemblies carry the picture; an element's
+                // box only hints at where it is.
+                let (color, alpha) = match node.level {
+                    Level::System => ([0.62, 0.72, 0.95, 0.35], 0.015),
+                    Level::Assembly => {
+                        let [r, g, b, _] = tone_color(node.tone);
+                        ([r, g, b, 1.0], 0.10)
+                    }
+                    Level::Element => ([0.98, 0.78, 0.36, 0.30], 0.025),
+                    Level::Part => {
+                        let [r, g, b, _] = tone_color(node.tone);
+                        ([r, g, b, 0.5], 0.12)
+                    }
+                };
+                let grow = (margin_in(node.level) * 25.4) as f32;
+                InstGpu {
+                    c0,
+                    c1,
+                    c2,
+                    pos: [pos.x, pos.y, pos.z, 0.0],
+                    lo: [lo[0], lo[1], lo[2], grow],
+                    hi: [hi[0], hi[1], hi[2], alpha],
+                    color,
+                    info: [first, count, u32::from(picked == Some(i)), i as u32],
+                }
+            })
+            .collect()
+    }
+}
+
 /// Is node `i` the node `top`, or inside it? (A picked group lights up
 /// all its parts.)
 fn under(scene: &Scene, i: usize, top: usize) -> bool {
@@ -191,12 +293,18 @@ fn under(scene: &Scene, i: usize, top: usize) -> bool {
 /// The parts pipeline and its buffers.
 pub struct PartsPass {
     pipeline: wgpu::RenderPipeline,
+    /// The nodes view's glass: same shader module, `fs_hull`, blended,
+    /// depth tested and never written.
+    hull_pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     pieces: Option<wgpu::Buffer>,
     data: Option<wgpu::Buffer>,
     insts: Option<wgpu::Buffer>,
     bind_group: Option<wgpu::BindGroup>,
     count: u32,
+    hull_insts: Option<wgpu::Buffer>,
+    hull_bind_group: Option<wgpu::BindGroup>,
+    hull_count: u32,
 }
 
 impl PartsPass {
@@ -268,14 +376,52 @@ impl PartsPass {
             multiview_mask: None,
             cache: None,
         });
+        let hull_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("hulls"),
+            layout: Some(&pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs"),
+                compilation_options: Default::default(),
+                buffers: &[],
+            },
+            primitive: wgpu::PrimitiveState {
+                cull_mode: None,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: crate::render::DEPTH_FORMAT,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(wgpu::CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: Default::default(),
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_hull"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: color,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            multiview_mask: None,
+            cache: None,
+        });
         PartsPass {
             pipeline,
+            hull_pipeline,
             layout,
             pieces: None,
             data: None,
             insts: None,
             bind_group: None,
             count: 0,
+            hull_insts: None,
+            hull_bind_group: None,
+            hull_count: 0,
         }
     }
 
@@ -305,16 +451,47 @@ impl PartsPass {
         self.insts = None;
         self.bind_group = None;
         self.count = 0;
+        self.hull_insts = None;
+        self.hull_bind_group = None;
+        self.hull_count = 0;
     }
 
     /// Upload this frame's instances.
     pub fn set_instances(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, insts: &[InstGpu]) {
+        let (mut buf, mut bg) = (self.insts.take(), self.bind_group.take());
+        if self.upload(device, queue, insts, &mut buf, &mut bg) {
+            self.count = insts.len() as u32;
+        }
+        self.insts = buf;
+        self.bind_group = bg;
+    }
+
+    /// Upload this frame's boundaries (the nodes view; empty when off).
+    pub fn set_hulls(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, insts: &[InstGpu]) {
+        let (mut buf, mut bg) = (self.hull_insts.take(), self.hull_bind_group.take());
+        self.hull_count = if self.upload(device, queue, insts, &mut buf, &mut bg) {
+            insts.len() as u32
+        } else {
+            0
+        };
+        self.hull_insts = buf;
+        self.hull_bind_group = bg;
+    }
+
+    fn upload(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        insts: &[InstGpu],
+        slot: &mut Option<wgpu::Buffer>,
+        bind_group: &mut Option<wgpu::BindGroup>,
+    ) -> bool {
         let (Some(pieces), Some(data)) = (&self.pieces, &self.data) else {
-            return;
+            return false;
         };
         let bytes: &[u8] = bytemuck::cast_slice(insts);
         let need = (bytes.len() as u64).max(16);
-        let grow = self.insts.as_ref().is_none_or(|b| b.size() < need);
+        let grow = slot.as_ref().is_none_or(|b| b.size() < need);
         if grow {
             let size = need
                 .next_power_of_two()
@@ -325,7 +502,7 @@ impl PartsPass {
                 usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            self.bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+            *bind_group = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("parts"),
                 layout: &self.layout,
                 entries: &[
@@ -343,14 +520,14 @@ impl PartsPass {
                     },
                 ],
             }));
-            self.insts = Some(buf);
+            *slot = Some(buf);
         }
-        if let Some(buf) = &self.insts
+        if let Some(buf) = slot.as_ref()
             && !bytes.is_empty()
         {
             queue.write_buffer(buf, 0, bytes);
         }
-        self.count = insts.len() as u32;
+        true
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
@@ -361,6 +538,17 @@ impl PartsPass {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(1, bg, &[]);
         pass.draw(0..36, 0..self.count);
+    }
+
+    /// The boundaries, after everything opaque.
+    pub fn draw_hulls(&self, pass: &mut wgpu::RenderPass<'_>) {
+        let Some(bg) = &self.hull_bind_group else { return };
+        if self.hull_count == 0 {
+            return;
+        }
+        pass.set_pipeline(&self.hull_pipeline);
+        pass.set_bind_group(1, bg, &[]);
+        pass.draw(0..36, 0..self.hull_count);
     }
 }
 

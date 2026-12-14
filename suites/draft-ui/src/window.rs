@@ -23,8 +23,10 @@ use suite_draft::design::Design;
 use suite_draft::dto::{AssemblySummary, DesignDto, DesignSummary, NewDesign, SaveDesign};
 
 use crate::design_panel::DesignPanel;
+use crate::node_card::{CARD_CSS, Context, NodeCard};
 
 const CANVAS: &str = "ses-wgpu-canvas";
+const LABELS: &str = "ses-wgpu-labels";
 const CHIP: &str = "ses-wgpu-chip";
 const STATUS: &str = "ses-wgpu-status";
 
@@ -132,6 +134,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let mut turn = use_signal(|| 1.0f64);
     let mut new_name = use_signal(String::new);
     let mut sent = use_signal(|| None::<Source>);
+    let mut nodes_on = use_signal(|| false);
+    let mut ctx = use_signal(|| None::<Context>);
     let action = use_action();
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
     let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
@@ -272,8 +276,14 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
 
     let is_design = matches!(source(), Source::Design(_));
 
+    let focus = move |key: String| {
+        let lit = serde_json::to_string(&key).unwrap_or_default();
+        document::eval(&win_js(&format!("focus({lit})")));
+    };
+
     rsx! {
         style { {WINDOW_CSS} }
+        style { {CARD_CSS} }
         div { class: "dw3-src",
             button {
                 class: if source() == Source::Building { "dw-chip on" } else { "dw-chip" },
@@ -345,7 +355,11 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                             // Then every proposal and every click, until the
                             // window goes away.
                             while let Ok(m) = ev.recv::<String>().await {
-                                if let Some(key) = m.strip_prefix("pick:") {
+                                if let Some(json) = m.strip_prefix("ctx:") {
+                                    ctx.set(serde_json::from_str::<Context>(json).ok().filter(|c| !c.chain.is_empty()));
+                                } else if let Some(on) = m.strip_prefix("nodes:") {
+                                    nodes_on.set(on == "true");
+                                } else if let Some(key) = m.strip_prefix("pick:") {
                                     picked.set(key.to_string());
                                 } else if let Some(t) = m.strip_prefix("tool:") {
                                     tool.set(t.to_string());
@@ -356,13 +370,34 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                         });
                     },
                 }
+                div { id: LABELS, class: "dw3-labels" }
                 div { id: CHIP, class: "dw3-chip" }
+                if let Some(c) = ctx() {
+                    NodeCard {
+                        key: "{c.x}-{c.y}-{c.chain[0].key}",
+                        ctx: c.clone(),
+                        project: project(),
+                        on_focus: move |k: String| focus(k),
+                        on_close: move |_| ctx.set(None),
+                    }
+                }
                 div { id: STATUS, class: "dw3-status" }
                 if !said().is_empty() {
                     div { class: "dw3-said", "{said}" }
                 }
                 if running {
                     div { class: "dw3-tools",
+                        button {
+                            class: if nodes_on() { "on" } else { "" },
+                            title: "Show the structure as nodes: each wall, floor, roof and element inside a see-through boundary, with its name and its relationships as wires. Right-click any node for everything it is linked to.",
+                            onclick: move |_| {
+                                let on = !nodes_on();
+                                document::eval(&win_js(&format!("set_nodes_view({on})")));
+                                nodes_on.set(on);
+                            },
+                            "Nodes"
+                            kbd { "N" }
+                        }
                         for (name, label, key) in TOOLS {
                             button {
                                 key: "{name}",
@@ -405,6 +440,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "Tab picks the element, assembly, system a part is in · C copies what is picked · Place moves it"
                     br {}
                     "Relate (A): click a face, then a face of another part · M flush / up to / centred · type an offset first"
+                    br {}
+                    "N nodes view (see-through boundaries, names, relationship wires) · right-click a node for its relationships"
                     br {}
                     "Member (W): pick a shape, click the start and the end (or type a length) · V: a standing column, click and type its height"
                 }
@@ -470,6 +507,9 @@ try {{
 }}
 if (w) {{
   w.on_made(function (json) {{ dioxus.send(json); }});
+  w.on_context(function (json) {{ dioxus.send("ctx:" + json); }});
+  w.set_labels("{LABELS}");
+  let nodes = w.nodes_view();
   const c = document.getElementById("{CANVAS}");
   let tool = w.tool();
   const watch = function () {{
@@ -478,6 +518,8 @@ if (w) {{
       dioxus.send("pick:" + w.picked());
       const t = w.tool();
       if (t !== tool) {{ tool = t; dioxus.send("tool:" + t); }}
+      const nv = w.nodes_view();
+      if (nv !== nodes) {{ nodes = nv; dioxus.send("nodes:" + nv); }}
     }}, 0);
   }};
   c.addEventListener("pointerup", watch);

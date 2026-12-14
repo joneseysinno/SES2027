@@ -20,6 +20,11 @@ struct State {
     pack: Option<ScenePack>,
     /// Called with each proposal (JSON) a tool makes.
     on_made: Option<js_sys::Function>,
+    /// Called with each right click (JSON: where, and the node's chain).
+    on_context: Option<js_sys::Function>,
+    /// Where the nodes view prints its names (an absolutely placed layer
+    /// over the canvas), if the host gave one.
+    labels: Option<HtmlElement>,
     /// When the last 3D mouse reading came (ms).
     last_six: Option<f64>,
     dpr: f64,
@@ -110,6 +115,8 @@ pub async fn start(
         theme: Theme::DARK,
         pack: None,
         on_made: None,
+        on_context: None,
+        labels: None,
         last_six: None,
         dpr,
         queued: false,
@@ -207,6 +214,7 @@ impl DraftWindow {
                 queue(&s);
             }
             send_made(&s);
+            send_context(&s);
         })?;
         let s = self.state.clone();
         self.on(t, "pointerleave", move |_| {
@@ -368,6 +376,40 @@ impl DraftWindow {
         }
     }
 
+    /// `f(json)` is called on each right click with
+    /// `{"x":..,"y":..,"chain":[{key,label,level,node?,facts?},..]}`: where
+    /// (CSS px over the canvas) and the clicked node, then each node it
+    /// sits in. `chain` is empty when nothing was under the click.
+    pub fn on_context(&self, f: js_sys::Function) {
+        self.state.borrow_mut().on_context = Some(f);
+    }
+
+    /// Name the element the nodes view prints its names into.
+    pub fn set_labels(&self, id: &str) {
+        self.state.borrow_mut().labels = element(id);
+        queue(&self.state);
+    }
+
+    /// The nodes view on or off (key N does the same).
+    pub fn set_nodes_view(&self, on: bool) {
+        self.state.borrow_mut().controls.nodes_view = on;
+        queue(&self.state);
+    }
+
+    pub fn nodes_view(&self) -> bool {
+        self.state.borrow().controls.nodes_view
+    }
+
+    /// Pick a node by its key or by the graph node it stands for, and
+    /// bring it into view. False when the scene has no such node.
+    pub fn focus(&self, key: &str) -> bool {
+        let found = self.state.borrow_mut().controls.focus(key);
+        if found {
+            queue(&self.state);
+        }
+        found
+    }
+
     /// The key of the node last clicked, or "".
     pub fn picked(&self) -> String {
         let st = self.state.borrow();
@@ -424,6 +466,30 @@ fn send_made(s: &Shared) {
     }
 }
 
+/// Hand the host the last right click, if there was one.
+fn send_context(s: &Shared) {
+    let (ctx, f) = {
+        let mut st = s.borrow_mut();
+        (st.controls.take_context(), st.on_context.clone())
+    };
+    let (Some((node, (x, y))), Some(f)) = (ctx, f) else {
+        return;
+    };
+    let chain = {
+        let st = s.borrow();
+        match (node, &st.controls.scene) {
+            (Some(i), Some(scene)) => scene.chain(i),
+            _ => Vec::new(),
+        }
+    };
+    let json = serde_json::json!({ "x": x, "y": y, "chain": chain });
+    let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&json.to_string()));
+}
+
+fn escape(t: &str) -> String {
+    t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
 fn resize(s: &Shared) {
     {
         let mut st = s.borrow_mut();
@@ -473,15 +539,61 @@ fn draw(s: &Shared) {
     let insts = match (&st.pack, &st.controls.scene) {
         (Some(pack), Some(scene)) => {
             let c = &st.controls;
-            pack.instances(scene, &c.camera, &c.drawn(), c.picked)
+            pack.instances(scene, &c.camera, &c.drawn_solid(), c.picked)
         }
         _ => Vec::new(),
     };
     st.window.renderer.set_instances(&insts);
+    // The nodes view: glass around every node above what is drawn, and
+    // its dots, threads and wires.
+    let shown = st.controls.boundaries();
+    let hulls = match (&st.pack, &st.controls.scene) {
+        (Some(pack), Some(scene)) if !shown.is_empty() => {
+            pack.hull_instances(scene, &st.controls.camera, &shown, st.controls.picked)
+        }
+        _ => Vec::new(),
+    };
+    st.window.renderer.set_hulls(&hulls);
     let lines: Vec<LineGpu> = {
         let c = &st.controls;
-        c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)).collect()
+        let mut v: Vec<LineGpu> = Vec::new();
+        if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
+            for seg in scene.node_lines(&shown, c.picked) {
+                let px = if seg.a == seg.b {
+                    9.0
+                } else if seg.color == ses_view::nodes::THREAD {
+                    1.0
+                } else {
+                    2.5
+                };
+                v.push(LineGpu::wide(&seg, &c.camera, px));
+            }
+        }
+        v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
+        v
     };
+    let labels: Option<String> = st.labels.as_ref().map(|_| {
+        let c = &st.controls;
+        match &c.scene {
+            Some(scene) if !shown.is_empty() => scene
+                .node_labels(&c.camera, &shown, 60)
+                .iter()
+                .map(|l| {
+                    format!(
+                        r#"<span class="lv-{:?}" style="left:{:.0}px;top:{:.0}px">{}</span>"#,
+                        l.level,
+                        l.at.0 + 8.0,
+                        l.at.1 - 8.0,
+                        escape(&l.text)
+                    )
+                })
+                .collect(),
+            _ => String::new(),
+        }
+    });
+    if let (Some(el), Some(html)) = (&st.labels, labels) {
+        el.set_inner_html(&html);
+    }
     st.window.renderer.set_lines(&lines);
     let c = &st.controls;
     let frame = FrameGpu::new(&FrameInputs {

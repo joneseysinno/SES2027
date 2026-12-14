@@ -1336,6 +1336,7 @@ impl Design {
             up: [0.0, 0.0, 1.0],
             nodes,
             notes: solved.flags.iter().map(|f| f.message.clone()).collect(),
+            ..Default::default()
         }
     }
 

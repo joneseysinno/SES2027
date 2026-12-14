@@ -250,6 +250,11 @@ impl Renderer {
         self.parts.set_instances(&self.device, &self.queue, insts);
     }
 
+    /// This frame's boundaries (the nodes view; empty when it is off).
+    pub fn set_hulls(&mut self, insts: &[InstGpu]) {
+        self.parts.set_hulls(&self.device, &self.queue, insts);
+    }
+
     /// This frame's tool lines (empty when no tool is drawing).
     pub fn set_lines(&mut self, lines: &[LineGpu]) {
         self.lines.set(&self.device, &self.queue, lines);
@@ -298,6 +303,8 @@ impl Renderer {
             // Parts first, then the grid tests against their depth.
             self.parts.draw(&mut pass);
             self.grid.draw(&mut pass);
+            // Glass over the parts and grid, then lines over all.
+            self.parts.draw_hulls(&mut pass);
             self.lines.draw(&mut pass);
         }
         self.queue.submit([enc.finish()]);
