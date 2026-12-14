@@ -20,8 +20,8 @@ use ses_system::{Thing, ThingId};
 
 use super::DraftService;
 use crate::scan::{
-    BuildFind, BuildView, FindDto, FindPick, FindShape, KindChoice, ReviewDto, ScanDto,
-    ScanReview, ScanSummary, ScanViewDto, Status, USUAL_KINDS, build,
+    BuildFind, BuildView, FindDto, FindPick, FindShape, KindChoice, LAYOUT_TITLE, LevelDto, NoteDto, ReviewDto, ScanDto,
+    ScanReview, ScanSummary, ScanViewDto, SetFactsDto, Status, USUAL_KINDS, build, frame, is_layout,
 };
 
 /// Edge kinds.
@@ -54,6 +54,38 @@ struct ScanRec {
     /// review's revision.
     #[n(3)]
     edits: u64,
+    /// Levels, pitches and framing notes read off the set (ADR 0052).
+    #[n(4)]
+    facts: Option<FactsRec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Default, minicbor::Encode, minicbor::Decode)]
+struct FactsRec {
+    /// (name, elevation ft, times seen)
+    #[n(0)]
+    levels: Vec<(String, f64, u32)>,
+    #[n(1)]
+    pitches: Vec<(f64, u32)>,
+    /// (text, sheet, about, markup, elevation ft)
+    #[n(2)]
+    notes: Vec<(String, String, String, bool, Option<f64>)>,
+}
+
+impl FactsRec {
+    fn of(f: &SetFactsDto) -> Self {
+        FactsRec {
+            levels: f.levels.iter().map(|l| (l.name.clone(), l.elev_ft, l.seen)).collect(),
+            pitches: f.pitches.clone(),
+            notes: f.notes.iter().map(|n| (n.text.clone(), n.sheet.clone(), n.about.clone(), n.markup, n.elev_ft)).collect(),
+        }
+    }
+    fn dto(&self) -> SetFactsDto {
+        SetFactsDto {
+            levels: self.levels.iter().map(|(name, elev_ft, seen)| LevelDto { name: name.clone(), elev_ft: *elev_ft, seen: *seen }).collect(),
+            pitches: self.pitches.clone(),
+            notes: self.notes.iter().map(|(text, sheet, about, markup, elev_ft)| NoteDto { text: text.clone(), sheet: sheet.clone(), about: about.clone(), markup: *markup, elev_ft: *elev_ft }).collect(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -75,6 +107,9 @@ struct ViewRec {
     /// The picture's lines, eighths of an inch, four numbers a line.
     #[n(7)]
     lines: Vec<i32>,
+    /// The view's corner in the set's frame, ft.
+    #[n(8)]
+    offset: Option<[f64; 2]>,
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -172,14 +207,15 @@ impl DraftService {
             return Err(bad(format!("That PDF is {} MB; the most SES reads is {} MB.", bytes.len() / 1_048_576, MAX_PDF / 1_048_576)));
         }
         let pages = ses_plan_read::page_count(bytes).map_err(bad)?;
-        let views = ses_plan_read::read_takeoff(bytes).map_err(bad)?;
+        let set = ses_plan_read::read_set(bytes).map_err(bad)?;
+        let views = &set.views;
         if views.is_empty() {
             return Err(bad("No plan views were found in this PDF. SES reads floor, foundation, framing and roof plans, from CAD exports or scans at 150 dpi or more."));
         }
         self.declare_scan()?;
         let scan = self.graph.alloc_node(spaces::SCAN)?;
         let name = if name.trim().is_empty() { "Drawing set" } else { name.trim() };
-        let mut ops = vec![Op::put_cbor(scan, &ScanRec { name: name.to_string(), at: now(), pages, edits: 0 })?, Op::Link(edge(kinds::OF, ("scan", scan), ("project", project)))];
+        let mut ops = vec![Op::put_cbor(scan, &ScanRec { name: name.to_string(), at: now(), pages, edits: 0, facts: Some(FactsRec::of(&SetFactsDto::from(&set.facts))) })?, Op::Link(edge(kinds::OF, ("scan", scan), ("project", project)))];
         for (vi, v) in views.iter().enumerate() {
             let vn = self.graph.alloc_node(spaces::SCAN_VIEW)?;
             let eighth = |x: f32| (x * 96.0).round() as i32;
@@ -192,6 +228,7 @@ impl DraftService {
                 size: v.size,
                 notes: v.notes.clone(),
                 lines: v.lines.iter().flat_map(|l| l.iter().map(|x| eighth(*x))).collect(),
+                offset: Some(v.offset),
             };
             ops.push(Op::put_cbor(vn, &rec)?);
             ops.push(Op::Link(edge(kinds::VIEW, ("view", vn), ("scan", scan)).attr("order", format!("{vi:04}"))));
@@ -318,10 +355,12 @@ impl DraftService {
                 notes: rec.notes,
                 lines: rec.lines.chunks_exact(4).map(|c| [c[0] as f32 / 96.0, c[1] as f32 / 96.0, c[2] as f32 / 96.0, c[3] as f32 / 96.0]).collect(),
                 finds: fs,
+                offset: rec.offset.unwrap_or_default(),
             });
         }
         let built = self.others(id, kinds::BUILT, "scan", "thing")?.first().map(|(t, _)| t.to_string());
-        Ok(ScanDto { summary: self.summary(id)?, views, built, can_edit: Self::can_edit(p, a) })
+        let facts = self.scan_rec(id)?.facts.map(|f| f.dto()).unwrap_or_default();
+        Ok(ScanDto { summary: self.summary(id)?, views, facts, built, can_edit: Self::can_edit(p, a) })
     }
 
     pub fn get_review(&self, p: &Principal, id: NodeRef) -> SesResult<ReviewDto> {
@@ -444,12 +483,13 @@ impl DraftService {
                         made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).filter(|t| exists(t.as_str())),
                     });
                 }
-                views.push(BuildView { title: v.title.clone(), sheet: v.sheet.clone(), size: v.size, finds: bf });
+                views.push(BuildView { title: v.title.clone(), sheet: v.sheet.clone(), size: v.size, finds: bf, offset: v.offset.unwrap_or_default() });
             }
             if views.iter().all(|v| v.finds.is_empty()) {
                 return Err(bad("Check at least one find first: only checked finds are built."));
             }
-            let built = build(&rec.name, takeoff.clone(), &root, &views);
+            let heights = frame::heights(&rec.facts.as_ref().map(|f| f.dto()).unwrap_or_default(), views.iter().filter(|v| !is_layout(&v.title) && !v.finds.is_empty() && crate::scan::storey_of(&v.title).is_none_or(|s| s != 0 && s != 3)).count());
+            let built = build(&rec.name, takeoff.clone(), &root, &views, &heights);
             // The last takeoff of this set goes; the new one takes its place
             // (things keep their ids where their finds made them before).
             if exists(takeoff.as_str()) {
@@ -498,6 +538,133 @@ impl DraftService {
                 Err(e) => return Err(e),
             }
         }
+    }
+
+    /// Propose the structure (ADR 0052) from the plans as checked so far and
+    /// keep it as a view of finds like any other, titled
+    /// [`LAYOUT_TITLE`]. Proposing again updates it: a find whose key is
+    /// proposed again keeps its node, its status and, once checked, the
+    /// kind a person chose.
+    pub fn frame_scan(&self, p: &Principal, id: NodeRef, version: Option<u64>) -> SesResult<(ReviewDto, Vec<String>)> {
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let now_v = self.graph.version(&id)?;
+        if let Some(v) = version
+            && v != now_v
+        {
+            return Err(SesError::Conflict(format!("Someone changed this review since you opened it (revision {now_v}, yours {v}).")));
+        }
+        let dto = self.get_scan(p, id)?;
+        let review = self.review_of(id)?.review;
+        let fr = frame::propose(&dto.views, &review, &dto.facts);
+        let paths = self.kind_paths();
+        // The layout view: reuse it, or make it last in the set.
+        let tree = self.scan_tree(id)?;
+        let old = tree.iter().find(|(_, v, _)| is_layout(&v.title));
+        let mut ops = Vec::new();
+        let vn = match old {
+            Some((vn, _, _)) => *vn,
+            None => {
+                let vn = self.graph.alloc_node(spaces::SCAN_VIEW)?;
+                ops.push(Op::Link(edge(kinds::VIEW, ("view", vn), ("scan", id)).attr("order", format!("{:04}", 9000 + tree.len()))));
+                vn
+            }
+        };
+        // The picture: every storey's walls, as two faces each.
+        let mut lines: Vec<i32> = Vec::new();
+        let eighth = |x: f64| (x * 96.0).round() as i32;
+        let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for st in &fr.storeys {
+            bb = [bb[0].min(st.outline[0]), bb[1].min(st.outline[1]), bb[2].max(st.outline[2]), bb[3].max(st.outline[3])];
+            for w in &st.walls {
+                let h = w.thk_in / 24.0;
+                for side in [-h, h] {
+                    let (a, b) = w.line();
+                    let (a, b) = if w.runs_x { ([a[0], a[1] + side], [b[0], b[1] + side]) } else { ([a[0] + side, a[1]], [b[0] + side, b[1]]) };
+                    lines.extend([eighth(a[0]), eighth(a[1]), eighth(b[0]), eighth(b[1])]);
+                }
+            }
+        }
+        if bb[0] > bb[2] {
+            bb = [0.0, 0.0, 10.0, 10.0];
+        }
+        let mut notes = fr.notes.clone();
+        notes.insert(0, format!("Proposed from the plans as checked, with the set's levels{}. Floors at {}.", fr.heights.pitch.map(|p| format!(" and a {p}:12 roof")).unwrap_or_default(), if fr.heights.floors.is_empty() { "typical heights (no level marks read)".to_string() } else { fr.heights.floors.iter().map(|f| crate::expr::ft_in(f * 12.0)).collect::<Vec<_>>().join(", ") }));
+        let vrec = ViewRec { sheet: "Proposed".into(), page: 0, title: LAYOUT_TITLE.into(), scale_text: String::new(), source: "proposed".into(), size: [bb[2] - bb[0], bb[3] - bb[1]], notes: notes.clone(), lines, offset: Some([0.0, 0.0]) };
+        ops.push(Op::put_cbor(vn, &vrec)?);
+        // Finds by key: keep, update, add, drop.
+        let had: BTreeMap<String, (NodeRef, FindRec)> = old.map(|(_, _, f)| f.iter().map(|(n, r)| (r.key.clone(), (*n, r.clone()))).collect()).unwrap_or_default();
+        let mut keep = std::collections::BTreeSet::new();
+        for (fi, pr) in fr.proposals.iter().enumerate() {
+            let (shape, numbers) = match &pr.shape {
+                FindShape::Line { a, b, width } => (0, vec![a[0], a[1], b[0], b[1], *width]),
+                FindShape::Rect { x0, y0, x1, y1 } => (1, vec![*x0, *y0, *x1, *y1]),
+            };
+            let kind = ses_system::kind_node(&pr.kind);
+            if !paths.contains_key(&kind) {
+                return Err(bad(format!("The kind library has no kind {}.", pr.kind)));
+            }
+            let mut props: Vec<Prop> = pr.props.iter().map(|(k, v)| Prop { key: k.clone(), value: v.clone() }).collect();
+            props.push(Prop { key: "plan".into(), value: pr.plan.clone() });
+            let (fnode, status) = match had.get(&pr.key) {
+                Some((n, r)) => {
+                    keep.insert(*n);
+                    for e in self.graph.edges_at(n, Some(kinds::PROPOSED))?.into_iter().chain(self.graph.edges_at(n, Some(kinds::IN))?).chain(self.graph.edges_at(n, Some(kinds::FIND))?) {
+                        ops.push(Op::Unlink(e.id));
+                    }
+                    if Status::from_code(r.status) == Status::Unchecked {
+                        for e in self.graph.edges_at(n, Some(kinds::IS))? {
+                            ops.push(Op::Unlink(e.id));
+                        }
+                        ops.push(Op::Link(edge(kinds::IS, ("find", *n), ("kind", kind))));
+                    }
+                    (*n, r.status)
+                }
+                None => {
+                    let n = self.graph.alloc_node(spaces::SCAN_FIND)?;
+                    ops.push(Op::Link(edge(kinds::IS, ("find", n), ("kind", kind))));
+                    (n, Status::Unchecked.code())
+                }
+            };
+            let rec = FindRec { key: pr.key.clone(), confidence: (pr.confidence.clamp(0.0, 1.0) * 1000.0).round() as u16, why: pr.why.clone(), shape, numbers, props, status };
+            ops.push(Op::put_cbor(fnode, &rec)?);
+            ops.push(Op::Link(edge(kinds::FIND, ("find", fnode), ("view", vn)).attr("order", format!("{fi:04}"))));
+            ops.push(Op::Link(edge(kinds::PROPOSED, ("find", fnode), ("kind", kind))));
+            if let Some(h) = pr.host {
+                ops.push(Op::Link(edge(kinds::IN, ("find", fnode), ("host", h))));
+            }
+        }
+        let mut gone_edges = std::collections::BTreeSet::new();
+        for (n, _) in had.values().filter(|(n, _)| !keep.contains(n)) {
+            for e in self.graph.edges_at(n, None)? {
+                if gone_edges.insert(e.id) {
+                    ops.push(Op::Unlink(e.id));
+                }
+            }
+            ops.push(Op::Delete { node: *n });
+        }
+        let mut rec = self.scan_rec(id)?;
+        rec.edits += 1;
+        ops.push(Op::put_cbor(id, &rec)?);
+        ops.insert(0, Op::Expect { node: id, version: now_v });
+        self.graph.apply(ops)?;
+        let out = self.review_of(id)?;
+        self.changes.changed(&crate::keys::scan(id), out.revision);
+        self.note(project, p, &format!("Proposed {} structural pieces for drawing set \"{}\"", fr.proposals.len(), rec.name));
+        notes.insert(0, format!("Proposed {} pieces of structure; check them under \"{LAYOUT_TITLE}\".", fr.proposals.len()));
+        Ok((out, notes))
+    }
+
+    /// The structural sheets: foundation, floor and roof framing, schedules
+    /// (ADR 0052), drawn from the plans and the structural layout as checked.
+    pub fn scan_sheets(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<crate::scan::SheetSvg>> {
+        let dto = self.get_scan(p, id)?;
+        let review = self.review_of(id)?.review;
+        let name = self.scan_rec(id)?.name;
+        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts)
+            .iter()
+            .map(|pg| crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg: crate::tree::svg::page_svg(pg, None) })
+            .collect())
     }
 
     pub fn delete_scan(&self, p: &Principal, id: NodeRef) -> SesResult<()> {

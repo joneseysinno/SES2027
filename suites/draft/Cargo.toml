@@ -35,3 +35,7 @@ tracing = { workspace = true, optional = true }
 ses-graph = { workspace = true }
 suite-project = { workspace = true, features = ["server"] }
 tempfile = "3"
+
+[[example]]
+name = "scan_sheets"
+required-features = ["server"]

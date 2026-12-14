@@ -28,6 +28,9 @@ pub struct Layers {
     /// lines in a gap make it a window, and wall pairs that touch no other
     /// wall (dimension strings, schedule rows) are left out.
     pub scanned: bool,
+    /// Wall layers this sheet names its own way (`A-FLOR-WALL-CMU`,
+    /// `ARWALL`), found by [`Layers::for_sheet`].
+    pub own_wall: Vec<String>,
 }
 
 impl Default for Layers {
@@ -39,6 +42,7 @@ impl Default for Layers {
             stair: vec!["A-FLOR-STAR", "A-STAIR", "A-FLOR-STRS", "STAIR", "STAIRS"],
             skip: vec!["HATCH", "PATT", "FUTURE", "DEMO"],
             scanned: false,
+            own_wall: vec![],
         }
     }
 }
@@ -48,7 +52,37 @@ impl Layers {
     /// long solid line may be a wall face; there are no door, window or
     /// stair layers.
     pub fn scanned() -> Self {
-        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true }
+        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true, own_wall: vec![] }
+    }
+
+    /// The usual names, plus the sheet's own wall layers: any layer with
+    /// WALL as a word or an ending (`A-FLOR-WALL-CMU`, `ARWALL`) that is not
+    /// hatching or future work, and, where no layer is named for walls, the
+    /// layers whose lines run in pairs a wall's thickness apart.
+    pub fn for_sheet(sheet: &Sheet) -> Self {
+        let mut l = Self::default();
+        let named: Vec<String> = sheet
+            .layers()
+            .into_iter()
+            .filter(|n| !l.is(n, &l.wall))
+            .filter(|n| {
+                let u = n.rsplit('|').next().unwrap_or(n).trim().to_ascii_uppercase();
+                let words: Vec<&str> = u.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+                let walls = words.iter().any(|w| *w == "WALL" || *w == "WALLS" || (w.ends_with("WALL") && w.len() <= 7));
+                let not = ["HATCH", "PATT", "FUTURE", "DEMO", "EXIST", "TEXT", "DIM", "ELEV", "SECT", "TAG", "IDEN", "NOTE"];
+                walls && !words.iter().any(|w| not.iter().any(|x| w.starts_with(x)))
+            })
+            .collect();
+        let any_named = sheet.layers().iter().any(|n| l.is(n, &l.wall)) || !named.is_empty();
+        l.own_wall = named;
+        if !any_named {
+            l.own_wall = paired_layers(sheet);
+        }
+        l
+    }
+
+    pub fn is_wall(&self, layer: &str) -> bool {
+        self.is(layer, &self.wall) || self.own_wall.iter().any(|w| w == layer)
     }
 
     pub fn is(&self, layer: &str, names: &[&str]) -> bool {
@@ -57,6 +91,46 @@ impl Layers {
             l == *n || l.strip_prefix(n).and_then(|r| r.strip_prefix('-')).is_some_and(|suffix| !self.skip.iter().any(|x| suffix.contains(x)))
         })
     }
+}
+
+/// Layers whose straight lines mostly run in pairs 2 1/2 to 14 in apart
+/// (at 1/4" = 1'-0"): walls drawn on a layer with no wall name. At least
+/// 40 ft of such lines, and over half of the layer's length paired.
+fn paired_layers(sheet: &Sheet) -> Vec<String> {
+    let k = 1.0 / 18.0;
+    let mut out = Vec::new();
+    for layer in sheet.layers() {
+        let mut rows: Vec<(bool, f64, f64, f64)> = Vec::new();
+        for (a, b, _) in sheet.segments(|l| l == layer) {
+            let (a, b) = ([a[0] * k, a[1] * k], [b[0] * k, b[1] * k]);
+            let (dx, dy) = ((b[0] - a[0]).abs(), (b[1] - a[1]).abs());
+            if dx.max(dy) < 1.0 {
+                continue;
+            }
+            if dy < 0.02 * dx {
+                rows.push((true, a[1], a[0].min(b[0]), a[0].max(b[0])));
+            } else if dx < 0.02 * dy {
+                rows.push((false, a[0], a[1].min(b[1]), a[1].max(b[1])));
+            }
+        }
+        let total: f64 = rows.iter().map(|r| r.3 - r.2).sum();
+        if total < 40.0 {
+            continue;
+        }
+        let paired: f64 = rows
+            .iter()
+            .filter(|r| {
+                rows.iter().any(|o| {
+                    o.0 == r.0 && (MIN_WALL_THK..=MAX_WALL_THK).contains(&(o.1 - r.1).abs()) && o.3.min(r.3) - o.2.max(r.2) > 0.5 * (r.3 - r.2)
+                })
+            })
+            .map(|r| r.3 - r.2)
+            .sum();
+        if paired > 0.5 * total {
+            out.push(layer);
+        }
+    }
+    out
 }
 
 /// Office limits for reading walls, ft.
@@ -232,7 +306,7 @@ impl Seg {
 
 /// Read every plan view on the sheet.
 pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
-    let walls: Vec<Seg> = sheet.segments(|l| layers.is(l, &layers.wall)).map(|(a, b, _)| Seg { a, b }).filter(|s| s.len() > 0.5).collect();
+    let walls: Vec<Seg> = sheet.segments(|l| layers.is_wall(l)).map(|(a, b, _)| Seg { a, b }).filter(|s| s.len() > 0.5).collect();
     // Plans are clusters of wall lines; a sheet often holds several.
     // Wall lines break at doors and windows, so the reach is wide (8 ft at
     // 1/4" = 1'-0"); separate views on a sheet sit farther apart.
@@ -835,6 +909,26 @@ mod tests {
             assert!(!l.is(no, &l.wall), "{no}");
         }
         assert!(!l.is("WINDOW WELL", &l.window));
+    }
+
+    #[test]
+    fn a_sheet_names_its_own_wall_layers() {
+        let stroke = |layer: &str, a: [f64; 2], b: [f64; 2]| crate::pdf::Stroke { layer: layer.into(), width: 1.0, pieces: vec![vec![a, b]], filled: false, stroked: true };
+        let mut sheet = Sheet::default();
+        for l in ["A-FLOR-WALL-CMU", "A-WALL-PATT", "A-Dim"] {
+            sheet.strokes.push(stroke(l, [0.0, 0.0], [720.0, 0.0]));
+        }
+        let l = Layers::for_sheet(&sheet);
+        assert_eq!(l.own_wall, vec!["A-FLOR-WALL-CMU".to_string()]);
+        assert!(l.is_wall("A-FLOR-WALL-CMU") && !l.is_wall("A-WALL-PATT") && !l.is_wall("A-Dim"));
+        // No wall name at all: the layer whose lines run in pairs a wall
+        // apart (8 in at 1/4" = 1'-0" is 12 pt) is taken.
+        let mut sheet = Sheet::default();
+        for y in [0.0, 12.0, 300.0, 312.0] {
+            sheet.strokes.push(stroke("0", [0.0, y], [720.0, y]));
+        }
+        sheet.strokes.push(stroke("TEXT", [0.0, 500.0], [720.0, 500.0]));
+        assert_eq!(Layers::for_sheet(&sheet).own_wall, vec!["0".to_string()]);
     }
 
     #[test]

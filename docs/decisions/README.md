@@ -69,3 +69,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0049](0049-one-sheet-per-group-of-alike-members.md) | One analysis sheet per group of alike members, fed the worst of them | Proposed 2026-12-14 |
 | [0050](0050-nodes-view-and-right-click-relationships.md) | The drafting window shows the structure as nodes (glass boundaries, dots, names, relationship wires); a right click shows one node's relationships across suites | Proposed 2026-12-14 |
 | [0051](0051-scanned-drawings-to-things.md) | Drawings read from a PDF (scanned or CAD) become checked finds on the graph, then things placed by dimensions | Proposed 2026-12-14 |
+| [0052](0052-architectural-set-to-structural-sheets.md) | An architectural set (plans, elevations, sections, notes, markups) becomes a proposed structure to check and structural sheets | Proposed 2026-12-14 |

@@ -269,6 +269,14 @@ makes one `takeoff` thing and places only the ticked finds on faces
 footings, openings on a wall's front or right face). `scan.made` keeps a
 thing's id across rebuilds. Screen: Drafting > Read drawings (PDF).
 
+An architect's set (ADR 0052) also gives levels, pitches and framing notes
+(`ses_plan_read::facts`, kept on the set), and plans are lined up over each
+other (`offset` on the view). "Propose structure" adds a view of proposed
+footings, joist bays, headers, ridge beam and rafters
+(`suite_draft::scan::frame`), checked like any find; "Structural sheets"
+draws S-1 foundation, framing per floor, roof framing and schedules
+(`suite_draft::scan::sheets`).
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

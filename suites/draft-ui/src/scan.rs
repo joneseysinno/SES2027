@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{Badge, Banner, Button, Commands, DocSpec, Pod, Stat, Stats, Stored, Tone, use_action, use_api, use_doc, use_get};
 use suite_draft::client;
-use suite_draft::scan::{FindDto, FindPick, FindShape, KindChoice, ScanDto, ScanReview, ScanSummary, ScanViewDto, Status};
+use suite_draft::scan::{FindDto, FindPick, FindShape, KindChoice, ScanDto, ScanReview, ScanSummary, ScanViewDto, SheetSvg, Status, is_layout};
 
 const CSS: &str = r#"
 .sc-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
@@ -30,6 +30,9 @@ const CSS: &str = r#"
 .sc-row select { width: 100%; font-size: 12px; }
 .sc-key { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
 .sc-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--muted, #667); margin-top: 6px; }
+.sc-sheet { border: 1px solid var(--line, #d0d5dc); border-radius: 6px; background: #fff; overflow: auto; max-height: 80vh; }
+.sc-sheet svg { width: 100%; height: auto; display: block; }
+.sc-facts { font-size: 12px; color: var(--muted, #667); margin: 4px 0 8px; }
 .sc-legend i { display: inline-block; width: 14px; height: 4px; margin-right: 4px; vertical-align: middle; }
 "#;
 
@@ -104,7 +107,8 @@ pub fn ScanDrawings(project: String) -> Element {
         Pod { collapsible: true, stack: true, title: "Read a drawing set",
             p { class: "muted",
                 "Drop in a plan set as a PDF: a CAD export (exact lines and layers) or a scan (150 dpi or better; it is squared up and its lines traced). "
-                "SES proposes each floor outline, wall, opening, foundation wall, footing and pad. Tick what it got right, pick the right kind where it did not, then build. "
+                "SES proposes each floor outline, wall, opening, foundation wall, footing and pad, and reads the levels, roof pitch and framing notes off the elevations and sections. Tick what it got right, pick the right kind where it did not. "
+                "An architect's set with no structural plans? Propose structure adds footings, joists, headers, the ridge beam and rafters to check the same way, and Structural sheets draws them. "
                 "Nothing goes into the building until you build."
             }
             Commands {
@@ -144,6 +148,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut picked = use_signal(|| None::<NodeRef>);
     let mut only_unchecked = use_signal(|| false);
     let mut notes = use_signal(Vec::<String>::new);
+    let mut sheets_on = use_signal(|| false);
 
     let Some(Ok(scan)) = &*data.read() else {
         return match &*data.read() {
@@ -195,6 +200,16 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             }
         });
     };
+    let propose = move |_| {
+        doc.flush();
+        doc.command(move |api, rev| async move {
+            let b = client::frame_scan(&api, id, rev).await?;
+            notes.set(b.notes.clone());
+            refresh += 1;
+            on_changed.call(());
+            Ok(Stored { revision: b.review.revision, doc: b.review.review })
+        });
+    };
     let build = move |_| {
         doc.flush();
         doc.command(move |api, rev| async move {
@@ -221,6 +236,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             if can_edit {
                 Button { small: true, onclick: check_sure, "Tick all 80% sure (this view)" }
                 Button { small: true, onclick: check_view, "Tick the rest of this view" }
+                Button { small: true, onclick: propose, "Propose structure" }
                 Button { primary: true, onclick: build, disabled: checked == 0, "Build checked finds" }
             }
         }
@@ -230,15 +246,28 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         for n in notes() {
             Banner { tone: Tone::Info, message: n }
         }
+        if !scan.facts.levels.is_empty() || !scan.facts.notes.is_empty() {
+            div { class: "sc-facts",
+                {facts_line(&scan)}
+            }
+        }
         div { class: "bd-tabs",
             for (i, v) in scan.views.iter().enumerate() {
                 button { key: "{v.id}",
-                    class: if i == vi { "dw-chip on" } else { "dw-chip" },
-                    onclick: move |_| { view_at.set(i); picked.set(None); },
+                    class: if i == vi && !sheets_on() { "dw-chip on" } else { "dw-chip" },
+                    onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); },
                     {view_label(v)}
                 }
             }
+            button {
+                class: if sheets_on() { "dw-chip on" } else { "dw-chip" },
+                onclick: move |_| { doc.flush(); sheets_on.set(true); },
+                "Structural sheets"
+            }
         }
+        if sheets_on() {
+            SheetsPanel { key: "{refresh}-{checked}-{unchecked}", id }
+        } else {
         for n in view.notes.clone() {
             p { class: "muted", "{n}" }
         }
@@ -265,10 +294,61 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 }
             }
         }
+        }
+    }
+}
+
+/// What the elevations and sections said, in one line.
+fn facts_line(scan: &ScanDto) -> String {
+    let f = &scan.facts;
+    let ft = |v: f64| suite_draft::expr::ft_in(v * 12.0);
+    let mut parts = Vec::new();
+    let floors = f.floors();
+    if !floors.is_empty() {
+        parts.push(format!("Finish floors {}", floors.iter().map(|v| ft(*v)).collect::<Vec<_>>().join(", ")));
+    }
+    if let Some(t) = f.named(&["T.O. FOOTING", "T.O. FTG"]).first() {
+        parts.push(format!("top of footing {}", ft(t.0)));
+    }
+    if let Some(p) = f.main_pitch() {
+        parts.push(format!("roof {p}:12"));
+    }
+    if !f.notes.is_empty() {
+        parts.push(format!("{} framing notes ({} reviewer markups)", f.notes.len(), f.notes.iter().filter(|n| n.markup).count()));
+    }
+    format!("Read off the elevations and sections: {}.", parts.join("; "))
+}
+
+/// The structural sheets drawn from the set as checked (ADR 0052).
+#[component]
+fn SheetsPanel(id: NodeRef) -> Element {
+    let sheets = use_get::<Vec<SheetSvg>>(move || format!("{}/sheets", client::scan(id)));
+    let mut at = use_signal(|| 0usize);
+    let list: Vec<SheetSvg> = match &*sheets.read() {
+        Some(Ok(v)) => v.clone(),
+        Some(Err(e)) => return rsx! { Banner { tone: Tone::Bad, message: e.to_string() } },
+        None => return rsx! { p { class: "muted", "Drawing the sheets..." } },
+    };
+    if list.is_empty() {
+        return rsx! { p { class: "muted", "Nothing to draw yet: check at least one plan's walls." } };
+    }
+    let i = at().min(list.len() - 1);
+    let svg = list[i].svg.clone();
+    rsx! {
+        p { class: "muted", "Drawn from the plans as checked and the proposed structure. Members not checked yet carry a ?. Propose structure again after changing walls." }
+        div { class: "bd-tabs",
+            for (k, s) in list.iter().enumerate() {
+                button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| at.set(k), "{s.number} {s.title}" }
+            }
+        }
+        div { class: "sc-sheet", dangerous_inner_html: "{svg}" }
     }
 }
 
 fn view_label(v: &ScanViewDto) -> String {
+    if is_layout(&v.title) {
+        return "Proposed structure".into();
+    }
     let title = if v.title.is_empty() { format!("Plan on page {}", v.page) } else { v.title.clone() };
     format!("{} {}{}", v.sheet, title, if v.source == "scan" { " (scan)" } else { "" })
 }
