@@ -10,5 +10,6 @@ description = "Calculator input screens generated from a method's description: f
 [dependencies]
 ses-calc = { workspace = true }
 ses-ui = { workspace = true }
+ses-report = { workspace = true }
 serde_json = { workspace = true }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "document"] }

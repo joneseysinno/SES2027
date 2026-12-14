@@ -16,10 +16,10 @@ use crate::schedule::schedule_html;
 const REPORT_CSS: &str = r#"
 @page{size:letter;margin:.55in .6in}
 *{box-sizing:border-box}
-body{margin:0;background:#fff;color:#111;font:13px/1.45 "Segoe UI",Arial,Helvetica,sans-serif}
+body{margin:0;background:#fff;color:#111;font:11px/1.4 "Segoe UI",Arial,Helvetica,sans-serif}
 .page{max-width:7.4in;margin:0 auto;padding:16px}
-h1{font-size:20px;margin:0 0 2px}
-h2{font-size:15px;margin:22px 0 8px;padding-bottom:3px;border-bottom:2px solid #111;break-after:avoid}
+h1{font-size:16px;margin:0 0 2px}
+h2{font-size:12.5px;margin:16px 0 6px;padding-bottom:3px;border-bottom:2px solid #111;break-after:avoid}
 .sub{color:#444;margin:0 0 10px}
 .meta{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #111;margin:10px 0}
 .meta div{padding:5px 8px;border-right:1px solid #111}
@@ -30,7 +30,7 @@ h2{font-size:15px;margin:22px 0 8px;padding-bottom:3px;border-bottom:2px solid #
 .banner.bad{border-color:#a11818;color:#a11818}
 .summary{margin:6px 0 10px}
 .warn{margin:4px 0;padding-left:16px}
-table{border-collapse:collapse;width:100%;font-size:12px}
+table{border-collapse:collapse;width:100%;font-size:10.5px}
 th,td{border:1px solid #999;padding:3px 6px;text-align:left;vertical-align:top}
 th{background:#eee}
 td.n{white-space:nowrap;width:3.2em}
@@ -38,22 +38,22 @@ td.ok{color:#1d6b35;font-weight:700;white-space:nowrap}
 td.ng{color:#a11818;font-weight:700;white-space:nowrap}
 td.r{text-align:right;white-space:nowrap}
 .step{border:1px solid #bbb;border-radius:3px;margin:8px 0;padding:8px 10px;break-inside:avoid}
-.step h3{font-size:13.5px;margin:0 0 3px}
+.step h3{font-size:11.5px;margin:0 0 3px}
 .step h3 .num{color:#444;margin-right:6px}
-.refs{font-size:11px;color:#333;margin:0 0 6px}
+.refs{font-size:10px;color:#333;margin:0 0 6px}
 .refs span{display:inline-block;margin-right:10px}
 .refs .src{font-weight:700}
 .check{margin-top:6px;font-weight:600}
 .check.ok{color:#1d6b35}
 .check.bad{color:#a11818}
-.note{font-size:11.5px;color:#333;margin-top:5px}
+.note{font-size:10px;color:#333;margin-top:5px}
 .fig{break-before:page;break-inside:avoid;margin-top:10px}
 .lead{break-inside:avoid;margin-top:10px}
 .lead+.lead{break-before:page}
 .lead svg{width:100%;height:auto;border:1px solid #999}
 .after-lead{break-before:page}
 .fig svg{width:100%;height:auto;border:1px solid #999}
-.sources{font-size:11.5px}
+.sources{font-size:10px}
 .fbd svg{width:100%;height:auto;border:1px solid #999}
 .fbd-table,.fbd-sums,.rebar-schedule{font-size:10.5px;margin-top:4px}
 .fbd-table td,.fbd-table th,.rebar-schedule td,.rebar-schedule th{padding:2px 4px}

@@ -225,7 +225,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     }
                 }
             },
-            Stage {
+            Stage { dense: true,
                 if scope.is_none() && matches!(selection, Selection::None | Selection::Calculator(_)) {
                     Page {
                         title: "Project",

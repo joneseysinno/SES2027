@@ -9,6 +9,7 @@ description = "Retaining wall method (propped and cantilever), ACI 318-19 and Bo
 
 [dependencies]
 ses-calc = { workspace = true }
+ses-report = { workspace = true }
 ses-check = { workspace = true }
 ses-criteria = { workspace = true }
 ses-concrete = { workspace = true }

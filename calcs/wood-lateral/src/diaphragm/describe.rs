@@ -60,27 +60,27 @@ pub fn schema() -> Schema {
         Group::new("geometry", "Geometry").view("plan").note(
             "Plan of one load direction: the load acts across the depth W and travels along the length L to the wall lines. Swap L and W (and the wall lines) for the other direction.",
         ),
-        Group::new("lines", "Wall lines").note(
+        Group::new("lines", "Wall lines").view("plan").note(
             "Three or more lines are fine. Shear walls name their line by its label, so a line can have several walls (or none: the full reaction then drags along the line into the chords).",
         ),
         Group::new("fbd", "Free body diagram and load sharing").view("fbd").note(
             "The governing combination: loads below, wall-line reactions above, then the shear V and moment M along the length (v = V/W, chord force T = M/W).",
         ),
-        Group::new("wind", "Wind").note(
+        Group::new("wind", "Wind").view("wind").note(
             "Strength-level wind on the walls this diaphragm props: w = p × h. The sheet applies 0.6W.",
         ),
-        Group::new("seismic", "Seismic").note(
+        Group::new("seismic", "Seismic").view("seismic").note(
             "Strength-level diaphragm force: w = Cp × (dead psf × W + wall plf). Cp is Fpx/wpx from the seismic sheet (between 0.2 and 0.4 SDS·Ie). The sheet applies 0.7E.",
         ),
         Group::new("earth", "Earth").view("earth").note(
             "Soil against a wall that spans from its base up to this diaphragm (a basement wall). The diaphragm takes the wall's top reaction. Leave γ at 0 and use the extra plf to enter a known top reaction (a retaining wall run).",
         ),
-        Group::new("points", "Point loads").note(
+        Group::new("points", "Point loads").view("points").note(
             "Concentrated loads such as a drag strut or a cantilevered bay's reaction.",
         ),
-        Group::new("sheathing", "Sheathing and nailing"),
-        Group::new("framing", "Chords, collectors and framing"),
-        Group::new("openfront", "Open front and drift (seismic)").note(
+        Group::new("sheathing", "Sheathing and nailing").view("nailing"),
+        Group::new("framing", "Chords, collectors and framing").view("chords"),
+        Group::new("openfront", "Open front and drift (seismic)").view("openfront").note(
             "Used when a wall line sits in from an end (an overhang carries seismic load) and to tell flexible from rigid.",
         ),
     ];
@@ -693,5 +693,254 @@ pub fn views(i: &WoodDiaphragmInput) -> Vec<View> {
         View { id: "plan".into(), title: "Plan (click a line or a dimension to edit it)".into(), sketch: plan(i) },
         View { id: "fbd".into(), title: format!("Free body diagram, governing combination ({dist})"), sketch: free_body(i) },
         View { id: "earth".into(), title: "Basement wall propped by the diaphragm".into(), sketch: earth_section(i) },
+        View { id: "wind".into(), title: "Wind: the wall strip the diaphragm props".into(), sketch: wind_strip(i) },
+        View { id: "seismic".into(), title: "Seismic: the diaphragm's own mass and the walls with it".into(), sketch: seismic_strip(i) },
+        View { id: "points".into(), title: "Point loads along the length".into(), sketch: point_loads(i) },
+        View { id: "nailing".into(), title: "Nailing zones (plan)".into(), sketch: nailing(i) },
+        View { id: "chords".into(), title: "Chords and collectors (plan)".into(), sketch: chords(i) },
+        View { id: "openfront".into(), title: "Overhang past the last wall line".into(), sketch: open_front(i) },
     ]
+}
+
+fn span_text(from: Option<f64>, to: Option<f64>) -> String {
+    match (from, to) {
+        (None, None) => "whole length".into(),
+        (a, b) => format!("{} to {}", a.map(ft).unwrap_or_else(|| "0'".into()), b.map(ft).unwrap_or_else(|| "end".into())),
+    }
+}
+
+fn outline(items: &mut Vec<Item>, l: f64, w: f64, stroke: Stroke) {
+    for (a, b) in [([0.0, 0.0], [l, 0.0]), ([l, 0.0], [l, w]), ([l, w], [0.0, w]), ([0.0, w], [0.0, 0.0])] {
+        items.push(line(a, b, stroke));
+    }
+}
+
+/// The wall that wind pushes on, its tributary height to this diaphragm,
+/// and the line load each row gives.
+fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
+    let Some(first) = i.wind.first() else {
+        return Sketch { items: vec![], warnings: vec!["No wind rows.".into()] };
+    };
+    let h = first.h_ft.max(1.0);
+    let t = 0.06 * h;
+    let pw = 0.5 * h;
+    let mut items = vec![
+        rect("wall".into(), 0.0, 0.0, t, h, Fill::Structure),
+        line([-0.3 * h, h], [t + 0.9 * h, h], Stroke::Outline),
+        label("diaphragm", [t + 0.6 * h, h + 0.06 * h], "diaphragm".into(), None),
+        rect("pressure".into(), -pw, 0.0, 0.0, h, Fill::Diagram),
+        label("p", [-pw / 2.0, h / 2.0], format!("p = {} psf", n0(first.p_psf)), Some("/wind/0/p_psf".into())),
+        Item::Dim { id: "h".into(), a: [t, 0.0], b: [t, h], offset: -0.25 * h, text: format!("h = {}", ft(first.h_ft)), input: Some("/wind/0/h_ft".into()) },
+        Item::Arrow { id: "w".into(), at: [t + 0.02 * h, h], dir: [0.25 * h, 0.0], text: String::new(), input: None },
+    ];
+    let rows = i
+        .wind
+        .iter()
+        .enumerate()
+        .map(|(k, r)| {
+            vec![
+                format!("W{}", k + 1),
+                n0(r.p_psf),
+                ft(r.h_ft),
+                n0(r.add_plf),
+                n0(r.p_psf * r.h_ft + r.add_plf),
+                span_text(r.from_ft, r.to_ft),
+            ]
+        })
+        .collect();
+    items.push(Item::Key {
+        id: "wind-rows".into(),
+        head: vec!["Row".into(), "p, psf".into(), "h".into(), "+ plf".into(), "w = p·h + plf".into(), "Acts on".into()],
+        rows,
+    });
+    Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()] }
+}
+
+/// The plan with the seismic line load across it, and each row's w.
+fn seismic_strip(i: &WoodDiaphragmInput) -> Sketch {
+    let l = i.length_ft.max(1.0);
+    let w = i.depth_ft.max(1.0);
+    let s = l.max(w);
+    let mut items = Vec::new();
+    outline(&mut items, l, w, Stroke::Outline);
+    for k in 0..5 {
+        let x = l * (0.1 + 0.2 * k as f64);
+        items.push(Item::Arrow { id: format!("e{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
+    }
+    items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
+    let rows = i
+        .seismic
+        .iter()
+        .enumerate()
+        .map(|(k, r)| {
+            vec![
+                format!("E{}", k + 1),
+                format!("{:.3}", r.coef),
+                n0(r.dead_psf),
+                n0(r.wall_plf),
+                n0(r.coef * (r.dead_psf * w + r.wall_plf)),
+                span_text(r.from_ft, r.to_ft),
+            ]
+        })
+        .collect();
+    items.push(Item::Key {
+        id: "seismic-rows".into(),
+        head: vec!["Row".into(), "Cp".into(), "dead, psf".into(), "walls, plf".into(), "w = Cp(dead·W + walls)".into(), "Acts on".into()],
+        rows,
+    });
+    let warnings = if i.seismic.is_empty() { vec!["No seismic rows.".into()] } else { vec!["Strength-level E; the sheet applies 0.7E.".into()] };
+    Sketch { items, warnings }
+}
+
+/// The length as a line, wall lines as supports, point loads as arrows.
+fn point_loads(i: &WoodDiaphragmInput) -> Sketch {
+    let l = i.length_ft.max(1.0);
+    let mut items = vec![line([0.0, 0.0], [l, 0.0], Stroke::Outline)];
+    let labels = i.labels();
+    for (k, wl) in i.wall_lines.iter().enumerate() {
+        items.push(Item::Region {
+            id: format!("support{k}"),
+            points: vec![[wl.x_ft, 0.0], [wl.x_ft - 0.02 * l, -0.04 * l], [wl.x_ft + 0.02 * l, -0.04 * l]],
+            fill: Fill::Structure,
+        });
+        items.push(label(&format!("line{k}"), [wl.x_ft, -0.08 * l], labels[k].clone(), Some(format!("/wall_lines/{k}/x_ft"))));
+    }
+    let big = i.point_loads.iter().map(|p| p.p_lb.abs()).fold(1.0, f64::max);
+    for (k, p) in i.point_loads.iter().enumerate() {
+        let len = 0.06 * l + 0.12 * l * p.p_lb.abs() / big;
+        items.push(Item::Arrow {
+            id: format!("p{k}"),
+            at: [p.x_ft, 0.0],
+            dir: [0.0, -len],
+            text: format!("P{} {} {} lb", k + 1, p.kind.label(), n0(p.p_lb)),
+            input: Some(format!("/point_loads/{k}/p_lb")),
+        });
+    }
+    items.push(Item::Dim { id: "L".into(), a: [0.0, 0.0], b: [l, 0.0], offset: -0.14 * l, text: format!("L = {}", ft(l)), input: Some("/length_ft".into()) });
+    let warnings = if i.point_loads.is_empty() { vec!["No point loads.".into()] } else { Vec::new() };
+    Sketch { items, warnings }
+}
+
+/// Where the dense nailing goes: Zone A beside each wall line, Zone B in
+/// the field; one schedule shades the whole plan.
+fn nailing(i: &WoodDiaphragmInput) -> Sketch {
+    use ses_wood::diaphragm::NailingZoneMode;
+    let l = i.length_ft.max(1.0);
+    let w = i.depth_ft.max(1.0);
+    let s = l.max(w);
+    let mut items = Vec::new();
+    let boundary = i.boundary_spacing.label();
+    match i.zone_mode {
+        NailingZoneMode::Uniform => {
+            items.push(rect("zone".into(), 0.0, 0.0, l, w, Fill::Diagram));
+            items.push(label("boundary", [l / 2.0, w / 2.0], format!("{boundary} at boundaries and edges, 12 in field"), Some("/boundary_spacing".into())));
+        }
+        NailingZoneMode::TwoZone => {
+            let a = i.zone_a_length_ft.max(0.0);
+            for (k, wl) in i.wall_lines.iter().enumerate() {
+                let (x0, x1) = ((wl.x_ft - a).max(0.0), (wl.x_ft + a).min(l));
+                if x1 > x0 {
+                    items.push(rect(format!("zone-a{k}"), x0, 0.0, x1, w, Fill::Diagram));
+                }
+            }
+            let b = i.zone_b_spacing.map(|z| z.label()).unwrap_or("—");
+            // Zone A beside the first line; Zone B in the field of the first bay.
+            let mut xs: Vec<f64> = i.wall_lines.iter().map(|x| x.x_ft).collect();
+            xs.sort_by(f64::total_cmp);
+            let (xa, xb) = match xs.as_slice() {
+                [x0, x1, ..] => ((*x0 + a.min((x1 - x0) / 2.0) / 2.0).min(l), (x0 + x1) / 2.0),
+                [x0] => (*x0, l / 2.0),
+                [] => (l / 4.0, l / 2.0),
+            };
+            items.push(label("boundary", [xa, w * 0.75], format!("Zone A: {boundary}"), Some("/boundary_spacing".into())));
+            items.push(label("zone-b", [xb, w * 0.3], format!("Zone B: {b}"), Some("/zone_b_spacing".into())));
+            if let Some(first) = i.wall_lines.first() {
+                let x1 = (first.x_ft + a).min(l);
+                if x1 > first.x_ft {
+                    items.push(Item::Dim { id: "zone-a".into(), a: [first.x_ft, w], b: [x1, w], offset: 0.06 * s, text: format!("Zone A {}", ft(a)), input: Some("/zone_a_length_ft".into()) });
+                }
+            }
+        }
+    }
+    outline(&mut items, l, w, Stroke::Outline);
+    for wl in &i.wall_lines {
+        items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], Stroke::Hidden));
+    }
+    items.push(Item::Key {
+        id: "panel".into(),
+        head: vec!["Panel".into(), "Nail".into(), "Blocked".into(), "Layout".into()],
+        rows: vec![vec![
+            format!("{} {} {}", i.panel_grade.label(), i.panel_material.label(), i.thickness.label()),
+            i.nail.label().into(),
+            if i.blocked { "yes".into() } else { "no".into() },
+            format!("{:?}", i.panel_case).replace("Case", "Case "),
+        ]],
+    });
+    Sketch { items, warnings: Vec::new() }
+}
+
+/// The chords along the two long edges (T = M/W) and a collector on each
+/// wall line where its walls do not run the full depth.
+fn chords(i: &WoodDiaphragmInput) -> Sketch {
+    let l = i.length_ft.max(1.0);
+    let w = i.depth_ft.max(1.0);
+    let s = l.max(w);
+    let mut items = vec![
+        line([0.0, 0.0], [l, 0.0], Stroke::Rebar),
+        line([0.0, w], [l, w], Stroke::Rebar),
+        line([0.0, 0.0], [0.0, w], Stroke::Hidden),
+        line([l, 0.0], [l, w], Stroke::Hidden),
+        label("chord", [l / 2.0, w + 0.05 * s], format!("chord: {} {}, T = M/W", i.framing_species.label(), i.chord_nominal.label()), Some("/chord_nominal".into())),
+        label("chord-b", [l / 2.0, -0.05 * s], "chord".into(), None),
+    ];
+    let labels = i.labels();
+    let t = 0.012 * s;
+    for (k, wl) in i.wall_lines.iter().enumerate() {
+        let walls: f64 = i
+            .wall_segments
+            .iter()
+            .filter(|g| g.line.trim() == labels[k])
+            .map(|g| g.length_ft)
+            .sum();
+        let stroke = if walls + 1e-6 < w { Stroke::Rebar } else { Stroke::Hidden };
+        items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], stroke));
+        for (j, g) in i.wall_segments.iter().enumerate().filter(|(_, g)| g.line.trim() == labels[k]) {
+            items.push(rect(format!("seg{j}"), wl.x_ft - t, g.y_ft, wl.x_ft + t, g.y_ft + g.length_ft, Fill::Structure));
+        }
+        if walls + 1e-6 < w {
+            items.push(label(&format!("collector{k}"), [wl.x_ft, w / 2.0], format!("collector {}", labels[k]), Some("/omega0".into())));
+        }
+    }
+    Sketch { items, warnings: vec![format!("Collectors are checked with Ω0 = {}.", i.omega0)] }
+}
+
+/// The part of the diaphragm past the outermost wall line, which cantilevers.
+fn open_front(i: &WoodDiaphragmInput) -> Sketch {
+    let l = i.length_ft.max(1.0);
+    let w = i.depth_ft.max(1.0);
+    let s = l.max(w);
+    let mut items = Vec::new();
+    let lo = i.wall_lines.iter().map(|x| x.x_ft).fold(f64::INFINITY, f64::min);
+    let hi = i.wall_lines.iter().map(|x| x.x_ft).fold(f64::NEG_INFINITY, f64::max);
+    let mut warnings = Vec::new();
+    if lo.is_finite() && lo > 1e-6 {
+        items.push(rect("over-left".into(), 0.0, 0.0, lo, w, Fill::Diagram));
+        items.push(Item::Dim { id: "lo".into(), a: [0.0, 0.0], b: [lo, 0.0], offset: -0.08 * s, text: format!("L′ = {}, L′/W = {:.2}", ft(lo), lo / w), input: None });
+    }
+    if hi.is_finite() && hi < l - 1e-6 {
+        items.push(rect("over-right".into(), hi, 0.0, l, w, Fill::Diagram));
+        items.push(Item::Dim { id: "hi".into(), a: [hi, 0.0], b: [l, 0.0], offset: -0.08 * s, text: format!("L′ = {}, L′/W = {:.2}", ft(l - hi), (l - hi) / w), input: None });
+    }
+    if items.is_empty() {
+        warnings.push("Wall lines at both ends: no overhang.".into());
+    }
+    outline(&mut items, l, w, Stroke::Outline);
+    for wl in &i.wall_lines {
+        items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], Stroke::Hidden));
+    }
+    items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
+    if let Some(d) = i.wall_deflection_in {
+        items.push(label("adve", [l / 2.0, w / 2.0], format!("ADVE = {d:.3} in"), Some("/wall_deflection_in".into())));
+    }
+    Sketch { items, warnings }
 }

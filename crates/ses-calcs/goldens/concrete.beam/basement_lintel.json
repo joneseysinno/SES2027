@@ -1,6 +1,6 @@
 {
   "method": "concrete.beam",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "input": {
     "b_in": 7.625,
     "bar": "N4",
@@ -37,7 +37,7 @@
       "d_in": 5.875,
       "deep": false,
       "deep_ratio": 0.2993130520117762,
-      "deflection_in": 0.23358783996559226,
+      "deflection_in": 0.2335878399655923,
       "deflection_limit_in": 0.42458333333333337,
       "deflection_ratio": 0.5501578173870671,
       "et": 0.013182871093750001,
@@ -55,14 +55,211 @@
       ],
       "phi_flexure": 0.9,
       "phi_mn_kip_ft": 9.741827386692382,
-      "phi_vn_kip": 3.5266827139509807,
+      "phi_vn_kip": 3.5266827139509798,
       "shear_ok": true,
-      "shear_ratio": 0.7489743802443789,
+      "shear_ratio": 0.7489743802443791,
       "span_in": 101.9,
       "steel_ratio": 0.37330729166666665,
+      "steps": [
+        {
+          "check": null,
+          "formula": "d = h − cover − d_s − d_b/2 ;  A_s = n A_b",
+          "n": "1",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "20.5.1.3",
+              "source": "Aci",
+              "title": "Specified concrete cover"
+            }
+          ],
+          "result": "d = 5.875 in ;  A_s = 0.400 in²",
+          "subst": "d = 7.625 − 1.500 − 0.000 − 0.500/2 ;  A_s = 2.000 × 0.200",
+          "title": "Section"
+        },
+        {
+          "check": null,
+          "formula": "M_u = (1.2 w_D + 1.6 w_L) L²/8",
+          "n": "2",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "5.3.1",
+              "source": "Aci",
+              "title": "Load combinations, 1.2D + 1.6L"
+            }
+          ],
+          "result": "M_u = 6.338 kip-ft ;  w_u = 703 plf (equivalent uniform)",
+          "subst": "L = 8.492 ft = 102 in; clear span = 102 − 0.000 = 102 in; w_D = 61.00 self + 0.000 wall + 125 superimposed = 186 plf; w_L = 300 plf; M_u = (1.2 × 186 + 1.6 × 300) × 102²/96 / 12,000",
+          "title": "Loads and factored moment"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.650630354303445,
+            "text": "M_u = 6.338 ≤ φM_n = 9.742 kip-ft"
+          },
+          "formula": "a = A_s f_y / (0.85 f′c b) ;  c = a/β_1 ;  ε_t = 0.003 (d − c)/c ;  φM_n = φ A_s f_y (d − a/2)",
+          "n": "3",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "22.2.2.4.1",
+              "source": "Aci",
+              "title": "Equivalent rectangular stress block"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.2.2.4.3",
+              "source": "Aci",
+              "title": "β1"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "φ from net tensile strain"
+            },
+            {
+              "confirm": false,
+              "loc": "9.3.3.1",
+              "source": "Aci",
+              "title": "εt ≥ 0.004 for beams"
+            }
+          ],
+          "result": "a = 0.926 in ;  c = 1.089 in ;  ε_t = 0.01318 (ε_ty = 0.00207) ;  φ = 0.900 ;  φM_n = 9.742 kip-ft",
+          "subst": "a = 0.400 × 60,000 / (0.85 × 4,000 × 7.625) ;  c = 0.926/0.850 ;  ε_t = 0.003 × (5.875 − 1.089)/1.089 ;  φM_n = 0.900 × 0.400 × 60,000 × (5.875 − 0.926/2) / 12,000",
+          "title": "Flexural strength"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.37330729166666665,
+            "text": "A_s = 0.400 ≥ A_s,min = 0.149 in²"
+          },
+          "formula": "A_s,min = max(3√f′c, 200) b_w d / f_y",
+          "n": "4",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "9.6.1.2",
+              "source": "Aci",
+              "title": "A_s,min"
+            }
+          ],
+          "result": "A_s,min = 0.149 in²",
+          "subst": "A_s,min = max(3 × √4,000, 200) × 7.625 × 5.875 / 60,000",
+          "title": "Minimum flexural steel"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.7489743802443791,
+            "text": "V_u = 2.641 ≤ φV_n = 3.527 kip"
+          },
+          "formula": "V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d (A_v < A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)",
+          "n": "5",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "9.4.3.2",
+              "source": "Aci",
+              "title": "Critical section at d from the support face"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 22.5.5.1",
+              "source": "Aci",
+              "title": "V_c for nonprestressed members"
+            },
+            {
+              "confirm": false,
+              "loc": "22.5.8.5.3",
+              "source": "Aci",
+              "title": "V_s = A_v f_yt d / s"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 9.6.3.3",
+              "source": "Aci",
+              "title": "A_v,min"
+            }
+          ],
+          "result": "V_u = 2.641 kip ;  V_c = 4.702 kip ;  V_s = 0.000 kip ;  φV_n = 3.527 kip (5√f′c b_w d = 14.17 kip)",
+          "subst": "x = 0.000/2 + 5.875 = 5.875 in from the support center; V_c = min(8 × 1.000 × 0.00893^(1/3), 5) × √4,000 × 7.625 × 5.875 / 1,000",
+          "title": "One-way shear"
+        },
+        {
+          "check": null,
+          "formula": "E_c = 150^1.5 × 33√f′c ;  f_r = 7.5√f′c ;  I_g = b h³/12 ;  M_cr = f_r I_g / (h/2) ;  n = E_s/E_c ;  c = nρd (√(1 + 2/(nρ)) − 1) ;  I_cr = b c³/3 + n A_s (d − c)²",
+          "n": "6",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "19.2.2.1",
+              "source": "Aci",
+              "title": "E_c = w_c^1.5 33√f′c"
+            },
+            {
+              "confirm": false,
+              "loc": "19.2.3.1",
+              "source": "Aci",
+              "title": "f_r = 7.5λ√f′c"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 24.2.3.5",
+              "source": "Aci",
+              "title": "Effective moment of inertia I_e"
+            }
+          ],
+          "result": "E_c = 3,834,254 psi ;  f_r = 474 psi ;  I_g = 282 in⁴ ;  M_cr = 35,048 lb-in ;  n = 7.563 ;  c = 1.799 in ;  I_cr = 65.06 in⁴",
+          "subst": "E_c = 150^1.5 × 33 × √4,000 ;  f_r = 7.5 × √4,000 ;  I_g = 7.625 × 7.625³/12 ;  M_cr = 474 × 282 / (7.625/2) ;  n = 29,000,000 / 3,834,254",
+          "title": "Section properties for deflection"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.5501578173870671,
+            "text": "Δ_total = 0.234 ≤ L/240 = 0.425 in"
+          },
+          "formula": "I_e = I_cr / (1 − (⅔M_cr/M_a)² (1 − I_cr/I_g)) ;  Δ = 5 w L⁴ / (384 E_c I_e) ;  Δ_total = Δ_D+L + λ_Δ Δ_D ;  limit L/240",
+          "n": "7",
+          "note": "",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "Table 24.2.3.5",
+              "source": "Aci",
+              "title": "Effective moment of inertia"
+            },
+            {
+              "confirm": false,
+              "loc": "24.2.4.1.3",
+              "source": "Aci",
+              "title": "Time-dependent factor ξ = 2.0 at five years"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 24.2.2",
+              "source": "Aci",
+              "title": "Maximum permissible calculated deflections"
+            }
+          ],
+          "result": "Δ_D+L = 0.193 in ;  Δ_D = 0.02015 in ;  Δ_total = 0.193 + 2.000 × 0.02015 = 0.234 in ;  L/240 = 0.425 in",
+          "subst": "service: I_e = 65.06 / (1 − (⅔ × 35,048 / 52,567)² × (1 − 65.06/282)) = 76.72 in⁴ ;  Δ_D+L = 5 × 486/12 × 102⁴ / (384 × 3,834,254 × 76.72) ;  sustained: M_a = 20,118 ≤ ⅔M_cr, so I_e = I_g = 282 in⁴ ;  Δ_D = 5 × 186/12 × 102⁴ / (384 × 3,834,254 × 282) ;  λ_Δ = 2/(1 + 50 × 0) = 2.000",
+          "title": "Deflection"
+        }
+      ],
       "strain_ok": true,
       "strain_ratio": 0.3034240395399451,
-      "vc_kip": 4.702243618601307,
+      "vc_kip": 4.702243618601306,
       "vs_kip": 0.0,
       "vu_kip": 2.641395,
       "wu_plf": 703.2
@@ -75,7 +272,7 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.7489743802443789,
+        "ratio": 0.7489743802443791,
         "ok": true
       },
       {

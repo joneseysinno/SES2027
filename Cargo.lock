@@ -590,6 +590,7 @@ dependencies = [
  "ses-check",
  "ses-concrete",
  "ses-criteria",
+ "ses-report",
  "ses-soil",
 ]
 
@@ -5188,6 +5189,7 @@ dependencies = [
  "dioxus",
  "serde_json",
  "ses-calc",
+ "ses-report",
  "ses-ui",
 ]
 
@@ -5366,6 +5368,15 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "ses-report"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "ses-calc",
+ "ses-calcs",
 ]
 
 [[package]]
@@ -5836,10 +5847,12 @@ dependencies = [
  "ses-calc",
  "ses-calc-store",
  "ses-calc-ui",
+ "ses-check",
  "ses-criteria",
  "ses-framing",
  "ses-plan-read",
  "ses-ports",
+ "ses-report",
  "ses-ui",
  "ses-wood",
  "suite-analysis",

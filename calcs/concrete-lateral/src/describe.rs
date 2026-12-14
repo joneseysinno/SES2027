@@ -82,6 +82,7 @@ pub fn schema() -> Schema {
             .note("The default end zone is cover + spacing/2, lengthened only where 18.10.6 asks for a special element or ties. The ties are used where the sheet finds that an end needs them. A zone thicker than the web is a barbell; leave the thickness blank for the web. While Symmetric is on, the right end follows the left."),
         Group::new("construction.openings", "Opening reinforcement")
             .under("construction")
+            .view("jamb")
             .note("Jamb, lintel and C-hook bars of each opening. Add or remove an opening under Wall."),
     ];
     let entered_web = when_is("/web_mode", "entered");
@@ -438,8 +439,9 @@ fn opening_columns(bar_opts: &[(&'static str, &'static str)]) -> InputSpec {
     .code(aci("23.2.7", "Strut-and-tie lintel"))
 }
 
-/// The three drawings of the input pods. Each shows what its pod edits and
-/// nothing else: the wall, the loads on it, and the construction.
+/// The drawings of the input pods. Each shows what its pod edits and
+/// nothing else: the wall, the loads on it, the construction, the end
+/// zones and the bars at an opening's jamb.
 pub fn views(i: &SpecialWallInput) -> Vec<View> {
     vec![
         View {
@@ -461,6 +463,11 @@ pub fn views(i: &SpecialWallInput) -> Vec<View> {
             id: "boundary".into(),
             title: "Boundary elevation".into(),
             sketch: boundary_elevation(i),
+        },
+        View {
+            id: "jamb".into(),
+            title: "Jamb".into(),
+            sketch: jamb(i),
         },
     ]
 }
@@ -847,11 +854,6 @@ fn end_mark(mark: &str, end: &crate::shearwall::EndInput, length_ft: f64, place:
 /// Elevation, base section, jamb section and schedule, for every result tab.
 pub fn detail_views(i: &SpecialWallInput) -> Vec<View> {
     let mut views = views(i);
-    views.push(View {
-        id: "jamb".into(),
-        title: "Jamb".into(),
-        sketch: jamb(i),
-    });
     views.push(View {
         id: "schedule".into(),
         title: "Bar schedule".into(),

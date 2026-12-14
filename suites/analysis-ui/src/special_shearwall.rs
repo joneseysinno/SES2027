@@ -9,9 +9,10 @@ use calc_concrete_lateral::{
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc_ui::{CalcForm, SketchView};
+use ses_report::{pct, svg::view_html};
 use ses_ui::{
     Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_get_when, use_page_generation,
-    use_project_scope, use_sheet,
+    use_principal, use_project_scope, use_sheet,
 };
 use suite_analysis::client;
 use suite_analysis::dto::*;
@@ -19,37 +20,22 @@ use suite_analysis::dto::*;
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
-use super::ratios::{RatioChip, special_shearwall_ratios};
+use super::ratios::special_shearwall_ratios;
+use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const REVIEW_NOTICE: &str = "Chapter 18 provisions on this sheet are flagged until they are checked against a printed ACI 318-19. The equations are our own; they are not the code text.";
 
 const CSS: &str = r#"
-.sw table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
-.sw table.checks td, .sw table.checks th { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; vertical-align: top; }
-.sw table.checks tr.ng td { background: var(--bad-tint); }
-.sw table.checks td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.sw .step { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); }
-.sw .step .head { display: flex; gap: 8px; align-items: baseline; }
-.sw .step .n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 36px; }
-.sw .step h4 { margin: 0; font-size: 13.5px; }
-.sw .refs { list-style: none; margin: 4px 0 6px 38px; padding: 0; font-size: 11.5px; }
-.sw .refs li { display: flex; gap: 6px; flex-wrap: wrap; }
-.sw .refs .src { font-weight: 600; min-width: 70px; }
-.sw .refs .loc { min-width: 140px; }
-.sw .math { margin: 4px 0 0 38px; font-size: 12.5px; }
-.sw .math .subst { color: var(--muted); }
-.sw .check { margin: 6px 0 0 38px; padding: 3px 8px; font-size: 12px; border-radius: 4px; display: flex; gap: 8px; }
-.sw .check.ok { background: var(--ok-bg); color: var(--ok); }
-.sw .check.ng { background: var(--bad-bg); color: var(--bad); }
-.sw .check em { margin-left: auto; font-style: normal; }
-.sw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
-.sw .basis { margin: 8px 0 0; padding: 8px 10px; border-left: 3px solid var(--line); background: var(--card); font-size: 12px; }
-.sw .basis .chosen { font-weight: 600; font-size: 12.5px; }
-.sw .basis .why { color: var(--muted); margin-top: 4px; }
-.sw .basis .refs { margin: 4px 0 0; }
+.sw .basis { margin: 6px 0 0; padding: 6px 8px; border-left: 3px solid var(--line); background: var(--card); font-size: 11.5px; }
+.sw .basis .chosen { font-weight: 600; font-size: 12px; }
+.sw .basis .why { color: var(--muted); margin-top: 3px; }
+.sw .basis .refs { list-style: none; margin: 3px 0 0; padding: 0; font-size: 11px; }
+.sw .basis .refs li { display: flex; gap: 6px; flex-wrap: wrap; }
+.sw .basis .refs .src { font-weight: 600; min-width: 60px; }
+.sw .basis .bad { color: var(--bad); margin-top: 3px; }
 "#;
 
 #[component]
@@ -59,7 +45,6 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
 
     let mut inp = use_signal(SpecialWallInput::starter);
     let schema = use_hook(schema);
-    let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let generation = use_page_generation();
 
@@ -146,6 +131,14 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         .map(special_shearwall_ratios)
         .unwrap_or_default();
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
+    let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
+    let engineer = use_principal().name;
+    let doc = SheetDoc::new(&SpecialShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
+        .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
+        .steps(work.clone())
+        .warnings(live_result.as_ref().map(|r| r.warnings.clone()).unwrap_or_default())
+        .linked(save.locked())
+        .engineer(&engineer);
     let diaphragm_runs: Vec<RunDto> = diaphragms
         .read()
         .as_ref()
@@ -195,6 +188,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: gov,
                     views: views(&i),
+                    steps: work.clone(),
                     extras: design_extras(live_result.as_ref()),
                     insert_into: "loading",
                     insert: Some(rsx! {
@@ -220,18 +214,21 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         }
         Page {
             title: "Results",
-            center: rsx! { ResultViewTabs { view } },
             commands: rsx! {
                 PrintCommand {
                     on_print: {
                         let live = live_result.clone();
-                        let chips = ratio_chips.clone();
-                        let title = (save.title)();
+                        let doc = doc.clone();
+                        let input = i.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&report_html(&title, view(), &result, &chips));
+                                print_html(&doc.report(|rep| report_body(rep, &input, &result)));
                             }
                         }
+                    },
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
                     },
                 }
             },
@@ -242,21 +239,18 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             Banner { tone: Tone::Bad, message: e }
                         }
                         if let Some(result) = live_result.clone() {
-                            match view() {
-                                ResultView::OnePage => rsx! {
-                                    WallPictures { input: i.clone(), result: result.clone() }
-                                    WallOnePage { result: result.clone(), chips: ratio_chips.clone() }
-                                },
-                                ResultView::DetailSummary => rsx! {
-                                    WallPictures { input: i.clone(), result: result.clone() }
-                                    WallResultView { result: result.clone(), steps: true }
-                                },
-                                ResultView::DetailResults => rsx! {
-                                    WallPictures { input: i.clone(), result: result.clone() }
-                                    WallResultView { result: result.clone(), steps: true }
-                                },
-                            }
+                            WallResult { result }
                         }
+                    }
+                }
+                if let Some(result) = live_result.clone() {
+                    Pod { collapsible: true, stack: true, title: "Drawings and bar schedule",
+                        Wide { WallPictures { input: i.clone(), result } }
+                    }
+                }
+                if !work.is_empty() {
+                    Pod { collapsible: true, stack: true, title: "How it is checked",
+                        Wide { StepList { steps: work.clone() } }
                     }
                 }
             }
@@ -292,10 +286,10 @@ fn DesignBasis(step: Step) -> Element {
             div { class: "chosen", "{step.result}" }
             if let Some(c) = step.check.as_ref() {
                 if bad {
-                    div { class: "check ng", style: "margin-left: 0",
-                        strong { "NOT OK" }
+                    div { class: "bad",
+                        strong { "NOT OK " }
                         span { "{c.text}" }
-                        if let Some(x) = c.ratio { em { "D/C = {x:.2}" } }
+                        if let Some(x) = c.ratio { em { " D/C = {x:.2}" } }
                     }
                 }
             }
@@ -315,19 +309,128 @@ fn DesignBasis(step: Step) -> Element {
 }
 
 #[component]
-fn WallOnePage(result: SpecialWallResult, chips: Vec<RatioChip>) -> Element {
+fn WallResult(result: SpecialWallResult) -> Element {
+    let (head, rows) = combo_rows(&result);
+    let (shead, srows) = segment_rows(&result);
     rsx! {
+        Verdict { passes: Some(result.passes), subject: "Special structural wall, ACI 318-19 §18.10" }
         for w in result.warnings.iter() {
             Banner { tone: Tone::Warn, message: w.clone() }
         }
-        div { class: "verdict",
-            span { class: if result.passes { "result-pass" } else { "result-fail" },
-                if result.passes { "PASSES" } else { "FAILS" }
-            }
-        }
-        RatioChips { chips }
         KeyValue { rows: summary_rows(&result) }
+        ResultTable { head, rows }
+        if !srows.is_empty() {
+            h3 { class: "rs-group", "Piers and lintels" }
+            ResultTable { head: shead, rows: srows }
+        }
     }
+}
+
+fn strings(head: &[&str]) -> Vec<String> {
+    head.iter().map(|s| s.to_string()).collect()
+}
+
+const COMBO_HEAD: [&str; 10] = [
+    "Combination", "Pu, kip", "Mu, kip-ft", "Vu, kip", "φMn, kip-ft", "φVn, kip", "Flexure",
+    "Shear", "Boundary", "Edge (18.10.6)",
+];
+
+fn combo_rows(r: &SpecialWallResult) -> (Vec<String>, Vec<Vec<String>>) {
+    let rows = r
+        .combos
+        .iter()
+        .map(|c| {
+            vec![
+                c.name.clone(),
+                format!("{:.1}", c.pu_kips),
+                format!("{:.1}", c.mu_kip_ft),
+                format!("{:.1}", c.vu_kips),
+                format!("{:.1}", c.phi_mn_kip_ft),
+                format!("{:.1}", c.phi_vn_kips),
+                pct(c.flexure_ratio),
+                pct(c.shear_ratio),
+                pct(c.boundary_ratio),
+                need_text(&c.boundary_need).to_string(),
+            ]
+        })
+        .collect();
+    (strings(&COMBO_HEAD), rows)
+}
+
+const SEGMENT_HEAD: [&str; 13] = [
+    "Segment", "Shape", "Vu, kip", "Mu, kip-ft", "Pu, kip", "Case", "τ, psi", "σ max, psi",
+    "σ min, psi", "Flexure", "Shear", "Edge σ/0.2f′c", "One curtain",
+];
+
+fn segment_rows(r: &SpecialWallResult) -> (Vec<String>, Vec<Vec<String>>) {
+    let rows = r
+        .segments
+        .iter()
+        .map(|s| {
+            vec![
+                s.name.clone(),
+                s.shape.clone(),
+                format!("{:.1}", s.vu_kips),
+                format!("{:.1}", s.mu_kip_ft),
+                format!("{:.1}", s.pu_kips),
+                s.case.clone(),
+                format!("{:.1}", s.shear_stress_psi),
+                format!("{:.0}", s.sigma_max_psi),
+                format!("{:.0}", s.sigma_min_psi),
+                pct(s.flexure_ratio),
+                pct(s.shear_ratio),
+                pct(s.edge_ratio),
+                pct(s.curtain_ratio),
+            ]
+        })
+        .collect();
+    (strings(&SEGMENT_HEAD), rows)
+}
+
+const SCHEDULE_HEAD: [&str; 5] = ["Mark", "Bar", "Count or spacing", "Length", "Where"];
+
+fn schedule_rows(input: &SpecialWallInput) -> Vec<Vec<String>> {
+    schedule(input)
+        .into_iter()
+        .map(|row| vec![row.mark, row.bar, row.how, row.length, row.place])
+        .collect()
+}
+
+/// The drawings the result page shows: the detail views with the result
+/// pictures placed before the bar schedule.
+fn wall_pictures(input: &SpecialWallInput, result: &SpecialWallResult) -> Vec<ses_calc::sketch::View> {
+    let input = input.with_design(&result.design);
+    let mut pictures = detail_views(&input);
+    // The old jamb sketch is replaced by the result pictures' plan at the jamb.
+    pictures.retain(|v| v.id != "jamb");
+    let schedule_at = pictures.iter().position(|v| v.id == "schedule").unwrap_or(pictures.len());
+    for (k, v) in result_views(&input, result).into_iter().enumerate() {
+        pictures.insert(schedule_at + k, v);
+    }
+    pictures
+}
+
+/// The sheet's own part of the printed report, between the shared parts.
+fn report_body(rep: &mut ses_report::Report, input: &SpecialWallInput, r: &SpecialWallResult) {
+    rep.banner("warn", REVIEW_NOTICE);
+    rep.h2("Summary");
+    rep.kv(&summary_rows(r));
+    rep.h2("Load combinations");
+    let (head, rows) = combo_rows(r);
+    let head: Vec<&str> = head.iter().map(String::as_str).collect();
+    rep.table(&head, &rows, None);
+    if !r.segments.is_empty() {
+        rep.h2("Piers and lintels");
+        let (head, rows) = segment_rows(r);
+        let head: Vec<&str> = head.iter().map(String::as_str).collect();
+        rep.table(&head, &rows, None);
+    }
+    rep.h2("Drawings");
+    for v in wall_pictures(input, r) {
+        rep.raw(&view_html(&v));
+    }
+    rep.h2("Bar schedule");
+    rep.table(&SCHEDULE_HEAD, &schedule_rows(&input.with_design(&r.design)), None);
 }
 
 fn summary_rows(result: &SpecialWallResult) -> Vec<(String, String)> {
@@ -373,229 +476,16 @@ fn need_text(need: &str) -> &'static str {
 }
 
 #[component]
-fn WallResultView(result: SpecialWallResult, steps: bool) -> Element {
-    let verdict = if result.passes { "PASSES" } else { "FAILS" };
-    rsx! {
-        for w in result.warnings.iter() {
-            Banner { tone: Tone::Warn, message: w.clone() }
-        }
-        div { class: "verdict",
-            span { class: if result.passes { "result-pass" } else { "result-fail" }, "{verdict}" }
-        }
-        KeyValue { rows: summary_rows(&result) }
-        table { class: "checks",
-            thead { tr {
-                th { "Combination" } th { "Pu" } th { "Mu" } th { "Vu" }
-                th { "φMn" } th { "φVn" } th { "Flexure" } th { "Shear" } th { "Boundary" } th { "Edge (18.10.6)" }
-            } }
-            tbody {
-                for (ix, c) in result.combos.iter().enumerate() {
-                    tr { key: "{ix}", class: if c.flexure_ratio > 1.0 || c.shear_ratio > 1.0 || c.boundary_ratio > 1.0 { "ng" } else { "" },
-                        td { "{c.name}" }
-                        td { class: "num", "{c.pu_kips:.1}" }
-                        td { class: "num", "{c.mu_kip_ft:.1}" }
-                        td { class: "num", "{c.vu_kips:.1}" }
-                        td { class: "num", "{c.phi_mn_kip_ft:.1}" }
-                        td { class: "num", "{c.phi_vn_kips:.1}" }
-                        td { class: "num", "{c.flexure_ratio:.2}" }
-                        td { class: "num", "{c.shear_ratio:.2}" }
-                        td { class: "num", "{c.boundary_ratio:.2}" }
-                        td { title: "{c.boundary_trigger}", "{need_text(&c.boundary_need)}" }
-                    }
-                }
-            }
-        }
-        if !result.segments.is_empty() {
-            h3 { style: "margin-top:14px", "Piers and lintels" }
-            table { class: "checks",
-                thead { tr {
-                    th { "Segment" } th { "Shape" } th { "Vu" } th { "Mu" } th { "Pu" }
-                    th { "Case" } th { "τ" } th { "σ max" } th { "σ min" } th { "Flexure" } th { "Shear" } th { "Edge σ/0.2f′c" } th { "One curtain" }
-                } }
-                tbody {
-                    for (ix, s) in result.segments.iter().enumerate() {
-                        tr { key: "seg-{ix}",
-                            td { "{s.name}" }
-                            td { "{s.shape}" }
-                            td { class: "num", "{s.vu_kips:.1}" }
-                            td { class: "num", "{s.mu_kip_ft:.1}" }
-                            td { class: "num", "{s.pu_kips:.1}" }
-                            td { "{s.case}" }
-                            td { class: "num", "{s.shear_stress_psi:.1}" }
-                            td { class: "num", "{s.sigma_max_psi:.0}" }
-                            td { class: "num", "{s.sigma_min_psi:.0}" }
-                            td { class: "num", "{s.flexure_ratio:.2}" }
-                            td { class: "num", "{s.shear_ratio:.2}" }
-                            td { class: "num", "{s.edge_ratio:.2}" }
-                            td { class: "num", "{s.curtain_ratio:.2}" }
-                        }
-                    }
-                }
-            }
-        }
-        if steps {
-            h3 { style: "margin-top:14px", "Calculation sheet" }
-            for s in result.steps.iter() {
-                StepCard { key: "{s.n}", step: s.clone() }
-            }
-            p { class: "note", "† Confirm flagged citations against a printed ACI 318-19." }
-        }
-    }
-}
-
-#[component]
-fn StepCard(step: Step) -> Element {
-    rsx! {
-        div { class: "step",
-            div { class: "head", span { class: "n", "{step.n}" } h4 { "{step.title}" } }
-            ul { class: "refs",
-                for c in step.refs.iter() {
-                    li {
-                        span { class: "src", "{c.source.short()}" }
-                        span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                        span { "{c.title}" }
-                    }
-                }
-            }
-            div { class: "math",
-                div { "{step.formula}" }
-                if !step.subst.is_empty() {
-                    div { class: "subst", "{step.subst}" }
-                }
-                div { "{step.result}" }
-            }
-            if let Some(c) = step.check.as_ref() {
-                div { class: if c.ok { "check ok" } else { "check ng" },
-                    strong { if c.ok { "OK" } else { "NOT OK" } }
-                    span { "{c.text}" }
-                    if let Some(x) = c.ratio { em { "D/C = {x:.2}" } }
-                }
-            }
-            if !step.note.is_empty() { p { class: "note", "{step.note}" } }
-        }
-    }
-}
-
-fn report_html(
-    title: &str,
-    view: ResultView,
-    result: &SpecialWallResult,
-    chips: &[RatioChip],
-) -> String {
-    let esc = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    let mut h = String::new();
-    h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
-    h.push_str(&esc(title));
-    h.push_str(" — special shear wall</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}.mono{font-family:Consolas,monospace}</style></head><body>");
-    h.push_str(&format!(
-        "<h1>{}</h1><p>Special structural wall, ACI 318-19 §18.10</p>",
-        esc(title)
-    ));
-    h.push_str(if result.passes {
-        "<p class=\"ok\">PASSES</p>"
-    } else {
-        "<p class=\"ng\">FAILS</p>"
-    });
-    h.push_str(
-        "<p>Chapter 18 provisions are flagged until checked against a printed ACI 318-19.</p>",
-    );
-    h.push_str("<table><tr><th>Check</th><th>Utilization</th></tr>");
-    for c in chips {
-        h.push_str(&format!(
-            "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-            esc(&c.label),
-            c.percent()
-        ));
-    }
-    h.push_str("</table>");
-    if view != ResultView::OnePage {
-        h.push_str("<h2>Calculation sheet</h2>");
-        for s in &result.steps {
-            h.push_str(&format!(
-                "<div><strong>{}. {}</strong></div>",
-                s.n,
-                esc(&s.title)
-            ));
-            if !s.refs.is_empty() {
-                let refs: Vec<String> = s
-                    .refs
-                    .iter()
-                    .map(|c| {
-                        format!(
-                            "{} {}{} ({})",
-                            c.source.short(),
-                            c.loc,
-                            if c.confirm { "†" } else { "" },
-                            c.title
-                        )
-                    })
-                    .collect();
-                h.push_str(&format!(
-                    "<div><small>{}</small></div>",
-                    esc(&refs.join("; "))
-                ));
-            }
-            h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.formula)));
-            if !s.subst.is_empty() {
-                h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.subst)));
-            }
-            h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.result)));
-            if let Some(c) = s.check.as_ref() {
-                h.push_str(&format!(
-                    "<div class=\"{}\">{} {}{}</div>",
-                    if c.ok { "ok" } else { "ng" },
-                    if c.ok { "OK" } else { "NOT OK" },
-                    esc(&c.text),
-                    c.ratio
-                        .map(|x| format!(", D/C = {x:.2}"))
-                        .unwrap_or_default()
-                ));
-            }
-            if !s.note.is_empty() {
-                h.push_str(&format!("<p><em>{}</em></p>", esc(&s.note)));
-            }
-        }
-    }
-    h.push_str("</body></html>");
-    h
-}
-
-#[component]
 fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
-    let input = input.with_design(&result.design);
-    let mut pictures = detail_views(&input);
-    // The old jamb sketch is replaced by the result pictures' plan at the jamb.
-    pictures.retain(|v| v.id != "jamb");
-    let schedule_at = pictures.iter().position(|v| v.id == "schedule").unwrap_or(pictures.len());
-    for (k, v) in result_views(&input, &result).into_iter().enumerate() {
-        pictures.insert(schedule_at + k, v);
-    }
-    let rows = schedule(&input);
+    let pictures = wall_pictures(&input, &result);
+    let rows = schedule_rows(&input.with_design(&result.design));
     rsx! {
         for v in pictures {
-            h3 { style: "margin: 8px 0 2px", "{v.title}" }
+            div { class: "rs-group", "{v.title}" }
             SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
         }
-        table { class: "checks",
-            thead { tr {
-                th { "Mark" } th { "Bar" } th { "Count or spacing" } th { "Length" } th { "Where" }
-            } }
-            tbody {
-                for (ix, row) in rows.iter().enumerate() {
-                    tr { key: "mark-{ix}",
-                        td { "{row.mark}" }
-                        td { "{row.bar}" }
-                        td { "{row.how}" }
-                        td { "{row.length}" }
-                        td { "{row.place}" }
-                    }
-                }
-            }
-        }
+        div { class: "rs-group", "Bar schedule" }
+        ResultTable { head: strings(&SCHEDULE_HEAD), rows }
     }
 }
 

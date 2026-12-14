@@ -66,14 +66,15 @@ pub fn schema() -> Schema {
                 "Built-up 2x plies, glulam, or SCL. Glulam is from NDS Supplement Table 5A. SCL is a generic grade: the maker's evaluation report for the product specified governs.",
             ),
             Group::new("service", "Service conditions")
+                .view("factors")
                 .note("Dry service and normal temperatures unless marked. CD is applied per load combination, not chosen here."),
-            Group::new("loads", "Tributary loads").note(
+            Group::new("loads", "Tributary loads").view("tributary").note(
                 "Service loads. Floor and roof widths are the strip each side carries to this beam (half the joist or rafter span each side). Roof width is the horizontal projection.",
             ),
-            Group::new("points", "Point and partial loads").note(
+            Group::new("points", "Point and partial loads").view("elevation").note(
                 "Posts, girder trusses, or a load over part of the span. x is measured from the left support.",
             ),
-            Group::new("deflection", "Deflection").note(
+            Group::new("deflection", "Deflection").view("deflected").note(
                 "Transient is live, snow, or roof live (the largest of the combinations). IBC Table 1604.3: floors L/360 and L/240; roofs with no ceiling L/240 and L/180. Headers under brittle finishes often use L/600.",
             ),
         ],
@@ -168,10 +169,10 @@ pub fn schema() -> Schema {
                 .code(nds("4.3.9", "Repetitive member factor"))
                 .code(nds("8.3.7", "Repetitive member factor for SCL"))
                 .drives(GOVERNING),
-            num("/floor_trib_ft", "Floor width carried", "loads", "ft", Dim::Length),
+            num("/floor_trib_ft", "Floor width carried", "loads", "ft", Dim::Length).sketch("floor"),
             num("/floor_dead_psf", "Floor dead", "loads", "psf", Dim::Pressure).symbol("D"),
             num("/floor_live_psf", "Floor live", "loads", "psf", Dim::Pressure).symbol("L"),
-            num("/roof_trib_ft", "Roof width carried", "loads", "ft", Dim::Length),
+            num("/roof_trib_ft", "Roof width carried", "loads", "ft", Dim::Length).sketch("roof"),
             num("/roof_dead_psf", "Roof dead", "loads", "psf", Dim::Pressure).symbol("D"),
             num("/roof_snow_psf", "Roof snow", "loads", "psf", Dim::Pressure).symbol("S"),
             num("/roof_live_psf", "Roof live", "loads", "psf", Dim::Pressure)
@@ -216,7 +217,119 @@ pub fn views(i: &WoodBeamInput) -> Vec<View> {
         View { id: "elevation".into(), title: "Loads (service, by case) and reactions".into(), sketch: elevation(i, r.as_ref().ok()) },
         View { id: "section".into(), title: "Section".into(), sketch: section(i, r.as_ref().ok()) },
         View { id: "diagrams".into(), title: "Shear, moment, and deflection".into(), sketch: diagrams(i, r.as_ref().ok()) },
+        View { id: "factors".into(), title: "Section and the adjustment factors applied".into(), sketch: factors(i, r.as_ref().ok()) },
+        View { id: "tributary".into(), title: "Tributary strips (across the beam)".into(), sketch: tributary(i) },
+        View { id: "deflected".into(), title: "Deflected shape against the limits".into(), sketch: deflected(i, r.as_ref().ok()) },
     ]
+}
+
+/// The section with the NDS factors this run applies, so a service switch
+/// shows what it changed.
+fn factors(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
+    let mut sk = section(i, r);
+    if let Some(r) = r {
+        let f = &r.factors;
+        let g = |x: f64| format!("{x:.3}");
+        sk.items.push(Item::Key {
+            id: "factors".into(),
+            head: vec!["Factor".into(), "Fb".into(), "Fv".into(), "Fc⊥".into(), "E, Emin".into()],
+            rows: vec![
+                vec!["CM wet service".into(), g(f.cm_fb), g(f.cm_fv), g(f.cm_fc_perp), g(f.cm_e)],
+                vec!["Ct temperature".into(), g(f.ct), g(f.ct), g(f.ct), g(f.ct)],
+                vec!["Ci incising".into(), g(f.ci_fb), g(f.ci_fb), "1.000".into(), g(f.ci_e)],
+                vec!["CF size / CV volume".into(), g(f.cf * f.cv), "—".into(), "—".into(), "—".into()],
+                vec!["Cr repetitive".into(), g(f.cr), "—".into(), "—".into(), "—".into()],
+            ],
+        });
+    }
+    sk
+}
+
+/// Looking along the beam: the floor and roof strips it carries, and what
+/// each surface load becomes per foot of beam.
+fn tributary(i: &WoodBeamInput) -> Sketch {
+    let fw = i.floor_trib_ft.max(0.0);
+    let rw = i.roof_trib_ft.max(0.0);
+    let s = fw.max(rw).max(4.0);
+    let b = 0.04 * s;
+    let d = 0.06 * s;
+    let mut items = vec![rect("beam".into(), -b / 2.0, -d, b / 2.0, 0.0, Fill::Structure)];
+    let y_floor = 0.0;
+    let y_roof = 0.45 * s;
+    if fw > 0.0 {
+        items.push(rect("floor-strip".into(), -fw / 2.0, y_floor, fw / 2.0, y_floor + 0.025 * s, Fill::Diagram));
+        items.push(Item::Dim {
+            id: "floor".into(),
+            a: [-fw / 2.0, y_floor],
+            b: [fw / 2.0, y_floor],
+            offset: 0.16 * s,
+            text: format!("floor {} ft", trim(fw)),
+            input: Some("/floor_trib_ft".into()),
+        });
+    }
+    if rw > 0.0 {
+        items.push(rect("roof-strip".into(), -rw / 2.0, y_roof, rw / 2.0, y_roof + 0.025 * s, Fill::Snow));
+        items.push(line([0.0, 0.0], [0.0, y_roof], Stroke::Hidden));
+        items.push(Item::Dim {
+            id: "roof".into(),
+            a: [-rw / 2.0, y_roof + 0.025 * s],
+            b: [rw / 2.0, y_roof + 0.025 * s],
+            offset: -0.1 * s,
+            text: format!("roof {} ft (plan)", trim(rw)),
+            input: Some("/roof_trib_ft".into()),
+        });
+    }
+    let row = |name: &str, w: f64, psf: f64| vec![name.to_string(), trim(psf), trim(w), n0(w * psf)];
+    let mut rows = Vec::new();
+    if fw > 0.0 {
+        rows.push(row("Floor dead", fw, i.floor_dead_psf));
+        rows.push(row("Floor live", fw, i.floor_live_psf));
+    }
+    if rw > 0.0 {
+        rows.push(row("Roof dead", rw, i.roof_dead_psf));
+        rows.push(row("Roof snow", rw, i.roof_snow_psf));
+        rows.push(row("Roof live", rw, i.roof_live_psf));
+    }
+    if i.wall_plf != 0.0 {
+        rows.push(vec!["Wall above".into(), "—".into(), "—".into(), n0(i.wall_plf)]);
+    }
+    items.push(Item::Key {
+        id: "strip-loads".into(),
+        head: vec!["Load".into(), "psf".into(), "× width, ft".into(), "= plf".into()],
+        rows,
+    });
+    let mut warnings = Vec::new();
+    if fw == 0.0 && rw == 0.0 {
+        warnings.push("No floor or roof strip: only the wall, point and partial loads act.".into());
+    }
+    Sketch { items, warnings }
+}
+
+/// The total deflected shape, exaggerated, with the two limits.
+fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
+    let l = i.span_ft.max(0.5);
+    let Some(r) = r else {
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the deflection.".into()] };
+    };
+    let dfl = &r.deflection;
+    let peak = dfl.shape.iter().map(|p| p.1.abs()).fold(0.0, f64::max).max(1e-9);
+    let k = 0.12 * l / peak;
+    let mut items = vec![
+        line([0.0, 0.0], [l, 0.0], Stroke::Hidden),
+        Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * l, -0.05 * l], [0.03 * l, -0.05 * l]], fill: Fill::Concrete },
+        Item::Region { id: "support-right".into(), points: vec![[l, 0.0], [l - 0.03 * l, -0.05 * l], [l + 0.03 * l, -0.05 * l]], fill: Fill::Concrete },
+    ];
+    for w in dfl.shape.windows(2) {
+        items.push(line([w[0].0, -w[0].1.abs() * k], [w[1].0, -w[1].1.abs() * k], Stroke::Outline));
+    }
+    let ts = 0.032 * l;
+    items.push(note("total".into(), [l / 2.0, -0.12 * l - 2.2 * ts], format!("Δ total {:.3} in ≤ L/{} = {:.3} in", dfl.total_in, trim(i.total_limit), dfl.total_limit_in), ts, Anchor::Middle));
+    items.push(note("live".into(), [l / 2.0, -0.12 * l - 3.6 * ts], format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({})", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo), ts, Anchor::Middle));
+    Sketch { items, warnings: vec!["Shape exaggerated.".into()] }
+}
+
+fn trim(x: f64) -> String {
+    if (x - x.round()).abs() < 1e-9 { format!("{x:.0}") } else { format!("{x:.2}") }
 }
 
 pub fn views_value(input: &Value) -> Vec<View> {
@@ -338,7 +451,7 @@ pub fn section(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     }
     let ts = 0.06 * d.max(b);
     items.push(Item::Dim { id: "b".into(), a: [0.0, 0.0], b: [b, 0.0], offset: -0.12 * d, text: format!("b = {b:.3} in"), input: Some("/width_in".into()) });
-    items.push(Item::Dim { id: "d".into(), a: [b, 0.0], b: [b, d], offset: 0.15 * d.max(b), text: format!("d = {d:.3} in"), input: Some("/depth_in".into()) });
+    items.push(Item::Dim { id: "d".into(), a: [b, 0.0], b: [b, d], offset: -0.15 * d.max(b), text: format!("d = {d:.3} in"), input: Some("/depth_in".into()) });
     items.push(note("label".into(), [b / 2.0, d + 0.12 * d], r.section.label.clone(), ts, Anchor::Middle));
     Sketch { items, warnings: vec![] }
 }

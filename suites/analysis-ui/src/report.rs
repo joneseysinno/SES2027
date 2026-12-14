@@ -1,0 +1,150 @@
+//! Every analysis sheet prints through here: the calculation report and the
+//! audit sheet share one look (`ses_report`), one header block, one inputs
+//! section built from the method's schema, and one worked-steps section.
+//! A sheet adds only its own result tables.
+
+use serde_json::Value;
+use ses_calc::schema::Schema;
+use ses_calc::sketch::View;
+use ses_calc::work::WorkStep;
+use ses_calc::{Governing, Method, fingerprint};
+use ses_report::{Audit, Meta, Report, audit_html};
+
+/// What a sheet hands to its report and audit sheet.
+#[derive(Clone, PartialEq)]
+pub struct SheetDoc {
+    pub title: String,
+    pub method_name: String,
+    pub method_id: String,
+    pub engineer: String,
+    pub fingerprint: String,
+    pub schema: Option<Schema>,
+    pub input: Value,
+    pub views: Vec<View>,
+    pub governing: Vec<Governing>,
+    pub passes: Option<bool>,
+    pub steps: Vec<WorkStep>,
+    pub warnings: Vec<String>,
+    /// Inputs read from the project: path and where from.
+    pub linked: Vec<(String, String)>,
+}
+
+impl SheetDoc {
+    /// A sheet's document for `method` at `input`. Schema, views and the
+    /// fingerprint come from the method, so every sheet prints them alike.
+    pub fn new(method: &dyn Method, title: &str, input: Value) -> SheetDoc {
+        let views = method.views(&input);
+        let mut views = views;
+        if let Some(sk) = method.sketch(&input) {
+            views.insert(0, View { id: "sketch".into(), title: "Drawing".into(), sketch: sk });
+        }
+        SheetDoc {
+            title: title.to_string(),
+            method_name: method.name().to_string(),
+            method_id: format!("{} {}", method.id(), method.version()),
+            engineer: String::new(),
+            fingerprint: fingerprint(method.id(), method.version(), &input, &Default::default()),
+            // A method with a hand-built form still lists its stored inputs.
+            schema: Some(method.schema().unwrap_or_default()),
+            input,
+            views,
+            governing: Vec::new(),
+            passes: None,
+            steps: Vec::new(),
+            warnings: Vec::new(),
+            linked: Vec::new(),
+        }
+    }
+
+    pub fn governing(mut self, g: Vec<Governing>, passes: Option<bool>) -> Self {
+        self.governing = g;
+        self.passes = passes.or_else(|| (!self.governing.is_empty()).then(|| self.governing.iter().all(|g| g.ok)));
+        self
+    }
+
+    pub fn steps(mut self, steps: Vec<WorkStep>) -> Self {
+        self.steps = steps;
+        self
+    }
+
+    pub fn warnings(mut self, w: Vec<String>) -> Self {
+        self.warnings = w;
+        self
+    }
+
+    pub fn linked(mut self, l: Vec<(String, String)>) -> Self {
+        self.linked = l;
+        self
+    }
+
+    pub fn engineer(mut self, name: &str) -> Self {
+        self.engineer = name.to_string();
+        self
+    }
+
+    fn meta(&self) -> Meta {
+        Meta {
+            title: self.title.clone(),
+            project: String::new(),
+            method: self.method_name.clone(),
+            method_id: self.method_id.clone(),
+            engineer: self.engineer.clone(),
+            date: ses_ui::today(),
+            sheet: String::new(),
+            fingerprint: self.fingerprint.clone(),
+        }
+    }
+
+    /// The calculation report: verdict, governing checks, the sheet's own
+    /// results (`body`), inputs with their pictures, steps, notes.
+    pub fn report(&self, body: impl FnOnce(&mut Report)) -> String {
+        let mut r = Report::new("Calculation", &self.meta());
+        let verdict = self
+            .governing
+            .iter()
+            .filter(|g| !g.ok)
+            .map(|g| g.label.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        r.verdict(self.passes, &if verdict.is_empty() { String::new() } else { format!("not satisfied: {verdict}") });
+        r.ratios(&self.governing);
+        body(&mut r);
+        if let Some(schema) = &self.schema {
+            r.inputs(schema, &self.input, &self.views);
+        } else {
+            for v in &self.views {
+                r.figure(v);
+            }
+        }
+        r.steps(&self.steps);
+        r.notes("Notes", &self.warnings);
+        r.finish()
+    }
+
+    /// The audit sheet for `reviewers` (roles, one column each).
+    pub fn audit(&self, reviewers: &[String]) -> String {
+        audit_html(&Audit {
+            meta: &self.meta(),
+            schema: self.schema.as_ref(),
+            value: &self.input,
+            linked: &self.linked,
+            views: &self.views,
+            steps: &self.steps,
+            governing: &self.governing,
+            passes: self.passes,
+            warnings: &self.warnings,
+            reviewers,
+        })
+    }
+}
+
+/// Steps of the shared `ses_check::Step` shape.
+pub fn work_steps(steps: &[ses_check::Step]) -> Vec<WorkStep> {
+    steps.iter().map(WorkStep::from).collect()
+}
+
+/// Reviewer roles for `n` reviewers.
+pub fn reviewer_roles(n: usize) -> Vec<String> {
+    const ROLES: [&str; 5] = ["Checker", "Peer reviewer", "Approver", "Second peer reviewer", "Agency reviewer"];
+    (0..n.clamp(1, ROLES.len())).map(|k| ROLES[k].to_string()).collect()
+}

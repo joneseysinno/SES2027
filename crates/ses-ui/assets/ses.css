@@ -614,3 +614,88 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .code-hint { font-size: 11px; color: var(--muted); }
 .code-checks { margin-top: 10px; }
 .code-checks-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted); margin-bottom: 4px; }
+
+/* Analysis sheets: compact type and spacing (Stage { dense: true }).
+   A calculation reads like a printed sheet: small even type, tight pods. */
+.stage.dense { font-size: 12.5px; gap: 12px; }
+.stage.dense h2 { font-size: 14px; }
+.stage.dense h3 { font-size: 13px; margin-bottom: 6px; }
+.stage.dense .page-header { margin-bottom: 8px; }
+.stage.dense .page-header-title { font-size: 15px; padding: 2px 6px; }
+.stage.dense .pod { padding: 10px 12px; margin-bottom: 10px; border-radius: 6px; }
+.stage.dense .pod-header { margin-bottom: 8px; }
+.stage.dense .pod .pod { padding: 8px 10px; margin-bottom: 8px; }
+.stage.dense .pod-note { margin-bottom: 6px; font-size: 11.5px; }
+.stage.dense .pod-stack { gap: 8px; }
+.stage.dense .pod-inputs { width: min(30rem, 100%); }
+.stage.dense .eng { padding: 3px 8px; margin-bottom: 4px; border-radius: 5px; }
+.stage.dense .eng-head { min-height: 24px; gap: 6px; }
+.stage.dense .eng-label { font-size: 11.5px; }
+.stage.dense .eng-box { padding: 2px 6px; }
+.stage.dense .eng-unit { font-size: 11px; }
+.stage.dense .eng-info, .stage.dense .eng-graph { width: 19px; height: 19px; font-size: 11px; }
+.stage.dense .eng-body { font-size: 11.5px; margin-top: 6px; padding-top: 6px; }
+.stage.dense input, .stage.dense select, .stage.dense textarea { padding: 3px 6px; }
+.stage.dense .btn { padding: 4px 10px; }
+.stage.dense .btn.small { padding: 2px 7px; font-size: 11px; }
+.stage.dense th { font-size: 11px; padding: 3px 6px; }
+.stage.dense td { padding: 3px 6px; }
+.stage.dense .verdict { font-size: 15px; margin-bottom: 6px; }
+.stage.dense .stat { padding: 6px 10px; }
+.stage.dense .stat .value { font-size: 15px; }
+.stage.dense .ratio-chip { padding: 2px 8px; }
+.stage.dense .ratio-chip .value { font-size: 12.5px; }
+.stage.dense .banner { padding: 5px 10px; font-size: 12px; }
+.stage.dense .hint { font-size: 11px; }
+
+/* Shared result blocks on every analysis sheet (suites/analysis-ui result_views). */
+.rs-table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.rs-table th, .rs-table td { padding: 3px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; white-space: nowrap; }
+.rs-table th:first-child, .rs-table td:first-child, .rs-table .l { text-align: left; white-space: normal; }
+.rs-table tr.gov td { font-weight: 700; }
+.rs-table td.ok { color: var(--ok, #1d6b35); }
+.rs-table td.bad { color: #c0392b; font-weight: 700; }
+.rs-steps { display: flex; flex-direction: column; gap: 6px; }
+.rs-step { border: 1px solid var(--line, #ddd); border-radius: 5px; padding: 6px 10px; break-inside: avoid; }
+.rs-step h4 { margin: 0 0 3px; font-size: 12.5px; }
+.rs-step h4 .num { color: var(--muted); margin-right: 6px; }
+.rs-step .refs { font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+.rs-step .refs span { margin-right: 10px; }
+.rs-step .check { margin-top: 3px; font-weight: 600; font-size: 12px; }
+.rs-step .check.ok { color: var(--ok, #1d6b35); }
+.rs-step .check.bad { color: #c0392b; }
+.rs-step .note { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.rs-step .verify { font-size: 11px; margin-top: 2px; }
+.rs-step .verify.agree { color: var(--ok, #1d6b35); }
+.rs-step .verify.differ { color: #c0392b; font-weight: 700; }
+.rs-group { margin: 6px 0 2px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 700; }
+
+/* Where an input is used: the graph button and its panel (ses_ui::UsageButton). */
+.eng-graph {
+  width: 22px; height: 22px; border-radius: 999px; border: 1px solid var(--line);
+  background: #fff; color: var(--muted); cursor: pointer; flex: 0 0 auto; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.eng-graph svg { width: 12px; height: 12px; }
+.eng-graph:hover, .eng-graph.on { background: var(--info-bg); border-color: var(--info-line); color: var(--info-text); }
+.use-panel { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line-soft); font-size: 11.5px; }
+.use-panel svg.use-graph { width: 100%; height: auto; display: block; font-family: "Segoe UI", Arial, sans-serif; }
+.use-graph .n rect { fill: #fff; stroke: var(--line, #ccc); }
+.use-graph .n.input rect { fill: var(--accent, #2b6cb0); stroke: none; }
+.use-graph .n.input text { fill: #fff; font-weight: 700; }
+.use-graph .n.step rect { fill: var(--info-bg, #eef5fb); stroke: var(--info-line, #9cc3e6); }
+.use-graph .n.check rect { fill: #f2fbf4; stroke: #7cc495; }
+.use-graph .n.check.bad rect { fill: #fdf0ee; stroke: #c0392b; }
+.use-graph .n.ref rect { fill: #faf7ef; stroke: #d6c79a; }
+.use-graph .n.pic rect { fill: #f6f6f6; stroke: #bbb; stroke-dasharray: 3 2; }
+.use-graph .n text { font-size: 10px; fill: var(--text, #111); }
+.use-graph .n.pick { cursor: pointer; }
+.use-graph .n.pick:hover rect { stroke-width: 2px; }
+.use-graph .e { fill: none; stroke: #9aa7b8; stroke-width: 1.2; }
+.use-graph .col { font-size: 9px; fill: var(--muted, #666); text-transform: uppercase; letter-spacing: .05em; }
+.use-list { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
+.use-list li { border: 1px solid var(--line-soft, #eee); border-radius: 4px; padding: 4px 6px; }
+.use-list li.on { border-color: var(--accent, #2b6cb0); }
+.use-list .t { font-weight: 600; }
+.use-list .eq { overflow-x: auto; }
+.use-empty { color: var(--muted); margin: 0; }

@@ -1,6 +1,11 @@
-//! Shared results-page chrome: view switcher and header slots.
+//! Shared results-page chrome and result blocks, so every analysis sheet
+//! reads the same: header slots, view switcher, print and audit commands,
+//! the verdict, result tables and the worked steps.
 
 use dioxus::prelude::*;
+use ses_calc::work::WorkStep;
+use ses_report::math::{MATH_CSS, equations_html, text_html};
+use ses_report::verify::recheck;
 use ses_ui::{Button, Commands, ConfirmButton, ProjectSelect};
 
 use super::page_save::PageSave;
@@ -111,12 +116,159 @@ pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
     }
 }
 
-/// Print button for the results header.
+/// Print and audit commands for the results header. "Audit sheet" prints
+/// the review copy with one column per reviewer.
 #[component]
-pub fn PrintCommand(on_print: EventHandler<()>) -> Element {
+pub fn PrintCommand(
+    on_print: EventHandler<()>,
+    /// Called with the reviewer roles. Omit on a sheet with nothing to audit.
+    #[props(default)]
+    on_audit: Option<EventHandler<Vec<String>>>,
+) -> Element {
+    let mut reviewers = use_signal(|| 3usize);
     rsx! {
         Commands {
-            Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Print PDF" }
+            Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Print report" }
+            if let Some(audit) = on_audit {
+                select {
+                    class: "chip-add",
+                    title: "Reviewers on the audit sheet",
+                    style: "width:auto",
+                    onchange: move |e| {
+                        if let Ok(n) = e.value().parse::<usize>() {
+                            reviewers.set(n);
+                        }
+                    },
+                    for n in 1..=5usize {
+                        option { value: "{n}", selected: reviewers() == n,
+                            if n == 1 { "1 reviewer" } else { "{n} reviewers" }
+                        }
+                    }
+                }
+                Button {
+                    small: true,
+                    onclick: move |_| audit.call(super::report::reviewer_roles(reviewers())),
+                    "Audit sheet"
+                }
+            }
+        }
+    }
+}
+
+/// PASSES / FAILS and what it is about.
+#[component]
+pub fn Verdict(passes: Option<bool>, #[props(default)] subject: String) -> Element {
+    let (cls, word) = match passes {
+        Some(true) => ("result-pass", "PASSES"),
+        Some(false) => ("result-fail", "FAILS"),
+        None => ("muted", "No verdict"),
+    };
+    rsx! {
+        div { class: "verdict",
+            span { class: cls, "{word}" }
+            if !subject.is_empty() {
+                span { " {subject}" }
+            }
+        }
+    }
+}
+
+/// A result table: first column left, the rest right-aligned numbers. A
+/// cell ending in "%" over 100 is marked; `strong` marks the governing row.
+#[component]
+pub fn ResultTable(head: Vec<String>, rows: Vec<Vec<String>>, #[props(default)] strong: Option<usize>) -> Element {
+    let over = |c: &str| {
+        c.strip_suffix('%')
+            .and_then(|n| n.trim().parse::<f64>().ok())
+            .map(|n| if n > 100.0 { "bad" } else { "ok" })
+            .unwrap_or("")
+    };
+    rsx! {
+        table { class: "rs-table",
+            thead { tr { for h in head.iter() { th { "{h}" } } } }
+            tbody {
+                for (k , r) in rows.iter().enumerate() {
+                    tr { key: "{k}", class: if Some(k) == strong { "gov" } else { "" },
+                        for (j , c) in r.iter().enumerate() {
+                            td { key: "{j}", class: over(c), "{c}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The worked steps, typeset like the printed report, each with SES's
+/// re-check of its printed arithmetic.
+#[component]
+pub fn StepList(steps: Vec<WorkStep>) -> Element {
+    let mut group = String::new();
+    let items: Vec<(Option<String>, usize, WorkStep)> = steps
+        .iter()
+        .enumerate()
+        .map(|(k, s)| {
+            let head = (!s.group.is_empty() && s.group != group).then(|| s.group.clone());
+            if let Some(g) = &head {
+                group = g.clone();
+            }
+            (head, k, s.clone())
+        })
+        .collect();
+    rsx! {
+        style { {MATH_CSS} }
+        div { class: "rs-steps",
+            for (head , k , s) in items {
+                StepCard { key: "{k}", index: k, step: s, head }
+            }
+        }
+    }
+}
+
+#[component]
+fn StepCard(index: usize, step: WorkStep, head: Option<String>) -> Element {
+    let s = step;
+    let eq = equations_html(&s.formula, &s.subst, &s.result);
+    let rc = recheck(&s.subst, &s.result);
+    let differ = rc.iter().filter(|x| !x.agrees).count();
+    let check = s.check.clone();
+    rsx! {
+        if let Some(g) = head {
+            div { class: "rs-group", "{g}" }
+        }
+        div { class: "rs-step",
+            h4 { span { class: "num", "{s.number(index)}" } "{s.title}" }
+            if !s.refs.is_empty() {
+                div { class: "refs",
+                    for (j , r) in s.refs.iter().enumerate() { span { key: "{j}", "{r}" } }
+                }
+            }
+            div { dangerous_inner_html: "{eq}" }
+            if let Some(c) = check {
+                div {
+                    class: if c.ok { "check ok" } else { "check bad" },
+                    dangerous_inner_html: format!(
+                        "{}{} — {}",
+                        text_html(&c.text),
+                        c.ratio.filter(|r| r.is_finite()).map(|r| format!(" ({:.0}%)", r * 100.0)).unwrap_or_default(),
+                        if c.ok { "OK" } else { "NG" }
+                    ),
+                }
+            }
+            if !s.note.trim().is_empty() {
+                div { class: "note", "{s.note}" }
+            }
+            if !rc.is_empty() {
+                div {
+                    class: if differ == 0 { "verify agree" } else { "verify differ" },
+                    title: rc.iter().map(|x| format!("{}{} → {:.4} (printed {})", if x.lhs.is_empty() { String::new() } else { format!("{} = ", x.lhs) }, x.expr, x.computed, x.printed)).collect::<Vec<_>>().join("\n"),
+                    if differ == 0 {
+                        "SES re-check: {rc.len()} of {rc.len()} equations agree"
+                    } else {
+                        "SES re-check: {differ} of {rc.len()} equations do not follow from the printed numbers"
+                    }
+                }
+            }
         }
     }
 }

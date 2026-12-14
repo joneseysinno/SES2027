@@ -6,8 +6,8 @@ use dioxus::prelude::*;
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, normal};
 
 const CSS: &str = r#"
-.sk { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px; background: var(--panel, transparent); }
-.sk svg { width: 100%; height: auto; max-height: 360px; display: block; }
+.sk { border: 1px solid var(--line, #ddd); border-radius: 6px; padding: 4px; background: var(--panel, transparent); }
+.sk svg { width: 100%; max-width: 760px; height: auto; max-height: 320px; display: block; margin: 0 auto; font-family: "Segoe UI", Arial, sans-serif; }
 .sk .r-concrete { fill: #c9c9c9; stroke: #555; }
 .sk .r-soil { fill: #e3cfa6; stroke: none; opacity: .75; }
 .sk .r-structure { fill: #5d6670; stroke: #333; }
@@ -28,11 +28,11 @@ const CSS: &str = r#"
 .sk .pick:hover text { text-decoration: underline; }
 .sk .hot text { fill: var(--accent, #2b6cb0); font-weight: 700; }
 .sk .hot line { stroke-width: 2.2px; }
-.sk table.key { border-collapse: collapse; margin: 6px 0 0; font-size: 12px; font-variant-numeric: tabular-nums; }
-.sk table.key th, .sk table.key td { padding: 2px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; white-space: nowrap; }
+.sk table.key { border-collapse: collapse; margin: 4px auto 0; font-size: 11px; font-variant-numeric: tabular-nums; }
+.sk table.key th, .sk table.key td { padding: 1px 6px; border-bottom: 1px solid var(--line, #ddd); text-align: right; white-space: nowrap; }
 .sk table.key th:first-child, .sk table.key td:first-child { text-align: left; font-weight: 600; }
 .sk table.key th { font-weight: 600; color: var(--muted, #666); }
-.sk .warn { margin: 4px 0 0; font-size: 12px; color: #b9770e; }
+.sk .warn { margin: 3px 0 0; font-size: 11px; color: #b9770e; }
 "#;
 
 fn f(v: f64) -> String {
@@ -47,15 +47,13 @@ pub fn SketchView(
     highlight: Option<String>,
     on_pick: EventHandler<String>,
 ) -> Element {
-    let Some([x0, y0, x1, y1]) = sketch.bounds() else {
+    let Some(frame) = sketch.frame() else {
         return rsx! {};
     };
-    let size = (x1 - x0).max(y1 - y0).max(1.0);
-    let pad = size * 0.12;
-    let fs = size * 0.035; // text height in model units
-    let view = format!("{} {} {} {}", f(x0 - pad), f(-y1 - pad), f(x1 - x0 + 2.0 * pad), f(y1 - y0 + 2.0 * pad));
-    let sw = size * 0.004; // hairline stroke width
-    let tick = size * 0.015;
+    let view = frame.view_box();
+    let fs = frame.fs; // text height in model units
+    let sw = frame.sw; // hairline stroke width
+    let tick = frame.tick;
     // Draw order: soil, then structure, then lines, then annotations.
     let order = |i: &Item| match i {
         Item::Region { fill: Fill::Soil, .. } => 0,
@@ -172,7 +170,7 @@ pub fn SketchView(
             let len = (dir[0] * dir[0] + dir[1] * dir[1]).sqrt().max(1e-9);
             let (ux, uy) = (dir[0] / len, dir[1] / len);
             // The head never eats the whole shaft on a short arrow.
-            let h = (fs * 0.8).min(len * 0.45);
+            let h = frame.head.min(len * 0.45);
             let base = [at[0] - ux * h, at[1] - uy * h];
             let head = format!(
                 "M{},{} L{},{} L{},{} Z",
@@ -203,7 +201,7 @@ pub fn SketchView(
             };
             rsx! {
                 g { key: "{ix}", class: "lbl",
-                    text { font_size: f(size), text_anchor: a, dominant_baseline: "middle", x: f(at[0]), y: f(-at[1]), "{text}" }
+                    text { font_size: f(size * frame.note_scale), text_anchor: a, dominant_baseline: "middle", x: f(at[0]), y: f(-at[1]), "{text}" }
                 }
             }
         }

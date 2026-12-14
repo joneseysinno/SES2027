@@ -182,7 +182,65 @@ pub enum Stroke {
     Tie,
 }
 
+/// How a sketch is laid on the page: the SVG view box and the sizes of
+/// text, lines and arrow heads in model units. Every renderer (screen,
+/// report) uses this, so a picture reads the same everywhere and its text
+/// stays small and even however large the structure is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Frame {
+    /// `x y w h` of the SVG view box (SVG y is down: `y = -model y`).
+    pub view: [f64; 4],
+    /// Text height.
+    pub fs: f64,
+    /// Hairline stroke width.
+    pub sw: f64,
+    /// Dimension tick half-length.
+    pub tick: f64,
+    /// Arrow head length.
+    pub head: f64,
+    /// Factor applied to `Note` sizes the method chose.
+    pub note_scale: f64,
+}
+
+impl Frame {
+    /// Widest the picture is drawn, px. Renderers cap the SVG at this width.
+    pub const MAX_W: f64 = 760.0;
+    /// Tallest the picture is drawn, px.
+    pub const MAX_H: f64 = 320.0;
+    /// Text height on the page at full size, px.
+    pub const TEXT_PX: f64 = 10.5;
+
+    /// `w` and `h` of the view box as SVG attribute text.
+    pub fn view_box(&self) -> String {
+        let f = |v: f64| format!("{v:.3}");
+        format!("{} {} {} {}", f(self.view[0]), f(self.view[1]), f(self.view[2]), f(self.view[3]))
+    }
+}
+
 impl Sketch {
+    /// The frame for drawing this sketch, or `None` when it is empty.
+    pub fn frame(&self) -> Option<Frame> {
+        let [x0, y0, x1, y1] = self.bounds()?;
+        let size = (x1 - x0).max(y1 - y0).max(1.0);
+        let pad = size * 0.10;
+        let w = x1 - x0 + 2.0 * pad;
+        let h = y1 - y0 + 2.0 * pad;
+        // Model units per px when drawn as large as allowed.
+        let per_px = (w / Frame::MAX_W).max(h / Frame::MAX_H);
+        let fs = Frame::TEXT_PX * per_px;
+        // What earlier pictures used, so a method's own note sizes shrink
+        // in step with the rest of the text.
+        let old_fs = size * 0.035;
+        Some(Frame {
+            view: [x0 - pad, -y1 - pad, w, h],
+            fs,
+            sw: 1.1 * per_px,
+            tick: 4.0 * per_px,
+            head: 8.0 * per_px,
+            note_scale: (fs / old_fs).min(1.0),
+        })
+    }
+
     /// Bounding box `[min_x, min_y, max_x, max_y]` of every item, or `None`
     /// when empty.
     pub fn bounds(&self) -> Option<[f64; 4]> {

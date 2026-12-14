@@ -2088,7 +2088,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
         "One-way shear strength of the wall",
         vec![aci("11.5.5.1", "Out-of-plane shear: V_n per 22.5"), aci("Table 22.5.5.1(c)", "V_c for A_v < A_v,min"), aci("22.5.5.1.3", "Size effect factor λ_s"), aci("22.5.5.1.1", "V_c ≤ 5 λ √f′c b_w d"), aci("Table 21.2.1", "φ = 0.75 for shear")],
         "λ_s = √(2/(1 + d/10)) ≤ 1 ;  ρ_w = A_s/(b_w d) ;  V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5 λ √f′c b_w d",
-        format!("λ_s = √(2/(1 + {}/10)) ;  ρ_w = {}/(12 × {}) ;  V_c = 8 × {} × {}^(1/3) × √{} × 12 × {}", f2(d), f3(as_in), f2(d), f3(lam_s), f4(rho_w), f0(fc), f2(d)),
+        format!("λ_s = min(√(2/(1 + {}/10)), 1) ;  ρ_w = {}/(12 × {}) ;  V_c = 8 × {} × {}^(1/3) × √{} × 12 × {}", f2(d), f3(as_in), f2(d), f3(lam_s), f4(rho_w), f0(fc), f2(d)),
         format!("λ_s = {} ;  ρ_w = {} ;  V_c = {} lb/ft ;  φV_c = {} lb/ft", f3(lam_s), f4(rho_w), f0(vc), f0(phi_v * vc)),
         None,
         if fixed { "No shear reinforcement. The beneficial N_u/(6A_g) compression term is neglected (conservative). Values shown are for the interior-face bars; the base check below uses the soil-face bars, which are the tension steel there." } else { "No shear reinforcement. The beneficial N_u/(6A_g) compression term is neglected (conservative)." },

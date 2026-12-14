@@ -16,8 +16,13 @@ use ses_calc::Governing;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema};
 use ses_calc::sketch::{Sketch, View};
 use ses_calc::units::{convert, metric as metric_unit};
+use ses_calc::work::WorkStep;
+use ses_report::math::{MATH_CSS, equations_html};
 
-use ses_ui::{Citation, EngineerInput, Inputs, Pod, Wide};
+use ses_ui::{
+    Citation, EngineerInput, InputUse, Inputs, Pod, UsageButton, UsagePanel, UseCheck, UseStep,
+    Wide,
+};
 
 const CSS: &str = r#"
 .cf { display: flex; flex-direction: column; gap: 14px; }
@@ -71,6 +76,44 @@ fn pct(r: f64) -> String {
     }
 }
 
+/// Where the input at `spec` is used, for its graph button.
+fn input_use(
+    schema: &Schema,
+    spec: &InputSpec,
+    steps: &[WorkStep],
+    governing: &[Governing],
+    views: &[View],
+) -> Option<InputUse> {
+    let u = ses_calc::usage(schema, &spec.path, steps, governing, views)?;
+    Some(InputUse {
+        name: match &u.symbol {
+            Some(s) => format!("{}, {s}", u.label),
+            None => u.label.clone(),
+        },
+        group: u.group,
+        steps: u
+            .steps
+            .iter()
+            .map(|(n, s)| UseStep {
+                n: n.clone(),
+                title: s.title.clone(),
+                html: equations_html(&s.formula, &s.subst, &s.result),
+            })
+            .collect(),
+        checks: u
+            .checks
+            .iter()
+            .map(|g| UseCheck {
+                label: g.label.clone(),
+                ratio: g.ratio.is_finite().then_some(g.ratio),
+                ok: g.ok,
+            })
+            .collect(),
+        clauses: u.clauses,
+        pictures: u.pictures,
+    })
+}
+
 fn citations(code: &[ClauseRef]) -> Vec<Citation> {
     code.iter()
         .map(|c| Citation::new(c.name(), format!("§{}", c.loc), c.title.clone()))
@@ -105,6 +148,10 @@ pub fn CalcForm(
     #[props(default)]
     insert_into: &'static str,
     #[props(default)] insert: Option<Element>,
+    /// The live result's worked steps, so each input's graph button can
+    /// show where and how the value is used.
+    #[props(default)]
+    steps: Vec<WorkStep>,
     /// Extra content drawn after a group's picture, keyed by group id (a
     /// readout of what the method decided, such as a design basis).
     #[props(default)]
@@ -225,6 +272,7 @@ pub fn CalcForm(
                         metric: metric_units(),
                         locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                         lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                        usage: input_use(&schema, &spec, &steps, &governing, &views),
                         on_hover: move |p: Option<String>| hovered.set(p),
                         on_focus: move |p: String| focused.set(Some(p)),
                         on_edit: move |e| on_edit.call(e),
@@ -257,7 +305,7 @@ pub fn CalcForm(
         .collect();
 
     rsx! {
-        style { {CSS} }
+        style { {CSS} {MATH_CSS} }
         div { class: "cf",
             div { class: "cf-bar",
                 span { "Units" }
@@ -295,10 +343,12 @@ fn InputRow(
     metric: bool,
     #[props(default)] locked: Option<String>,
     lit: bool,
+    #[props(default)] usage: Option<InputUse>,
     on_hover: EventHandler<Option<String>>,
     on_focus: EventHandler<String>,
     on_edit: EventHandler<(String, Value)>,
 ) -> Element {
+    let mut graph = use_signal(|| false);
     let path = spec.path.clone();
     let p_enter = path.clone();
     let p_focus = path.clone();
@@ -345,6 +395,7 @@ fn InputRow(
                     summary: spec.help.clone().unwrap_or_default(),
                     restrictions: limits,
                     refs: citations(&spec.code),
+                    usage: usage.clone(),
                     on_value: move |v: Option<f64>| {
                         let stored = match v {
                             Some(x) => serde_json::json!(convert(x, &back_unit, &stored_unit).unwrap_or(x)),
@@ -379,6 +430,9 @@ fn InputRow(
                             option { value: "{ix}", selected: o.value == value, "{o.label}" }
                         }
                     }
+                    if usage.is_some() {
+                        UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                    }
                 }
             }
         }
@@ -393,6 +447,9 @@ fn InputRow(
                         onchange: move |e| on_edit.call((p.clone(), Value::Bool(e.checked()))),
                     }
                     span { class: "lbl", "{label}" }
+                    if usage.is_some() {
+                        UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                    }
                 }
             }
         }
@@ -407,6 +464,7 @@ fn InputRow(
                     locked: locked.clone(),
                     summary: spec.help.clone().unwrap_or_default(),
                     refs: citations(&spec.code),
+                    usage: usage.clone(),
                     on_text: move |t: String| on_edit.call((p.clone(), Value::String(t))),
                 }
             }
@@ -503,6 +561,9 @@ fn InputRow(
             }
             if let Some(p) = problem {
                 p { class: "cf-bad", "{p}" }
+            }
+            if let (true, Some(u)) = (graph() && matches!(spec.kind, Kind::Choice { .. } | Kind::Toggle), usage.clone()) {
+                UsagePanel { usage: u }
             }
         }
     }

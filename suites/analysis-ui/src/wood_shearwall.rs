@@ -4,46 +4,28 @@ use calc_wood_lateral::shearwall::{
     CommonNail, DesignMethod, EdgeSpacing, FiberboardSpacing, FiberboardThickness, FramingFace,
     GypsumEdgeSpacing, GypsumFastener, GypsumOrientation, GypsumThickness, ID, LumberLayout,
     Nominal, Opening, PanelGrade, PanelMaterial, PanelThickness, PlasterFastener, PlasterSpacing,
-    SheathingFace, Species, Step, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
+    SheathingFace, Species, WoodShearwall, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
 };
 use dioxus::prelude::*;
 use ses_ui::{
     Banner, Button, Commands, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide,
-    bump_generation, use_page_generation, use_sheet,
+    bump_generation, use_page_generation, use_principal, use_sheet,
 };
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
-use super::ratios::{RatioChip, wood_shearwall_ratios};
+use super::ratios::wood_shearwall_ratios;
+use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const CSS: &str = r#"
-.wsw table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
-.wsw table.checks td, .wsw table.checks th { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; vertical-align: top; }
-.wsw table.checks tr.ng td { background: var(--bad-tint); }
-.wsw table.checks td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.wsw .step { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); }
-.wsw .step .head { display: flex; gap: 8px; align-items: baseline; }
-.wsw .step .n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 36px; }
-.wsw .step h4 { margin: 0; font-size: 13.5px; }
-.wsw .refs { list-style: none; margin: 4px 0 6px 38px; padding: 0; font-size: 11.5px; }
-.wsw .refs li { display: flex; gap: 6px; flex-wrap: wrap; }
-.wsw .refs .src { font-weight: 600; min-width: 70px; }
-.wsw .refs .loc { min-width: 140px; }
-.wsw .math { margin: 4px 0 0 38px; font-size: 12.5px; }
-.wsw .math .subst { color: var(--muted); }
-.wsw .check { margin: 6px 0 0 38px; padding: 3px 8px; font-size: 12px; border-radius: 4px; display: flex; gap: 8px; }
-.wsw .check.ok { background: var(--ok-bg); color: var(--ok); }
-.wsw .check.ng { background: var(--bad-bg); color: var(--bad); }
-.wsw .check em { margin-left: auto; font-style: normal; }
-.wsw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
 .wsw .field select { width: 100%; box-sizing: border-box; }
-.wsw .listitem { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; }
-.wsw label.chk { display: flex; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+.wsw .listitem { border: 1px solid var(--line); border-radius: 6px; padding: 6px; margin-bottom: 6px; }
+.wsw label.chk { display: flex; gap: 8px; align-items: center; margin: 4px 0; font-size: 12px; }
 "#;
 
 const REVIEW_NOTICE: &str = "Design aid only. Confirm tabulated values and citations against the printed SDPWS / NDS before relying on these results.";
@@ -54,7 +36,6 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
     let action = save.action();
 
     let mut inp = use_signal(WoodShearwallInput::simple_example);
-    let view = use_signal(|| ResultView::DetailSummary);
     let mut seeded_from = use_signal(|| None::<String>);
     let generation = use_page_generation();
 
@@ -118,6 +99,15 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
         .as_ref()
         .map(wood_shearwall_ratios)
         .unwrap_or_default();
+    let gov = live_result.as_ref().map(calc_wood_lateral::shearwall::governing).unwrap_or_default();
+    let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
+    let engineer = use_principal().name;
+    let doc = SheetDoc::new(&WoodShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
+        .governing(gov, live_result.as_ref().map(|r| r.passes))
+        .steps(work.clone())
+        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default())
+        .linked(save.locked())
+        .engineer(&engineer);
 
     let on_commit = {
         let save = save.clone();
@@ -399,42 +389,44 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
         }
         Page {
             title: "Results",
-            center: rsx! { ResultViewTabs { view } },
             commands: rsx! {
                 PrintCommand {
                     on_print: {
                         let live = live_result.clone();
-                        let chips = ratio_chips.clone();
-                        let title = (save.title)();
+                        let doc = doc.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&wood_shearwall_report_html(
-                                    &title,
-                                    view(),
-                                    &result,
-                                    &chips,
-                                ));
+                                print_html(&doc.report(|rep| report_body(rep, &result)));
                             }
                         }
                     },
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
+                    },
                 }
             },
-            div { class: "wsw",
-                Pod { collapsible: true, stack: true, title: "Result",
-                    Wide {
+            Pod { collapsible: true, stack: true, title: "Result",
+                Wide {
                     if let Some(e) = preview_error.clone() {
                         Banner { tone: Tone::Bad, message: e }
                     }
                     if let Some(result) = live_result.clone() {
-                        match view() {
-                            ResultView::OnePage => rsx! {
-                                WoodShearwallOnePage { result: result.clone(), chips: ratio_chips.clone() }
-                            },
-                            ResultView::DetailSummary | ResultView::DetailResults => rsx! {
-                                WoodShearwallResultView { result: result.clone() }
-                            },
-                        }
+                        WoodShearwallResultView { result }
                     }
+                }
+            }
+            if !work.is_empty() {
+                Pod { collapsible: true, stack: true, title: "How it is checked",
+                    Wide { StepList { steps: work.clone() } }
+                }
+            }
+            if let Some(result) = live_result.clone() {
+                Pod { collapsible: true, stack: true, title: "Assumptions",
+                    ul { class: "muted assumptions",
+                        for a in result.assumptions.iter() {
+                            li { "{a}" }
+                        }
                     }
                 }
             }
@@ -886,19 +878,6 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
     }
 }
 
-#[component]
-fn WoodShearwallOnePage(result: WoodShearwallResult, chips: Vec<RatioChip>) -> Element {
-    rsx! {
-        div { class: "verdict",
-            span { class: if result.passes { "result-pass" } else { "result-fail" },
-                if result.passes { "PASSES" } else { "FAILS" }
-            }
-        }
-        RatioChips { chips }
-        KeyValue { rows: summary_rows(&result) }
-    }
-}
-
 fn summary_rows(result: &WoodShearwallResult) -> Vec<(String, String)> {
     let mut rows = vec![
         ("Method".into(), result.method.label().into()),
@@ -943,251 +922,72 @@ fn summary_rows(result: &WoodShearwallResult) -> Vec<(String, String)> {
     rows
 }
 
-fn wood_shearwall_report_html(
-    title: &str,
-    view: ResultView,
-    result: &WoodShearwallResult,
-    chips: &[RatioChip],
-) -> String {
-    let esc = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    let mut h = String::new();
-    h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
-    h.push_str(&esc(title));
-    h.push_str(" — wood shear wall</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}.step{margin-bottom:10px}.mono{font-family:Consolas,monospace}</style></head><body>");
-    h.push_str(&format!(
-        "<h1>{}</h1><p>Wood shear wall — {} (SDPWS 2021 / NDS 2024, ASD)</p>",
-        esc(title),
-        esc(result.method.label())
-    ));
-    h.push_str(if result.passes {
-        "<p class=\"ok\">PASSES</p>"
-    } else {
-        "<p class=\"ng\">FAILS</p>"
-    });
-    match view {
-        ResultView::OnePage => {
-            h.push_str(
-                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
-            );
-            for c in chips {
-                h.push_str(&format!(
-                    "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(&c.label),
-                    c.percent()
-                ));
-            }
-            h.push_str("</table>");
-        }
-        ResultView::DetailSummary | ResultView::DetailResults => {
-            h.push_str("<table>");
-            for (k, v) in summary_rows(result) {
-                h.push_str(&format!(
-                    "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(&k),
-                    esc(&v)
-                ));
-            }
-            h.push_str("</table>");
-            if !result.straps.is_empty() {
-                h.push_str("<h2>Force-transfer straps</h2><table><tr><th>Opening</th><th>Zone</th><th>Vertical</th><th>Horizontal</th></tr>");
-                for s in &result.straps {
-                    h.push_str(&format!(
-                        "<tr><td>{}</td><td>{}</td><td class=\"r\">{:.0} lb</td><td class=\"r\">{:.0} lb</td></tr>",
-                        s.opening_index + 1,
-                        esc(s.zone.label()),
-                        s.vertical_lb,
-                        s.horizontal_lb
-                    ));
-                }
-                h.push_str("</table>");
-            }
-            if view == ResultView::DetailResults {
-                h.push_str("<h2>Calculation sheet</h2>");
-                for s in &result.steps {
-                    h.push_str(&format!(
-                        "<div class=\"step\"><strong>{}. {}</strong>",
-                        s.n,
-                        esc(&s.title)
-                    ));
-                    for c in &s.refs {
-                        h.push_str(&format!(
-                            "<div>{} {}{} — {}</div>",
-                            esc(c.source.short()),
-                            esc(&c.loc),
-                            if c.confirm { "†" } else { "" },
-                            esc(&c.title)
-                        ));
-                    }
-                    h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.formula)));
-                    if !s.subst.is_empty() {
-                        h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.subst)));
-                    }
-                    h.push_str(&format!("<div class=\"mono\">{}</div>", esc(&s.result)));
-                    if let Some(c) = &s.check {
-                        h.push_str(&format!(
-                            "<div class=\"{}\">{} — {}{}</div>",
-                            if c.ok { "ok" } else { "ng" },
-                            if c.ok { "OK" } else { "NOT OK" },
-                            esc(&c.text),
-                            c.ratio
-                                .map(|x| format!(" (D/C = {x:.2})"))
-                                .unwrap_or_default()
-                        ));
-                    }
-                    if !s.note.is_empty() {
-                        h.push_str(&format!("<div><em>{}</em></div>", esc(&s.note)));
-                    }
-                    h.push_str("</div>");
-                }
-            }
-            h.push_str("<h2>Assumptions</h2><ul>");
-            for a in &result.assumptions {
-                h.push_str(&format!("<li>{}</li>", esc(a)));
-            }
-            h.push_str("</ul>");
-        }
+fn pier_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    r.piers
+        .iter()
+        .map(|p| {
+            vec![
+                format!("{}", p.index + 1),
+                format!("{:.2}", p.width_ft),
+                format!("{:.1}", p.unit_shear_wind_plf),
+                format!("{:.1}", p.unit_shear_seismic_plf),
+                format!("{:.0}", p.tension_lb),
+                format!("{:.0}", p.compression_lb),
+                format!("{:.2}", p.aspect),
+            ]
+        })
+        .collect()
+}
+
+const PIER_HEAD: [&str; 7] = ["#", "Width, ft", "v wind, plf", "v seis, plf", "Tension, lb", "Compression, lb", "h/b"];
+
+fn strap_rows(r: &WoodShearwallResult) -> Vec<Vec<String>> {
+    r.straps
+        .iter()
+        .map(|s| {
+            vec![
+                format!("{}", s.opening_index + 1),
+                s.zone.label().to_string(),
+                format!("{:.0}", s.vertical_lb),
+                format!("{:.0}", s.horizontal_lb),
+            ]
+        })
+        .collect()
+}
+
+const STRAP_HEAD: [&str; 4] = ["Opening", "Zone", "Vertical, lb", "Horizontal, lb"];
+
+fn strings(head: &[&str]) -> Vec<String> {
+    head.iter().map(|s| s.to_string()).collect()
+}
+
+/// The sheet's own part of the printed report.
+fn report_body(rep: &mut ses_report::Report, r: &WoodShearwallResult) {
+    rep.banner("warn", REVIEW_NOTICE);
+    rep.h2("Summary");
+    rep.kv(&summary_rows(r));
+    if !r.piers.is_empty() {
+        rep.h2("Piers");
+        rep.table(&PIER_HEAD, &pier_rows(r), None);
     }
-    h.push_str("<p>† Confirm flagged citations against the printed SDPWS / NDS.</p>");
-    h.push_str("</body></html>");
-    h
+    if !r.straps.is_empty() {
+        rep.h2("Force-transfer straps");
+        rep.table(&STRAP_HEAD, &strap_rows(r), None);
+    }
 }
 
 #[component]
 pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
-    let verdict_class = if result.passes {
-        "result-pass"
-    } else {
-        "result-fail"
-    };
-    let verdict = if result.passes { "PASSES" } else { "FAILS" };
-    let checks: Vec<&Step> = result.steps.iter().filter(|s| s.check.is_some()).collect();
-    let failing = checks
-        .iter()
-        .filter(|s| !s.check.as_ref().unwrap().ok)
-        .count();
-
     rsx! {
-        div { class: "verdict",
-            span { class: "{verdict_class}", "{verdict}" }
-            span { class: "muted", "  demand/capacity {result.demand_capacity_ratio:.2}" }
-        }
+        Verdict { passes: Some(result.passes), subject: format!("demand/capacity {:.2}", result.demand_capacity_ratio) }
         KeyValue { rows: summary_rows(&result) }
-
         if !result.piers.is_empty() {
-            h3 { style: "margin-top:14px", "Piers" }
-            table { class: "checks",
-                thead { tr {
-                    th { "#" } th { "Width" } th { "v wind" } th { "v seis" }
-                    th { "Tension" } th { "Compression" } th { "h/b" }
-                } }
-                tbody {
-                    for p in result.piers.iter() {
-                        tr { key: "{p.index}",
-                            td { "{p.index + 1}" }
-                            td { class: "num", "{p.width_ft:.2} ft" }
-                            td { class: "num", "{p.unit_shear_wind_plf:.1}" }
-                            td { class: "num", "{p.unit_shear_seismic_plf:.1}" }
-                            td { class: "num", "{p.tension_lb:.0} lb" }
-                            td { class: "num", "{p.compression_lb:.0} lb" }
-                            td { class: "num", "{p.aspect:.2}" }
-                        }
-                    }
-                }
-            }
+            div { class: "rs-group", "Piers" }
+            ResultTable { head: strings(&PIER_HEAD), rows: pier_rows(&result) }
         }
-
         if !result.straps.is_empty() {
-            h3 { style: "margin-top:14px", "Force-transfer straps" }
-            table { class: "checks",
-                thead { tr { th { "Opening" } th { "Zone" } th { "Vertical" } th { "Horizontal" } } }
-                tbody {
-                    for s in result.straps.iter() {
-                        tr { key: "{s.opening_index}-{s.zone.label()}",
-                            td { "{s.opening_index + 1}" }
-                            td { "{s.zone.label()}" }
-                            td { class: "num", "{s.vertical_lb:.0} lb" }
-                            td { class: "num", "{s.horizontal_lb:.0} lb" }
-                        }
-                    }
-                }
-            }
-        }
-
-        h3 { style: "margin-top:14px", "Checks" }
-        if checks.is_empty() {
-            p { class: "muted", "No pass/fail checks in this run." }
-        } else {
-            p { class: "muted",
-                if failing == 0 { "All {checks.len()} checks are satisfied." }
-                else { "{failing} of {checks.len()} checks are not satisfied." }
-            }
-            table { class: "checks",
-                thead { tr { th { "Step" } th { "Check" } th { "Result" } th { "D/C" } } }
-                tbody {
-                    for s in checks.iter() {
-                        tr {
-                            key: "{s.n}",
-                            class: if s.check.as_ref().unwrap().ok { "" } else { "ng" },
-                            td { "{s.n}" }
-                            td { "{s.title}" }
-                            td { "{s.check.as_ref().unwrap().text}" }
-                            td { class: "num",
-                                {s.check.as_ref().unwrap().ratio.map(|x| format!("{x:.2}")).unwrap_or_else(|| "—".into())}
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        h3 { style: "margin-top:14px", "Calculation sheet" }
-        for s in result.steps.iter() {
-            StepCard { key: "{s.n}", step: s.clone() }
-        }
-
-        h3 { style: "margin-top:14px", "Assumptions" }
-        ul { class: "muted assumptions",
-            for a in result.assumptions.iter() {
-                li { "{a}" }
-            }
-        }
-        p { class: "muted", "† Confirm flagged citations against the printed SDPWS / NDS." }
-    }
-}
-
-#[component]
-fn StepCard(step: Step) -> Element {
-    rsx! {
-        div { class: "step",
-            div { class: "head", span { class: "n", "{step.n}" } h4 { "{step.title}" } }
-            ul { class: "refs",
-                for c in step.refs.iter() {
-                    li {
-                        span { class: "src", "{c.source.short()}" }
-                        span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                        span { "{c.title}" }
-                    }
-                }
-            }
-            div { class: "math",
-                div { "{step.formula}" }
-                if !step.subst.is_empty() {
-                    div { class: "subst", "{step.subst}" }
-                }
-                div { "{step.result}" }
-            }
-            if let Some(c) = step.check.as_ref() {
-                div { class: if c.ok { "check ok" } else { "check ng" },
-                    strong { if c.ok { "OK" } else { "NOT OK" } }
-                    span { "{c.text}" }
-                    if let Some(x) = c.ratio { em { "D/C = {x:.2}" } }
-                }
-            }
-            if !step.note.is_empty() { p { class: "note", "{step.note}" } }
+            div { class: "rs-group", "Force-transfer straps" }
+            ResultTable { head: strings(&STRAP_HEAD), rows: strap_rows(&result) }
         }
     }
 }

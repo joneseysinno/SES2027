@@ -272,6 +272,42 @@ was removed in ADR 0035; the generated form is the only input screen.
   (limits, missing required values). It does not replace the method's own
   checks in `evaluate`.
 
+## Reports, audit sheets and the re-check (ADR 0046)
+
+Every analysis sheet prints the same two documents through `ses-report`:
+
+* **Worked steps**: `ses_calc::WorkStep` is the one shape. `From<&ses_check::Step>`
+  converts the shared step; a method with its own step type maps it in the
+  sheet (the retaining wall's `work_steps`). Pass the steps to `CalcForm`
+  (`steps`) so the input usage graph can find them.
+* **`SheetDoc`** (`suites/analysis-ui/src/report.rs`): built from the method,
+  title and input, then `.governing(..)`, `.steps(..)`, `.warnings(..)`,
+  `.linked(..)`, `.engineer(..)`. `doc.report(|rep| report_body(rep, ..))`
+  prints the report. The shared head comes first (verdict and governing
+  ratios), then the sheet's own tables, then inputs by pod with their
+  pictures, steps and notes. `doc.audit(&roles)` prints the audit sheet.
+  `PrintCommand { on_print, on_audit }` offers both buttons and a reviewer
+  count.
+* **On screen**: `Verdict`, `ResultTable` (cells over 100% marked) and
+  `StepList` (typeset, with "SES re-check: n of n equations agree") from
+  `result_views.rs`. Put the steps in a "How it is checked" pod.
+* **Re-check**: `ses_report::verify::recheck(subst, result)` evaluates each
+  printed substitution (units, √, powers, trig, min/max) and compares it
+  with the printed number to half its last digit plus 0.5%. A unit change
+  the line leaves unwritten (÷12,000 for in-lb to kip-ft) is named rather
+  than failed. `crates/ses-report/tests/goldens.rs` runs it over every
+  recorded golden: a step whose arithmetic does not follow fails the build.
+* **Input usage**: `ses_calc::usage(schema, path, steps, governing, views)`
+  finds the steps that name an input's symbol, the checks it drives, its
+  clauses and the pictures that draw it. `CalcForm` passes it to
+  `EngineerInput` (`usage`), whose graph button shows it.
+* **Pictures**: give every group a `view` and draw it in `Method::views`.
+  Text and arrow sizes come from `Sketch::frame()`. Size a `Note` at about
+  0.035 of the picture, so it prints at the same size as a label. A
+  dimension's `offset` is to the *left* of a→b: going up, a positive offset
+  is on the left. `SES_PICTURES=out.html cargo test -p ses-report --test
+  pictures` writes every golden's pictures to one page.
+
 Writing one: describe every input the method reads, give each a
 clause where a code governs it, name the checks it drives with the exact
 `Governing` labels, and add tests that every path exists in `blank()` and

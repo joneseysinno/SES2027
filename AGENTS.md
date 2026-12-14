@@ -120,6 +120,14 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     [ADR 0037](docs/decisions/0037-systems-core.md). The plan is one step
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).
 
+17. **Every analysis sheet prints through `ses-report`.** Build a
+    `SheetDoc`. Wire `PrintCommand { on_print, on_audit }`. Show results with
+    `Verdict`, `ResultTable` and `StepList`, and pass `steps` to `CalcForm`.
+    Never write a sheet-local report, step card or result-table CSS. Every
+    input pod names a picture (`Group::view`). Printed substitutions must
+    re-evaluate to their printed result (`ses-report` golden test). See
+    [ADR 0046](docs/decisions/0046-one-report-audit-and-input-pictures.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

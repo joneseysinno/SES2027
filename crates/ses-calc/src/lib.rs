@@ -24,6 +24,7 @@
 //!   applies, governing clause, sketch item, checks it drives), so screens
 //!   and reports are generated from the method instead of written by hand.
 //! * [`sketch`]: a parametric drawing computed from the inputs.
+//! * [`work`]: worked steps in one shape, and where an input is used.
 //!
 //! See `docs/architecture/calculations.md`.
 
@@ -37,6 +38,7 @@ pub mod schema;
 pub mod sketch;
 pub mod units;
 mod version;
+pub mod work;
 
 pub use fingerprint::{canonical, fingerprint};
 pub use method::{Inputs, Method, MethodInfo};
@@ -47,3 +49,4 @@ pub use schema::Schema;
 pub use sketch::Sketch;
 pub use ses_check::CalcError;
 pub use version::MethodVersion;
+pub use work::{StepCheck, Usage, WorkStep, usage};

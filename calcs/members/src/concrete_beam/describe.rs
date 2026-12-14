@@ -49,13 +49,14 @@ pub fn schema() -> Schema {
             Group::new("section", "Section")
                 .view("section")
                 .note("Rectangular, singly reinforced, normalweight. λ = 1."),
-            Group::new("bars", "Bars").note(
+            Group::new("bars", "Bars").view("bars").note(
                 "One layer of tension bars. Stirrup spacing 0 means no stirrups. One fy is used for the bars and the stirrups.",
             ),
-            Group::new("loads", "Loads").note(
+            Group::new("loads", "Loads").view("loads").note(
                 "Service line loads, plf. Factored as 1.2D + 1.6L. A lintel's own weight is added on the lintel group.",
             ),
             Group::new("lintel", "Lintel")
+                .view("lintel")
                 .when(lintel)
                 .note("Arching needs running bond, bearing held, no control joint beside the opening, jambs that can take the thrust, and masonry at least L/2 + 8 in above the member. The wall load is then the triangle of height L/2, and floor and roof loads are omitted."),
         ],
@@ -86,6 +87,7 @@ pub fn schema() -> Schema {
                 .code(aci("9.3.3.1", "Net tensile strain"))
                 .drives(GOVERNING),
             num("/bar_count", "Number of bars", "bars", "", Dim::Ratio)
+                .sketch("tension")
                 .code(aci("Table 21.2.2", "φ from the net tensile strain")),
             InputSpec::new("/stirrup", "Stirrup", "bars", Kind::choice(&bar_opts))
                 .code(aci("Table 22.5.5.1", "Vc"))
@@ -95,6 +97,7 @@ pub fn schema() -> Schema {
                 .code(aci("22.5.8.5.3", "Shear from perpendicular stirrups")),
             num("/stirrup_spacing_in", "Stirrup spacing", "bars", "in", Dim::Length)
                 .symbol("s")
+                .sketch("s")
                 .help("Zero: no stirrups. A beam with h of 10 in. or less may omit Av,min until Vu exceeds φVc.")
                 .code(aci("9.6.3.1", "Where Av,min is required"))
                 .code(aci("Table 9.6.3.1", "Beams that may omit Av,min"))
@@ -106,14 +109,15 @@ pub fn schema() -> Schema {
                 .code(aci("Table 21.2.2", "εty = fy / Es")),
             num("/dead_plf", "Dead", "loads", "plf", Dim::LineLoad)
                 .symbol("D")
+                .sketch("dead")
                 .code(aci("5.3.1", "Factored load combinations"))
                 .code(aci("Table 24.2.2", "Deflection limits"))
                 .code(aci("Table 24.2.3.5", "Effective moment of inertia"))
                 .code(aci("24.2.4.1.3", "Time-dependent factor")),
-            num("/live_plf", "Live", "loads", "plf", Dim::LineLoad).symbol("L"),
+            num("/live_plf", "Live", "loads", "plf", Dim::LineLoad).symbol("L").sketch("live"),
             num("/bearing_in", "Bearing each end", "lintel", "in", Dim::Length)
                 .help("Clear span is the center-to-center span minus this length."),
-            num("/wall_above_in", "Wall above", "lintel", "in", Dim::Length),
+            num("/wall_above_in", "Wall above", "lintel", "in", Dim::Length).sketch("wall"),
             num("/wall_psf", "Wall weight", "lintel", "psf", Dim::Pressure),
             num("/self_weight_plf", "Lintel weight", "lintel", "plf", Dim::LineLoad)
                 .help("Zero: b·h/144 × 150 plf."),
@@ -152,7 +156,180 @@ pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
             title: "Section".into(),
             sketch: section(i),
         },
+        View {
+            id: "bars".into(),
+            title: "Bars and stirrups (part elevation)".into(),
+            sketch: bars_view(i),
+        },
+        View {
+            id: "loads".into(),
+            title: "Service loads and the factored load".into(),
+            sketch: loads_view(i),
+        },
+        View {
+            id: "lintel".into(),
+            title: "Lintel: masonry above and the arching triangle".into(),
+            sketch: lintel_view(i),
+        },
     ]
+}
+
+/// A short length of the beam: the tension bars at d and the stirrups at s.
+fn bars_view(i: &ConcreteBeamInput) -> Sketch {
+    let h = (i.h_in / 12.0).max(0.25);
+    let cover = (i.cover_in / 12.0).clamp(0.0, h / 3.0);
+    let db = i.bar.dia() / 12.0;
+    let ds = i.stirrup.dia() / 12.0;
+    let s = i.stirrup_spacing_in / 12.0;
+    let len = (2.5 * h).clamp(2.0, 6.0).min(i.span_ft.max(1.0));
+    let y_bar = (cover + ds + db / 2.0).min(h / 2.0);
+    let d = h - y_bar;
+    let mut items = vec![
+        Item::Region { id: "member".into(), points: rect(0.0, 0.0, len, h), fill: Fill::Concrete },
+        Item::Line { a: [0.0, y_bar], b: [len, y_bar], stroke: Stroke::Rebar },
+        Item::Label {
+            id: "tension".into(),
+            at: [len * 0.5, -0.12 * h],
+            text: format!("{} {} at d", fmt(i.bar_count), i.bar.label()),
+            input: Some("/bar_count".into()),
+        },
+        Item::Dim {
+            id: "d".into(),
+            a: [len, y_bar],
+            b: [len, h],
+            offset: -0.22 * h,
+            text: format!("d = {:.2} in", d * 12.0),
+            input: None,
+        },
+    ];
+    if s > 0.0 {
+        let mut x = (s / 2.0).min(len / 2.0);
+        let mut xs = Vec::new();
+        while x < len && xs.len() < 40 {
+            items.push(Item::Line { a: [x, cover], b: [x, h - cover], stroke: Stroke::Rebar });
+            xs.push(x);
+            x += s;
+        }
+        if xs.len() >= 2 {
+            items.push(Item::Dim {
+                id: "s".into(),
+                a: [xs[0], h],
+                b: [xs[1], h],
+                offset: 0.18 * h,
+                text: format!("s = {} in", fmt(i.stirrup_spacing_in)),
+                input: Some("/stirrup_spacing_in".into()),
+            });
+        }
+        items.push(Item::Label {
+            id: "stirrup".into(),
+            at: [len * 0.5, h * 1.42],
+            text: format!("{} stirrups, {} legs", i.stirrup.label(), fmt(i.stirrup_legs)),
+            input: Some("/stirrup".into()),
+        });
+    } else {
+        items.push(Item::Label {
+            id: "s".into(),
+            at: [len * 0.5, h * 1.3],
+            text: "No stirrups (s = 0)".into(),
+            input: Some("/stirrup_spacing_in".into()),
+        });
+    }
+    Sketch { items, warnings: Vec::new() }
+}
+
+/// The two service loads as blocks on the span, and what they factor to.
+fn loads_view(i: &ConcreteBeamInput) -> Sketch {
+    let span = i.span_ft.max(1.0);
+    let h = 0.06 * span;
+    let total = (i.dead_plf.max(0.0) + i.live_plf.max(0.0)).max(1.0);
+    let tall = 0.22 * span;
+    let hd = tall * i.dead_plf.max(0.0) / total;
+    let hl = tall * i.live_plf.max(0.0) / total;
+    let wu = 1.2 * i.dead_plf + 1.6 * i.live_plf;
+    let mut items = vec![
+        Item::Region { id: "member".into(), points: rect(0.0, 0.0, span, h), fill: Fill::Concrete },
+        Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * span, -0.05 * span], [0.03 * span, -0.05 * span]], fill: Fill::Structure },
+        Item::Region { id: "support-right".into(), points: vec![[span, 0.0], [span - 0.03 * span, -0.05 * span], [span + 0.03 * span, -0.05 * span]], fill: Fill::Structure },
+    ];
+    if hd > 0.0 {
+        items.push(Item::Region { id: "dead-block".into(), points: rect(0.0, h, span, h + hd), fill: Fill::Diagram });
+        items.push(Item::Label { id: "dead".into(), at: [span * 0.5, h + hd * 0.5], text: format!("D = {} plf", fmt(i.dead_plf)), input: Some("/dead_plf".into()) });
+    }
+    if hl > 0.0 {
+        items.push(Item::Region { id: "live-block".into(), points: rect(0.0, h + hd, span, h + hd + hl), fill: Fill::Snow });
+        items.push(Item::Label { id: "live".into(), at: [span * 0.5, h + hd + hl * 0.5], text: format!("L = {} plf", fmt(i.live_plf)), input: Some("/live_plf".into()) });
+    }
+    items.push(Item::Note {
+        id: "wu".into(),
+        at: [span * 0.5, -0.14 * span],
+        text: format!("wu = 1.2D + 1.6L = {} plf, plus the member's own weight", fmt(wu)),
+        size: 0.035 * span,
+        anchor: ses_calc::sketch::Anchor::Middle,
+    });
+    Sketch { items, warnings: Vec::new() }
+}
+
+/// The opening, the lintel over it, the masonry above and the 45° triangle
+/// that arching leaves on the lintel.
+fn lintel_view(i: &ConcreteBeamInput) -> Sketch {
+    let span = i.span_ft.max(1.0);
+    let bearing = (i.bearing_in / 12.0).clamp(0.0, span / 3.0);
+    let h = (i.h_in / 12.0).max(0.2);
+    let above = (i.wall_above_in / 12.0).max(0.0);
+    let clear = (span - bearing).max(0.5);
+    let x0 = bearing / 2.0;
+    let x1 = x0 + clear;
+    let pier = 0.25 * span;
+    let open_h = 0.45 * span;
+    let top = h + above.max(0.1);
+    let mut items = vec![
+        // Masonry on each side of the opening and above the lintel.
+        Item::Region { id: "wall".into(), points: vec![[-pier, -open_h], [x0, -open_h], [x0, 0.0], [-pier, 0.0]], fill: Fill::Structure },
+        Item::Region { id: "wall-right".into(), points: vec![[x1, -open_h], [span + pier, -open_h], [span + pier, 0.0], [x1, 0.0]], fill: Fill::Structure },
+        Item::Region { id: "opening".into(), points: rect(x0, -open_h, x1, 0.0), fill: Fill::Opening },
+        Item::Region { id: "member".into(), points: rect(-bearing / 2.0, 0.0, span + bearing / 2.0, h), fill: Fill::Concrete },
+    ];
+    if above > 0.0 {
+        items.push(Item::Region { id: "wall-above".into(), points: rect(-pier, h, span + pier, top), fill: Fill::Structure });
+        items.push(Item::Dim {
+            id: "hw".into(),
+            a: [span + pier, h],
+            b: [span + pier, top],
+            offset: -0.1 * span,
+            text: format!("{} in", fmt(i.wall_above_in)),
+            input: Some("/wall_above_in".into()),
+        });
+    }
+    // The arching triangle: height half the span, between bearing centers.
+    let apex = [span / 2.0, h + span / 2.0];
+    items.push(Item::Line { a: [0.0, h], b: apex, stroke: Stroke::Hidden });
+    items.push(Item::Line { a: apex, b: [span, h], stroke: Stroke::Hidden });
+    let arching = i.running_bond && i.bearing_held && !i.control_joint && i.jambs_take_thrust
+        && i.wall_above_in / 12.0 >= span / 2.0 + 8.0 / 12.0;
+    items.push(Item::Note {
+        id: "arch".into(),
+        at: [apex[0], -0.5 * open_h],
+        text: if arching { "Arching: the wall load is the triangle".into() } else { "No arching: the full wall height loads the lintel".to_string() },
+        size: 0.035 * span,
+        anchor: ses_calc::sketch::Anchor::Middle,
+    });
+    items.push(Item::Dim {
+        id: "clear".into(),
+        a: [x0, -open_h],
+        b: [x1, -open_h],
+        offset: 0.1 * span,
+        text: format!("clear {:.2} ft", clear),
+        input: Some("/bearing_in".into()),
+    });
+    let mut warnings = Vec::new();
+    if i.wall_psf > 0.0 {
+        warnings.push(format!("Wall weight {} psf.", fmt(i.wall_psf)));
+    }
+    Sketch { items, warnings }
+}
+
+fn fmt(x: f64) -> String {
+    if (x - x.round()).abs() < 1e-9 { format!("{x:.0}") } else { format!("{x:.2}") }
 }
 
 pub fn views_value(input: &Value) -> Vec<View> {
@@ -190,7 +367,7 @@ fn elevation(i: &ConcreteBeamInput) -> Sketch {
             id: "span".into(),
             a: [0.0, 0.0],
             b: [span, 0.0],
-            offset: -0.55,
+            offset: -0.06 * span.max(h * 4.0),
             text: format!("L = {span:.2} ft"),
             input: Some("/span_ft".into()),
         },
@@ -216,6 +393,8 @@ fn elevation(i: &ConcreteBeamInput) -> Sketch {
 fn section(i: &ConcreteBeamInput) -> Sketch {
     let b = (i.b_in / 12.0).max(0.05);
     let h = (i.h_in / 12.0).max(0.05);
+    // Dimension lines sit a fixed share of the section away, whatever its size.
+    let off = 0.2 * b.max(h);
     Sketch {
         items: vec![
             Item::Region {
@@ -227,7 +406,7 @@ fn section(i: &ConcreteBeamInput) -> Sketch {
                 id: "b".into(),
                 a: [0.0, 0.0],
                 b: [b, 0.0],
-                offset: -0.35,
+                offset: -off,
                 text: format!("b = {:.2} in", i.b_in),
                 input: Some("/b_in".into()),
             },
@@ -235,7 +414,7 @@ fn section(i: &ConcreteBeamInput) -> Sketch {
                 id: "h".into(),
                 a: [b, 0.0],
                 b: [b, h],
-                offset: 0.35,
+                offset: -off,
                 text: format!("h = {:.2} in", i.h_in),
                 input: Some("/h_in".into()),
             },

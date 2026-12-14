@@ -498,8 +498,19 @@ mod tests {
             WoodDiaphragmInput::three_lines_earth_example(),
         ] {
             let v = views(&i);
-            assert_eq!(v.len(), 3);
+            assert_eq!(v.len(), 9);
             assert!(!v[0].sketch.items.is_empty());
+            // Every pod's picture: nailing, chords and open front always draw the plan.
+            for id in ["nailing", "chords", "openfront", "points"] {
+                let pic = v.iter().find(|x| x.id == id).unwrap();
+                assert!(!pic.sketch.items.is_empty(), "{id}");
+            }
+            // Every group that names a picture finds it.
+            for g in &schema().groups {
+                if let Some(id) = &g.view {
+                    assert!(v.iter().any(|x| &x.id == id), "{id}");
+                }
+            }
             assert!(!v[1].sketch.items.is_empty(), "{:?}", v[1].sketch.warnings);
         }
         let v = views(&WoodDiaphragmInput::three_lines_earth_example());

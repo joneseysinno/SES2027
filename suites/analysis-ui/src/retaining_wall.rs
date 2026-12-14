@@ -8,17 +8,16 @@
 use calc_retaining_wall::{
     ID, Inputs, MATH_CSS, RetainingWallResult, Step, WallType, detail_results_html,
     detail_summary_html, detail_svg, evaluate_retaining_wall, fbd_svg, fbd_table_html, loads_svg,
-    one_page_html, schedule_html, sdc_requires_seismic_earth, section_detail_html, step_html,
-    text_html,
+    one_page_html, schedule_html, sdc_requires_seismic_earth, section_detail_html,
 };
 use calc_retaining_wall::{RetainingWall, describe};
 use dioxus::prelude::*;
-use ses_calc::Method;
+use ses_calc::{Method, StepCheck, WorkStep};
 use ses_calc_ui::CalcForm;
 use ses_criteria::DesignCriteria;
 use ses_ui::{
     Banner, Button, Commands, EngineerOutput, Page, Pod,
-    Tone, Wide, bump_generation, use_page_generation, use_project_scope, use_sheet,
+    Tone, Wide, bump_generation, use_page_generation, use_principal, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::*;
 
@@ -27,8 +26,10 @@ use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
+use super::report::SheetDoc;
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, ResultView, ResultViewTabs,
+    StepList,
 };
 
 /// Styles for the calculation sheet and the drawings, scoped under `.rw`.
@@ -43,39 +44,17 @@ const CSS: &str = r#"
 .rw .loadline .head input { flex: 1; }
 .rw .loadline .body { display: flex; flex-direction: column; gap: 6px; width: min(28rem, 100%); margin-inline: auto; margin-bottom: 6px; }
 .rw .addrow { display: flex; flex-wrap: wrap; gap: 6px; }
-.rw .svg svg { width: 100%; height: auto; display: block; border: 1px solid var(--line); }
+/* Drawn 1000 units wide: at 680px their 15-unit labels read about 10px, like the other sheets. */
+.rw .svg svg { width: 100%; max-width: 680px; height: auto; display: block; margin: 0 auto; border: 1px solid var(--line); }
 .rw .one-page { display: flex; flex-direction: column; gap: 12px; }
-.rw .fbd-wrap table, .rw .sched-wrap table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.rw .fbd-wrap table, .rw .sched-wrap table { width: 100%; border-collapse: collapse; font-size: 11px; }
 .rw .fbd-wrap td, .rw .fbd-wrap th, .rw .sched-wrap td, .rw .sched-wrap th { border-bottom: 1px solid var(--line-soft); padding: 3px 6px; text-align: left; vertical-align: top; }
 .rw .fbd-wrap .r, .rw .sched-wrap .r { text-align: right; font-variant-numeric: tabular-nums; }
 .rw .fbd-wrap table.fbd-sums { width: auto; margin-top: 6px; }
 .rw .sched-wrap tr.fixed td { background: var(--warn-bg, #fff6d6); }
 .rw .fbd-wrap .note, .rw .sched-wrap .note { margin: 4px 0 0; }
 .rw .ratio-row { display: flex; flex-wrap: wrap; gap: 8px; }
-.rw table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 14px; }
-.rw table.checks td, .rw table.checks th { border-bottom: 1px solid var(--line-soft); padding: 4px 6px; text-align: left; vertical-align: top; }
-.rw table.checks tr.ng td { background: var(--bad-tint); }
-.rw table.checks td.num { text-align: right; font-variant-numeric: tabular-nums; }
-.rw h3.group { margin: 18px 0 8px; font-size: 15px; }
-.rw .step { border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; background: var(--card); }
-.rw .step .head { display: flex; gap: 8px; align-items: baseline; }
-.rw .step .n { color: var(--muted); font-variant-numeric: tabular-nums; min-width: 30px; }
-.rw .step h4 { margin: 0; font-size: 13.5px; }
-.rw .refs { list-style: none; margin: 4px 0 6px 38px; padding: 0; font-size: 11.5px; }
-.rw .refs li { display: flex; gap: 6px; }
-.rw .refs .src { font-weight: 600; min-width: 70px; }
-.rw .refs .aci .src { color: var(--info-text); }
-.rw .refs .bowles .src { color: var(--warn); }
-.rw .refs .loc { min-width: 120px; }
-.rw .math { margin: 4px 0 0 38px; overflow-x: auto; }
-.rw .math .mx { font-size: 14px; }
-.rw .math .mx .res { color: var(--navy-2); }
-.rw .subhead { margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
-.rw .check { margin: 6px 0 0 38px; padding: 3px 8px; font-size: 12px; border-radius: 4px; display: flex; gap: 8px; }
-.rw .check.ok { background: var(--ok-bg); color: var(--ok); }
-.rw .check.ng { background: var(--bad-bg); color: var(--bad); }
-.rw .check em { margin-left: auto; font-style: normal; }
-.rw .note { margin: 6px 0 0 38px; font-size: 11.5px; color: var(--muted); }
+.rw h3.group { margin: 12px 0 6px; font-size: 12.5px; }
 .rw table.compare tr.diff td { background: var(--warn-bg, #fff6d6); }
 .rw table.compare th { font-weight: 600; }
 "#;
@@ -212,6 +191,14 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
         None => n,
     });
 
+    let engineer = use_principal().name;
+    let doc = SheetDoc::new(&RetainingWall, &(save.title)(), serde_json::to_value(&shown.wall).unwrap_or_default())
+        .governing(calc_retaining_wall::governing(&shown.sheet), None)
+        .steps(work_steps(&shown.sheet))
+        .warnings(shown.sheet.warnings.clone())
+        .linked(save.locked())
+        .engineer(&engineer);
+
     let on_commit = {
         let save = save.clone();
         move |_| save.commit()
@@ -277,7 +264,8 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                     locked: save.locked(),
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: calc_retaining_wall::governing(&result.sheet),
-                    sketch: Some(describe::sketch(&i)),
+                    views: describe::views(&i),
+                    steps: work_steps(&result.sheet),
                     on_edit: move |(path, val): (String, serde_json::Value)| {
                         let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                         RetainingWall.edit(&mut v, &path, val);
@@ -330,6 +318,10 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             print_html(&html);
                         }
                     },
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
+                    },
                 }
                 Commands {
                     Button {
@@ -371,13 +363,13 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             LeadDrawings { result: shown.clone() }
                             ResultOutputs { result: shown.clone() }
                         }
-                        CalcSheet { result: shown.clone(), detail: false }
+                        CalcSheet { result: shown.clone() }
                     },
                     ResultView::DetailResults => rsx! {
                         if !shown.sheet.steps.is_empty() {
                             ResultOutputs { result: shown.clone() }
                         }
-                        CalcSheet { result: shown.clone(), detail: true }
+                        CalcSheet { result: shown.clone() }
                         if !shown.sheet.steps.is_empty() {
                             h3 { class: "group", "Section detail and design diagrams" }
                             div { class: "svg", dangerous_inner_html: detail_svg(&shown.wall, &shown.sheet) }
@@ -531,15 +523,53 @@ fn LeadDrawings(result: RetainingWallResult) -> Element {
     }
 }
 
-/// The cited calculation sheet: summary of checks, then every step by group.
+/// The worked steps in the shared shape, each under its group's title.
+fn work_steps(r: &calc_retaining_wall::Results) -> Vec<WorkStep> {
+    r.steps
+        .iter()
+        .map(|s| WorkStep {
+            n: s.n.clone(),
+            group: s.group.title_for(r.kind),
+            title: s.title.clone(),
+            formula: s.formula.clone(),
+            subst: s.subst.clone(),
+            result: s.result.clone(),
+            refs: s
+                .refs
+                .iter()
+                .map(|c| {
+                    let q = if c.confirm { " (?)" } else { "" };
+                    format!("{} {} — {}{q}", c.source.short(), c.loc, c.title)
+                })
+                .collect(),
+            check: s.check.as_ref().map(|c| StepCheck { ok: c.ok, text: c.text.clone(), ratio: c.ratio }),
+            note: s.note.clone(),
+        })
+        .collect()
+}
+
+/// The cited calculation sheet: the checks, then every step by group.
 #[component]
-fn CalcSheet(result: RetainingWallResult, detail: bool) -> Element {
+fn CalcSheet(result: RetainingWallResult) -> Element {
     let r = &result.sheet;
     let checks: Vec<&Step> = r.steps.iter().filter(|s| s.check.is_some()).collect();
     let failing = checks
         .iter()
         .filter(|s| !s.check.as_ref().unwrap().ok)
         .count();
+    let head: Vec<String> = ["Step", "Check", "Result", "D/C"].iter().map(|s| s.to_string()).collect();
+    let rows: Vec<Vec<String>> = checks
+        .iter()
+        .map(|s| {
+            let c = s.check.as_ref().unwrap();
+            vec![
+                s.n.clone(),
+                s.title.clone(),
+                c.text.clone(),
+                c.ratio.map(ses_report::pct).unwrap_or_else(|| "—".into()),
+            ]
+        })
+        .collect();
     rsx! {
         if r.steps.is_empty() {
             Banner { tone: Tone::Bad, message: "Enter valid criteria to run the analysis.".to_string() }
@@ -547,94 +577,9 @@ fn CalcSheet(result: RetainingWallResult, detail: bool) -> Element {
             p { class: "muted",
                 if failing == 0 { "All {checks.len()} checks are satisfied." } else { "{failing} of {checks.len()} checks are not satisfied." }
             }
-            table { class: "checks",
-                thead { tr { th { "Step" } th { "Check" } th { "Result" } th { "D/C" } } }
-                tbody {
-                    for s in checks.iter() {
-                        tr { key: "{s.n}", class: if s.check.as_ref().unwrap().ok { "" } else { "ng" },
-                            td { "{s.n}" }
-                            td { "{s.title}" }
-                            td { dangerous_inner_html: text_html(&s.check.as_ref().unwrap().text) }
-                            td { class: "num", {s.check.as_ref().unwrap().ratio.map(|x| format!("{x:.2}")).unwrap_or_else(|| "—".into())} }
-                        }
-                    }
-                }
-            }
-            for g in r.groups().iter().copied() {
-                if r.steps.iter().any(|s| s.group == g) {
-                    h3 { class: "group", "{g.title_for(r.kind)}" }
-                    for s in r.steps.iter().filter(|s| s.group == g) {
-                        StepCard { key: "{s.n}", step: s.clone(), detail }
-                    }
-                }
-            }
-            p { class: "muted", "† Bowles section confirmed against the 5th edition contents; the equation or table number should be checked against the printed copy." }
-        }
-    }
-}
-
-#[component]
-fn StepCard(step: Step, detail: bool) -> Element {
-    let code: Vec<_> = step
-        .refs
-        .iter()
-        .filter(|c| !c.source.literature())
-        .cloned()
-        .collect();
-    let lit: Vec<_> = step
-        .refs
-        .iter()
-        .filter(|c| c.source.literature())
-        .cloned()
-        .collect();
-    rsx! {
-        div { class: "step",
-            div { class: "head", span { class: "n", "{step.n}" } h4 { "{step.title}" } }
-            if detail {
-                if !code.is_empty() {
-                    p { class: "subhead", "Code" }
-                    ul { class: "refs",
-                        for c in code.iter() {
-                            li { class: "aci",
-                                span { class: "src", "{c.source.short()}" }
-                                span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                                span { dangerous_inner_html: text_html(&c.title) }
-                            }
-                        }
-                    }
-                }
-                if !lit.is_empty() {
-                    p { class: "subhead", "Literature" }
-                    ul { class: "refs",
-                        for c in lit.iter() {
-                            li { class: "bowles",
-                                span { class: "src", "{c.source.short()}" }
-                                span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                                span { dangerous_inner_html: text_html(&c.title) }
-                            }
-                        }
-                    }
-                }
-            } else {
-                ul { class: "refs",
-                    for c in step.refs.iter() {
-                        li { class: if c.source.literature() { "bowles" } else { "aci" },
-                            span { class: "src", "{c.source.short()}" }
-                            span { class: "loc", "{c.loc}" if c.confirm { "†" } }
-                            span { dangerous_inner_html: text_html(&c.title) }
-                        }
-                    }
-                }
-            }
-            div { class: "math", dangerous_inner_html: step_html(&step) }
-            if let Some(c) = step.check.as_ref() {
-                div { class: if c.ok { "check ok" } else { "check ng" },
-                    strong { if c.ok { "OK" } else { "NOT OK" } }
-                    span { dangerous_inner_html: text_html(&c.text) }
-                    if let Some(x) = c.ratio { em { "D/C = {x:.2}" } }
-                }
-            }
-            if !step.note.is_empty() { p { class: "note", dangerous_inner_html: text_html(&step.note) } }
+            ResultTable { head, rows }
+            StepList { steps: work_steps(r) }
+            p { class: "muted", "(?) Bowles section confirmed against the 5th edition contents; the equation or table number should be checked against the printed copy." }
         }
     }
 }

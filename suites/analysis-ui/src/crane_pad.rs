@@ -1,10 +1,13 @@
-//! Crane pad calculator workbench: inputs on the left page, result on the right.
+//! Crane pad calculator workbench. Inputs come from the method's schema,
+//! one pod each for the load, the pad and the ground, each with its picture.
 
-use calc_crane_pad::{CranePadInput, CranePadResult, ID, evaluate_crane_pad};
+use calc_crane_pad::{CranePad, CranePadInput, CranePadResult, ID, evaluate_crane_pad};
 use dioxus::prelude::*;
+use ses_calc::Method;
+use ses_calc_ui::CalcForm;
 use ses_ui::{
-    Banner, EmptyState, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide, bump_generation,
-    use_page_generation, use_sheet,
+    Banner, EmptyState, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation,
+    use_principal, use_sheet,
 };
 use suite_analysis::dto::*;
 
@@ -12,8 +15,9 @@ use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::crane_pad_ratios;
+use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultView, ResultViewTabs,
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
 };
 
 /// The crane pad inputs as typed: each blank until entered. Same field
@@ -54,7 +58,6 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
     // The page's copy of the inputs: blank until typed (`None`).
     let mut inp = use_signal(CranePadDraft::default);
     let mut seeded_from = use_signal(|| None::<String>);
-    let view = use_signal(|| ResultView::DetailSummary);
     let generation = use_page_generation();
 
     let seed_for_load = seed.clone();
@@ -116,6 +119,17 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
         .map(crane_pad_ratios)
         .unwrap_or_default();
 
+    let schema = use_hook(|| CranePad.schema().unwrap_or_default());
+    let draft_value = serde_json::to_value(inp()).unwrap_or_default();
+    let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
+    let engineer = use_principal().name;
+    let doc = SheetDoc::new(&CranePad, &(save.title)(), draft_value.clone())
+        .governing(live_result.as_ref().map(calc_crane_pad::governing).unwrap_or_default(), live_result.as_ref().map(|r| r.passes))
+        .steps(work.clone())
+        .warnings(live_result.as_ref().map(|r| r.assumptions.clone()).unwrap_or_default())
+        .linked(save.locked())
+        .engineer(&engineer);
+
     let on_commit = {
         let save = save.clone();
         move |_| save.commit()
@@ -146,71 +160,85 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             },
             on_commit,
             generation,
-            Pod { collapsible: true, stack: true, title: "Inputs",
-                Inputs {
-                    EngineerInput { label: "Outrigger reaction", unit: "kips", optional: true,
-                        value: inp().outrigger_reaction_kips,
-                        on_value: move |v| inp.write().outrigger_reaction_kips = v }
-                    EngineerInput { label: "Allowable pressure", unit: "psf", optional: true,
-                        value: inp().allowable_pressure_psf,
-                        locked: save.locked().into_iter().find(|(p, _)| p == "/allowable_pressure_psf").map(|(_, why)| why),
-                        on_value: move |v| inp.write().allowable_pressure_psf = v }
-                    EngineerInput { label: "Pad length", unit: "ft", optional: true,
-                        value: inp().pad_length_ft,
-                        on_value: move |v| inp.write().pad_length_ft = v }
-                    EngineerInput { label: "Pad width", unit: "ft", optional: true,
-                        value: inp().pad_width_ft,
-                        on_value: move |v| inp.write().pad_width_ft = v }
-                    EngineerInput { label: "Pad self weight", unit: "kips", optional: true,
-                        value: inp().pad_self_weight_kips,
-                        on_value: move |v| inp.write().pad_self_weight_kips = v }
-                }
+            CalcForm {
+                schema: schema.clone(),
+                locked: save.locked(),
+                value: draft_value.clone(),
+                governing: live_result.as_ref().map(calc_crane_pad::governing).unwrap_or_default(),
+                views: CranePad.views(&draft_value),
+                steps: work.clone(),
+                on_edit: move |(path, val): (String, serde_json::Value)| {
+                    let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
+                    CranePad.edit(&mut v, &path, val);
+                    if let Ok(next) = serde_json::from_value::<CranePadDraft>(v) {
+                        inp.set(next);
+                    }
+                },
             }
         }
         Page {
             title: "Results",
-            center: rsx! { ResultViewTabs { view } },
             commands: rsx! {
                 PrintCommand {
                     on_print: {
                         let live = live_result.clone();
-                        let chips = ratio_chips.clone();
-                        let title = (save.title)();
+                        let doc = doc.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&crane_pad_report_html(
-                                    &title,
-                                    view(),
-                                    &result,
-                                    &chips,
-                                ));
+                                print_html(&doc.report(|rep| {
+                                    rep.h2("Summary");
+                                    rep.kv(&summary_rows(&result));
+                                }));
                             }
                         }
                     },
-                }
-            },
-            Pod { collapsible: true, stack: true, title: "Result",
-                Wide {
-                match &live_result {
-                    None => rsx! { EmptyState { message: "Enter the inputs to see the check." } },
-                    Some(result) => rsx! {
-                        match view() {
-                            ResultView::OnePage => rsx! {
-                                CranePadOnePage { result: result.clone(), chips: ratio_chips.clone() }
-                            },
-                            ResultView::DetailSummary => rsx! {
-                                CranePadResultView { result: result.clone() }
-                            },
-                            ResultView::DetailResults => rsx! {
-                                CranePadDetailResults { result: result.clone() }
-                            },
-                        }
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
                     },
                 }
-                }
+            },
+            match &live_result {
+                None => rsx! {
+                    Pod { collapsible: true, stack: true, title: "Result",
+                        EmptyState { message: "Enter the inputs to see the check." }
+                    }
+                },
+                Some(result) => rsx! {
+                    Pod { collapsible: true, stack: true, title: "Result",
+                        Wide {
+                            Verdict { passes: Some(result.passes) }
+                            RatioChips { chips: ratio_chips.clone() }
+                            KeyValue { rows: summary_rows(result) }
+                        }
+                    }
+                    Pod { collapsible: true, stack: true, title: "How it is checked",
+                        Wide { StepList { steps: work.clone() } }
+                    }
+                    Pod { collapsible: true, stack: true, title: "Assumptions",
+                        Wide {
+                            ul { class: "muted",
+                                for a in result.assumptions.iter() {
+                                    li { "{a}" }
+                                }
+                            }
+                        }
+                    }
+                },
             }
         }
     }
+}
+
+fn summary_rows(result: &CranePadResult) -> Vec<(String, String)> {
+    vec![
+        ("Contact area".into(), format!("{:.1} ft²", result.area_sf)),
+        ("Total load".into(), format!("{:.1} kips", result.total_load_kips)),
+        ("Applied pressure".into(), format!("{:.0} psf", result.applied_pressure_psf)),
+        ("Allowable".into(), format!("{:.0} psf", allowable_psf(result))),
+        ("Demand / capacity".into(), format!("{:.3}", result.demand_capacity_ratio)),
+        ("Smallest square pad".into(), format!("{:.2} ft per side", result.min_square_pad_side_ft)),
+    ]
 }
 
 fn allowable_psf(result: &CranePadResult) -> f64 {
@@ -219,146 +247,4 @@ fn allowable_psf(result: &CranePadResult) -> f64 {
     } else {
         0.0
     }
-}
-
-#[component]
-fn CranePadOnePage(result: CranePadResult, chips: Vec<super::ratios::RatioChip>) -> Element {
-    let allow = allowable_psf(&result);
-    rsx! {
-        div { class: "verdict",
-            span { class: if result.passes { "result-pass" } else { "result-fail" },
-                if result.passes { "PASSES" } else { "FAILS" }
-            }
-        }
-        RatioChips { chips }
-        KeyValue { rows: vec![
-            ("Applied pressure".into(), format!("{:.0} psf", result.applied_pressure_psf)),
-            ("Allowable".into(), format!("{:.0} psf", allow)),
-            ("Smallest square pad".into(), format!("{:.2} ft", result.min_square_pad_side_ft)),
-        ] }
-    }
-}
-
-#[component]
-pub fn CranePadResultView(result: CranePadResult) -> Element {
-    let verdict_class = if result.passes {
-        "result-pass"
-    } else {
-        "result-fail"
-    };
-    let verdict = if result.passes { "PASSES" } else { "FAILS" };
-    rsx! {
-        div { class: "verdict",
-            span { class: "{verdict_class}", "{verdict}" }
-            span { class: "muted", "  demand/capacity {result.demand_capacity_ratio:.2}" }
-        }
-        KeyValue { rows: vec![
-            ("Contact area".into(), format!("{:.1} sf", result.area_sf)),
-            ("Total load".into(), format!("{:.1} kips", result.total_load_kips)),
-            ("Applied pressure".into(), format!("{:.0} psf", result.applied_pressure_psf)),
-            ("Smallest square pad".into(), format!("{:.2} ft per side", result.min_square_pad_side_ft)),
-        ] }
-        h3 { style: "margin-top:14px", "Assumptions" }
-        ul { class: "muted assumptions",
-            for a in result.assumptions.iter() {
-                li { "{a}" }
-            }
-        }
-    }
-}
-
-#[component]
-fn CranePadDetailResults(result: CranePadResult) -> Element {
-    rsx! {
-        CranePadResultView { result: result.clone() }
-        h3 { style: "margin-top:14px", "Bearing equation" }
-            p { class: "mono",
-            "q = (R + W) / (L × B) = ({result.total_load_kips:.2} kips) / ({result.area_sf:.1} sf) = {result.applied_pressure_psf:.0} psf"
-        }
-        p { class: "mono",
-            "D/C = q / q_allow = {result.applied_pressure_psf:.0} / {allowable_psf(&result):.0} = {result.demand_capacity_ratio:.3}"
-        }
-        p { class: "muted",
-            "Uniform pressure over the pad area. Self-weight is included in the total load. The smallest square pad brings D/C to 1.0."
-        }
-    }
-}
-
-fn crane_pad_report_html(
-    title: &str,
-    view: ResultView,
-    result: &CranePadResult,
-    chips: &[super::ratios::RatioChip],
-) -> String {
-    let esc = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    let mut h = String::new();
-    h.push_str("<!doctype html><html><head><meta charset=\"utf-8\"><title>");
-    h.push_str(&esc(title));
-    h.push_str(" — crane pad</title><style>body{font:13px/1.45 Segoe UI,Arial,sans-serif;margin:0.6in}table{border-collapse:collapse;width:100%}td,th{border:1px solid #999;padding:4px 6px;text-align:left}.ok{color:#1d6b35;font-weight:700}.ng{color:#a11818;font-weight:700}.r{text-align:right}</style></head><body>");
-    h.push_str(&format!(
-        "<h1>{}</h1><p>Crane pad bearing check</p>",
-        esc(title)
-    ));
-    let pass = if result.passes {
-        "<p class=\"ok\">PASSES</p>"
-    } else {
-        "<p class=\"ng\">FAILS</p>"
-    };
-    h.push_str(pass);
-    match view {
-        ResultView::OnePage => {
-            h.push_str(
-                "<h2>Governing ratios</h2><table><tr><th>Check</th><th>Utilization</th></tr>",
-            );
-            for c in chips {
-                h.push_str(&format!(
-                    "<tr><td>{}</td><td class=\"r\">{}</td></tr>",
-                    esc(&c.label),
-                    c.percent()
-                ));
-            }
-            h.push_str("</table>");
-            h.push_str(&format!(
-                "<p>Applied {:.0} psf vs allowable {:.0} psf. Smallest square pad {:.2} ft.</p>",
-                result.applied_pressure_psf,
-                allowable_psf(result),
-                result.min_square_pad_side_ft
-            ));
-        }
-        ResultView::DetailSummary | ResultView::DetailResults => {
-            h.push_str(&format!(
-                "<table><tr><td>Contact area</td><td class=\"r\">{:.1} sf</td></tr>\
-                 <tr><td>Total load</td><td class=\"r\">{:.1} kips</td></tr>\
-                 <tr><td>Applied pressure</td><td class=\"r\">{:.0} psf</td></tr>\
-                 <tr><td>Demand/capacity</td><td class=\"r\">{:.3}</td></tr></table>",
-                result.area_sf,
-                result.total_load_kips,
-                result.applied_pressure_psf,
-                result.demand_capacity_ratio
-            ));
-            if view == ResultView::DetailResults {
-                h.push_str(&format!(
-                    "<h2>Bearing equation</h2><p class=\"mono\">q = (R + W) / (L × B) = {:.2} kips / {:.1} sf = {:.0} psf</p>\
-                     <p class=\"mono\">D/C = q / q_allow = {:.0} / {:.0} = {:.3}</p>",
-                    result.total_load_kips,
-                    result.area_sf,
-                    result.applied_pressure_psf,
-                    result.applied_pressure_psf,
-                    allowable_psf(result),
-                    result.demand_capacity_ratio
-                ));
-            }
-            h.push_str("<h2>Assumptions</h2><ul>");
-            for a in &result.assumptions {
-                h.push_str(&format!("<li>{}</li>", esc(a)));
-            }
-            h.push_str("</ul>");
-        }
-    }
-    h.push_str("</body></html>");
-    h
 }

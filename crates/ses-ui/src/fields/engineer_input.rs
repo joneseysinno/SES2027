@@ -28,6 +28,7 @@
 use dioxus::prelude::*;
 
 use super::cite::{Citation, EngineerInfoBody};
+use super::usage::{InputUse, UsageButton, UsagePanel};
 use crate::expr::{evaluate, format_number};
 
 /// Read `text` as a number in `unit`: units and arithmetic allowed.
@@ -169,9 +170,14 @@ pub fn EngineerInput(
     #[props(default)] summary: String,
     #[props(default)] restrictions: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Where the value is used (steps, checks, clauses, pictures). When
+    /// given, a graph button beside the info button shows it.
+    #[props(default)]
+    usage: Option<InputUse>,
 ) -> Element {
     let id = use_hook(next_id);
     let mut open = use_signal(|| false);
+    let mut graph = use_signal(|| false);
     let mut hovered = use_signal(|| false);
     // While focused: the text being typed (never rendered back into the box).
     let mut typing = use_signal(|| None::<String>);
@@ -489,6 +495,9 @@ pub fn EngineerInput(
                         "i"
                     }
                 }
+                if usage.is_some() {
+                    UsageButton { on: graph(), onclick: move |_| graph.toggle() }
+                }
             }
             if let Some(b) = shown_bad.as_ref().filter(|_| !focused) {
                 div { class: "eng-why", "Not saved: {b.why}. Esc puts back the stored value." }
@@ -500,6 +509,9 @@ pub fn EngineerInput(
                     }
                     EngineerInfoBody { summary, restrictions, refs }
                 }
+            }
+            if let Some(u) = usage.filter(|_| graph()) {
+                UsagePanel { usage: u }
             }
         }
     }

@@ -5,10 +5,10 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke};
+use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
 
-use crate::inputs::{Inputs, LoadPlace, WallType};
+use crate::inputs::{Inputs, LateralMode, LoadPlace, SeismicMethod, WallType};
 
 const MOMENT: &str = "Moment";
 const SHEAR: &str = "Shear";
@@ -101,19 +101,21 @@ fn cover() -> Kind {
 /// Every input a designer sets, grouped as the report reads.
 pub fn schema() -> Schema {
     let groups = vec![
-        Group::new("system", "Wall"),
-        Group::new("geometry", "Geometry (your design)").note(
+        Group::new("system", "Wall").view("supports"),
+        Group::new("geometry", "Geometry (your design)").view("section").note(
             "Click a dimension on the sketch to edit it. These are your sizes: the sheet checks them as entered and the designer never changes them. The optimized design beside them shows the designer's sizes; Use optimized sizes copies them here.",
         ),
-        Group::new("soil", "Soil"),
+        Group::new("soil", "Soil").view("pressure"),
         Group::new("seismic", "Seismic earth pressure")
+            .view("seismic")
             .note("IBC 1803.5.12 requires it for Seismic Design Category D, E and F."),
-        Group::new("stability", "Stability (cantilever)").when(cantilever()),
+        Group::new("stability", "Stability (cantilever)").view("stability").when(cantilever()),
         Group::new("loads", "Loads")
+            .view("section")
             .note("A wall or building above is a top-of-wall line. The kind sets the load factor; roof live and snow are never added together."),
-        Group::new("concrete", "Concrete and reinforcement"),
+        Group::new("concrete", "Concrete and reinforcement").view("bars"),
         Group::new("design", "Designer limits"),
-        Group::new("whatif", "Your reinforcement").note(
+        Group::new("whatif", "Your reinforcement").view("bars").note(
             "Bars for your design. Leave a size on Designer and a spacing blank to let the designer choose it for your sizes. Anything you set is used as is and every check runs against it. The optimized design ignores these.",
         ),
     ];
@@ -861,6 +863,172 @@ pub fn sketch(i: &Inputs) -> Sketch {
     s
 }
 
+/// One picture per input pod: the section (geometry and loads), how the
+/// stem is held, the earth pressure, the seismic increment, the stability
+/// forces of a cantilever, and the stem bars.
+pub fn views(i: &Inputs) -> Vec<View> {
+    let mut v = vec![
+        View { id: "section".into(), title: "Section (click a dimension to edit it)".into(), sketch: sketch(i) },
+        View { id: "supports".into(), title: "How the stem is held".into(), sketch: supports(i) },
+        View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i) },
+        View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i) },
+        View { id: "bars".into(), title: "Stem bars (plan of a 1 ft strip)".into(), sketch: stem_bars(i) },
+    ];
+    if i.kind == WallType::Cantilever {
+        v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i) });
+    }
+    v
+}
+
+pub fn views_value(input: &Value) -> Vec<View> {
+    serde_json::from_value::<Inputs>(input.clone()).map(|i| views(&i)).unwrap_or_default()
+}
+
+fn note(id: &str, at: [f64; 2], text: String, size: f64, anchor: Anchor) -> Item {
+    Item::Note { id: id.into(), at, text, size, anchor }
+}
+
+/// The stem as a line with its supports: a basement wall propped by the
+/// floor at the top, a cantilever fixed in its footing.
+fn supports(i: &Inputs) -> Sketch {
+    let h = i.wall.height.max(1.0);
+    let ts = 0.035 * h;
+    let mut items = vec![
+        Item::Line { a: [0.0, 0.0], b: [0.0, h], stroke: Stroke::Rebar },
+        Item::Region { id: "footing".into(), points: vec![[-0.3 * h, -0.12 * h], [0.3 * h, -0.12 * h], [0.3 * h, 0.0], [-0.3 * h, 0.0]], fill: Fill::Concrete },
+    ];
+    match i.kind {
+        WallType::Propped => {
+            items.push(Item::Region { id: "floor".into(), points: vec![[-0.45 * h, h - 0.04 * h], [0.0, h - 0.04 * h], [0.0, h], [-0.45 * h, h]], fill: Fill::Structure });
+            items.push(note("kind", [0.08 * h, h * 0.97], "propped by the floor diaphragm".into(), ts, Anchor::Start));
+            items.push(note("base", [0.08 * h, 0.05 * h], "base: footing and slab".into(), ts, Anchor::Start));
+            items.push(Item::Arrow { id: "top-r".into(), at: [0.0, h], dir: [0.15 * h, 0.0], text: String::new(), input: None });
+        }
+        WallType::Cantilever => {
+            items.push(note("kind", [0.08 * h, h * 0.97], "free at the top".into(), ts, Anchor::Start));
+            items.push(note("base", [0.08 * h, 0.05 * h], "fixed in the footing".into(), ts, Anchor::Start));
+        }
+    }
+    items.push(Item::Dim { id: "H".into(), a: [0.0, 0.0], b: [0.0, h], offset: 0.35 * h, text: format!("H = {}", ft_in(h)), input: Some("/wall/height".into()) });
+    Sketch { items, warnings: Vec::new() }
+}
+
+/// The coefficient the soil inputs give, and the triangle it makes.
+fn pressure(i: &Inputs) -> Sketch {
+    let h = i.wall.height.max(1.0);
+    let hb = i.wall.backfill.clamp(0.0, h).max(0.1);
+    let phi = i.soil.phi.to_radians();
+    let (k, kname) = match i.soil.lateral {
+        LateralMode::AtRest => (1.0 - phi.sin(), "K0 = 1 − sin φ"),
+        LateralMode::Active => ((std::f64::consts::FRAC_PI_4 - phi / 2.0).tan().powi(2), "Ka = tan²(45° − φ/2)"),
+        LateralMode::EquivalentFluid => (f64::NAN, "EFP from the report"),
+    };
+    let efp = if k.is_finite() { k * i.soil.gamma } else { i.soil.efp };
+    let p = efp * hb;
+    let w = 0.45 * h;
+    let ts = 0.035 * h;
+    let mut items = vec![
+        Item::Region { id: "stem".into(), points: vec![[-0.06 * h, 0.0], [0.0, 0.0], [0.0, h], [-0.06 * h, h]], fill: Fill::Concrete },
+        Item::Region { id: "triangle".into(), points: vec![[0.0, hb], [0.0, 0.0], [w, 0.0]], fill: Fill::Diagram },
+        Item::Dim { id: "hb".into(), a: [0.0, 0.0], b: [0.0, hb], offset: 0.12 * h, text: format!("retained {}", ft_in(hb)), input: Some("/wall/backfill".into()) },
+        note("p", [w + 0.03 * h, 0.03 * h], format!("{} psf", p.round()), ts, Anchor::Start),
+    ];
+    let lines = if k.is_finite() {
+        vec![
+            format!("{kname} = {k:.3}  (φ = {:.0}°)", i.soil.phi),
+            format!("EFP = K·γ = {k:.3} × {:.0} = {efp:.1} pcf", i.soil.gamma),
+        ]
+    } else {
+        vec![format!("{kname}: {efp:.0} pcf")]
+    };
+    for (n, t) in lines.into_iter().enumerate() {
+        items.push(note(&format!("k{n}"), [0.0, -0.1 * h - n as f64 * 1.6 * ts], t, ts, Anchor::Start));
+    }
+    items.push(note("qa", [0.0, -0.1 * h - 2.0 * 1.6 * ts], format!("Allowable bearing {:.0} psf", i.soil.q_allow), ts, Anchor::Start));
+    Sketch { items, warnings: Vec::new() }
+}
+
+/// The added seismic pressure by method: an inverted triangle (Seed–Whitman,
+/// Mononobe–Okabe increment), a resultant at 0.58H (Wood) or a block (report).
+fn seismic(i: &Inputs) -> Sketch {
+    let h = i.wall.height.max(1.0);
+    let hb = i.wall.backfill.clamp(0.0, h).max(0.1);
+    let w = 0.4 * h;
+    let ts = 0.035 * h;
+    let m = i.soil.seismic;
+    let mut items = vec![
+        Item::Region { id: "stem".into(), points: vec![[-0.06 * h, 0.0], [0.0, 0.0], [0.0, h], [-0.06 * h, h]], fill: Fill::Concrete },
+    ];
+    let mut warnings = Vec::new();
+    match m {
+        SeismicMethod::None | SeismicMethod::IncludedInReport => {
+            warnings.push(format!("{}: no added seismic pressure.", m.name()));
+        }
+        SeismicMethod::SeedWhitman | SeismicMethod::MononobeOkabe => {
+            items.push(Item::Region { id: "increment".into(), points: vec![[0.0, 0.0], [0.0, hb], [w, hb]], fill: Fill::Diagram });
+            items.push(Item::Arrow { id: "kh".into(), at: [0.0, 0.6 * hb], dir: [-0.25 * h, 0.0], text: format!("ΔP_AE at 0.6H, k_h = {:.3}", i.soil.kh), input: Some("/soil/kh".into()) });
+        }
+        SeismicMethod::Wood => {
+            items.push(Item::Region { id: "increment".into(), points: vec![[0.0, 0.0], [0.0, hb], [w, hb], [w, 0.0]], fill: Fill::Diagram });
+            items.push(Item::Arrow { id: "kh".into(), at: [0.0, 0.58 * hb], dir: [-0.25 * h, 0.0], text: format!("ΔP_E = k_h γ H² at 0.58H, k_h = {:.3}", i.soil.kh), input: Some("/soil/kh".into()) });
+        }
+        SeismicMethod::ReportPressure | SeismicMethod::ReportUniform => {
+            let p = if m == SeismicMethod::ReportUniform { i.soil.seismic_psf } else { i.soil.seismic_coef * hb };
+            items.push(Item::Region { id: "increment".into(), points: vec![[0.0, 0.0], [0.0, hb], [w, hb], [w, 0.0]], fill: Fill::Diagram });
+            items.push(note("p", [w / 2.0, hb / 2.0], format!("{p:.0} psf"), ts, Anchor::Middle));
+        }
+    }
+    items.push(note("method", [0.0, -0.1 * h], m.name().to_string(), ts, Anchor::Start));
+    if i.soil.inertia {
+        items.push(note("inertia", [0.0, -0.1 * h - 1.6 * ts], "plus the wall's own inertia".into(), ts, Anchor::Start));
+    }
+    Sketch { items, warnings }
+}
+
+/// A cantilever's footing with the forces that tip and slide it.
+fn stability(i: &Inputs) -> Sketch {
+    let mut s = sketch(i);
+    let h = i.wall.height.max(0.5);
+    let b = i.footing.width.max(0.5);
+    let size = h.max(b);
+    let ts = 0.035 * size;
+    let tf = (i.footing.thickness / 12.0).max(0.25);
+    s.items.push(Item::Arrow { id: "pa".into(), at: [b * 0.98, (h + tf) / 3.0 - tf], dir: [-0.18 * size, 0.0], text: "Pa at H/3".into(), input: None });
+    s.items.push(Item::Arrow { id: "friction".into(), at: [b / 2.0, -tf], dir: [0.18 * size, 0.0], text: "friction".into(), input: Some("/cant/friction".into()) });
+    s.items.push(note("fs", [b / 2.0, -tf - 0.22 * size], format!("FS overturning ≥ {:.2}, FS sliding ≥ {:.2}", i.cant.fs_overturning, i.cant.fs_sliding), ts, Anchor::Middle));
+    if i.cant.passive {
+        s.items.push(Item::Arrow { id: "passive".into(), at: [0.0, -tf / 2.0], dir: [0.12 * size, 0.0], text: "passive".into(), input: Some("/cant/passive".into()) });
+    }
+    s
+}
+
+/// A 1 ft strip of the stem in plan: the layers at their covers.
+fn stem_bars(i: &Inputs) -> Sketch {
+    let t = (i.wall.thickness).max(4.0); // in
+    let wd = 12.0;
+    let ts = 0.045 * t.max(wd);
+    let mut items = vec![
+        Item::Region { id: "stem".into(), points: vec![[0.0, 0.0], [wd, 0.0], [wd, t], [0.0, t]], fill: Fill::Concrete },
+        note("soil-face", [wd + 0.6, t], "soil face".into(), ts, Anchor::Start),
+        note("exposed-face", [wd + 0.6, 0.0], "exposed face".into(), ts, Anchor::Start),
+    ];
+    let lay = |l: &crate::rebar::Layer| format!("{} @ {} in", l.bar.label(), crate::rebar::trim(l.spacing));
+    let yi = t - i.wall.cover_inside - i.wall.vert_inside.bar.dia() / 2.0;
+    items.push(Item::Line { a: [0.0, yi], b: [wd, yi], stroke: Stroke::Rebar });
+    items.push(Item::Label { id: "inside".into(), at: [wd / 2.0, yi - 1.2 * ts], text: format!("vertical, soil side {}", lay(&i.wall.vert_inside)), input: Some("/wall/vert_inside".into()) });
+    if i.wall.vert_outside.spacing > 0.0 {
+        let yo = i.wall.cover_outside + i.wall.vert_outside.bar.dia() / 2.0;
+        items.push(Item::Line { a: [0.0, yo], b: [wd, yo], stroke: Stroke::Rebar });
+        items.push(Item::Label { id: "outside".into(), at: [wd / 2.0, yo + 1.2 * ts], text: format!("vertical, exposed side {}", lay(&i.wall.vert_outside)), input: Some("/wall/vert_outside".into()) });
+    }
+    items.push(Item::Dim { id: "t".into(), a: [0.0, 0.0], b: [0.0, t], offset: 1.5, text: format!("t = {} in", crate::rebar::trim(i.wall.thickness)), input: Some("/wall/thickness".into()) });
+    let mut warnings = vec![format!("Horizontal {}; f′c = {:.0} psi, fy = {:.0} psi.", lay(&i.wall.horiz), i.wall.fc, i.wall.fy)];
+    if i.wall.thickness <= 0.0 {
+        warnings.push("Enter a stem thickness.".into());
+    }
+    Sketch { items, warnings }
+}
+
 /// Draw from stored JSON; unreadable input draws nothing.
 /// Line load on top of the stem, plf (the sum of the top load lines).
 fn top_load(i: &Inputs) -> f64 {
@@ -1003,5 +1171,24 @@ mod tests {
         assert_eq!(ft_in(14.0 / 12.0), "1'-2\"");
         assert_eq!(ft_in(8.0 / 12.0), "8\"");
         assert_eq!(ft_in(12.5), "12'-6\"");
+    }
+}
+
+#[cfg(test)]
+mod picture_tests {
+    use super::*;
+
+    #[test]
+    fn every_group_finds_its_picture() {
+        for i in [Inputs::default(), Inputs::cantilever_example()] {
+            let v = views(&i);
+            let value = serde_json::to_value(&i).unwrap();
+            for g in schema().groups.iter().filter(|g| g.applies(&value)) {
+                if let Some(id) = &g.view {
+                    let pic = v.iter().find(|x| &x.id == id);
+                    assert!(pic.is_some(), "{} has no picture {id}", g.id);
+                }
+            }
+        }
     }
 }

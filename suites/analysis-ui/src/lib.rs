@@ -15,6 +15,7 @@ mod history;
 mod page_save;
 mod print;
 mod ratios;
+mod report;
 mod retaining_wall;
 mod seismic_criteria;
 mod site_data_view;

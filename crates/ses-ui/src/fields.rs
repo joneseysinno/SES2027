@@ -10,6 +10,7 @@ mod number_field;
 mod project_select;
 mod text_area;
 mod text_input;
+mod usage;
 
 pub use checkbox::Checkbox;
 pub use cite::Citation;
@@ -20,3 +21,4 @@ pub use number_field::NumberField;
 pub use project_select::ProjectSelect;
 pub use text_area::TextArea;
 pub use text_input::TextInput;
+pub use usage::{InputUse, UseCheck, UseStep, UsageButton, UsagePanel};

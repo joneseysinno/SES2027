@@ -254,6 +254,10 @@ impl Method for RetainingWall {
         describe::sketch_value(input)
     }
 
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        describe::views_value(input)
+    }
+
     /// Soil values go through `Soil::edit` (marks them hand-entered and
     /// keeps the other values' sources); a wall-type switch also switches
     /// the usual earth pressure, as the hand-built screen does.

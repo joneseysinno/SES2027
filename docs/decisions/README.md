@@ -63,3 +63,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0043](0043-concrete-beam-and-lintel.md) | A concrete lintel is the rectangular beam check with opening loads | Accepted 2026-12-10 |
 | [0044](0044-wood-beam-and-header.md) | A wood header is the NDS beam check, one combination at a time | Proposed 2026-12-12 |
 | [0045](0045-special-wall-sheet-refactor.md) | Special wall sheet: geometry, loading and construction pods with minimum reinforcement, cover condition and default boundary extent | Accepted 2026-12-12 |
+| [0046](0046-one-report-audit-and-input-pictures.md) | One report and a multi-reviewer audit sheet for every analysis sheet; printed arithmetic re-checked; a picture in every input pod; input usage graph | Accepted 2026-12-13 |

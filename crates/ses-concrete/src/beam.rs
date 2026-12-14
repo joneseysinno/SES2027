@@ -6,6 +6,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use ses_check::{Check, Step, aci};
+
 use crate::ES;
 use crate::flexure::{RectSection, as_min, phi_mn_rect};
 use crate::rebar::Bar;
@@ -120,6 +122,9 @@ pub struct ConcreteBeamResult {
     pub strain_ok: bool,
     pub shear_ok: bool,
     pub notes: Vec<String>,
+    /// The calculation, step by step, as printed and audited.
+    #[serde(default)]
+    pub steps: Vec<Step>,
 }
 
 /// Immediate deflection of a uniform simple span. Lengths in inches, load in plf.
@@ -226,6 +231,12 @@ fn effective_depth(h: f64, cover: f64, stirrup: Option<Bar>, bar: Bar) -> f64 {
 }
 
 struct Parts {
+    bearing: f64,
+    self_weight: f64,
+    dead_uniform: f64,
+    live: f64,
+    w_peak: f64,
+    x: f64,
     span_in: f64,
     clear_in: f64,
     arching: bool,
@@ -323,6 +334,12 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         0.0
     };
     Ok(Parts {
+        bearing,
+        self_weight,
+        dead_uniform,
+        live,
+        w_peak,
+        x,
         span_in,
         clear_in,
         arching,
@@ -457,6 +474,22 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
         );
     }
 
+    let steps = beam_steps(&StepParts {
+        input,
+        d,
+        as_,
+        parts: &parts,
+        flex: &flex,
+        amin,
+        av,
+        shear: &shear,
+        full: &full,
+        sustained: &sustained,
+        lambda_dt,
+        deflection,
+        limit,
+    });
+
     Ok(ConcreteBeamResult {
         span_in: parts.span_in,
         clear_in: parts.clear_in,
@@ -489,7 +522,277 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
         strain_ok: flex.strain_ok,
         shear_ok: shear.ok,
         notes,
+        steps,
     })
+}
+
+struct StepParts<'a> {
+    input: &'a ConcreteBeamInput,
+    d: f64,
+    as_: f64,
+    parts: &'a Parts,
+    flex: &'a crate::flexure::WhitneyResult,
+    amin: f64,
+    av: f64,
+    shear: &'a crate::shear::OneWayShearResult,
+    full: &'a ImmediateDeflection,
+    sustained: &'a ImmediateDeflection,
+    lambda_dt: f64,
+    deflection: f64,
+    limit: f64,
+}
+
+/// "12,345" for a whole number, else three significant decimals.
+fn g(v: f64) -> String {
+    if v.abs() >= 100.0 {
+        let r = v.round() as i64;
+        let s = r.abs().to_string();
+        let mut out = String::new();
+        for (k, ch) in s.chars().enumerate() {
+            if k > 0 && (s.len() - k) % 3 == 0 {
+                out.push(',');
+            }
+            out.push(ch);
+        }
+        if r < 0 { format!("−{out}") } else { out }
+    } else if v.abs() >= 10.0 {
+        format!("{v:.2}")
+    } else if v.abs() >= 0.1 || v == 0.0 {
+        format!("{v:.3}")
+    } else {
+        format!("{v:.5}")
+    }
+}
+
+fn step(n: &str, title: &str, refs: Vec<ses_check::CodeRef>, formula: &str, subst: String, result: String) -> Step {
+    Step {
+        n: n.into(),
+        title: title.into(),
+        refs,
+        formula: formula.into(),
+        subst,
+        result,
+        check: None,
+        note: String::new(),
+    }
+}
+
+fn checked(mut s: Step, ok: bool, text: String, ratio: f64) -> Step {
+    s.check = Some(Check { ok, text, ratio: ratio.is_finite().then_some(ratio) });
+    s
+}
+
+/// The worked steps: section, loads, flexure, minimum steel, shear and
+/// deflection, each printed so its numbers can be followed (and re-checked).
+fn beam_steps(p: &StepParts) -> Vec<Step> {
+    let i = p.input;
+    let q = p.parts;
+    let mut out = Vec::new();
+    let stirrups = i.stirrup_spacing_in > 0.0 && i.stirrup_legs > 0.0;
+    let ds = if stirrups { i.stirrup.dia() } else { 0.0 };
+    out.push(step(
+        "1",
+        "Section",
+        vec![aci("20.5.1.3", "Specified concrete cover")],
+        "d = h − cover − d_s − d_b/2 ;  A_s = n A_b",
+        format!(
+            "d = {} − {} − {} − {}/2 ;  A_s = {} × {}",
+            g(i.h_in), g(i.cover_in), g(ds), g(i.bar.dia()), g(i.bar_count), g(i.bar.area())
+        ),
+        format!("d = {} in ;  A_s = {} in²", g(p.d), g(p.as_)),
+    ));
+    let span = format!(
+        "L = {} ft = {} in{}",
+        g(i.span_ft),
+        g(q.span_in),
+        if i.lintel { format!("; clear span = {} − {} = {} in", g(q.span_in), g(q.bearing), g(q.clear_in)) } else { String::new() }
+    );
+    let loads = if q.arching {
+        format!(
+            "{span}; arching: w_D = {} plf self-weight; w_t = {} × {}/2 / 12 = {} plf; M_u = 1.2 × ({} × {}²/96 + {} × {}²/144) / 12,000",
+            g(q.self_weight), g(i.wall_psf), g(q.span_in), g(q.w_peak),
+            g(q.dead_uniform), g(q.span_in), g(q.w_peak), g(q.span_in)
+        )
+    } else {
+        format!(
+            "{span}; w_D = {} self + {} wall + {} superimposed = {} plf; w_L = {} plf; M_u = (1.2 × {} + 1.6 × {}) × {}²/96 / 12,000",
+            g(q.self_weight),
+            g(q.dead_uniform - q.self_weight - i.dead_plf.max(0.0)),
+            g(i.dead_plf.max(0.0)),
+            g(q.dead_uniform),
+            g(q.live),
+            g(q.dead_uniform), g(q.live), g(q.span_in)
+        )
+    };
+    out.push(step(
+        "2",
+        "Loads and factored moment",
+        vec![aci("5.3.1", "Load combinations, 1.2D + 1.6L")],
+        if q.arching {
+            "M_u = 1.2 (w_D L²/8 + w_t L²/12) ;  arching per TMS 402 5.2.1.1"
+        } else {
+            "M_u = (1.2 w_D + 1.6 w_L) L²/8"
+        },
+        loads,
+        format!("M_u = {} kip-ft ;  w_u = {} plf (equivalent uniform)", g(q.mu / 12_000.0), g(q.wu)),
+    ));
+    let f = p.flex;
+    let b1 = if f.c > 0.0 { f.a / f.c } else { 0.0 };
+    let ety = i.fy / ES;
+    out.push(checked(
+        step(
+            "3",
+            "Flexural strength",
+            vec![
+                aci("22.2.2.4.1", "Equivalent rectangular stress block"),
+                aci("Table 22.2.2.4.3", "β1"),
+                aci("Table 21.2.2", "φ from net tensile strain"),
+                aci("9.3.3.1", "εt ≥ 0.004 for beams"),
+            ],
+            "a = A_s f_y / (0.85 f′c b) ;  c = a/β_1 ;  ε_t = 0.003 (d − c)/c ;  φM_n = φ A_s f_y (d − a/2)",
+            format!(
+                "a = {} × {} / (0.85 × {} × {}) ;  c = {}/{} ;  ε_t = 0.003 × ({} − {})/{} ;  φM_n = {} × {} × {} × ({} − {}/2) / 12,000",
+                g(p.as_), g(i.fy), g(i.fc), g(i.b_in),
+                g(f.a), g(b1),
+                g(p.d), g(f.c), g(f.c),
+                g(f.phi), g(p.as_), g(i.fy), g(p.d), g(f.a)
+            ),
+            format!(
+                "a = {} in ;  c = {} in ;  ε_t = {} (ε_ty = {}) ;  φ = {} ;  φM_n = {} kip-ft",
+                g(f.a), g(f.c), g(f.et), g(ety), g(f.phi), g(f.phi_mn / 1_000.0)
+            ),
+        ),
+        f.phi_mn > 0.0 && q.mu / 12.0 <= f.phi_mn && f.strain_ok,
+        format!(
+            "M_u = {} ≤ φM_n = {} kip-ft{}",
+            g(q.mu / 12_000.0),
+            g(f.phi_mn / 1_000.0),
+            if f.strain_ok { String::new() } else { "; ε_t below 0.004".into() }
+        ),
+        if f.phi_mn > 0.0 { q.mu / 12.0 / f.phi_mn } else { f64::INFINITY },
+    ));
+    out.push(checked(
+        step(
+            "4",
+            "Minimum flexural steel",
+            vec![aci("9.6.1.2", "A_s,min")],
+            "A_s,min = max(3√f′c, 200) b_w d / f_y",
+            format!(
+                "A_s,min = max(3 × √{}, 200) × {} × {} / {}",
+                g(i.fc), g(i.b_in), g(p.d), g(i.fy)
+            ),
+            format!("A_s,min = {} in²", g(p.amin)),
+        ),
+        p.as_ + 1e-9 >= p.amin,
+        format!("A_s = {} ≥ A_s,min = {} in²", g(p.as_), g(p.amin)),
+        if p.as_ > 0.0 { p.amin / p.as_ } else { f64::INFINITY },
+    ));
+    let sh = p.shear;
+    let root = i.fc.sqrt();
+    let vc_text = if sh.equation_a {
+        format!("V_c = 2 × 1.0 × √{} × {} × {} / 1,000", g(i.fc), g(i.b_in), g(p.d))
+    } else {
+        format!(
+            "V_c = min(8 × {} × {}^(1/3), 5) × √{} × {} × {} / 1,000",
+            g(sh.lambda_s), g(sh.rho_w), g(i.fc), g(i.b_in), g(p.d)
+        )
+    };
+    let vs_text = if p.av > 0.0 {
+        format!(" ;  V_s = {} × {} × {} / {} / 1,000", g(p.av), g(i.fy), g(p.d), g(i.stirrup_spacing_in))
+    } else {
+        String::new()
+    };
+    out.push(checked(
+        step(
+            "5",
+            "One-way shear",
+            vec![
+                aci("9.4.3.2", "Critical section at d from the support face"),
+                aci("Table 22.5.5.1", "V_c for nonprestressed members"),
+                aci("22.5.8.5.3", "V_s = A_v f_yt d / s"),
+                aci("Table 9.6.3.3", "A_v,min"),
+            ],
+            if sh.equation_a {
+                "V_c = 2λ√f′c b_w d (A_v ≥ A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)"
+            } else {
+                "V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d (A_v < A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)"
+            },
+            format!(
+                "x = {}/2 + {} = {} in from the support center; {}{}",
+                g(q.bearing), g(p.d), g(q.x), vc_text, vs_text
+            ),
+            format!(
+                "V_u = {} kip ;  V_c = {} kip ;  V_s = {} kip ;  φV_n = {} kip (5√f′c b_w d = {} kip)",
+                g(q.vu / 1_000.0), g(sh.vc / 1_000.0), g(sh.vs / 1_000.0), g(sh.phi_vn / 1_000.0),
+                g(5.0 * root * i.b_in * p.d / 1_000.0)
+            ),
+        ),
+        sh.ok,
+        format!("V_u = {} ≤ φV_n = {} kip", g(q.vu / 1_000.0), g(sh.phi_vn / 1_000.0)),
+        sh.ratio,
+    ));
+    let fl = p.full;
+    out.push(step(
+        "6",
+        "Section properties for deflection",
+        vec![
+            aci("19.2.2.1", "E_c = w_c^1.5 33√f′c"),
+            aci("19.2.3.1", "f_r = 7.5λ√f′c"),
+            aci("Table 24.2.3.5", "Effective moment of inertia I_e"),
+        ],
+        "E_c = 150^1.5 × 33√f′c ;  f_r = 7.5√f′c ;  I_g = b h³/12 ;  M_cr = f_r I_g / (h/2) ;  n = E_s/E_c ;  c = nρd (√(1 + 2/(nρ)) − 1) ;  I_cr = b c³/3 + n A_s (d − c)²",
+        format!(
+            "E_c = 150^1.5 × 33 × √{} ;  f_r = 7.5 × √{} ;  I_g = {} × {}³/12 ;  M_cr = {} × {} / ({}/2) ;  n = 29,000,000 / {}",
+            g(i.fc), g(i.fc), g(i.b_in), g(i.h_in), g(fl.fr), g(fl.ig), g(i.h_in), g(fl.ec)
+        ),
+        format!(
+            "E_c = {} psi ;  f_r = {} psi ;  I_g = {} in⁴ ;  M_cr = {} lb-in ;  n = {} ;  c = {} in ;  I_cr = {} in⁴",
+            g(fl.ec), g(fl.fr), g(fl.ig), g(fl.mcr), g(fl.n), g(fl.c), g(fl.icr)
+        ),
+    ));
+    let ie_text = |d: &ImmediateDeflection| {
+        if d.ma <= 2.0 / 3.0 * d.mcr || d.icr <= 0.0 {
+            format!("M_a = {} ≤ ⅔M_cr, so I_e = I_g = {} in⁴", g(d.ma), g(d.ig))
+        } else {
+            format!(
+                "I_e = {} / (1 − (⅔ × {} / {})² × (1 − {}/{})) = {} in⁴",
+                g(d.icr), g(d.mcr), g(d.ma), g(d.icr), g(d.ig), g(d.ie)
+            )
+        }
+    };
+    let ec = fl.ec;
+    out.push(checked(
+        step(
+            "7",
+            "Deflection",
+            vec![
+                aci("Table 24.2.3.5", "Effective moment of inertia"),
+                aci("24.2.4.1.3", "Time-dependent factor ξ = 2.0 at five years"),
+                aci("Table 24.2.2", "Maximum permissible calculated deflections"),
+            ],
+            "I_e = I_cr / (1 − (⅔M_cr/M_a)² (1 − I_cr/I_g)) ;  Δ = 5 w L⁴ / (384 E_c I_e) ;  Δ_total = Δ_D+L + λ_Δ Δ_D ;  limit L/240",
+            format!(
+                "service: {} ;  Δ_D+L = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  sustained: {} ;  Δ_D = 5 × {}/12 × {}⁴ / (384 × {} × {}) ;  λ_Δ = 2/(1 + 50 × 0) = {}",
+                ie_text(fl),
+                g(q.w_service), g(q.span_in), g(ec), g(fl.ie),
+                ie_text(p.sustained),
+                g(q.w_sustained), g(q.span_in), g(p.sustained.ec), g(p.sustained.ie),
+                g(p.lambda_dt)
+            ),
+            format!(
+                "Δ_D+L = {} in ;  Δ_D = {} in ;  Δ_total = {} + {} × {} = {} in ;  L/240 = {} in",
+                g(fl.immediate_in),
+                g(p.sustained.immediate_in),
+                g(fl.immediate_in), g(p.lambda_dt), g(p.sustained.immediate_in),
+                g(p.deflection),
+                g(p.limit)
+            ),
+        ),
+        p.deflection <= p.limit,
+        format!("Δ_total = {} ≤ L/240 = {} in", g(p.deflection), g(p.limit)),
+        if p.limit > 0.0 { p.deflection / p.limit } else { f64::INFINITY },
+    ));
+    out
 }
 
 #[cfg(test)]

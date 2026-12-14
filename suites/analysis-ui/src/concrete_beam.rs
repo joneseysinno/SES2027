@@ -9,7 +9,8 @@ use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc_ui::CalcForm;
 use ses_ui::{
-    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_sheet,
+    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_principal,
+    use_sheet,
 };
 use suite_analysis::dto::RunDto;
 
@@ -17,7 +18,10 @@ use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
-use super::result_views::{AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips};
+use super::report::{SheetDoc, work_steps};
+use super::result_views::{
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
+};
 
 const REVIEW_NOTICE: &str = "Chapter 9 provisions on this sheet are flagged until they are checked against a printed ACI 318-19. The equations are our own; they are not the code text.";
 
@@ -89,6 +93,14 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
     let preview_error = preview().err();
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
+    let work = live_result.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
+    let engineer = use_principal().name;
+    let doc = SheetDoc::new(&ConcreteBeamCalc, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
+        .governing(gov.clone(), None)
+        .steps(work.clone())
+        .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
+        .linked(save.locked())
+        .engineer(&engineer);
 
     let on_commit = {
         let save = save.clone();
@@ -124,6 +136,7 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                 value: serde_json::to_value(&i).unwrap_or_default(),
                 governing: gov,
                 views: views(&i),
+                steps: work.clone(),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     ConcreteBeamCalc.edit(&mut v, &path, val);
@@ -142,13 +155,19 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                 PrintCommand {
                     on_print: {
                         let live = live_result.clone();
-                        let chips = ratio_chips.clone();
-                        let title = (save.title)();
+                        let doc = doc.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&report_html(&title, &result, &chips));
+                                print_html(&doc.report(|rep| {
+                                    rep.h2("Summary");
+                                    rep.kv(&summary_rows(&result));
+                                }));
                             }
                         }
+                    },
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
                     },
                 }
             },
@@ -162,6 +181,11 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                     }
                 }
             }
+            if !work.is_empty() {
+                Pod { collapsible: true, stack: true, title: "How it is checked",
+                    Wide { StepList { steps: work.clone() } }
+                }
+            }
         }
     }
 }
@@ -170,16 +194,12 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
 fn BeamResult(result: ConcreteBeamResult, chips: Vec<RatioChip>) -> Element {
     let passes = chips.iter().all(|c| c.ok);
     rsx! {
+        Verdict { passes: Some(passes) }
+        RatioChips { chips }
+        KeyValue { rows: summary_rows(&result) }
         for note in result.notes.iter() {
             Banner { tone: Tone::Info, message: note.clone() }
         }
-        div { class: "verdict",
-            span { class: if passes { "result-pass" } else { "result-fail" },
-                if passes { "PASSES" } else { "FAILS" }
-            }
-        }
-        RatioChips { chips }
-        KeyValue { rows: summary_rows(&result) }
     }
 }
 
@@ -214,34 +234,4 @@ fn summary_rows(r: &ConcreteBeamResult) -> Vec<(String, String)> {
             if r.deep { "Yes".into() } else { "No".into() },
         ),
     ]
-}
-
-fn report_html(title: &str, r: &ConcreteBeamResult, chips: &[RatioChip]) -> String {
-    let rows = summary_rows(r)
-        .into_iter()
-        .map(|(k, v)| format!("<tr><td>{}</td><td>{}</td></tr>", escape(&k), escape(&v)))
-        .collect::<String>();
-    let notes = r
-        .notes
-        .iter()
-        .map(|n| format!("<li>{}</li>", escape(n)))
-        .collect::<String>();
-    let chips = chips
-        .iter()
-        .map(|c| format!("<li>{} {}</li>", escape(&c.label), c.percent()))
-        .collect::<String>();
-    format!(
-        "<html><head><meta charset=\"utf-8\"><title>{}</title></head><body><h1>{}</h1><ul>{}</ul><table>{}</table><ul>{}</ul></body></html>",
-        escape(title),
-        escape(title),
-        chips,
-        rows,
-        notes
-    )
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
 }

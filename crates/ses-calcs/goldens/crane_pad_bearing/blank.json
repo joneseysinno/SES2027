@@ -1,6 +1,6 @@
 {
   "method": "crane_pad_bearing",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "input": {
     "allowable_pressure_psf": 4000.0,
     "outrigger_reaction_kips": 60.0,
@@ -92,6 +92,52 @@
       "demand_capacity_ratio": 0.9375,
       "min_square_pad_side_ft": 3.872983346207417,
       "passes": true,
+      "steps": [
+        {
+          "check": null,
+          "formula": "A = L × W",
+          "n": "1",
+          "note": "",
+          "refs": [],
+          "result": "A = 16.00 ft²",
+          "subst": "A = 4.00 × 4.00",
+          "title": "Contact area"
+        },
+        {
+          "check": null,
+          "formula": "P = R + W_pad",
+          "n": "2",
+          "note": "",
+          "refs": [],
+          "result": "P = 60.00 kip",
+          "subst": "P = 60.00 + 0.00",
+          "title": "Load on the ground"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.9375,
+            "text": "q = 3750 psf ≤ q_a = 4000 psf"
+          },
+          "formula": "q = P / A ≤ q_a",
+          "n": "3",
+          "note": "",
+          "refs": [],
+          "result": "q = 3750 psf ;  ratio = 0.938",
+          "subst": "q = 60.00 × 1,000 / 16.00 ;  ratio = 3750 / 4000",
+          "title": "Bearing pressure against the allowable"
+        },
+        {
+          "check": null,
+          "formula": "B = √(P / q_a)",
+          "n": "4",
+          "note": "With the pad's own weight held at the entered value.",
+          "refs": [],
+          "result": "B = 3.87 ft",
+          "subst": "B = √(60.00 × 1,000 / 4000)",
+          "title": "Smallest square pad"
+        }
+      ],
       "total_load_kips": 60.0
     },
     "governing": [

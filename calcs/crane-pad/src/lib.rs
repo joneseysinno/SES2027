@@ -3,13 +3,16 @@
 //! Thin wrapper around [`ses_soil::bearing`] that keeps the stored calculator
 //! id and wire types stable.
 
+mod describe;
 mod form;
+
+pub use describe::{schema, views};
 
 pub use form::parse_crane_pad;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ses_check::CalcError;
+use ses_check::{CalcError, Check, Step};
 use ses_soil::{BearingInput, evaluate_bearing};
 
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
@@ -58,6 +61,9 @@ pub struct CranePadResult {
     /// The smallest square pad that would bring the ratio to 1.0, feet.
     pub min_square_pad_side_ft: f64,
     pub assumptions: Vec<String>,
+    /// The calculation, step by step, as printed and audited.
+    #[serde(default)]
+    pub steps: Vec<Step>,
 }
 
 pub fn evaluate_crane_pad(input: &CranePadInput) -> Result<CranePadResult, CalcError> {
@@ -75,6 +81,7 @@ pub fn evaluate_crane_pad(input: &CranePadInput) -> Result<CranePadResult, CalcE
         demand_capacity_ratio: r.demand_capacity_ratio,
         passes: r.passes,
         min_square_pad_side_ft: r.min_square_side_ft,
+        steps: steps(input, &r),
         assumptions: vec![
             "Pressure is uniform over the full pad area (rigid pad, load at the centroid).".into(),
             "The reaction is the factored-as-entered vertical load; no dynamic or impact amplification is added.".into(),
@@ -82,6 +89,72 @@ pub fn evaluate_crane_pad(input: &CranePadInput) -> Result<CranePadResult, CalcE
             "Pad bending, punching, and settlement are not checked.".into(),
         ],
     })
+}
+
+fn s(n: &str, title: &str, formula: &str, subst: String, result: String) -> Step {
+    Step {
+        n: n.into(),
+        title: title.into(),
+        refs: Vec::new(),
+        formula: formula.into(),
+        subst,
+        result,
+        check: None,
+        note: String::new(),
+    }
+}
+
+/// Area, load, pressure and the check, with the smallest square pad.
+fn steps(i: &CranePadInput, r: &ses_soil::BearingResult) -> Vec<Step> {
+    let mut ratio = s(
+        "3",
+        "Bearing pressure against the allowable",
+        "q = P / A ≤ q_a",
+        format!(
+            "q = {:.2} × 1,000 / {:.2} ;  ratio = {:.0} / {:.0}",
+            r.total_load_kips, r.area_sf, r.applied_pressure_psf, i.allowable_pressure_psf
+        ),
+        format!(
+            "q = {:.0} psf ;  ratio = {:.3}",
+            r.applied_pressure_psf, r.demand_capacity_ratio
+        ),
+    );
+    ratio.check = Some(Check {
+        ok: r.passes,
+        text: format!(
+            "q = {:.0} psf {} q_a = {:.0} psf",
+            r.applied_pressure_psf,
+            if r.passes { "≤" } else { ">" },
+            i.allowable_pressure_psf
+        ),
+        ratio: r.demand_capacity_ratio.is_finite().then_some(r.demand_capacity_ratio),
+    });
+    let mut side = s(
+        "4",
+        "Smallest square pad",
+        "B = √(P / q_a)",
+        format!("B = √({:.2} × 1,000 / {:.0})", r.total_load_kips, i.allowable_pressure_psf),
+        format!("B = {:.2} ft", r.min_square_side_ft),
+    );
+    side.note = "With the pad's own weight held at the entered value.".into();
+    vec![
+        s(
+            "1",
+            "Contact area",
+            "A = L × W",
+            format!("A = {:.2} × {:.2}", i.pad_length_ft, i.pad_width_ft),
+            format!("A = {:.2} ft²", r.area_sf),
+        ),
+        s(
+            "2",
+            "Load on the ground",
+            "P = R + W_pad",
+            format!("P = {:.2} + {:.2}", i.outrigger_reaction_kips, i.pad_self_weight_kips),
+            format!("P = {:.2} kip", r.total_load_kips),
+        ),
+        ratio,
+        side,
+    ]
 }
 
 /// The bearing ratio the page header shows and QC reads.
@@ -105,7 +178,7 @@ impl Method for CranePad {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::legacy(VERSION)
+        MethodVersion::new(VERSION as u16, 1, 0)
     }
 
     /// Inputs that can read the project's shared criteria values.
@@ -116,6 +189,14 @@ impl Method for CranePad {
             ses_calc::LinkField::new("/allowable_pressure_psf", "Allowable bearing", "soil.bearing_allowable", "psf").manual(),
         ];
         LINKS
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        describe::views(input)
     }
 
     fn blank(&self) -> Value {

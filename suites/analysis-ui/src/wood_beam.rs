@@ -10,9 +10,12 @@ use calc_members::wood_beam::{
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
+use ses_calc::work::WorkStep;
 use ses_calc_ui::{CalcForm, SketchView};
+use ses_report::svg::sketch_html;
 use ses_ui::{
-    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_sheet,
+    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_principal,
+    use_sheet,
 };
 use suite_analysis::dto::RunDto;
 
@@ -20,26 +23,12 @@ use super::history::HistoryRestore;
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
-use super::result_views::{AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips};
+use super::report::SheetDoc;
+use super::result_views::{
+    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+};
 
 const REVIEW_NOTICE: &str = "Sawn lumber and glulam reference values are typed from the NDS Supplement, and SCL values are generic grades from maker literature. Check them against the printed tables and the evaluation report of the product specified.";
-
-const STYLE: &str = r#"
-.wb-table { border-collapse: collapse; width: 100%; font-size: 13px; }
-.wb-table th, .wb-table td { padding: 4px 8px; border-bottom: 1px solid var(--line, #ddd); text-align: right; }
-.wb-table th:first-child, .wb-table td:first-child, .wb-table .wb-left { text-align: left; }
-.wb-table tr.wb-gov td { font-weight: 600; }
-.wb-step { padding: 8px 0; border-bottom: 1px solid var(--line, #eee); }
-.wb-step h4 { margin: 0 0 4px 0; font-size: 14px; }
-.wb-step .wb-formula { font-family: var(--mono, monospace); font-size: 13px; }
-.wb-step .wb-subst { font-size: 13px; opacity: 0.85; }
-.wb-step .wb-result { font-size: 13px; font-weight: 600; }
-.wb-step .wb-cites { font-size: 12px; opacity: 0.7; }
-"#;
-
-fn ratio_class(r: f64) -> &'static str {
-    if r > 1.0 { "ff-bad" } else { "ff-ok" }
-}
 
 #[component]
 pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
@@ -108,6 +97,18 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
     let options = use_memo(move || size_options(&inp()));
+    let work: Vec<WorkStep> = live_result.as_ref().map(work_steps).unwrap_or_default();
+    let engineer = use_principal().name;
+    let doc = {
+        let input = serde_json::to_value(&i).unwrap_or_default();
+        let g = live_result.as_ref().map(governing).unwrap_or_default();
+        SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
+            .governing(g, live_result.as_ref().map(|r| r.passes))
+            .steps(work.clone())
+            .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
+            .linked(save.locked())
+            .engineer(&engineer)
+    };
 
     let on_commit = {
         let save = save.clone();
@@ -115,7 +116,6 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     };
 
     rsx! {
-        style { {STYLE} }
         Page {
             leading: rsx! { AnalysisTitle { save: save.clone() } },
             center: rsx! { RatioChips { chips: ratio_chips.clone() } },
@@ -144,6 +144,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 value: serde_json::to_value(&i).unwrap_or_default(),
                 governing: gov,
                 views: views(&i),
+                steps: work.clone(),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodBeamCalc.edit(&mut v, &path, val);
@@ -162,13 +163,17 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 PrintCommand {
                     on_print: {
                         let live = live_result.clone();
-                        let chips = ratio_chips.clone();
-                        let title = (save.title)();
+                        let doc = doc.clone();
+                        let i = i.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&report_html(&title, &result, &chips));
+                                print_html(&doc.report(|r| report_body(r, &i, &result)));
                             }
                         }
+                    },
+                    on_audit: {
+                        let doc = doc.clone();
+                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
                     },
                 }
             },
@@ -193,7 +198,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                     Wide { ReactionTable { result: result.clone() } }
                 }
                 Pod { collapsible: true, stack: true, title: "How it is checked",
-                    Wide { StepList { result: result.clone() } }
+                    Wide { StepList { steps: work.clone() } }
                 }
             }
             Pod { collapsible: true, stack: true, title: "Sizing table",
@@ -218,14 +223,8 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
 
 #[component]
 fn BeamVerdict(result: WoodBeamResult, chips: Vec<RatioChip>) -> Element {
-    let passes = result.passes;
     rsx! {
-        div { class: "verdict",
-            span { class: if passes { "result-pass" } else { "result-fail" },
-                if passes { "PASSES" } else { "FAILS" }
-            }
-            span { " {result.section.label}" }
-        }
+        Verdict { passes: Some(result.passes), subject: result.section.label.clone() }
         RatioChips { chips }
         KeyValue { rows: summary_rows(&result) }
         for (k, note) in result.notes.iter().enumerate() {
@@ -236,47 +235,50 @@ fn BeamVerdict(result: WoodBeamResult, chips: Vec<RatioChip>) -> Element {
 
 #[component]
 fn ComboTable(result: WoodBeamResult) -> Element {
+    let (head, rows, strong) = combo_rows(&result);
     rsx! {
-        table { class: "wb-table",
-            thead { tr {
-                th { "Combination" } th { "CD" } th { "CL" } th { "M, ft·lb" } th { "Bending" }
-                th { "V at d, lb" } th { "Shear" } th { "R max, lb" }
-            } }
-            tbody {
-                for c in result.combos.iter() {
-                    tr { key: "{c.name}", class: if c.name == result.governing_combo { "wb-gov" } else { "" },
-                        td { "{c.name}" }
-                        td { "{c.cd:.2}" }
-                        td { "{c.cl:.3}" }
-                        td { {n0(c.m)} }
-                        td { class: ratio_class(c.bending_ratio), title: format!("fb {} / Fb′ {} psi", n0(c.fb_actual), n0(c.fb_adj)), {pct(c.bending_ratio)} }
-                        td { {n0(c.v_design)} }
-                        td { class: ratio_class(c.shear_ratio), title: format!("fv {} / Fv′ {} psi", n0(c.fv_actual), n0(c.fv_adj)), {pct(c.shear_ratio)} }
-                        td { {n0(c.r_left.max(c.r_right))} }
-                    }
-                }
-            }
-        }
+        ResultTable { head, rows, strong }
         p { class: "muted",
             "Each combination uses the load duration factor of its shortest load (NDS Table 2.3.2): a dead-only check at 0.9 can govern a heavily dead-loaded beam even though its load is smaller."
         }
     }
 }
 
+fn combo_rows(r: &WoodBeamResult) -> (Vec<String>, Vec<Vec<String>>, Option<usize>) {
+    let head = ["Combination", "CD", "CL", "M, ft·lb", "fb / Fb′", "V at d, lb", "fv / Fv′", "R max, lb"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let rows = r
+        .combos
+        .iter()
+        .map(|c| {
+            vec![
+                c.name.clone(),
+                format!("{:.2}", c.cd),
+                format!("{:.3}", c.cl),
+                n0(c.m),
+                pct(c.bending_ratio),
+                n0(c.v_design),
+                pct(c.shear_ratio),
+                n0(c.r_left.max(c.r_right)),
+            ]
+        })
+        .collect();
+    let strong = r.combos.iter().position(|c| c.name == r.governing_combo);
+    (head, rows, strong)
+}
+
+fn reaction_rows(r: &WoodBeamResult) -> Vec<Vec<String>> {
+    r.reactions.iter().map(|x| vec![x.case.clone(), n0(x.left), n0(x.right)]).collect()
+}
+
 #[component]
 fn ReactionTable(result: WoodBeamResult) -> Element {
     rsx! {
-        table { class: "wb-table",
-            thead { tr { th { "Case" } th { "Left, lb" } th { "Right, lb" } } }
-            tbody {
-                for r in result.reactions.iter() {
-                    tr { key: "{r.case}",
-                        td { "{r.case}" }
-                        td { {n0(r.left)} }
-                        td { {n0(r.right)} }
-                    }
-                }
-            }
+        ResultTable {
+            head: vec!["Case".to_string(), "Left, lb".to_string(), "Right, lb".to_string()],
+            rows: reaction_rows(&result),
         }
         p { class: "muted",
             "Unfactored, by case, for the post, king/trimmer, or footing below: each check below applies its own combinations."
@@ -284,23 +286,19 @@ fn ReactionTable(result: WoodBeamResult) -> Element {
     }
 }
 
-#[component]
-fn StepList(result: WoodBeamResult) -> Element {
-    rsx! {
-        for (k, s) in result.steps.iter().enumerate() {
-            div { key: "{k}", class: "wb-step",
-                h4 { "{k + 1}. {s.title}" }
-                div { class: "wb-formula", "{s.formula}" }
-                div { class: "wb-subst", "{s.subst}" }
-                div { class: "wb-result", "{s.result}" }
-                if !s.cites.is_empty() {
-                    div { class: "wb-cites",
-                        {s.cites.iter().map(|c| format!("NDS {} {}", c.loc, c.title)).collect::<Vec<_>>().join(" · ")}
-                    }
-                }
-            }
-        }
-    }
+/// The method's steps in the shape every sheet shows.
+fn work_steps(r: &WoodBeamResult) -> Vec<WorkStep> {
+    r.steps
+        .iter()
+        .map(|s| WorkStep {
+            title: s.title.clone(),
+            formula: s.formula.clone(),
+            subst: s.subst.clone(),
+            result: s.result.clone(),
+            refs: s.cites.iter().map(|c| format!("NDS 2024 {} — {}", c.loc, c.title)).collect(),
+            ..Default::default()
+        })
+        .collect()
 }
 
 #[component]
@@ -310,14 +308,14 @@ fn SizingTable(
     on_use: EventHandler<SizeOption>,
 ) -> Element {
     rsx! {
-        table { class: "wb-table",
-            thead { tr { th { "Family" } th { class: "wb-left", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } } }
+        table { class: "rs-table",
+            thead { tr { th { "Family" } th { class: "l", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } } }
             tbody {
                 for (k, o) in options.iter().enumerate() {
                     tr { key: "{k}",
                         td { "{o.family}" }
-                        td { class: "wb-left", "{o.label}" }
-                        td { class: ratio_class(o.ratio), {pct(o.ratio)} }
+                        td { class: "l", "{o.label}" }
+                        td { class: if o.ratio > 1.0 { "bad" } else { "ok" }, {pct(o.ratio)} }
                         td { "{o.governs}" }
                         td { "{o.weight_plf:.1}" }
                         td {
@@ -397,52 +395,17 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
     rows
 }
 
-fn report_html(title: &str, r: &WoodBeamResult, chips: &[RatioChip]) -> String {
-    let rows = summary_rows(r)
-        .into_iter()
-        .map(|(k, v)| format!("<tr><td>{}</td><td>{}</td></tr>", escape(&k), escape(&v)))
-        .collect::<String>();
-    let combos = r
-        .combos
-        .iter()
-        .map(|c| {
-            format!(
-                "<tr><td>{}</td><td>{:.2}</td><td>{:.3}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                escape(&c.name), c.cd, c.cl, n0(c.m), pct(c.bending_ratio), n0(c.v_design), pct(c.shear_ratio)
-            )
-        })
-        .collect::<String>();
-    let reactions = r
-        .reactions
-        .iter()
-        .map(|x| format!("<tr><td>{}</td><td>{}</td><td>{}</td></tr>", escape(&x.case), n0(x.left), n0(x.right)))
-        .collect::<String>();
-    let steps = r
-        .steps
-        .iter()
-        .enumerate()
-        .map(|(k, s)| {
-            format!(
-                "<h3>{}. {}</h3><p><code>{}</code><br>{}<br><b>{}</b></p>",
-                k + 1, escape(&s.title), escape(&s.formula), escape(&s.subst), escape(&s.result)
-            )
-        })
-        .collect::<String>();
-    let notes = r.notes.iter().map(|n| format!("<li>{}</li>", escape(n))).collect::<String>();
-    let chips = chips
-        .iter()
-        .map(|c| format!("<li>{} {}</li>", escape(&c.label), c.percent()))
-        .collect::<String>();
-    format!(
-        "<html><head><meta charset=\"utf-8\"><title>{t}</title></head><body><h1>{t}</h1><h2>{v}</h2><ul>{chips}</ul>\
-         <table>{rows}</table><h2>Load combinations (ASD)</h2><table><tr><th>Combination</th><th>CD</th><th>CL</th><th>M, ft·lb</th><th>Bending</th><th>V at d, lb</th><th>Shear</th></tr>{combos}</table>\
-         <h2>Reactions by case</h2><table><tr><th>Case</th><th>Left, lb</th><th>Right, lb</th></tr>{reactions}</table>\
-         <h2>Calculation</h2>{steps}<ul>{notes}</ul></body></html>",
-        t = escape(title),
-        v = if r.passes { format!("{}: PASSES", escape(&r.section.label)) } else { format!("{}: FAILS", escape(&r.section.label)) },
-    )
-}
-
-fn escape(s: &str) -> String {
-    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+/// The sheet's own part of the report: the summary, the diagrams, every
+/// combination and the reactions. Inputs and steps are added by `SheetDoc`.
+fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult) {
+    rep.h2("Summary");
+    rep.kv(&summary_rows(r));
+    rep.h2("Shear, moment, and deflection");
+    rep.raw(&format!(r#"<div class="fig">{}</div>"#, sketch_html(&diagrams(i, Some(r)))));
+    rep.h2("Load combinations (ASD)");
+    let (head, rows, strong) = combo_rows(r);
+    let head: Vec<&str> = head.iter().map(String::as_str).collect();
+    rep.table(&head, &rows, strong);
+    rep.h2("Reactions by case (unfactored)");
+    rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
 }

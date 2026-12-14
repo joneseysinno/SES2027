@@ -34,7 +34,7 @@ impl Method for ConcreteBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        MethodVersion::new(1, 1, 0)
     }
 
     fn links(&self) -> &'static [LinkField] {
