@@ -94,6 +94,13 @@ pub fn criteria_values_in(c: &DesignCriteria, frame: &Frame) -> Vec<CriteriaValu
             .filter_map(from_line),
     );
     out.extend(
+        crate::building_criteria::building_criteria(c, frame)
+            .pods
+            .iter()
+            .flat_map(|p| &p.lines)
+            .filter_map(from_line),
+    );
+    out.extend(
         crate::geometry::geometry_lines(&c.building)
             .iter()
             .flat_map(|p| &p.lines)

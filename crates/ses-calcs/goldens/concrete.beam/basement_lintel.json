@@ -37,7 +37,7 @@
       "d_in": 5.875,
       "deep": false,
       "deep_ratio": 0.2993130520117762,
-      "deflection_in": 0.2335878399655923,
+      "deflection_in": 0.23358783996559226,
       "deflection_limit_in": 0.42458333333333337,
       "deflection_ratio": 0.5501578173870671,
       "et": 0.013182871093750001,
@@ -55,9 +55,9 @@
       ],
       "phi_flexure": 0.9,
       "phi_mn_kip_ft": 9.741827386692382,
-      "phi_vn_kip": 3.5266827139509798,
+      "phi_vn_kip": 3.5266827139509807,
       "shear_ok": true,
-      "shear_ratio": 0.7489743802443791,
+      "shear_ratio": 0.7489743802443789,
       "span_in": 101.9,
       "steel_ratio": 0.37330729166666665,
       "steps": [
@@ -158,7 +158,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.7489743802443791,
+            "ratio": 0.7489743802443789,
             "text": "V_u = 2.641 ≤ φV_n = 3.527 kip"
           },
           "formula": "V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d (A_v < A_v,min) ;  V_s = A_v f_yt d / s ;  φV_n = 0.75 (V_c + V_s)",
@@ -259,7 +259,7 @@
       ],
       "strain_ok": true,
       "strain_ratio": 0.3034240395399451,
-      "vc_kip": 4.702243618601306,
+      "vc_kip": 4.702243618601307,
       "vs_kip": 0.0,
       "vu_kip": 2.641395,
       "wu_plf": 703.2
@@ -272,7 +272,7 @@
       },
       {
         "label": "Shear",
-        "ratio": 0.7489743802443791,
+        "ratio": 0.7489743802443789,
         "ok": true
       },
       {

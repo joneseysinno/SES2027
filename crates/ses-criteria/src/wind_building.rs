@@ -162,7 +162,7 @@ pub fn wind_height(b: &Block) -> f64 {
 pub fn wind_building(c: &DesignCriteria, frame: &Frame) -> WindBuildingSheet {
     let mut out = WindBuildingSheet::default();
     if c.building.blocks.is_empty() {
-        out.notes.push("Enter the building on Building geometry to get wind pressures and forces.".into());
+        out.notes.push("Draw the building in Drafting (Building parts) to get wind pressures and forces.".into());
         return out;
     }
     let w = &c.wind_site;

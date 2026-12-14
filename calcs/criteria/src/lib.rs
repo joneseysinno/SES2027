@@ -6,7 +6,7 @@
 use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
-    DesignCriteria, BUILDING_LOADS_ID, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
+    DesignCriteria, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
     WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
@@ -62,9 +62,17 @@ criteria_calc!(
 criteria_calc!(
     GeometryCriteriaCalc,
     GEOMETRY_ID,
-    "Building geometry",
-    "The building as plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
+    "Building parts",
+    "Kept for older links; the building is drawn in Drafting. The building as plan blocks (size, eave height, roof form, parapet). Where a high roof meets a lower one the step is found from the blocks and drawn; roof snow, wind and seismic sheets read these numbers.",
     evaluate_geometry
+);
+
+criteria_calc!(
+    BuildingCriteriaCalc,
+    BUILDING_CRITERIA_ID,
+    "Building criteria",
+    "Project-wide building criteria: stories, occupancy, construction type, roof and floor diaphragm flexibility, the seismic force-resisting system from Table 12.2-1 (R, Ω0, Cd and the height limit for the project's SDC), and framing. Geometry is drawn in Drafting and read back here.",
+    evaluate_building_criteria
 );
 
 criteria_calc!(

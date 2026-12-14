@@ -19,6 +19,7 @@ use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
 };
+use super::building_criteria::BuildingCriteriaWorkbench;
 use super::geometry_criteria::GeometryCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
@@ -291,8 +292,13 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         | ses_criteria::WIND_SITE_ID => {
             rsx! { SiteCriteriaWorkbench {} }
         }
+        // Older links to Building geometry open the parts editor, which now
+        // lives under Drafting (ADR 0047).
         ses_criteria::GEOMETRY_ID => {
             rsx! { GeometryCriteriaWorkbench {} }
+        }
+        ses_criteria::BUILDING_CRITERIA_ID => {
+            rsx! { BuildingCriteriaWorkbench {} }
         }
         ses_criteria::SNOW_ID => {
             rsx! { SnowCriteriaWorkbench {} }

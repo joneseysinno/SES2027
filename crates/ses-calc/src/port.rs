@@ -117,6 +117,11 @@ pub struct LinkField {
     /// for inputs that usually differ from the project value, such as a
     /// crane pad's bearing on temporary mats.
     pub auto: bool,
+    /// Not empty for a link to a project *pick* (ADR 0047): `concept` is
+    /// then the criterion id (`roof_diaphragm`) and each pair maps one of
+    /// its options to the input's own choice id (`semi_rigid` ->
+    /// `envelope`). An option with no pair leaves the input as typed.
+    pub choices: &'static [(&'static str, &'static str)],
 }
 
 impl LinkField {
@@ -132,7 +137,35 @@ impl LinkField {
             concept,
             unit,
             auto: true,
+            choices: &[],
         }
+    }
+
+    /// A choice input that follows a project pick: `criterion` is a
+    /// criteria library id, `choices` maps its options to the input's.
+    pub const fn pick(
+        path: &'static str,
+        label: &'static str,
+        criterion: &'static str,
+        choices: &'static [(&'static str, &'static str)],
+    ) -> Self {
+        Self {
+            path,
+            label,
+            concept: criterion,
+            unit: "",
+            auto: true,
+            choices,
+        }
+    }
+
+    pub const fn is_pick(&self) -> bool {
+        !self.choices.is_empty()
+    }
+
+    /// The input's choice for `option` of the linked pick.
+    pub fn choice_for(&self, option: &str) -> Option<&'static str> {
+        self.choices.iter().find(|(o, _)| *o == option).map(|(_, c)| *c)
     }
 
     /// Offer the link, but only make it when the engineer asks.
@@ -151,6 +184,9 @@ pub struct LinkFieldInfo {
     pub unit: String,
     #[serde(default)]
     pub auto: bool,
+    /// The input follows a project pick, not a number.
+    #[serde(default)]
+    pub pick: bool,
 }
 
 impl From<&LinkField> for LinkFieldInfo {
@@ -161,6 +197,7 @@ impl From<&LinkField> for LinkFieldInfo {
             concept: f.concept.to_string(),
             unit: f.unit.to_string(),
             auto: f.auto,
+            pick: f.is_pick(),
         }
     }
 }

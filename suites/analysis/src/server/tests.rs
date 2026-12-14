@@ -810,17 +810,34 @@ fn every_linkable_input_names_a_library_quantity_in_a_matching_unit() {
     let registry = ses_calcs::registry();
     for m in registry.iter() {
         for f in m.links() {
-            let q = ses_codes::LIBRARY
-                .quantity(f.concept)
-                .unwrap_or_else(|| panic!("{} {}: unknown concept {}", m.id(), f.path, f.concept));
+            if f.is_pick() {
+                let c = ses_criteria::definitions::library()
+                    .criterion(f.concept)
+                    .unwrap_or_else(|| panic!("{} {}: unknown criterion {}", m.id(), f.path, f.concept));
+                let frame = ses_criteria::DesignCriteria::default().frame();
+                for o in c.options_in(&frame) {
+                    assert!(f.choice_for(&o.id).is_some(), "{} {}: no choice for {}", m.id(), f.path, o.id);
+                }
+                continue;
+            }
+            // The seed library, or the document library (`quantities.code`).
+            let dim = match ses_codes::LIBRARY.quantity(f.concept) {
+                Some(q) => q.dim(),
+                None => ses_codes::catalog()
+                    .quantities
+                    .iter()
+                    .find(|q| q.id == f.concept)
+                    .map(|q| ses_calc::units::dim_of(&q.unit))
+                    .unwrap_or_else(|| panic!("{} {}: unknown concept {}", m.id(), f.path, f.concept)),
+            };
             assert_eq!(
                 ses_calc::units::dim_of(f.unit),
-                q.dim(),
+                dim,
                 "{} {}: unit {} does not fit {}",
                 m.id(),
                 f.path,
                 f.unit,
-                q.id
+                f.concept
             );
         }
     }
@@ -1313,4 +1330,97 @@ fn building_parts(w: &World, project: NodeRef) -> std::collections::BTreeMap<Str
         .into_iter()
         .map(|(mark, id)| (mark, id.as_str().parse().unwrap()))
         .collect()
+}
+
+#[test]
+fn building_criteria_picks_are_edges_and_numbers_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let (eng, project) = {
+        let w = service_on(dir.path());
+        let eng = person(&w, &[Role::Engineer]);
+        let project = project_with(&w, &[&eng]);
+        save_with(&w, &eng, project, |c| {
+            c.building_criteria.picks.insert("roof_diaphragm".into(), "rigid".into());
+            c.building_criteria.numbers.insert("stories".into(), 2.0);
+        });
+        (eng, project)
+    };
+    let w = service_on(dir.path());
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let c = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(c.building_criteria.picks.get("roof_diaphragm").map(String::as_str), Some("rigid"));
+    assert_eq!(c.building_criteria.number("stories"), Some(2.0));
+    assert!(!c.building_criteria.picks.contains_key("floor_diaphragm"), "a default is not a choice");
+
+    // The pick is a node of the project, pointing at the option's library node.
+    let picks = ses_codes::picks::picks_of(w.graph.as_ref(), &project).unwrap();
+    let roof = picks.iter().find(|p| p.criterion == "roof_diaphragm").unwrap();
+    assert_eq!(
+        ses_ports::GraphExt::follow(w.graph.as_ref() as &dyn ses_ports::Graph, &roof.node, ses_codes::registry::kinds::PICK_IS, "option").unwrap(),
+        Some(ses_codes::picks::option_node("roof_diaphragm", "rigid"))
+    );
+    let floor = picks.iter().find(|p| p.criterion == "floor_diaphragm").unwrap();
+    assert!(floor.by_default);
+    // The older seismic sheet's system is carried as a chosen pick.
+    assert!(picks.iter().any(|p| p.criterion == "seismic_system" && p.option == "A.15_light_frame_wood_wsp" && !p.by_default));
+
+    // Moving the pick moves only that pick's version.
+    let v = roof.version;
+    let fv = floor.version;
+    save_with(&w, &eng, project, |c| {
+        c.building_criteria.picks.insert("roof_diaphragm".into(), "flexible".into());
+    });
+    let picks = ses_codes::picks::picks_of(w.graph.as_ref(), &project).unwrap();
+    let roof2 = picks.iter().find(|p| p.criterion == "roof_diaphragm").unwrap();
+    assert_eq!((roof2.node, roof2.option.as_str()), (roof.node, "flexible"));
+    assert!(roof2.version > v);
+    assert_eq!(picks.iter().find(|p| p.criterion == "floor_diaphragm").unwrap().version, fv);
+
+    // Stories is a shared value calcs can link to.
+    let values = w.svc.criteria_values(&eng, project).unwrap();
+    let stories = values.iter().find(|v| v.key == "building/stories").unwrap();
+    assert_eq!((stories.value, stories.concept.as_deref()), (2.0, Some("building.stories")));
+}
+
+#[test]
+fn a_pick_outside_the_library_is_refused() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let mut c = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    c.building_criteria.picks.insert("seismic_system".into(), "Z.9_made_up".into());
+    let err = w.svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c.clone() });
+    assert!(matches!(err, Err(SesError::Invalid(_))));
+    c.building_criteria.picks.clear();
+    c.building_criteria.numbers.insert("stories".into(), 1.5);
+    let err = w.svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c });
+    assert!(matches!(err, Err(SesError::Invalid(_))));
+}
+
+#[test]
+fn a_new_wood_diaphragm_follows_the_roof_diaphragm_pick() {
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.building_criteria.picks.insert("roof_diaphragm".into(), "semi_rigid".into());
+    });
+    let run = w
+        .svc
+        .create_run(&eng, project, NewRun { calculator: "wood_diaphragm".into(), title: "D-1".into(), input: None })
+        .unwrap();
+    assert_eq!(run.input["distribution"], json!("envelope"), "semi-rigid designs for both bounds");
+
+    save_with(&w, &eng, project, |c| {
+        c.building_criteria.picks.insert("roof_diaphragm".into(), "rigid".into());
+    });
+    let calc = w.svc.calcs.get(&eng, run.id).unwrap();
+    assert!(calc.stale, "the pick moved under it");
+    let link = calc.links.iter().find(|l| l.field == "/distribution").unwrap();
+    assert!(link.stale);
+    assert_eq!(link.value_label.as_deref(), Some("Roof diaphragm: Rigid"));
+    // Cd follows the seismic system.
+    let cd = calc.links.iter().find(|l| l.field == "/cd").unwrap();
+    assert_eq!(cd.value_now, Some(4.0));
 }

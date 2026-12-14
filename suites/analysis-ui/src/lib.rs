@@ -8,6 +8,7 @@ mod crane_pad;
 mod criteria_save;
 mod design_criteria;
 mod framing_panel;
+mod building_criteria;
 mod geometry_criteria;
 mod parts_editor;
 mod groups;
@@ -29,6 +30,7 @@ mod wood_diaphragm;
 mod wood_shearwall;
 
 pub use codes::{CodeEditionPage, CodeItemPage, CodeLibraryPage};
+pub use geometry_criteria::BuildingPartsPage;
 pub use history::{
     HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,
 };

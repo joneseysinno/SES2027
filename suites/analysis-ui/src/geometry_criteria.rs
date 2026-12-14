@@ -1,6 +1,11 @@
-//! Building geometry (a building criteria sheet): the building as plan
-//! blocks, the roof steps found between them, and drawings (plan, two
+//! Building parts: the building as connected parts (or simple plan
+//! blocks), the roof steps found between them, and drawings (plan, two
 //! elevations, a section at each step) that follow the numbers.
+//!
+//! Since ADR 0047 this is a Drafting page (`/projects/:id/drafting/parts`):
+//! geometry is drawn there, and the engineering side's criteria page is
+//! Building criteria, which only reads it back. The old engineering id
+//! (`building_geometry`) still opens it.
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
@@ -94,6 +99,13 @@ fn picked_block(path: &str) -> Option<usize> {
         .ok()
 }
 
+/// The parts editor as a Drafting page.
+#[component]
+pub fn BuildingPartsPage(id: ReadSignal<String>) -> Element {
+    let _ = id;
+    rsx! { GeometryCriteriaWorkbench {} }
+}
+
 #[component]
 pub fn GeometryCriteriaWorkbench() -> Element {
     let scope = use_project_scope();
@@ -122,8 +134,8 @@ pub fn GeometryCriteriaWorkbench() -> Element {
         style { {SHEET_CSS} }
         style { {GEOMETRY_CSS} }
         Page {
-            title: "Building geometry",
-            subtitle: Some("The building as connected parts, the roof steps they make, and drawings".into()),
+            title: "Building parts",
+            subtitle: Some("The building as connected parts, the roof steps they make, and drawings. Project-wide criteria are on Building criteria.".into()),
             commands: status_commands(save),
             notices: rsx! {
                 Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() }

@@ -102,6 +102,12 @@ pub mod kinds {
     /// project (role `project`) → the adoption bundle it is designed
     /// under (role `bundle`): the frame its criteria resolve in.
     pub const PROJECT_ADOPTS: &str = "project.adopts";
+    /// criterion (role `criterion`) → one of its options (role `option`).
+    pub const CRITERION_OPTION: &str = "criterion.option";
+    /// pick (role `pick`) → its owner, a project (role `owner`).
+    pub const PICK_OF: &str = "pick.of";
+    /// pick (role `pick`) → the option chosen (role `option`).
+    pub const PICK_IS: &str = "pick.is";
 }
 
 /// Every kind of plan §3.1 and the Appendix registry, plus SES's own.
@@ -124,6 +130,9 @@ pub const KINDS: &[Entry] = &[
     e(kinds::CITES, Reader::Values, "shared value → the provision it comes from, in the owner's frame", true),
     e(kinds::FROM, Reader::Values, "shared value → the fetched evidence it was accepted from", true),
     e(kinds::PROJECT_ADOPTS, Reader::Composition, "project → the adoption bundle it is designed under", true),
+    e(kinds::CRITERION_OPTION, Reader::Values, "criterion → an option an owner may pick (criteria library)", true),
+    e(kinds::PICK_OF, Reader::Values, "a pick → its owner (project); one per criterion", true),
+    e(kinds::PICK_IS, Reader::Values, "a pick → the option chosen; calcs link to the pick", true),
     e("bundle", Reader::Composition, "a model code's set of adopted editions", true),
     e("implements", Reader::Dataflow, "edition provision → the concept it realises", false),
     e("equation", Reader::Dataflow, "interior equation node of a provision", true),
@@ -201,6 +210,9 @@ mod tests {
             kinds::CHECKS,
             kinds::CITES,
             kinds::PROJECT_ADOPTS,
+            kinds::CRITERION_OPTION,
+            kinds::PICK_OF,
+            kinds::PICK_IS,
         ] {
             assert!(lookup(k).is_some_and(|e| e.written), "{k}");
         }
