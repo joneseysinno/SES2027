@@ -13,11 +13,51 @@ use crate::thing::{Model, Thing, ThingId};
 
 /// How one input of a role's check is fed. `source` is data the checker
 /// reads (`geometry.clear_span`, `flow in`, a project value). The core
-/// stores it and does not interpret it.
+/// stores it and does not interpret it. `worst` says which way a number
+/// gets harder on the check: when one sheet covers several things, it is
+/// fed the worst of their numbers (ADR 0049).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Feed {
     pub input: String,
     pub source: String,
+    #[serde(default)]
+    pub worst: Worst,
+}
+
+/// Which end of a number is harder on a check.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Worst {
+    /// More is harder (a longer span, a bigger force). The usual case.
+    #[default]
+    High,
+    /// Less is harder (a shorter length that has to resist the same force).
+    Low,
+}
+
+impl Worst {
+    pub fn word(self) -> &'static str {
+        match self {
+            Worst::High => "high",
+            Worst::Low => "low",
+        }
+    }
+
+    /// The worse of two numbers.
+    pub fn pick(self, a: f64, b: f64) -> f64 {
+        match self {
+            Worst::High => a.max(b),
+            Worst::Low => a.min(b),
+        }
+    }
+
+    /// `a` is worse than `b`.
+    pub fn worse(self, a: f64, b: f64) -> bool {
+        match self {
+            Worst::High => a > b,
+            Worst::Low => a < b,
+        }
+    }
 }
 
 /// A slot in a type.

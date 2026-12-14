@@ -245,13 +245,17 @@ pub mod spaces {
     // Do not `alloc_node`.
     pub const CRITERIA_PICK: SpaceDecl = SpaceDecl::new(50, "criteria_pick");
 
+    // A project's rule for sharing one analysis sheet among alike members
+    // (ADR 0049): one content-addressed node per project, `rule.of` to the
+    // project. Do not `alloc_node`.
+    pub const SHEET_RULE: SpaceDecl = SpaceDecl::new(51, "sheet_rule");
+
     // Drawings read from a PDF (ADR 0051): one node per uploaded set
     // (`scan.of` to the project), one per plan view read on it (`scan.view`
     // to the set), one per find on a view (`scan.find` to the view; its kind
     // is a `scan.is` edge to the kind library, what the reader proposed a
     // `scan.proposed` edge, its host a `scan.in` edge, the thing it made a
-    // `scan.made` edge). 51 is held by SHEET_RULE (ADR 0049, open
-    // PR). Next free id: 55.
+    // `scan.made` edge). Next free id: 55.
     pub const SCAN: SpaceDecl = SpaceDecl::new(52, "scan");
     pub const SCAN_VIEW: SpaceDecl = SpaceDecl::new(53, "scan_view");
     pub const SCAN_FIND: SpaceDecl = SpaceDecl::new(54, "scan_find");
