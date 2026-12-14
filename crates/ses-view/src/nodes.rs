@@ -394,6 +394,7 @@ mod tests {
             ));
         }
         Scene {
+            open_px: Vec::new(),
             name: "b".into(),
             up: [0.0, 0.0, 1.0],
             nodes,

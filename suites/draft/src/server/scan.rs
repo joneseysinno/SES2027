@@ -71,6 +71,15 @@ struct FactsRec {
     notes: Vec<(String, String, String, bool, Option<f64>)>,
     #[n(3)]
     north_deg: Option<u16>,
+    /// (face, seen on, from, to, pitch, low, high, along: (face, from, to))
+    #[n(4)]
+    roofs: Option<Vec<RoofRec>>,
+}
+
+type RoofRec = (String, String, f64, f64, f64, f64, f64, Option<(String, f64, f64)>);
+
+fn face_char(s: &str) -> char {
+    s.chars().next().unwrap_or('N')
 }
 
 impl FactsRec {
@@ -80,6 +89,7 @@ impl FactsRec {
             pitches: f.pitches.clone(),
             notes: f.notes.iter().map(|n| (n.text.clone(), n.sheet.clone(), n.about.clone(), n.markup, n.elev_ft)).collect(),
             north_deg: Some(f.north_deg),
+            roofs: Some(f.roofs.iter().map(|r| (r.face.to_string(), r.seen_on.clone(), r.from, r.to, r.pitch, r.low, r.high, r.along.map(|(c, a, b)| (c.to_string(), a, b)))).collect()),
         }
     }
     fn dto(&self) -> SetFactsDto {
@@ -88,6 +98,12 @@ impl FactsRec {
             pitches: self.pitches.clone(),
             notes: self.notes.iter().map(|(text, sheet, about, markup, elev_ft)| NoteDto { text: text.clone(), sheet: sheet.clone(), about: about.clone(), markup: *markup, elev_ft: *elev_ft }).collect(),
             north_deg: self.north_deg.unwrap_or(0),
+            roofs: self
+                .roofs
+                .iter()
+                .flatten()
+                .map(|(face, seen_on, from, to, pitch, low, high, along)| crate::scan::RoofSeenDto { face: face_char(face), seen_on: seen_on.clone(), from: *from, to: *to, pitch: *pitch, low: *low, high: *high, along: along.as_ref().map(|(c, a, b)| (face_char(c), *a, *b)) })
+                .collect(),
         }
     }
 }

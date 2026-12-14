@@ -12,8 +12,8 @@ pub mod raster;
 pub mod sample;
 pub mod takeoff;
 
-pub use elevation::{ElevOpening, Elevation, elevations};
-pub use facts::{FramingNote, LevelMark, SetFacts, set_facts};
+pub use elevation::{ElevOpening, Elevation, RoofEdge, elevations};
+pub use facts::{FramingNote, LevelMark, RoofSeen, SetFacts, roofs_seen, set_facts};
 pub use pdf::{Markup, PlacedImage, Sheet, Stroke, Text, page_count, read_all, read_page};
 pub use raster::{ScanInfo, is_scan, read_all_any, read_page_any};
 pub use takeoff::{Find, SetTakeoff, Shape, Source, ViewTakeoff, read_set, read_takeoff};

@@ -287,6 +287,13 @@ built takeoff as a drafting window source drawn as nested nodes
 (`suite_draft::scene::from_things`). Placement (`ses_system::solve`) skips
 relationships that place nothing.
 
+ADR 0058 gives every find handles (window-level drag), splits outlines and
+roof bays into pieces (`suite_draft::scan::pieces`, with the ASCE 7 Table
+12.3-1 re-entrant corner and opening checks), reads each roof slope off the
+elevations (`ses_plan_read::RoofEdge`, `SetFacts.roofs`) into its own roof
+piece, draws a STAIR FRAMING sheet, builds checked headers and lintels
+inside their walls, and cuts walls' openings in 3D.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

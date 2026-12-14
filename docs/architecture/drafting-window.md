@@ -38,7 +38,7 @@ Rules:
 | --- | --- |
 | What is drawn | `ses_view::Scene`: nodes (system > assembly > element > part), `Frame` + `Piece`s (box, cylinder, sphere, extrusion with holes; add/cut/round) |
 | Build one | `suite_draft::scene::from_assembly(&asm)`, `from_building(name, &tree, &solved)`; served at `/api/draft/assemblies/{id}/scene` and `/api/draft/projects/{id}/building/scene` |
-| Semantic zoom | `Scene::visible(&cam)` (a node opens while a child is ≥ `FOLD_PX` thick on screen) |
+| Semantic zoom | `Scene::visible(&cam)` (a node opens while a child is ≥ `FOLD_PX` thick on screen; a node in `Scene.open_px` also waits until its own thinnest side is that many px, so a wall stays whole until you are close, ADR 0058) |
 | Click a part | `Scene::pick`, `Scene::face_plane` (grid on the face, zero at the part's corner); `Controls` does both |
 | GPU | `ses_wgpu::ScenePack::new(&scene)` once, `pack.instances(..)` per frame, `Renderer::set_scene` / `set_instances` |
 | Look at a scene without a browser | `cargo run -p ses-wgpu --example scene -- scene.json out.ppm [keys] [click x,y] [hover x,y]` |

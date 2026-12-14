@@ -22,6 +22,7 @@
 //! each thing's id and the links other suites hold to it.
 
 pub mod frame;
+pub mod pieces;
 pub mod sheets;
 
 use std::collections::BTreeMap;
@@ -119,6 +120,24 @@ pub struct LevelDto {
     pub seen: u32,
 }
 
+/// A roof slope drawn on an elevation (ADR 0058): where its edge sits
+/// across that face, as fractions of the building's width seen from
+/// outside (0 at the left), and on a face at right angles how far it runs
+/// the other way, when walls there rise to its eave.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofSeenDto {
+    /// `N`, `S`, `E`, `W`.
+    pub face: char,
+    pub seen_on: String,
+    pub from: f64,
+    pub to: f64,
+    pub pitch: f64,
+    pub low: f64,
+    pub high: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub along: Option<(char, f64, f64)>,
+}
+
 /// A framing note, from the drawing or a reviewer's markup.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct NoteDto {
@@ -140,6 +159,9 @@ pub struct SetFactsDto {
     /// Which way north points on the plans, degrees clockwise from up.
     #[serde(default)]
     pub north_deg: u16,
+    /// Every roof slope the elevations show.
+    #[serde(default)]
+    pub roofs: Vec<RoofSeenDto>,
 }
 
 impl SetFactsDto {
@@ -182,6 +204,7 @@ impl From<&ses_plan_read::SetFacts> for SetFactsDto {
             pitches: f.pitches.clone(),
             notes: f.notes.iter().map(|n| NoteDto { text: n.text.clone(), sheet: n.sheet.clone(), about: n.about.clone(), markup: n.markup, elev_ft: n.elev_ft }).collect(),
             north_deg: f.north_deg,
+            roofs: f.roofs.iter().map(|r| RoofSeenDto { face: r.face, seen_on: r.seen_on.clone(), from: r.from, to: r.to, pitch: r.pitch, low: r.low, high: r.high, along: r.along }).collect(),
         }
     }
 }
@@ -405,6 +428,14 @@ pub const PAD_DEPTH: f64 = 1.0;
 pub const DOOR_HEIGHT: f64 = 80.0 / 12.0;
 pub const WINDOW_HEAD: f64 = 80.0 / 12.0;
 pub const WINDOW_HEIGHT: f64 = 4.0;
+/// A header's starting depth (a 2x12, 11 1/4") and its bearing past each
+/// side of the opening (a jack stud and a half), ft.
+pub const HEADER_DEPTH: f64 = 11.25 / 12.0;
+pub const HEADER_BEARING: f64 = 3.0 / 12.0;
+/// A concrete lintel's starting depth (16", two ICF courses) and bearing
+/// past each side (8"), ft.
+pub const LINTEL_DEPTH: f64 = 16.0 / 12.0;
+pub const LINTEL_BEARING: f64 = 8.0 / 12.0;
 
 /// One confirmed find, with the kind a person settled on.
 #[derive(Debug, Clone, PartialEq)]
@@ -536,6 +567,9 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     let mut lowest: Option<(ThingId, [f64; 2])> = None;
     let mut bracing: Option<Vec<(usize, bool, f64, f64)>> = None;
     let mut top_outline: Option<(ThingId, f64, [f64; 2], [f64; 2])> = None;
+    // Each built opening: (its wall, the face, along it, head, width, the
+    // wall's thickness), so a header or lintel can sit over it.
+    let mut opening_at: BTreeMap<NodeRef, (ThingId, &'static str, f64, f64, f64, f64)> = BTreeMap::new();
     for (s, list) in &storeys {
         if list.iter().all(|i| views[*i].finds.is_empty()) {
             continue;
@@ -659,13 +693,23 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 "filler/window" => (WINDOW_HEAD, WINDOW_HEIGHT),
                 _ => (DOOR_HEIGHT, DOOR_HEIGHT),
             };
+            // The elevations' head and height where they were read.
+            let read = |k: &str| f.props.iter().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| *v > 0.5);
+            let (head, height, read_ok) = match (read("head_ft"), read("height_ft")) {
+                (Some(h), Some(t)) => (h, t.min(h), true),
+                (Some(h), None) => (h, height.min(h), true),
+                _ => (head, height, false),
+            };
             // A box width x height x depth, hung from its head on the wall's
             // face (the face's second direction runs down into the wall).
             let (face, along) = if runs_x { ("front", b[0] - wb[0]) } else { ("right", b[1] - wb[1]) };
             let mut p = read_props(f, v);
-            p.insert("height.assumed".into(), "true".into());
+            if !read_ok {
+                p.insert("height.assumed".into(), "true".into());
+            }
             let id = id_for(f);
             made.push((f.id, id.clone()));
+            opening_at.insert(f.id, (wid.clone(), face, along, head, width, thk));
             things.push(thing(id, &f.kind, format!("Opening {}", f.key), wid, [width, height, thk], Some(place(wid, face, [along, head], 0.0, true)), p));
         }
         for (v, f) in all.iter().filter(|(_, f)| is_opening(&f.kind) && f.host.is_none_or(|h| !wall_of.contains_key(&h))) {
@@ -719,6 +763,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     // The proposed structure: footings and pads go under the lowest
     // storey; framing members are drawn on the sheets for now.
     let mut framing = 0;
+    let mut framing_built = 0;
     for v in views.iter().filter(|v| is_layout(&v.title)) {
         for f in &v.finds {
             if f.kind == "support/footing" {
@@ -733,13 +778,36 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 let id = id_for(f);
                 made.push((f.id, id.clone()));
                 things.push(thing(id, &f.kind, format!("Footing {}", f.key), low, [b[2] - b[0], b[3] - b[1], depth], Some(place(low, "bottom", [b[0], b[1]], depth, true)), read_props(f, v)));
+            } else if (f.kind.contains("header") || f.kind.contains("lintel")) && f.host.is_some_and(|h| opening_at.contains_key(&h)) {
+                // Over its opening, inside the wall, bearing past each side.
+                let (wid, face, along, head, width, thk) = opening_at[&f.host.unwrap()].clone();
+                let lintel = f.kind.contains("lintel");
+                let num = |k: &str| f.props.iter().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok());
+                let bearing = if lintel { LINTEL_BEARING } else { HEADER_BEARING };
+                let want = if lintel { LINTEL_DEPTH } else { HEADER_DEPTH };
+                // No deeper than the room over the head, where it was read.
+                let depth = num("room_in").filter(|r| *r >= 4.0).map(|r| (r / 12.0).min(want)).unwrap_or(want);
+                // A lintel is the concrete core of an ICF wall (2 1/2" of
+                // foam each face); a header is the wall's full width.
+                let core = if lintel && thk > 8.0 / 12.0 { thk - 5.0 / 12.0 } else { thk };
+                let mut p = read_props(f, v);
+                p.insert("depth.assumed".into(), "true".into());
+                p.insert("depth_in".into(), format!("{:.2}", depth * 12.0));
+                p.insert("bearing_in".into(), format!("{:.0}", bearing * 12.0));
+                let id = id_for(f);
+                made.push((f.id, id.clone()));
+                things.push(thing(id, &f.kind, format!("{} {}", kind_word(&f.kind), f.key), &wid, [width + 2.0 * bearing, depth, core], Some(place(&wid, face, [along - bearing, head + depth], -(thk - core) / 2.0, true)), p));
+                framing_built += 1;
             } else {
                 framing += 1;
             }
         }
     }
+    if framing_built > 0 {
+        notes.push(format!("{framing_built} checked headers and lintels are built inside their walls, over their openings."));
+    }
     if framing > 0 {
-        notes.push(format!("{framing} checked framing members (joists, headers, beams, rafters) are on the structural sheets; making them things placed on their walls comes next."));
+        notes.push(format!("{framing} checked framing members (joists, beams, rafters) are on the structural sheets; making them things comes next."));
     }
     Built { things, made, notes }
 }

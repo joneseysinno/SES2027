@@ -105,6 +105,9 @@ pub struct FrameStorey {
     /// (find id, key, rect).
     pub stairs: Vec<(NodeRef, String, [f64; 4])>,
     pub foundation: bool,
+    /// The floor's shape as pieces, where a person split its outline (an
+    /// L, a pop-out); empty when it is the one box.
+    pub pieces: Vec<[f64; 4]>,
 }
 
 /// The heights the proposal uses, ft, each with where it came from.
@@ -176,7 +179,7 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         let new = last != Some(s);
         last = Some(s);
         if new {
-            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], stairs: vec![], foundation: s == 0 });
+            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], stairs: vec![], foundation: s == 0, pieces: vec![] });
         }
         let k = out.len() - 1;
         let st = out.last_mut().unwrap();
@@ -191,6 +194,9 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             let b = shift(fshape.bounds());
             if matches!(kind.as_str(), "floor" | "foundation") {
                 st.outline = [st.outline[0].min(b[0]), st.outline[1].min(b[1]), st.outline[2].max(b[2]), st.outline[3].max(b[3])];
+                if let Some(ps) = super::pieces::pieces_of(pick(&f.id)) {
+                    st.pieces.extend(ps.into_iter().map(shift));
+                }
             } else if kind == "wall" || kind == "support/stem-wall" {
                 let Some(runs_x) = fshape.runs_x() else { continue };
                 let FindShape::Line { a, b: e, width } = &fshape else { continue };
@@ -658,6 +664,18 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         }
     }
 
+    // The floors' shapes: re-entrant corners and big openings (ASCE 7
+    // Table 12.3-1 Types 2 and 3).
+    for s in st.iter().filter(|s| !s.foundation) {
+        let shape = if s.pieces.is_empty() { vec![s.outline] } else { s.pieces.clone() };
+        let open: f64 = s.stairs.iter().map(|(_, _, r)| (r[2] - r[0]) * (r[3] - r[1])).sum();
+        let words = super::pieces::shape_words(&shape, open);
+        let a = super::pieces::area(&shape);
+        for w in words.into_iter().filter(|w| !w.starts_with("Openings take") || open / a.max(1.0) > 0.25) {
+            notes.push(format!("{}: {w}", s.title));
+        }
+    }
+
     // 4. The roof over the top storey.
     let top = st.last().unwrap();
     // The roof covers the top storey's bearing walls (rails and decks out).
@@ -746,10 +764,157 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             plan: "roof".into(),
         });
     }
+    // Other roofs the elevations show: a tower's own gable, a part of the
+    // roof at another pitch.
+    let planes = roof_planes(facts, o, pitch);
+    for (k, pl) in planes.iter().enumerate() {
+        let [x0, y0, x1, y1] = pl.rect;
+        let along = match &pl.along {
+            Some(f) => format!("its walls rise to its eave on the {}, which sets how far it runs", f.to_lowercase()),
+            None => "how far it runs the other way is not shown, so it is drawn the full length: drag its sides to where it stops".to_string(),
+        };
+        props.push(Proposal {
+            key: format!("R{}", k + 3),
+            kind: if rwhat.contains("truss") { "member/truss".into() } else { "member/beam/rafter".into() },
+            confidence: 0.55,
+            why: format!(
+                "A roof at {}:12, not the main {}:12: seen on the {} from {} up to {}. Placed across the plan where those elevations draw it; {}. {}\" {} at {}\" o.c. like the main roof until the engineer says otherwise.",
+                num(pl.pitch),
+                num(pitch),
+                pl.seen_on.join(" and the ").to_lowercase(),
+                ft(pl.low),
+                ft(pl.high),
+                along,
+                num(rdepth),
+                if rwhat == "joist" { "rafters" } else { &rwhat },
+                num(rspacing),
+            ),
+            shape: FindShape::Rect { x0, y0, x1, y1 },
+            host: None,
+            props: vec![
+                ("span".into(), if pl.slope_x { "x".into() } else { "y".into() }),
+                ("pitch".into(), num(pl.pitch)),
+                ("depth_in".into(), num(rdepth)),
+                ("spacing_in".into(), num(rspacing)),
+                ("what".into(), rwhat.clone()),
+                ("high_ft".into(), num(pl.high)),
+                ("low_ft".into(), num(pl.low)),
+            ],
+            plan: "roof".into(),
+        });
+    }
+    if !planes.is_empty() {
+        notes.push(format!(
+            "The elevations show {} roof{} besides the main {}:12 one ({}): each is its own piece on the roof plan to check, resize or split.",
+            planes.len(),
+            if planes.len() == 1 { "" } else { "s" },
+            num(pitch),
+            planes.iter().enumerate().map(|(k, p)| format!("R{} at {}:12", k + 3, num(p.pitch))).collect::<Vec<_>>().join(", ")
+        ));
+    }
     if !rspec.from.is_empty() {
         notes.push(format!("Roof framing read from {}.", rspec.from.join("; ")));
     }
     Frame { storeys: st, heights: h, proposals: props, notes }
+}
+
+/// A roof seen on the elevations that is not the main roof.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RoofPlane {
+    /// In plan, ft.
+    pub rect: [f64; 4],
+    pub pitch: f64,
+    pub low: f64,
+    pub high: f64,
+    /// The roof slopes along x (its rafters run along x).
+    pub slope_x: bool,
+    pub seen_on: Vec<String>,
+    /// The elevation that showed how far it runs, when one did.
+    pub along: Option<String>,
+}
+
+/// Which side of the plan (as drawn) a face is on when north points
+/// `north` degrees clockwise from up: 0 top, 1 right, 2 bottom, 3 left.
+pub fn side_of(face: char, north: u16) -> u8 {
+    let f: u16 = match face {
+        'N' => 0,
+        'E' => 1,
+        'S' => 2,
+        _ => 3,
+    };
+    ((f + north / 90) % 4) as u8
+}
+
+/// Where a fraction across a face (0 at the left as seen from outside)
+/// lands in plan: (along x?, coordinate). Seen from outside the right
+/// side, its left is the plan's bottom, and so on round.
+pub fn across_face(side: u8, f: f64, o: [f64; 4]) -> (bool, f64) {
+    let (w, h) = (o[2] - o[0], o[3] - o[1]);
+    match side {
+        0 => (true, o[2] - f * w),
+        1 => (false, o[1] + f * h),
+        2 => (true, o[0] + f * w),
+        _ => (false, o[3] - f * h),
+    }
+}
+
+/// The roofs the elevations show besides the main one (`main` pitch over
+/// outline `o`): the slopes seen, grouped by pitch and height, placed
+/// across the plan where the elevation draws them, and along it where a
+/// face at right angles shows walls rising to their eave (else the full
+/// length). The main roof is the main pitch seen with no such walls.
+pub fn roof_planes(facts: &SetFactsDto, o: [f64; 4], main: f64) -> Vec<RoofPlane> {
+    let mut groups: Vec<Vec<&super::RoofSeenDto>> = Vec::new();
+    for r in &facts.roofs {
+        match groups.iter_mut().find(|g| (g[0].pitch - r.pitch).abs() < 0.6 && (g[0].high - r.high).abs() < 1.5) {
+            Some(g) => g.push(r),
+            None => groups.push(vec![r]),
+        }
+    }
+    let mut out = Vec::new();
+    for g in groups {
+        let along = g.iter().find_map(|r| r.along);
+        if (g[0].pitch - main).abs() < 0.6 && along.is_none() {
+            continue;
+        }
+        let (mut lo, mut hi, mut on_x) = (f64::MAX, f64::MIN, None);
+        for r in &g {
+            let side = side_of(r.face, facts.north_deg);
+            let (ax, a) = across_face(side, r.from, o);
+            let (_, b) = across_face(side, r.to, o);
+            on_x.get_or_insert(ax);
+            if on_x == Some(ax) {
+                lo = lo.min(a.min(b));
+                hi = hi.max(a.max(b));
+            }
+        }
+        let Some(on_x) = on_x else { continue };
+        let (alo, ahi) = match along {
+            Some((c, f0, f1)) => {
+                let side = side_of(c, facts.north_deg);
+                let (_, a) = across_face(side, f0, o);
+                let (_, b) = across_face(side, f1, o);
+                (a.min(b), a.max(b))
+            }
+            None => if on_x { (o[1], o[3]) } else { (o[0], o[2]) },
+        };
+        if hi - lo < 1.0 || ahi - alo < 1.0 {
+            continue;
+        }
+        let rect = if on_x { [lo, alo, hi, ahi] } else { [alo, lo, ahi, hi] };
+        let mut seen_on: Vec<String> = g.iter().map(|r| r.seen_on.clone()).collect();
+        seen_on.dedup();
+        out.push(RoofPlane {
+            rect,
+            pitch: g[0].pitch,
+            low: g.iter().map(|r| r.low).fold(f64::MAX, f64::min),
+            high: g.iter().map(|r| r.high).fold(f64::MIN, f64::max),
+            slope_x: on_x,
+            seen_on,
+            along: along.map(|(c, _, _)| format!("{} ELEVATION", match c { 'N' => "NORTH", 'S' => "SOUTH", 'E' => "EAST", _ => "WEST" })),
+        });
+    }
+    out
 }
 
 /// Riser height a stair is laid out to, in (IRC R311.7.5.1 allows 7 3/4).
@@ -819,6 +984,9 @@ fn stairs(st: &[FrameStorey], all_floors: &[f64], props: &mut Vec<Proposal>, not
                     ("foot".into(), if foot_at_a { "start".into() } else { "end".into() }),
                     ("width_ft".into(), ft(width)),
                     ("length_ft".into(), ft(slope_len)),
+                    ("run".into(), num(b - a)),
+                    ("rise".into(), rise.map(num).unwrap_or_default()),
+                    ("risers".into(), risers.map(num).unwrap_or_default()),
                     ("what".into(), "2x12 stringers".into()),
                     ("size.assumed".into(), "true".into()),
                 ],
@@ -955,6 +1123,7 @@ pub(crate) mod tests_support {
                 NoteDto { text: "42ft glb ridge beam 30\" deep".into(), sheet: "Page 2".into(), about: "beam".into(), markup: true, elev_ft: None },
             ],
             north_deg: 0,
+            roofs: vec![],
         };
         (vec![view("MAIN FLOOR PLAN", [40.0, 30.0], [0.0, 0.0], main), view("SECOND FLOOR PLAN", [40.0, 30.0], [-4.0, 0.0], second)], facts)
     }
@@ -1009,5 +1178,36 @@ mod tests {
         assert_eq!(f.proposals.iter().filter(|p| p.key.starts_with("FTG")).count(), 4);
         // Without the interior wall the floor spans the short way.
         assert!(f.proposals.iter().filter(|p| p.key.starts_with("J2.")).all(|p| p.prop("span") == Some("y")));
+    }
+
+    /// aj 2026-12-14: the elevations show roofs at another pitch (a
+    /// tower's gable, part of the roof at 6:12); each becomes its own
+    /// roof piece where the elevations draw it.
+    #[test]
+    fn other_roofs_on_the_elevations_become_their_own_pieces() {
+        use crate::scan::RoofSeenDto;
+        let (views, mut facts) = set();
+        let roof = |face: char, from: f64, to: f64, pitch: f64, low: f64, high: f64, along: Option<(char, f64, f64)>| RoofSeenDto { face, seen_on: format!("{face} ELEVATION (Page 3)"), from, to, pitch, low, high, along };
+        facts.roofs = vec![
+            // The main gable at 10:12 on both ends: the main roof.
+            roof('E', 0.0, 0.5, 10.0, 116.5, 131.0, None),
+            roof('E', 0.5, 1.0, 10.0, 116.5, 131.0, None),
+            // A tower's 6:12 gable over the left third of the east face,
+            // its walls rising to its eave over the north fifth.
+            roof('E', 0.0, 0.17, 6.0, 132.5, 137.5, Some(('N', 0.8, 1.0))),
+            roof('E', 0.17, 0.34, 6.0, 132.5, 137.5, Some(('N', 0.8, 1.0))),
+        ];
+        let fr = propose(&views, &ScanReview::default(), &facts);
+        let r3 = fr.proposals.iter().find(|p| p.key == "R3").expect("the tower's roof");
+        assert_eq!(r3.prop("pitch"), Some("6"));
+        assert!(fr.proposals.iter().all(|p| p.key != "R4"), "the main 10:12 is not a second roof");
+        // North up: seen from the east, its left is south, so the tower
+        // sits at the plan's bottom; the north face's right fifth is west.
+        let b = r3.shape.bounds();
+        let top = fr.storeys.last().unwrap().outline;
+        assert!(b[3] < (top[1] + top[3]) / 2.0 + 0.5, "{b:?} in {top:?}");
+        assert!(b[0] < top[0] + 1.0 && b[2] < (top[0] + top[2]) / 2.0, "{b:?} in {top:?}");
+        assert!(b[2] - b[0] < (top[2] - top[0]) * 0.4, "{b:?}");
+        assert!(fr.notes.iter().any(|n| n.contains("R3 at 6:12")), "{:?}", fr.notes);
     }
 }
