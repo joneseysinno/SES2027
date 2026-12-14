@@ -121,12 +121,20 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).
 
 17. **Every analysis sheet prints through `ses-report`.** Build a
-    `SheetDoc`. Wire `PrintCommand { on_print, on_audit }`. Show results with
-    `Verdict`, `ResultTable` and `StepList`, and pass `steps` to `CalcForm`.
-    Never write a sheet-local report, step card or result-table CSS. Every
-    input pod names a picture (`Group::view`). Printed substitutions must
-    re-evaluate to their printed result (`ses-report` golden test). See
-    [ADR 0046](docs/decisions/0046-one-report-audit-and-input-pictures.md).
+ `SheetDoc`. Wire `PrintCommand { on_print, on_audit }`. Show results with
+ `Verdict`, `ResultTable` and `StepList`, and pass `steps` to `CalcForm`.
+ Never write a sheet-local report, step card or result-table CSS. Every
+ input pod names a picture (`Group::view`). Printed substitutions must
+ re-evaluate to their printed result (`ses-report` golden test). See
+ [ADR 0046](docs/decisions/0046-one-report-audit-and-input-pictures.md).
+
+18. **Outside documents live once.** A file's bytes are one library blob.
+ A project files that document with an edge, so a manufacturer PDF is the
+ same node on every project that uses it. Tags on the filing and on the
+ document filter a project's list. Sizing reads catalog values linked to
+ the document, and opens the original only when someone asks. See
+ [docs/architecture/files.md](docs/architecture/files.md) and
+ [ADR 0053](docs/decisions/0053-project-files-and-a-document-library.md).
 
 ## Before you finish
 

@@ -86,3 +86,10 @@ the edges by hand. Details in [calculations.md](calculations.md).
   (`use_criteria_doc(project)`), so an edit upstream shows downstream at once.
 * **Never copy upstream values into a record as truth.** Keep a snapshot for
   the report if needed, but the edge is the link.
+
+## Outside documents
+
+A file the office did not draw (a manufacturer PDF, a soils report) is one
+library document. Projects file it; they do not each store the bytes.
+Catalog rows on that document are what an element is sized from. The
+original opens only when someone asks. See [files.md](files.md).

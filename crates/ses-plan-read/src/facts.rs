@@ -46,6 +46,9 @@ pub struct SetFacts {
     /// each on a section).
     pub pitches: Vec<(f64, u32)>,
     pub notes: Vec<FramingNote>,
+    /// Which way north points on the plans, degrees clockwise from up, as
+    /// the elevations matched (0 when none did).
+    pub north_deg: u16,
 }
 
 impl SetFacts {
@@ -89,7 +92,7 @@ pub fn feet_inches(s: &str) -> Option<f64> {
     Some(feet + inches / 12.0)
 }
 
-fn sheet_label(s: &Sheet) -> String {
+pub(crate) fn sheet_label(s: &Sheet) -> String {
     s.number().unwrap_or_else(|| format!("Page {}", s.page))
 }
 
@@ -224,7 +227,7 @@ pub fn set_facts(sheets: &[Sheet]) -> SetFacts {
     }
     levels.sort_by(|a, b| a.elev_ft.total_cmp(&b.elev_ft).then(a.name.cmp(&b.name)));
     pitches.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    SetFacts { levels, pitches, notes }
+    SetFacts { levels, pitches, notes, north_deg: 0 }
 }
 
 #[cfg(test)]

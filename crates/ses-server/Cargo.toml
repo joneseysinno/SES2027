@@ -29,6 +29,7 @@ suite-analysis = { workspace = true, features = ["server"] }
 suite-invoice = { workspace = true, features = ["server"] }
 suite-plan = { workspace = true, features = ["server"] }
 suite-draft = { workspace = true, features = ["server"] }
+suite-library = { workspace = true, features = ["server"] }
 serde = { workspace = true }
 serde_json = { workspace = true }
 minicbor = { workspace = true }

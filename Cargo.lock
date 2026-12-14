@@ -5292,6 +5292,8 @@ dependencies = [
  "suite-draft-ui",
  "suite-invoice",
  "suite-invoice-ui",
+ "suite-library",
+ "suite-library-ui",
  "suite-plan",
  "suite-plan-ui",
  "suite-project",
@@ -5414,6 +5416,7 @@ dependencies = [
  "suite-analysis",
  "suite-draft",
  "suite-invoice",
+ "suite-library",
  "suite-plan",
  "suite-project",
  "tempfile",
@@ -5939,6 +5942,32 @@ dependencies = [
  "ses-ports",
  "ses-ui",
  "suite-invoice",
+]
+
+[[package]]
+name = "suite-library"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "minicbor",
+ "serde",
+ "serde_json",
+ "ses-graph",
+ "ses-ports",
+ "ses-system",
+ "sha2",
+ "suite-project",
+ "tempfile",
+]
+
+[[package]]
+name = "suite-library-ui"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "ses-ports",
+ "ses-ui",
+ "suite-library",
 ]
 
 [[package]]

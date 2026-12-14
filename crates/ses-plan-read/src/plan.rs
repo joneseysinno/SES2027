@@ -31,6 +31,11 @@ pub struct Layers {
     /// Wall layers this sheet names its own way (`A-FLOR-WALL-CMU`,
     /// `ARWALL`), found by [`Layers::for_sheet`].
     pub own_wall: Vec<String>,
+    /// No layer on the sheet is named for stairs (an office drew the treads
+    /// on `0` or `roof`): treads are looked for on every layer that is not
+    /// walls, doors, dimensions, text or hatching, and a run needs five
+    /// treads 9 to 13 in apart.
+    pub any_stair: bool,
 }
 
 impl Default for Layers {
@@ -43,6 +48,7 @@ impl Default for Layers {
             skip: vec!["HATCH", "PATT", "FUTURE", "DEMO"],
             scanned: false,
             own_wall: vec![],
+            any_stair: false,
         }
     }
 }
@@ -52,7 +58,7 @@ impl Layers {
     /// long solid line may be a wall face; there are no door, window or
     /// stair layers.
     pub fn scanned() -> Self {
-        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true, own_wall: vec![] }
+        Self { wall: vec![crate::raster::SOLID], door: vec![], window: vec![], stair: vec![], skip: vec![], scanned: true, own_wall: vec![], any_stair: false }
     }
 
     /// The usual names, plus the sheet's own wall layers: any layer with
@@ -78,7 +84,21 @@ impl Layers {
         if !any_named {
             l.own_wall = paired_layers(sheet);
         }
+        l.any_stair = !sheet.layers().iter().any(|n| l.is(n, &l.stair));
         l
+    }
+
+    /// A layer treads may be on.
+    pub fn may_be_stair(&self, layer: &str) -> bool {
+        if self.is(layer, &self.stair) {
+            return true;
+        }
+        if !self.any_stair || self.is_wall(layer) || self.is(layer, &self.door) || self.is(layer, &self.window) {
+            return false;
+        }
+        let u = layer.rsplit('|').next().unwrap_or(layer).trim().to_ascii_uppercase();
+        let not = ["DIM", "TEXT", "TITLE", "HATCH", "HTCH", "PATT", "ANNO", "GRID", "PROP", "SITE", "LIGHT", "ELEC", "PLUMB", "FURN", "DEFPOINTS"];
+        !not.iter().any(|w| u.contains(w))
     }
 
     pub fn is_wall(&self, layer: &str) -> bool {
@@ -360,12 +380,12 @@ pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
             w.b = [w.b[0] - origin[0], w.b[1] - origin[1]];
         }
         let stair_segs: Vec<Seg> = sheet
-            .segments(|l| layers.is(l, &layers.stair))
+            .segments(|l| layers.may_be_stair(l))
             .filter(|(a, b, _)| near(*a) && near(*b))
             .map(|(a, b, _)| Seg { a: [a[0] * k - origin[0], a[1] * k - origin[1]], b: [b[0] * k - origin[0], b[1] * k - origin[1]] })
             .collect();
         let size = [outline[2] - outline[0], outline[3] - outline[1]];
-        let stairs = join_runs(stairs(&stair_segs, size));
+        let stairs = join_runs(stairs(&stair_segs, size, layers.any_stair));
         out.push(PlanView {
             title: title.map(|t| t.text.trim().to_string()).unwrap_or_else(|| "Plan".into()),
             scale_text,
@@ -383,14 +403,18 @@ pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
 
 /// Stairs inside the outline: runs of four or more treads, parallel lines
 /// of the same length side by side at a tread's spacing (6 to 14 in).
-fn stairs(segs: &[Seg], size: [f64; 2]) -> Vec<Rect> {
+/// With `strict` (treads looked for on any layer) a run needs five treads
+/// 9 to 13 in apart, 2 1/2 to 6 ft long, so shelving and siding are not
+/// taken for a stair.
+fn stairs(segs: &[Seg], size: [f64; 2], strict: bool) -> Vec<Rect> {
+    let (lo_step, hi_step, min_run, min_len, max_len) = if strict { (9.0 / 12.0, 13.0 / 12.0, 5, 2.5, 6.0) } else { (6.0 / 12.0, 14.0 / 12.0, 4, 2.0, f64::MAX) };
     let inside = |p: [f64; 2]| p[0] > -0.1 && p[1] > -0.1 && p[0] < size[0] + 0.1 && p[1] < size[1] + 0.1;
     let mut out = Vec::new();
     for x_treads in [true, false] {
         // Treads running in x step along y, and the other way.
         let mut t: Vec<(f64, f64, f64)> = segs
             .iter()
-            .filter(|s| inside(s.a) && inside(s.b) && s.len() > 2.0)
+            .filter(|s| inside(s.a) && inside(s.b) && s.len() > min_len && s.len() < max_len)
             .filter(|s| if x_treads { (s.a[1] - s.b[1]).abs() < 0.02 } else { (s.a[0] - s.b[0]).abs() < 0.02 })
             .map(|s| if x_treads { (s.a[1], s.a[0].min(s.b[0]), s.a[0].max(s.b[0])) } else { (s.a[0], s.a[1].min(s.b[1]), s.a[1].max(s.b[1])) })
             .collect();
@@ -404,15 +428,15 @@ fn stairs(segs: &[Seg], size: [f64; 2]) -> Vec<Rect> {
             let mut last = i;
             for j in i + 1..t.len() {
                 let step = t[j].0 - t[last].0;
-                if step > 14.0 / 12.0 {
+                if step > hi_step {
                     break;
                 }
-                if step >= 6.0 / 12.0 && (t[j].1 - t[i].1).abs() < 0.25 && (t[j].2 - t[i].2).abs() < 0.25 {
+                if step >= lo_step && (t[j].1 - t[i].1).abs() < 0.25 && (t[j].2 - t[i].2).abs() < 0.25 {
                     run.push(j);
                     last = j;
                 }
             }
-            if run.len() >= 4 {
+            if run.len() >= min_run {
                 for r in &run {
                     used[*r] = true;
                 }

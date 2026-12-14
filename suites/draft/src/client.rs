@@ -228,6 +228,11 @@ pub fn scan(id: impl Display) -> String {
     format!("{BASE}/scans/{id}")
 }
 
+/// The takeoff a scanned set built, as the drafting window draws it.
+pub fn scan_scene(id: impl Display) -> String {
+    format!("{BASE}/scans/{id}/scene")
+}
+
 pub async fn scan_kinds(api: &ApiClient) -> Result<Vec<crate::scan::KindChoice>, ApiError> {
     api.get(&format!("{BASE}/scan-kinds")).await
 }

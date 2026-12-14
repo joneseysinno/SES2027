@@ -20,7 +20,7 @@ use ses_system::{Thing, ThingId};
 
 use super::DraftService;
 use crate::scan::{
-    BuildFind, BuildView, FindDto, FindPick, FindShape, KindChoice, LAYOUT_TITLE, LevelDto, NoteDto, ReviewDto, ScanDto,
+    BuildFind, BuildView, FindDto, FindPick, Roles, FindShape, KindChoice, LAYOUT_TITLE, LevelDto, NoteDto, ReviewDto, ScanDto,
     ScanReview, ScanSummary, ScanViewDto, SetFactsDto, Status, USUAL_KINDS, build, frame, is_layout,
 };
 
@@ -69,6 +69,8 @@ struct FactsRec {
     /// (text, sheet, about, markup, elevation ft)
     #[n(2)]
     notes: Vec<(String, String, String, bool, Option<f64>)>,
+    #[n(3)]
+    north_deg: Option<u16>,
 }
 
 impl FactsRec {
@@ -77,6 +79,7 @@ impl FactsRec {
             levels: f.levels.iter().map(|l| (l.name.clone(), l.elev_ft, l.seen)).collect(),
             pitches: f.pitches.clone(),
             notes: f.notes.iter().map(|n| (n.text.clone(), n.sheet.clone(), n.about.clone(), n.markup, n.elev_ft)).collect(),
+            north_deg: Some(f.north_deg),
         }
     }
     fn dto(&self) -> SetFactsDto {
@@ -84,6 +87,7 @@ impl FactsRec {
             levels: self.levels.iter().map(|(name, elev_ft, seen)| LevelDto { name: name.clone(), elev_ft: *elev_ft, seen: *seen }).collect(),
             pitches: self.pitches.clone(),
             notes: self.notes.iter().map(|(text, sheet, about, markup, elev_ft)| NoteDto { text: text.clone(), sheet: sheet.clone(), about: about.clone(), markup: *markup, elev_ft: *elev_ft }).collect(),
+            north_deg: self.north_deg.unwrap_or(0),
         }
     }
 }
@@ -138,16 +142,49 @@ struct FindRec {
     props: Vec<Prop>,
     #[n(6)]
     status: u8,
+    /// What a person said the wall does ([`Roles::code`]).
+    #[n(7)]
+    roles: Option<u8>,
+    /// Where a person moved it: the shape kind, then its numbers.
+    #[n(8)]
+    moved: Option<Vec<f64>>,
+    /// Values a person typed over the proposal's.
+    #[n(9)]
+    set: Option<Vec<Prop>>,
+}
+
+fn shape_numbers(s: &FindShape) -> (u8, Vec<f64>) {
+    match s {
+        FindShape::Line { a, b, width } => (0, vec![a[0], a[1], b[0], b[1], *width]),
+        FindShape::Rect { x0, y0, x1, y1 } => (1, vec![*x0, *y0, *x1, *y1]),
+    }
+}
+
+fn shape_of(kind: u8, numbers: &[f64]) -> FindShape {
+    let v = |i: usize| numbers.get(i).copied().unwrap_or(0.0);
+    if kind == 0 {
+        FindShape::Line { a: [v(0), v(1)], b: [v(2), v(3)], width: v(4) }
+    } else {
+        FindShape::Rect { x0: v(0), y0: v(1), x1: v(2), y1: v(3) }
+    }
 }
 
 impl FindRec {
+    /// Where it is: where a person moved it, else as read.
     fn shape(&self) -> FindShape {
-        let v = |i: usize| self.numbers.get(i).copied().unwrap_or(0.0);
-        if self.shape == 0 {
-            FindShape::Line { a: [v(0), v(1)], b: [v(2), v(3)], width: v(4) }
-        } else {
-            FindShape::Rect { x0: v(0), y0: v(1), x1: v(2), y1: v(3) }
+        match self.moved.as_deref() {
+            Some([k, rest @ ..]) => shape_of(*k as u8, rest),
+            _ => self.read_shape(),
         }
+    }
+    fn moved_shape(&self) -> Option<FindShape> {
+        self.moved.is_some().then(|| self.shape())
+    }
+    fn read_shape(&self) -> FindShape {
+        shape_of(self.shape, &self.numbers)
+    }
+    fn set_values(&self) -> Vec<(String, String)> {
+        self.set.iter().flatten().map(|p| (p.key.clone(), p.value.clone())).collect()
     }
 }
 
@@ -252,6 +289,9 @@ impl DraftService {
                     numbers,
                     props: f.props.iter().map(|(k, v)| Prop { key: k.clone(), value: v.clone() }).collect(),
                     status: Status::Unchecked.code(),
+                    roles: None,
+                    moved: None,
+                    set: None,
                 };
                 ops.push(Op::put_cbor(*fnode, &rec)?);
                 ops.push(Op::Link(edge(kinds::FIND, ("find", *fnode), ("view", vn)).attr("order", format!("{fi:04}"))));
@@ -317,6 +357,7 @@ impl DraftService {
             finds: finds.len(),
             confirmed: finds.iter().filter(|f| Status::from_code(f.status) == Status::Confirmed).count(),
             unchecked: finds.iter().filter(|f| Status::from_code(f.status) == Status::Unchecked).count(),
+            built: !self.others(id, kinds::BUILT, "scan", "thing")?.is_empty(),
         })
     }
 
@@ -338,7 +379,7 @@ impl DraftService {
                     proposed: self.kind_of(f, kinds::PROPOSED, &paths)?,
                     confidence: r.confidence as f64 / 1000.0,
                     why: r.why.clone(),
-                    shape: r.shape(),
+                    shape: r.read_shape(),
                     host: self.others(f, kinds::IN, "find", "host")?.first().map(|(h, _)| *h),
                     props: r.props.iter().map(|p| (p.key.clone(), p.value.clone())).collect(),
                     made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| t.to_string()),
@@ -374,7 +415,11 @@ impl DraftService {
         let mut finds = Vec::new();
         for (_, _, fs) in self.scan_tree(id)? {
             for (f, r) in fs {
-                finds.push(FindPick { id: f, status: Status::from_code(r.status), kind: self.kind_of(f, kinds::IS, &paths)? });
+                let mut pick = FindPick::new(f, Status::from_code(r.status), self.kind_of(f, kinds::IS, &paths)?);
+                pick.roles = r.roles.map(Roles::from_code);
+                pick.moved = r.moved_shape();
+                pick.set = r.set_values();
+                finds.push(pick);
             }
         }
         Ok(ReviewDto { revision: self.graph.version(&id)?, review: ScanReview { finds } })
@@ -405,9 +450,25 @@ impl DraftService {
                 continue;
             }
             changed += 1;
-            if old.status != pick.status {
+            if old.status != pick.status || old.roles != pick.roles || old.moved != pick.moved || old.set != pick.set {
                 let mut rec = self.graph.get_cbor::<FindRec>(&pick.id)?.ok_or_else(|| SesError::NotFound("Find not found".into()))?;
                 rec.status = pick.status.code();
+                rec.roles = pick.roles.map(Roles::code);
+                rec.moved = match &pick.moved {
+                    Some(m) => {
+                        let (k, n) = shape_numbers(m);
+                        if n.iter().any(|v| !v.is_finite() || v.abs() > 10_000.0) {
+                            return Err(bad("A moved find has to stay on the drawing."));
+                        }
+                        // Moving it back to where it was read clears the move.
+                        (*m != rec.read_shape()).then(|| std::iter::once(f64::from(k)).chain(n).collect())
+                    }
+                    None => None,
+                };
+                if pick.set.len() > 20 || pick.set.iter().any(|(k, v)| k.len() > 40 || v.len() > 200) {
+                    return Err(bad("Too many typed values on one find."));
+                }
+                rec.set = (!pick.set.is_empty()).then(|| pick.set.iter().map(|(k, v)| Prop { key: k.clone(), value: v.clone() }).collect());
                 ops.push(Op::put_cbor(pick.id, &rec)?);
             }
             if old.kind != pick.kind {
@@ -451,6 +512,12 @@ impl DraftService {
         }
         let rec = self.scan_rec(id)?;
         let paths = self.kind_paths();
+        // Each wall's roles as the proposal sees them (a person's ticks,
+        // else the reader's guess).
+        let roles = {
+            let dto = self.get_scan(p, id)?;
+            frame::wall_roles(&dto.views, &self.review_of(id)?.review, &dto.facts)
+        };
         let mut tries = 0;
         loop {
             tries += 1;
@@ -481,6 +548,7 @@ impl DraftService {
                         host: self.others(f, kinds::IN, "find", "host")?.first().map(|(h, _)| *h),
                         props: r.props.iter().map(|p| (p.key.clone(), p.value.clone())).collect(),
                         made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).filter(|t| exists(t.as_str())),
+                        roles: roles.get(&f).map(|r| r.0).or(r.roles.map(Roles::from_code)),
                     });
                 }
                 views.push(BuildView { title: v.title.clone(), sheet: v.sheet.clone(), size: v.size, finds: bf, offset: v.offset.unwrap_or_default() });
@@ -596,17 +664,14 @@ impl DraftService {
         let had: BTreeMap<String, (NodeRef, FindRec)> = old.map(|(_, _, f)| f.iter().map(|(n, r)| (r.key.clone(), (*n, r.clone()))).collect()).unwrap_or_default();
         let mut keep = std::collections::BTreeSet::new();
         for (fi, pr) in fr.proposals.iter().enumerate() {
-            let (shape, numbers) = match &pr.shape {
-                FindShape::Line { a, b, width } => (0, vec![a[0], a[1], b[0], b[1], *width]),
-                FindShape::Rect { x0, y0, x1, y1 } => (1, vec![*x0, *y0, *x1, *y1]),
-            };
+            let (shape, numbers) = shape_numbers(&pr.shape);
             let kind = ses_system::kind_node(&pr.kind);
             if !paths.contains_key(&kind) {
                 return Err(bad(format!("The kind library has no kind {}.", pr.kind)));
             }
             let mut props: Vec<Prop> = pr.props.iter().map(|(k, v)| Prop { key: k.clone(), value: v.clone() }).collect();
             props.push(Prop { key: "plan".into(), value: pr.plan.clone() });
-            let (fnode, status) = match had.get(&pr.key) {
+            let (fnode, status, kept) = match had.get(&pr.key) {
                 Some((n, r)) => {
                     keep.insert(*n);
                     for e in self.graph.edges_at(n, Some(kinds::PROPOSED))?.into_iter().chain(self.graph.edges_at(n, Some(kinds::IN))?).chain(self.graph.edges_at(n, Some(kinds::FIND))?) {
@@ -618,15 +683,26 @@ impl DraftService {
                         }
                         ops.push(Op::Link(edge(kinds::IS, ("find", *n), ("kind", kind))));
                     }
-                    (*n, r.status)
+                    (*n, r.status, Some(r))
                 }
                 None => {
                     let n = self.graph.alloc_node(spaces::SCAN_FIND)?;
                     ops.push(Op::Link(edge(kinds::IS, ("find", n), ("kind", kind))));
-                    (n, Status::Unchecked.code())
+                    (n, Status::Unchecked.code(), None)
                 }
             };
-            let rec = FindRec { key: pr.key.clone(), confidence: (pr.confidence.clamp(0.0, 1.0) * 1000.0).round() as u16, why: pr.why.clone(), shape, numbers, props, status };
+            let rec = FindRec {
+                key: pr.key.clone(),
+                confidence: (pr.confidence.clamp(0.0, 1.0) * 1000.0).round() as u16,
+                why: pr.why.clone(),
+                shape,
+                numbers,
+                props,
+                status,
+                roles: kept.and_then(|r| r.roles),
+                moved: kept.and_then(|r| r.moved.clone()),
+                set: kept.and_then(|r| r.set.clone()),
+            };
             ops.push(Op::put_cbor(fnode, &rec)?);
             ops.push(Op::Link(edge(kinds::FIND, ("find", fnode), ("view", vn)).attr("order", format!("{fi:04}"))));
             ops.push(Op::Link(edge(kinds::PROPOSED, ("find", fnode), ("kind", kind))));
@@ -665,6 +741,23 @@ impl DraftService {
             .iter()
             .map(|pg| crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg: crate::tree::svg::page_svg(pg, None) })
             .collect())
+    }
+
+    /// The takeoff this set built, as nested nodes for the drafting window.
+    pub fn scan_scene(&self, p: &Principal, id: NodeRef) -> SesResult<ses_view::Scene> {
+        let project = self.scan_project(id)?;
+        self.access(p, project)?;
+        let rec = self.scan_rec(id)?;
+        let Some((built, _)) = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next() else {
+            return Err(SesError::NotFound(format!("\"{}\" has not been built yet: check its finds and press Build on the review screen.", rec.name)));
+        };
+        let saved = self.system().load(p, project)?;
+        let root = ThingId::new(built.to_string());
+        if saved.model.index(&root).is_none() {
+            return Err(SesError::NotFound("The takeoff this set built is no longer in the project.".into()));
+        }
+        let lib = ses_system::load(self.graph.as_ref()).ok().filter(|l| !l.kinds.is_empty()).or_else(|| ses_system::builtin().ok()).unwrap_or_else(|| ses_system::Library::new(Vec::new()));
+        Ok(crate::scene::from_things(&rec.name, &saved.model, &root, &lib))
     }
 
     pub fn delete_scan(&self, p: &Principal, id: NodeRef) -> SesResult<()> {

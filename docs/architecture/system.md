@@ -277,6 +277,16 @@ footings, joist bays, headers, ridge beam and rafters
 draws S-1 foundation, framing per floor, roof framing and schedules
 (`suite_draft::scan::sheets`).
 
+ADR 0054 adds a wall's roles (bearing, shear, non-structural: a person's
+ticks over the reader's guess), moved finds and typed-over values on the
+review (`FindPick.roles`, `moved`, `set`), stairs (stringers, a footing at
+the foot, the opening's header and trimmers), heads and sills from the
+elevations (`ses_plan_read::elevation`), shear walls that brace the floor or
+roof above at a grid line (`rel.braces`, so lateral flows follow), and the
+built takeoff as a drafting window source drawn as nested nodes
+(`suite_draft::scene::from_things`). Placement (`ses_system::solve`) skips
+relationships that place nothing.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the

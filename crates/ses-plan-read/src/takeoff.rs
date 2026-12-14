@@ -180,9 +180,167 @@ pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
         return Err(problems.join(" "));
     }
     let sheets: Vec<Sheet> = pages.into_iter().map(|(s, _)| s).collect();
-    let facts = crate::facts::set_facts(&sheets);
+    let mut facts = crate::facts::set_facts(&sheets);
     line_up(&mut views);
+    let elevs: Vec<crate::elevation::Elevation> = sheets.iter().flat_map(crate::elevation::elevations).collect();
+    let mut floors: Vec<f64> = facts.levels.iter().filter(|l| l.name.contains("FINISH FLOOR") || l.name == "F.F.").map(|l| l.elev_ft).collect();
+    floors.dedup_by(|a, b| (*a - *b).abs() < 0.1);
+    facts.north_deg = heads_from_elevations(&mut views, &elevs, &floors).unwrap_or(0);
     Ok(SetTakeoff { views, facts })
+}
+
+/// Give plan openings their heads and sills from the elevations. Each plan
+/// storey takes the next finish floor up; an elevation's openings with
+/// their bottom in that storey are matched to the openings in the plan's
+/// exterior walls facing the same way, at the shift along the face that
+/// lines up the most of them by position and width.
+/// Answers which way north points on the plans (the first plan matched).
+pub fn heads_from_elevations(views: &mut [ViewTakeoff], elevs: &[crate::elevation::Elevation], floors: &[f64]) -> Option<u16> {
+    let mut north = None;
+    let mut order: Vec<(u8, usize)> = views.iter().enumerate().filter_map(|(i, v)| v.storey().filter(|s| *s != 0 && *s != 3).map(|s| (s, i))).collect();
+    order.sort();
+    let mut fi = 0;
+    let mut last = None;
+    for (s, vi) in order {
+        if last != Some(s) {
+            if last.is_some() {
+                fi += 1;
+            }
+            last = Some(s);
+        }
+        let Some(&floor) = floors.get(fi) else { break };
+        let next = floors.get(fi + 1).copied().unwrap_or(f64::MAX);
+        let v = &mut views[vi];
+        // Plans are not always drawn north up: try each way the north arrow
+        // may point and keep the one that matches the most openings.
+        type Matched<'a> = Vec<(usize, &'a crate::elevation::Elevation, &'a crate::elevation::ElevOpening)>;
+        let mut best: Option<(usize, u16, Matched)> = None;
+        for rot in [0u16, 180, 90, 270] {
+            let mut all = Vec::new();
+            for e in elevs {
+                all.extend(match_face(v, e, side_of(e.face, rot), floor, next).into_iter().map(|(i, o)| (i, e, o)));
+            }
+            if best.as_ref().is_none_or(|b| all.len() > b.0) {
+                best = Some((all.len(), rot, all));
+            }
+        }
+        let Some((n, rot, m)) = best.filter(|b| b.0 > 0) else { continue };
+        north.get_or_insert(rot);
+        let mut per: Vec<(String, usize)> = Vec::new();
+        for (i, e, o) in m {
+            let f = &mut v.finds[i];
+            let head = o.top - floor;
+            let sill = o.bottom - floor;
+            f.props.push(("head_ft".into(), format!("{head:.2}")));
+            f.props.push(("height_ft".into(), format!("{:.2}", o.top - o.bottom)));
+            f.props.push(("sill_ft".into(), format!("{:.2}", sill.max(0.0))));
+            f.props.push(("elevation".into(), format!("{} ({})", e.title, e.sheet)));
+            if sill >= 1.0 && f.kind == "filler/door" {
+                f.kind = "filler/window".into();
+                f.why.push_str(&format!(" The {} shows a window here: sill {} and head {} above the floor.", e.title.to_lowercase(), ft(sill), ft(head)));
+            } else {
+                f.why.push_str(&format!(" The {} shows it {} tall with its head {} above the floor.", e.title.to_lowercase(), ft(o.top - o.bottom), ft(head)));
+            }
+            match per.iter_mut().find(|p| p.0 == e.title) {
+                Some(p) => p.1 += 1,
+                None => per.push((e.title.clone(), 1)),
+            }
+        }
+        let north = match rot {
+            0 => "",
+            180 => " North points down on this sheet (the elevations only match that way).",
+            90 => " North points right on this sheet (the elevations only match that way).",
+            _ => " North points left on this sheet (the elevations only match that way).",
+        };
+        v.notes.push(format!(
+            "Heads and sills of {n} openings read from the elevations ({}).{north}",
+            per.iter().map(|(t, k)| format!("{k} on the {}", t.to_lowercase())).collect::<Vec<_>>().join(", ")
+        ));
+    }
+    north
+}
+
+/// Which side of the plan (as drawn) a face is on, when north points
+/// `rot` degrees clockwise from up: 0 top, 1 right, 2 bottom, 3 left.
+fn side_of(face: char, rot: u16) -> u8 {
+    let f = match face {
+        'N' => 0,
+        'E' => 1,
+        'S' => 2,
+        _ => 3,
+    };
+    ((f + rot / 90) % 4) as u8
+}
+
+/// The openings of one elevation matched to the plan openings on `side`:
+/// (find index, elevation opening), at the shift along the face that
+/// lines up the most of them by position and width. None unless two match
+/// (or the only one of each).
+fn match_face<'e>(v: &ViewTakeoff, e: &'e crate::elevation::Elevation, side: u8, floor: f64, next: f64) -> Vec<(usize, &'e crate::elevation::ElevOpening)> {
+    let outline = v.finds.iter().find(|f| f.key == "D").and_then(|f| match f.shape { Shape::Rect { x0, y0, x1, y1 } => Some([x0, y0, x1, y1]), _ => None }).unwrap_or([0.0, 0.0, v.size[0], v.size[1]]);
+    let (cx, cy) = ((outline[0] + outline[2]) / 2.0, (outline[1] + outline[3]) / 2.0);
+    let along_x = side.is_multiple_of(2);
+    let faces = |w: &Find| -> bool {
+        let Shape::Line { a, b, .. } = &w.shape else { return false };
+        let runs_x = (a[1] - b[1]).abs() < 1e-6;
+        w.kind == "wall"
+            && w.prop("exterior") == Some("true")
+            && match side {
+                0 => runs_x && a[1] > cy,
+                2 => runs_x && a[1] < cy,
+                1 => !runs_x && a[0] > cx,
+                _ => !runs_x && a[0] < cx,
+            }
+    };
+    let walls: Vec<&str> = v.finds.iter().filter(|w| faces(w)).map(|w| w.key.as_str()).collect();
+    let plan: Vec<(usize, f64, f64)> = v
+        .finds
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.host.as_deref().is_some_and(|h| walls.contains(&h)) && (f.kind.starts_with("filler") || f.kind.starts_with("void")))
+        .filter_map(|(i, f)| match &f.shape {
+            Shape::Line { a, b, .. } => {
+                let (p0, p1) = if along_x { (a[0], b[0]) } else { (a[1], b[1]) };
+                Some((i, (p0 + p1) / 2.0, (p1 - p0).abs()))
+            }
+            _ => None,
+        })
+        .collect();
+    let elev: Vec<&crate::elevation::ElevOpening> = e.openings.iter().filter(|o| o.bottom >= floor - 0.75 && o.bottom < next - 0.75).collect();
+    if plan.is_empty() || elev.is_empty() {
+        return Vec::new();
+    }
+    // Seen from outside: the top side's left is the plan's right, and so
+    // on round.
+    let sign = if side == 1 || side == 2 { 1.0 } else { -1.0 };
+    let close = |w: f64, o: &crate::elevation::ElevOpening| (o.width() - w).abs() < 0.6;
+    let pairs = |c: f64| -> Vec<(usize, usize, f64)> {
+        let mut used = vec![false; elev.len()];
+        let mut out = Vec::new();
+        for (j, (_, p, w)) in plan.iter().enumerate() {
+            let best = elev.iter().enumerate().filter(|(k, o)| !used[*k] && close(*w, o)).map(|(k, o)| (k, (p - (c + sign * o.mid())).abs())).filter(|(_, d)| *d < 0.75).min_by(|a, b| a.1.total_cmp(&b.1));
+            if let Some((k, d)) = best {
+                used[k] = true;
+                out.push((j, k, d));
+            }
+        }
+        out
+    };
+    let mut best: Option<(f64, Vec<(usize, usize, f64)>)> = None;
+    for (_, p, w) in &plan {
+        for o in elev.iter().filter(|o| close(*w, o)) {
+            let m = pairs(p - sign * o.mid());
+            let err: f64 = m.iter().map(|x| x.2).sum();
+            if best.as_ref().is_none_or(|(be, bm)| m.len() > bm.len() || (m.len() == bm.len() && err < *be)) {
+                best = Some((err, m));
+            }
+        }
+    }
+    let Some((_, m)) = best else { return Vec::new() };
+    if m.len() < 2 && !(plan.len() == 1 && elev.len() == 1 && m.len() == 1) {
+        return Vec::new();
+    }
+    m.into_iter().map(|(j, k, _)| (plan[j].0, elev[k])).collect()
 }
 
 /// Shift each plan so its walls land on the lowest plan's: the shift that

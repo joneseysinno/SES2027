@@ -28,7 +28,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
-use ses_system::{Body, Level, Place, Thing, ThingId};
+use ses_system::{Body, Constraint, Level, Meaning, Place, Thing, ThingId};
 use ses_units::Length;
 
 /// The kind of the thing that holds a built takeoff.
@@ -137,9 +137,18 @@ pub struct SetFactsDto {
     /// Rise per 12 and how often each is drawn.
     pub pitches: Vec<(f64, u32)>,
     pub notes: Vec<NoteDto>,
+    /// Which way north points on the plans, degrees clockwise from up.
+    #[serde(default)]
+    pub north_deg: u16,
 }
 
 impl SetFactsDto {
+    /// The compass words for a direction on the plan: along x (`true`) or
+    /// along y.
+    pub fn compass(&self, along_x: bool) -> &'static str {
+        let ns = (self.north_deg / 90) % 2 == 1;
+        if along_x != ns { "east-west" } else { "north-south" }
+    }
     /// Elevations of any level named like `names`, lowest first.
     pub fn named(&self, names: &[&str]) -> Vec<(f64, u32)> {
         let mut v: Vec<(f64, u32)> = self.levels.iter().filter(|l| names.iter().any(|n| l.name.contains(n))).map(|l| (l.elev_ft, l.seen)).collect();
@@ -172,6 +181,7 @@ impl From<&ses_plan_read::SetFacts> for SetFactsDto {
             levels: f.levels.iter().map(|l| LevelDto { name: l.name.clone(), elev_ft: l.elev_ft, seen: l.seen }).collect(),
             pitches: f.pitches.clone(),
             notes: f.notes.iter().map(|n| NoteDto { text: n.text.clone(), sheet: n.sheet.clone(), about: n.about.clone(), markup: n.markup, elev_ft: n.elev_ft }).collect(),
+            north_deg: f.north_deg,
         }
     }
 }
@@ -199,6 +209,47 @@ pub struct FindPick {
     pub status: Status,
     /// A library kind path.
     pub kind: String,
+    /// What a wall does, once a person said so (else the reader's guess).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roles: Option<Roles>,
+    /// Where a person moved it to (a wall end dragged to its corner), set
+    /// frame of its view, ft. The read shape stays on the find.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub moved: Option<FindShape>,
+    /// Values a person typed over the proposal's (`eave_ft`, `rake_ft`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub set: Vec<(String, String)>,
+}
+
+impl FindPick {
+    pub fn new(id: NodeRef, status: Status, kind: impl Into<String>) -> Self {
+        Self { id, status, kind: kind.into(), roles: None, moved: None, set: Vec::new() }
+    }
+    pub fn value(&self, key: &str) -> Option<&str> {
+        self.set.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+}
+
+/// What a wall does: carries gravity load down (bearing), resists wind and
+/// earthquake along its length (shear), or neither (a partition). A wall
+/// with neither ticked is not structural.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct Roles {
+    pub bearing: bool,
+    pub shear: bool,
+}
+
+impl Roles {
+    pub const NONE: Roles = Roles { bearing: false, shear: false };
+    pub fn structural(self) -> bool {
+        self.bearing || self.shear
+    }
+    pub fn code(self) -> u8 {
+        u8::from(self.bearing) | (u8::from(self.shear) << 1)
+    }
+    pub fn from_code(c: u8) -> Self {
+        Roles { bearing: c & 1 != 0, shear: c & 2 != 0 }
+    }
 }
 
 /// The review and the revision it was read at.
@@ -220,6 +271,9 @@ pub struct ScanSummary {
     pub finds: usize,
     pub confirmed: usize,
     pub unchecked: usize,
+    /// It has built a takeoff (the drafting window can show it).
+    #[serde(default)]
+    pub built: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -345,8 +399,9 @@ pub const WALL_HEIGHT: f64 = 9.0;
 pub const STEM_WALL_HEIGHT: f64 = 8.0;
 pub const FLOOR_DEPTH: f64 = 1.0;
 pub const SLAB_DEPTH: f64 = 4.0 / 12.0;
+pub const ROOF_DEPTH: f64 = 1.0;
 pub const FOOTING_DEPTH: f64 = 10.0 / 12.0;
-pub const PAD_DEPTH: f64 = 12.0 / 12.0;
+pub const PAD_DEPTH: f64 = 1.0;
 pub const DOOR_HEIGHT: f64 = 80.0 / 12.0;
 pub const WINDOW_HEAD: f64 = 80.0 / 12.0;
 pub const WINDOW_HEIGHT: f64 = 4.0;
@@ -362,6 +417,8 @@ pub struct BuildFind {
     pub props: Vec<(String, String)>,
     /// The thing it made last time, when that thing still exists.
     pub made: Option<ThingId>,
+    /// A wall's roles (a person's, else the reader's guess).
+    pub roles: Option<Roles>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -477,6 +534,8 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     // (thing, its top's height above the storey's floor, its offset)
     let mut below: Option<(ThingId, f64, [f64; 2])> = None;
     let mut lowest: Option<(ThingId, [f64; 2])> = None;
+    let mut bracing: Option<Vec<(usize, bool, f64, f64)>> = None;
+    let mut top_outline: Option<(ThingId, f64, [f64; 2], [f64; 2])> = None;
     for (s, list) in &storeys {
         if list.iter().all(|i| views[*i].finds.is_empty()) {
             continue;
@@ -522,6 +581,9 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
         }
         .filter(|h| *h > 1.0);
         let mut storey_height = read_height.unwrap_or(if dkind == "foundation" { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
+        // Shear walls of this storey: (index in things, runs x, line
+        // position in the set frame, length).
+        let mut shear: Vec<(usize, bool, f64, f64)> = Vec::new();
 
         // Walls, footings, openings, pads, stairs of every view of this
         // storey; a wall drawn on two sheets is built once.
@@ -567,6 +629,15 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 p.insert("height.assumed".into(), "true".into());
             }
             p.insert("run".into(), if runs_x { "x".into() } else { "y".into() });
+            if let Some(r) = f.roles {
+                p.insert("bearing".into(), r.bearing.to_string());
+                p.insert("shear".into(), r.shear.to_string());
+                if r.shear && !stem {
+                    let (at, s0, s1) = if runs_x { ((b[1] + b[3]) / 2.0, b[0], b[2]) } else { ((b[0] + b[2]) / 2.0, b[1], b[3]) };
+                    let at = at + if runs_x { v.offset[1] } else { v.offset[0] };
+                    shear.push((things.len(), runs_x, at, s1 - s0));
+                }
+            }
             let pl = match footing_of_wall.get(&f.id) {
                 Some((fid, fb)) if stem => place(fid, "top", [b[0] - fb[0], b[1] - fb[1]], 0.0, false),
                 _ => place(&did, "top", [b[0], b[1]], 0.0, false),
@@ -620,7 +691,29 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
         if lowest.is_none() {
             lowest = Some((did.clone(), off));
         }
+        // These walls brace whatever sits on them: the next storey's floor,
+        // or the roof (tied up after the loop).
+        if let Some(prev) = bracing.take() {
+            brace(&mut things, prev, &did);
+        }
+        if !shear.is_empty() {
+            bracing = Some(shear);
+        }
+        top_outline = Some((did.clone(), storey_height, dsize, off));
         below = Some((did, storey_height, off));
+    }
+    // The top storey's shear walls brace the roof: a roof diaphragm over
+    // the top floor, as wide as its outline (overhangs are the roof's own).
+    if let Some(prev) = bracing.take()
+        && let Some((top, h, size, _)) = &top_outline
+    {
+        let rid = ThingId::new(format!("new:scan:roof:{takeoff}"));
+        let mut p = BTreeMap::new();
+        p.insert("depth.assumed".into(), "true".into());
+        p.insert("scan.key".into(), "ROOF".into());
+        things.push(thing(rid.clone(), "roof", "Roof diaphragm".into(), &takeoff, [size[0], size[1], ROOF_DEPTH], Some(place(top, "top", [0.0, 0.0], *h, false)), p));
+        brace(&mut things, prev, &rid);
+        notes.push("The top storey's shear walls brace a roof diaphragm the size of its floor (the roof's slope and overhangs are on the roof framing sheet).".into());
     }
 
     // The proposed structure: footings and pads go under the lowest
@@ -649,6 +742,36 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
         notes.push(format!("{framing} checked framing members (joists, headers, beams, rafters) are on the structural sheets; making them things placed on their walls comes next."));
     }
     Built { things, made, notes }
+}
+
+/// Shear walls on one line (within 2 ft of each other, the usual
+/// tolerance for a line of lateral resistance) take one grid label: lines
+/// along x are lettered south to north, lines along y numbered west to
+/// east. Each wall braces `to` at its line.
+fn brace(things: &mut [Thing], walls: Vec<(usize, bool, f64, f64)>, to: &ThingId) {
+    for runs_x in [true, false] {
+        let mut ws: Vec<&(usize, bool, f64, f64)> = walls.iter().filter(|w| w.1 == runs_x).collect();
+        ws.sort_by(|a, b| a.2.total_cmp(&b.2));
+        let mut line = 0usize;
+        let mut last: Option<f64> = None;
+        for w in ws {
+            if last.is_some_and(|l| w.2 - l > 2.0) {
+                line += 1;
+            }
+            last = Some(w.2);
+            let label = if runs_x { grid_letter(line) } else { (line + 1).to_string() };
+            if let Some(t) = things.get_mut(w.0) {
+                t.props.insert("line".into(), label.clone());
+                t.rels.push(Constraint { meaning: Meaning::Braces, own_face: String::new(), to: to.clone(), face: label, offset: Length::ZERO, locked: false });
+            }
+        }
+    }
+}
+
+/// A, B ... Z, AA, AB ...
+fn grid_letter(i: usize) -> String {
+    let a = (b'A' + (i % 26) as u8) as char;
+    if i < 26 { a.to_string() } else { format!("{}{a}", grid_letter(i / 26 - 1)) }
 }
 
 fn kind_word(kind: &str) -> String {
@@ -684,7 +807,7 @@ mod tests {
     }
 
     fn f(i: u128, key: &str, kind: &str, shape: FindShape, host: Option<u128>) -> BuildFind {
-        BuildFind { id: n(i), key: key.into(), kind: kind.into(), shape, host: host.map(n), props: vec![], made: None }
+        BuildFind { id: n(i), key: key.into(), kind: kind.into(), shape, host: host.map(n), props: vec![], made: None, roles: None }
     }
 
     fn line(a: [f64; 2], b: [f64; 2], w: f64) -> FindShape {

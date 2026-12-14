@@ -29,7 +29,7 @@
 use serde::{Deserialize, Serialize};
 use ses_ports::NodeRef;
 
-use super::{FindShape, ScanReview, ScanViewDto, SetFactsDto, Status};
+use super::{FindShape, Roles, ScanReview, ScanViewDto, SetFactsDto, Status};
 
 /// One proposed piece of structure.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -71,6 +71,11 @@ pub struct FrameWall {
     pub bearing: bool,
     /// Why it bears.
     pub bears_why: String,
+    /// It resists wind and earthquake along its length.
+    pub shear: bool,
+    pub shear_why: String,
+    /// What a person said it does, over the guess.
+    pub said: Option<Roles>,
     /// Openings: (find id, key, kind, start, end) along the run.
     pub openings: Vec<(NodeRef, String, String, f64, f64)>,
 }
@@ -96,6 +101,9 @@ pub struct FrameStorey {
     pub walls: Vec<FrameWall>,
     /// Posts: (find id, key, rect).
     pub posts: Vec<(NodeRef, String, [f64; 4])>,
+    /// Stairs drawn on this plan (a run of treads, a hole in its floor):
+    /// (find id, key, rect).
+    pub stairs: Vec<(NodeRef, String, [f64; 4])>,
     pub foundation: bool,
 }
 
@@ -132,6 +140,23 @@ fn ft(v: f64) -> String {
     format!("{}{f}'-{i}{frac}\"", if neg { "-" } else { "" })
 }
 
+/// A length as a person types it: `1.5` (ft), `1'-6"`, `18"`.
+pub fn length_ft(t: &str) -> Option<f64> {
+    let t = t.trim();
+    if t.contains('\'') || t.contains('"') {
+        let (f, rest) = match t.split_once('\'') {
+            Some((f, r)) => (f.trim().parse::<f64>().ok()?, r),
+            None => (0.0, t),
+        };
+        let i = rest.trim().trim_start_matches('-').trim().trim_end_matches('"').trim();
+        let i = if i.is_empty() { 0.0 } else { i.parse::<f64>().ok()? };
+        Some(f + i / 12.0)
+    } else {
+        t.parse::<f64>().ok()
+    }
+    .filter(|v| v.is_finite() && (0.0..=20.0).contains(v))
+}
+
 fn num(v: f64) -> String {
     let r = (v * 100.0).round() / 100.0;
     if (r - r.round()).abs() < 1e-9 { format!("{}", r.round() as i64) } else { format!("{r}") }
@@ -151,7 +176,7 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         let new = last != Some(s);
         last = Some(s);
         if new {
-            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], foundation: s == 0 });
+            out.push(FrameStorey { title: v.title.clone(), outline: [f64::MAX, f64::MAX, f64::MIN, f64::MIN], floor_ft: None, walls: vec![], posts: vec![], stairs: vec![], foundation: s == 0 });
         }
         let k = out.len() - 1;
         let st = out.last_mut().unwrap();
@@ -159,14 +184,16 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         let shift = |b: [f64; 4]| [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]];
         let kind_of = |f: &super::FindDto| pick(&f.id).map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
         let live = |f: &super::FindDto| pick(&f.id).is_none_or(|p| p.status != Status::Rejected);
+        let shape_of = |f: &super::FindDto| pick(&f.id).and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone());
         for f in v.finds.iter().filter(|f| live(f)) {
             let kind = kind_of(f);
-            let b = shift(f.shape.bounds());
+            let fshape = shape_of(f);
+            let b = shift(fshape.bounds());
             if matches!(kind.as_str(), "floor" | "foundation") {
                 st.outline = [st.outline[0].min(b[0]), st.outline[1].min(b[1]), st.outline[2].max(b[2]), st.outline[3].max(b[3])];
             } else if kind == "wall" || kind == "support/stem-wall" {
-                let Some(runs_x) = f.shape.runs_x() else { continue };
-                let FindShape::Line { a, b: e, width } = &f.shape else { continue };
+                let Some(runs_x) = fshape.runs_x() else { continue };
+                let FindShape::Line { a, b: e, width } = &fshape else { continue };
                 let (a, e) = ([a[0] + off[0], a[1] + off[1]], [e[0] + off[0], e[1] + off[1]]);
                 let (at, s0, s1) = if runs_x { (a[1], a[0].min(e[0]), a[0].max(e[0])) } else { (a[0], a[1].min(e[1]), a[1].max(e[1])) };
                 if st.walls.iter().any(|w| w.runs_x == runs_x && (w.at - at).abs() < 0.25 && w.s1.min(s1) - w.s0.max(s0) > 0.8 * (s1 - s0).min(w.s1 - w.s0)) {
@@ -176,7 +203,7 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                 let exterior = f.prop("exterior") == Some("true");
                 let mut openings = Vec::new();
                 for o in v.finds.iter().filter(|o| o.host == Some(f.id) && live(o)) {
-                    let ob = shift(o.shape.bounds());
+                    let ob = shift(shape_of(o).bounds());
                     let (o0, o1) = if runs_x { (ob[0], ob[2]) } else { (ob[1], ob[3]) };
                     let ok = kind_of(o);
                     if ok.starts_with("filler") || ok.starts_with("void") {
@@ -184,9 +211,11 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                     }
                 }
                 openings.sort_by(|a, b| a.3.total_cmp(&b.3));
-                st.walls.push(FrameWall { id: f.id, key: f.key.clone(), storey: k, runs_x, at, s0, s1, thk_in, exterior, bearing: false, bears_why: String::new(), openings });
+                st.walls.push(FrameWall { id: f.id, key: f.key.clone(), storey: k, runs_x, at, s0, s1, thk_in, exterior, bearing: false, bears_why: String::new(), shear: false, shear_why: String::new(), said: pick(&f.id).and_then(|p| p.roles), openings });
             } else if kind.starts_with("member/column") {
                 st.posts.push((f.id, f.key.clone(), b));
+            } else if kind.starts_with("void") && matches!(fshape, FindShape::Rect { .. }) && b[2] - b[0] > 1.0 && b[3] - b[1] > 1.0 {
+                st.stairs.push((f.id, f.key.clone(), b));
             }
         }
         if st.outline[0] == f64::MAX {
@@ -211,8 +240,14 @@ pub fn storeys(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
     out
 }
 
+/// Shortest shear wall counted, ft (a 9 ft wall at the 2:1 aspect ratio
+/// wood structural panels allow without a reduction).
+pub const SHEAR_MIN_FT: f64 = 4.5;
+
 /// Decide which walls bear: exterior, concrete or ICF, or carrying a wall
-/// above. A wall under 3 1/2" is a rail or a pony wall, not bearing.
+/// above. A wall under 3 1/2" is a rail or a pony wall, not bearing. Shear
+/// walls: exterior and concrete or ICF walls at least
+/// [`SHEAR_MIN_FT`] long. What a person ticked wins over both guesses.
 pub fn mark_bearing(storeys: &mut [FrameStorey]) {
     for k in 0..storeys.len() {
         let above: Vec<FrameWall> = storeys.get(k + 1).map(|s| s.walls.clone()).unwrap_or_default();
@@ -231,8 +266,46 @@ pub fn mark_bearing(storeys: &mut [FrameStorey]) {
             };
             w.bearing = b;
             w.bears_why = why;
+            let long = w.s1 - w.s0 >= SHEAR_MIN_FT;
+            (w.shear, w.shear_why) = if w.thk_in < 3.5 || !long {
+                (false, String::new())
+            } else if w.thk_in >= 7.0 {
+                (true, format!("a {}\" concrete or ICF wall {} long", num(w.thk_in), ft(w.s1 - w.s0)))
+            } else if w.exterior {
+                (true, format!("a sheathed exterior wall {} long", ft(w.s1 - w.s0)))
+            } else {
+                (false, String::new())
+            };
+            if let Some(r) = w.said {
+                if r.bearing != w.bearing {
+                    w.bears_why = if r.bearing { "you marked it bearing".into() } else { String::new() };
+                }
+                if r.shear != w.shear {
+                    w.shear_why = if r.shear { "you marked it a shear wall".into() } else { String::new() };
+                }
+                w.bearing = r.bearing;
+                w.shear = r.shear;
+            }
         }
     }
+}
+
+/// Each wall's roles as the proposal sees them (a person's, else the
+/// guess), with why: (bearing, shear, why).
+pub fn wall_roles(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> std::collections::BTreeMap<NodeRef, (Roles, String)> {
+    let mut st = storeys(views, review, facts);
+    mark_bearing(&mut st);
+    let mut out = std::collections::BTreeMap::new();
+    for w in st.iter().flat_map(|s| &s.walls) {
+        let why = match (w.bearing, w.shear) {
+            (true, true) => format!("Bearing ({}) and shear ({}).", w.bears_why, w.shear_why),
+            (true, false) => format!("Bearing ({}).", w.bears_why),
+            (false, true) => format!("Shear ({}).", w.shear_why),
+            (false, false) => if w.said.is_some() { "You marked it not structural.".to_string() } else { "Not structural: an interior partition with nothing above it.".to_string() },
+        };
+        out.insert(w.id, (Roles { bearing: w.bearing, shear: w.shear }, why));
+    }
+    out
 }
 
 /// Read the set's heights for a building of `floors` floor plans: the
@@ -457,7 +530,7 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             }
         };
         let spacing = fspec.spacing_in.unwrap_or(16.0);
-        let floor_name = if st[k].title.is_empty() { format!("Storey {}", k + 1) } else { st[k].title.clone() };
+        let floor_name = floor_name(&st, k);
         // Strips: runs of rows with the same supports.
         let mut strips: Vec<(f64, f64, Vec<f64>)> = Vec::new();
         for (c, sup) in &rws {
@@ -495,7 +568,7 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             let rect = if along_x { [*a, *c0, *b, *c1] } else { [*c0, *a, *c1, *b] };
             let len = b - a;
             let why = if *supported {
-                format!("{} span {} {} between bearing walls of the storey below; this way the longest span is {} (the other way {}). {}\" {} at {}\" o.c., {}.", title_word(&plural(&what)), ft(len), if along_x { "east-west" } else { "north-south" }, ft(span), ft(if along_x { sy } else { sx }), num(depth), what, num(spacing), depth_from)
+                format!("{} span {} {} between bearing walls of the storey below; this way the longest span is {} (the other way {}). {}\" {} at {}\" o.c., {}.", title_word(&plural(&what)), ft(len), facts.compass(along_x), ft(span), ft(if along_x { sy } else { sx }), num(depth), what, num(spacing), depth_from)
             } else {
                 format!("Past the last bearing wall below by {}: a cantilever or a beam is needed here; the engineer decides.", ft(len))
             };
@@ -525,12 +598,40 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         }
     }
 
-    // 3. Headers over openings in bearing walls.
+    // 2b. Stairs: a footing at the foot of each flight on the lowest
+    // storey, stringers for every flight, and the hole each flight leaves
+    // in the floor above framed with headers and trimmers.
+    stairs(&st, &facts.floors(), &mut props, &mut notes);
+
+    // 3. Headers over openings in bearing walls, with the room the
+    // elevations leave above each head.
+    let head_of = |id: &NodeRef| views.iter().flat_map(|v| &v.finds).find(|f| f.id == *id).and_then(|f| Some((f.prop("head_ft")?.parse::<f64>().ok()?, f.prop("elevation").unwrap_or("").to_string())));
     let mut hn = 0;
-    for s in &st {
+    for (k, s) in st.iter().enumerate() {
+        // What stops a header going higher: the floor framing of the
+        // storey above (its depth from the notes, else typical, plus the
+        // subfloor), or the top of the wall on the top storey.
+        let ceiling = match (s.floor_ft, st.get(k + 1).and_then(|u| u.floor_ft)) {
+            (Some(_), Some(up)) => Some((up - (fspec.depth_in.unwrap_or(18.0) + 1.5) / 12.0, format!("the floor framing above ({}\" deep plus the subfloor, under {})", num(fspec.depth_in.unwrap_or(18.0)), ft(up)))),
+            (Some(_), None) => h.wall_top.map(|t| (t, format!("the top of wall at {}", ft(t)))),
+            _ => None,
+        };
         for w in s.walls.iter().filter(|w| w.bearing) {
             for (oid, okey, okind, o0, o1) in &w.openings {
                 hn += 1;
+                // (room in, words for the why)
+                let room: Option<(Option<f64>, String)> = match (head_of(oid), s.floor_ft, &ceiling) {
+                    (Some((head, from)), Some(fl), Some((top, what))) => {
+                        let r = (top - (fl + head)) * 12.0;
+                        if r < 0.0 {
+                            Some((None, format!(" Its head reads {} above the floor ({from}), which is above {what}; check the levels.", ft(head))))
+                        } else {
+                            Some((Some(r), format!(" Room for it: {}\" from the head ({} above the floor, {}) to {}.", num((r * 4.0).round() / 4.0), ft(head), from, what)))
+                        }
+                    }
+                    (Some((head, from)), _, _) => Some((None, format!(" Its head is {} above the floor ({from}).", ft(head)))),
+                    _ => None,
+                };
                 let concrete = w.thk_in >= 7.0;
                 let (a, b) = if w.runs_x { ([*o0, w.at], [*o1, w.at]) } else { ([w.at, *o0], [w.at, *o1]) };
                 let span = o1 - o0;
@@ -538,10 +639,19 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                     key: format!("H{hn}"),
                     kind: if concrete { "member/beam/lintel".into() } else { "member/beam/header".into() },
                     confidence: 0.75,
-                    why: format!("Over {okey} ({}, {}) in {} ({}), {}: a {} the engineer sizes.", okind.rsplit('/').next().unwrap_or(okind), ft(span), w.key, w.bears_why, s.title, if concrete { "concrete lintel" } else { "header" }),
+                    why: format!("Over {okey} ({}, {}) in {} ({}), {}: a {} the engineer sizes.{}", okind.rsplit('/').next().unwrap_or(okind), ft(span), w.key, w.bears_why, s.title, if concrete { "concrete lintel" } else { "header" }, room.as_ref().map(|r| r.1.as_str()).unwrap_or(" No elevation shows its head, so the room above it is not known.")),
                     shape: FindShape::Line { a, b, width: w.thk_in / 12.0 },
                     host: Some(*oid),
-                    props: vec![("span_ft".into(), ft(span)), ("wall".into(), w.key.clone()), ("storey".into(), s.title.clone())],
+                    props: {
+                        let mut p = vec![("span_ft".into(), ft(span)), ("wall".into(), w.key.clone()), ("storey".into(), s.title.clone())];
+                        if let Some(hd) = head_of(oid) {
+                            p.push(("head_ft".into(), num(hd.0)));
+                        }
+                        if let Some((Some(r), _)) = &room {
+                            p.push(("room_in".into(), num((r * 4.0).round() / 4.0)));
+                        }
+                        p
+                    },
                     plan: if s.foundation { "foundation".into() } else { format!("walls:{}", s.title) },
                 });
             }
@@ -595,20 +705,28 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         _ => (if (o[3] - o[1]).min(o[2] - o[0]) / 2.0 > 14.0 { 11.875 } else { 9.25 }, "joist".to_string(), "typical (assumed)"),
     };
     let rspacing = rspec.spacing_in.unwrap_or(24.0);
-    let run = (if along_x { o[3] - o[1] } else { o[2] - o[0] }) / 2.0 + OVERHANG_FT;
+    // Overhangs: what a person typed on a rafter bay, else typical.
+    let typed = |name: &str| {
+        views.iter().filter(|v| super::is_layout(&v.title)).flat_map(|v| &v.finds).filter(|f| f.key == "R1" || f.key == "R2").find_map(|f| review.finds.iter().find(|p| p.id == f.id).and_then(|p| p.value(name)).and_then(length_ft))
+    };
+    let (eave, eave_said) = typed("eave_ft").map(|v| (v, true)).unwrap_or((OVERHANG_FT, false));
+    let (rake, rake_said) = typed("rake_ft").map(|v| (v, true)).unwrap_or((OVERHANG_FT, false));
+    let run = (if along_x { o[3] - o[1] } else { o[2] - o[0] }) / 2.0 + eave;
     let slope_len = run * (1.0 + (pitch / 12.0).powi(2)).sqrt();
-    for (i, (c0, c1)) in [(if along_x { o[1] } else { o[0] } - OVERHANG_FT, mid), (mid, if along_x { o[3] } else { o[2] } + OVERHANG_FT)].into_iter().enumerate() {
-        let rect = if along_x { [o[0] - OVERHANG_FT, c0, o[2] + OVERHANG_FT, c1] } else { [c0, o[1] - OVERHANG_FT, c1, o[3] + OVERHANG_FT] };
+    let said = |v: f64, by: bool| format!("{}{}", ft(v), if by { " as you set it" } else { ", assumed" });
+    for (i, (c0, c1)) in [(if along_x { o[1] } else { o[0] } - eave, mid), (mid, if along_x { o[3] } else { o[2] } + eave)].into_iter().enumerate() {
+        let rect = if along_x { [o[0] - rake, c0, o[2] + rake, c1] } else { [c0, o[1] - rake, c1, o[3] + rake] };
         props.push(Proposal {
             key: format!("R{}", i + 1),
             kind: if rwhat.contains("truss") { "member/truss".into() } else { "member/beam/rafter".into() },
             confidence: 0.65,
             why: format!(
-                "Rafters from the {} to the eave at {}:12 ({} along the slope with a {} overhang, assumed). {}\" {} at {}\" o.c., {}.",
+                "Rafters from the {} to the eave at {}:12 ({} along the slope; eave overhang {}, rake overhang {}). {}\" {} at {}\" o.c., {}.",
                 if ridge_beam { "ridge beam" } else { "ridge" },
                 num(pitch),
                 ft(slope_len),
-                ft(OVERHANG_FT),
+                said(eave, eave_said),
+                said(rake, rake_said),
                 num(rdepth),
                 if rwhat == "joist" { "rafters" } else { &rwhat },
                 num(rspacing),
@@ -616,7 +734,15 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             ),
             shape: FindShape::Rect { x0: rect[0], y0: rect[1], x1: rect[2], y1: rect[3] },
             host: None,
-            props: vec![("span".into(), if along_x { "y".into() } else { "x".into() }), ("pitch".into(), num(pitch)), ("depth_in".into(), num(rdepth)), ("spacing_in".into(), num(rspacing)), ("what".into(), rwhat.clone())],
+            props: vec![
+                ("span".into(), if along_x { "y".into() } else { "x".into() }),
+                ("pitch".into(), num(pitch)),
+                ("depth_in".into(), num(rdepth)),
+                ("spacing_in".into(), num(rspacing)),
+                ("what".into(), rwhat.clone()),
+                ("eave_ft".into(), num(eave)),
+                ("rake_ft".into(), num(rake)),
+            ],
             plan: "roof".into(),
         });
     }
@@ -624,6 +750,141 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         notes.push(format!("Roof framing read from {}.", rspec.from.join("; ")));
     }
     Frame { storeys: st, heights: h, proposals: props, notes }
+}
+
+/// Riser height a stair is laid out to, in (IRC R311.7.5.1 allows 7 3/4).
+const RISER_IN: f64 = 7.75;
+
+/// A flight: which way it climbs (along x?), its run's ends, its width's
+/// ends.
+fn flight(r: [f64; 4]) -> (bool, f64, f64, f64, f64) {
+    // Treads are the short way across a flight; a run longer than it is
+    // wide climbs along its long side, a square one along x.
+    let (w, l) = (r[2] - r[0], r[3] - r[1]);
+    if w >= l { (true, r[0], r[2], r[1], r[3]) } else { (false, r[1], r[3], r[0], r[2]) }
+}
+
+/// The name a storey's framing plan goes by.
+pub fn floor_name(st: &[FrameStorey], k: usize) -> String {
+    if st[k].title.is_empty() { format!("Storey {}", k + 1) } else { st[k].title.clone() }
+}
+
+fn stairs(st: &[FrameStorey], all_floors: &[f64], props: &mut Vec<Proposal>, notes: &mut Vec<String>) {
+    let mut sn = 0;
+    for (k, s) in st.iter().enumerate() {
+        let floor = s.floor_ft;
+        // The floor it climbs to: the next storey's, else the next finish
+        // floor the set marks (a loft no plan shows).
+        let next = st.get(k + 1).and_then(|n| n.floor_ft).or_else(|| floor.and_then(|f| all_floors.iter().copied().find(|x| *x > f + 2.0)));
+        let rise = floor.zip(next).map(|(a, b)| b - a).filter(|r| *r > 2.0);
+        for (sid, skey, r) in &s.stairs {
+            sn += 1;
+            let (along_x, a, b, c0, c1) = flight(*r);
+            let width = c1 - c0;
+            // Where it starts: toward the middle of the plan (a flight
+            // usually climbs to a landing against an outside wall).
+            let mid = if along_x { (s.outline[0] + s.outline[2]) / 2.0 } else { (s.outline[1] + s.outline[3]) / 2.0 };
+            let foot_at_a = (a - mid).abs() < (b - mid).abs();
+            let foot = if foot_at_a { a } else { b };
+            let risers = rise.map(|r| (r * 12.0 / RISER_IN).ceil());
+            let count = if width <= 3.0 + 1e-6 { 3 } else { 4 };
+            let rise_words = match (rise, risers) {
+                (Some(r), Some(n)) => format!("{} floor to floor is {} risers at {}\" or less", ft(r), num(n), num((r * 12.0 / n * 100.0).round() / 100.0)),
+                _ => "the floor-to-floor rise is not read, so the riser count is the engineer's".into(),
+            };
+            // Treads 10" deep; the flight climbs one riser more than it has
+            // treads, never more than floor to floor.
+            let slope_len = {
+                let run = b - a;
+                let treads = (run * 12.0 / 10.0).round().max(1.0);
+                let up = ((treads + 1.0) * RISER_IN / 12.0).min(rise.unwrap_or(f64::MAX));
+                run.hypot(up)
+            };
+            let ends = |x: f64| if along_x { ([x, c0], [x, c1]) } else { ([c0, x], [c1, x]) };
+            props.push(Proposal {
+                key: format!("STR{sn}"),
+                kind: "member/beam/stringer".into(),
+                confidence: 0.6,
+                why: format!(
+                    "Stair {skey} on {} is {} wide: {count} stringers about {} along the slope; {rise_words}. 2x12 stringers (or LVL past about 12 ft) bear on the floor at the foot and hang from a header at the top.",
+                    s.title,
+                    ft(width),
+                    ft(slope_len)
+                ),
+                shape: FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] },
+                host: Some(*sid),
+                props: vec![
+                    ("count".into(), count.to_string()),
+                    ("climbs".into(), if along_x { "x".into() } else { "y".into() }),
+                    ("foot".into(), if foot_at_a { "start".into() } else { "end".into() }),
+                    ("width_ft".into(), ft(width)),
+                    ("length_ft".into(), ft(slope_len)),
+                    ("what".into(), "2x12 stringers".into()),
+                    ("size.assumed".into(), "true".into()),
+                ],
+                // Drawn with the floor it climbs to (where its header is),
+                // or its own floor's framing on the top storey.
+                plan: match (st.get(k + 1), k) {
+                    (Some(_), _) => format!("floor:{}", floor_name(st, k + 1)),
+                    (None, 0) => "foundation".into(),
+                    (None, _) => format!("floor:{}", floor_name(st, k)),
+                },
+            });
+            // The foot of a flight on the lowest storey bears on the slab:
+            // a thickened footing under it.
+            if k == 0 {
+                let (fa, fb) = ends(foot);
+                let ext = 1.0;
+                let (fa, fb) = if along_x { ([fa[0], fa[1] - ext], [fb[0], fb[1] + ext]) } else { ([fa[0] - ext, fa[1]], [fb[0] + ext, fb[1]]) };
+                props.push(Proposal {
+                    key: format!("FTG-S{sn}"),
+                    kind: "support/footing".into(),
+                    confidence: 0.55,
+                    why: format!(
+                        "The foot of stair {skey} ({}) bears here: a thickened slab or footing across its {} width, 24\" x 12\" to start. Which end is the foot is read from the plan's layout (it climbs toward the outside wall); move it if the stair runs the other way.",
+                        s.title,
+                        ft(width)
+                    ),
+                    shape: FindShape::Line { a: fa, b: fb, width: 2.0 },
+                    host: Some(*sid),
+                    props: vec![("form".into(), "continuous".into()), ("width_in".into(), "24".into()), ("depth_in".into(), "12".into()), ("size.assumed".into(), "true".into()), ("stair".into(), skey.clone())],
+                    plan: "foundation".into(),
+                });
+            }
+            // The floor it climbs to has a hole: headers across the joists at
+            // its ends, trimmers along its sides.
+            if let Some(up) = st.get(k + 1) {
+                let top = if foot_at_a { b } else { a };
+                let (ha, hb) = ends(top);
+                props.push(Proposal {
+                    key: format!("SH{sn}"),
+                    kind: "member/beam/header".into(),
+                    confidence: 0.55,
+                    why: format!("Stair {skey} comes up through {}: a header across the opening at the top of the flight carries the cut joists and hangs the stringers ({}).", up.title, ft(width)),
+                    shape: FindShape::Line { a: ha, b: hb, width: 0.5 },
+                    host: Some(*sid),
+                    props: vec![("span_ft".into(), ft(width)), ("storey".into(), up.title.clone()), ("what".into(), "stair opening header (doubled)".into())],
+                    plan: format!("floor:{}", floor_name(st, k + 1)),
+                });
+                for (i, c) in [c0, c1].into_iter().enumerate() {
+                    let (ta, tb) = if along_x { ([a, c], [b, c]) } else { ([c, a], [c, b]) };
+                    props.push(Proposal {
+                        key: format!("ST{sn}.{}", i + 1),
+                        kind: "member/beam/joist".into(),
+                        confidence: 0.5,
+                        why: format!("A doubled trimmer joist along the side of the stair opening in {}, carrying the header.", up.title),
+                        shape: FindShape::Line { a: ta, b: tb, width: 0.25 },
+                        host: Some(*sid),
+                        props: vec![("span_ft".into(), ft(b - a)), ("what".into(), "trimmer (doubled joist)".into())],
+                        plan: format!("floor:{}", floor_name(st, k + 1)),
+                    });
+                }
+            }
+        }
+    }
+    if sn == 0 {
+        notes.push("No stair was read on the plans (no runs of treads); add stair footings and framing by hand if the set has one.".into());
+    }
 }
 
 fn title_word(w: &str) -> String {
@@ -693,6 +954,7 @@ pub(crate) mod tests_support {
                 NoteDto { text: "18\" floor truss - 1.5\" gypcrete".into(), sheet: "Page 2".into(), about: "truss".into(), markup: true, elev_ft: None },
                 NoteDto { text: "42ft glb ridge beam 30\" deep".into(), sheet: "Page 2".into(), about: "beam".into(), markup: true, elev_ft: None },
             ],
+            north_deg: 0,
         };
         (vec![view("MAIN FLOOR PLAN", [40.0, 30.0], [0.0, 0.0], main), view("SECOND FLOOR PLAN", [40.0, 30.0], [-4.0, 0.0], second)], facts)
     }
@@ -742,7 +1004,7 @@ mod tests {
     fn a_rejected_wall_does_not_bear() {
         let (views, facts) = set();
         let mut review = ScanReview::default();
-        review.finds.push(crate::scan::FindPick { id: n(105), status: Status::Rejected, kind: "wall".into() });
+        review.finds.push(crate::scan::FindPick::new(n(105), Status::Rejected, "wall"));
         let f = propose(&views, &review, &facts);
         assert_eq!(f.proposals.iter().filter(|p| p.key.starts_with("FTG")).count(), 4);
         // Without the interior wall the floor spans the short way.
