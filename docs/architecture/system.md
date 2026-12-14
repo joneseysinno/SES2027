@@ -185,6 +185,20 @@ The building types of plan §5 ship as data in
 once, unchecked. A type already in the graph is never overwritten, because
 an engineer may have checked it.
 
+### One sheet per group of alike members (ADR 0049)
+
+Slots are filled by the grouper, `CalcStore::make_sheets`
+(`POST /api/calc/projects/{id}/sheets`; `GET` is the plan). It reads each
+free slot's numbers through its role's feeds, groups them with
+`ses_system::group` under the project's rule (space 51 `sheet_rule`:
+tolerance in percent or in the input's unit, per-input overrides, ignored
+properties, a cap), and keeps one sheet per group: `check.of` (attr
+`by = group`) to every member, `check.reads` per input per member, and
+evaluation feeds each input the worst of them (a feed ending in `low` is
+worst when smallest). A hand-made or issued check pins its slot. A sheet
+lists its members at `GET /api/calc/nodes/{id}/covers`; a member finds its
+sheet at `GET /api/calc/things/{id}/checks`.
+
 ## Flows run the checks (step 8)
 
 A library says which relationships make which flows, in a `.flows` file

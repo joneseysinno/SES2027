@@ -32,6 +32,9 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/checks", post(create_check))
         .route("/projects/{id}/slots", get(slots))
         .route("/projects/{id}/run", post(run_flows))
+        .route("/projects/{id}/sheets", get(sheet_plan).post(make_sheets))
+        .route("/projects/{id}/sheets/rule", get(sheet_rule).put(save_sheet_rule))
+        .route("/nodes/{id}/covers", get(covers))
         .route("/things/{id}/checks", get(checks_of))
         .with_state(store)
 }
@@ -97,6 +100,56 @@ async fn run_flows(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<FlowRunDto>, SesError> {
     blocking(s, move |st| st.run_flows(&p, id)).await
+}
+
+async fn sheet_plan(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<SheetPlanDto>, SesError> {
+    blocking(s, move |st| st.sheet_plan(&p, id)).await
+}
+
+async fn make_sheets(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<SheetRunDto>, SesError> {
+    blocking(s, move |st| st.make_sheets(&p, id)).await
+}
+
+async fn sheet_rule(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<SheetRuleState>, SesError> {
+    blocking(s, move |st| {
+        st.sheet_rule(&p, id)
+            .map(|(rule, revision)| SheetRuleState { rule, revision })
+    })
+    .await
+}
+
+async fn save_sheet_rule(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SheetRuleDto>,
+) -> Result<Json<SheetRuleState>, SesError> {
+    blocking(s, move |st| {
+        st.save_sheet_rule(&p, id, body, expect)
+            .map(|(rule, revision)| SheetRuleState { rule, revision })
+    })
+    .await
+}
+
+async fn covers(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<CoversDto>, SesError> {
+    blocking(s, move |st| st.covers(&p, id)).await
 }
 
 async fn slots(

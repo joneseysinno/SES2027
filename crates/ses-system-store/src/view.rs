@@ -146,6 +146,47 @@ impl ses_ports::ThingReader for SystemGraph {
             .collect())
     }
 
+    fn slots(&self, project: NodeRef) -> SesResult<Vec<ses_ports::Slot>> {
+        Ok(crate::types::expected(self.graph.as_ref(), project)?
+            .into_iter()
+            .map(|e| ses_ports::Slot {
+                thing: e.thing,
+                role: e.role,
+                method: e.method,
+                feeds: e
+                    .feeds
+                    .into_iter()
+                    .map(|f| ses_ports::SlotFeed {
+                        input: f.input,
+                        source: f.source,
+                        low: f.worst == ses_system::Worst::Low,
+                    })
+                    .collect(),
+            })
+            .collect())
+    }
+
+    fn about(&self, project: NodeRef) -> SesResult<Vec<ses_ports::ThingAbout>> {
+        let saved = Store::trusted(self.graph.as_ref()).load(&crate::store::nobody(), project)?;
+        saved
+            .model
+            .things
+            .iter()
+            .map(|t| {
+                Ok(ses_ports::ThingAbout {
+                    thing: t
+                        .id
+                        .as_str()
+                        .parse()
+                        .map_err(|_| SesError::Internal(format!("{} is not a node", t.id)))?,
+                    name: t.name.clone(),
+                    kind: t.kind.to_string(),
+                    props: t.props.clone(),
+                })
+            })
+            .collect()
+    }
+
     fn project_of(&self, thing: NodeRef) -> SesResult<NodeRef> {
         crate::store::project_of(self.graph.as_ref(), thing)
     }

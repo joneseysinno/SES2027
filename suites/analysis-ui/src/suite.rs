@@ -243,6 +243,11 @@ fn AnalysisSuite(selection: Selection) -> Element {
                             EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
                         }
                     },
+                    Selection::Calculator(id) if id == super::member_sheets::ID => rsx! {
+                        RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
+                            super::member_sheets::MemberSheetsWorkbench {}
+                        }
+                    },
                     Selection::Calculator(id) if ses_criteria::is_criteria_sheet(id) => rsx! {
                         RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
                             {workbench_for(id, None)}
@@ -258,7 +263,10 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     Selection::Run(_) => rsx! {
                         {show(run, |maybe| match maybe {
                             None => rsx! { EmptyState { message: "Loading run…" } },
-                            Some(r) => workbench_for(&r.calculator, Some(r)),
+                            Some(r) => rsx! {
+                                super::member_sheets::SheetCovers { key: "{r.id}", id: r.id }
+                                {workbench_for(&r.calculator, Some(r))}
+                            },
                         })}
                     },
                 }

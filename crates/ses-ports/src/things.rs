@@ -28,6 +28,36 @@ pub struct FlowEdge {
     pub share: String,
 }
 
+/// One input of a check slot, as the role's type feeds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SlotFeed {
+    /// The check's input pointer (`/span_ft`).
+    pub input: String,
+    /// A reading (`span`, `size.z`) or `flow.<quantity>[/<pointer>]`.
+    pub source: String,
+    /// A smaller number is harder on the check.
+    pub low: bool,
+}
+
+/// A check slot with what feeds it (step 6, ADR 0049).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub thing: NodeRef,
+    pub role: String,
+    pub method: String,
+    pub feeds: Vec<SlotFeed>,
+}
+
+/// What a person calls a thing, and what it is: enough to tell things
+/// apart and to say which may share a check.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ThingAbout {
+    pub thing: NodeRef,
+    pub name: String,
+    pub kind: String,
+    pub props: std::collections::BTreeMap<String, String>,
+}
+
 /// Reads things for checks. The system store implements it.
 pub trait ThingReader: Send + Sync {
     fn read(&self, thing: NodeRef, reading: &str) -> SesResult<ThingRead>;
@@ -35,6 +65,16 @@ pub trait ThingReader: Send + Sync {
     /// The check slots of `project` (step 6): each thing that plays a role
     /// a method checks, as (thing, role, method).
     fn expected(&self, _project: NodeRef) -> SesResult<Vec<(NodeRef, String, String)>> {
+        Ok(Vec::new())
+    }
+
+    /// The check slots of `project` with their feeds.
+    fn slots(&self, _project: NodeRef) -> SesResult<Vec<Slot>> {
+        Ok(Vec::new())
+    }
+
+    /// Name, kind and properties of every thing in `project`.
+    fn about(&self, _project: NodeRef) -> SesResult<Vec<ThingAbout>> {
         Ok(Vec::new())
     }
 

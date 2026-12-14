@@ -16,6 +16,9 @@ use ses_ports::{
 
 mod legacy;
 mod record;
+mod sheets;
+
+pub use sheets::{default_rule, rule_node};
 
 pub use legacy::converters;
 
@@ -220,7 +223,7 @@ impl CalcStore {
 
     /// Run a method for a project and keep the result as a new calc node.
     pub fn create(&self, p: &Principal, project: NodeRef, new: NewNode) -> SesResult<CalcNodeDto> {
-        self.create_with(p, project, new, &[], &[])
+        self.create_with(p, project, new, &[], &[], false)
     }
 
     /// A check of things (system-core step 7): a calc whose `of` edges say
@@ -244,7 +247,7 @@ impl CalcStore {
             input: new.input,
             links: None,
         };
-        self.create_with(p, project, node, &new.of, &new.reads)
+        self.create_with(p, project, node, &new.of, &new.reads, false)
     }
 
     /// The checks of `thing`, as `p` may see them.
@@ -323,6 +326,7 @@ impl CalcStore {
                 thing,
                 reading: reading.into(),
                 unit: unit.into(),
+                low: edge.attr("low") == Some("1"),
             });
         }
         out.sort_by(|a, b| a.field.cmp(&b.field));
@@ -336,6 +340,7 @@ impl CalcStore {
         new: NewNode,
         of: &[CheckOf],
         reads: &[ThingInput],
+        grouped: bool,
     ) -> SesResult<CalcNodeDto> {
         engineer(p, "run analyses")?;
         check_project_access(self.graph.as_ref(), p, project, true)?;
@@ -389,30 +394,10 @@ impl CalcStore {
         input_links(node, &rec.bindings, &mut ops);
         link_edges(node, &links, &mut ops);
         for o in of {
-            ops.push(Op::Link(
-                NewEdge::new(
-                    kinds::CHECK_OF,
-                    vec![
-                        Endpoint::new("check", node),
-                        Endpoint::new("thing", o.thing),
-                    ],
-                )
-                .attr("role", o.role.clone()),
-            ));
+            ops.push(Op::Link(of_edge(node, o, grouped)));
         }
         for r in reads {
-            ops.push(Op::Link(
-                NewEdge::new(
-                    kinds::READS,
-                    vec![
-                        Endpoint::new("check", node),
-                        Endpoint::new("thing", r.thing),
-                    ],
-                )
-                .attr("field", r.field.clone())
-                .attr("reading", r.reading.clone())
-                .attr("unit", r.unit.clone()),
-            ));
+            ops.push(Op::Link(read_edge(node, r)));
         }
         self.graph.apply(ops)?;
         self.record(project, p, &format!("ran {}: {}", method.name(), rec.title));
@@ -991,6 +976,41 @@ impl CalcStore {
         Ok(out)
     }
 
+    /// One input read from one thing: a reading (converted to `r.unit`) or
+    /// what flows in. Records where it came from in `bindings`.
+    fn read_thing_input(
+        &self,
+        r: &ThingInput,
+        bindings: &mut BTreeMap<String, BindingRec>,
+    ) -> SesResult<Value> {
+        let reader = self.things.as_ref().ok_or_else(|| {
+            SesError::Invalid("This server cannot read things for checks.".into())
+        })?;
+        if let Some(quantity) = r.reading.strip_prefix(FLOW_READING) {
+            return self.flow_in(reader.as_ref(), r, quantity, bindings);
+        }
+        let got = reader.read(r.thing, &r.reading)?;
+        // Feet and inches by division, so 39" reads as exactly 3.25 ft.
+        let number = match r.unit.as_str() {
+            "in" => Some(got.inches),
+            "ft" => Some(got.inches / 12.0),
+            unit => ses_calc::units::convert(got.inches, "in", unit),
+        }
+        .ok_or_else(|| SesError::Invalid(format!("A length cannot be read as {}.", r.unit)))?;
+        for (i, n) in got.from.iter().enumerate() {
+            bindings.insert(
+                format!("{GEO_PREFIX}{}#{i}", r.field),
+                BindingRec {
+                    lost: false,
+                    source: Some(*n),
+                    version: Some(self.graph.version(n)?),
+                    revision: 0,
+                },
+            );
+        }
+        Ok(Value::from(number))
+    }
+
     /// What flows into `r.thing`: the sum of each upstream check's pass of
     /// `quantity`, shared out by the flow. Records each upstream check at
     /// its version, or the upstream thing as lost when it has no check yet.
@@ -1313,35 +1333,39 @@ impl CalcStore {
             );
         }
         // Inputs read from things: the number, and each thing it came from
-        // at its version.
+        // at its version. A sheet that covers several things reads each
+        // input from every one of them and takes the worst (ADR 0049).
+        let mut fields: Vec<(&str, Vec<&ThingInput>)> = Vec::new();
         for r in reads {
-            let reader = self.things.as_ref().ok_or_else(|| {
-                SesError::Invalid("This server cannot read things for checks.".into())
-            })?;
-            if let Some(quantity) = r.reading.strip_prefix(FLOW_READING) {
-                let value = self.flow_in(reader.as_ref(), r, quantity, &mut bindings)?;
-                set_pointer(&mut input, &r.field, value)?;
-                continue;
+            match fields.iter_mut().find(|(f, _)| *f == r.field) {
+                Some((_, list)) => list.push(r),
+                None => fields.push((r.field.as_str(), vec![r])),
             }
-            let got = reader.read(r.thing, &r.reading)?;
-            // Feet and inches by division, so 39" reads as exactly 3.25 ft.
-            let number = match r.unit.as_str() {
-                "in" => Some(got.inches),
-                "ft" => Some(got.inches / 12.0),
-                unit => ses_calc::units::convert(got.inches, "in", unit),
+        }
+        for (field, list) in fields {
+            let many = list.len() > 1;
+            let mut got: Option<Value> = None;
+            for (k, r) in list.iter().enumerate() {
+                // Each member's bindings get their own names, so one
+                // member's change, and only that, marks the sheet stale.
+                let named;
+                let r: &ThingInput = if many {
+                    named = ThingInput {
+                        field: format!("{}@{k}", r.field),
+                        ..(*r).clone()
+                    };
+                    &named
+                } else {
+                    r
+                };
+                let value = self.read_thing_input(r, &mut bindings)?;
+                got = Some(match got {
+                    None => value,
+                    Some(prev) => worst_of(prev, value, r.low)?,
+                });
             }
-            .ok_or_else(|| SesError::Invalid(format!("A length cannot be read as {}.", r.unit)))?;
-            set_pointer(&mut input, &r.field, Value::from(number))?;
-            for (i, n) in got.from.iter().enumerate() {
-                bindings.insert(
-                    format!("{GEO_PREFIX}{}#{i}", r.field),
-                    BindingRec {
-                        lost: false,
-                        source: Some(*n),
-                        version: Some(self.graph.version(n)?),
-                        revision: 0,
-                    },
-                );
+            if let Some(v) = got {
+                set_pointer(&mut input, field, v)?;
             }
         }
         let input = &input;
@@ -1631,6 +1655,33 @@ fn input_links(id: NodeRef, bindings: &BTreeMap<String, BindingRec>, ops: &mut V
     }
 }
 
+/// `check.of`: the check covers `o.thing` as `o.role`. A sheet the
+/// grouper made says so (`by` = `group`), so it may regroup it later; a
+/// check made by hand is the engineer's and is never moved (ADR 0049).
+fn of_edge(check: NodeRef, o: &CheckOf, grouped: bool) -> NewEdge {
+    let e = NewEdge::new(
+        kinds::CHECK_OF,
+        vec![Endpoint::new("check", check), Endpoint::new("thing", o.thing)],
+    )
+    .attr("role", o.role.clone());
+    if grouped { e.attr("by", BY_GROUP) } else { e }
+}
+
+/// `check.reads`: `r.field` is read from `r.thing`.
+fn read_edge(check: NodeRef, r: &ThingInput) -> NewEdge {
+    let e = NewEdge::new(
+        kinds::READS,
+        vec![Endpoint::new("check", check), Endpoint::new("thing", r.thing)],
+    )
+    .attr("field", r.field.clone())
+    .attr("reading", r.reading.clone())
+    .attr("unit", r.unit.clone());
+    if r.low { e.attr("low", "1") } else { e }
+}
+
+/// The `by` of a `check.of` edge the grouper wrote.
+const BY_GROUP: &str = "group";
+
 /// Bindings of linked inputs are named `field:<json pointer>`.
 const LINK_PREFIX: &str = "field:";
 /// Bindings of inputs read from things are `geo:<json pointer>#<n>`, one
@@ -1641,6 +1692,39 @@ const GEO_PREFIX: &str = "geo:";
 const FLOW_PREFIX: &str = "flow:";
 /// A reading named `flow.<quantity>` is what flows into the thing.
 const FLOW_READING: &str = "flow.";
+
+/// The worse of two values read for one input from two things (ADR 0049).
+/// Numbers: the bigger, or the smaller when `low`. Case loads: case by
+/// case, each of axial, shear and moment takes the one of larger size,
+/// sign kept.
+fn worst_of(a: Value, b: Value, low: bool) -> SesResult<Value> {
+    match (&a, &b) {
+        (Value::Null, _) => Ok(b),
+        (_, Value::Null) => Ok(a),
+        (Value::Number(x), Value::Number(y)) => {
+            let (x, y) = (x.as_f64().unwrap_or(0.0), y.as_f64().unwrap_or(0.0));
+            Ok(Value::from(if low { x.min(y) } else { x.max(y) }))
+        }
+        _ => {
+            let bad = |e: serde_json::Error| SesError::Invalid(format!("Two members feed this input in forms that cannot be compared: {e}"));
+            let x: ses_check::CaseLoads = serde_json::from_value(a).map_err(bad)?;
+            let y: ses_check::CaseLoads = serde_json::from_value(b).map_err(bad)?;
+            let pick = |p: f64, q: f64| if q.abs() > p.abs() { q } else { p };
+            let mut out = x.clone();
+            for l in &y.loads {
+                match out.loads.iter_mut().find(|o| o.case == l.case) {
+                    Some(o) => {
+                        o.axial = pick(o.axial, l.axial);
+                        o.shear = pick(o.shear, l.shear);
+                        o.moment = pick(o.moment, l.moment);
+                    }
+                    None => out.loads.push(*l),
+                }
+            }
+            serde_json::to_value(out).map_err(|e| SesError::Internal(e.to_string()))
+        }
+    }
+}
 
 thread_local! {
     /// How deep the upstream staleness walk is. Flows are acyclic; a loop

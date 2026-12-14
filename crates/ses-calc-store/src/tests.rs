@@ -1103,6 +1103,7 @@ fn a_header_span_is_its_opening_plus_bearing_and_only_its_check_goes_stale() {
                         thing: header,
                         reading: "span".into(),
                         unit: "ft".into(),
+                        low: false,
                     }],
                 },
             )
@@ -1225,6 +1226,7 @@ fn applying_a_type_makes_a_check_slot_that_a_check_fills() {
                     thing: h1,
                     reading: "span".into(),
                     unit: "ft".into(),
+                    low: false,
                 }],
             },
         )
@@ -1302,6 +1304,7 @@ fn a_wall_stud_check_reads_the_stud_height_and_fails_when_the_wall_grows() {
                     thing: node,
                     reading: "size.z".into(),
                     unit: "ft".into(),
+                    low: false,
                 }],
             },
         )
@@ -1424,6 +1427,7 @@ fn a_porch_footing_carries_the_sum_of_its_post_reactions_and_a_snow_change_rerun
                             thing,
                             reading: "flow.force".into(),
                             unit: String::new(),
+                            low: false,
                         }]
                     } else {
                         vec![]
@@ -1508,6 +1512,7 @@ fn a_check_whose_upstream_is_not_checked_yet_stays_stale() {
                     thing: at["p1"],
                     reading: "flow.force".into(),
                     unit: String::new(),
+                    low: false,
                 }],
             },
         )
@@ -1581,6 +1586,7 @@ fn walls_on_a_grid_line_share_its_diaphragm_force_by_length() {
                             thing: at[key],
                             reading: reading.into(),
                             unit: "ft".into(),
+                            low: false,
                         })
                         .collect(),
                 },
@@ -1633,4 +1639,239 @@ fn walls_on_a_grid_line_share_its_diaphragm_force_by_length() {
     assert!(store.get(&eng, wall[0].id).unwrap().stale);
     assert!(store.get(&eng, wall[1].id).unwrap().stale);
     assert!(!store.get(&eng, wall[2].id).unwrap().stale);
+}
+
+// --- one sheet per group of alike members (ADR 0049) -----------------------
+
+/// A wall with an opening per width (ft), a header over each with 3"
+/// bearing, named H1, H2, ... The headers play `$header`, which
+/// `test.span` checks, fed `/span_ft` from `span`.
+fn headers(w: &World, eng: &Principal, project: NodeRef, widths: &[f64]) -> Vec<NodeRef> {
+    use ses_system::{Body, Constraint, Level, Meaning, Model, Thing, ThingId};
+    use ses_units::Length;
+    w.graph.declare(&[spaces::KIND_LIBRARY]).unwrap();
+    ses_system::import_seeds(w.graph.as_ref()).unwrap();
+    let mut wall = Thing::new("new:wall", "wall", Level::System);
+    wall.body = Body::new_box(ft(60.0), Length::inches(6), ft(9.0));
+    let mut things = vec![wall];
+    for (k, width) in widths.iter().enumerate() {
+        let k = k + 1;
+        let mut gap = Thing::new(ThingId::new(format!("new:o{k}")), "void/opening", Level::Element);
+        gap.parent = Some(ThingId::new("new:wall"));
+        gap.body = Body::new_box(ft(*width), Length::inches(6), ft(7.0));
+        let mut over = Thing::new(ThingId::new(format!("new:h{k}")), "member/beam/header", Level::Element);
+        over.name = format!("H{k}");
+        over.parent = Some(ThingId::new("new:wall"));
+        over.props.insert("bearing".into(), "3\"".into());
+        over.props.insert("mark".into(), format!("H{k}"));
+        over.rels.push(Constraint {
+            meaning: Meaning::Along,
+            own_face: String::new(),
+            to: ThingId::new(format!("new:o{k}")),
+            face: String::new(),
+            offset: Length::ZERO,
+            locked: false,
+        });
+        things.push(gap);
+        things.push(over);
+    }
+    let model = Model { things };
+    let sys = ses_system_store::Store::new(w.graph.as_ref());
+    let saved = sys
+        .save(eng, project, 0, Some(&ThingId::new("new:wall")), &model, &[])
+        .unwrap();
+    let t = ses_system::Type {
+        id: "wall-test".into(),
+        name: "Wall".into(),
+        stand_ins: vec![],
+        roles: vec![ses_system::Role {
+            name: "$header".into(),
+            kind: ses_system::KindRef::new("member/beam"),
+            makes: String::new(),
+            checked_by: Some("test.span".into()),
+            feeds: vec![ses_system::Feed {
+                input: "/span_ft".into(),
+                source: "span".into(),
+                worst: ses_system::Worst::High,
+            }],
+        }],
+        checked: false,
+    };
+    ses_system_store::types::save_type(w.graph.as_ref(), &t).unwrap();
+    let by_name = |name: &str| {
+        saved
+            .model
+            .things
+            .iter()
+            .find(|t| t.name == name)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let wall_id = saved
+        .model
+        .things
+        .iter()
+        .find(|t| t.kind.as_str() == "wall")
+        .unwrap()
+        .id
+        .clone();
+    let plays: Vec<_> = (1..=widths.len())
+        .map(|k| (by_name(&format!("H{k}")), "$header".to_string()))
+        .collect();
+    ses_system_store::types::apply(&sys, w.graph.as_ref(), eng, project, saved.revision, "wall-test", &wall_id, &plays)
+        .unwrap();
+    (1..=widths.len())
+        .map(|k| by_name(&format!("H{k}")).as_str().parse().unwrap())
+        .collect()
+}
+
+fn sheet_store(w: &World) -> CalcStore {
+    CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(Span)), w.feed.clone()).with_things(
+        Arc::new(ses_system_store::SystemGraph::new(w.graph.clone(), "drafting")),
+    )
+}
+
+/// Set the width of opening `k` (1-based).
+fn widen(w: &World, eng: &Principal, project: NodeRef, k: usize, width: f64) {
+    let sys = ses_system_store::Store::new(w.graph.as_ref());
+    let saved = sys.load(eng, project).unwrap();
+    let mut model = saved.model.clone();
+    // Openings are the things the k-th header runs along.
+    let header = model.things.iter().find(|t| t.name == format!("H{k}")).unwrap().clone();
+    let gap = header.rels[0].to.clone();
+    let o = model.things.iter_mut().find(|t| t.id == gap).unwrap();
+    o.body = ses_system::Body::new_box(ft(width), ses_units::Length::inches(6), ft(7.0));
+    sys.save(eng, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)
+        .unwrap();
+}
+
+#[test]
+fn alike_members_share_one_sheet_fed_the_worst_span() {
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    // Spans with bearing: 6.25, 6.0, 3.25, 3.25, 5.0 ft.
+    let h = headers(&w, &eng, project, &[6.0, 5.75, 3.0, 3.0, 4.75]);
+    let store = sheet_store(&w);
+
+    let plan = store.sheet_plan(&eng, project).unwrap();
+    let groups: Vec<Vec<NodeRef>> = plan
+        .sheets
+        .iter()
+        .map(|s| s.members.iter().map(|m| m.thing).collect())
+        .collect();
+    // 10%: 6.25 covers 6.0 (4% less) but not 5.0 (20% less).
+    assert_eq!(groups, vec![vec![h[0], h[1]], vec![h[4]], vec![h[2], h[3]]]);
+    assert!(plan.sheets.iter().all(|s| s.change == SheetChange::New));
+    assert_eq!(plan.sheets[0].envelope[0].value, 6.25);
+    assert_eq!(plan.sheets[0].envelope[0].governing, h[0]);
+    assert_eq!(plan.sheets[0].envelope[0].unit, "ft");
+    assert_eq!(plan.sheets[0].title, "header: H1, H2");
+
+    let run = store.make_sheets(&eng, project).unwrap();
+    assert_eq!((run.created.len(), run.passes), (3, 1));
+    // Every slot is filled, and each member finds its group's sheet.
+    let slots = store.slots(&eng, project).unwrap();
+    assert!(slots.iter().all(|s| s.check.is_some() && !s.stale));
+    let sheet = store.checks_of(&eng, h[1]).unwrap();
+    assert_eq!(sheet.len(), 1);
+    assert_eq!(sheet[0].input["span_ft"], json!(6.25), "H2's sheet is fed H1's span");
+    assert_eq!(store.checks_of(&eng, h[0]).unwrap()[0].id, sheet[0].id);
+    // The sheet lists what it covers, governing first.
+    let covers = store.covers(&eng, sheet[0].id).unwrap();
+    assert!(covers.grouped);
+    let names: Vec<_> = covers.members.iter().map(|m| m.name.as_str()).collect();
+    assert_eq!(names, vec!["H1", "H2"]);
+    assert_eq!(covers.members[0].governs, vec!["/span_ft".to_string()]);
+    // Nothing more to do.
+    assert!(store.sheet_plan(&eng, project).unwrap().settled());
+    assert_eq!(store.make_sheets(&eng, project).unwrap().passes, 0);
+
+    // H2 grows past H1: the shared sheet goes stale (it reads H2 too), and
+    // H2 now governs it, at 7.25 ft; H1 is more than 10% shorter and
+    // leaves for a sheet of its own, which starts from the old inputs.
+    widen(&w, &eng, project, 2, 7.0);
+    assert!(store.get(&eng, sheet[0].id).unwrap().stale);
+    let plan = store.sheet_plan(&eng, project).unwrap();
+    let first = &plan.sheets[0];
+    assert_eq!(first.members.iter().map(|m| m.thing).collect::<Vec<_>>(), vec![h[1]]);
+    assert_eq!((first.change, first.check), (SheetChange::Change, Some(sheet[0].id)));
+    let run = store.make_sheets(&eng, project).unwrap();
+    assert_eq!((run.created.len(), run.changed.len(), run.retired.len()), (1, 1, 0));
+    let moved = store.get(&eng, sheet[0].id).unwrap();
+    assert_eq!(moved.input["span_ft"], json!(7.25));
+    assert_eq!(moved.title, "header: H2", "an automatic title follows its members");
+    assert!(!moved.stale);
+    let h1 = store.checks_of(&eng, h[0]).unwrap();
+    assert_eq!(h1.len(), 1);
+    assert_ne!(h1[0].id, sheet[0].id);
+    assert_eq!(h1[0].input["span_ft"], json!(6.25));
+}
+
+#[test]
+fn a_sheet_made_by_hand_is_left_alone_and_the_rule_is_adjustable() {
+    let w = World::new();
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let h = headers(&w, &eng, project, &[6.0, 5.75, 3.0]);
+    let store = sheet_store(&w);
+    let hand = store
+        .create_check(
+            &eng,
+            project,
+            NewCheck {
+                method: "test.span".into(),
+                title: "My H1".into(),
+                input: None,
+                of: vec![CheckOf {
+                    thing: h[0],
+                    role: "$header".into(),
+                }],
+                reads: vec![ThingInput {
+                    field: "/span_ft".into(),
+                    thing: h[0],
+                    reading: "span".into(),
+                    unit: "ft".into(),
+                    low: false,
+                }],
+            },
+        )
+        .unwrap();
+    let plan = store.sheet_plan(&eng, project).unwrap();
+    assert_eq!(plan.pinned.len(), 1);
+    assert_eq!((plan.pinned[0].thing, plan.pinned[0].check), (h[0], hand.id));
+    store.make_sheets(&eng, project).unwrap();
+    assert_eq!(store.checks_of(&eng, h[0]).unwrap().len(), 1, "H1 keeps only its own sheet");
+
+    // The rule starts at 10% and saves with a version check.
+    let (rule, v0) = store.sheet_rule(&eng, project).unwrap();
+    assert_eq!((rule.percent, rule.absolute), (10.0, 0.0));
+    assert!(rule.ignore.contains(&"mark".to_string()));
+    // 3.25 joins 6.0 with a 3 ft allowance on spans.
+    let mut wide = rule.clone();
+    wide.inputs.push(InputToleranceDto {
+        input: "/span_ft".into(),
+        percent: 0.0,
+        absolute: 3.0,
+    });
+    let (_, v1) = store
+        .save_sheet_rule(&eng, project, wide.clone(), ExpectVersion { version: Some(v0) })
+        .unwrap();
+    assert!(v1 > v0);
+    assert!(store
+        .save_sheet_rule(&eng, project, wide, ExpectVersion { version: Some(v0) })
+        .is_err(), "a stale version is refused");
+    let plan = store.sheet_plan(&eng, project).unwrap();
+    assert_eq!(plan.sheets.len(), 1);
+    assert_eq!(plan.sheets[0].members.len(), 2);
+    assert_eq!(plan.sheets[0].change, SheetChange::Change);
+    let run = store.make_sheets(&eng, project).unwrap();
+    assert_eq!((run.changed.len(), run.retired.len()), (1, 1));
+    assert_eq!(store.checks_of(&eng, h[2]).unwrap()[0].input["span_ft"], json!(6.0));
+    let bad = SheetRuleDto {
+        percent: -1.0,
+        ..rule
+    };
+    assert!(store.save_sheet_rule(&eng, project, bad, ExpectVersion::default()).is_err());
 }
