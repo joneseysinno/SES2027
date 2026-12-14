@@ -10,6 +10,8 @@ use calc_members::wood_beam::{
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
+use ses_calc::loads::{CaseAmount, TypedLoad};
+use ses_wood::beam::{LineLoad, PointLoad};
 use ses_calc::work::WorkStep;
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::svg::sketch_html;
@@ -20,6 +22,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
+use super::load_entry::{LoadColumn, LoadEntries};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
@@ -145,6 +148,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
+                extras: beam_load_extras(inp, &i),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodBeamCalc.edit(&mut v, &path, val);
@@ -408,4 +412,178 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
     rep.table(&head, &rows, strong);
     rep.h2("Reactions by case (unfactored)");
     rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
+}
+
+fn plf_columns() -> Vec<LoadColumn> {
+    vec![
+        LoadColumn { id: "dead", label: "D", unit: "plf" },
+        LoadColumn { id: "live", label: "L", unit: "plf" },
+        LoadColumn { id: "snow", label: "S", unit: "plf" },
+        LoadColumn { id: "roof_live", label: "Lr", unit: "plf" },
+        LoadColumn { id: "wind", label: "W", unit: "plf" },
+        LoadColumn { id: "seismic", label: "E", unit: "plf" },
+    ]
+}
+
+fn lb_columns() -> Vec<LoadColumn> {
+    vec![
+        LoadColumn { id: "dead", label: "D", unit: "lb" },
+        LoadColumn { id: "live", label: "L", unit: "lb" },
+        LoadColumn { id: "snow", label: "S", unit: "lb" },
+        LoadColumn { id: "roof_live", label: "Lr", unit: "lb" },
+        LoadColumn { id: "wind", label: "W", unit: "lb" },
+        LoadColumn { id: "seismic", label: "E", unit: "lb" },
+    ]
+}
+
+fn shown_strips(i: &WoodBeamInput) -> Vec<TypedLoad> {
+    if let Some(strips) = &i.strips {
+        return strips.clone();
+    }
+    let mut out = Vec::new();
+    if i.floor_trib_ft != 0.0 || i.floor_dead_psf != 0.0 || i.floor_live_psf != 0.0 {
+        let mut t = TypedLoad::entered("Floor");
+        t.width_ft = i.floor_trib_ft;
+        t.cases = vec![
+            CaseAmount::new("dead", i.floor_dead_psf, "psf"),
+            CaseAmount::new("live", i.floor_live_psf, "psf"),
+        ];
+        out.push(t);
+    }
+    if i.roof_trib_ft != 0.0 || i.roof_dead_psf != 0.0 || i.roof_snow_psf != 0.0 || i.roof_live_psf != 0.0 {
+        let mut t = TypedLoad::entered("Roof");
+        t.width_ft = i.roof_trib_ft;
+        t.cases = vec![
+            CaseAmount::new("dead", i.roof_dead_psf, "psf"),
+            CaseAmount::new("snow", i.roof_snow_psf, "psf"),
+            CaseAmount::new("roof_live", i.roof_live_psf, "psf"),
+        ];
+        out.push(t);
+    }
+    if i.wall_plf != 0.0 {
+        let mut t = TypedLoad::entered("Wall");
+        t.cases = vec![CaseAmount::new("dead", i.wall_plf, "plf")];
+        out.push(t);
+    }
+    out
+}
+
+fn shown_points(loads: &[PointLoad]) -> Vec<TypedLoad> {
+    loads.iter().map(|p| {
+        let mut t = TypedLoad::default();
+        t.label = p.label.clone();
+        t.x_ft = Some(p.x_ft);
+        t.source = p.source.clone();
+        t.surface_id = p.surface_id.clone();
+        t.diaphragm_id = p.diaphragm_id.clone();
+        t.line = p.line.clone();
+        t.width_ft = p.width_ft;
+        t.cases = if p.cases.is_empty() {
+            vec![
+                CaseAmount::new("dead", p.dead, "lb"),
+                CaseAmount::new("live", p.live, "lb"),
+                CaseAmount::new("snow", p.snow, "lb"),
+                CaseAmount::new("roof_live", p.roof_live, "lb"),
+            ]
+        } else {
+            p.cases.clone()
+        };
+        t
+    }).collect()
+}
+
+fn store_points(loads: Vec<TypedLoad>) -> Vec<PointLoad> {
+    loads.into_iter().map(|t| PointLoad {
+        label: t.label,
+        x_ft: t.x_ft.unwrap_or(0.0),
+        source: t.source,
+        surface_id: t.surface_id,
+        diaphragm_id: t.diaphragm_id,
+        line: t.line,
+        width_ft: t.width_ft,
+        cases: t.cases,
+        ..PointLoad::default()
+    }).collect()
+}
+
+fn shown_lines(loads: &[LineLoad]) -> Vec<TypedLoad> {
+    loads.iter().map(|p| {
+        let mut t = TypedLoad::default();
+        t.label = p.label.clone();
+        t.from_ft = Some(p.from_ft);
+        t.to_ft = Some(p.to_ft);
+        t.source = p.source.clone();
+        t.surface_id = p.surface_id.clone();
+        t.diaphragm_id = p.diaphragm_id.clone();
+        t.line = p.line.clone();
+        t.width_ft = p.width_ft;
+        t.cases = if p.cases.is_empty() {
+            vec![
+                CaseAmount::new("dead", p.dead, "plf"),
+                CaseAmount::new("live", p.live, "plf"),
+                CaseAmount::new("snow", p.snow, "plf"),
+                CaseAmount::new("roof_live", p.roof_live, "plf"),
+            ]
+        } else {
+            p.cases.clone()
+        };
+        t
+    }).collect()
+}
+
+fn store_lines(loads: Vec<TypedLoad>) -> Vec<LineLoad> {
+    loads.into_iter().map(|t| LineLoad {
+        label: t.label,
+        from_ft: t.from_ft.unwrap_or(0.0),
+        to_ft: t.to_ft.unwrap_or(0.0),
+        source: t.source,
+        surface_id: t.surface_id,
+        diaphragm_id: t.diaphragm_id,
+        line: t.line,
+        width_ft: t.width_ft,
+        cases: t.cases,
+        ..LineLoad::default()
+    }).collect()
+}
+
+fn beam_load_extras(mut inp: Signal<WoodBeamInput>, i: &WoodBeamInput) -> Vec<(String, Element)> {
+    let span = i.span_ft;
+    let strips = shown_strips(i);
+    let points = shown_points(&i.point_loads);
+    let lines = shown_lines(&i.line_loads);
+    vec![
+        (
+            "loads".into(),
+            rsx! {
+                LoadEntries {
+                    loads: strips,
+                    columns: plf_columns(),
+                    span_ft: span,
+                    show_width: true,
+                    on_change: move |loads: Vec<TypedLoad>| { inp.write().strips = Some(loads); },
+                }
+            },
+        ),
+        (
+            "points".into(),
+            rsx! {
+                p { "Point loads" }
+                LoadEntries {
+                    loads: points,
+                    columns: lb_columns(),
+                    span_ft: span,
+                    show_x: true,
+                    on_change: move |loads: Vec<TypedLoad>| { inp.write().point_loads = store_points(loads); },
+                }
+                p { "Partial line loads" }
+                LoadEntries {
+                    loads: lines,
+                    columns: plf_columns(),
+                    span_ft: span,
+                    show_ends: true,
+                    on_change: move |loads: Vec<TypedLoad>| { inp.write().line_loads = store_lines(loads); },
+                }
+            },
+        ),
+    ]
 }

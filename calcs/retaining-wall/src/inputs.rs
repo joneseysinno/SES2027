@@ -548,13 +548,39 @@ impl LoadPlace {
 }
 
 /// One named load: "Main roof", "Second floor", "Snow".
+///
+/// `cases` empty keeps `kind` and `value`. A list is the load: each type in
+/// the place's unit (plf on the wall, psf on the backfill), or converted
+/// from `psf` with `width_ft`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoadLine {
     pub title: String,
     pub kind: LoadKind,
     pub place: LoadPlace,
-    /// plf on the wall top, psf on the backfill.
+    /// plf on the wall top, psf on the backfill. Used when `cases` is empty.
     pub value: f64,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub surface_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub diaphragm_id: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub line: String,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub width_ft: f64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<ses_calc::loads::CaseAmount>,
+}
+
+fn kind_of(id: &str) -> Option<LoadKind> {
+    match id {
+        "dead" => Some(LoadKind::Dead),
+        "live" => Some(LoadKind::Live),
+        "roof_live" | "roof-live" => Some(LoadKind::RoofLive),
+        "snow" => Some(LoadKind::Snow),
+        _ => None,
+    }
 }
 
 impl LoadLine {
@@ -564,7 +590,34 @@ impl LoadLine {
             kind,
             place,
             value,
+            source: String::new(),
+            surface_id: String::new(),
+            diaphragm_id: String::new(),
+            line: String::new(),
+            width_ft: 0.0,
+            cases: Vec::new(),
         }
+    }
+
+    /// Each type this line adds, in the place's unit.
+    pub fn contributions(&self) -> Vec<(LoadKind, f64)> {
+        if self.cases.is_empty() {
+            return vec![(self.kind, self.value)];
+        }
+        let unit = self.place.unit();
+        let mut out = Vec::new();
+        for c in &self.cases {
+            let Some(kind) = kind_of(&c.load) else {
+                continue;
+            };
+            let v = if c.unit.is_empty() || c.unit == unit {
+                c.value
+            } else {
+                ses_calc::loads::in_unit(c.value, &c.unit, unit, self.width_ft, 0.0)
+            };
+            out.push((kind, v));
+        }
+        out
     }
 }
 
@@ -671,8 +724,10 @@ impl Loads {
     pub fn total(&self, place: LoadPlace, kind: LoadKind) -> f64 {
         self.lines
             .iter()
-            .filter(|l| l.place == place && l.kind == kind)
-            .map(|l| l.value)
+            .filter(|l| l.place == place)
+            .flat_map(|l| l.contributions())
+            .filter(|(k, _)| *k == kind)
+            .map(|(_, v)| v)
             .sum()
     }
     /// Σ factor × value at one place.
@@ -689,7 +744,9 @@ impl Loads {
         t(LoadKind::Dead) + t(LoadKind::Live) + t(LoadKind::RoofLive).max(t(LoadKind::Snow))
     }
     pub fn has(&self, kind: LoadKind) -> bool {
-        self.lines.iter().any(|l| l.kind == kind && l.value != 0.0)
+        self.lines
+            .iter()
+            .any(|l| l.contributions().iter().any(|(k, v)| *k == kind && *v != 0.0))
     }
 }
 

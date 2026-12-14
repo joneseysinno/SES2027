@@ -357,19 +357,21 @@ impl Model {
             });
         }
         for (i, line) in ld.lines.iter().enumerate() {
-            match line.place {
-                LoadPlace::WallTop => items.push(Item {
-                    what: What::Top(i),
-                    force: line.value,
-                    x: x_stem + ecc,
-                    kind: line.kind,
-                }),
-                LoadPlace::Backfill => items.push(Item {
-                    what: What::Surcharge(i),
-                    force: line.value * heel,
-                    x: heel / 2.0,
-                    kind: line.kind,
-                }),
+            for (kind, value) in line.contributions() {
+                match line.place {
+                    LoadPlace::WallTop => items.push(Item {
+                        what: What::Top(i),
+                        force: value,
+                        x: x_stem + ecc,
+                        kind,
+                    }),
+                    LoadPlace::Backfill => items.push(Item {
+                        what: What::Surcharge(i),
+                        force: value * heel,
+                        x: heel / 2.0,
+                        kind,
+                    }),
+                }
             }
         }
         // Inertia of the wall and the soil moving with it (AASHTO 11.6.5.1).

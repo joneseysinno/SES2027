@@ -43,7 +43,7 @@ use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::DesignCriteria;
 
-use ses_calc::{Governing, Inputs as CalcInputs, Method, MethodVersion, Outcome, Port};
+use ses_calc::{Governing, Inputs as CalcInputs, Method, MethodVersion, Outcome, Port, PortKind};
 
 pub const ID: &str = "retaining_wall";
 /// 3: seismic earth pressure (Mononobe–Okabe or Seed–Whitman) for SDC D/E/F.
@@ -210,11 +210,15 @@ impl Method for RetainingWall {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::legacy(VERSION)
+        MethodVersion::new(9, 1, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
-        &[Port::CRITERIA]
+        const PORTS: &[Port] = &[
+            Port::CRITERIA,
+            Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
+        ];
+        PORTS
     }
 
     /// Inputs that can read the project's shared criteria values.
@@ -322,7 +326,8 @@ impl Method for RetainingWall {
 
     fn evaluate(&self, inputs: CalcInputs<'_>) -> Result<Outcome, CalcError> {
         let criteria: DesignCriteria = inputs.port("criteria")?;
-        let parsed: Inputs = inputs.parse()?;
+        let mut parsed: Inputs = inputs.parse()?;
+        refresh_lines(&mut parsed.loads.lines, &inputs, &criteria);
         let result = evaluate_retaining_wall(&parsed, &criteria);
         if result.sheet.steps.is_empty() && !result.designed {
             // Criteria the designer rejects outright (a zero height, a slope steeper than φ).
@@ -337,6 +342,39 @@ impl Method for RetainingWall {
         Ok(Outcome::of(&result)?
             .governing(governing(&result.sheet))
             .passes(passes))
+    }
+}
+
+fn refresh_lines(lines: &mut [LoadLine], inputs: &CalcInputs<'_>, criteria: &DesignCriteria) {
+    let docs = inputs
+        .bound
+        .get("diaphragms")
+        .or(inputs.bound.get("diaphragm"));
+    for line in lines {
+        if line.source != ses_calc::loads::source_building()
+            && line.source != ses_calc::loads::source_diaphragm()
+        {
+            continue;
+        }
+        let mut typed = ses_calc::loads::TypedLoad {
+            label: line.title.clone(),
+            source: line.source.clone(),
+            surface_id: line.surface_id.clone(),
+            diaphragm_id: line.diaphragm_id.clone(),
+            line: line.line.clone(),
+            width_ft: line.width_ft,
+            cases: line.cases.clone(),
+            place: match line.place {
+                LoadPlace::WallTop => "WallTop".into(),
+                LoadPlace::Backfill => "Backfill".into(),
+            },
+            ..ses_calc::loads::TypedLoad::default()
+        };
+        ses_criteria::loads::refresh_loads(std::slice::from_mut(&mut typed), criteria, docs);
+        if line.title.is_empty() {
+            line.title = typed.label;
+        }
+        line.cases = typed.cases;
     }
 }
 

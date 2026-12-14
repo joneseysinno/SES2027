@@ -53,7 +53,7 @@ pub fn schema() -> Schema {
                 "One layer of tension bars. Stirrup spacing 0 means no stirrups. One fy is used for the bars and the stirrups.",
             ),
             Group::new("loads", "Loads").view("loads").note(
-                "Service line loads, plf. Factored as 1.2D + 1.6L. A lintel's own weight is added on the lintel group.",
+                "Add a building surface or label a load and type D, L, S, and Lr, in plf. Factored as 1.2D + 1.6L, with roof live or snow in place of live when that combination is larger. A lintel's own weight is added on the lintel group.",
             ),
             Group::new("lintel", "Lintel")
                 .view("lintel")
@@ -107,14 +107,6 @@ pub fn schema() -> Schema {
             num("/fy", "fy", "bars", "psi", Dim::Pressure)
                 .symbol("fy")
                 .code(aci("Table 21.2.2", "εty = fy / Es")),
-            num("/dead_plf", "Dead", "loads", "plf", Dim::LineLoad)
-                .symbol("D")
-                .sketch("dead")
-                .code(aci("5.3.1", "Factored load combinations"))
-                .code(aci("Table 24.2.2", "Deflection limits"))
-                .code(aci("Table 24.2.3.5", "Effective moment of inertia"))
-                .code(aci("24.2.4.1.3", "Time-dependent factor")),
-            num("/live_plf", "Live", "loads", "plf", Dim::LineLoad).symbol("L").sketch("live"),
             num("/bearing_in", "Bearing each end", "lintel", "in", Dim::Length)
                 .help("Clear span is the center-to-center span minus this length."),
             num("/wall_above_in", "Wall above", "lintel", "in", Dim::Length).sketch("wall"),

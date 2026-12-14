@@ -13,6 +13,7 @@ mod geometry_criteria;
 mod parts_editor;
 mod groups;
 mod history;
+mod load_entry;
 mod page_save;
 mod print;
 mod ratios;

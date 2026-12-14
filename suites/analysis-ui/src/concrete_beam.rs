@@ -7,6 +7,7 @@ use calc_members::concrete_beam::{
 };
 use dioxus::prelude::*;
 use ses_calc::Method;
+use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_calc_ui::CalcForm;
 use ses_ui::{
     Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_principal,
@@ -15,6 +16,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
+use super::load_entry::{LoadColumn, LoadEntries};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
@@ -137,6 +139,20 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
+                extras: vec![(
+                    "loads".into(),
+                    rsx! {
+                        LoadEntries {
+                            loads: shown_uniform(&i),
+                            columns: beam_columns(),
+                            span_ft: i.span_ft,
+                            show_width: true,
+                            on_change: move |loads: Vec<TypedLoad>| {
+                                inp.write().uniform_loads = Some(loads);
+                            },
+                        }
+                    },
+                )],
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     ConcreteBeamCalc.edit(&mut v, &path, val);
@@ -234,4 +250,27 @@ fn summary_rows(r: &ConcreteBeamResult) -> Vec<(String, String)> {
             if r.deep { "Yes".into() } else { "No".into() },
         ),
     ]
+}
+
+fn beam_columns() -> Vec<LoadColumn> {
+    vec![
+        LoadColumn { id: "dead", label: "D", unit: "plf" },
+        LoadColumn { id: "live", label: "L", unit: "plf" },
+        LoadColumn { id: "snow", label: "S", unit: "plf" },
+        LoadColumn { id: "roof_live", label: "Lr", unit: "plf" },
+    ]
+}
+
+fn shown_uniform(i: &ConcreteBeamInput) -> Vec<TypedLoad> {
+    if let Some(loads) = &i.uniform_loads {
+        return loads.clone();
+    }
+    let mut t = TypedLoad::entered("Superimposed");
+    if i.dead_plf != 0.0 {
+        t.cases.push(CaseAmount::new("dead", i.dead_plf, "plf"));
+    }
+    if i.live_plf != 0.0 {
+        t.cases.push(CaseAmount::new("live", i.live_plf, "plf"));
+    }
+    if t.cases.is_empty() { Vec::new() } else { vec![t] }
 }

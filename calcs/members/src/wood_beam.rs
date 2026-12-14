@@ -9,7 +9,7 @@ mod describe;
 
 pub use describe::{GOVERNING, diagrams, elevation, schema, section, views};
 use serde_json::{Value, json};
-use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome};
+use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_wood::beam::{
     MemberKind, SectionPick, SizeOption, WoodBeamInput, WoodBeamResult, check_beam, size_options,
@@ -41,7 +41,15 @@ impl Method for WoodBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        MethodVersion::new(1, 1, 0)
+    }
+
+    fn ports(&self) -> &'static [Port] {
+        const PORTS: &[Port] = &[
+            Port::CRITERIA,
+            Port::optional("diaphragm", PortKind::Json, "Wood diaphragm"),
+        ];
+        PORTS
     }
 
     fn links(&self) -> &'static [LinkField] {
@@ -53,7 +61,8 @@ impl Method for WoodBeamCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let input: WoodBeamInput = inputs.parse()?;
+        let mut input: WoodBeamInput = inputs.parse()?;
+        refresh_beam_loads(&mut input, &inputs);
         let result = check_beam(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);
         Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
@@ -86,4 +95,75 @@ impl Method for WoodBeamCalc {
 
 pub fn governing(r: &WoodBeamResult) -> Vec<Governing> {
     r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect()
+}
+
+fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {
+    let criteria = inputs
+        .port::<ses_criteria::DesignCriteria>("criteria")
+        .unwrap_or_default();
+    let docs = inputs
+        .bound
+        .get("diaphragms")
+        .or(inputs.bound.get("diaphragm"));
+    if let Some(strips) = input.strips.as_mut() {
+        ses_criteria::loads::refresh_loads(strips, &criteria, docs);
+    }
+    for load in &mut input.point_loads {
+        refresh_case_row(
+            &mut load.label,
+            &load.source,
+            &load.surface_id,
+            &load.diaphragm_id,
+            &load.line,
+            load.width_ft,
+            &mut load.cases,
+            &criteria,
+            docs,
+        );
+    }
+    for load in &mut input.line_loads {
+        refresh_case_row(
+            &mut load.label,
+            &load.source,
+            &load.surface_id,
+            &load.diaphragm_id,
+            &load.line,
+            load.width_ft,
+            &mut load.cases,
+            &criteria,
+            docs,
+        );
+    }
+}
+
+fn refresh_case_row(
+    label: &mut String,
+    source: &str,
+    surface_id: &str,
+    diaphragm_id: &str,
+    line: &str,
+    width_ft: f64,
+    cases: &mut Vec<ses_calc::loads::CaseAmount>,
+    criteria: &ses_criteria::DesignCriteria,
+    docs: Option<&Value>,
+) {
+    if source != ses_calc::loads::source_building() && source != ses_calc::loads::source_diaphragm()
+    {
+        return;
+    }
+    let mut typed = ses_calc::loads::TypedLoad {
+        label: label.clone(),
+        source: source.to_string(),
+        surface_id: surface_id.to_string(),
+        diaphragm_id: diaphragm_id.to_string(),
+        line: line.to_string(),
+        width_ft,
+        cases: cases.clone(),
+        ..ses_calc::loads::TypedLoad::default()
+    };
+    ses_criteria::loads::refresh_loads(std::slice::from_mut(&mut typed), criteria, docs);
+    if label.is_empty() {
+        *label = typed.label;
+    }
+    *cases = typed.cases;
 }

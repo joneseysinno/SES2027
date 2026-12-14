@@ -517,6 +517,54 @@ fn lintel_note(s: &LintelStm) -> String {
 }
 
 
+fn push_strength(
+    out: &mut Vec<(LoadKind, AppliedForce)>,
+    notes: &mut Vec<String>,
+    name: &str,
+    h_ft: f64,
+    pairs: impl IntoIterator<Item = (LoadKind, f64)>,
+    shared: &str,
+) {
+    for (kind, lb) in pairs {
+        if lb.abs() < 1e-9 {
+            continue;
+        }
+        let kips = lb.abs() / 1000.0;
+        let note = if shared.is_empty() {
+            format!(
+                "{name}: {} {kips:.2} kip at {h_ft:.2} ft.",
+                kind.label().to_lowercase()
+            )
+        } else {
+            format!(
+                "{name}: {} {kips:.2} kip at {h_ft:.2} ft. {shared}",
+                kind.label().to_lowercase()
+            )
+        };
+        notes.push(note.clone());
+        out.push((
+            kind,
+            AppliedForce {
+                name: name.to_string(),
+                kips,
+                height_in: h_ft * 12.0,
+                note,
+            },
+        ));
+    }
+}
+
+/// A bound value is one diaphragm result, or a map of results keyed by calc id.
+fn resolve_diaphragm<'a>(doc: &'a Value, id: &str) -> Option<&'a Value> {
+    if doc.get("lines").is_some() {
+        return Some(doc);
+    }
+    if !id.is_empty() {
+        return doc.get(id);
+    }
+    None
+}
+
 /// Every typed force (or the diaphragm line), tagged with its kind.
 fn applied_forces(
     input: &SpecialWallInput,
@@ -537,6 +585,44 @@ fn applied_forces(
                 } else {
                     l.name.trim().to_string()
                 };
+                if l.source == "diaphragm" {
+                    if let Some(doc) = diaphragm {
+                        if let Ok(forces) = ses_calc::loads::line_forces(doc, &l.diaphragm_id, &l.line)
+                        {
+                            push_strength(
+                                &mut out,
+                                &mut notes,
+                                &name,
+                                h_ft,
+                                [
+                                    (LoadKind::Wind, forces.wind_lb),
+                                    (LoadKind::Seismic, forces.seismic_lb),
+                                    (LoadKind::Earth, forces.earth_lb),
+                                ],
+                                &forces.note,
+                            );
+                            continue;
+                        }
+                    }
+                }
+                if !l.cases.is_empty() {
+                    let mut pairs = Vec::new();
+                    for c in &l.cases {
+                        let Some(kind) = LoadKind::from_id(&c.load) else {
+                            continue;
+                        };
+                        let kips = ses_calc::loads::in_unit(
+                            c.value,
+                            &c.unit,
+                            "kips",
+                            l.width_ft,
+                            input.lw_ft,
+                        );
+                        pairs.push((kind, kips * 1000.0));
+                    }
+                    push_strength(&mut out, &mut notes, &name, h_ft, pairs, "");
+                    continue;
+                }
                 let note = format!(
                     "{name}: {} {:.2} kip at {h_ft:.2} ft, already strength level.",
                     l.kind.label().to_lowercase(),
@@ -582,7 +668,7 @@ fn diaphragm_force(
     input: &SpecialWallInput,
     diaphragm: Option<&Value>,
 ) -> (Found, String, Vec<String>) {
-    let Some(doc) = diaphragm else {
+    let Some(doc) = diaphragm.and_then(|d| resolve_diaphragm(d, &input.diaphragm_id)) else {
         return (
             None,
             "No diaphragm run is linked.".into(),
@@ -641,6 +727,7 @@ fn axial_lb(input: &SpecialWallInput, diaphragm: Option<&Value>) -> f64 {
         return pu * 1000.0;
     }
     diaphragm
+        .and_then(|d| resolve_diaphragm(d, &input.diaphragm_id))
         .and_then(|d| d.get("pu_kips"))
         .and_then(Value::as_f64)
         .unwrap_or(0.0)

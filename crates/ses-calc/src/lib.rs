@@ -30,6 +30,7 @@
 
 pub mod fingerprint;
 pub mod golden;
+pub mod loads;
 mod method;
 mod outcome;
 mod port;

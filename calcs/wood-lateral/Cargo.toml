@@ -10,6 +10,7 @@ description = "Wood diaphragm and shear wall methods over ses-wood"
 [dependencies]
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
+ses-criteria = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ses-wood = { workspace = true }

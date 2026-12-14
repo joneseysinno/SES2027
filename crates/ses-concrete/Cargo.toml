@@ -8,5 +8,6 @@ publish.workspace = true
 description = "ACI 318-19 concrete section capacity"
 
 [dependencies]
+ses-calc = { workspace = true }
 ses-check = { workspace = true }
 serde = { workspace = true }
