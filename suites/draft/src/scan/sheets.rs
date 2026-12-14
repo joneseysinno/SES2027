@@ -311,6 +311,14 @@ fn bay(m: &Member, groups: &mut Vec<Group>, lines: &[String]) {
     let mut p = Pen::new(&m.p.key);
     p.rect(b, "finish");
     let along_x = m.p.prop("span") == Some("x");
+    // Every member, single line, at its spacing.
+    let what = m.p.prop("what").unwrap_or("joist").to_ascii_lowercase();
+    let class = if what.contains("truss") || m.p.kind.contains("truss") { "truss" } else if m.p.kind.contains("rafter") { "rafter" } else { "joist" };
+    if let Some(sp) = m.p.prop("spacing_in").and_then(|v| v.parse::<f64>().ok()) {
+        for (a, e) in frame::member_lines(b, along_x, sp) {
+            p.line(a, e, class);
+        }
+    }
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
     let (a, e) = if along_x { ([b[0] + 0.4, c[1]], [b[2] - 0.4, c[1]]) } else { ([c[0], b[1] + 0.4], [c[0], b[3] - 0.4]) };
     p.line(a, e, "callout");

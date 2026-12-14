@@ -1632,3 +1632,53 @@ fn the_learner_remembers_an_office() {
     assert_eq!(styles(&w), 2);
     assert_eq!(w.draft.list_profiles(&dft).unwrap()[0].sets, 2);
 }
+
+/// aj 2026-12-14: add an opening the reader missed; the plans read as the
+/// framing plans of what their walls carry, every joist drawn.
+#[test]
+fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
+    use crate::scan::{AddFind, FindShape, LAYOUT_TITLE, Status, frame};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    let id = scan.summary.id;
+    let plan = &scan.views[0];
+    let wall = plan.finds.iter().filter(|f| f.proposed == "wall" && f.prop("exterior") == Some("true")).max_by(|a, b| {
+        let l = |f: &&crate::scan::FindDto| { let b = f.shape.bounds(); (b[2] - b[0]).max(b[3] - b[1]) };
+        l(a).total_cmp(&l(b))
+    }).unwrap();
+    let FindShape::Line { a, b, width } = wall.shape.clone() else { panic!() };
+    let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let runs_x = (a[1] - b[1]).abs() < 1e-6;
+    let (p0, p1) = if runs_x { ([m[0] - 1.5, m[1]], [m[0] + 1.5, m[1]]) } else { ([m[0], m[1] - 1.5], [m[0], m[1] + 1.5]) };
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "filler/window".into(), host: Some(wall.id), shape: FindShape::Line { a: p0, b: p1, width } }).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let added = dto.views[0].finds.iter().find(|f| f.prop("added") == Some("true")).expect("the added window");
+    assert!(added.key.starts_with(&format!("{}.O", wall.key)), "{}", added.key);
+    assert_eq!(added.host, Some(wall.id));
+    assert_eq!(r.review.finds.iter().find(|p| p.id == added.id).unwrap().status, Status::Confirmed);
+    // A stale revision is refused.
+    assert!(w.draft.add_find(&dft, id, Some(r.revision - 1), AddFind { view: plan.id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 3.0, y1: 3.0 } }).is_err());
+
+    // Propose: the new window gets its header, carried by this plan.
+    let mut review = r.review.clone();
+    for p in review.finds.iter_mut() {
+        p.status = Status::Confirmed;
+    }
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.frame_scan(&dft, id, Some(saved.revision)).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    let hdr = layout.finds.iter().find(|f| f.host == Some(added.id)).expect("a header over the added window");
+    let review = w.draft.get_review(&dft, id).unwrap().review;
+    let st = frame::storeys(&dto.views, &review, &dto.facts);
+    assert_eq!(frame::carried_by(&st, hdr.prop("plan").unwrap()), Some(0), "the plan whose wall holds it shows it");
+    assert_eq!(frame::carried_by(&st, "roof"), Some(st.len() - 1));
+    assert_eq!(frame::carried_by(&st, "foundation"), None);
+    // Every rafter drawn on the roof framing sheet.
+    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let roof = sheets.iter().find(|s| s.title == "ROOF FRAMING").unwrap();
+    assert!(roof.svg.matches("class=\"rafter\"").count() + roof.svg.matches("class=\"truss\"").count() > 10, "members drawn one by one");
+}

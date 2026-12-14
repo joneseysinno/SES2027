@@ -275,6 +275,11 @@ pub async fn build_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<cr
 }
 
 /// Propose the structure (ADR 0052) as a view of finds to check.
+/// Add an opening a person drew (ADR 0060).
+pub async fn add_find(api: &ApiClient, id: NodeRef, version: u64, body: &crate::scan::AddFind) -> Result<crate::scan::ReviewDto, ApiError> {
+    api.post(&format!("{}/finds?version={version}", scan(id)), body).await
+}
+
 pub async fn frame_scan(api: &ApiClient, id: NodeRef, version: u64) -> Result<crate::scan::BuildDto, ApiError> {
     api.post_empty(&format!("{}/frame?version={version}", scan(id))).await
 }

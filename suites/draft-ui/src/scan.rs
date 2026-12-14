@@ -11,8 +11,8 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{Badge, Banner, Button, Commands, DocSpec, Pod, Stored, Tone, use_action, use_api, use_doc, use_get};
 use suite_draft::client;
-use suite_draft::scan::pieces;
-use suite_draft::scan::{FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary, ScanViewDto, SheetSvg, Status, is_layout};
+use suite_draft::scan::{frame, pieces};
+use suite_draft::scan::{AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary, ScanViewDto, SheetSvg, Status, is_layout};
 
 const CSS: &str = r#"
 .sc-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; font-size: 12px; }
@@ -198,8 +198,23 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     };
     let pick_of = |f: NodeRef| review.finds.iter().find(|p| p.id == f).cloned();
     let vi = view_at().min(scan.views.len().saturating_sub(1));
-    let Some(view) = scan.views.get(vi).cloned() else {
+    let Some(mut view) = scan.views.get(vi).cloned() else {
         return rsx! { p { class: "muted", "This set has no plan views." } };
+    };
+    // A plan reads as the structural plan of what its walls carry (ADR
+    // 0060): the main floor plan is the second floor framing plan, the top
+    // plan the roof framing plan. The proposed framing those walls hold up
+    // is drawn on it, moved into the plan's own frame.
+    let storeys = frame::storeys(&scan.views, &review, &scan.facts);
+    let here = if is_layout(&view.title) { None } else { storeys.iter().position(|s| s.title == view.title) };
+    let lifted: Vec<NodeRef> = match (here, scan.views.iter().find(|v| is_layout(&v.title))) {
+        (Some(k), Some(l)) => {
+            let above: Vec<FindDto> = l.finds.iter().filter(|f| f.prop("plan").and_then(|p| frame::carried_by(&storeys, p)) == Some(k)).cloned().collect();
+            let ids = above.iter().map(|f| f.id).collect();
+            view.finds.extend(above);
+            ids
+        }
+        _ => Vec::new(),
     };
     let total = review.finds.len();
     let checked = review.finds.iter().filter(|f| f.status == Status::Confirmed).count();
@@ -274,7 +289,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
 
     // Each wall's roles as the proposal sees them: your ticks, else the
     // reader's guess.
-    let roles_of = suite_draft::scan::frame::wall_roles(&scan.views, &review, &scan.facts);
+    let roles_of = frame::wall_roles(&scan.views, &review, &scan.facts);
     let finds: Vec<(FindDto, FindPick)> = view.finds.iter().filter_map(|f| pick_of(f.id).map(|p| (f.clone(), p))).collect();
     let learn_views: Vec<Vec<NodeRef>> = scan.views.iter().map(|v| v.finds.iter().map(|f| f.id).collect()).collect();
     let shown: Vec<(FindDto, FindPick)> = finds.iter().filter(|(_, p)| !only_unchecked() || p.status == Status::Unchecked).cloned().collect();
@@ -309,7 +324,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 button { key: "{v.id}",
                     class: if i == vi && !sheets_on() { "dw-chip on" } else { "dw-chip" },
                     onclick: move |_| { view_at.set(i); picked.set(None); sheets_on.set(false); },
-                    {view_label(v)}
+                    {view_label(v, &storeys)}
                 }
             }
             button {
@@ -342,7 +357,22 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         } else {
             div { class: "sc-grid",
                 div { class: "sc-left",
-                    SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(),
+                    SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id,
+                        on_add: move |add: AddFind| {
+                            doc.flush();
+                            doc.command(move |api, rev| {
+                                let add = add.clone();
+                                async move {
+                                let before: Vec<NodeRef> = doc.get().map(|r| r.finds.iter().map(|p| p.id).collect()).unwrap_or_default();
+                                let r = client::add_find(&api, id, rev, &add).await?;
+                                if let Some(new) = r.review.finds.iter().find(|p| !before.contains(&p.id)) {
+                                    picked.set(Some(new.id));
+                                }
+                                refresh += 1;
+                                Ok(Stored { revision: r.revision, doc: r.review })
+                                }
+                            });
+                        },
                         on_pieces: set_pieces,
                         on_piece: move |i: usize| piece.set(i),
                         on_pitches: move |(f, v): (NodeRef, String)| {
@@ -356,7 +386,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                         on_reset: move |f: NodeRef| set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = None; p.set.retain(|(k, _)| k != "pieces" && k != "pitches"); })),
                     }
                     div { class: "sc-draw",
-                        PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit,
+                        PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
                             on_pick: move |f: NodeRef| { if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
                             on_piece: move |i: usize| piece.set(i),
                             on_move: move |(f, shape): (NodeRef, FindShape)| {
@@ -454,12 +484,24 @@ fn SheetsPanel(id: NodeRef) -> Element {
     }
 }
 
-fn view_label(v: &ScanViewDto) -> String {
+fn view_label(v: &ScanViewDto, st: &[frame::FrameStorey]) -> String {
     if is_layout(&v.title) {
-        return "Proposed structure".into();
+        return "All proposed structure".into();
     }
     let title = if v.title.is_empty() { format!("Plan on page {}", v.page) } else { v.title.clone() };
-    format!("{} {}{}", v.sheet, title, if v.source == "scan" { " (scan)" } else { "" })
+    // What this plan is, structurally: the framing its walls hold up.
+    let carries = match st.iter().position(|s| s.title == v.title) {
+        Some(k) if k + 1 < st.len() => format!(" = {} framing", short_title(&frame::floor_name(st, k + 1))),
+        Some(_) => " = roof framing".to_string(),
+        None => String::new(),
+    };
+    format!("{} {}{}{}", v.sheet, short_title(&title), carries, if v.source == "scan" { " (scan)" } else { "" })
+}
+
+/// "SECOND FLOOR PLAN (1760 S.F.)" -> "SECOND FLOOR".
+fn short_title(t: &str) -> String {
+    let t = t.split('(').next().unwrap_or(t).trim();
+    t.trim_end_matches(" PLAN").trim_end_matches(" Plan").to_string()
 }
 
 /// Tools for the selected find, over the drawing: split an outline or a
@@ -476,6 +518,9 @@ fn SelTools(
     on_piece: EventHandler<usize>,
     on_pitches: EventHandler<(NodeRef, String)>,
     on_reset: EventHandler<NodeRef>,
+    /// The plan view the selection is on (openings are added there).
+    view_id: NodeRef,
+    on_add: EventHandler<AddFind>,
 ) -> Element {
     let Some((find, pick)) = sel else {
         return rsx! { div { class: "sc-tools muted", "Click a wall, opening, outline or framing bay to select it." } };
@@ -492,6 +537,25 @@ fn SelTools(
     pitches.resize(n, None);
     let words = if outline { pieces::shape_words(&ps, 0.0) } else { Vec::new() };
     let changed = pick.moved.is_some() || pick.value("pieces").is_some();
+    // Openings a person adds: in the selected wall at its middle, 3 ft
+    // wide, or in the selected floor's middle piece, 4 x 4 ft.
+    let wall_line = match (pick.kind.as_str(), pick.moved.clone().unwrap_or_else(|| find.shape.clone())) {
+        ("wall" | "support/stem-wall", FindShape::Line { a, b, width }) if pick.status != Status::Rejected => Some((a, b, width)),
+        _ => None,
+    };
+    let floor_at = (matches!(pick.kind.as_str(), "floor" | "foundation") && pick.status != Status::Rejected).then(|| {
+        let r = ps.get(at).copied().unwrap_or(ps[0]);
+        [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0]
+    });
+    let add_in_wall = move |kind: &'static str| {
+        if let Some((a, b, width)) = wall_line {
+            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
+            let (ux, uy) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
+            let half = 1.5_f64.min(len / 2.0 - 0.25).max(0.5);
+            let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+            on_add.call(AddFind { view: view_id, kind: kind.into(), host: Some(id), shape: FindShape::Line { a: [m[0] - ux * half, m[1] - uy * half], b: [m[0] + ux * half, m[1] + uy * half], width } });
+        }
+    };
     let (find_s, pick_s) = (find.clone(), pick.clone());
     let split = move |across_x: bool| {
         let mut p = pieces::shape_pieces(&find_s, Some(&pick_s));
@@ -529,6 +593,13 @@ fn SelTools(
                         on_pitches.call((id, pieces::format_pitches(&all)));
                     }
                 }
+            }
+            if can_edit && wall_line.is_some() {
+                Button { small: true, onclick: move |_| add_in_wall("filler/window"), "Add window" }
+                Button { small: true, onclick: move |_| add_in_wall("filler/door"), "Add door" }
+            }
+            if can_edit && let Some(c) = floor_at {
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 } }), "Add floor opening" }
             }
             if changed && can_edit {
                 Button { small: true, onclick: move |_| on_reset.call(id), "Back to as read" }
@@ -820,18 +891,37 @@ fn PlanPicture(
     picked: Option<NodeRef>,
     piece: usize,
     can_edit: bool,
+    /// Proposed framing drawn on this plan: kept in the set's frame, so
+    /// drawn `off` back into the plan's own.
+    lifted: Vec<NodeRef>,
+    off: [f64; 2],
     on_pick: EventHandler<NodeRef>,
     on_piece: EventHandler<usize>,
     on_move: EventHandler<(NodeRef, FindShape)>,
     on_pieces: EventHandler<(NodeRef, Vec<[f64; 4]>)>,
 ) -> Element {
     let mut drag = use_signal(|| None::<Drag>);
+    // Into the plan's frame (by -off) for lifted finds, and back.
+    let lift = move |id: NodeRef, g: Geom, sign: f64| -> Geom {
+        if !lifted.contains(&id) {
+            return g;
+        }
+        let (dx, dy) = (-off[0] * sign, -off[1] * sign);
+        match g {
+            Geom::Line(a, b, w) => Geom::Line([a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy], w),
+            Geom::Pieces(ps) => Geom::Pieces(ps.into_iter().map(|r| [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]).collect()),
+        }
+    };
+    let lift_c = lift.clone();
     let [w, h] = view.size;
     let pad = 4.0;
     // Lines near the outline set the frame, so porches and posts show.
     let mut bb = [-pad, -pad, w + pad, h + pad];
     for f in &view.finds {
-        let b = f.shape.bounds();
+        let b = match lift(f.id, Geom::Pieces(vec![f.shape.bounds()]), 1.0) {
+            Geom::Pieces(ps) => ps[0],
+            _ => f.shape.bounds(),
+        };
         bb = [bb[0].min(b[0] - 1.0), bb[1].min(b[1] - 1.0), bb[2].max(b[2] + 1.0), bb[3].max(b[3] + 1.0)];
     }
     let (vw, vh) = (bb[2] - bb[0], bb[3] - bb[1]);
@@ -853,10 +943,11 @@ fn PlanPicture(
         if let Some(dr) = dragging.as_ref().filter(|dr| dr.id == f.id) {
             return dr.now.clone();
         }
-        match pick_of(f.id).and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()) {
+        let g = match pick_of(f.id).and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()) {
             FindShape::Line { a, b, width } => Geom::Line(a, b, width),
             FindShape::Rect { .. } => Geom::Pieces(pieces::shape_pieces(f, pick_of(f.id))),
-        }
+        };
+        lift(f.id, g, 1.0)
     };
     let all: Vec<(NodeRef, Geom)> = view.finds.iter().filter(|f| status(f.id).0 != Status::Rejected).map(|f| (f.id, geom_of(f))).collect();
     // Outlines under walls, walls under openings.
@@ -882,6 +973,7 @@ fn PlanPicture(
         drag.set(Some(first));
         let view = view_s.clone();
         let all = all_s.clone();
+        let lift_c = lift_c.clone();
         spawn(async move {
             let js = format!(
                 r#"const svg = document.getElementById('sc-plan');
@@ -916,7 +1008,7 @@ await fin;"#,
                         if kind == 1 {
                             drag.set(None);
                             if dr.now != dr.start {
-                                match dr.now {
+                                match lift_c(dr.id, dr.now, -1.0) {
                                     Geom::Line(a, b, width) => on_move.call((dr.id, FindShape::Line { a, b, width })),
                                     Geom::Pieces(ps) => on_pieces.call((dr.id, ps)),
                                 }
@@ -1001,11 +1093,27 @@ await fin;"#,
                             let fill = if outline { "none" } else { c };
                             let bx = pieces::bounds(&ps);
                             let many = ps.len() > 1;
+                            // A joist, truss or rafter bay: every member as a
+                            // single line at its spacing, as a framing plan
+                            // draws it.
+                            let spacing = f.prop("spacing_in").and_then(|v| v.parse::<f64>().ok());
+                            let mut members = String::new();
+                            if let Some(sp) = spacing {
+                                for q in &ps {
+                                    for (a, e) in frame::member_lines(*q, f.prop("span") == Some("x"), sp) {
+                                        members.push_str(&format!("M{:.2} {:.2}L{:.2} {:.2}", a[0], y(a[1]), e[0], y(e[1])));
+                                    }
+                                }
+                            }
+                            let body = if outline { "0" } else if spacing.is_some() { "0.05" } else { "0.25" };
                             rsx! {
                                 g { key: "{id}", class: "sc-find",
+                                    if !members.is_empty() {
+                                        path { d: "{members}", stroke: c, stroke_width: "0.07", stroke_opacity: opacity, fill: "none", pointer_events: "none" }
+                                    }
                                     for (i, q) in ps.iter().copied().enumerate() {
                                         rect { key: "{id}-p{i}", x: "{q[0]}", y: "{y(q[3])}", width: "{q[2] - q[0]}", height: "{q[3] - q[1]}",
-                                            fill: fill, fill_opacity: if outline { if on && many && i == piece { "0.08" } else { "0" } } else { "0.25" }, stroke: c,
+                                            fill: fill, fill_opacity: if outline { if on && many && i == piece { "0.08" } else { "0" } } else { body }, stroke: c,
                                             stroke_width: if on { "0.35" } else { "0.18" }, stroke_opacity: opacity, stroke_dasharray: dash,
                                             pointer_events: if outline { "stroke" } else { "auto" },
                                             onclick: move |_| { on_pick.call(id); on_piece.call(i); },
