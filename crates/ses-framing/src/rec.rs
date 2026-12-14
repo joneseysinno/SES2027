@@ -86,6 +86,7 @@ pub fn joist_code(j: &JoistSection) -> String {
                 Species::DougFirLarch => "df",
                 Species::Spf => "spf",
                 Species::HemFir => "hf",
+                Species::SouthernPine => "sp",
             };
             format!("sawn:{}:{sp}:{plies}", nominal.label())
         }
@@ -101,6 +102,7 @@ pub fn parse_joist(code: &str) -> Option<JoistSection> {
             species: match *sp {
                 "spf" => Species::Spf,
                 "hf" => Species::HemFir,
+                "sp" => Species::SouthernPine,
                 _ => Species::DougFirLarch,
             },
             grade: Grade::No2,

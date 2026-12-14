@@ -106,26 +106,19 @@ fn flat_roof_snow_follows_the_adopted_edition() {
 }
 
 #[test]
-fn tension_size_factors_differ_from_table_4a() {
-    // ses-wood's Ft size factor for 2x6 to 2x12 does not match the library's
-    // Table 4A row. Pinned until aj checks his supplement (finding F4).
+fn tension_size_factors_agree_with_table_4a() {
+    // Finding F4 (fixed 2026-12-14): ses-wood had Ft CF 1.5/1.5/1.4/1.4 for
+    // 2x6 to 2x12. It now reads the library's Table 4A row.
     use ses_wood::{Nominal, tension_size_factor};
     let t = lookup("NDS 2024", "Table 4A");
-    assert_eq!(
-        Some(tension_size_factor(Nominal::N2x4)),
-        t.value(&["2-4", "Ft"], "CF")
-    );
     for (nom, width) in [
+        (Nominal::N2x4, "2-4"),
         (Nominal::N2x6, "6"),
         (Nominal::N2x8, "8"),
         (Nominal::N2x10, "10"),
         (Nominal::N2x12, "12"),
     ] {
-        assert_ne!(
-            Some(tension_size_factor(nom)),
-            t.value(&[width, "Ft"], "CF"),
-            "{nom:?} now agrees: update verify.md F4"
-        );
+        assert_eq!(Some(tension_size_factor(nom)), t.value(&[width, "Ft"], "CF"), "{nom:?}");
     }
 }
 

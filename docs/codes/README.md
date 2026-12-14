@@ -9,13 +9,21 @@ editions are loaded today:
 | ASCE/SEI 7 | 7-16, 7-22 | Ch. 1-4, 7 snow, 11-12 seismic, 20, 26-30 wind, 32 tornado (7-22) |
 | ACI 318 | 318-19 | Ch. 5-7, 11, 13, 18 (special structural walls: 18.2.5–18.2.6, 18.7.5.3–18.7.5.4, 18.10.2–18.10.6, plus 21.2.4), 19-22, 24, 25. Coupling beams (18.10.7), wall piers (18.10.8) and the rest of Chapter 18 are titles only. |
 | AISC 360 | 360-16, 360-22 | B3, B4, D2, E3, F2, G2, H1, J2, J3 |
-| AWC NDS | 2018, 2024 | Ch. 2-4, Supplement Table 4A |
+| AWC NDS | 2018, 2024 | Ch. 2-4; Supplement Tables 4A (DF-L, Hem-Fir, SPF, every grade, size factors), 4B (Southern Pine, every grade by width), 4C (MSR), 4D (timbers: beams and stringers, posts and timbers), 5A (the glulam rows the sheets use) |
+| Maker SCL | Weyerhaeuser TJ-9020 (Mar 2024), Boise Cascade ICC-ES ESR-1040 (2023) | Microllam LVL, Parallam PSL, TimberStrand LSL; VERSA-LAM grades Boise sells. Maker literature, not codes: each is an edition so its rows can be checked like any table |
 | AWC SDPWS | 2021 | 4.1-4.3 (diaphragms, shear walls); unit-shear and Co tables are the calculator subset, still flagged |
 | IBC | 2021, 2024 | 1605, 1806.2, 1807.2.3 (what SES cites) |
 | Utah IBC amendments | 2021, 2024 | 1613.1.1 snow in effective seismic weight |
 
 Every other chapter is outlined (number and short title), so a calc can cite
 it and a later pass can fill it in.
+
+Maker documents load like editions (`weyerhaeuser-tj-9020.code`,
+`boise-esr-1040.code`): one `tab LVL` / `tab PSL` / `tab LSL` per product
+family with a `product -> Fb Ft Fc Fcp Fv E Emin Gs SG n rho beam col` lookup.
+`ses_wood::beam::products` lists every such row as a product, so a new maker or
+grade is a library edit. E is true (bending) E and Gs the shear modulus; the
+sheets add shear deflection. See ADR 0061.
 
 There is no NDS 2021. IBC 2021 adopts **NDS 2018** with SDPWS 2021, so NDS
 2018 is the edition NDS 2024 supersedes here. The adoption bundles say which
@@ -123,6 +131,9 @@ factors. Disagreeing (pinned by tests, not changed):
   enters the pressure equations (27.3-1, 28.3-1, 30.3-1), and Kz uses 2.41 with
   new terrain constants. The library holds both editions, so a wind calculator
   can be written against either frame.
-* **F4 NDS Table 4A tension size factor.** `ses_wood::tension_size_factor`
-  gives 1.5 for 2x6 and 2x8 and 1.4 for 2x10 and 2x12; the library's Table 4A
-  row gives 1.3, 1.2, 1.1, 1.0. Worth checking against the supplement.
+* **F4 NDS Table 4A tension size factor.** *Fixed 2026-12-14 (ADR 0061): every
+  size factor is now read from the library's Table 4A rows (checked against
+  the AWC 2018 Supplement).* `ses_wood::tension_size_factor` gave 1.5 for 2x6
+  and 2x8 and 1.4 for 2x10 and 2x12; Table 4A gives 1.3, 1.2, 1.1, 1.0. The
+  diaphragm chords and shear wall end posts used it (methods bumped to 6.0.0
+  and 2.0.0). The wood trait's own bending CF also had 1.3 for a 2x4 (1.5).

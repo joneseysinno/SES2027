@@ -1,0 +1,43 @@
+# Weyerhaeuser Trus Joist beam, header and column specifier's guide, TJ-9020
+# (Pacific Coast and Northwest), March 2024. Maker literature, not a code:
+# the evaluation reports (ICC-ES ESR-1387 for Microllam/Parallam/TimberStrand)
+# govern. Numbers only, read from the guide's "Design stresses (100% load
+# duration)" table on 2026-12-14. Design properties are the same in every
+# regional TJ guide (TJ-9000 east, TJ-9020 west); availability differs.
+# `?` = not read cleanly from the guide, aj to confirm against the printed copy.
+edition Weyerhaeuser TJ-9020 2024
+key wy-tj-9020-2024
+title Trus Joist beam, header and column specifier's guide (Weyerhaeuser TJ-9020), March 2024
+scope design stresses of Microllam LVL, Parallam PSL and TimberStrand LSL; maker literature, evaluation report governs
+
+sym Fb Fb wood.fb
+sym Ft Ft wood.ft
+sym Fc Fc wood.fc
+sym Fcp Fc⊥ wood.fc_perp
+sym Fv Fv wood.fv
+sym E E wood.e
+sym Emin Emin wood.emin
+sym Gs G wood.g_shear
+sym SG SG wood.g
+sym n n wood.depth_exponent
+sym rho ρ wood.density
+sym beam beam wood.use
+sym col column wood.use
+
+tab LVL | Microllam LVL design stresses, 100% load duration, dry service
+  lookup product -> Fb Ft Fc Fcp Fv E Emin Gs SG n rho beam col
+  row Microllam-2.0E | 2600 1895 2510 750 285 2000000 1016535 125000 0.50 0.136? 42? 1 1
+tab PSL | Parallam PSL design stresses, 100% load duration, dry service
+  lookup product -> Fb Ft Fc Fcp Fv E Emin Gs SG n rho beam col
+  row Parallam-2.2E | 2900 2300 2900? 625 290 2200000 1118190 137500 0.50 0.111? 45? 1 1
+  row Parallam-1.8E | 2400 1995 2500 545 190 1800000 914880 112500 0.50 0.111? 45? 0 1
+tab LSL | TimberStrand LSL design stresses, 100% load duration, dry service
+  lookup product -> Fb Ft Fc Fcp Fv E Emin Gs SG n rho beam col
+  row TimberStrand-1.3E | 1700 1300 1835 710 425 1300000 660750 81250 0.50 0.092? 42? 1 1
+  row TimberStrand-1.55E | 2325 1290 2170 900 310 1550000 787815 96875 0.50 0.092? 42? 1 0
+  # E is true (bending) E: deflection adds shear with G (= E/16). Fb is for a 12 in. depth:
+  # multiply by (12/d)^n (exponent mapping per product read from the layout, so flagged).
+  # Parallam 1.8E column: Fb, Fc⊥ and Fv shown are plank orientation. Parallam 2.2E Fc has a
+  # column footnote that did not read cleanly. TimberStrand 1.55E values allow large holes.
+  # Fc⊥ may not be increased for load duration. Density is ours (not in the guide).
+  note widths: Microllam 1 3/4 in. plies; Parallam 3 1/2, 5 1/4, 7 in.; TimberStrand 1 3/4, 3 1/2 in.; equivalent specific gravity 0.50 for fasteners

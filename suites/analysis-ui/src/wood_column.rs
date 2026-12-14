@@ -28,7 +28,7 @@ use super::result_views::{
     AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
 };
 
-const REVIEW_NOTICE: &str = "Dimension lumber and timber values are typed from the NDS Supplement; glulam and SCL column values are generic grades. Check them against the printed tables and the maker's report for the product specified.";
+const REVIEW_NOTICE: &str = "Lumber, timber and SCL values come from the code library (NDS Supplement Tables 4A to 4D, Weyerhaeuser TJ-9020 and Boise Cascade ESR-1040). Rows still marked ? there are listed on Analysis › Codes; check those against your printed copy and the maker's current literature.";
 
 #[component]
 pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {

@@ -24,16 +24,18 @@ fn kind_is(kinds: &[&str]) -> When {
 }
 
 pub fn schema() -> Schema {
-    let glulam_opts: Vec<(&str, &str)> = products::GLULAM.iter().map(|p| (p.key, p.label)).collect();
-    let mut scl_opts: Vec<(&str, &str)> = products::SCL_COLUMN.iter().map(|p| (p.key, p.label)).collect();
-    scl_opts.extend(products::SCL.iter().map(|p| (p.key, p.label)));
+    let glulam_opts: Vec<(&str, &str)> = products::glulams().iter().map(|p| (p.key.as_str(), p.label.as_str())).collect();
+    let scl_opts: Vec<(&str, &str)> = products::column_scl().map(|p| (p.key.as_str(), p.label.as_str())).collect();
+    let species_opts = ses_wood::lumber::species_choices();
+    let grade_opts = ses_wood::lumber::grade_choices();
+    let msr_opts = ses_wood::lumber::msr_choices();
     Schema {
         groups: vec![
             Group::new("length", "Height and bracing").view("elevation").note(
                 "The height is the unbraced length about the strong axis: top of footing to the underside of the beam. A post in a sheathed wall is braced about its weak axis by the sheathing. From drafting the height follows the column.",
             ),
             Group::new("member", "Member").view("section").note(
-                "A solid post, a built-up column of 2x plies, glulam, or PSL. 6x6 and larger are timbers (Table 4D); 4x posts are dimension lumber (Table 4A). The optimizer looks at every kind and puts the smallest that passes beside yours.",
+                "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The optimizer looks at every kind and puts the smallest that passes beside yours.",
             ),
             Group::new("service", "Service conditions and base").view("capacity").note(
                 "The picture is the allowable load P′ (D + L) against height for this section: a column loses capacity quickly once it is slender. The dot is your column.",
@@ -73,7 +75,7 @@ pub fn schema() -> Schema {
                 "/kind",
                 "Kind",
                 "member",
-                Kind::choice(&[("sawn", "Solid sawn post"), ("built_up", "Built-up 2x plies"), ("glulam", "Glulam"), ("scl", "PSL, LVL, or LSL")]),
+                Kind::choice(&[("sawn", "Solid sawn post"), ("built_up", "Built-up 2x plies"), ("glulam", "Glulam"), ("scl", "PSL, LVL, or LSL (maker library)")]),
             )
             .drives(GOVERNING),
             InputSpec::new(
@@ -94,11 +96,22 @@ pub fn schema() -> Schema {
                 .when(kind_is(&["built_up"]))
                 .code(nds("15.3.2", "Column stability factor for built-up columns"))
                 .drives(GOVERNING),
-            InputSpec::new("/species", "Species", "member", Kind::choice(&[("DougFirLarch", "Douglas Fir-Larch"), ("HemFir", "Hem-Fir"), ("Spf", "Spruce-Pine-Fir")]))
+            InputSpec::new("/species", "Species", "member", Kind::choice(&species_opts))
                 .when(kind_is(&["sawn", "built_up"]))
                 .drives(GOVERNING),
-            InputSpec::new("/grade", "Grade", "member", Kind::choice(&[("SelectStructural", "Select Structural"), ("No1", "No.1"), ("No2", "No.2")]))
+            InputSpec::new("/grading", "Grading", "member", Kind::choice(&[("visual", "Visually graded"), ("msr", "Machine stress rated (MSR)")]))
                 .when(kind_is(&["sawn", "built_up"]))
+                .help("MSR is for 4x posts and 2x plies; timbers (6x6 and larger) are visually graded.")
+                .code(nds("Table 4C", "Mechanically graded lumber"))
+                .drives(GOVERNING),
+            InputSpec::new("/grade", "Grade", "member", Kind::choice(&grade_opts))
+                .when(kind_is(&["sawn", "built_up"]).and(When::is_not("/grading", &[json!("msr")])))
+                .help("Dense grades are Southern Pine only; Construction, Standard and Utility are 4 in. wide only; timbers take Select Structural, No.1, No.2 (Dense for DF-L and Southern Pine).")
+                .drives(GOVERNING),
+            InputSpec::new("/msr", "MSR grade", "member", Kind::choice(&msr_opts))
+                .when(kind_is(&["sawn", "built_up"]).and(When::is("/grading", &[json!("msr")])))
+                .help("Fv, Fc⊥ and G come from the species (Table 4C footnote).")
+                .code(nds("Table 4C", "Mechanically graded lumber"))
                 .drives(GOVERNING),
             InputSpec::new("/glulam", "Combination", "member", Kind::choice(&glulam_opts))
                 .when(kind_is(&["glulam"]))

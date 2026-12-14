@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "1.2.0",
+  "version": "2.0.0",
   "input": {
     "bearing_in": 4.5,
     "depth_in": 16.0,
@@ -9,11 +9,13 @@
     "floor_trib_ft": 14.0,
     "glulam": "24F-V4",
     "grade": "No2",
+    "grading": "visual",
     "incised": false,
     "line_loads": [],
     "live_limit": 360.0,
     "max_width_in": 0.0,
     "member": "scl",
+    "msr": "2100f-1.8E",
     "nominal": "N2x12",
     "plies": 3.0,
     "ply_width_in": 1.75,
@@ -37,6 +39,7 @@
     "span_ft": 16.0,
     "species": "DougFirLarch",
     "support": "df_studs",
+    "timber": "6x12",
     "total_basis": "creep",
     "total_limit": 240.0,
     "unbraced_ft": 8.0,
@@ -562,7 +565,7 @@
         ]
       },
       "notes": [
-        "LVL 2.0E-2600Fb values are a generic grade typed from maker literature; check them against the evaluation report of the product specified.",
+        "LVL 2.0E-2600Fb (generic) is a generic grade from before the maker library; pick the product specified (Weyerhaeuser or Boise Cascade).",
         "Floor live load is not reduced (ASCE 7 4.7 would allow it for large tributary areas).",
         "Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.",
         "Point loads need a post or blocking below the beam's support to carry them; check the post and its bearing too."
@@ -596,7 +599,7 @@
         "b": 5.25,
         "d": 16.0,
         "i": 1792.0,
-        "label": "(3) 1 3/4 x 16 LVL 2.0E-2600Fb",
+        "label": "(3) 1 3/4 x 16 LVL 2.0E-2600Fb (generic)",
         "s": 224.0,
         "weight_plf": 24.5
       },

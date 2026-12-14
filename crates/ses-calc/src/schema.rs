@@ -346,6 +346,9 @@ pub struct When {
     pub any_of: Vec<Value>,
     #[serde(default)]
     pub negate: bool,
+    /// A second condition that must also hold.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub and: Option<Box<When>>,
 }
 
 impl When {
@@ -354,7 +357,17 @@ impl When {
             path: path.into(),
             any_of: values.to_vec(),
             negate: false,
+            and: None,
         }
+    }
+
+    /// This condition and `other`.
+    pub fn and(mut self, other: When) -> When {
+        self.and = Some(Box::new(match self.and.take() {
+            Some(prev) => prev.and(other),
+            None => other,
+        }));
+        self
     }
 
     pub fn is_not(path: &str, values: &[Value]) -> When {
@@ -366,7 +379,7 @@ impl When {
 
     pub fn holds(&self, value: &Value) -> bool {
         let v = value.pointer(&self.path).unwrap_or(&Value::Null);
-        self.any_of.contains(v) != self.negate
+        (self.any_of.contains(v) != self.negate) && self.and.as_ref().is_none_or(|w| w.holds(value))
     }
 }
 

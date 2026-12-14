@@ -229,6 +229,12 @@ q wood.kcr | | Time-dependent deformation (creep) factor
 q wood.cv | | Volume factor
 q wood.span | ft | Length of a bending member between points of zero moment
 q wood.cv_exponent | | Volume factor species exponent
+q wood.g | | Specific gravity of a species group or product (oven-dry, for fasteners)
+q wood.g_shear | psi | Shear modulus of a structural composite lumber product
+q wood.e_app | psi | Apparent modulus of elasticity (includes shear deflection)
+q wood.depth_exponent | | Exponent n of a maker's depth factor (12/d)^n on Fb
+q wood.density | pcf | Density for self-weight
+q wood.use | | 1 when a product is offered for that use, 0 when not
 # --- wood lateral (SDPWS) -----------------------------------------------------------
 q lateral.v | plf | Induced unit shear
 q lateral.vn | plf | Nominal unit shear capacity

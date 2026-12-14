@@ -1,6 +1,6 @@
 {
   "method": "wood_diaphragm",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "accidental_torsion": true,
     "allowable_drift_in": null,
@@ -607,8 +607,8 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.20829180410054796,
-            "text": "P / P' = 0.21"
+            "ratio": 0.2403366970390938,
+            "text": "P / P' = 0.24"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.2",
@@ -633,15 +633,15 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "P' = 11385 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 2371 lb",
+          "result": "P' = 9867 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 2371 lb",
           "title": "Chord gross-section tension / compression"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.1712779973649539,
-            "text": "P / P' = 0.17"
+            "ratio": 0.1976284584980237,
+            "text": "P / P' = 0.20"
           },
           "formula": "Ft' = Ft CD CM Ct CF; P' = Ft' A_net",
           "n": "4.3",
@@ -666,8 +666,8 @@
               "title": "Load duration factor"
             }
           ],
-          "result": "P' = 11385 lb",
-          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.50; A = 8.25 in²; force = 1950 lb",
+          "result": "P' = 9867 lb",
+          "subst": "Ft = 575 psi; CD = 1.6; CF = 1.30; A = 8.25 in²; force = 1950 lb",
           "title": "Collector gross-section tension / compression"
         },
         {
@@ -755,12 +755,12 @@
       },
       {
         "label": "Chord",
-        "ratio": 0.20829180410054796,
+        "ratio": 0.2403366970390938,
         "ok": true
       },
       {
         "label": "Collector",
-        "ratio": 0.1712779973649539,
+        "ratio": 0.1976284584980237,
         "ok": true
       }
     ],

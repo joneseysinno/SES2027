@@ -75,7 +75,9 @@ impl Method for WoodShearwall {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 1, 0)
+        // 2.0.0 (2026-12-14): end post tension uses the Table 4A Ft size
+        // factor from the code library (finding F4). Inputs are unchanged.
+        MethodVersion::new(2, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {

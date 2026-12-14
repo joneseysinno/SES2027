@@ -30,7 +30,7 @@ use ses_calc::loads::TypedLoad;
 use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, awc};
 
 use crate::beam::products::{self, Product};
-use crate::lumber::{Grade, Species, values};
+use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, values};
 
 pub use crate::joist::NDS;
 
@@ -214,6 +214,10 @@ pub struct WoodColumnInput {
     pub fastening: Fastening,
     pub species: Species,
     pub grade: Grade,
+    /// Visually graded or machine stress rated (4x posts and 2x plies).
+    pub grading: Grading,
+    /// MSR grade ("2100f-1.8E", Table 4C) when `grading` is MSR.
+    pub msr: String,
     /// Glulam combination key (Table 5A).
     pub glulam: String,
     /// SCL product key.
@@ -263,8 +267,10 @@ impl Default for WoodColumnInput {
             fastening: Fastening::Nailed,
             species: Species::DougFirLarch,
             grade: Grade::No2,
+            grading: Grading::Visual,
+            msr: "2100f-1.8E".into(),
             glulam: "24F-V4".into(),
-            scl: "psl-1.8e-2400".into(),
+            scl: products::default_column_scl(),
             width_in: 3.5,
             depth_in: 3.5,
             max_width_in: 0.0,
@@ -303,6 +309,10 @@ pub struct ColumnPick {
     pub ply: Ply,
     pub species: Species,
     pub grade: Grade,
+    #[serde(default)]
+    pub grading: Grading,
+    #[serde(default)]
+    pub msr: String,
     pub glulam: String,
     pub scl: String,
     pub width_in: f64,
@@ -318,6 +328,8 @@ impl WoodColumnInput {
             ply: self.ply,
             species: self.species,
             grade: self.grade,
+            grading: self.grading,
+            msr: self.msr.clone(),
             glulam: self.glulam.clone(),
             scl: self.scl.clone(),
             width_in: self.width_in,
@@ -333,6 +345,10 @@ impl WoodColumnInput {
         i.ply = p.ply;
         i.species = p.species;
         i.grade = p.grade;
+        i.grading = p.grading;
+        if !p.msr.is_empty() {
+            i.msr = p.msr.clone();
+        }
         i.glulam = p.glulam.clone();
         i.scl = p.scl.clone();
         i.width_in = p.width_in;
@@ -342,6 +358,11 @@ impl WoodColumnInput {
 
     fn plies_n(&self) -> f64 {
         self.plies.round().clamp(1.0, 5.0)
+    }
+
+    /// The lumber of a 4x post or the plies.
+    pub fn stock(&self) -> Stock<'_> {
+        Stock { species: self.species, grading: self.grading, grade: self.grade, msr: &self.msr }
     }
 }
 
@@ -505,42 +526,16 @@ fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("{NDS} {loc} has no {out} for {}", keys.join(" ")))
 }
 
-/// Timber reference values (Supplement Table 4D, posts and timbers), psi,
-/// dry: (Fb, Ft, Fv, Fc⊥, Fc, E, Emin). Typed from the Supplement; check
-/// against the printed table.
-fn timber_values(species: Species, grade: Grade) -> (f64, f64, f64, f64, f64, f64, f64) {
-    match (species, grade) {
-        (Species::DougFirLarch, Grade::SelectStructural) => (1500.0, 1000.0, 170.0, 625.0, 1150.0, 1_600_000.0, 580_000.0),
-        (Species::DougFirLarch, Grade::No1) => (1200.0, 825.0, 170.0, 625.0, 1000.0, 1_600_000.0, 580_000.0),
-        (Species::DougFirLarch, Grade::No2) => (750.0, 475.0, 170.0, 625.0, 700.0, 1_300_000.0, 470_000.0),
-        (Species::HemFir, Grade::SelectStructural) => (1200.0, 800.0, 140.0, 405.0, 975.0, 1_300_000.0, 470_000.0),
-        (Species::HemFir, Grade::No1) => (975.0, 650.0, 140.0, 405.0, 850.0, 1_300_000.0, 470_000.0),
-        (Species::HemFir, Grade::No2) => (575.0, 375.0, 140.0, 405.0, 575.0, 1_100_000.0, 400_000.0),
-        (Species::Spf, Grade::SelectStructural) => (1100.0, 725.0, 125.0, 425.0, 775.0, 1_300_000.0, 470_000.0),
-        (Species::Spf, Grade::No1) => (900.0, 600.0, 125.0, 425.0, 675.0, 1_300_000.0, 470_000.0),
-        (Species::Spf, Grade::No2) => (525.0, 350.0, 125.0, 425.0, 425.0, 1_000_000.0, 370_000.0),
+fn table_of(stock: &Stock<'_>, what: &str) -> String {
+    match (stock.grading, stock.species) {
+        (Grading::Msr, _) => format!("Supplement Table 4C (MSR {what})"),
+        (_, Species::SouthernPine) => format!("Supplement Table 4B ({what})"),
+        _ => format!("Supplement Table 4A ({what})"),
     }
 }
-
-/// Compression values the beam products do not carry: (Fc∥, Ft, weak-axis
-/// Emin). Glulam from Table 5A (bending combinations used as columns), SCL
-/// generic grades from maker literature.
-fn product_axial(p: &Product) -> (f64, f64, f64) {
-    match p.key {
-        "24F-V4" | "24F-V8" | "24F-1.8E" => (1650.0, 1100.0, 850_000.0),
-        "lvl-2.0e-2600" | "lvl-2.0e-2900" => (2510.0, 1555.0, 1_016_000.0),
-        "psl-2.2e-2900" => (2900.0, 2025.0, 1_118_000.0),
-        "psl-1.8e-2400" => (2500.0, 1755.0, 915_000.0),
-        "lsl-1.55e-2325" => (2050.0, 1070.0, 788_000.0),
-        _ => (p.fb * 0.75, p.fb * 0.5, p.e_min),
-    }
-}
-
-/// The posts SCL makers sell as columns, and the beam products usable as one.
-pub const COLUMN_SCL: &[&str] = &["psl-1.8e-2400", "psl-2.2e-2900", "lvl-2.0e-2600", "lsl-1.55e-2325"];
 
 fn scl_product(key: &str) -> Option<&'static Product> {
-    products::scl(key).or_else(|| products::SCL_COLUMN.iter().find(|p| p.key == key))
+    products::scl(key)
 }
 
 fn fmt_in(x: f64) -> String {
@@ -574,24 +569,28 @@ fn build(i: &WoodColumnInput) -> Result<Built, String> {
             let (pb, pd) = i.post.dims();
             b = pb;
             d = pd;
-            label = format!("{} {} {}", i.post.label(), i.species.short(), i.grade.label());
-            density = 35.0;
+            density = if i.species == Species::SouthernPine { 40.0 } else { 35.0 };
             if i.post.is_timber() {
-                let v = timber_values(i.species, i.grade);
-                (fb, ft, fc, e_min) = (v.0, v.1, v.4, v.6);
-                source = "Supplement Table 4D (timbers)".to_string();
+                label = format!("{} {} {}", i.post.label(), i.species.short(), i.grade.label());
+                let v = timber(i.species, i.grade, TimberUse::PostsTimbers)?;
+                (fb, ft, fc, e_min) = (v.fb, v.ft, v.fc, v.e_min);
+                source = "Supplement Table 4D (posts and timbers)".to_string();
                 cf_fc = 1.0;
                 cf_fb = 1.0;
                 if i.wet {
-                    // Timbers: CM = 1.0 except Fc⊥ 0.67, Fc 0.91 (Table 4D footnote).
-                    cm_fc = 0.91;
+                    // Timbers: CM = 1.0 except Fc⊥ 0.67, Fc 0.91 (Table 4D);
+                    // Southern Pine timber values hold wet or dry.
+                    cm_fc = timber_cm(i.species, "Fc");
                 }
             } else {
-                let v = values(i.species, i.grade);
+                let stock = i.stock();
+                label = format!("{} {}", i.post.label(), stock.label());
+                let v = lumber(&stock, i.post.width_key())?;
                 (fb, ft, fc, e_min) = (v.fb, v.ft, v.fc, v.e_min);
-                source = "Supplement Table 4A (4x dimension lumber)".to_string();
-                cf_fc = look("Table 4A", &[i.post.width_key(), "Fc"], "CF")?;
-                cf_fb = look("Table 4A", &[i.post.width_key(), "Fb", "4"], "CF")?;
+                source = table_of(&stock, "4x dimension lumber");
+                let sf = size_factors(&stock, i.post.width_key(), true)?;
+                cf_fc = sf.fc;
+                cf_fb = sf.fb;
                 if i.wet {
                     cm_fc = if fc * cf_fc <= 750.0 { 1.0 } else { look("Table 4A", &["Fc"], "CM")? };
                     cm_fb = if fb * cf_fb <= 1150.0 { 1.0 } else { look("Table 4A", &["Fb"], "CM")? };
@@ -613,14 +612,16 @@ fn build(i: &WoodColumnInput) -> Result<Built, String> {
             }
             b = 1.5 * n;
             d = i.ply.depth();
-            label = format!("({n}) {} {} {}", i.ply.label(), i.species.short(), i.grade.label());
-            density = 35.0;
-            let v = values(i.species, i.grade);
+            let stock = i.stock();
+            label = format!("({n}) {} {}", i.ply.label(), stock.label());
+            density = if i.species == Species::SouthernPine { 40.0 } else { 35.0 };
+            let v = lumber(&stock, i.ply.width_key())?;
             (fb, ft, fc, e_min) = (v.fb, v.ft, v.fc, v.e_min);
             e_min_weak = e_min;
-            source = "Supplement Table 4A (2x plies)".to_string();
-            cf_fc = look("Table 4A", &[i.ply.width_key(), "Fc"], "CF")?;
-            cf_fb = look("Table 4A", &[i.ply.width_key(), "Fb"], "CF")?;
+            source = table_of(&stock, "2x plies");
+            let sf = size_factors(&stock, i.ply.width_key(), false)?;
+            cf_fc = sf.fc;
+            cf_fb = sf.fb;
             if i.wet {
                 cm_fc = if fc * cf_fc <= 750.0 { 1.0 } else { look("Table 4A", &["Fc"], "CM")? };
                 cm_fb = if fb * cf_fb <= 1150.0 { 1.0 } else { look("Table 4A", &["Fb"], "CM")? };
@@ -645,10 +646,9 @@ fn build(i: &WoodColumnInput) -> Result<Built, String> {
             d = i.width_in.max(i.depth_in);
             label = format!("{} x {} {}", fmt_in(b), fmt_in(d), p.label);
             density = p.density_pcf;
-            let (pfc, pft, emy) = product_axial(p);
-            (fb, ft, fc) = (p.fb, pft, pfc);
+            (fb, ft, fc) = (p.fb, p.ft, p.fc);
             e_min = p.e_min;
-            e_min_weak = emy;
+            e_min_weak = p.e_min_y;
             source = "Supplement Table 5A".to_string();
             cf_fc = 1.0;
             cf_fb = 1.0;
@@ -672,11 +672,10 @@ fn build(i: &WoodColumnInput) -> Result<Built, String> {
             d = i.width_in.max(i.depth_in);
             label = format!("{} x {} {}", fmt_in(b), fmt_in(d), p.label);
             density = p.density_pcf;
-            let (pfc, pft, emy) = product_axial(p);
-            (fb, ft, fc) = (p.fb, pft, pfc);
+            (fb, ft, fc) = (p.fb, p.ft, p.fc);
             e_min = p.e_min;
-            e_min_weak = emy;
-            source = format!("{} (generic grade, maker's report governs)", p.label);
+            e_min_weak = p.e_min_y;
+            source = if p.legacy { format!("{} (generic grade, maker's report governs)", p.label) } else { format!("{} ({})", p.label, p.source) };
             cf_fc = 1.0;
             cf_fb = (12.0 / d).powf(p.depth_exp);
             c = 0.9;
@@ -980,11 +979,20 @@ pub fn check_column(i: &WoodColumnInput) -> Result<WoodColumnResult, String> {
             }], "Kfb")?
         ));
     }
-    if i.kind == ColumnKind::Scl || i.kind == ColumnKind::Glulam {
-        notes.push(format!("{}: values are a generic grade; check the column values in the maker's report or Table 5B for the product specified.", f.source));
+    if i.kind == ColumnKind::Glulam {
+        notes.push(format!("{}: bending combination used as a column; Table 5B axial combinations are not in the library yet.", f.source));
     }
-    if i.kind == ColumnKind::Sawn && i.post.is_timber() {
-        notes.push("Timber values (Table 4D) are typed from the Supplement for posts and timbers; check them against the printed table.".into());
+    if i.kind == ColumnKind::Scl
+        && let Some(p) = scl_product(&i.scl)
+    {
+        if p.legacy {
+            notes.push(format!("{} is a generic grade from before the maker library; pick the product specified (Weyerhaeuser or Boise Cascade).", p.label));
+        } else if p.verify {
+            notes.push(format!("{}: some numbers are still marked ? in the code library; check them against the maker's current literature.", p.label));
+        }
+    }
+    if i.kind == ColumnKind::Sawn && i.post.is_timber() && i.grading == Grading::Msr {
+        notes.push("Timbers are visually graded: the post uses the Table 4D grade, not the MSR grade.".into());
     }
     if f.fc_perp_base == 0.0 && p_max / sec.area > 0.75 * bear_cap {
         notes.push("End-grain stress over 0.75 Fc*: bear on a steel plate or post base (NDS 3.10.1.3).".into());
@@ -1158,8 +1166,11 @@ pub fn size_options(i: &WoodColumnInput) -> Vec<ColumnOption> {
             picks.push(("Built-up".into(), ColumnPick { kind: ColumnKind::BuiltUp, plies, ply, ..base.clone() }));
         }
     }
+    // The sheet's own SCL when it is a library column product, else the
+    // library's first PSL column.
+    let scl = products::scl(&i.scl).filter(|p| p.column && !p.legacy).map(|p| p.key.clone()).unwrap_or_else(products::default_column_scl);
     for (w, d) in [(3.5, 3.5), (3.5, 5.25), (5.25, 5.25), (5.25, 7.0), (7.0, 7.0)] {
-        picks.push(("PSL".into(), ColumnPick { kind: ColumnKind::Scl, scl: "psl-1.8e-2400".into(), width_in: w, depth_in: d, ..base.clone() }));
+        picks.push(("PSL".into(), ColumnPick { kind: ColumnKind::Scl, scl: scl.clone(), width_in: w, depth_in: d, ..base.clone() }));
     }
     for (w, d) in [(3.125, 4.5), (3.125, 6.0), (5.125, 6.0), (5.125, 7.5), (6.75, 7.5), (6.75, 9.0)] {
         picks.push(("Glulam".into(), ColumnPick { kind: ColumnKind::Glulam, glulam: "24F-V4".into(), width_in: w, depth_in: d, ..base.clone() }));

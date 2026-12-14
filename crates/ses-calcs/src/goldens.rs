@@ -164,6 +164,47 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                     ..WoodBeamInput::default()
                 }),
             ));
+            // The same girder in each maker's LVL from the code library
+            // (true E plus shear deflection), 2026-12-14.
+            for (name, key) in [("microllam_girder_with_post", "wy-tj-9020-2024/Microllam-2.0E"), ("versalam_girder_with_post", "boise-esr-1040-2023/VL-2.0-3100")] {
+                out.push(Case::new(
+                    name,
+                    to(WoodBeamInput {
+                        span_ft: 16.0,
+                        bearing_in: 4.5,
+                        support: Support::DfStuds,
+                        member: MemberKind::Scl,
+                        plies: 3.0,
+                        scl: key.into(),
+                        ply_width_in: 1.75,
+                        depth_in: 16.0,
+                        unbraced_ft: 8.0,
+                        floor_trib_ft: 14.0,
+                        floor_dead_psf: 15.0,
+                        floor_live_psf: 40.0,
+                        roof_trib_ft: 0.0,
+                        wall_plf: 0.0,
+                        point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0, ..Default::default() }],
+                        total_basis: TotalBasis::Creep,
+                        ..WoodBeamInput::default()
+                    }),
+                ));
+            }
+            // A (3) 2x10 Southern Pine No.2 header (Table 4B, values by width).
+            out.push(Case::new(
+                "southern_pine_header",
+                to(WoodBeamInput { species: ses_wood::Species::SouthernPine, nominal: ses_wood::Nominal::N2x10, plies: 3.0, span_ft: 8.0, ..WoodBeamInput::default() }),
+            ));
+            // A (2) 2x12 MSR 2400f-2.0E header (Table 4C).
+            out.push(Case::new(
+                "msr_header",
+                to(WoodBeamInput { grading: ses_wood::lumber::Grading::Msr, msr: "2400f-2.0E".into(), span_ft: 9.0, ..WoodBeamInput::default() }),
+            ));
+            // A 6x12 DF-L No.1 beam (Table 4D beams and stringers), 12 ft.
+            out.push(Case::new(
+                "timber_6x12_beam",
+                to(WoodBeamInput { member: MemberKind::Timber, timber: "6x12".into(), grade: ses_wood::Grade::No1, span_ft: 12.0, support: Support::Beam, ..WoodBeamInput::default() }),
+            ));
             // A 20 ft glulam ridge under snow, wet service.
             out.push(Case::new(
                 "glulam_ridge_snow_wet",
@@ -225,6 +266,23 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                     wind_width_ft: 2.0,
                     ..WoodColumnInput::default()
                 }),
+            ));
+            // A Weyerhaeuser Parallam 1.8E column, 5 1/4 x 5 1/4, 14 ft.
+            out.push(Case::new(
+                "parallam_column",
+                to(WoodColumnInput {
+                    height_ft: 14.0,
+                    kind: ColumnKind::Scl,
+                    scl: "wy-tj-9020-2024/Parallam-1.8E".into(),
+                    width_in: 5.25,
+                    depth_in: 5.25,
+                    ..WoodColumnInput::default()
+                }),
+            ));
+            // A Southern Pine 6x6 No.2 post (Table 4D, wet or dry), wet.
+            out.push(Case::new(
+                "southern_pine_6x6_wet",
+                to(WoodColumnInput { kind: ColumnKind::Sawn, post: Post::P6x6, species: ses_wood::Species::SouthernPine, wet: true, ..WoodColumnInput::default() }),
             ));
         }
         "concrete.column" => {

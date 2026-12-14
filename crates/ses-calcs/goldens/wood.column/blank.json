@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "areas": [
       {
@@ -35,6 +35,7 @@
     "fastening": "nailed",
     "glulam": "24F-V4",
     "grade": "No2",
+    "grading": "visual",
     "height_ft": 9.0,
     "incised": false,
     "ke": 1.0,
@@ -43,10 +44,11 @@
       "loads": []
     },
     "max_width_in": 0.0,
+    "msr": "2100f-1.8E",
     "plies": 3.0,
     "ply": "P2x6",
     "post": "P4x4",
-    "scl": "psl-1.8e-2400",
+    "scl": "wy-tj-9020-2024/Parallam-1.8E",
     "self_weight": true,
     "sheathed": false,
     "species": "DougFirLarch",
@@ -304,11 +306,13 @@
           "depth_in": 3.5,
           "glulam": "24F-V4",
           "grade": "No2",
+          "grading": "visual",
           "kind": "sawn",
+          "msr": "2100f-1.8E",
           "plies": 3.0,
           "ply": "P2x6",
           "post": "P4x4",
-          "scl": "psl-1.8e-2400",
+          "scl": "wy-tj-9020-2024/Parallam-1.8E",
           "species": "DougFirLarch",
           "width_in": 3.5
         },
