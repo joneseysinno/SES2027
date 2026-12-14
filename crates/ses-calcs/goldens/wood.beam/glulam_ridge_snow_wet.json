@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "1.0.0",
+  "version": "1.2.0",
   "input": {
     "bearing_in": 5.5,
     "depth_in": 16.5,
@@ -476,6 +476,28 @@
           "unit": "in"
         }
       ],
+      "link": {
+        "loads": [
+          {
+            "axial": 2620.572916666667,
+            "case": "dead",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 5600.0,
+            "case": "snow",
+            "moment": 0.0,
+            "shear": 0.0
+          },
+          {
+            "axial": 3200.0,
+            "case": "roof_live",
+            "moment": 0.0,
+            "shear": 0.0
+          }
+        ]
+      },
       "link_left": {
         "loads": [
           {

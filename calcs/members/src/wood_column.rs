@@ -1,0 +1,111 @@
+//! Wood column / post: NDS (ASD). Solid 4x or timber posts, nailed or
+//! bolted built-up 2x columns, glulam, or SCL. Axial load by case from the
+//! members above (a force flow), tributary areas, or typed in; bending from
+//! an eccentric load or wind on the face. Math is
+//! [`ses_wood::column::check_column`]; the optimizer is
+//! [`ses_wood::column::optimize`].
+//!
+//! Building types point king studs, trimmers and posts here (`$king`,
+//! `$trimmer`, `$post` are `checked-by wood.column`).
+
+mod describe;
+
+pub use describe::{GOVERNING, capacity, elevation, schema, section, views};
+use serde_json::{Value, json};
+use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Pass, Port, PortKind};
+use ses_check::CalcError;
+pub use ses_wood::column::{
+    ColumnKind, ColumnOption, ColumnPick, WoodColumnInput, WoodColumnResult, check_and_optimize,
+    check_column, optimize, size_options,
+};
+
+pub const ID: &str = "wood.column";
+
+pub struct WoodColumnCalc;
+
+impl Method for WoodColumnCalc {
+    fn id(&self) -> &'static str {
+        ID
+    }
+
+    fn name(&self) -> &'static str {
+        "Wood column / post"
+    }
+
+    fn description(&self) -> &'static str {
+        "NDS (ASD) wood column: solid 4x and timber posts, nailed or bolted built-up 2x columns (Kf), glulam, PSL. Column stability CP about each axis with Ke from Appendix G, bending from eccentricity or wind (Eq. 3.9-3), base bearing, uplift. Each ASD combination gets its own CD. The optimizer gives the smallest post that works beside yours."
+    }
+
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+
+    fn ports(&self) -> &'static [Port] {
+        const PORTS: &[Port] = &[Port::CRITERIA, Port::optional("diaphragm", PortKind::Json, "Wood diaphragm")];
+        PORTS
+    }
+
+    /// Its loads at the base, unfactored, for the footing below.
+    fn passes(&self) -> &'static [Pass] {
+        const P: &[Pass] = &[Pass::new("force", "/link", PortKind::CaseLoads)];
+        P
+    }
+
+    fn blank(&self) -> Value {
+        serde_json::to_value(WoodColumnInput::default()).unwrap_or(Value::Object(Default::default()))
+    }
+
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let mut input: WoodColumnInput = inputs.parse()?;
+        refresh(&mut input.areas, &inputs);
+        refresh(&mut input.axial, &inputs);
+        let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
+        let gov = governing(&result);
+        Ok(Outcome::of(&result)?.governing(gov).passes(result.passes))
+    }
+
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        Some(describe::schema())
+    }
+
+    fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
+        describe::views_value(input)
+    }
+
+    /// Picking a kind sets sizes that make sense for it.
+    fn edit(&self, input: &mut Value, path: &str, value: Value) {
+        ses_calc::schema::set(input, path, value.clone());
+        if path == "/kind" {
+            match value.as_str() {
+                Some("glulam") => {
+                    ses_calc::schema::set(input, "/width_in", json!(5.125));
+                    ses_calc::schema::set(input, "/depth_in", json!(6.0));
+                }
+                Some("scl") => {
+                    ses_calc::schema::set(input, "/width_in", json!(3.5));
+                    ses_calc::schema::set(input, "/depth_in", json!(3.5));
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+pub fn governing(r: &WoodColumnResult) -> Vec<Governing> {
+    r.items
+        .iter()
+        .filter(|i| i.name != "Uplift tension")
+        .map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0))
+        .chain(std::iter::once({
+            let up = r.items.iter().find(|i| i.name == "Uplift tension").map(|i| i.ratio).unwrap_or(0.0);
+            Governing::new("Uplift tension", up, up <= 1.0)
+        }))
+        .collect()
+}
+
+/// Tributary rows from a building surface or a diaphragm follow it.
+pub(crate) fn refresh(rows: &mut [ses_calc::loads::TypedLoad], inputs: &Inputs<'_>) {
+    let criteria = inputs.port::<ses_criteria::DesignCriteria>("criteria").unwrap_or_default();
+    let docs = inputs.bound.get("diaphragms").or(inputs.bound.get("diaphragm"));
+    ses_criteria::loads::refresh_loads(rows, &criteria, docs);
+}

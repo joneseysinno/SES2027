@@ -28,6 +28,8 @@ mod tree;
 mod wind_criteria;
 mod special_shearwall;
 mod wood_beam;
+mod wood_column;
+mod concrete_column;
 mod wood_diaphragm;
 mod wood_shearwall;
 
