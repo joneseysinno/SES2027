@@ -19,6 +19,10 @@ const SPACES: &[SpaceDecl] = &[
     // Designs are things (system-core step 4); the system store writes these.
     spaces::SYSTEM_THING,
     spaces::SYSTEM_HEAD,
+    // Drawings read from a PDF (ADR 0049).
+    spaces::SCAN,
+    spaces::SCAN_VIEW,
+    spaces::SCAN_FIND,
 ];
 
 /// The people who draft: they get the Drafting department on a project.

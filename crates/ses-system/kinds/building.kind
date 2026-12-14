@@ -125,6 +125,12 @@ kind support
   name Support
   level system
   is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
 
 kind support/footing
   name Footing
@@ -186,11 +192,23 @@ kind foundation
   name Foundation
   level system
   is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
 
 kind floor
   name Floor
   level system
   is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
 
 kind wall
   name Wall
@@ -203,9 +221,27 @@ kind wall
   face end
   face top
   face bottom
+  face left
+  face right
+  face front
+  face back
 
 kind roof
   name Roof
+  level system
+  is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
+
+# What was read off a drawing set (ADR 0049): it holds the floors, walls,
+# openings and footings a person confirmed, each placed by dimensions from
+# the floor it stands on.
+kind takeoff
+  name Takeoff
   level system
   is thing
 

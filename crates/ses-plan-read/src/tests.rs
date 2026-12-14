@@ -1,78 +1,10 @@
-//! A plan sheet made here as a real PDF (layers, lines, text), then read
-//! back: two rooms in a 2x6 shell, a 2x4 partition with a door, a stair.
+//! A plan sheet made as a real PDF (layers, lines, text; see
+//! [`crate::sample`]), then read back: two rooms in a 2x6 shell, a 2x4
+//! partition with a door, a stair. The same sheet printed and scanned reads
+//! back to the same walls.
 
-use lopdf::{Document, Object, Stream, dictionary};
-
+use crate::sample::cad_plan_pdf as sheet;
 use crate::{OpeningKind, plans, read_page};
-
-/// 1/4" = 1'-0": 18 pt per ft. The plan's south-west corner sits at 100,
-/// 150 pt.
-const K: f64 = 18.0;
-const O: [f64; 2] = [100.0, 150.0];
-
-fn pt(x: f64, y: f64) -> String {
-    format!("{:.3} {:.3}", O[0] + x * K, O[1] + y * K)
-}
-
-fn line(c: &mut String, a: [f64; 2], b: [f64; 2]) {
-    c.push_str(&format!("{} m {} l S\n", pt(a[0], a[1]), pt(b[0], b[1])));
-}
-
-fn sheet() -> Vec<u8> {
-    let t6 = 5.5 / 12.0;
-    let t4 = 3.5 / 12.0;
-    let mut c = String::from("q 0.5 w\n/OC /oc1 BDC\n");
-    // Shell 30 x 20, outer faces and inner faces; a window gap in the
-    // south wall from x = 4 to 7.
-    for (a, b) in [([0.0, 0.0], [4.0, 0.0]), ([7.0, 0.0], [30.0, 0.0]), ([30.0, 0.0], [30.0, 20.0]), ([30.0, 20.0], [0.0, 20.0]), ([0.0, 20.0], [0.0, 0.0])] {
-        line(&mut c, a, b);
-    }
-    for (a, b) in [([t6, t6], [4.0, t6]), ([7.0, t6], [30.0 - t6, t6]), ([30.0 - t6, t6], [30.0 - t6, 20.0 - t6]), ([30.0 - t6, 20.0 - t6], [t6, 20.0 - t6]), ([t6, 20.0 - t6], [t6, t6])] {
-        line(&mut c, a, b);
-    }
-    // Partition at x = 18 (2x4), door from y = 3 to 6.
-    for (y0, y1) in [(t6, 3.0), (6.0, 20.0 - t6)] {
-        line(&mut c, [18.0, y0], [18.0, y1]);
-        line(&mut c, [18.0 + t4, y0], [18.0 + t4, y1]);
-    }
-    c.push_str("EMC\n/OC /oc2 BDC\n");
-    line(&mut c, [18.0, 3.0], [21.0, 6.0]);
-    line(&mut c, [18.0 + t4, 3.0], [18.0 + t4, 6.0]);
-    c.push_str("EMC\n/OC /oc3 BDC\n");
-    line(&mut c, [4.0, t6 / 2.0], [7.0, t6 / 2.0]);
-    c.push_str("EMC\n/OC /oc4 BDC\n");
-    // Stair: 12 treads, 3 ft wide, 10 in apart, from y = 8.
-    for i in 0..12 {
-        let y = 8.0 + i as f64 * 10.0 / 12.0;
-        line(&mut c, [10.0, y], [13.0, y]);
-    }
-    c.push_str("EMC\nQ\n");
-    c.push_str("BT /F1 18 Tf 300 100 Td (MAIN FLOOR PLAN) Tj ET\n");
-    c.push_str("BT /F1 13 Tf 300 80 Td (SCALE: 1/4\" = 1'-0\") Tj ET\n");
-
-    let mut doc = Document::with_version("1.5");
-    let pages_id = doc.new_object_id();
-    let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
-    let oc = |doc: &mut Document, name: &str| doc.add_object(dictionary! { "Type" => "OCG", "Name" => Object::string_literal(name) });
-    let (o1, o2, o3, o4) = (oc(&mut doc, "A-WALL"), oc(&mut doc, "A-DOOR"), oc(&mut doc, "A-GLAZ"), oc(&mut doc, "A-FLOR-STAR"));
-    let content = doc.add_object(Stream::new(dictionary! {}, c.into_bytes()));
-    let page = doc.add_object(dictionary! {
-        "Type" => "Page",
-        "Parent" => pages_id,
-        "MediaBox" => vec![0.into(), 0.into(), 1224.into(), 792.into()],
-        "Contents" => content,
-        "Resources" => dictionary! {
-            "Font" => dictionary! { "F1" => font },
-            "Properties" => dictionary! { "oc1" => o1, "oc2" => o2, "oc3" => o3, "oc4" => o4 },
-        },
-    });
-    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
-    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
-    doc.trailer.set("Root", catalog);
-    let mut out = Vec::new();
-    doc.save_to(&mut out).unwrap();
-    out
-}
 
 #[test]
 fn a_pdf_plan_reads_back_as_walls_and_a_stair() {
@@ -100,4 +32,55 @@ fn a_pdf_plan_reads_back_as_walls_and_a_stair() {
     assert_eq!(v.stairs.len(), 1);
     let st = &v.stairs[0];
     assert!((st.x0 - 10.0).abs() < 0.01 && (st.x1 - 13.0).abs() < 0.01 && (st.y0 - 8.0).abs() < 0.01, "{st:?}");
+}
+
+/// The same sheet printed, scanned a little crooked at 150 dpi, and read
+/// back from its pixels: the shell, the partition and the openings come
+/// back within an inch or so.
+#[test]
+fn a_scanned_plan_reads_back_as_walls_with_openings() {
+    let pdf = crate::sample::scanned_plan_pdf(150.0, 0.7);
+    let (sheet, scan) = crate::read_page_any(&pdf, 1).unwrap();
+    let scan = scan.expect("a scan");
+    assert!((scan.skew_deg + 0.7).abs() < 0.06, "{scan:?}");
+    assert!((scan.dpi[0] - 150.0).abs() < 1.0);
+    let v = plans(&sheet, &crate::Layers::scanned());
+    assert_eq!(v.len(), 1, "{v:#?}");
+    let v = &v[0];
+    assert!((v.outline.width() - 30.0).abs() < 0.15 && (v.outline.height() - 20.0).abs() < 0.15, "{:?}", v.outline);
+    assert_eq!(v.exterior().count(), 4, "{:#?}", v.walls);
+    for w in v.exterior() {
+        assert!((w.thickness_in - 5.5).abs() <= 1.0, "{w:?}");
+    }
+    let south = v.exterior().find(|w| w.is_x() && w.a[1] < 1.0).unwrap();
+    assert_eq!(south.openings.len(), 1, "{south:?}");
+    assert!((south.openings[0].width_ft - 3.0).abs() < 0.15, "{south:?}");
+    let inner: Vec<_> = v.interior().collect();
+    assert_eq!(inner.len(), 1, "{:#?}", v.walls);
+    assert!((inner[0].thickness_in - 3.5).abs() <= 1.0);
+    assert_eq!(inner[0].openings.len(), 1, "{:?}", inner[0]);
+    assert_eq!(inner[0].openings[0].kind, OpeningKind::Gap);
+    // The takeoff proposes the floor, the walls and the openings.
+    let t = crate::takeoff::sheet_takeoff(&sheet, Some(&scan));
+    assert_eq!(t.len(), 1);
+    let kinds: Vec<&str> = t[0].finds.iter().map(|f| f.kind.as_str()).collect();
+    assert_eq!(kinds.iter().filter(|k| **k == "wall").count(), 5, "{kinds:?}");
+    assert_eq!(kinds.iter().filter(|k| **k == "floor").count(), 1);
+    assert!(kinds.iter().filter(|k| k.starts_with("void") || k.starts_with("filler")).count() >= 2, "{kinds:?}");
+}
+
+#[test]
+fn the_cad_takeoff_names_doors_windows_and_the_stair() {
+    let t = crate::read_takeoff(&sheet()).unwrap();
+    assert_eq!(t.len(), 1);
+    let v = &t[0];
+    assert_eq!(v.title, "MAIN FLOOR PLAN");
+    let kind = |k: &str| v.finds.iter().filter(|f| f.kind == k).count();
+    assert_eq!(kind("floor"), 1);
+    assert_eq!(kind("wall"), 5);
+    assert_eq!(kind("filler/window"), 1);
+    assert_eq!(kind("filler/door"), 1);
+    assert_eq!(kind("void/opening"), 1, "the stair");
+    let door = v.finds.iter().find(|f| f.kind == "filler/door").unwrap();
+    assert!(door.host.as_deref().is_some_and(|h| h.starts_with('W')));
 }

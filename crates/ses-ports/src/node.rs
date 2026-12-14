@@ -242,8 +242,18 @@ pub mod spaces {
     // A project's pick (ADR 0047): one content-addressed node per (owner,
     // criterion); `pick.of` to the owner, `pick.is` to the chosen option.
     // Its version moves when the pick does, so linked calcs go stale.
-    // Do not `alloc_node`. Next free id: 51.
+    // Do not `alloc_node`.
     pub const CRITERIA_PICK: SpaceDecl = SpaceDecl::new(50, "criteria_pick");
+
+    // Drawings read from a PDF (ADR 0049): one node per uploaded set
+    // (`scan.of` to the project), one per plan view read on it (`scan.view`
+    // to the set), one per find on a view (`scan.find` to the view; its kind
+    // is a `scan.is` edge to the kind library, what the reader proposed a
+    // `scan.proposed` edge, its host a `scan.in` edge, the thing it made a
+    // `scan.made` edge). Next free id: 54.
+    pub const SCAN: SpaceDecl = SpaceDecl::new(51, "scan");
+    pub const SCAN_VIEW: SpaceDecl = SpaceDecl::new(52, "scan_view");
+    pub const SCAN_FIND: SpaceDecl = SpaceDecl::new(53, "scan_find");
 }
 
 #[cfg(test)]

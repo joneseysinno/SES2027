@@ -11,6 +11,8 @@
 //! * `view`: clouds and sections packed for the screens.
 //! * `design`: parts and elements made from scratch in the drafting
 //!   window, placed by relationships (ADR 0027).
+//! * `scan`: drawings read from a PDF (CAD or scanned), checked by a
+//!   person, built as things placed by dimensions (ADR 0049).
 //! * `starters`: example assemblies (the 100 t tapered spreader bar).
 //!
 //! Everything outside `server` and `client` is pure Rust with no I/O, so
@@ -26,6 +28,7 @@ pub mod index;
 mod meta;
 pub mod model;
 pub mod relate;
+pub mod scan;
 pub mod scene;
 pub mod sdf;
 pub mod slice;
@@ -54,6 +57,10 @@ pub mod keys {
     /// A design made from scratch in the drafting window (ADR 0027).
     pub fn design(id: impl std::fmt::Display) -> String {
         format!("draft/design/{id}")
+    }
+    /// The review of one scanned drawing set (ADR 0049).
+    pub fn scan(id: impl std::fmt::Display) -> String {
+        format!("draft/scan/{id}")
     }
 }
 

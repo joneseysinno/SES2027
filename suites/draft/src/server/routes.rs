@@ -48,7 +48,97 @@ pub fn router(service: Arc<DraftService>) -> Router {
             "/designs/{id}",
             get(get_design).put(save_design).delete(delete_design),
         )
+        .route("/scan-kinds", get(scan_kinds))
+        .route(
+            "/projects/{id}/scans",
+            get(list_scans)
+                .post(create_scan)
+                .layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)),
+        )
+        .route("/scans/{id}", get(get_scan).delete(delete_scan))
+        .route("/scans/{id}/review", get(get_review).put(save_review))
+        .route("/scans/{id}/build", post(build_scan))
         .with_state(service)
+}
+
+// --- drawings read from a PDF (ADR 0049) --------------------------------------
+
+#[derive(Deserialize)]
+struct ScanName {
+    #[serde(default)]
+    name: String,
+}
+
+async fn scan_kinds(State(s): S) -> Json<Vec<crate::scan::KindChoice>> {
+    Json(s.scan_kinds())
+}
+
+async fn list_scans(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<Vec<crate::scan::ScanSummary>>, SesError> {
+    blocking(s, move |svc| svc.list_scans(&p, project)).await
+}
+
+/// The body is the PDF itself.
+async fn create_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Query(q): Query<ScanName>,
+    body: axum::body::Bytes,
+) -> Result<(StatusCode, Json<crate::scan::ScanDto>), SesError> {
+    let out = blocking_raw(s, move |svc| svc.create_scan(&p, project, &q.name, &body)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn get_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<crate::scan::ScanDto>, SesError> {
+    blocking(s, move |svc| svc.get_scan(&p, id)).await
+}
+
+async fn delete_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<StatusCode, SesError> {
+    blocking_raw(s, move |svc| svc.delete_scan(&p, id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn get_review(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.get_review(&p, id)).await
+}
+
+async fn save_review(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<crate::scan::ScanReview>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.save_review(&p, id, v.version, body)).await
+}
+
+async fn build_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+) -> Result<Json<crate::scan::BuildDto>, SesError> {
+    blocking(s, move |svc| {
+        svc.build_scan(&p, id, v.version)
+            .map(|(review, notes)| crate::scan::BuildDto { review, notes })
+    })
+    .await
 }
 
 async fn starters(State(s): S) -> Json<Vec<StarterDto>> {
