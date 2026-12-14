@@ -35,6 +35,7 @@ fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_invoice::InvoiceSuite),
         Box::new(suite_plan::PlanSuite),
         Box::new(suite_draft::DraftSuite),
+        Box::new(suite_library::LibrarySuite),
     ]
 }
 
@@ -192,6 +193,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Err(e) => tracing::warn!("types not seeded: {e}"),
     }
 
+    // Outside documents live once. A project files a document; it does not
+    // keep a second copy of the bytes.
+    let library = Arc::new(
+        suite_library::server::LibraryService::new(graph.clone(), project.clone())
+            .with_changes(changes.clone()),
+    );
+
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
     let draft = Arc::new(
@@ -235,6 +243,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .nest("/invoice", suite_invoice::server::router(invoice))
         .nest("/plan", suite_plan::server::router(plan))
         .nest("/draft", suite_draft::server::router(draft))
+        .nest("/library", suite_library::server::router(library))
         .nest(
             "/graph",
             graph_view::router(graph_hub.clone()).merge(graph_view::views_router(Arc::new(

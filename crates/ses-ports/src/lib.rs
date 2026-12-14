@@ -7,15 +7,16 @@
 pub mod auth;
 pub mod billing;
 pub mod building;
+pub mod catalog;
 pub mod cbor;
 pub mod changes;
 pub mod describe;
-pub mod migrate;
 pub mod directory;
 pub mod error;
 pub mod fmt;
 pub mod graph;
 pub mod lens;
+pub mod migrate;
 pub mod node;
 pub mod roles;
 pub mod shared;
@@ -30,6 +31,7 @@ pub mod http;
 
 pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
 pub use building::{BuildingSource, NoBuilding};
+pub use catalog::{CatalogProduct, CatalogQuantity, CatalogRead};
 #[cfg(feature = "server")]
 pub use changes::ChangeFeed;
 pub use changes::{Change, ChangeLog, ChangesDto, NoChanges};

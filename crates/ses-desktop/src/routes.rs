@@ -9,16 +9,17 @@ use ses_ui::{
     use_route_path,
 };
 use suite_analysis_ui::{
-    AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage,
-    EngineeringTree,
-    ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage, RunPage,
-    provide_analysis_tree_tick, provide_history_open, provide_history_restore,
+    AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage,
+    CodeLibraryPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
+    ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
+    provide_history_restore,
 };
 use suite_draft_ui::{DraftTree, ProjectDraftingPage};
 use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
 };
+use suite_library_ui::{FilesTree, LibraryPage, ProjectFilesPage};
 use suite_plan_ui::{
     MyWorkPage, NewFromTemplatePage, NewPlannedProjectPage, PlanTree, PlanningFrame,
     ProjectPlanPage, TemplatePage, TemplatesPage,
@@ -75,6 +76,8 @@ pub enum Route {
                 #[end_layout]
                 #[route("/plan")]
                 ProjectPlanPage { id: String },
+                #[route("/files")]
+                ProjectFilesPage { id: String },
                 #[route("/engineering")]
                 ProjectEngineeringPage { id: String },
                 #[route("/engineering/runs/:run")]
@@ -111,6 +114,8 @@ pub enum Route {
             TemplatePage { id: String },
         #[end_layout]
         // --- analysis suite ---
+        #[route("/library")]
+        LibraryPage {},
         #[route("/analysis")]
         AnalysisPage {},
         // The code library's verify screen (fixed `codes` before `:calculator`).
@@ -238,6 +243,7 @@ pub fn tree_branch(
     match section {
         "overview" => Some(rsx! { OverviewTree { project, current } }),
         "plan" => Some(rsx! { PlanTree { project, current } }),
+        "files" => Some(rsx! { FilesTree { project, current } }),
         "engineering" => Some(rsx! { EngineeringTree { project, current } }),
         "drafting" => Some(rsx! { DraftTree { project, current } }),
         "billing" => Some(rsx! { BillingTree { project, current } }),
@@ -253,6 +259,7 @@ pub fn suites() -> Vec<Box<dyn SuiteMeta>> {
         Box::new(suite_invoice::InvoiceSuite),
         Box::new(suite_plan::PlanSuite),
         Box::new(suite_draft::DraftSuite),
+        Box::new(suite_library::LibrarySuite),
     ]
 }
 
@@ -325,6 +332,14 @@ mod tests {
             Ok(Route::ProjectInvoicePage { .. })
         ));
         assert!(matches!(Route::from_str("/time"), Ok(Route::MyTimePage {})));
+        assert!(matches!(
+            Route::from_str("/projects/p1/files"),
+            Ok(Route::ProjectFilesPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/library"),
+            Ok(Route::LibraryPage {})
+        ));
         assert!(matches!(
             Route::from_str("/projects/p1/plan"),
             Ok(Route::ProjectPlanPage { .. })

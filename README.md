@@ -67,6 +67,8 @@ suites/invoice        rates, invoices from approved time, payments, PDF (pure Ru
 suites/invoice-ui     Dioxus screens for the invoice suite
 suites/draft          drafting: parts as signed distance fields; joints, welds, bores, zones found from them (pure Rust)
 suites/draft-ui       Dioxus screens for drafting: WebGL field view, ledger, sections
+suites/library        outside documents filed on projects, and the catalog rows a project sizes from (pure Rust)
+suites/library-ui     Dioxus screens for a project's files and the office document library
 ```
 
 Suites reach each other only through ports in `ses-ports` (`BillableTime`, `ProjectLookup`, `PersonDirectory`, `ActivityLog`) and through named relationships in the graph. Calculations are not owned by a suite: any suite can show calc nodes (see [docs/architecture/calculations.md](docs/architecture/calculations.md)).
