@@ -37,7 +37,10 @@ impl Method for WoodColumnCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-14): lumber and timber values come from the code
+        // library (Tables 4A-4D, Southern Pine, MSR); SCL is a maker product
+        // whose Fc and Ft are the maker's, and the default product changed.
+        MethodVersion::new(2, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {

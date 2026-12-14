@@ -1,0 +1,41 @@
+# Boise Cascade VERSA-LAM LVL, ICC-ES evaluation report ESR-1040, reissued
+# September 2023 (revised November 2023), Table 1. Maker product, not a code.
+# Read 2026-12-14. Boise sells (MTP-E7000 / MTP-W7000 specifier guides,
+# LVL-E2000 / LVL-W2000): East "VERSA-LAM 2.0 3100" and "1.7 2650" header,
+# "1.8 2750" column; West "2.1E 3100" and "2.1E 2800". The marketed number is
+# the apparent E; the report lists true and apparent E.
+# `?` = which report line the marketed grade is (its Ft) still to confirm.
+edition Boise ESR-1040 2023
+key boise-esr-1040-2023
+title VERSA-LAM LVL (Boise Cascade), ICC-ES ESR-1040, reissued September 2023
+scope design stresses of the VERSA-LAM grades Boise sells; maker literature, the report governs
+
+sym Fb Fb wood.fb
+sym Ft Ft wood.ft
+sym Fc Fc wood.fc
+sym Fcp Fc⊥ wood.fc_perp
+sym Fv Fv wood.fv
+sym E E wood.e
+sym Eapp E[app] wood.e_app
+sym Emin Emin wood.emin
+sym Gs G wood.g_shear
+sym SG SG wood.g
+sym n n wood.depth_exponent
+sym rho ρ wood.density
+sym beam beam wood.use
+sym col column wood.use
+
+tab LVL | VERSA-LAM LVL design stresses (report Table 1), 100% load duration, dry service
+  lookup product -> Fb Ft Fc Fcp Fv E Eapp Emin Gs SG n rho beam col
+  row VL-2.0-3100 | 3100 2150 3000 750 285 2100000 2000000 1036820 131250 0.50 0.1111 42? 1 1
+  row VL-2.1E-2800 | 2800 1950? 3000 750 285 2100000 2000000 1036820 131250 0.50 0.1111 42? 1 1
+  row VL-1.7-2650 | 2650 1650? 3000 750 285 1800000 1700000 881300 112500 0.50 0.1111 42? 1 1
+  row VL-1.8-2750 | 2750 1825? 3000 750 285 1900000 1800000 933140 118750 0.50 0.1111 42? 1 1
+  # Report grades: VL-2.0-3100 = 2.1E 3100/2150 (true 2.1, apparent 2.0); VL-2.1E-2800 = 2.1E 2800;
+  # VL-1.7-2650 = 1.8E 2650; VL-1.8-2750 = 1.9E 2750. Fc⊥ and Fv are edge (joist/beam)
+  # orientation; plank orientation is 610 and 190. Fb depth factor (12/d)^(1/9) for plies up to
+  # 7 in. thick, depths under 3 1/2 in. use the 3 1/2 in. factor. Ft length factor (4/L)^(1/8).
+  # Emin is ours: apparent E (1 - 1.645(0.10)) 1.03/1.66 (NDS Appendix D, COV 0.10 per the report).
+  # Shear modulus G = true E/16 (Boise deflection formulas). Repetitive member: Fb x 1.04.
+  # Density is ours (not in the report).
+  note true E for bending deflection plus shear deflection with G; apparent E already includes shear

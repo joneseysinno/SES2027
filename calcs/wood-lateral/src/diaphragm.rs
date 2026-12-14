@@ -74,7 +74,10 @@ impl Method for WoodDiaphragm {
         // and seismic, which it passes to the shear walls on that line.
         // Inputs and existing numbers are unchanged; the result gained
         // fields, which the golden rule counts as a result change.
-        MethodVersion::new(5, 0, 0)
+        // 6.0.0 (2026-12-14): chord tension uses the Table 4A Ft size factor
+        // from the code library (2x6 1.3, 2x8 1.2, 2x10 1.1, 2x12 1.0); the
+        // old table had 1.5/1.5/1.4/1.4 (finding F4). Inputs are unchanged.
+        MethodVersion::new(6, 0, 0)
     }
 
     /// Each wall line's force goes to the walls on it: a flow end whose

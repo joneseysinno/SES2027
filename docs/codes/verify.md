@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 12 editions, 1167 provisions, 260 equations (each with golden cases), 852 table rows.
+Library: 14 editions, 1171 provisions, 260 equations (each with golden cases), 1221 table rows.
 
 ## ASCE 7-16
 
@@ -215,6 +215,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth.
 
 - **1.1.1.4** Lateral force-resisting systems designed per SDPWS: number or title
 - **2.3.7** Time effect factor (LRFD only): number or title; row `1.4D` → lambda = 0.6; row `1.2D+1.6L_storage` → lambda = 0.7; row `1.2D+1.6L_occupancy` → lambda = 0.8; row `1.2D+1.6L_impact` → lambda = 1.25; row `1.2D+1.6S` → lambda = 0.8; row `1.2D+1.6Lr` → lambda = 0.8; row `with_W_or_E` → lambda = 1
+- **Table 4A** Reference design values for visually graded dimension lumber: row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
+- **Table 4C** Reference design values for mechanically graded dimension lumber: row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
+- **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000
 
 ## NDS 2024
 
@@ -230,6 +233,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
 - **16** Fire design of wood members: change: fire design provisions revised
+- **Table 4A** Reference design values for visually graded dimension lumber: number or title; row `HF Const` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 975, 600, 150, 405, 1550, 1300000, 470000
+- **Table 4C** Reference design values for mechanically graded dimension lumber: number or title; row `1800f-1.5E` → Fb, Ft, Fc, E, Emin = 1800, 1300, 1750, 1500000, 760000; row `1800f-1.6E` → Fb, Ft, Fc, E, Emin = 1800, 1175, 1750, 1600000, 810000
+- **Table 4D** Reference design values for visually graded timbers: row `SPF SS BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1100, 650, 125, 425, 775, 1300000, 470000; row `SPF No1 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 900, 450, 125, 425, 625, 1300000, 470000; row `SPF No2 BS` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 600, 300, 125, 425, 425, 1000000, 370000; row `SPF SS PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 1050, 700, 125, 425, 800, 1300000, 470000; row `SPF No1 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 850, 550, 125, 425, 700, 1300000, 470000; row `SPF No2 PT` → Fb, Ft, Fv, Fcp, Fc, E, Emin = 500, 325, 125, 425, 500, 1000000, 370000
 
 ## SDPWS 2021
 
@@ -289,4 +295,18 @@ Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments out
 Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
 
 - **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula
+
+## Weyerhaeuser TJ-9020 2024
+
+Scope: design stresses of Microllam LVL, Parallam PSL and TimberStrand LSL; maker literature, evaluation report governs.
+
+- **Table LVL** Microllam LVL design stresses, 100% load duration, dry service: row `Microllam-2.0E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2600, 1895, 2510, 750, 285, 2000000, 1016535, 125000, 0.5, 0.136, 42, 1, 1
+- **Table PSL** Parallam PSL design stresses, 100% load duration, dry service: row `Parallam-2.2E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2900, 2300, 2900, 625, 290, 2200000, 1118190, 137500, 0.5, 0.111, 45, 1, 1; row `Parallam-1.8E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2400, 1995, 2500, 545, 190, 1800000, 914880, 112500, 0.5, 0.111, 45, 0, 1
+- **Table LSL** TimberStrand LSL design stresses, 100% load duration, dry service: row `TimberStrand-1.3E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 1700, 1300, 1835, 710, 425, 1300000, 660750, 81250, 0.5, 0.092, 42, 1, 1; row `TimberStrand-1.55E` → Fb, Ft, Fc, Fcp, Fv, E, Emin, Gs, SG, n, rho, beam, col = 2325, 1290, 2170, 900, 310, 1550000, 787815, 96875, 0.5, 0.092, 42, 1, 0
+
+## Boise ESR-1040 2023
+
+Scope: design stresses of the VERSA-LAM grades Boise sells; maker literature, the report governs.
+
+- **Table LVL** VERSA-LAM LVL design stresses (report Table 1), 100% load duration, dry service: row `VL-2.0-3100` → Fb, Ft, Fc, Fcp, Fv, E, Eapp, Emin, Gs, SG, n, rho, beam, col = 3100, 2150, 3000, 750, 285, 2100000, 2000000, 1036820, 131250, 0.5, 0.1111, 42, 1, 1; row `VL-2.1E-2800` → Fb, Ft, Fc, Fcp, Fv, E, Eapp, Emin, Gs, SG, n, rho, beam, col = 2800, 1950, 3000, 750, 285, 2100000, 2000000, 1036820, 131250, 0.5, 0.1111, 42, 1, 1; row `VL-1.7-2650` → Fb, Ft, Fc, Fcp, Fv, E, Eapp, Emin, Gs, SG, n, rho, beam, col = 2650, 1650, 3000, 750, 285, 1800000, 1700000, 881300, 112500, 0.5, 0.1111, 42, 1, 1; row `VL-1.8-2750` → Fb, Ft, Fc, Fcp, Fv, E, Eapp, Emin, Gs, SG, n, rho, beam, col = 2750, 1825, 3000, 750, 285, 1900000, 1800000, 933140, 118750, 0.5, 0.1111, 42, 1, 1
 

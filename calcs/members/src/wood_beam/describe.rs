@@ -30,15 +30,20 @@ pub fn schema() -> Schema {
     let sawn = member_is(&["sawn"]);
     let glulam = member_is(&["glulam"]);
     let scl = member_is(&["scl"]);
-    let glulam_opts: Vec<(&str, &str)> = products::GLULAM.iter().map(|p| (p.key, p.label)).collect();
-    let scl_opts: Vec<(&str, &str)> = products::SCL.iter().map(|p| (p.key, p.label)).collect();
+    let timber = member_is(&["timber"]);
+    let glulam_opts: Vec<(&str, &str)> = products::glulams().iter().map(|p| (p.key.as_str(), p.label.as_str())).collect();
+    let scl_opts: Vec<(&str, &str)> = products::beam_scl().map(|p| (p.key.as_str(), p.label.as_str())).collect();
+    let timber_opts: Vec<(&str, &str)> = ses_wood::beam::TIMBERS.iter().map(|t| (*t, *t)).collect();
+    let species_opts = ses_wood::lumber::species_choices();
+    let grade_opts = ses_wood::lumber::grade_choices();
+    let msr_opts = ses_wood::lumber::msr_choices();
     Schema {
         groups: vec![
             Group::new("span", "Span and supports").view("elevation").note(
                 "Simple span, center to center of bearing. The picture shows the service loads by case and the reactions of the combination that governs bending.",
             ),
             Group::new("member", "Member").view("section").note(
-                "Built-up 2x plies, glulam, or SCL. Glulam is from NDS Supplement Table 5A. SCL is a generic grade: the maker's evaluation report for the product specified governs.",
+                "Built-up 2x plies (Table 4A; Southern Pine Table 4B; MSR Table 4C), a solid timber (Table 4D), glulam (Table 5A), or a maker's LVL, PSL or LSL (Weyerhaeuser, Boise Cascade) from the code library. SCL deflection adds shear with the maker's G.",
             ),
             Group::new("service", "Service conditions")
                 .view("factors")
@@ -81,7 +86,7 @@ pub fn schema() -> Schema {
                 "/member",
                 "Member",
                 "member",
-                Kind::choice(&[("sawn", "Sawn lumber (2x plies)"), ("glulam", "Glulam"), ("scl", "LVL, PSL, or LSL")]),
+                Kind::choice(&[("sawn", "Sawn lumber (2x plies)"), ("timber", "Solid timber (6x and larger)"), ("glulam", "Glulam"), ("scl", "LVL, PSL, or LSL")]),
             )
             .drives(GOVERNING),
             num("/plies", "Plies", "member", "", Dim::Ratio).when(member_is(&["sawn", "scl"])),
@@ -94,22 +99,28 @@ pub fn schema() -> Schema {
             .when(sawn.clone())
             .code(nds("Table 4A", "Size factor"))
             .drives(GOVERNING),
-            InputSpec::new(
-                "/species",
-                "Species",
-                "member",
-                Kind::choice(&[("DougFirLarch", "Douglas Fir-Larch"), ("HemFir", "Hem-Fir"), ("Spf", "Spruce-Pine-Fir")]),
-            )
-            .when(sawn.clone())
-            .drives(GOVERNING),
-            InputSpec::new(
-                "/grade",
-                "Grade",
-                "member",
-                Kind::choice(&[("SelectStructural", "Select Structural"), ("No1", "No.1"), ("No2", "No.2")]),
-            )
-            .when(sawn.clone())
-            .drives(GOVERNING),
+            InputSpec::new("/timber", "Timber size", "member", Kind::choice(&timber_opts))
+                .when(timber.clone())
+                .help("Beams and stringers are more than 2 in. deeper than wide (6x10, 8x12); squarer sizes take the posts and timbers values.")
+                .code(nds("Table 4D", "Timbers"))
+                .drives(GOVERNING),
+            InputSpec::new("/species", "Species", "member", Kind::choice(&species_opts))
+                .when(member_is(&["sawn", "timber"]))
+                .drives(GOVERNING),
+            InputSpec::new("/grading", "Grading", "member", Kind::choice(&[("visual", "Visually graded"), ("msr", "Machine stress rated (MSR)")]))
+                .when(member_is(&["sawn", "timber"]))
+                .help("Timbers are visually graded only.")
+                .code(nds("Table 4C", "Mechanically graded lumber"))
+                .drives(GOVERNING),
+            InputSpec::new("/grade", "Grade", "member", Kind::choice(&grade_opts))
+                .when(member_is(&["sawn", "timber"]).and(When::is_not("/grading", &[json!("msr")])))
+                .help("Dense grades are Southern Pine only; No.1 & Btr is DF-L and Hem-Fir; Construction, Standard and Utility are 2x4 only. Timbers: Select Structural, No.1, No.2 (and Dense for DF-L and Southern Pine).")
+                .drives(GOVERNING),
+            InputSpec::new("/msr", "MSR grade", "member", Kind::choice(&msr_opts))
+                .when(sawn.clone().and(When::is("/grading", &[json!("msr")])))
+                .help("Fv, Fc⊥ and G come from the species (Table 4C footnote).")
+                .code(nds("Table 4C", "Mechanically graded lumber"))
+                .drives(GOVERNING),
             InputSpec::new("/glulam", "Combination", "member", Kind::choice(&glulam_opts))
                 .when(glulam.clone())
                 .code(nds("Table 5A", "Glulam reference values"))

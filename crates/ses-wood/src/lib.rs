@@ -258,12 +258,9 @@ fn check_beam(
     }
 }
 
+/// Bending size factor CF from the code library (Table 4A, Select
+/// Structural to No.3); 4x4 posts take the 4 in. thick Fb line.
 fn size_factor(nom: Nominal) -> f64 {
-    match nom {
-        Nominal::N2x4 | Nominal::N2x6 => 1.3,
-        Nominal::N2x8 => 1.2,
-        Nominal::N2x10 => 1.1,
-        Nominal::N2x12 => 1.0,
-        Nominal::N4x4 => 1.15,
-    }
+    let stock = lumber::Stock::visual(Species::DougFirLarch, Grade::No2);
+    lumber::size_factors(&stock, joist::width_key(nom), matches!(nom, Nominal::N4x4)).map(|f| f.fb).unwrap_or(1.0)
 }

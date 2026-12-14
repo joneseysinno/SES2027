@@ -1,6 +1,6 @@
 {
   "method": "wood.column",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "areas": [
       {
@@ -35,6 +35,7 @@
     "fastening": "nailed",
     "glulam": "24F-V4",
     "grade": "No2",
+    "grading": "visual",
     "height_ft": 12.0,
     "incised": false,
     "ke": 1.0,
@@ -43,10 +44,11 @@
       "loads": []
     },
     "max_width_in": 0.0,
+    "msr": "2100f-1.8E",
     "plies": 3.0,
     "ply": "P2x6",
     "post": "P6x6",
-    "scl": "psl-1.8e-2400",
+    "scl": "wy-tj-9020-2024/Parallam-1.8E",
     "self_weight": true,
     "sheathed": false,
     "species": "DougFirLarch",
@@ -197,7 +199,7 @@
         "le_weak_in": 144.0,
         "slender_strong": 26.181818181818183,
         "slender_weak": 26.181818181818183,
-        "source": "Supplement Table 4D (timbers)"
+        "source": "Supplement Table 4D (posts and timbers)"
       },
       "items": [
         {
@@ -257,7 +259,6 @@
       },
       "max_height_ft": 16.947916666666668,
       "notes": [
-        "Timber values (Table 4D) are typed from the Supplement for posts and timbers; check them against the printed table.",
         "Eccentric moment is taken whole along the column (conservative against NDS 15.4).",
         "Ct = 1.0: sustained temperatures up to 100 °F."
       ],
@@ -271,11 +272,13 @@
           "depth_in": 3.5,
           "glulam": "24F-V4",
           "grade": "No2",
+          "grading": "visual",
           "kind": "sawn",
+          "msr": "2100f-1.8E",
           "plies": 3.0,
           "ply": "P2x6",
           "post": "P4x6",
-          "scl": "psl-1.8e-2400",
+          "scl": "wy-tj-9020-2024/Parallam-1.8E",
           "species": "DougFirLarch",
           "width_in": 3.5
         },
@@ -297,7 +300,7 @@
           "check": null,
           "formula": "A = b·d;  S = b·d²/6",
           "n": "1",
-          "note": "6x6 DF-L No.2 — Supplement Table 4D (timbers)",
+          "note": "6x6 DF-L No.2 — Supplement Table 4D (posts and timbers)",
           "refs": [],
           "result": "A = 30.25 in², S = 27.73 in³, weight 7.4 plf",
           "subst": "b = 5.500 in, d = 5.500 in",

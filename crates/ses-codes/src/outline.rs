@@ -248,6 +248,11 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("ibc-2024.code", include_str!("../codes/ibc-2024.code")),
     ("utah-ibc-2021.code", include_str!("../codes/utah-ibc-2021.code")),
     ("utah-ibc-2024.code", include_str!("../codes/utah-ibc-2024.code")),
+    (
+        "weyerhaeuser-tj-9020.code",
+        include_str!("../codes/weyerhaeuser-tj-9020.code"),
+    ),
+    ("boise-esr-1040.code", include_str!("../codes/boise-esr-1040.code")),
     ("adoptions.code", include_str!("../codes/adoptions.code")),
 ];
 

@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_check::{CaseLoad, CaseLoads, LoadCase};
 
-use crate::lumber::{Grade, Species, values};
+use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, timber_size_factor, values};
 use crate::section::{Nominal, SawnSection};
 use products::Product;
 use statics::{Piece, Point, SpanLoads, Station};
@@ -40,6 +40,8 @@ pub enum MemberKind {
     Glulam,
     /// LVL, PSL or LSL.
     Scl,
+    /// A solid sawn timber, 5 in. and thicker (Supplement Table 4D).
+    Timber,
 }
 
 /// What carries the beam at each end, for bearing.
@@ -149,6 +151,15 @@ pub struct WoodBeamInput {
     pub species: Species,
     #[serde(default)]
     pub grade: Grade,
+    /// Visually graded or machine stress rated (sawn plies).
+    #[serde(default)]
+    pub grading: Grading,
+    /// MSR grade ("2400f-2.0E", Table 4C) when `grading` is MSR.
+    #[serde(default = "default_msr")]
+    pub msr: String,
+    /// Timber nominal size ("6x12"), Table 4D.
+    #[serde(default = "default_timber")]
+    pub timber: String,
     /// Glulam combination key.
     pub glulam: String,
     /// Glulam width, in.
@@ -221,6 +232,24 @@ fn yes() -> bool {
     true
 }
 
+fn default_msr() -> String {
+    "2100f-1.8E".into()
+}
+
+fn default_timber() -> String {
+    "6x12".into()
+}
+
+/// Nominal (b, d) of a timber size like "6x12".
+pub fn timber_nominal(s: &str) -> Option<(f64, f64)> {
+    let (b, d) = s.trim().split_once(['x', 'X'])?;
+    let (b, d): (f64, f64) = (b.trim().parse().ok()?, d.trim().parse().ok()?);
+    (b >= 5.0 && d >= 5.0).then_some((b, d))
+}
+
+/// Timber sizes offered (beams and stringers, and squarer posts and timbers).
+pub const TIMBERS: &[&str] = &["6x8", "6x10", "6x12", "6x14", "6x16", "8x10", "8x12", "8x14", "8x16", "8x18", "10x12", "10x14", "10x16"];
+
 impl Default for WoodBeamInput {
     /// A 6 ft door header in an exterior wall under a floor and a roof.
     fn default() -> Self {
@@ -233,9 +262,12 @@ impl Default for WoodBeamInput {
             nominal: Nominal::N2x12,
             species: Species::DougFirLarch,
             grade: Grade::No2,
+            grading: Grading::Visual,
+            msr: default_msr(),
+            timber: default_timber(),
             glulam: "24F-V4".into(),
             width_in: 3.5,
-            scl: "lvl-2.0e-2600".into(),
+            scl: products::default_beam_scl(),
             ply_width_in: 1.75,
             depth_in: 11.875,
             max_width_in: 0.0,
@@ -273,6 +305,8 @@ pub struct SectionPick {
     pub scl: String,
     pub ply_width_in: f64,
     pub depth_in: f64,
+    #[serde(default = "default_timber")]
+    pub timber: String,
 }
 
 impl WoodBeamInput {
@@ -286,6 +320,7 @@ impl WoodBeamInput {
             scl: self.scl.clone(),
             ply_width_in: self.ply_width_in,
             depth_in: self.depth_in,
+            timber: self.timber.clone(),
         }
     }
 
@@ -299,11 +334,17 @@ impl WoodBeamInput {
         i.scl = p.scl.clone();
         i.ply_width_in = p.ply_width_in;
         i.depth_in = p.depth_in;
+        i.timber = p.timber.clone();
         i
     }
 
     fn plies_n(&self) -> f64 {
         self.plies.round().max(1.0)
+    }
+
+    /// The lumber the plies are cut from.
+    pub fn stock(&self) -> Stock<'_> {
+        Stock { species: self.species, grading: self.grading, grade: self.grade, msr: &self.msr }
     }
 }
 
@@ -501,9 +542,17 @@ fn section_of(i: &WoodBeamInput) -> Result<(Section, Option<&'static Product>), 
             if matches!(i.nominal, Nominal::N4x4) {
                 return Err("A 4x4 is not a beam section here; pick 2x6 to 2x12 plies".into());
             }
-            let base = format!("{} {} {}", i.nominal.label(), i.species.short(), i.grade.label());
+            let base = format!("{} {}", i.nominal.label(), i.stock().label());
             let label = if n > 1.0 { format!("({n}) {base}") } else { base };
             (label, s.b * n, s.d, None, 35.0)
+        }
+        MemberKind::Timber => {
+            if i.grading == Grading::Msr {
+                return Err("Timbers are visually graded (Table 4D); set grading to visually graded".into());
+            }
+            let (bn, dn) = timber_nominal(&i.timber).ok_or_else(|| format!("{} is not a timber size (5x5 and larger, like 6x12)", i.timber))?;
+            let (b, d) = (bn.min(dn) - 0.5, bn.max(dn) - 0.5);
+            (format!("{} {} {}", i.timber, i.species.short(), i.grade.label()), b, d, None, if i.species == Species::SouthernPine { 40.0 } else { 35.0 })
         }
         MemberKind::Glulam => {
             let p = products::glulam(&i.glulam).ok_or_else(|| format!("No glulam {}", i.glulam))?;
@@ -550,13 +599,19 @@ fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>) -> Resul
     cites.push(nds("3.5.2", "Long-term loading"));
     let mut f = match i.member {
         MemberKind::Sawn => {
-            let v = values(i.species, i.grade);
             let wk = crate::joist::width_key(i.nominal);
-            let cf = look("Table 4A", &[wk, "Fb"], "CF")?;
-            cites.push(nds("Table 4A", "Size and wet service factors"));
+            let stock = i.stock();
+            let v = lumber(&stock, wk)?;
+            let cf = size_factors(&stock, wk, false)?.fb;
+            cites.push(match (i.grading, i.species) {
+                (Grading::Msr, _) => nds("Table 4C", "Mechanically graded lumber"),
+                (_, Species::SouthernPine) => nds("Table 4B", "Southern Pine dimension lumber"),
+                _ => nds("Table 4A", "Size and wet service factors"),
+            });
             let (mut cm_fb, mut cm_fv, mut cm_fc, mut cm_e) = (1.0, 1.0, 1.0, 1.0);
             if i.wet {
                 // Fb keeps CM = 1 when Fb·CF ≤ 1150 psi (Table 4A note).
+                // (Table 4B for Southern Pine and 4C for MSR use the same factors.)
                 cm_fb = if v.fb * cf <= 1150.0 { 1.0 } else { look("Table 4A", &["Fb"], "CM")? };
                 cm_fv = look("Table 4A", &["Fv"], "CM")?;
                 cm_fc = look("Table 4A", &["Fc_perp"], "CM")?;
@@ -573,6 +628,31 @@ fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>) -> Resul
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
+            }
+        }
+        MemberKind::Timber => {
+            let (bn, dn) = timber_nominal(&i.timber).ok_or("not a timber size")?;
+            let use_ = TimberUse::of_nominal(bn, dn);
+            let v = timber(i.species, i.grade, use_)?;
+            cites.push(nds("Table 4D", "Timbers"));
+            let cf = if use_ == TimberUse::BeamsStringers { timber_size_factor(sec.d) } else { 1.0 };
+            let (mut cm_fb, mut cm_fv, mut cm_fc, mut cm_e) = (1.0, 1.0, 1.0, 1.0);
+            if i.wet {
+                cm_fb = timber_cm(i.species, "Fb");
+                cm_fv = timber_cm(i.species, "Fv");
+                cm_fc = timber_cm(i.species, "Fc_perp");
+                cm_e = timber_cm(i.species, "E");
+            }
+            let (ci_fb, ci_e) = if i.incised {
+                cites.push(nds("4.3.8", "Incising factor"));
+                (look("4.3.8", &["Fb"], "Ci")?, look("4.3.8", &["E"], "Ci")?)
+            } else {
+                (1.0, 1.0)
+            };
+            Factors {
+                fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
+                cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr: 1.0,
                 le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
             }
         }
@@ -605,6 +685,9 @@ fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>) -> Resul
             let cv = (12.0 / sec.d).powf(p.depth_exp);
             let cr = if i.repetitive && i.plies_n() >= 3.0 { look("8.3.7", &["repetitive"], "Cr")? } else { 1.0 };
             cites.push(nds("8.3.6", "Volume factor (maker's depth factor)"));
+            if !p.legacy {
+                cites.push(Cite { code: p.key.split('/').next().unwrap_or("").into(), loc: format!("Table {}", p.family), title: format!("{} design stresses", p.family) });
+            }
             cites.push(nds("8.3.7", "Repetitive member factor"));
             Factors {
                 fb: p.fb, fv: p.fv, fc_perp: p.fc_perp, e: p.e, e_min: p.e_min,
@@ -784,7 +867,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
         let cl = beam_stability(&f, fb_star);
         // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
         let fb_adj = match i.member {
-            MemberKind::Sawn => fb_star * cl,
+            MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
             _ => fb_star * cl.min(f.cv),
         };
         let fv_adj = fv_base * cd;
@@ -822,7 +905,19 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
 
     // Deflection (3.5): superpose each case's shape.
     let ei = f.e * f.cm_e * f.ct * f.ci_e * sec.i;
-    let shapes: Vec<Vec<(f64, f64)>> = cases.iter().map(|c| statics::unit_deflection(l, c)).collect();
+    let mut shapes: Vec<Vec<(f64, f64)>> = cases.iter().map(|c| statics::unit_deflection(l, c)).collect();
+    // SCL with a published shear modulus: E is the bending E, so add shear
+    // deflection. For a simple span the shear deflection at x is
+    // M(x) / (κ G A) (unit-load method), κ = 5/6 for a rectangle.
+    let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
+    if let Some(g) = shear_g {
+        let kga = 5.0 / 6.0 * g * sec.area;
+        for (c, shape) in cases.iter().zip(shapes.iter_mut()) {
+            for pt in shape.iter_mut() {
+                pt.1 += c.moment(l, pt.0) * 12.0 * ei / kga;
+            }
+        }
+    }
     let peak = |k: [f64; 4]| -> f64 {
         (0..shapes[0].len())
             .map(|j| (0..4).map(|c| k[c] * shapes[c][j].1).sum::<f64>() / ei)
@@ -890,9 +985,16 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
 
     // Notes an engineer should see.
     if let Some(p) = product
+        && p.legacy
+    {
+        notes.push(format!("{} is a generic grade from before the maker library; pick the product specified (Weyerhaeuser or Boise Cascade).", p.label));
+    } else if let Some(p) = product
         && p.verify
     {
-        notes.push(format!("{} values are a generic grade typed from maker literature; check them against the evaluation report of the product specified.", p.label));
+        notes.push(format!("{}: some numbers are still marked ? in the code library ({}); check them against the maker's current literature.", p.label, p.source));
+    }
+    if shear_g.is_some() {
+        notes.push("Deflection uses the maker's true E and adds shear deflection, M/(κGA) with κ = 5/6 and the maker's G.".into());
     }
     if i.member == MemberKind::Sawn && i.plies_n() > 1.0 {
         notes.push("Plies must be fastened to act together (nailing per IBC 2304.10 or the NDS built-up rules). A point load or a hanger on one side ply needs its own fastening to the other plies.".into());
@@ -973,6 +1075,7 @@ fn steps(
         MemberKind::Sawn => format!("CF = {:.2} (size)", f.cf),
         MemberKind::Glulam => format!("CV = {:.3} (volume)", f.cv),
         MemberKind::Scl => format!("CV = (12/d)^n = {:.3} (maker's depth factor)", f.cv),
+        MemberKind::Timber => format!("CF = {:.3} (beams and stringers over 12 in.: (12/d)^(1/9))", f.cf),
     };
     out.push(step(
         "Adjustment factors",
@@ -1067,20 +1170,34 @@ pub fn size_options(i: &WoodBeamInput) -> Vec<SizeOption> {
             picks.push(("Sawn".into(), SectionPick { member: MemberKind::Sawn, plies, nominal: nom, ..base.clone() }));
         }
     }
-    for plies in [2.0, 3.0] {
-        for d in [7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0, 18.0] {
-            picks.push(("LVL".into(), SectionPick { member: MemberKind::Scl, plies, scl: "lvl-2.0e-2600".into(), ply_width_in: 1.75, depth_in: d, ..base.clone() }));
+    // SCL families use the sheet's own product when it is of that family,
+    // else the first the maker library lists.
+    let scl_of = |fam: &str| -> Option<String> {
+        products::scl(&i.scl).filter(|p| p.family == fam && p.beam).or_else(|| products::first_of(fam)).map(|p| p.key.clone())
+    };
+    if let Some(key) = scl_of("LVL") {
+        for plies in [2.0, 3.0] {
+            for d in [7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0, 18.0] {
+                picks.push(("LVL".into(), SectionPick { member: MemberKind::Scl, plies, scl: key.clone(), ply_width_in: 1.75, depth_in: d, ..base.clone() }));
+            }
         }
     }
-    for w in [3.5, 5.25] {
-        for d in [9.25, 11.25, 11.875, 14.0, 16.0, 18.0] {
-            picks.push(("PSL".into(), SectionPick { member: MemberKind::Scl, plies: 1.0, scl: "psl-2.2e-2900".into(), ply_width_in: w, depth_in: d, ..base.clone() }));
+    if let Some(key) = scl_of("PSL") {
+        for w in [3.5, 5.25] {
+            for d in [9.25, 11.25, 11.875, 14.0, 16.0, 18.0] {
+                picks.push(("PSL".into(), SectionPick { member: MemberKind::Scl, plies: 1.0, scl: key.clone(), ply_width_in: w, depth_in: d, ..base.clone() }));
+            }
         }
     }
-    for w in [3.5, 5.5] {
-        for d in [9.0, 10.5, 12.0, 13.5, 15.0, 16.5, 18.0] {
-            picks.push(("Glulam".into(), SectionPick { member: MemberKind::Glulam, glulam: "24F-V4".into(), width_in: w, depth_in: d, ..base.clone() }));
+    if let Some(key) = scl_of("LSL") {
+        for w in [1.75, 3.5] {
+            for d in [7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0] {
+                picks.push(("LSL".into(), SectionPick { member: MemberKind::Scl, plies: if w < 2.0 { 2.0 } else { 1.0 }, scl: key.clone(), ply_width_in: w, depth_in: d, ..base.clone() }));
+            }
         }
+    }
+    for t in TIMBERS {
+        picks.push(("Timber".into(), SectionPick { member: MemberKind::Timber, timber: (*t).into(), ..base.clone() }));
     }
     let mut out: Vec<SizeOption> = picks
         .into_iter()
@@ -1110,7 +1227,7 @@ pub fn size_options(i: &WoodBeamInput) -> Vec<SizeOption> {
     });
     // Per family: the lightest few that pass, then the strongest that fails.
     let mut kept = Vec::new();
-    for fam in ["Sawn", "LVL", "PSL", "Glulam"] {
+    for fam in ["Sawn", "LVL", "PSL", "LSL", "Glulam", "Timber"] {
         let rows: Vec<&SizeOption> = out.iter().filter(|o| o.family == fam).collect();
         let passing: Vec<&SizeOption> = rows.iter().copied().filter(|o| o.passes).take(3).collect();
         if passing.is_empty() {
@@ -1166,6 +1283,48 @@ mod tests {
         assert!((r.items[0].ratio - 1.0625).abs() < 1e-3, "{:?}", r.items);
         let three = check_beam(&WoodBeamInput { plies: 3.0, ..simple(10.0, 100.0, 200.0) }).unwrap();
         assert!(three.passes, "{:?}", three.items);
+    }
+
+    #[test]
+    fn maker_scl_adds_shear_deflection() {
+        // The makers' uniform-load formula: Δ = 270wL⁴/(Ebd³) + 28.8wL²/(Ebd)
+        // (w plf, L ft, in.), which is 5wL⁴/384EI + wL²/(8κGA) with G = E/16.
+        let mut i = simple(16.0, 0.0, 400.0);
+        i.member = MemberKind::Scl;
+        i.scl = "wy-tj-9020-2024/Microllam-2.0E".into();
+        i.plies = 2.0;
+        i.ply_width_in = 1.75;
+        i.depth_in = 14.0;
+        let r = check_beam(&i).unwrap();
+        let (w, l, e, b, d): (f64, f64, f64, f64, f64) = (400.0, 16.0, 2.0e6, 3.5, 14.0);
+        let tj = 270.0 * w * l.powi(4) / (e * b * d.powi(3)) + 28.8 * w * l * l / (e * b * d);
+        assert!((r.deflection.live_in / tj - 1.0).abs() < 2e-3, "{} vs {tj}", r.deflection.live_in);
+        // CV = (12/14)^0.136 on Fb.
+        assert!((r.factors.cv - (12.0f64 / 14.0).powf(0.136)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn timber_beam_reads_table_4d() {
+        let mut i = simple(12.0, 100.0, 200.0);
+        i.member = MemberKind::Timber;
+        i.timber = "6x16".into();
+        i.grade = Grade::No1;
+        let r = check_beam(&i).unwrap();
+        // Beams and stringers DF-L No.1: Fb 1350; 15.5 in deep: CF = (12/15.5)^(1/9).
+        assert_eq!(r.factors.fb, 1350.0);
+        assert!((r.factors.cf - (12.0f64 / 15.5).powf(1.0 / 9.0)).abs() < 1e-9);
+        assert_eq!((r.section.b, r.section.d), (5.5, 15.5));
+        i.grading = Grading::Msr;
+        assert!(check_beam(&i).is_err());
+    }
+
+    #[test]
+    fn southern_pine_has_no_size_factor() {
+        let mut i = simple(10.0, 100.0, 200.0);
+        i.species = Species::SouthernPine;
+        let r = check_beam(&i).unwrap();
+        assert_eq!((r.factors.fb, r.factors.cf), (800.0, 1.0));
+        assert_eq!(r.section.label, "(2) 2x10 SP No.2");
     }
 
     #[test]
@@ -1255,7 +1414,7 @@ mod tests {
         let rows = size_options(&WoodBeamInput::default());
         assert!(rows.iter().any(|r| r.family == "Sawn" && r.passes));
         assert!(rows.iter().any(|r| r.family == "LVL" && r.passes));
-        for fam in ["Sawn", "LVL", "PSL", "Glulam"] {
+        for fam in ["Sawn", "LVL", "PSL", "LSL", "Glulam", "Timber"] {
             let w: Vec<f64> = rows.iter().filter(|r| r.family == fam && r.passes).map(|r| r.weight_plf).collect();
             assert!(w.windows(2).all(|p| p[0] <= p[1]), "{fam} {w:?}");
         }

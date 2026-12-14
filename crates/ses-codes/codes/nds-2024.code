@@ -14,6 +14,7 @@ sym Fc Fc wood.fc
 sym Fcp Fc⊥ wood.fc_perp
 sym E E wood.e
 sym Emin Emin wood.emin
+sym G G wood.g
 sym Eminp Emin′ wood.emin_adj
 sym Fcs Fc* wood.fc_star
 sym FcE FcE wood.fce
@@ -219,7 +220,10 @@ tab G1 | Buckling length coefficients Ke
   note recommended design values; guided = rotation fixed, translation free
 
 ch S | Design values supplement (separate volume)
-tab 4A | Reference design values for visually graded dimension lumber
+tab 4A | Reference design values for visually graded dimension lumber ?
+# DF-L, Hem-Fir and SPF lines below are the NDS 2018 Supplement lines (checked against the
+# AWC 2018 view-only Supplement, 2026-12-14). AWC errata/addenda to 2024 (Feb 2024, Mar 2025)
+# change Red Alder and Hem-Fir (North) only; compare with the printed 2024 table, then drop the ?.
   lookup width_in property -> CF
   row 2-4 Fb | 1.5
   row 5 Fb | 1.4
@@ -243,6 +247,58 @@ tab 4A | Reference design values for visually graded dimension lumber
   row 12 Fc | 1.0
   row 14 Fc | 0.9
   note size factors for Select Structural, No.1 and better, No.1, No.2, No.3, 2 and 3 in. thick; 4 in. thick Fb differs
+  lookup species grade -> Fb Ft Fv Fcp Fc E Emin
+  row DFL SS | 1500 1000 180 625 1700 1900000 690000
+  row DFL No1Btr | 1200 800 180 625 1550 1800000 660000
+  row DFL No1 | 1000 675 180 625 1500 1700000 620000
+  row DFL No2 | 900 575 180 625 1350 1600000 580000
+  row DFL No3 | 525 325 180 625 775 1400000 510000
+  row DFL Stud | 700 450 180 625 850 1400000 510000
+  row DFL Const | 1000 650 180 625 1650 1500000 550000
+  row DFL Std | 575 375 180 625 1400 1400000 510000
+  row DFL Util | 275 175 180 625 900 1300000 470000
+  row HF SS | 1400 925 150 405 1500 1600000 580000
+  row HF No1Btr | 1100 725 150 405 1350 1500000 550000
+  row HF No1 | 975 625 150 405 1350 1500000 550000
+  row HF No2 | 850 525 150 405 1300 1300000 470000
+  row HF No3 | 500 300 150 405 725 1200000 440000
+  row HF Stud | 675 400 150 405 800 1200000 440000
+  row HF Const | 975 600? 150 405 1550 1300000 470000
+  row HF Std | 550 325 150 405 1300 1200000 440000
+  row HF Util | 250 150 150 405 850 1100000 400000
+  row SPF SS | 1250 700 135 425 1400 1500000 550000
+  row SPF No1 | 875 450 135 425 1150 1400000 510000
+  row SPF No2 | 875 450 135 425 1150 1400000 510000
+  row SPF No3 | 500 250 135 425 650 1200000 440000
+  row SPF Stud | 675 350 135 425 725 1200000 440000
+  row SPF Const | 1000 500 135 425 1400 1300000 470000
+  row SPF Std | 550 275 135 425 1150 1200000 440000
+  row SPF Util | 275 125 135 425 750 1100000 400000
+  # psi, dry service, 2 to 4 in. thick, 2 in. and wider; SPF No.1 and No.2 are one line (No.1/No.2); Construction, Standard and Utility are 2 to 4 in. wide only; Stud 8 in. and wider takes No.3 values
+  lookup species -> G
+  row DFL | 0.50
+  row HF | 0.43
+  row SPF | 0.42
+  lookup grade width_in property -> CF
+  row Stud 2-4 Fb | 1.1
+  row Stud 2-4 Ft | 1.1
+  row Stud 2-4 Fc | 1.05
+  row Stud 5 Fb | 1.0
+  row Stud 5 Ft | 1.0
+  row Stud 5 Fc | 1.0
+  row Stud 6 Fb | 1.0
+  row Stud 6 Ft | 1.0
+  row Stud 6 Fc | 1.0
+  row Const 2-4 Fb | 1.0
+  row Const 2-4 Ft | 1.0
+  row Const 2-4 Fc | 1.0
+  row Std 2-4 Fb | 1.0
+  row Std 2-4 Ft | 1.0
+  row Std 2-4 Fc | 1.0
+  row Util 2-4 Fb | 1.0
+  row Util 2-4 Ft | 1.0
+  row Util 2-4 Fc | 1.0
+  # size factors for Stud, Construction, Standard and Utility (4 in. wide); Utility 2 and 3 in. wide: Fb 0.4, Ft 0.4, Fc 0.6; Stud 8 in. and wider uses No.3 values and factors
   lookup width_in property thickness_in -> CF
   row 2-4 Fb 4 | 1.5
   row 5 Fb 4 | 1.4
@@ -250,6 +306,7 @@ tab 4A | Reference design values for visually graded dimension lumber
   row 8 Fb 4 | 1.3
   row 10 Fb 4 | 1.2
   row 12 Fb 4 | 1.1
+  note sizes given by width (SPIB values effective June 1, 2013; unchanged through the 2024 Supplement)
   note Fb size factor for 4 in. thick dimension lumber (posts) ?
   lookup property -> CM
   row Fb | 0.85
@@ -261,8 +318,157 @@ tab 4A | Reference design values for visually graded dimension lumber
   row Emin | 0.9
   note wet service (over 19% moisture); Fb 1.0 when Fb CF is 1150 psi or less, Fc 1.0 when Fc CF is 750 psi or less
 tab 4B | Reference design values for visually graded Southern Pine dimension lumber
-tab 4C | Reference design values for mechanically graded dimension lumber
+  lookup grade width_in -> Fb Ft Fv Fcp Fc E Emin
+  row DSS 2-4 | 2700 1900 175 660 2050 1900000 690000
+  row SS 2-4 | 2350 1650 175 565 1900 1800000 660000
+  row NDSS 2-4 | 2050 1450 175 480 1800 1600000 580000
+  row No1D 2-4 | 1650 1100 175 660 1750 1800000 660000
+  row No1 2-4 | 1500 1000 175 565 1650 1600000 580000
+  row No1ND 2-4 | 1300 875 175 480 1550 1400000 510000
+  row No2D 2-4 | 1200 750 175 660 1500 1600000 580000
+  row No2 2-4 | 1100 675 175 565 1450 1400000 510000
+  row No2ND 2-4 | 1050 600 175 480 1450 1300000 470000
+  row No3 2-4 | 650 400 175 565 850 1300000 470000
+  row Stud 2-4 | 650 400 175 565 850 1300000 470000
+  row Const 2-4 | 875 500 175 565 1600 1400000 510000
+  row Std 2-4 | 475 275 175 565 1300 1200000 440000
+  row Util 2-4 | 225 125 175 565 850 1200000 440000
+  row DSS 6 | 2400 1650 175 660 1900 1900000 690000
+  row SS 6 | 2100 1450 175 565 1800 1800000 660000
+  row NDSS 6 | 1850 1300 175 480 1700 1600000 580000
+  row No1D 6 | 1500 1000 175 660 1650 1800000 660000
+  row No1 6 | 1350 875 175 565 1550 1600000 580000
+  row No1ND 6 | 1200 775 175 480 1450 1400000 510000
+  row No2D 6 | 1050 650 175 660 1450 1600000 580000
+  row No2 6 | 1000 600 175 565 1400 1400000 510000
+  row No2ND 6 | 950 525 175 480 1350 1300000 470000
+  row No3 6 | 575 350 175 565 800 1300000 470000
+  row Stud 6 | 575 350 175 565 800 1300000 470000
+  row DSS 8 | 2200 1550 175 660 1850 1900000 690000
+  row SS 8 | 1950 1350 175 565 1700 1800000 660000
+  row NDSS 8 | 1700 1200 175 480 1650 1600000 580000
+  row No1D 8 | 1350 900 175 660 1600 1800000 660000
+  row No1 8 | 1250 800 175 565 1500 1600000 580000
+  row No1ND 8 | 1100 700 175 480 1400 1400000 510000
+  row No2D 8 | 975 600 175 660 1400 1600000 580000
+  row No2 8 | 925 550 175 565 1350 1400000 510000
+  row No2ND 8 | 875 500 175 480 1300 1300000 470000
+  row No3 8 | 525 325 175 565 775 1300000 470000
+  row Stud 8 | 525 325 175 565 775 1300000 470000
+  row DSS 10 | 1950 1300 175 660 1800 1900000 690000
+  row SS 10 | 1700 1150 175 565 1650 1800000 660000
+  row NDSS 10 | 1500 1050 175 480 1600 1600000 580000
+  row No1D 10 | 1200 800 175 660 1550 1800000 660000
+  row No1 10 | 1050 700 175 565 1450 1600000 580000
+  row No1ND 10 | 950 625 175 480 1400 1400000 510000
+  row No2D 10 | 850 525 175 660 1350 1600000 580000
+  row No2 10 | 800 475 175 565 1300 1400000 510000
+  row No2ND 10 | 750 425 175 480 1250 1300000 470000
+  row No3 10 | 475 275 175 565 750 1300000 470000
+  row Stud 10 | 475 275 175 565 750 1300000 470000
+  row DSS 12 | 1800 1250 175 660 1750 1900000 690000
+  row SS 12 | 1600 1100 175 565 1650 1800000 660000
+  row NDSS 12 | 1400 975 175 480 1550 1600000 580000
+  row No1D 12 | 1100 750 175 660 1500 1800000 660000
+  row No1 12 | 1000 650 175 565 1400 1600000 580000
+  row No1ND 12 | 900 575 175 480 1350 1400000 510000
+  row No2D 12 | 800 500 175 660 1300 1600000 580000
+  row No2 12 | 750 450 175 565 1250 1400000 510000
+  row No2ND 12 | 700 400 175 480 1250 1300000 470000
+  row No3 12 | 450 250 175 565 725 1300000 470000
+  row Stud 12 | 450 250 175 565 725 1300000 470000
+  # psi, dry, 2 to 4 in. thick; values are given by width (2-4, 5-6, 8, 10, 12 in.), so CF = 1.0 except Fb x 1.1 for 4 in. thick 8 in. and wider and 0.9 on Fb, Ft, Fc over 12 in.; No.3 and Stud share a line; Construction, Standard, Utility 4 in. wide only; Emin = E(1-1.645(0.25))(1.03)/1.66 (Appendix D), rounded
+  lookup species -> G
+  row SP | 0.55
+  lookup width_in property thickness_in -> CF
+  row 8 Fb 4 | 1.1
+  row 10 Fb 4 | 1.1
+  row 12 Fb 4 | 1.1
+tab 4C | Reference design values for mechanically graded dimension lumber ?
+# MSR lines carried from the NDS 2018 Supplement; compare with the printed 2024 table.
+  lookup grade -> Fb Ft Fc E Emin
+  row 900f-1.0E | 900 350 1050 1000000 510000
+  row 1200f-1.2E | 1200 600 1400 1200000 610000
+  row 1250f-1.4E | 1250 800 1475 1400000 710000
+  row 1350f-1.3E | 1350 750 1600 1300000 660000
+  row 1400f-1.2E | 1400 800 1600 1200000 610000
+  row 1450f-1.3E | 1450 800 1625 1300000 660000
+  row 1500f-1.4E | 1500 900 1650 1400000 710000
+  row 1650f-1.3E | 1650 1020 1700 1300000 660000
+  row 1650f-1.5E | 1650 1020 1700 1500000 760000
+  row 1800f-1.5E | 1800? 1300? 1750? 1500000? 760000?
+  row 1800f-1.6E | 1800? 1175? 1750? 1600000? 810000?
+  row 1950f-1.5E | 1950 1375 1800 1500000 760000
+  row 1950f-1.7E | 1950 1375 1800 1700000 860000
+  row 2100f-1.8E | 2100 1575 1875 1800000 910000
+  row 2250f-1.7E | 2250 1750 1925 1700000 860000
+  row 2250f-1.8E | 2250 1750 1925 1800000 910000
+  row 2250f-1.9E | 2250 1750 1925 1900000 970000
+  row 2400f-1.8E | 2400 1925 1975 1800000 910000
+  row 2400f-2.0E | 2400 1925 1975 2000000 1020000
+  row 2550f-2.1E | 2550 2050 2025 2100000 1070000
+  row 2700f-2.0E | 2700 1800 2100 2000000 1020000
+  row 2700f-2.2E | 2700 2150 2100 2200000 1120000
+  row 2850f-2.3E | 2850 2300 2150 2300000 1170000
+  row 3000f-2.4E | 3000 2400 2200 2400000 1220000
+  # machine stress rated (MSR), psi, dry, 2 in. thick or less, all widths; CF = 1.0; the Supplement lists more grades (and MEL grades M-5 to M-40) than kept here
+  lookup species -> G Fv Fcp
+  row DFL | 0.50 180 625
+  row HF | 0.43 150 405
+  row SPF | 0.42 135 425
+  row SP | 0.55 175 565
+  note footnote 2: Fv, Fc⊥ and G by species group; these are the species values used when no higher G is stamped on the grade
 tab 4D | Reference design values for visually graded timbers
+  lookup species grade use -> Fb Ft Fv Fcp Fc E Emin
+  row DFL DSS BS | 1900 1100 170 730 1300 1700000 620000
+  row DFL SS BS | 1600 950 170 625 1100 1600000 580000
+  row DFL No1D BS | 1550 775 170 730 1100 1700000 620000
+  row DFL No1 BS | 1350 675 170 625 925 1600000 580000
+  row DFL No2D BS | 1000 500 170 730 700 1400000 510000
+  row DFL No2 BS | 875 425 170 625 600 1300000 470000
+  row DFL DSS PT | 1750 1150 170 730 1350 1700000 620000
+  row DFL SS PT | 1500 1000 170 625 1150 1600000 580000
+  row DFL No1D PT | 1400 950 170 730 1200 1700000 620000
+  row DFL No1 PT | 1200 825 170 625 1000 1600000 580000
+  row DFL No2D PT | 850 550 170 730 825 1400000 510000
+  row DFL No2 PT | 750 475 170 625 700 1300000 470000
+  row HF SS BS | 1300 750 140 405 925 1300000 470000
+  row HF No1 BS | 1050 525 140 405 750 1300000 470000
+  row HF No2 BS | 675 350 140 405 500 1100000 400000
+  row HF SS PT | 1200 800 140 405 975 1300000 470000
+  row HF No1 PT | 975 650 140 405 850 1300000 470000
+  row HF No2 PT | 575 375 140 405 575 1100000 400000
+  row SPF SS BS | 1100? 650? 125? 425? 775? 1300000? 470000?
+  row SPF No1 BS | 900? 450? 125? 425? 625? 1300000? 470000?
+  row SPF No2 BS | 600? 300? 125? 425? 425? 1000000? 370000?
+  row SPF SS PT | 1050? 700? 125? 425? 800? 1300000? 470000?
+  row SPF No1 PT | 850? 550? 125? 425? 700? 1300000? 470000?
+  row SPF No2 PT | 500? 325? 125? 425? 500? 1000000? 370000?
+  row SP DSS BS | 1750 1200 165 440 1100 1600000 580000
+  row SP SS BS | 1500 1000 165 375 950 1500000 550000
+  row SP No1D BS | 1550 1050 165 440 975 1600000 580000
+  row SP No1 BS | 1350 900 165 375 825 1500000 550000
+  row SP No2D BS | 975 650 165 440 625 1300000 470000
+  row SP No2 BS | 850 550 165 375 525 1200000 440000
+  row SP DSS PT | 1750 1200 165 440 1100 1600000 580000
+  row SP SS PT | 1500 1000 165 375 950 1500000 550000
+  row SP No1D PT | 1550 1050 165 440 975 1600000 580000
+  row SP No1 PT | 1350 900 165 375 825 1500000 550000
+  row SP No2D PT | 975 650 165 440 625 1300000 470000
+  row SP No2 PT | 850 550 165 375 525 1200000 440000
+  # BS = beams and stringers (depth more than 2 in. greater than width), PT = posts and timbers.
+  # DF-L and Hem-Fir: WWPA Western Lumber Grading Rules values (checked 2026-12-14). SPF: NLGA, typed,
+  # not yet compared. Southern Pine: SPIB Table 8 (5x5 and larger), one set for both uses, good for
+  # wet or dry service. Emin = E(1-1.645(0.25))(1.03)/1.66, rounded.
+  lookup property -> CM
+  row Fb | 1.0
+  row Ft | 1.0
+  row Fv | 1.0
+  row Fc_perp | 0.67
+  row Fc | 0.91
+  row E | 1.0
+  row Emin | 1.0
+  note psi, dry (Southern Pine wet or dry, CM = 1); beams and stringers deeper than 12 in.: Fb x CF = (12/d)^(1/9); wet service CM 0.67 on Fc⊥ and 0.91 on Fc, 1.0 otherwise
 tab 5A | Reference design values for glulam softwood combinations
   lookup property -> CM
   row Fb | 0.8

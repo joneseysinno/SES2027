@@ -41,7 +41,13 @@ impl Method for WoodBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 2, 0)
+        // 2.0.0 (2026-12-14): lumber values come from the code library (all
+        // grades of Table 4A, Southern Pine 4B, MSR 4C, timbers 4D); SCL is a
+        // maker product (Weyerhaeuser, Boise Cascade) with shear deflection,
+        // and the default product and sizing families changed. New inputs
+        // (grading, msr, timber) have defaults; old generic SCL keys still
+        // read with their old numbers.
+        MethodVersion::new(2, 0, 0)
     }
 
     /// The larger end reaction by case, unfactored, for the post, trimmer
