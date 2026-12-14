@@ -282,6 +282,10 @@ was removed in ADR 0035; the generated form is the only input screen.
   not use it to place groups side by side. Groups stack in schema order,
   each one a collapsible pod. The sketch is a full-width drawing above
   them. Inputs sit in one centered column, one field per row (ADR 0030).
+  The workbench itself is two pages in the stage, inputs and results (criteria
+  calls the second page Sheet). They sit side by side when the stage is at
+  least 1056px wide; otherwise the closed page is a tab on the right
+  (ADR 0055).
   A group the description leaves out of `columns` is still shown.
 * **Server**: `GET /api/calc/methods/{id}/schema`,
   `POST /api/calc/methods/{id}/sketch` and `POST /api/calc/methods/{id}/views`
