@@ -36,23 +36,42 @@ impl Member {
 pub fn members(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> (Vec<Member>, bool) {
     let pick = |id| review.finds.iter().find(|p| p.id == id);
     if let Some(v) = views.iter().find(|v| is_layout(&v.title)) {
-        let out = v
-            .finds
-            .iter()
-            .filter_map(|f| {
-                let pk = pick(f.id);
-                let status = pk.map(|p| p.status).unwrap_or_default();
-                if status == Status::Rejected {
-                    return None;
+        let mut out = Vec::new();
+        for f in &v.finds {
+            let pk = pick(f.id);
+            let status = pk.map(|p| p.status).unwrap_or_default();
+            if status == Status::Rejected {
+                continue;
+            }
+            let plan = f.prop("plan").unwrap_or("").to_string();
+            let shape = pk.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone());
+            let kind = pk.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
+            let m = Member { p: Proposal { key: f.key.clone(), kind, confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan }, status };
+            // A bay split into pieces: one member each (R1a, R1b), with
+            // its own pitch where a person set one.
+            match super::pieces::pieces_of(pk) {
+                Some(ps) if ps.len() > 1 => {
+                    let pitches = super::pieces::pitches_of(pk);
+                    for (i, r) in ps.iter().enumerate() {
+                        let mut one = m.clone();
+                        one.p.key = format!("{}{}", f.key, (b'a' + (i as u8).min(25)) as char);
+                        one.p.shape = FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+                        if let Some(Some(pt)) = pitches.get(i) {
+                            one.p.props.retain(|(k, _)| k != "pitch");
+                            one.p.props.push(("pitch".into(), format!("{pt}")));
+                        }
+                        out.push(one);
+                    }
                 }
-                let plan = f.prop("plan").unwrap_or("").to_string();
-                let shape = pk.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone());
-                Some(Member {
-                    p: Proposal { key: f.key.clone(), kind: pk.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone()), confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan },
-                    status,
-                })
-            })
-            .collect();
+                Some(ps) => {
+                    let mut one = m;
+                    let r = ps[0];
+                    one.p.shape = FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+                    out.push(one);
+                }
+                None => out.push(m),
+            }
+        }
         (out, true)
     } else {
         let fr = frame::propose(views, review, facts);
@@ -165,6 +184,53 @@ fn stair(m: &Member, groups: &mut Vec<Group>) {
     p.text(at, words, NOTE, rot, "middle");
     p.text(foot, "UP", NOTE, 0.0, "middle");
     groups.push(p.done());
+}
+
+/// A flight in section: the floor it starts on, the floor it climbs to,
+/// its risers and treads, the stringer under them, the header it hangs
+/// from at the top and the footing at its foot.
+fn stair_section(m: &Member) -> View {
+    let num = |k: &str| m.p.prop(k).and_then(|v| v.parse::<f64>().ok());
+    let run = num("run").unwrap_or(10.0);
+    let rise = num("rise").unwrap_or(run * 0.7);
+    let n = num("risers").unwrap_or((rise * 12.0 / 7.75).ceil()).max(2.0) as usize;
+    let r = rise / n as f64;
+    // A plan that shows less run than the risers need (a landing, a turn,
+    // treads hidden under the floor above): drawn at 10" treads, and said.
+    let short = run / ((n - 1) as f64) < 9.0 / 12.0;
+    let t = if short { 10.0 / 12.0 } else { run / (n - 1) as f64 };
+    let shown = run;
+    let run = t * (n - 1) as f64;
+    let mut p = Pen::new(&m.p.key);
+    // Floors: the lower one under the foot, the upper one past the top.
+    p.line([-3.0, 0.0], [run + 0.5, 0.0], "grade");
+    p.rect([run, rise - 1.5, run + 4.0, rise], "cutthin");
+    // Steps.
+    let mut at = [0.0, 0.0];
+    for i in 0..n {
+        let up = [at[0], at[1] + r];
+        p.line(at, up, "edge");
+        let next = if i + 1 < n { [up[0] + t, up[1]] } else { up };
+        p.line(up, next, "edge");
+        at = next;
+    }
+    // The stringer: a 2x12 (11 1/4") under the nosings.
+    let d = 11.25 / 12.0;
+    let k = (rise / run).atan();
+    let off = d / k.cos();
+    p.line([0.0, r - off], [run, rise + r - off], "beam");
+    // Header at the top, footing at the foot.
+    p.rect([run - 0.25, rise - 1.5, run, rise], "cut");
+    p.rect([-1.5, -1.0, 2.5, 0.0], "cut");
+    p.text([run / 2.0 - 1.0, rise / 2.0 + 1.0], format!("{n} RISERS @ {:.2}\" MAX", r * 12.0), NOTE, 0.0, "end");
+    p.text([run / 2.0 + 0.5, rise / 2.0 - 1.2], format!("{} TREADS @ {:.1}\"", n - 1, t * 12.0), NOTE, 0.0, "start");
+    p.text([run + 2.0, rise + 0.5], "HEADER SH (HANGERS)", NOTE, 0.0, "middle");
+    p.text([0.5, -1.6], "STAIR FOOTING FTG-S", NOTE, 0.0, "middle");
+    p.text([run / 2.0, -2.6], format!("{} {} STRINGERS, {} FLOOR TO FLOOR", m.p.prop("count").unwrap_or("3"), upper(m.p.prop("what").unwrap_or("2x12")), ft(rise)), NOTE, 0.0, "middle");
+    if short {
+        p.text([run / 2.0, -3.4], format!("THE PLAN SHOWS {} OF RUN; {} RISERS NEED {} AT 10\" TREADS: A LANDING OR A TURN, CHECK THE PLAN", ft(shown), n, ft(run)), NOTE, 0.0, "middle");
+    }
+    View { title: format!("STAIR {} SECTION", m.p.key), scale: "1/2\" = 1'-0\"".into(), groups: vec![p.done()] }
 }
 
 /// Draw a proposed member where it belongs on a framing plan.
@@ -353,7 +419,13 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         let mut g = Vec::new();
         walls(&st[k - 1], &mut g, true);
         let mut o = Pen::new("");
-        o.rect(st[k].outline, "thin");
+        if st[k].pieces.is_empty() {
+            o.rect(st[k].outline, "thin");
+        } else {
+            for r in &st[k].pieces {
+                o.rect(*r, "thin");
+            }
+        }
         g.push(o.done());
         for m in ms.iter().filter(|m| m.p.plan == format!("floor:{name}")) {
             framed(m, &mut g);
@@ -410,6 +482,56 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         sheet_no += 1;
     }
 
+    // Stair framing: each flight in plan with what frames round it, and
+    // in section with its risers.
+    let flights: Vec<&Member> = ms.iter().filter(|m| m.p.kind.ends_with("stringer")).collect();
+    if !flights.is_empty() {
+        let mut views = Vec::new();
+        for f in &flights {
+            let n = f.p.key.trim_start_matches("STR");
+            let mut g = Vec::new();
+            let b = f.p.shape.bounds();
+            let near = |m: &&Member| {
+                let r = m.p.shape.bounds();
+                r[0] < b[2] + 6.0 && r[2] > b[0] - 6.0 && r[1] < b[3] + 6.0 && r[3] > b[1] - 6.0
+            };
+            // The walls round it, from the storey it stands on.
+            if let Some(s) = st.iter().find(|s| s.stairs.iter().any(|(_, _, r)| (r[0] - b[0]).abs() < 0.1 && (r[1] - b[1]).abs() < 0.1)) {
+                // Only the walls within 4 ft, cut off at that window.
+                let mut cut = s.clone();
+                let win = [b[0] - 4.0, b[1] - 4.0, b[2] + 4.0, b[3] + 4.0];
+                cut.walls.retain_mut(|w| {
+                    let r = wall_rect(w);
+                    if !(r[0] < win[2] && r[2] > win[0] && r[1] < win[3] && r[3] > win[1]) {
+                        return false;
+                    }
+                    let (lo, hi) = if w.runs_x { (win[0], win[2]) } else { (win[1], win[3]) };
+                    w.s0 = w.s0.max(lo);
+                    w.s1 = w.s1.min(hi);
+                    w.shear = false;
+                    w.openings.retain(|o| o.4 > w.s0 && o.3 < w.s1);
+                    w.s1 > w.s0
+                });
+                walls(&cut, &mut g, true);
+            }
+            stair(f, &mut g);
+            for m in ms.iter().filter(|m| near(m) && (m.p.key == format!("SH{n}") || m.p.key.starts_with(&format!("ST{n}.")) || m.p.key == format!("FTG-S{n}"))) {
+                if m.p.kind == "support/footing" {
+                    footing(m, &mut g);
+                } else {
+                    beam(m, &mut g, &m.p.prop("what").map(upper).unwrap_or_default());
+                }
+            }
+            views.push(View { title: format!("STAIR {} FRAMING PLAN", f.p.key), scale: "1/2\" = 1'-0\"".into(), groups: g });
+            views.push(stair_section(f));
+        }
+        let rows = flights.len();
+        let mut p = page(&format!("S-{sheet_no}"), "STAIR FRAMING", project, views, (2, rows));
+        p.subtitle = status_line.clone();
+        pages.push(p);
+        sheet_no += 1;
+    }
+
     // Schedules and notes.
     {
         let mut hdr: Vec<(bool, String)> = vec![(true, "HEADER AND LINTEL SCHEDULE".into()), (false, "MARK|WALL / STOREY|CLEAR SPAN|HEAD / ROOM ABOVE|TYPE|SIZE".into())];
@@ -438,6 +560,18 @@ pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanRevi
         }
         if let Some(pt) = h.pitch {
             lv.push((false, format!("MAIN ROOF PITCH {pt}:12 (MOST OFTEN DRAWN, SECTIONS COUNT TWICE)")));
+        }
+        let mut shape: Vec<(bool, String)> = Vec::new();
+        for s in st.iter().filter(|s| !s.foundation && !s.pieces.is_empty()) {
+            let open: f64 = s.stairs.iter().map(|(_, _, r)| (r[2] - r[0]) * (r[3] - r[1])).sum();
+            for w in super::pieces::shape_words(&s.pieces, open) {
+                shape.push((false, format!("{}|{}", upper(&s.title), upper(&w))));
+            }
+        }
+        if !shape.is_empty() {
+            lv.push((false, String::new()));
+            lv.push((true, "DIAPHRAGM SHAPE (ASCE 7 TABLE 12.3-1)".into()));
+            lv.extend(shape);
         }
         lv.push((false, String::new()));
         lv.push((true, "NOTES READ FROM THE SET".into()));

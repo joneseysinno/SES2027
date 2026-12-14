@@ -1346,6 +1346,7 @@ mod tests {
     fn drawing_on_a_face_names_the_part_and_place_relates_two() {
         let mut c = controls();
         c.set_scene(Scene {
+            open_px: Vec::new(),
             name: "s".into(),
             up: [0.0, 0.0, 1.0],
             nodes: vec![block("P1", 0), block("P2", 5)],
@@ -1409,6 +1410,7 @@ mod tests {
         let mut p2 = block("P2", 5);
         p2.parent = Some(1);
         c.set_scene(Scene {
+            open_px: Vec::new(),
             name: "s".into(),
             up: [0.0, 0.0, 1.0],
             nodes: vec![
@@ -1463,6 +1465,7 @@ mod tests {
     fn the_relate_tool_proposes_a_face_to_a_face() {
         let mut c = controls();
         c.set_scene(Scene {
+            open_px: Vec::new(),
             name: "s".into(),
             up: [0.0, 0.0, 1.0],
             nodes: vec![block("P1", 0), block("P2", 5)],

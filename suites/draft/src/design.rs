@@ -1332,6 +1332,7 @@ impl Design {
             });
         }
         Scene {
+            open_px: Vec::new(),
             name: self.name.clone(),
             up: [0.0, 0.0, 1.0],
             nodes,

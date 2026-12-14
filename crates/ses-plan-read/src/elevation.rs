@@ -47,6 +47,29 @@ pub struct Elevation {
     /// Finish floors marked on the view, ft, lowest first.
     pub floors: Vec<f64>,
     pub openings: Vec<ElevOpening>,
+    /// The roof's sloped edges drawn on this face (a gable end shows its
+    /// rakes; a shed shows its one slope).
+    pub roofs: Vec<RoofEdge>,
+    /// Where the building stands on the paper, ft at the view's scale: the
+    /// outermost uprights that come down to the lowest floor.
+    pub span: Option<[f64; 2]>,
+    /// Upright lines at least 3 ft tall: (x ft, bottom, top elevation).
+    /// Where walls stop going up shows where a higher roof sits.
+    pub uprights: Vec<(f64, f64, f64)>,
+}
+
+/// A sloped roof edge seen on an elevation: `x0`..`x1` across the face
+/// (ft at the view's scale, like an opening), `low`..`high` elevations, ft,
+/// and its pitch (rise per 12, to the nearest half inch).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RoofEdge {
+    pub x0: f64,
+    pub x1: f64,
+    pub low: f64,
+    pub high: f64,
+    pub pitch: f64,
+    /// Rises to the right as seen.
+    pub up_right: bool,
 }
 
 /// Layers that hold no part of the building's face.
@@ -216,7 +239,47 @@ pub fn elevations(sheet: &Sheet) -> Vec<Elevation> {
             .map(|r| ElevOpening { x0: r[0] * k, x1: r[2] * k, bottom: elev(r[1]), top: elev(r[3]) })
             .filter(|o| o.bottom > lowest - 0.5 && o.bottom < highest + 12.0)
             .collect();
-        out.push(Elevation { face: *face, sheet: label.clone(), title: title.clone(), floors, openings });
+        // Roof edges: sloped lines at least 4 ft long, 1.5:12 to 24:12,
+        // their low end 6 ft or more above the lowest floor (so not a
+        // stair or a brace). Lines drawn twice (fascia, trim) merge.
+        let mut roofs: Vec<RoofEdge> = Vec::new();
+        for (a, b, s) in sheet.segments(|l| !not_face(l)) {
+            if !inside(a) || !inside(b) || s.filled && !s.stroked {
+                continue;
+            }
+            let (dx, dy) = ((b[0] - a[0]) * k, (b[1] - a[1]) * k);
+            if dx.abs() < 1.0 || dx.hypot(dy) < 4.0 {
+                continue;
+            }
+            let pitch = (dy / dx).abs() * 12.0;
+            if !(1.5..=24.0).contains(&pitch) {
+                continue;
+            }
+            let (low, high) = (elev(a[1].min(b[1])), elev(a[1].max(b[1])));
+            if low < lowest + 6.0 || low > highest + 30.0 {
+                continue;
+            }
+            let e = RoofEdge { x0: a[0].min(b[0]) * k, x1: a[0].max(b[0]) * k, low, high, pitch: (pitch * 2.0).round() / 2.0, up_right: dy / dx > 0.0 };
+            let near = roofs.iter_mut().find(|r| {
+                r.up_right == e.up_right && (r.pitch - e.pitch).abs() < 0.6 && r.x1.min(e.x1) - r.x0.max(e.x0) > 0.5 * (r.x1 - r.x0).min(e.x1 - e.x0) && (r.high - e.high).abs() < 2.0
+            });
+            match near {
+                Some(r) => {
+                    r.x0 = r.x0.min(e.x0);
+                    r.x1 = r.x1.max(e.x1);
+                    r.low = r.low.min(e.low);
+                    r.high = r.high.max(e.high);
+                }
+                None => roofs.push(e),
+            }
+        }
+        roofs.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        // The building's width on the paper: uprights at least 6 ft tall
+        // that come down to the lowest floor.
+        let base: Vec<f64> = vs.iter().filter(|v| (elev(v.1) - lowest).abs() < 1.5 && (v.2 - v.1) * k >= 6.0).map(|v| v.0 * k).collect();
+        let span = (base.len() >= 2).then(|| [base.iter().cloned().fold(f64::MAX, f64::min), base.iter().cloned().fold(f64::MIN, f64::max)]).filter(|s| s[1] - s[0] > 8.0);
+        let uprights: Vec<(f64, f64, f64)> = vs.iter().filter(|v| (v.2 - v.1) * k >= 3.0).map(|v| (v.0 * k, elev(v.1), elev(v.2))).collect();
+        out.push(Elevation { face: *face, sheet: label.clone(), title: title.clone(), floors, openings, roofs, span, uprights });
     }
     out
 }
@@ -261,5 +324,34 @@ mod tests {
         assert!((door.bottom - 100.0).abs() < 0.05 && (door.top - (100.0 + 80.0 / 12.0)).abs() < 0.05, "{door:?}");
         let win = &e.openings[1];
         assert!((win.bottom - 114.0).abs() < 0.05 && (win.width() - 4.0).abs() < 0.05, "{win:?}");
+    }
+
+    #[test]
+    fn a_gable_end_shows_two_rakes_with_their_pitches() {
+        // Floor 100'-0" at y = 200 (18 pt a foot). Walls 24 ft wide up to
+        // 109'-0"; a 6:12 gable over them, drawn twice (roof and fascia).
+        let mut s = Sheet { page: 3, width: 1000.0, height: 800.0, ..Default::default() };
+        s.texts.push(t(400.0, 100.0, "EAST ELEVATION", 12.0));
+        s.texts.push(t(400.0, 88.0, "SCALE: 1/4\" = 1'-0\"", 6.0));
+        for (y, name, e) in [(200.0, "FINISH FLOOR", "ELEV. 100'-0\""), (362.0, "T.O. WALL", "ELEV. 109'-0\"")] {
+            s.texts.push(t(60.0, y + 2.0, name, 5.0));
+            s.texts.push(t(60.0, y - 7.0, e, 5.0));
+            s.strokes.push(Stroke { layer: "0".into(), width: 0.2, pieces: vec![vec![[55.0, y], [120.0, y]]], filled: false, stroked: true });
+        }
+        let line = |a: [f64; 2], b: [f64; 2]| Stroke { layer: "A-ELEV".into(), width: 0.3, pieces: vec![vec![a, b]], filled: false, stroked: true };
+        s.strokes.push(line([300.0, 200.0], [300.0, 362.0]));
+        s.strokes.push(line([732.0, 200.0], [732.0, 362.0]));
+        // Up 6 ft over 12 ft: 108 pt over 216 pt.
+        for d in [0.0, 3.0] {
+            s.strokes.push(line([300.0, 362.0 + d], [516.0, 470.0 + d]));
+            s.strokes.push(line([516.0, 470.0 + d], [732.0, 362.0 + d]));
+        }
+        let e = &elevations(&s)[0];
+        assert_eq!(e.roofs.len(), 2, "{:?}", e.roofs);
+        assert!(e.roofs.iter().all(|r| r.pitch == 6.0));
+        assert!(e.roofs[0].up_right && !e.roofs[1].up_right);
+        assert!((e.roofs[0].high - 115.0).abs() < 0.3, "{:?}", e.roofs[0]);
+        let span = e.span.unwrap();
+        assert!((span[1] - span[0] - 24.0).abs() < 0.1, "{span:?}");
     }
 }
