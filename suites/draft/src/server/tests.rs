@@ -1418,3 +1418,87 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
     assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a checked footing carries no ?");
 }
+
+/// aj 2026-12-14: walls marked bearing, shear or not structural; a wall end
+/// moved; the roof overhang typed; stairs framed; shear walls brace the
+/// roof for lateral; the takeoff drawn as nested nodes.
+#[test]
+fn wall_roles_moves_overhangs_stairs_and_the_takeoff_scene() {
+    use crate::scan::{FindShape, LAYOUT_TITLE, Roles, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    let id = scan.summary.id;
+    let plan = &scan.views[0];
+    let r = w.draft.get_review(&dft, id).unwrap();
+    // Tick everything on the plan; the interior partition is not
+    // structural, one exterior wall is made shorter by 1 ft.
+    let mut review = r.review.clone();
+    for p in review.finds.iter_mut() {
+        p.status = Status::Confirmed;
+    }
+    let walls: Vec<&crate::scan::FindDto> = plan.finds.iter().filter(|f| f.proposed == "wall").collect();
+    let inner = walls.iter().find(|f| f.prop("exterior") == Some("false")).expect("an interior wall");
+    review.finds.iter_mut().find(|p| p.id == inner.id).unwrap().roles = Some(Roles::NONE);
+    let outer = walls.iter().find(|f| f.prop("exterior") == Some("true")).unwrap();
+    let FindShape::Line { a, b, width } = outer.shape.clone() else { panic!() };
+    let runs_x = (a[1] - b[1]).abs() < 1e-6;
+    let moved = if runs_x { FindShape::Line { a, b: [b[0] - 1.0, b[1]], width } } else { FindShape::Line { a, b: [b[0], b[1] - 1.0], width } };
+    review.finds.iter_mut().find(|p| p.id == outer.id).unwrap().moved = Some(moved.clone());
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    let back = saved.review.finds.iter().find(|p| p.id == inner.id).unwrap();
+    assert_eq!(back.roles, Some(Roles::NONE));
+    assert_eq!(saved.review.finds.iter().find(|p| p.id == outer.id).unwrap().moved, Some(moved));
+    // The read shape stays on the find.
+    assert_eq!(w.draft.get_scan(&eng, id).unwrap().views[0].finds.iter().find(|f| f.id == outer.id).unwrap().shape, outer.shape);
+
+    // Propose: the stair gets stringers (and a footing at its foot on this
+    // one-storey set); type a 2 ft eave on R1 and propose again.
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(saved.revision)).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    let keys: Vec<&str> = layout.finds.iter().map(|f| f.key.as_str()).collect();
+    assert!(keys.contains(&"STR1") && keys.contains(&"FTG-S1"), "{keys:?}");
+    let r1 = layout.finds.iter().find(|f| f.key == "R1").unwrap();
+    let before = r1.shape.bounds();
+    let mut review = r.review.clone();
+    review.finds.iter_mut().find(|p| p.id == r1.id).unwrap().set = vec![("eave_ft".into(), "3".into())];
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(saved.revision)).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let r1b = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap().finds.iter().find(|f| f.key == "R1").unwrap();
+    let after = r1b.shape.bounds();
+    let grew = ((after[2] - after[0]) * (after[3] - after[1])) > ((before[2] - before[0]) * (before[3] - before[1]));
+    assert!(grew, "a 3 ft eave makes the rafter bay bigger: {before:?} -> {after:?}");
+    assert_eq!(r.review.finds.iter().find(|p| p.id == r1b.id).unwrap().value("eave_ft"), Some("3"));
+
+    // Build: roles on the walls, the moved length, shear walls brace a
+    // roof diaphragm on lettered and numbered lines.
+    let (_, notes) = w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+    let sys = things_of(&w, &eng, project);
+    let key = |k: &str| sys.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(k)).unwrap_or_else(|| panic!("{k} built: {notes:?}"));
+    let part = key(&inner.key);
+    assert_eq!((part.props.get("bearing").map(String::as_str), part.props.get("shear").map(String::as_str)), (Some("false"), Some("false")));
+    let ext = key(&outer.key);
+    assert_eq!(ext.props.get("shear").map(String::as_str), Some("true"));
+    let FindShape::Line { a, b, .. } = &outer.shape else { panic!() };
+    let read_len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+    let built_len = ext.body.sizes()[if runs_x { 0 } else { 1 }].to_ft_f64();
+    assert!((built_len - (read_len - 1.0)).abs() < 0.1, "built {built_len} from a {read_len} ft wall moved 1 ft shorter");
+    let roof = sys.model.things.iter().find(|t| t.kind.as_str() == "roof").expect("a roof diaphragm to brace");
+    let braces: Vec<&ses_system::Constraint> = sys.model.things.iter().flat_map(|t| &t.rels).filter(|c| c.meaning == ses_system::Meaning::Braces).collect();
+    assert!(braces.len() >= 4 && braces.iter().all(|c| c.to == roof.id), "{braces:?}");
+    assert!(braces.iter().any(|c| c.face == "A") && braces.iter().any(|c| c.face == "1"));
+    // Lateral sees one flow from the roof to its shear walls.
+    let flows = ses_system::derive_flows(&sys.model, &ses_system::builtin_flow_rules().unwrap());
+    assert!(flows.iter().any(|f| f.from.thing == roof.id), "{flows:?}");
+
+    // The drafting window: the takeoff as nested nodes, braces as wires.
+    let scene = w.draft.scan_scene(&eng, id).unwrap();
+    assert_eq!(scene.nodes[0].level, ses_view::scene::Level::System);
+    let wall_node = scene.nodes.iter().position(|n| n.key == ext.id.as_str()).unwrap();
+    let parent = scene.nodes[wall_node].parent.unwrap() as usize;
+    assert_eq!(scene.nodes[parent].level, ses_view::scene::Level::Assembly, "a wall sits in its storey");
+    assert!(scene.links.iter().any(|l| l.label.starts_with("Braces at")), "{:?}", scene.links);
+}

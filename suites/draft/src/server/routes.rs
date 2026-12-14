@@ -60,6 +60,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
         .route("/scans/{id}/sheets", get(scan_sheets))
+        .route("/scans/{id}/scene", get(scan_scene))
         .with_state(service)
 }
 
@@ -162,6 +163,14 @@ async fn scan_sheets(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<crate::scan::SheetSvg>>, SesError> {
     blocking(s, move |svc| svc.scan_sheets(&p, id)).await
+}
+
+async fn scan_scene(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ses_view::Scene>, SesError> {
+    blocking(s, move |svc| svc.scan_scene(&p, id)).await
 }
 
 async fn starters(State(s): S) -> Json<Vec<StarterDto>> {

@@ -866,3 +866,90 @@ mod tests {
         }
     }
 }
+
+/// Things of the system model as the drafting window draws them (aj
+/// 2026-12-14: a scanned set "imported into the drafting window as our
+/// nested node drawing"). Everything under `root` is a node; its parent in
+/// the model is its parent here, so the nodes view draws each storey as
+/// glass around its walls, each wall around its openings. A thing's level
+/// in the scene comes from its depth under `root` (the root a system, its
+/// children assemblies, theirs elements, deeper parts), since the nodes
+/// view nests glass by level. Each thing is its solved box. Relationships
+/// that are not placement (braces, bears on) are the wires.
+pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::ThingId, library: &ses_system::Library) -> Scene {
+    let solved = ses_system::solve(model, library);
+    let mut nodes = Vec::new();
+    let mut about = Vec::new();
+    let mut links = Vec::new();
+    let mut at_of: BTreeMap<String, u32> = BTreeMap::new();
+    // Parents before children: walk down from the root.
+    let mut queue: Vec<(usize, Option<u32>, usize)> = model.index(root).map(|i| vec![(i, None, 0)]).unwrap_or_default();
+    while let Some((i, parent, depth)) = queue.pop() {
+        let t = &model.things[i];
+        let me = nodes.len() as u32;
+        at_of.insert(t.id.as_str().to_string(), me);
+        let level = match depth {
+            0 => Level::System,
+            1 => Level::Assembly,
+            2 => Level::Element,
+            _ => Level::Part,
+        };
+        let sizes = t.body.sizes();
+        let half = sizes.map(|s| Length::from_quanta(s.quanta() / 2));
+        let kind = t.kind.as_str();
+        let tone = match kind.split('/').next().unwrap_or("") {
+            "support" | "foundation" => Tone::Concrete,
+            "wall" if t.props.get("thickness_in").and_then(|v| v.parse::<f64>().ok()).is_some_and(|v| v >= 7.0) => Tone::Concrete,
+            "wall" => Tone::Wall,
+            "roof" => Tone::Roof,
+            "floor" | "member" => Tone::Wood,
+            "void" | "filler" => Tone::Finish,
+            _ => Tone::Other,
+        };
+        let pieces = if depth == 0 || sizes.contains(&Length::ZERO) {
+            Vec::new()
+        } else {
+            vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
+        };
+        let frame = solved.poses.get(i).map(|p| {
+            let c = |v: [i64; 3]| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64);
+            let m = DMat3::from_cols(c(p.rot[0]), c(p.rot[1]), c(p.rot[2]));
+            let l = Length::from_quanta;
+            Frame::new(DQuat::from_mat3(&m).normalize(), LVec3::new(l(p.pos[0]), l(p.pos[1]), l(p.pos[2])))
+        });
+        nodes.push(Node {
+            key: t.id.as_str().to_string(),
+            label: if t.name.is_empty() { t.id.as_str().to_string() } else { t.name.clone() },
+            level,
+            tone,
+            parent,
+            frame: frame.unwrap_or(Frame::IDENTITY),
+            pieces,
+        });
+        let mut facts: Vec<(String, String)> = vec![("kind".into(), kind.to_string())];
+        for k in ["scan.key", "scan.sheet", "bearing", "shear", "line", "head_ft", "sill_ft", "elev_ft"] {
+            if let Some(v) = t.props.get(k) {
+                facts.push((k.into(), v.clone()));
+            }
+        }
+        about.push(ses_view::About { key: t.id.as_str().to_string(), node: (!t.id.as_str().starts_with("new:")).then(|| t.id.as_str().to_string()), facts });
+        for r in &t.rels {
+            if !matches!(r.meaning, ses_system::Meaning::Flush | ses_system::Meaning::Centered | ses_system::Meaning::UpTo) {
+                let label = if r.face.is_empty() { r.meaning.word().to_string() } else { format!("{} at {}", r.meaning.word(), r.face) };
+                links.push(ses_view::SceneLink { from: t.id.as_str().to_string(), to: r.to.as_str().to_string(), label });
+            }
+        }
+        let mut kids: Vec<usize> = model.things.iter().enumerate().filter(|(_, c)| c.parent.as_ref() == Some(&t.id)).map(|(k, _)| k).collect();
+        kids.reverse();
+        queue.extend(kids.into_iter().map(|k| (k, Some(me), depth + 1)));
+    }
+    links.retain(|l| at_of.contains_key(&l.to));
+    Scene {
+        name: name.to_string(),
+        up: [0.0, 0.0, 1.0],
+        nodes,
+        notes: solved.flags.iter().map(|f| f.message.clone()).collect(),
+        about,
+        links,
+    }
+}

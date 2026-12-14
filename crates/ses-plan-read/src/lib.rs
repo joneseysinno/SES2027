@@ -4,6 +4,7 @@
 //! stair openings, and the title block gives the scale. What is read is a
 //! proposal; the building's parts and framing take it only when accepted.
 
+pub mod elevation;
 pub mod facts;
 pub mod pdf;
 pub mod plan;
@@ -11,6 +12,7 @@ pub mod raster;
 pub mod sample;
 pub mod takeoff;
 
+pub use elevation::{ElevOpening, Elevation, elevations};
 pub use facts::{FramingNote, LevelMark, SetFacts, set_facts};
 pub use pdf::{Markup, PlacedImage, Sheet, Stroke, Text, page_count, read_all, read_page};
 pub use raster::{ScanInfo, is_scan, read_all_any, read_page_any};

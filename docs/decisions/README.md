@@ -71,3 +71,4 @@ Consequences: what gets easier, what gets harder, what is left to do.
 | [0051](0051-scanned-drawings-to-things.md) | Drawings read from a PDF (scanned or CAD) become checked finds on the graph, then things placed by dimensions | Proposed 2026-12-14 |
 | [0052](0052-architectural-set-to-structural-sheets.md) | An architectural set (plans, elevations, sections, notes, markups) becomes a proposed structure to check and structural sheets | Proposed 2026-12-14 |
 | [0053](0053-project-files-and-a-document-library.md) | Outside documents are filed onto projects from one library; sizing reads catalog rows and opens the original on request | Accepted 2026-12-14 |
+| [0054](0054-wall-roles-edits-stairs-elevations-takeoff-nodes.md) | Walls carry bearing/shear/non-structural ticks, finds can be dragged and typed over, stairs and elevations are read, shear walls brace for lateral, and the takeoff opens in the drafting window as nodes | Proposed 2026-12-14 |
