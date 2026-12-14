@@ -1,9 +1,10 @@
 //! Layout containers every screen is built from.
 //!
 //! A suite owns a ribbon of its pages and a stage that holds one or more
-//! pages. A page scrolls. A pod grows with its content. Analysis sheets
-//! stack that content and center inputs (`Wide`, `Inputs`); other suites
-//! still use [`Row`] and [`Fields`].
+//! pages. Pages sit side by side when the stage is wide enough; otherwise
+//! the closed page is a tab on the right (ADR 0055). A page scrolls. A pod
+//! grows with its content. Analysis sheets stack that content and center
+//! inputs (`Wide`, `Inputs`); other suites still use [`Row`] and [`Fields`].
 
 mod button;
 mod commands;

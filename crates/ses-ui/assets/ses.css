@@ -169,13 +169,110 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .ribbon-link.active {
   background: var(--accent); border-color: var(--accent); color: #fff;
 }
-.stage {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr));
-  grid-template-rows: minmax(0, 1fr); gap: 16px; align-items: stretch;
-  flex: 1; min-height: 0;
+/* The slot is the size container. Queries style .stage, a descendant, so
+   they are allowed to change its layout. Widths match stage.rs:
+   520px per page plus 16px between them. */
+.stage-slot {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  container-type: inline-size; container-name: stage;
 }
+.stage {
+  flex: 1; min-width: 0; min-height: 0; position: relative;
+  display: flex; flex-direction: column; gap: 16px;
+}
+.stage > :not(.page):not(.stage-rail) { flex: none; }
 .page {
-  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  min-width: 0; min-height: 0; flex: 1 1 auto;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+/* Several pages, not enough room: the first stays up until a tab is chosen,
+   and every later page is hidden so it cannot paint over the first. */
+.stage:has(> .page ~ .page) > .page ~ .page:not(.is-active) { display: none; }
+.stage > .page.is-inactive { display: none; }
+.stage > .page.is-active { display: flex; }
+.stage:has(> .stage-rail) > :not(.stage-rail) { margin-right: 40px; }
+.stage-rail {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 36px; z-index: 4;
+  display: flex; flex-direction: column; align-items: stretch; gap: 6px;
+  padding: 8px 0; pointer-events: none;
+}
+.stage-tab {
+  pointer-events: auto; writing-mode: vertical-rl; text-orientation: mixed;
+  font: inherit; font-size: 12px; font-weight: 600; letter-spacing: .02em;
+  padding: 14px 8px; max-height: 200px; overflow: hidden; text-overflow: ellipsis;
+  white-space: nowrap; cursor: pointer;
+  border: 1px solid var(--line); border-right: 0; border-radius: 8px 0 0 8px;
+  background: var(--card); color: var(--text);
+  box-shadow: -2px 1px 4px rgba(20, 33, 61, .06);
+}
+.stage-tab:hover { background: var(--btn-hover); }
+.stage-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* Side by side once every page fits. The rail is the pages that did not. */
+@container stage (min-width: 1056px) {
+  .stage[data-pages="2"] {
+    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr); align-items: stretch;
+  }
+  .stage[data-pages="2"]:has(> :not(.page):not(.stage-rail)) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .stage[data-pages="2"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
+  .stage[data-pages="2"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
+  .stage[data-pages="2"] > .page[data-index="0"] { grid-column: 1; }
+  .stage[data-pages="2"] > .page[data-index="1"] { grid-column: 2; }
+  .stage[data-pages="2"]:has(> .page ~ .page) > .page,
+  .stage[data-pages="2"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
+  .stage[data-pages="2"] > .page.is-inactive { display: flex; }
+  .stage[data-pages="2"] > .stage-rail { display: none; }
+  .stage[data-pages="2"]:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
+}
+@container stage (min-width: 1592px) {
+  .stage[data-pages="3"] {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr); align-items: stretch;
+  }
+  .stage[data-pages="3"]:has(> :not(.page):not(.stage-rail)) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .stage[data-pages="3"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
+  .stage[data-pages="3"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
+  .stage[data-pages="3"] > .page[data-index="0"] { grid-column: 1; }
+  .stage[data-pages="3"] > .page[data-index="1"] { grid-column: 2; }
+  .stage[data-pages="3"] > .page[data-index="2"] { grid-column: 3; }
+  .stage[data-pages="3"]:has(> .page ~ .page) > .page,
+  .stage[data-pages="3"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
+  .stage[data-pages="3"] > .page.is-inactive { display: flex; }
+  .stage[data-pages="3"] > .stage-rail { display: none; }
+  .stage[data-pages="3"]:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
+}
+@container stage (min-width: 2128px) {
+  .stage[data-pages="4"] {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr); align-items: stretch;
+  }
+  .stage[data-pages="4"]:has(> :not(.page):not(.stage-rail)) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .stage[data-pages="4"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
+  .stage[data-pages="4"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
+  .stage[data-pages="4"] > .page[data-index="0"] { grid-column: 1; }
+  .stage[data-pages="4"] > .page[data-index="1"] { grid-column: 2; }
+  .stage[data-pages="4"] > .page[data-index="2"] { grid-column: 3; }
+  .stage[data-pages="4"] > .page[data-index="3"] { grid-column: 4; }
+  .stage[data-pages="4"]:has(> .page ~ .page) > .page,
+  .stage[data-pages="4"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
+  .stage[data-pages="4"] > .page.is-inactive { display: flex; }
+  .stage[data-pages="4"] > .stage-rail { display: none; }
+  .stage[data-pages="4"]:has(> .stage-rail) > :not(.stage-rail) { margin-right: 0; }
+}
+@media print {
+  .stage-rail { display: none; }
+  .stage > .page,
+  .stage > .page.is-inactive,
+  .stage:has(> .page ~ .page) > .page ~ .page:not(.is-active) {
+    display: flex; margin-right: 0; overflow: visible; break-inside: avoid;
+  }
+  .page-body { overflow: visible; }
 }
 .page-header {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
@@ -222,11 +319,6 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .view-tabs button:hover { background: var(--btn-hover); }
 .view-tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .save-status { font-size: 12px; color: var(--muted); white-space: nowrap; }
-@media (max-width: 1199px) {
-  .stage { align-content: start; overflow: auto; grid-template-rows: none; }
-  .page { height: auto; min-height: min(70vh, 720px); }
-  .page-header { position: sticky; top: 0; z-index: 2; background: var(--bg); padding-top: 4px; }
-}
 .pod {
   background: var(--card); border: 1px solid var(--line); border-radius: 8px;
   padding: 16px 18px; margin-bottom: 16px;

@@ -2,6 +2,7 @@ use dioxus::document;
 use dioxus::prelude::*;
 
 use super::live::bump_generation;
+use super::stage::{PageSlot, StageTabs, page_is_open};
 
 /// One screen inside a stage: a fixed header, optional notices, then a
 /// scrolling body of pods.
@@ -13,6 +14,10 @@ use super::live::bump_generation;
 /// When `on_commit` is set, leaving the page (focus moves outside) runs it.
 /// Moving between fields inside the page does not. Pass `generation` so the
 /// page can bump it on commit; workbenches also bump it on each model write.
+///
+/// Inside a stage the page registers its tab label: `title`, or "Inputs"
+/// when the heading is a custom `leading` control. The stage uses that label
+/// on the right-hand tab when the pages do not fit side by side.
 #[component]
 pub fn Page(
     #[props(default)] title: Option<String>,
@@ -31,7 +36,62 @@ pub fn Page(
     children: Element,
 ) -> Element {
     let has_meta = status.is_some() || commands.is_some();
-    let page_id = use_hook(|| format!("p{}", uuid_ish()));
+    let page_num = use_hook(uuid_ish);
+    let page_id = format!("p{page_num}");
+    let tabs = try_use_context::<StageTabs>();
+    let tab_label = title.clone().unwrap_or_else(|| "Inputs".to_string());
+    use_effect(use_reactive!(|tab_label| {
+        let Some(mut tabs) = tabs else {
+            return;
+        };
+        let changed = match tabs.pages.peek().iter().find(|p| p.id == page_num) {
+            Some(slot) => slot.label != tab_label,
+            None => true,
+        };
+        if !changed {
+            return;
+        }
+        tabs.pages.with_mut(|pages| {
+            if let Some(slot) = pages.iter_mut().find(|p| p.id == page_num) {
+                slot.label = tab_label.clone();
+            } else {
+                pages.push(PageSlot {
+                    id: page_num,
+                    label: tab_label.clone(),
+                });
+            }
+        });
+    }));
+    use_drop(move || {
+        let Some(mut tabs) = tabs else {
+            return;
+        };
+        tabs.pages
+            .with_mut(|pages| pages.retain(|p| p.id != page_num));
+        if *tabs.active.peek() == Some(page_num) {
+            tabs.active.set(None);
+        }
+    });
+    let (class, index) = match tabs {
+        None => ("page", None),
+        Some(tabs) => {
+            let pages = tabs.pages.read();
+            if pages.is_empty() {
+                ("page", None)
+            } else if page_is_open(&pages, (tabs.active)(), page_num) {
+                (
+                    "page is-active",
+                    pages.iter().position(|p| p.id == page_num),
+                )
+            } else {
+                (
+                    "page is-inactive",
+                    pages.iter().position(|p| p.id == page_num),
+                )
+            }
+        }
+    };
+    let index_attr = index.map(|i| i.to_string()).unwrap_or_default();
 
     let on_focus_out = {
         let page_id = page_id.clone();
@@ -66,8 +126,9 @@ pub fn Page(
 
     rsx! {
         div {
-            class: "page",
+            class: "{class}",
             "data-page-id": "{page_id}",
+            "data-index": "{index_attr}",
             onfocusout: on_focus_out,
             div { class: "page-header",
                 div { class: "page-leading",
