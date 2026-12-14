@@ -130,6 +130,17 @@ fn links(&self) -> &'static [LinkField] {
 A linked input overrides whatever the form sends for it; unlink to type a
 different number.
 
+**Picks** (ADR 0047). A choice input can follow a project decision the
+same way a number follows a value: `LinkField::pick(path, label,
+criterion, choices)` names a criterion of the criteria library
+(`ses-criteria/criteria/building.criteria`) and maps each of its options
+to the input's own choice id. The source is the project's pick node
+(space 50, `ses_codes::picks`): `pick.of` to the project, `pick.is` to
+the option's library node (space 49). Evaluation writes the mapped choice
+and records the pick's version; moving the pick rewrites the pick node,
+so the calc goes stale. Wood diaphragm's `/distribution` follows
+`roof_diaphragm` (semi-rigid designs for the envelope).
+
 ## Checks of things (system-core step 7)
 
 A check is a calc node that is about things in the system store.

@@ -1,0 +1,240 @@
+# Project-wide building criteria (ADR 0047).
+#
+# Each `criterion` is one decision the engineer makes once for the whole
+# project. The app knows none of these words: the screen, the saved picks
+# and the values calculators link to are all made from this file.
+#
+#   group <id> | <title>          a pod on the screen, in file order
+#   criterion <id>                 one decision
+#     name <text>
+#     group <id>
+#     pick | count | number <unit>
+#     concept <quantity>           a count or number is also a value node
+#     cite <family> | <loc>        the provision that governs it
+#     help <text>
+#     default <option id or number>
+#     option <id> | <label>        a choice (a node in the criteria library)
+#       cite <family> | <loc>
+#     from-table <family> | <loc>  choices are the rows of a code table
+#     heading <prefix> | <label>   rows whose key starts with prefix
+#     label <row key> | <label>    how a table row reads on the screen
+#
+# A pick is stored as an edge from the project's pick node to the option
+# node; a number on the criteria record and as a shared value node.
+
+group building | Building
+group diaphragms | Diaphragms
+group lateral | Seismic force-resisting system
+group framing | Framing and foundation
+
+criterion stories
+  name Stories above grade plane
+  group building
+  count
+  concept building.stories
+  cite IBC | 202
+  help Leave blank to count them from the building drawn in Drafting. Used by the simplified seismic method (12.14, three at most) and the story checks.
+
+criterion occupancy
+  name Occupancy group
+  group building
+  pick
+  cite IBC | 302.1
+  default R-3
+  option R-3 | R-3 Residential (one- and two-family, IRC scope)
+  option R-2 | R-2 Residential (apartments)
+  option R-1 | R-1 Residential (transient)
+  option B | B Business
+  option M | M Mercantile
+  option A-2 | A-2 Assembly (food and drink)
+  option A-3 | A-3 Assembly (worship, recreation)
+  option E | E Educational
+  option F-1 | F-1 Factory (moderate hazard)
+  option S-1 | S-1 Storage (moderate hazard)
+  option S-2 | S-2 Storage (low hazard)
+  option U | U Utility and miscellaneous
+
+criterion construction_type
+  name Construction type
+  group building
+  pick
+  cite IBC | Table 601
+  default V-B
+  option I-A | I-A
+  option I-B | I-B
+  option II-A | II-A
+  option II-B | II-B
+  option III-A | III-A
+  option III-B | III-B
+  option IV-HT | IV-HT (heavy timber)
+  option V-A | V-A
+  option V-B | V-B
+
+criterion roof_diaphragm
+  name Roof diaphragm
+  group diaphragms
+  pick
+  cite ASCE 7 | 12.3.1
+  default flexible
+  help Sets how roof shear goes to the walls below: flexible by tributary area, rigid by wall stiffness with torsion, semi-rigid by modelling the diaphragm's own stiffness (design for both bounds when in doubt).
+  option flexible | Flexible
+    cite ASCE 7 | 12.3.1.1
+  option semi_rigid | Semi-rigid
+    cite ASCE 7 | 12.3.1
+  option rigid | Rigid
+    cite ASCE 7 | 12.3.1.2
+
+criterion floor_diaphragm
+  name Floor diaphragms
+  group diaphragms
+  pick
+  cite ASCE 7 | 12.3.1
+  default flexible
+  help Floors above the base. A one-story building has none.
+  option flexible | Flexible
+    cite ASCE 7 | 12.3.1.1
+  option semi_rigid | Semi-rigid
+    cite ASCE 7 | 12.3.1
+  option rigid | Rigid
+    cite ASCE 7 | 12.3.1.2
+
+criterion seismic_system
+  name Seismic force-resisting system
+  group lateral
+  pick
+  cite ASCE 7 | Table 12.2-1
+  default A.15_light_frame_wood_wsp
+  help R, Ω0 and Cd come from the adopted edition's Table 12.2-1, with the height limit for the project's Seismic Design Category.
+  from-table ASCE 7 | Table 12.2-1
+  heading A. | A. Bearing wall systems
+  heading B. | B. Building frame systems
+  heading C. | C. Moment-resisting frame systems
+  heading D. | D. Dual systems with special moment frames
+  heading E. | E. Dual systems with intermediate moment frames
+  heading F. | F. Shear wall-frame interactive system
+  heading G. | G. Cantilevered column systems
+  heading H. | H. Steel systems not detailed for seismic
+  label A.1_special_rc_shear_wall | A.1 Special reinforced concrete shear walls
+  label A.2_ordinary_rc_shear_wall | A.2 Ordinary reinforced concrete shear walls
+  label A.3_detailed_plain_concrete_shear_wall | A.3 Detailed plain concrete shear walls
+  label A.4_ordinary_plain_concrete_shear_wall | A.4 Ordinary plain concrete shear walls
+  label A.5_intermediate_precast_shear_wall | A.5 Intermediate precast shear walls
+  label A.6_ordinary_precast_shear_wall | A.6 Ordinary precast shear walls
+  label A.7_special_reinforced_masonry_shear_wall | A.7 Special reinforced masonry shear walls
+  label A.8_intermediate_reinforced_masonry_shear_wall | A.8 Intermediate reinforced masonry shear walls
+  label A.9_ordinary_reinforced_masonry_shear_wall | A.9 Ordinary reinforced masonry shear walls
+  label A.10_detailed_plain_masonry_shear_wall | A.10 Detailed plain masonry shear walls
+  label A.11_ordinary_plain_masonry_shear_wall | A.11 Ordinary plain masonry shear walls
+  label A.12_prestressed_masonry_shear_wall | A.12 Prestressed masonry shear walls
+  label A.13_ordinary_reinforced_aac_masonry_shear_wall | A.13 Ordinary reinforced AAC masonry shear walls
+  label A.14_ordinary_plain_aac_masonry_shear_wall | A.14 Ordinary plain AAC masonry shear walls
+  label A.15_light_frame_wood_wsp | A.15 Light-frame (wood) walls sheathed with wood structural panels rated for shear resistance
+  label A.16_light_frame_cfs_wsp | A.16 Light-frame (cold-formed steel) walls sheathed with wood structural panels or steel sheets
+  label A.17_light_frame_other_sheathing | A.17 Light-frame walls with shear panels of all other materials
+  label A.18_light_frame_cfs_flat_strap | A.18 Light-frame (cold-formed steel) wall systems using flat strap bracing
+  label B.1_steel_ebf | B.1 Steel eccentrically braced frames
+  label B.2_steel_scbf | B.2 Steel special concentrically braced frames
+  label B.3_steel_ocbf | B.3 Steel ordinary concentrically braced frames
+  label B.4_special_rc_shear_wall | B.4 Special reinforced concrete shear walls
+  label B.5_ordinary_rc_shear_wall | B.5 Ordinary reinforced concrete shear walls
+  label B.6_detailed_plain_concrete_shear_wall | B.6 Detailed plain concrete shear walls
+  label B.7_ordinary_plain_concrete_shear_wall | B.7 Ordinary plain concrete shear walls
+  label B.8_intermediate_precast_shear_wall | B.8 Intermediate precast shear walls
+  label B.9_ordinary_precast_shear_wall | B.9 Ordinary precast shear walls
+  label B.10_composite_ebf | B.10 Steel and concrete composite eccentrically braced frames
+  label B.11_composite_scbf | B.11 Steel and concrete composite special concentrically braced frames
+  label B.12_composite_ordinary_braced_frame | B.12 Steel and concrete composite ordinary braced frames
+  label B.13_composite_plate_shear_wall | B.13 Steel and concrete composite plate shear walls
+  label B.14_composite_special_shear_wall | B.14 Steel and concrete composite special shear walls
+  label B.15_composite_ordinary_shear_wall | B.15 Steel and concrete composite ordinary shear walls
+  label B.16_special_reinforced_masonry_shear_wall | B.16 Special reinforced masonry shear walls
+  label B.17_intermediate_reinforced_masonry_shear_wall | B.17 Intermediate reinforced masonry shear walls
+  label B.18_ordinary_reinforced_masonry_shear_wall | B.18 Ordinary reinforced masonry shear walls
+  label B.19_detailed_plain_masonry_shear_wall | B.19 Detailed plain masonry shear walls
+  label B.20_ordinary_plain_masonry_shear_wall | B.20 Ordinary plain masonry shear walls
+  label B.21_prestressed_masonry_shear_wall | B.21 Prestressed masonry shear walls
+  label B.22_light_frame_wood_wsp | B.22 Light-frame (wood) walls sheathed with wood structural panels rated for shear resistance
+  label B.23_light_frame_cfs_wsp | B.23 Light-frame (cold-formed steel) walls sheathed with wood structural panels or steel sheets
+  label B.24_light_frame_other_sheathing | B.24 Light-frame walls with shear panels of all other materials
+  label B.25_steel_brbf | B.25 Steel buckling-restrained braced frames
+  label B.26_steel_special_plate_shear_wall | B.26 Steel special plate shear walls
+  label C.1_steel_smf | C.1 Steel special moment frames
+  label C.2_steel_stmf | C.2 Steel special truss moment frames
+  label C.3_steel_imf | C.3 Steel intermediate moment frames
+  label C.4_steel_omf | C.4 Steel ordinary moment frames
+  label C.5_special_rc_moment_frame | C.5 Special reinforced concrete moment frames
+  label C.6_intermediate_rc_moment_frame | C.6 Intermediate reinforced concrete moment frames
+  label C.7_ordinary_rc_moment_frame | C.7 Ordinary reinforced concrete moment frames
+  label C.8_composite_smf | C.8 Steel and concrete composite special moment frames
+  label C.9_composite_imf | C.9 Steel and concrete composite intermediate moment frames
+  label C.10_composite_pr_moment_frame | C.10 Steel and concrete composite partially restrained moment frames
+  label C.11_composite_omf | C.11 Steel and concrete composite ordinary moment frames
+  label C.12_cfs_special_bolted_moment_frame | C.12 Cold-formed steel special bolted moment frames
+  label D.1_dual_smf_steel_ebf | D.1 Steel eccentrically braced frames
+  label D.2_dual_smf_steel_scbf | D.2 Steel special concentrically braced frames
+  label D.3_dual_smf_special_rc_shear_wall | D.3 Special reinforced concrete shear walls
+  label D.4_dual_smf_ordinary_rc_shear_wall | D.4 Ordinary reinforced concrete shear walls
+  label D.5_dual_smf_composite_ebf | D.5 Steel and concrete composite eccentrically braced frames
+  label D.6_dual_smf_composite_scbf | D.6 Steel and concrete composite special concentrically braced frames
+  label D.7_dual_smf_composite_plate_shear_wall | D.7 Steel and concrete composite plate shear walls
+  label D.8_dual_smf_composite_special_shear_wall | D.8 Steel and concrete composite special shear walls
+  label D.9_dual_smf_composite_ordinary_shear_wall | D.9 Steel and concrete composite ordinary shear walls
+  label D.10_dual_smf_special_reinforced_masonry_shear_wall | D.10 Special reinforced masonry shear walls
+  label D.11_dual_smf_intermediate_reinforced_masonry_shear_wall | D.11 Intermediate reinforced masonry shear walls
+  label D.12_dual_smf_steel_brbf | D.12 Steel buckling-restrained braced frames
+  label D.13_dual_smf_steel_special_plate_shear_wall | D.13 Steel special plate shear walls
+  label E.1_dual_imf_steel_scbf | E.1 Steel special concentrically braced frames
+  label E.2_dual_imf_special_rc_shear_wall | E.2 Special reinforced concrete shear walls
+  label E.3_dual_imf_ordinary_reinforced_masonry_shear_wall | E.3 Ordinary reinforced masonry shear walls
+  label E.4_dual_imf_intermediate_reinforced_masonry_shear_wall | E.4 Intermediate reinforced masonry shear walls
+  label E.5_dual_imf_composite_scbf | E.5 Steel and concrete composite special concentrically braced frames
+  label E.6_dual_imf_composite_ordinary_braced_frame | E.6 Steel and concrete composite ordinary braced frames
+  label E.7_dual_imf_composite_ordinary_shear_wall | E.7 Steel and concrete composite ordinary shear walls
+  label E.8_dual_imf_ordinary_rc_shear_wall | E.8 Ordinary reinforced concrete shear walls
+  label F.1_interactive_ordinary_rc_frame_and_wall | F.1 Shear wall-frame interactive system with ordinary reinforced concrete moment frames and ordinary reinforced concrete shear walls
+  label G.1_steel_special_cantilever_column | G.1 Steel special cantilever column systems
+  label G.2_steel_ordinary_cantilever_column | G.2 Steel ordinary cantilever column systems
+  label G.3_special_rc_cantilever_column | G.3 Special reinforced concrete moment frames (cantilever columns)
+  label G.4_intermediate_rc_cantilever_column | G.4 Intermediate reinforced concrete moment frames (cantilever columns)
+  label G.5_ordinary_rc_cantilever_column | G.5 Ordinary reinforced concrete moment frames (cantilever columns)
+  label G.6_timber_cantilever_column | G.6 Timber frames (cantilever columns)
+  label H.1_steel_not_detailed_for_seismic | H.1 Steel systems not specifically detailed for seismic resistance, excluding cantilever column systems
+  label A.19_clt_shear_wall | A.19 Cross-laminated timber shear walls
+  label A.20_clt_shear_wall_high_aspect_panels | A.20 Cross-laminated timber shear walls with high-aspect-ratio panels only
+
+criterion roof_framing
+  name Roof framing
+  group framing
+  pick
+  default wood_trusses
+  option wood_trusses | Wood trusses
+  option wood_rafters | Wood rafters
+  option wood_i_joists | Wood I-joists
+  option cfs_trusses | Cold-formed steel trusses
+  option steel_joists | Steel joists and deck
+  option concrete_slab | Concrete slab
+
+criterion floor_framing
+  name Floor framing
+  group framing
+  pick
+  default wood_i_joists
+  option wood_i_joists | Wood I-joists
+  option sawn_joists | Sawn lumber joists
+  option floor_trusses | Open-web wood floor trusses
+  option cfs_joists | Cold-formed steel joists
+  option composite_deck | Steel beams with composite deck
+  option concrete_slab | Elevated concrete slab
+  option none | None (slab on grade only)
+
+criterion foundation
+  name Foundation
+  group framing
+  pick
+  default stem_wall_footing
+  option stem_wall_footing | Stem walls on strip footings
+  option icf_wall_footing | ICF walls on strip footings
+  option spread_footings | Spread and strip footings
+  option mat | Mat
+  option slab_on_grade | Thickened-edge slab on grade
+  option piers | Drilled piers or piles

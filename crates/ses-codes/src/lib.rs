@@ -46,6 +46,7 @@ pub mod ids;
 pub mod library;
 pub mod master;
 pub mod outline;
+pub mod picks;
 pub mod registry;
 pub mod resolve;
 pub mod store;

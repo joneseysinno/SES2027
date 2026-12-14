@@ -24,6 +24,10 @@
       "building": {
         "blocks": []
       },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
       "code": "ibc",
       "materials": {
         "concrete_fc_psi": 2500.0,

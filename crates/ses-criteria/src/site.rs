@@ -9,7 +9,9 @@ use ses_check::CalcError;
 /// Legacy single-sheet id; routes redirect to [`SITE_ID`].
 pub const ID: &str = "design_criteria";
 /// 4 (2026-12-05): seismic weight table as psf × area per part, with engineer-added components.
-pub const VERSION: u32 = 4;
+/// 5 (2026-12-14): Building criteria (ADR 0047); Ω0 takes Table 12.2-1
+/// footnote g when every diaphragm is flexible (wood default: 3 -> 2.5).
+pub const VERSION: u32 = 5;
 
 pub const SITE_ID: &str = "site_criteria";
 pub const SEISMIC_ID: &str = "seismic_criteria";
@@ -19,6 +21,10 @@ pub const WIND_BUILDING_ID: &str = "wind_building_criteria";
 pub const BUILDING_LOADS_ID: &str = "building_loads";
 /// Building geometry (blocks and roofs) the building sheets draw from.
 pub const GEOMETRY_ID: &str = "building_geometry";
+/// Project-wide building criteria (ADR 0047): diaphragms, the seismic
+/// system, stories, occupancy, framing. Replaces Building geometry as the
+/// criteria sheet; geometry is drawn in Drafting.
+pub const BUILDING_CRITERIA_ID: &str = "building_criteria";
 /// Seismic forces on the building (ELF 12.8, simplified 12.14).
 pub const SEISMIC_BUILDING_ID: &str = "seismic_building";
 
@@ -31,6 +37,7 @@ pub const CRITERIA_SHEET_IDS: &[&str] = &[
     WIND_BUILDING_ID,
     BUILDING_LOADS_ID,
     GEOMETRY_ID,
+    BUILDING_CRITERIA_ID,
     SEISMIC_BUILDING_ID,
 ];
 
@@ -550,6 +557,10 @@ pub struct DesignCriteria {
     /// System, procedure and weight sources for the seismic building sheet.
     #[serde(default)]
     pub seismic_building: crate::seismic_building::SeismicBuildingCriteria,
+    /// Project-wide building criteria (ADR 0047): diaphragms, system,
+    /// stories, occupancy, framing. Picks are stored as edges.
+    #[serde(default)]
+    pub building_criteria: crate::building_criteria::BuildingCriteria,
 }
 
 impl Default for DesignCriteria {
@@ -569,6 +580,7 @@ impl Default for DesignCriteria {
             rain_ice: crate::soil::RainIceCriteria::default(),
             building: crate::geometry::BuildingGeometry::default(),
             seismic_building: Default::default(),
+            building_criteria: Default::default(),
         }
     }
 }

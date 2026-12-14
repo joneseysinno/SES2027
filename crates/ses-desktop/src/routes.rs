@@ -9,7 +9,8 @@ use ses_ui::{
     use_route_path,
 };
 use suite_analysis_ui::{
-    AnalysisPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage, EngineeringTree,
+    AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage, CodeLibraryPage,
+    EngineeringTree,
     ProjectCalculatorPage, ProjectEngineeringPage, ProjectRunPage, RunPage,
     provide_analysis_tree_tick, provide_history_open, provide_history_restore,
 };
@@ -82,6 +83,8 @@ pub enum Route {
                 ProjectCalculatorPage { id: String, calculator: String },
                 #[route("/drafting")]
                 ProjectDraftingPage { id: String },
+                #[route("/drafting/parts")]
+                BuildingPartsPage { id: String },
                 #[route("/accounting")]
                 AccountingPage { id: String },
                 #[layout(ProjectBillingLayout)]
@@ -304,6 +307,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/projects/p1/engineering/crane-pad"),
             Ok(Route::ProjectCalculatorPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/drafting/parts"),
+            Ok(Route::BuildingPartsPage { .. })
         ));
         assert!(matches!(
             Route::from_str("/projects/p1/billing"),

@@ -1,6 +1,6 @@
 {
   "method": "snow_criteria",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -36,6 +36,10 @@
           "y": 0.0
         }
       ]
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
     },
     "code": "ibc",
     "materials": {
@@ -238,7 +242,7 @@
               "concept": null,
               "key": "roof/b1/theta",
               "label": "Roof slope",
-              "source": "Building geometry",
+              "source": "Drafting",
               "symbol": "θ",
               "text": null,
               "unit": "deg",
@@ -320,7 +324,7 @@
               "concept": null,
               "key": "roof/b2/theta",
               "label": "Roof slope",
-              "source": "Building geometry",
+              "source": "Drafting",
               "symbol": "θ",
               "text": null,
               "unit": "deg",

@@ -1,0 +1,335 @@
+{
+  "method": "building_criteria",
+  "version": "5.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": []
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "seismic": {
+      "pgam": 0.6,
+      "request_url": "",
+      "response_date": "",
+      "s1": 0.6,
+      "sd1": 0.6,
+      "sdc": "D",
+      "sds": 1.0,
+      "sm1": 0.9,
+      "sms": 1.5,
+      "ss": 1.5,
+      "t0": 0.12,
+      "tl": 8.0,
+      "ts": 0.6
+    },
+    "seismic_building": {
+      "components": [],
+      "floor_surface": null,
+      "period_structure": "all_other",
+      "rho": null,
+      "system": "A.15_light_frame_wood_wsp",
+      "use_simplified": false,
+      "wall_surface": null
+    },
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {
+      "cc_area_ft2": 10.0,
+      "enclosure": "enclosed",
+      "method": "auto"
+    },
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "notes": [],
+      "pods": [
+        {
+          "id": "building",
+          "lines": [
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "302.1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "building/occupancy",
+              "label": "Occupancy group",
+              "source": "default",
+              "symbol": "",
+              "text": "R-3 Residential (one- and two-family, IRC scope)",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "Table 601",
+                "verify": false
+              },
+              "concept": null,
+              "key": "building/construction_type",
+              "label": "Construction type",
+              "source": "default",
+              "symbol": "",
+              "text": "V-B",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "IBC 2024",
+                "key": "ibc-2024",
+                "loc": "1604.5",
+                "verify": false
+              },
+              "concept": null,
+              "key": "building/risk_category",
+              "label": "Risk Category",
+              "source": "entered",
+              "symbol": "",
+              "text": "II",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Building"
+        },
+        {
+          "id": "diaphragms",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.3.1.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "building/roof_diaphragm",
+              "label": "Roof diaphragm",
+              "source": "default",
+              "symbol": "",
+              "text": "Flexible",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.3.1.1",
+                "verify": true
+              },
+              "concept": null,
+              "key": "building/floor_diaphragm",
+              "label": "Floor diaphragms",
+              "source": "default",
+              "symbol": "",
+              "text": "Flexible",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [
+            "Flexible: story shear goes to each wall line by tributary area; accidental torsion (12.8.4.2) is not required for it.",
+            "Every diaphragm is flexible, so Table 12.2-1 footnote g applies: Ω0 of 2-1/2 or more is reduced by 1/2."
+          ],
+          "title": "Diaphragms"
+        },
+        {
+          "id": "lateral",
+          "lines": [
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "building/seismic_system",
+              "label": "Seismic force-resisting system",
+              "source": "entered",
+              "symbol": "",
+              "text": "A.15 Light-frame (wood) walls sheathed with wood structural panels rated for shear resistance",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": "seismic.r",
+              "key": "seismic_building/r",
+              "label": "Response modification coefficient",
+              "source": "Table 12.2-1",
+              "symbol": "R",
+              "text": null,
+              "unit": "",
+              "value": 6.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": "seismic.omega0",
+              "key": "seismic_building/omega0",
+              "label": "Overstrength factor",
+              "source": "Table 12.2-1, 3 less 1/2 (footnote g)",
+              "symbol": "Ω0",
+              "text": null,
+              "unit": "",
+              "value": 2.5
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": "seismic.cd",
+              "key": "seismic_building/cd",
+              "label": "Deflection amplification factor",
+              "source": "Table 12.2-1",
+              "symbol": "Cd",
+              "text": null,
+              "unit": "",
+              "value": 4.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "Table 12.2-1",
+                "verify": true
+              },
+              "concept": "seismic.height_limit",
+              "key": "building/height_limit",
+              "label": "Height limit, SDC D",
+              "source": "Table 12.2-1",
+              "symbol": "",
+              "text": null,
+              "unit": "ft",
+              "value": 65.0
+            }
+          ],
+          "notes": [
+            "ASCE 7-22 Table 12.2-1 row A.15_light_frame_wood_wsp is flagged to check against the printed code."
+          ],
+          "title": "Seismic force-resisting system"
+        },
+        {
+          "id": "framing",
+          "lines": [
+            {
+              "cite": null,
+              "concept": null,
+              "key": "building/roof_framing",
+              "label": "Roof framing",
+              "source": "default",
+              "symbol": "",
+              "text": "Wood trusses",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "building/floor_framing",
+              "label": "Floor framing",
+              "source": "default",
+              "symbol": "",
+              "text": "Wood I-joists",
+              "unit": "",
+              "value": null
+            },
+            {
+              "cite": null,
+              "concept": null,
+              "key": "building/foundation",
+              "label": "Foundation",
+              "source": "default",
+              "symbol": "",
+              "text": "Stem walls on strip footings",
+              "unit": "",
+              "value": null
+            }
+          ],
+          "notes": [],
+          "title": "Framing and foundation"
+        },
+        {
+          "id": "geometry",
+          "lines": [],
+          "notes": [
+            "No building drawn yet. Draw it in Drafting; the sheets read it from there."
+          ],
+          "title": "Geometry (from Drafting)"
+        }
+      ],
+      "problems": []
+    },
+    "governing": []
+  }
+}

@@ -340,6 +340,15 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             heavy.loads[0].kips = 25.0;
             out.push(Case::new("twelve_inch_two_curtains", to(heavy)));
         }
+        "building_criteria" => {
+            // SDC D, light-frame wood with flexible diaphragms: footnote g.
+            out.push(Case::new("sdc_d_wood_flexible", sdc_d()));
+            let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();
+            c.building_criteria.picks.insert("roof_diaphragm".into(), "rigid".into());
+            c.building_criteria.picks.insert("seismic_system".into(), "A.2_ordinary_rc_shear_wall".into());
+            c.building_criteria.numbers.insert("stories".into(), 2.0);
+            out.push(Case::new("sdc_d_ordinary_concrete_not_permitted", to(c)));
+        }
         "building_geometry" => {
             let mut c = DesignCriteria::default();
             let flat = |id: &str, x: f64, len: f64, eave: f64| ses_criteria::Block {

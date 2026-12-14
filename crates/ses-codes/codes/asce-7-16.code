@@ -66,6 +66,11 @@ sym hn hn seismic.hn
 sym Rsys R[12] seismic.r
 sym Omega0 Ω0 seismic.omega0
 sym Cd Cd seismic.cd
+sym hB hn,max(B) seismic.height_limit
+sym hC hn,max(C) seismic.height_limit
+sym hD hn,max(D) seismic.height_limit
+sym hE hn,max(E) seismic.height_limit
+sym hF hn,max(F) seismic.height_limit
 sym CsE Cs[12] seismic.cs
 sym V V[12] seismic.base_shear
 sym W W[12] seismic.weight
@@ -477,14 +482,102 @@ tab 11.8-1 | Site coefficient FPGA ?
 ch 12 | Seismic design requirements for building structures
 sec 12.2 | Structural system selection
 tab 12.2-1 | Design coefficients and factors for seismic force-resisting systems
-  lookup system -> Rsys Omega0 Cd
-  row A.1_special_rc_shear_wall | 5 2.5 5
-  row A.2_ordinary_rc_shear_wall | 4 2.5 4
-  row A.15_light_frame_wood_wsp | 6.5 3 4
-  row A.16_light_frame_cfs_wsp | 6.5 3 4?
-  row A.17_light_frame_other_sheathing | 2 2.5 2
-  note A.17 is light-frame walls with shear panels of all other materials; verify the row numbers
+  lookup system -> Rsys Omega0 Cd hB hC hD hE hF
+  row A.1_special_rc_shear_wall | 5 2.5 5 - - 160 160 100
+  row A.2_ordinary_rc_shear_wall | 4 2.5 4 - - 0 0 0
+  row A.3_detailed_plain_concrete_shear_wall | 2 2.5 2 - 0 0 0 0
+  row A.4_ordinary_plain_concrete_shear_wall | 1.5 2.5 1.5 - 0 0 0 0
+  row A.5_intermediate_precast_shear_wall | 4? 2.5 4 - - 40 40 40
+  row A.6_ordinary_precast_shear_wall | 3 2.5 3 - 0 0 0 0
+  row A.7_special_reinforced_masonry_shear_wall | 5 2.5 3.5 - - 160 160 100
+  row A.8_intermediate_reinforced_masonry_shear_wall | 3.5 2.5 2.25 - - 0 0 0
+  row A.9_ordinary_reinforced_masonry_shear_wall | 2 2.5 1.75 - 160 0 0 0
+  row A.10_detailed_plain_masonry_shear_wall | 2 2.5 1.75 - 0 0 0 0
+  row A.11_ordinary_plain_masonry_shear_wall | 1.5 2.5 1.25 - 0 0 0 0
+  row A.12_prestressed_masonry_shear_wall | 1.5 2.5 1.75 - 0 0 0 0
+  row A.13_ordinary_reinforced_aac_masonry_shear_wall | 2? 2.5 2 - 35 0 0 0
+  row A.14_ordinary_plain_aac_masonry_shear_wall | 1.5? 2.5 1.5 - 0 0 0 0
+  row A.15_light_frame_wood_wsp | 6.5 3 4 - - 65 65 65
+  row A.16_light_frame_cfs_wsp | 6.5? 3 4 - - 65 65 65
+  row A.17_light_frame_other_sheathing | 2 2.5 2 - - 35 0 0
+  row A.18_light_frame_cfs_flat_strap | 4? 2 3.5 - - 65 65 65
+  row B.1_steel_ebf | 8 2 4 - - 160 160 100
+  row B.2_steel_scbf | 6 2 5 - - 160 160 100
+  row B.3_steel_ocbf | 3.25? 2 3.25 - - 35 35 0
+  row B.4_special_rc_shear_wall | 6 2.5 5 - - 160 160 100
+  row B.5_ordinary_rc_shear_wall | 5 2.5 4.5 - - 0 0 0
+  row B.6_detailed_plain_concrete_shear_wall | 2 2.5 2 - 0 0 0 0
+  row B.7_ordinary_plain_concrete_shear_wall | 1.5 2.5 1.5 - 0 0 0 0
+  row B.8_intermediate_precast_shear_wall | 5? 2.5 4.5 - - 40 40 40
+  row B.9_ordinary_precast_shear_wall | 4 2.5 4 - 0 0 0 0
+  row B.10_composite_ebf | 8 2.5 4 - - 160 160 100
+  row B.11_composite_scbf | 5 2 4.5 - - 160 160 100
+  row B.12_composite_ordinary_braced_frame | 3 2 3 - - 0 0 0
+  row B.13_composite_plate_shear_wall | 6.5 2.5 5.5 - - 160 160 100
+  row B.14_composite_special_shear_wall | 6 2.5 5 - - 160 160 100
+  row B.15_composite_ordinary_shear_wall | 5 2.5 4.5 - - 0 0 0
+  row B.16_special_reinforced_masonry_shear_wall | 5.5 2.5 4 - - 160 160 100
+  row B.17_intermediate_reinforced_masonry_shear_wall | 4 2.5 4 - - 0 0 0
+  row B.18_ordinary_reinforced_masonry_shear_wall | 2 2.5 2 - 160 0 0 0
+  row B.19_detailed_plain_masonry_shear_wall | 2 2.5 2 - 0 0 0 0
+  row B.20_ordinary_plain_masonry_shear_wall | 1.5 2.5 1.25 - 0 0 0 0
+  row B.21_prestressed_masonry_shear_wall | 1.5 2.5 1.75 - 0 0 0 0
+  row B.22_light_frame_wood_wsp | 7 2.5 4.5 - - 65 65 65
+  row B.23_light_frame_cfs_wsp | 7 2.5 4.5 - - 65 65 65
+  row B.24_light_frame_other_sheathing | 2.5 2.5 2.5 - - 35 0 0
+  row B.25_steel_brbf | 8 2.5 5 - - 160 160 100
+  row B.26_steel_special_plate_shear_wall | 7 2 6 - - 160 160 100
+  row C.1_steel_smf | 8 3 5.5 - - - - -
+  row C.2_steel_stmf | 7? 3 5.5 - - 160 100 0
+  row C.3_steel_imf | 4.5? 3 4 - - 35 0 0
+  row C.4_steel_omf | 3.5? 3 3 - - 0 0 0
+  row C.5_special_rc_moment_frame | 8 3 5.5 - - - - -
+  row C.6_intermediate_rc_moment_frame | 5 3 4.5 - - 0 0 0
+  row C.7_ordinary_rc_moment_frame | 3 3 2.5 - 0 0 0 0
+  row C.8_composite_smf | 8 3 5.5 - - - - -
+  row C.9_composite_imf | 5 3 4.5 - - 0 0 0
+  row C.10_composite_pr_moment_frame | 6? 3 5.5 160 160 100 0 0
+  row C.11_composite_omf | 3 3 2.5 - 0 0 0 0
+  row C.12_cfs_special_bolted_moment_frame | 3.5? 3 3.5 35 35 35 35 35
+  row D.1_dual_smf_steel_ebf | 8 2.5 4 - - - - -
+  row D.2_dual_smf_steel_scbf | 7 2.5 5.5 - - - - -
+  row D.3_dual_smf_special_rc_shear_wall | 7 2.5 5.5 - - - - -
+  row D.4_dual_smf_ordinary_rc_shear_wall | 6 2.5 5 - - 0 0 0
+  row D.5_dual_smf_composite_ebf | 8 2.5 4 - - - - -
+  row D.6_dual_smf_composite_scbf | 6 2.5 5 - - - - -
+  row D.7_dual_smf_composite_plate_shear_wall | 7.5 2.5 6 - - - - -
+  row D.8_dual_smf_composite_special_shear_wall | 7 2.5 6 - - - - -
+  row D.9_dual_smf_composite_ordinary_shear_wall | 6 2.5 5 - - 0 0 0
+  row D.10_dual_smf_special_reinforced_masonry_shear_wall | 5.5? 3 5 - - - - -
+  row D.11_dual_smf_intermediate_reinforced_masonry_shear_wall | 4? 3 3.5 - - 0 0 0
+  row D.12_dual_smf_steel_brbf | 8 2.5 5 - - - - -
+  row D.13_dual_smf_steel_special_plate_shear_wall | 8 2.5 6.5 - - - - -
+  row E.1_dual_imf_steel_scbf | 6? 2.5 5 - - 35 0 0
+  row E.2_dual_imf_special_rc_shear_wall | 6.5? 2.5 5 - - 160 100 100
+  row E.3_dual_imf_ordinary_reinforced_masonry_shear_wall | 3? 3 2.5 - 160 0 0 0
+  row E.4_dual_imf_intermediate_reinforced_masonry_shear_wall | 3.5? 3 3 - - 0 0 0
+  row E.5_dual_imf_composite_scbf | 5.5? 2.5 4.5 - - 160 100 0
+  row E.6_dual_imf_composite_ordinary_braced_frame | 3.5? 2.5 3 - - 0 0 0
+  row E.7_dual_imf_composite_ordinary_shear_wall | 5? 3 4.5 - - 0 0 0
+  row E.8_dual_imf_ordinary_rc_shear_wall | 5.5? 2.5 4.5 - - 0 0 0
+  row F.1_interactive_ordinary_rc_frame_and_wall | 4.5 2.5 4 - 0 0 0 0
+  row G.1_steel_special_cantilever_column | 2.5 1.25 2.5 35 35 35 35 35
+  row G.2_steel_ordinary_cantilever_column | 1.25 1.25 1.25 35 35 0 0 0
+  row G.3_special_rc_cantilever_column | 2.5 1.25 2.5 35 35 35 35 35
+  row G.4_intermediate_rc_cantilever_column | 1.5 1.25 1.5 35 35 0 0 0
+  row G.5_ordinary_rc_cantilever_column | 1 1.25 1 35 0 0 0 0
+  row G.6_timber_cantilever_column | 1.5? 1.5 1.5 35 35 35 0 0
+  row H.1_steel_not_detailed_for_seismic | 3 3 3 - - 0 0 0
+  note Heights in ft per SDC B..F: '-' is NL (not limited), 0 is NP (not permitted). Footnotes (e.g. 12.2.5.4 increased limits, g: Ω0 less 0.5 with flexible diaphragms) are applied by the sheets, not the table.
 sec 12.3 | Diaphragm flexibility, configuration irregularities, and redundancy
+sec 12.3.1 | Diaphragm flexibility ?
+  note diaphragms not idealized flexible or rigid are modelled semirigid, with their stiffness
+sec 12.3.1.1 | Flexible diaphragm condition ?
+  note light-frame wood structural panel diaphragms may be idealized flexible where topping is at most 1-1/2 in nonstructural concrete and each line of vertical elements meets the allowable story drift
+sec 12.3.1.2 | Rigid diaphragm condition ?
+  note concrete slab or concrete-filled metal deck diaphragms with span-to-depth of 3 or less and no horizontal irregularities
+sec 12.3.1.3 | Calculated flexible diaphragm condition ?
+  note flexible where the computed maximum diaphragm deflection is more than two times the average story drift of adjoining vertical elements
 sec 12.3.4 | Redundancy
 sec 12.4 | Seismic load effects and combinations
 sec 12.4.2 | Seismic load effect

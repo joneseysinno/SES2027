@@ -9,6 +9,13 @@ sym qlat lateral soil.lateral_bearing
 sym mu μ soil.friction
 sym SF SF stability.sf
 
+ch 2 | Definitions
+sec 202 | Definitions
+  note story above grade plane: a story whose finished floor surface is entirely above grade plane, or meets the 6 ft / 12 ft rules
+ch 3 | Occupancy classification and use
+sec 302.1 | Occupancy classification
+ch 6 | Types of construction
+tab 601 | Fire-resistance rating requirements for building elements
 ch 16 | Structural design
 sec 1604.5 | Risk category
 sec 1605 | Load combinations

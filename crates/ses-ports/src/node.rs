@@ -231,8 +231,19 @@ pub mod spaces {
     pub const TYPE_DEF: SpaceDecl = SpaceDecl::new(47, "type_def");
 
     // Roles of a type: one content-addressed node per (type, role name),
-    // tied by `type.role`. Do not `alloc_node`. Next free id: 49.
+    // tied by `type.role`. Do not `alloc_node`.
     pub const TYPE_ROLE: SpaceDecl = SpaceDecl::new(48, "type_role");
+
+    // Criteria library (ADR 0047): one content-addressed node per criterion
+    // and per option (`criteria/building.criteria`, or a code-table row),
+    // tied by `criterion.option`. Do not `alloc_node`.
+    pub const CRITERIA_LIBRARY: SpaceDecl = SpaceDecl::new(49, "criteria_library");
+
+    // A project's pick (ADR 0047): one content-addressed node per (owner,
+    // criterion); `pick.of` to the owner, `pick.is` to the chosen option.
+    // Its version moves when the pick does, so linked calcs go stale.
+    // Do not `alloc_node`. Next free id: 51.
+    pub const CRITERIA_PICK: SpaceDecl = SpaceDecl::new(50, "criteria_pick");
 }
 
 #[cfg(test)]

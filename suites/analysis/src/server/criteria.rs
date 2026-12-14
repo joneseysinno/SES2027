@@ -60,6 +60,10 @@ struct CriteriaRec {
     rain_ice: ses_criteria::RainIceCriteria,
     #[serde(default)]
     seismic_building: ses_criteria::SeismicBuildingCriteria,
+    /// Counts and numbers of Building criteria (ADR 0047). Its picks are
+    /// `pick.is` edges, not fields.
+    #[serde(default)]
+    building_numbers: std::collections::BTreeMap<String, f64>,
     author: NodeRef,
     updated_at: i64,
 }
@@ -190,6 +194,10 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         rain_ice: rec.rain_ice,
         building: Default::default(),
         seismic_building: rec.seismic_building,
+        building_criteria: ses_criteria::BuildingCriteria {
+            picks: Default::default(),
+            numbers: rec.building_numbers,
+        },
     }
 }
 
@@ -1016,7 +1024,53 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     let surfaces = load_surfaces(graph, &node)?;
     let mut criteria = criteria_from_rec(rec, surfaces);
     criteria.building = load_blocks(graph, &node)?;
+    // Picks are the project's own (`pick.of`), not the criteria record's.
+    for p in ses_codes::picks::picks_of(graph, &project)? {
+        if !p.by_default {
+            criteria.building_criteria.picks.insert(p.criterion, p.option);
+        }
+    }
     Ok(criteria)
+}
+
+/// Ops that make the project's pick nodes match `criteria` (ADR 0047):
+/// every pick criterion of the library, chosen or by default, as a
+/// `pick.is` edge to its option's library node. The seismic system an
+/// older seismic sheet saved counts as chosen.
+pub(crate) fn pick_ops(graph: &dyn Graph, project: NodeRef, criteria: &DesignCriteria) -> SesResult<Vec<Op>> {
+    use ses_criteria::definitions::{Answer, library};
+    let lib = library();
+    let wanted = with_frame(graph, criteria, |frame| {
+        let mut wanted = Vec::new();
+        for def in lib.criteria.iter().filter(|d| d.answer == Answer::Pick) {
+            let chosen = criteria.building_criteria.picks.get(&def.id).cloned();
+            let (option, by_default) = match chosen {
+                Some(o) => (o, false),
+                None if def.id == ses_criteria::building_criteria::ids::SEISMIC_SYSTEM => {
+                    (criteria.seismic_system(), false)
+                }
+                None => match &def.default {
+                    Some(d) => (d.clone(), true),
+                    None => continue,
+                },
+            };
+            let cites = def
+                .cite_of(&option)
+                .and_then(|r| r.cite(frame))
+                .map(|c| vec![ses_codes::ids::provision(&c.edition, &c.loc)])
+                .unwrap_or_default();
+            wanted.push(ses_codes::picks::WantedPick {
+                criterion: def.id.clone(),
+                criterion_label: def.name.clone(),
+                option_label: def.label_of(&option),
+                option,
+                by_default,
+                cites,
+            });
+        }
+        wanted
+    })?;
+    Ok(ses_codes::picks::sync_picks(graph, project, &wanted)?)
 }
 
 /// Ops that make the project's shared value nodes match `criteria`, each
@@ -1090,6 +1144,7 @@ pub(crate) fn value_ops(
         project,
         criteria.adoption.bundle(),
     )?);
+    ops.extend(pick_ops(graph, project, criteria)?);
     Ok(ops)
 }
 
@@ -1112,6 +1167,43 @@ pub(crate) fn with_frame<R>(
         None => ses_criteria::Frame::for_site(adoption, &criteria.site),
     };
     Ok(f(&frame))
+}
+
+/// Building criteria answers must name the library's criteria and options
+/// (ADR 0047); counts are whole numbers of at least one.
+fn check_building_criteria(graph: &dyn Graph, c: &DesignCriteria) -> SesResult<()> {
+    use ses_criteria::definitions::{Answer, library};
+    let lib = library();
+    with_frame(graph, c, |frame| {
+        for (id, option) in &c.building_criteria.picks {
+            let def = lib
+                .criterion(id)
+                .filter(|d| d.answer == Answer::Pick)
+                .ok_or_else(|| SesError::Invalid(format!("There is no building criterion '{id}' to pick.")))?;
+            if !def.options_in(frame).iter().any(|o| &o.id == option) {
+                return Err(SesError::Invalid(format!(
+                    "{} has no option '{option}' in {}.",
+                    def.name,
+                    c.adoption.base().bundle()
+                )));
+            }
+        }
+        for (id, v) in &c.building_criteria.numbers {
+            let def = lib
+                .criterion(id)
+                .filter(|d| d.answer != Answer::Pick)
+                .ok_or_else(|| SesError::Invalid(format!("There is no building criterion '{id}' to enter.")))?;
+            let whole = def.answer == Answer::Count;
+            if !v.is_finite() || *v < 0.0 || (whole && (*v < 1.0 || v.fract() != 0.0)) {
+                return Err(SesError::Invalid(format!(
+                    "{} must be {}.",
+                    def.name,
+                    if whole { "a whole number of at least 1" } else { "zero or more" }
+                )));
+            }
+        }
+        Ok(())
+    })?
 }
 
 /// Numbers that must be finite and not negative when entered.
@@ -1374,6 +1466,8 @@ impl AnalysisService {
             }
         }
 
+        check_building_criteria(self.graph.as_ref(), &body.criteria)?;
+
         let previous = self.graph.follow(&project, kinds::CRITERIA, "criteria")?;
 
         let revision = current.revision.saturating_add(1);
@@ -1403,6 +1497,7 @@ impl AnalysisService {
                         soil: body.criteria.soil.clone(),
                         rain_ice: body.criteria.rain_ice.clone(),
                         seismic_building: body.criteria.seismic_building.clone(),
+                        building_numbers: body.criteria.building_criteria.numbers.clone(),
                         author: p.person,
                         updated_at: now,
                     };
@@ -1444,6 +1539,7 @@ impl AnalysisService {
             soil: body.criteria.soil.clone(),
             rain_ice: body.criteria.rain_ice.clone(),
             seismic_building: body.criteria.seismic_building.clone(),
+                        building_numbers: body.criteria.building_criteria.numbers.clone(),
             author: p.person,
             updated_at: now,
         };

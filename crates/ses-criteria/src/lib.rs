@@ -1,6 +1,8 @@
 //! IBC / IRC / ASCE 7 design criteria and load combinations.
 
+pub mod building_criteria;
 pub mod combinations;
+pub mod definitions;
 pub mod frame;
 pub mod geometry;
 pub mod parts;
@@ -27,7 +29,7 @@ pub use site::{
     evaluate_design_criteria, evaluate_seismic, evaluate_site, evaluate_snow, evaluate_snow_in,
     evaluate_wind_site,
     validate_seismic, validate_site, validate_snow, validate_wind_site, BUILDING_LOADS_ID,
-    CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
+    BUILDING_CRITERIA_ID, CRITERIA_SHEET_IDS, GEOMETRY_ID, SEISMIC_BUILDING_ID, SEISMIC_ID, SITE_ID, SNOW_ID, WIND_BUILDING_ID, WIND_SITE_ID,
     ID as DESIGN_CRITERIA_ID, VERSION as DESIGN_CRITERIA_VERSION,
 };
 pub use loads::{LoadLine, LoadType, MaterialCriteria, SurfaceLoad, default_loads};
@@ -51,3 +53,7 @@ pub use geometry::{
 };
 pub use site_data::{Observation, SiteDataSheet, SiteProposal, Survey, site_data_sheet};
 pub use topo::{Compass, DirectionKzt, Shape, TerrainGrid, TopoResult};
+pub use building_criteria::{
+    BuildingCriteria, BuildingCriteriaSheet, SystemFactors, building_criteria, evaluate_building_criteria,
+    system_factors,
+};
