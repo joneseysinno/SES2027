@@ -57,6 +57,7 @@ impl Method for WoodColumnCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: WoodColumnInput = inputs.parse()?;
+        refresh(&mut input.areas, &inputs);
         refresh(&mut input.axial, &inputs);
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);

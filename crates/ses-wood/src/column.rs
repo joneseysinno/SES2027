@@ -232,7 +232,9 @@ pub struct WoodColumnInput {
     /// Unfactored case loads from the members it supports (a force flow
     /// from drafting fills this), lb.
     pub loads: CaseLoads,
-    /// Tributary areas (psf × width × length) and typed point loads (lb).
+    /// Tributary areas: psf over `width_ft` × `height_ft` (the length).
+    pub areas: Vec<TypedLoad>,
+    /// Point loads typed in or from a diaphragm, lb.
     pub axial: Vec<TypedLoad>,
     /// Add the column's own weight to dead.
     pub self_weight: bool,
@@ -270,7 +272,7 @@ impl Default for WoodColumnInput {
             incised: false,
             base: Base::Concrete,
             loads: CaseLoads::default(),
-            axial: vec![
+            areas: vec![
                 {
                     let mut t = TypedLoad::entered("Roof");
                     t.width_ft = 8.0;
@@ -283,6 +285,7 @@ impl Default for WoodColumnInput {
                     t
                 },
             ],
+            axial: Vec::new(),
             self_weight: true,
             ecc_in: 0.0,
             wind_psf: 0.0,
@@ -770,7 +773,7 @@ fn by_case(i: &WoodColumnInput, sec: &ColumnSection) -> [f64; 6] {
     for (k, case) in LOAD_CASES.iter().enumerate() {
         out[k] += i.loads.axial(*case);
     }
-    for t in &i.axial {
+    for t in i.areas.iter().chain(&i.axial) {
         let len = t.height_ft.unwrap_or(0.0);
         for (k, id) in IDS.iter().enumerate() {
             if let Some(c) = t.amount(id) {
@@ -1231,7 +1234,7 @@ mod tests {
     fn axial(d: f64, l: f64) -> WoodColumnInput {
         let mut t = TypedLoad::entered("P");
         t.cases = vec![CaseAmount::new("dead", d, "lb"), CaseAmount::new("live", l, "lb")];
-        WoodColumnInput { axial: vec![t], self_weight: false, ..WoodColumnInput::default() }
+        WoodColumnInput { areas: vec![], axial: vec![t], self_weight: false, ..WoodColumnInput::default() }
     }
 
     #[test]

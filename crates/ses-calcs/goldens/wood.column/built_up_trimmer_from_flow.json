@@ -2,6 +2,7 @@
   "method": "wood.column",
   "version": "1.0.0",
   "input": {
+    "areas": [],
     "axial": [],
     "base": "spf_plate",
     "depth_in": 3.5,

@@ -207,7 +207,7 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                         CaseLoad::new(LoadCase::Live, 2_800.0, 0.0, 0.0),
                         CaseLoad::new(LoadCase::Snow, 3_100.0, 0.0, 0.0),
                     ]),
-                    axial: vec![],
+                    areas: vec![],
                     ..WoodColumnInput::default()
                 }),
             ));

@@ -91,7 +91,9 @@ pub struct ConcreteColumnInput {
     /// Unfactored case loads from above (a force flow fills this): axial,
     /// shear, and a moment at the top, lb and ft·lb.
     pub loads: CaseLoads,
-    /// Tributary areas (psf × width × length) and typed point loads, lb.
+    /// Tributary areas: psf over `width_ft` × `height_ft` (the length).
+    pub areas: Vec<TypedLoad>,
+    /// Point loads typed in or from a diaphragm, lb.
     pub axial: Vec<TypedLoad>,
     pub self_weight: bool,
     /// End moments by case, ft·lb, about the h direction: a row at x = 0 is
@@ -149,7 +151,8 @@ impl Default for ConcreteColumnInput {
             fc: 2_500.0,
             fy: 60_000.0,
             loads: CaseLoads::default(),
-            axial: vec![floor],
+            areas: vec![floor],
+            axial: Vec::new(),
             self_weight: true,
             moments: vec![top, bottom],
             double_curvature: false,
@@ -593,7 +596,7 @@ fn cases(i: &ConcreteColumnInput, sec: &ColumnSection) -> Cases {
             c.top[k] += l.moment;
         }
     }
-    for t in &i.axial {
+    for t in i.areas.iter().chain(&i.axial) {
         let len = t.height_ft.unwrap_or(0.0);
         for (k, id) in IDS.iter().enumerate() {
             if let Some(a) = t.amount(id) {
@@ -1176,7 +1179,7 @@ mod tests {
     fn plain(fc: f64, d: f64, l: f64) -> ConcreteColumnInput {
         let mut p = TypedLoad::entered("P");
         p.cases = vec![CaseAmount::new("dead", d, "lb"), CaseAmount::new("live", l, "lb")];
-        ConcreteColumnInput { fc, axial: vec![p], moments: vec![], self_weight: false, ..ConcreteColumnInput::default() }
+        ConcreteColumnInput { fc, areas: vec![], axial: vec![p], moments: vec![], self_weight: false, ..ConcreteColumnInput::default() }
     }
 
     #[test]

@@ -217,7 +217,7 @@ pub fn elevation(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     let p_text = r.map(|r| format!("P (D+L) {} lb", n0(r.by_case[0] + r.by_case[1]))).unwrap_or_default();
     items.push(Item::Arrow { id: "ecc".into(), at: [e_ft, h + 0.05 * h], dir: [0.0, -0.15 * h], text: p_text, input: Some("/ecc_in".into()) });
     if i.ecc_in > 0.0 {
-        items.push(note("e", [e_ft / 2.0, h + 0.24 * h], format!("e = {} in", trim(i.ecc_in)), ts, Anchor::Middle));
+        items.push(note("e", [e_ft + 0.1 * h, h + 0.1 * h], format!("e = {} in", trim(i.ecc_in)), ts, Anchor::Start));
     }
     // Wind on the face.
     if i.wind_psf > 0.0 {
@@ -303,7 +303,8 @@ pub fn capacity(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     let sy = |p: f64| p / p_max * ht;
     let ts = 0.28;
     let mut items = vec![line([0.0, 0.0], [wd, 0.0], Stroke::Outline), line([0.0, 0.0], [0.0, ht], Stroke::Outline)];
-    let mut poly = vec![[0.0, 0.0]];
+    // Flat from zero height to the first point: a short post crushes at Fc*.
+    let mut poly = vec![[0.0, 0.0], [0.0, pts.first().map(|p| sy(p.1)).unwrap_or(0.0)]];
     poly.extend(pts.iter().map(|p| [sx(p.0), sy(p.1)]));
     poly.push([sx(h_max), 0.0]);
     items.push(Item::Region { id: "curve".into(), points: poly, fill: Fill::Diagram });
@@ -351,7 +352,7 @@ pub fn loads(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         }
     }
     let mut rows = Vec::new();
-    for t in &i.axial {
+    for t in i.areas.iter().chain(&i.axial) {
         let len = t.height_ft.unwrap_or(0.0);
         let area = if t.cases.iter().any(|c| c.unit == "psf") { format!("{} × {} ft", trim(t.width_ft), trim(len)) } else { "—".into() };
         rows.push(vec![if t.label.is_empty() { "load".into() } else { t.label.clone() }, area]);

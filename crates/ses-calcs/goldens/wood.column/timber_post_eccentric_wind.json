@@ -2,7 +2,7 @@
   "method": "wood.column",
   "version": "1.0.0",
   "input": {
-    "axial": [
+    "areas": [
       {
         "cases": [
           {
@@ -27,6 +27,7 @@
         "width_ft": 8.0
       }
     ],
+    "axial": [],
     "base": "concrete",
     "depth_in": 3.5,
     "ecc_in": 2.0,

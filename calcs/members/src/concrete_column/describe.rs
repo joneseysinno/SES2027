@@ -110,6 +110,15 @@ fn circle(cx: f64, cy: f64, r: f64, n: usize) -> Vec<[f64; 2]> {
     }).collect()
 }
 
+/// 1, 2 or 5 times a power of ten, at least `raw`.
+fn nice_step(raw: f64) -> f64 {
+    if !(raw > 0.0) {
+        return 1.0;
+    }
+    let mag = 10f64.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0].iter().map(|f| f * mag).find(|s| *s >= raw).unwrap_or(10.0 * mag)
+}
+
 fn trim(x: f64) -> String {
     if (x - x.round()).abs() < 1e-9 { format!("{x:.0}") } else { format!("{x:.2}") }
 }
@@ -231,7 +240,7 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
     let sy = move |p: f64| (p - p_bot) / (p_top - p_bot) * ht;
     let mut items = vec![
         Item::Line { a: [0.0, sy(p_bot)], b: [0.0, sy(p_top)], stroke: Stroke::Outline },
-        Item::Line { a: [0.0, sy(0.0)], b: [wd, sy(0.0)], stroke: Stroke::Ground },
+        Item::Line { a: [0.0, sy(0.0)], b: [wd, sy(0.0)], stroke: Stroke::Outline },
     ];
     diagram(&mut items, d, &sx, &sy, true);
     diagram(&mut items, d, &sx, &sy, false);
@@ -257,13 +266,20 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
             format!("{:.0}%", c.ratio.max(c.ratio_weak) * 100.0),
         ]);
     }
-    for k in 0..=4 {
-        let m = m_top * k as f64 / 4.0;
-        items.push(note(&format!("mx{k}"), [sx(m), sy(p_bot) - 0.4], format!("{m:.0}"), ts, Anchor::Middle));
+    let step = nice_step(m_top / 4.0);
+    let mut m = 0.0;
+    while m <= m_top + 1e-9 {
+        items.push(note(&format!("mx{}", (m / step).round()), [sx(m), sy(p_bot) - 0.4], format!("{m:.0}"), ts, Anchor::Middle));
+        m += step;
     }
-    for k in 0..=5 {
-        let p = p_bot + (p_top - p_bot) * k as f64 / 5.0;
-        items.push(note(&format!("py{k}"), [-0.15, sy(p)], format!("{p:.0}"), ts, Anchor::End));
+    let step = nice_step((p_top - p_bot) / 5.0);
+    let mut p = (p_bot / step).ceil() * step;
+    let mut k = 0;
+    while p <= p_top + 1e-9 {
+        let p0 = if p.abs() < 1e-6 { 0.0 } else { p };
+        items.push(note(&format!("py{k}"), [-0.15, sy(p)], format!("{p0:.0}"), ts, Anchor::End));
+        k += 1;
+        p += step;
     }
     items.push(note("xlabel", [wd / 2.0, sy(p_bot) - 0.8], "M, kip·ft (dashed: nominal Mn, Pn; solid: φ)".into(), ts, Anchor::Middle));
     items.push(note("ylabel", [0.0, sy(p_top) + 0.3], "P, kips".into(), ts, Anchor::Start));

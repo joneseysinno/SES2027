@@ -62,6 +62,7 @@ impl Method for ConcreteColumnCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: ConcreteColumnInput = inputs.parse()?;
+        crate::wood_column::refresh(&mut input.areas, &inputs);
         crate::wood_column::refresh(&mut input.axial, &inputs);
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);

@@ -2,7 +2,7 @@
   "method": "concrete.column",
   "version": "1.0.0",
   "input": {
-    "axial": [
+    "areas": [
       {
         "cases": [
           {
@@ -22,6 +22,7 @@
         "width_ft": 20.0
       }
     ],
+    "axial": [],
     "b_in": 14.0,
     "bar": "N6",
     "bars_b": 3.0,
