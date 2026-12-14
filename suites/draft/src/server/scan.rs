@@ -756,6 +756,71 @@ impl DraftService {
         Ok((out, notes))
     }
 
+    /// Add a find a person drew (ADR 0060): an opening in a wall or a floor.
+    /// Its key follows its host's openings (W3.O4), or OP1... in a floor.
+    /// It counts as checked.
+    pub fn add_find(&self, p: &Principal, id: NodeRef, version: Option<u64>, add: crate::scan::AddFind) -> SesResult<ReviewDto> {
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let now_v = self.graph.version(&id)?;
+        if let Some(v) = version
+            && v != now_v
+        {
+            return Err(SesError::Conflict(format!("Someone changed this review since you opened it (revision {now_v}, yours {v}).")));
+        }
+        let paths = self.kind_paths();
+        let kind = ses_system::kind_node(&add.kind);
+        if !paths.contains_key(&kind) {
+            return Err(bad(format!("The kind library has no kind {}.", add.kind)));
+        }
+        let tree = self.scan_tree(id)?;
+        let Some((vn, _, finds)) = tree.iter().find(|(v, _, _)| *v == add.view) else {
+            return Err(SesError::NotFound("That view is not in this drawing set.".into()));
+        };
+        let key = match add.host {
+            Some(h) => {
+                let Some((_, host)) = finds.iter().find(|(n, _)| *n == h) else {
+                    return Err(bad("An opening goes in a wall of the same view."));
+                };
+                let pre = format!("{}.O", host.key);
+                let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix(&pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
+                format!("{pre}{n}")
+            }
+            None => {
+                let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix("OP").and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
+                format!("OP{n}")
+            }
+        };
+        let (shape, numbers) = shape_numbers(&add.shape);
+        let fnode = self.graph.alloc_node(spaces::SCAN_FIND)?;
+        let rec = FindRec {
+            key,
+            confidence: 1000,
+            why: "Added by hand.".into(),
+            shape,
+            numbers,
+            props: vec![Prop { key: "added".into(), value: "true".into() }],
+            status: Status::Confirmed.code(),
+            roles: None,
+            moved: None,
+            set: None,
+        };
+        let mut ops = vec![Op::Expect { node: id, version: now_v }, Op::put_cbor(fnode, &rec)?];
+        ops.push(Op::Link(edge(kinds::FIND, ("find", fnode), ("view", *vn)).attr("order", format!("{:04}", finds.len()))));
+        ops.push(Op::Link(edge(kinds::IS, ("find", fnode), ("kind", kind))));
+        ops.push(Op::Link(edge(kinds::PROPOSED, ("find", fnode), ("kind", kind))));
+        if let Some(h) = add.host {
+            ops.push(Op::Link(edge(kinds::IN, ("find", fnode), ("host", h))));
+        }
+        let mut srec = self.scan_rec(id)?;
+        srec.edits += 1;
+        ops.push(Op::put_cbor(id, &srec)?);
+        self.graph.apply(ops)?;
+        let out = self.review_of(id)?;
+        self.changes.changed(&crate::keys::scan(id), out.revision);
+        Ok(out)
+    }
+
     /// The structural sheets: foundation, floor and roof framing, schedules
     /// (ADR 0052), drawn from the plans and the structural layout as checked.
     pub fn scan_sheets(&self, p: &Principal, id: NodeRef) -> SesResult<Vec<crate::scan::SheetSvg>> {

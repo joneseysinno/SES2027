@@ -930,6 +930,39 @@ fn flight(r: [f64; 4]) -> (bool, f64, f64, f64, f64) {
 }
 
 /// The name a storey's framing plan goes by.
+/// Each joist, truss or rafter of a bay as a single line, the way framing
+/// plans draw them: running along x (`span_x`) or y, `spacing_in` apart,
+/// the first and last on the bay's edges. At most 400.
+pub fn member_lines(r: [f64; 4], span_x: bool, spacing_in: f64) -> Vec<([f64; 2], [f64; 2])> {
+    let s = (spacing_in / 12.0).max(0.25);
+    let (lo, hi) = if span_x { (r[1], r[3]) } else { (r[0], r[2]) };
+    let n = (((hi - lo) / s).floor() as usize).min(399);
+    let mut at: Vec<f64> = (0..=n).map(|i| lo + i as f64 * s).collect();
+    if hi - at.last().copied().unwrap_or(lo) > 0.05 {
+        at.push(hi);
+    }
+    at.into_iter().map(|v| if span_x { ([r[0], v], [r[2], v]) } else { ([v, r[1]], [v, r[3]]) }).collect()
+}
+
+/// Which plan view's framing-above a proposal belongs to: the storey whose
+/// walls carry it. A plan read as a structural plan shows its own walls,
+/// the headers in them and the floor (or roof) framing they hold up: the
+/// main floor plan is the second floor framing plan, the top plan is the
+/// roof framing plan. `None` for footings (the foundation plan, under the
+/// lowest).
+pub fn carried_by(st: &[FrameStorey], plan: &str) -> Option<usize> {
+    if plan == "roof" {
+        return st.len().checked_sub(1);
+    }
+    if let Some(t) = plan.strip_prefix("walls:") {
+        return st.iter().position(|s| s.title == t);
+    }
+    if let Some(t) = plan.strip_prefix("floor:") {
+        return (1..st.len()).find(|&k| floor_name(st, k) == t).map(|k| k - 1);
+    }
+    None
+}
+
 pub fn floor_name(st: &[FrameStorey], k: usize) -> String {
     if st[k].title.is_empty() { format!("Storey {}", k + 1) } else { st[k].title.clone() }
 }

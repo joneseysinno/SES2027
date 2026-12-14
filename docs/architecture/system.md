@@ -292,7 +292,10 @@ roof bays into pieces (`suite_draft::scan::pieces`, with the ASCE 7 Table
 12.3-1 re-entrant corner and opening checks), reads each roof slope off the
 elevations (`ses_plan_read::RoofEdge`, `SetFacts.roofs`) into its own roof
 piece, draws a STAIR FRAMING sheet, builds checked headers and lintels
-inside their walls, and cuts walls' openings in 3D.
+inside their walls, and cuts walls' openings in 3D. ADR 0060 draws each
+plan as the framing plan of what its walls carry (`frame::carried_by`),
+draws joists, trusses and rafters one by one (`frame::member_lines`), and
+lets a person add openings (`POST /scans/{id}/finds`).
 
 ## What a suite does
 

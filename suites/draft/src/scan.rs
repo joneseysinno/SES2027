@@ -209,6 +209,18 @@ impl From<&ses_plan_read::SetFacts> for SetFactsDto {
     }
 }
 
+/// A find a person adds (ADR 0060): an opening the reader missed, in a
+/// wall (`host`) or in a floor. Added finds count as checked.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AddFind {
+    pub view: NodeRef,
+    /// A library kind path ("filler/window", "filler/door", "void/opening").
+    pub kind: String,
+    #[serde(default)]
+    pub host: Option<NodeRef>,
+    pub shape: FindShape,
+}
+
 /// The title of the view that holds the proposed structure.
 pub const LAYOUT_TITLE: &str = "STRUCTURAL LAYOUT (PROPOSED)";
 

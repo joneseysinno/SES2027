@@ -59,6 +59,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/scans/{id}/review", get(get_review).put(save_review))
         .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
+        .route("/scans/{id}/finds", post(add_find))
         .route("/scans/{id}/sheets", get(scan_sheets))
         .route("/scans/{id}/scene", get(scan_scene))
         // The learner (ADR 0058).
@@ -147,6 +148,16 @@ async fn build_scan(
             .map(|(review, notes)| crate::scan::BuildDto { review, notes })
     })
     .await
+}
+
+async fn add_find(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(v): Query<ses_ports::ExpectVersion>,
+    Json(body): Json<crate::scan::AddFind>,
+) -> Result<Json<crate::scan::ReviewDto>, SesError> {
+    blocking(s, move |svc| svc.add_find(&p, id, v.version, body)).await
 }
 
 async fn frame_scan(
