@@ -12,6 +12,7 @@
 mod catalog;
 mod flow;
 mod flowrule;
+mod group;
 mod kind;
 mod kindfile;
 mod level;
@@ -24,13 +25,14 @@ mod vocab;
 
 pub use catalog::{IS_A, builtin, builtin_flow_rules, builtin_types, import, import_seeds, kind_node, load};
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
+pub use group::{Group, GroupRule, Member, Number, Tolerance, group};
 pub use flowrule::{FlowRule, derive_flows, parse_flow_rules};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;
 pub use level::Level;
 pub use place::{I3, M3, Pose, Solved, solve};
 pub use reading::{Read, Reading, read};
-pub use spec::{Feed, Role, Type, ViewQuery, select};
+pub use spec::{Feed, Role, Type, ViewQuery, Worst, select};
 pub use typefile::parse_types;
 pub use thing::{Body, Constraint, Flag, Model, Place, Thing, ThingId};
 pub use vocab::{Legacy, Meaning, legacy, lookup};

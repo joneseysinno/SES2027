@@ -20,6 +20,7 @@ fn role(name: &str, kind: &str, method: Option<&str>) -> Role {
         feeds: vec![Feed {
             input: "/span_ft".into(),
             source: "span".into(),
+            worst: Default::default(),
         }],
     }
 }
@@ -144,7 +145,12 @@ fn applying_a_type_makes_check_slots_and_editing_it_flags_its_users() {
         vec![Expected {
             thing: hdr_node,
             role: "$header".into(),
-            method: "beam".into()
+            method: "beam".into(),
+            feeds: vec![Feed {
+                input: "/span_ft".into(),
+                source: "span".into(),
+                worst: Default::default(),
+            }],
         }]
     );
     assert!(out_of_date(&graph, "wall-2x6-16").unwrap().is_empty());
