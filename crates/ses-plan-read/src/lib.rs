@@ -6,8 +6,13 @@
 
 pub mod pdf;
 pub mod plan;
+pub mod raster;
+pub mod sample;
+pub mod takeoff;
 
-pub use pdf::{Sheet, Stroke, Text, page_count, read_all, read_page};
+pub use pdf::{PlacedImage, Sheet, Stroke, Text, page_count, read_all, read_page};
+pub use raster::{ScanInfo, is_scan, read_all_any, read_page_any};
+pub use takeoff::{Find, Shape, Source, ViewTakeoff, read_takeoff};
 pub use plan::{Layers, OpeningKind, PlanView, PlanWall, Rect, WallOpening, parse_scale, plans};
 
 #[cfg(test)]

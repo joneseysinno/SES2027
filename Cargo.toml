@@ -159,4 +159,7 @@ sha2 = "0.10"
 subtle = "2"
 printpdf = { version = "0.7", default-features = false }
 lopdf = { version = "0.31", default-features = false, features = ["pom_parser"] }
+# Scanned drawings (ses-plan-read raster): page images and CCITT fax pages.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+fax = "0.2"
 

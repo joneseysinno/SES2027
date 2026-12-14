@@ -1,0 +1,528 @@
+//! A takeoff: everything structural read off a drawing set, each item a
+//! **find** with the kind the reader thinks it is, how sure it is and why
+//! (ADR 0051). Nothing here is the building. A person checks each find (or
+//! changes its kind) and only then are things made from them.
+//!
+//! What is found, per plan view:
+//!
+//! | find | kind proposed | from |
+//! |---|---|---|
+//! | the view's outline | `floor`, `roof` or `foundation` (by title) | the outer faces of the exterior walls |
+//! | a wall | `wall`, or `support/stem-wall` on a foundation plan or with a footing under it | paired wall lines |
+//! | an opening in a wall | `filler/door`, `filler/window`, `void/opening` | a door or window drawn in a gap, glazing lines, or a bare gap on a scan |
+//! | a continuous footing | `support/footing` (form continuous) | footing lines (FOOTING layer, or dashed lines on a scan) on both sides of a wall |
+//! | a pad | `support/footing` (form spread) | a small closed square off the walls |
+//! | a stair | `void/opening` in the floor | runs of treads |
+//!
+//! The span of the floor (the way the joists run) is read from joist lines
+//! or, on a scan, from the dashed lines inside the outline.
+//!
+//! Kinds are library paths (`crates/ses-system/kinds/building.kind`), so a
+//! person may change a find to any kind the library offers.
+
+use serde::Serialize;
+
+use crate::pdf::Sheet;
+use crate::plan::{Layers, OpeningKind, PlanView, PlanWall, Rect};
+use crate::raster::{DASHED, MARK, SOLID, ScanInfo};
+
+/// Where a view's lines came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Source {
+    /// A CAD export: exact lines with layers.
+    Cad,
+    /// A picture, turned back into lines.
+    Scan,
+}
+
+impl Source {
+    pub fn id(self) -> &'static str {
+        match self {
+            Source::Cad => "cad",
+            Source::Scan => "scan",
+        }
+    }
+}
+
+/// The shape of a find, in ft from the view's south-west corner, north up.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum Shape {
+    /// A centerline and a width across it (a wall, a footing, an opening).
+    Line { a: [f64; 2], b: [f64; 2], width: f64 },
+    /// An area (an outline, a pad, a stair).
+    Rect { x0: f64, y0: f64, x1: f64, y1: f64 },
+}
+
+/// One thing the reader thinks it saw.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Find {
+    /// Unique in its view: `D`, `W3`, `W3.O1`, `F2`, `P1`, `S1`.
+    pub key: String,
+    /// A library kind path.
+    pub kind: String,
+    /// 0 to 1.
+    pub confidence: f64,
+    /// In words, for the person checking it.
+    pub why: String,
+    pub shape: Shape,
+    /// The find it sits in or on (an opening's wall, a footing's wall, a
+    /// stair's floor).
+    pub host: Option<String>,
+    /// Numbers read with it (`thickness_in`, `width_in`, `form`, `span`).
+    pub props: Vec<(String, String)>,
+}
+
+impl Find {
+    pub fn prop(&self, key: &str) -> Option<&str> {
+        self.props.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+    }
+}
+
+/// One plan view's takeoff.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ViewTakeoff {
+    /// "S-1", or "Page 6".
+    pub sheet: String,
+    pub page: u32,
+    pub title: String,
+    pub scale_text: String,
+    pub source: Source,
+    /// The view's size, ft (its outline's width and height).
+    pub size: [f64; 2],
+    pub finds: Vec<Find>,
+    /// The drawing's lines near the view, ft, for the picture a person
+    /// checks the finds against: `[ax, ay, bx, by]`.
+    pub lines: Vec<[f32; 4]>,
+    pub notes: Vec<String>,
+}
+
+impl ViewTakeoff {
+    /// Which storey the view shows, from its title: 0 foundation or
+    /// basement, 1 main or first, 2 second or upper, 3 roof; `None` when
+    /// the title does not say.
+    pub fn storey(&self) -> Option<u8> {
+        storey_of(&self.title)
+    }
+}
+
+pub fn storey_of(title: &str) -> Option<u8> {
+    let t = title.to_ascii_uppercase();
+    if t.contains("ROOF") {
+        Some(3)
+    } else if t.contains("FOUNDATION") || t.contains("BASEMENT") || t.contains("LOWER") {
+        Some(0)
+    } else if t.contains("SECOND") || t.contains("UPPER") || t.contains("2ND") {
+        Some(2)
+    } else if t.contains("MAIN") || t.contains("FIRST") || t.contains("1ST") || t.contains("GROUND") {
+        Some(1)
+    } else {
+        None
+    }
+}
+
+/// Views that are drawn for trades, not structure.
+fn skipped(title: &str) -> bool {
+    let t = title.to_ascii_uppercase();
+    ["ELECTRICAL", "PLUMBING", "MECHANICAL", "LIGHTING", "FURNITURE", "SITE"].iter().any(|w| t.contains(w))
+}
+
+const FOOTING_LAYERS: &[&str] = &["FOOTING", "FOOTINGS", "FTG", "S-FTNG", "S-FOOT", "S-FNDN-FTG"];
+const JOIST_LAYERS: &[&str] = &["JOIST", "JOISTS", "S-JOIS", "S-FRAM-JOIS", "TRUSS", "TRUSSES", "RAFTER", "RAFTERS"];
+
+/// The takeoff of a whole PDF (every page, CAD or scanned).
+pub fn read_takeoff(bytes: &[u8]) -> Result<Vec<ViewTakeoff>, String> {
+    let pages = crate::raster::read_all_any(bytes)?;
+    let mut out = Vec::new();
+    let mut problems = Vec::new();
+    for (sheet, scan) in &pages {
+        out.extend(sheet_takeoff(sheet, scan.as_ref()));
+        if let Some(s) = scan
+            && s.notes.iter().any(|n| n.contains("cannot read"))
+        {
+            problems.extend(s.notes.clone());
+        }
+    }
+    if out.is_empty() && !problems.is_empty() {
+        return Err(problems.join(" "));
+    }
+    Ok(out)
+}
+
+/// The takeoff of one page.
+pub fn sheet_takeoff(sheet: &Sheet, scan: Option<&ScanInfo>) -> Vec<ViewTakeoff> {
+    let layers = if scan.is_some() { Layers::scanned() } else { Layers::default() };
+    let label = sheet.number().unwrap_or_else(|| format!("Page {}", sheet.page));
+    crate::plan::plans(sheet, &layers)
+        .into_iter()
+        .filter(|v| !skipped(&v.title))
+        // A CAD sheet titles its plans; lines with no plan title there are
+        // an elevation, a section or a detail. A scan has no titles to go by.
+        .filter(|v| scan.is_some() || (v.title != "Plan" && !v.title.is_empty()))
+        .map(|v| view_takeoff(sheet, &v, &label, scan))
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+struct L {
+    a: [f64; 2],
+    b: [f64; 2],
+}
+
+impl L {
+    fn horizontal(&self) -> bool {
+        (self.a[1] - self.b[1]).abs() < 0.02 * (self.a[0] - self.b[0]).abs().max(1e-9)
+    }
+    fn vertical(&self) -> bool {
+        (self.a[0] - self.b[0]).abs() < 0.02 * (self.a[1] - self.b[1]).abs().max(1e-9)
+    }
+    fn len(&self) -> f64 {
+        ((self.a[0] - self.b[0]).powi(2) + (self.a[1] - self.b[1]).powi(2)).sqrt()
+    }
+}
+
+fn layer_is(layer: &str, names: &[&str]) -> bool {
+    let l = layer.rsplit('|').next().unwrap_or(layer).trim().to_ascii_uppercase();
+    names.iter().any(|n| l == *n || l.starts_with(&format!("{n}-")))
+}
+
+fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo>) -> ViewTakeoff {
+    let k = v.ft_per_pt;
+    let to_ft = |p: [f64; 2]| [(p[0] - v.origin_pt[0]) * k, (p[1] - v.origin_pt[1]) * k];
+    let (w, h) = (v.outline.width(), v.outline.height());
+    let near = |p: [f64; 2]| p[0] > -12.0 && p[1] > -12.0 && p[0] < w + 12.0 && p[1] < h + 12.0;
+    let lines_on = |pick: &dyn Fn(&str) -> bool| -> Vec<L> {
+        sheet.segments(|l| pick(l)).map(|(a, b, _)| L { a: to_ft(a), b: to_ft(b) }).filter(|l| near(l.a) && near(l.b) && l.len() > 0.05).collect()
+    };
+    let source = if scan.is_some() { Source::Scan } else { Source::Cad };
+    let titled = !v.title.is_empty() && v.title != "Plan";
+    let storey = storey_of(&v.title);
+    let mut finds = Vec::new();
+    let mut notes = v.notes.clone();
+    if let Some(s) = scan {
+        notes.extend(s.notes.iter().cloned());
+    }
+
+    // The view's outline: the floor, roof or foundation it shows.
+    let joists: Vec<L> = if scan.is_some() { lines_on(&|l: &str| l == DASHED) } else { lines_on(&|l: &str| layer_is(l, JOIST_LAYERS)) };
+    let inside = |l: &L| [l.a, l.b].iter().all(|p| p[0] > 0.5 && p[1] > 0.5 && p[0] < w - 0.5 && p[1] < h - 0.5);
+    let (mut along_x, mut along_y) = (0.0, 0.0);
+    for j in joists.iter().filter(|l| inside(l)) {
+        if j.horizontal() {
+            along_x += j.len();
+        } else if j.vertical() {
+            along_y += j.len();
+        }
+    }
+    let (dk, dwhy) = match storey {
+        Some(3) => ("roof", "The view's title names the roof"),
+        Some(0) => ("foundation", "The view's title names the foundation or basement"),
+        _ if titled => ("floor", "The view is a floor plan; its outline is the floor diaphragm"),
+        _ => ("floor", "A plan with no title read; its outline is taken as a floor diaphragm"),
+    };
+    let mut dprops = vec![("length_ft".to_string(), ft(w)), ("width_ft".to_string(), ft(h))];
+    let mut dwhy = dwhy.to_string();
+    if along_x + along_y > 20.0 && (along_x > 2.0 * along_y || along_y > 2.0 * along_x) {
+        let span = if along_x > along_y { "x" } else { "y" };
+        dprops.push(("span".into(), span.into()));
+        dwhy.push_str(&format!("; joists run {} (from the {} lines inside it)", if span == "x" { "east-west" } else { "north-south" }, if scan.is_some() { "dashed" } else { "joist" }));
+    }
+    let narrow = w.max(h) > 4.0 * w.min(h).max(1e-9);
+    if narrow {
+        dwhy.push_str("; it is long and narrow, so it may be a title block or a schedule, not a plan");
+    }
+    finds.push(Find {
+        key: "D".into(),
+        kind: dk.into(),
+        confidence: if narrow { 0.3 } else if titled { 0.9 } else { 0.6 },
+        why: format!("{dwhy}. {} x {} ft.", ft(w), ft(h)),
+        shape: Shape::Rect { x0: 0.0, y0: 0.0, x1: w, y1: h },
+        host: None,
+        props: dprops,
+    });
+
+    // Footing lines: the FOOTING layer, or a scan's dashed lines.
+    let footing_lines: Vec<L> = join(if scan.is_some() { lines_on(&|l: &str| l == DASHED) } else { lines_on(&|l: &str| layer_is(l, FOOTING_LAYERS)) }, 1.25);
+
+    // Walls, their openings and the footings under them.
+    let foundation_view = storey == Some(0);
+    let mut fcount = 0;
+    for wall in &v.walls {
+        let thk = wall.thickness_in;
+        // Footings are read on foundation plans (and on scans, which have
+        // no titles to say which plan is which).
+        let footing = if foundation_view || (scan.is_some() && storey.is_none()) { footing_under(wall, &footing_lines) } else { None };
+        let concrete = thk >= 7.0;
+        let (kind, conf, why) = if foundation_view && (wall.exterior || concrete) {
+            ("support/stem-wall", if scan.is_some() { 0.7 } else { 0.85 }, format!("A {} wall {thk}\" thick on the foundation plan", side(wall)))
+        } else if footing.as_ref().is_some_and(|f| f.both) && concrete {
+            ("support/stem-wall", 0.7, format!("A {thk}\" wall with footing lines along both faces"))
+        } else if concrete {
+            ("wall", if scan.is_some() { 0.55 } else { 0.75 }, format!("Two parallel lines {thk}\" apart (concrete or masonry thickness), {}", side(wall)))
+        } else {
+            ("wall", if scan.is_some() { 0.65 } else { 0.85 }, format!("Two parallel lines {thk}\" apart ({} stud), {}", wall.stud(), side(wall)))
+        };
+        let mut props = vec![("thickness_in".to_string(), format!("{thk}")), ("length_ft".to_string(), ft(wall.length())), ("exterior".to_string(), wall.exterior.to_string())];
+        if kind == "wall" && !concrete {
+            props.push(("stud".into(), wall.stud().into()));
+        }
+        finds.push(Find { key: wall.id.clone(), kind: kind.into(), confidence: conf, why: format!("{why}, {} ft long.", ft(wall.length())), shape: Shape::Line { a: wall.a, b: wall.b, width: thk / 12.0 }, host: None, props });
+        for (i, o) in wall.openings.iter().enumerate() {
+            let (ok, oc, ow) = match o.kind {
+                OpeningKind::Door => ("filler/door", 0.85, "A door drawn in the gap"),
+                OpeningKind::Window => ("filler/window", if scan.is_some() { 0.65 } else { 0.85 }, "A window (glazing) drawn in the gap"),
+                OpeningKind::Gap => ("void/opening", 0.55, "A gap in the wall line; the scan does not say door or window"),
+            };
+            let d = unit(wall.a, wall.b);
+            let p0 = [wall.a[0] + d[0] * o.at_ft, wall.a[1] + d[1] * o.at_ft];
+            let p1 = [p0[0] + d[0] * o.width_ft, p0[1] + d[1] * o.width_ft];
+            finds.push(Find {
+                key: format!("{}.O{}", wall.id, i + 1),
+                kind: ok.into(),
+                confidence: oc,
+                why: format!("{ow}: {} wide, {} from the wall's start.", ft(o.width_ft), ft(o.at_ft)),
+                shape: Shape::Line { a: p0, b: p1, width: thk / 12.0 },
+                host: Some(wall.id.clone()),
+                props: vec![("width_ft".into(), ft(o.width_ft)), ("at_ft".into(), ft(o.at_ft))],
+            });
+        }
+        if let Some(f) = footing {
+            fcount += 1;
+            finds.push(Find {
+                key: format!("F{fcount}"),
+                kind: "support/footing".into(),
+                confidence: if f.both { 0.8 } else { 0.55 },
+                why: if f.both {
+                    format!("Footing lines on both faces of {}, {}\" wide.", wall.id, f.width_in)
+                } else {
+                    format!("A footing line along one face of {}; taken as centered, {}\" wide.", wall.id, f.width_in)
+                },
+                shape: Shape::Line { a: f.a, b: f.b, width: f.width_in / 12.0 },
+                host: Some(wall.id.clone()),
+                props: vec![("form".into(), "continuous".into()), ("width_in".into(), format!("{}", f.width_in)), ("offset_in".into(), format!("{}", f.offset_in))],
+            });
+        }
+    }
+
+    // Pads: small closed squares off the walls.
+    let box_lines: Vec<L> = lines_on(&|l: &str| l == SOLID || l == MARK || layer_is(l, FOOTING_LAYERS) || (!l.starts_with("SCAN-") && scan.is_none()));
+    for (i, r) in pads(&box_lines, &v.walls).into_iter().enumerate() {
+        let side_in = ((r.x1 - r.x0) * 12.0 * 4.0).round() / 4.0;
+        // Below the first floor a square off the walls is a pad; above it,
+        // a post.
+        let (kind, why, props) = if storey.is_none_or(|s| s == 0) {
+            ("support/footing", format!("A {side_in}\" square drawn off the walls: a pad footing."), vec![("form".to_string(), "spread".to_string()), ("width_in".to_string(), format!("{side_in}"))])
+        } else {
+            ("member/column/post", format!("A {side_in}\" square drawn off the walls: a post."), vec![("width_in".to_string(), format!("{side_in}"))])
+        };
+        finds.push(Find {
+            key: format!("P{}", i + 1),
+            kind: kind.into(),
+            confidence: 0.5,
+            why,
+            shape: Shape::Rect { x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 },
+            host: None,
+            props,
+        });
+    }
+
+    // Stairs are holes in the floor.
+    for (i, s) in v.stairs.iter().enumerate().filter(|_| storey != Some(3)) {
+        finds.push(Find {
+            key: format!("S{}", i + 1),
+            kind: "void/opening".into(),
+            confidence: 0.8,
+            why: format!("A run of treads: a stair opening {} x {} ft in the floor.", ft(s.width()), ft(s.height())),
+            shape: Shape::Rect { x0: s.x0, y0: s.y0, x1: s.x1, y1: s.y1 },
+            host: Some("D".into()),
+            props: vec![],
+        });
+    }
+
+    // The picture: every line near the view.
+    let mut lines: Vec<[f32; 4]> = sheet
+        .segments(|_| true)
+        .map(|(a, b, _)| L { a: to_ft(a), b: to_ft(b) })
+        .filter(|l| near(l.a) && near(l.b) && l.len() > 0.1)
+        .map(|l| [l.a[0] as f32, l.a[1] as f32, l.b[0] as f32, l.b[1] as f32])
+        .collect();
+    if lines.len() > 12_000 {
+        lines.sort_by(|a, b| (((b[0] - b[2]).powi(2) + (b[1] - b[3]).powi(2)) as f64).total_cmp(&(((a[0] - a[2]).powi(2) + (a[1] - a[3]).powi(2)) as f64)));
+        lines.truncate(12_000);
+        notes.push("Only the 12,000 longest lines are shown.".into());
+    }
+
+    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes }
+}
+
+fn side(w: &PlanWall) -> &'static str {
+    if w.exterior { "exterior" } else { "interior" }
+}
+
+fn unit(a: [f64; 2], b: [f64; 2]) -> [f64; 2] {
+    let l = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
+    [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+}
+
+/// Feet and inches to the quarter inch: `12'-4 3/4"`.
+pub fn ft(v: f64) -> String {
+    let neg = v < 0.0;
+    let q = (v.abs() * 48.0).round() as i64;
+    let (f, rest) = (q / 48, q % 48);
+    let (i, frac) = (rest / 4, rest % 4);
+    let frac = ["", " 1/4", " 1/2", " 3/4"][frac as usize];
+    format!("{}{f}'-{i}{frac}\"", if neg { "-" } else { "" })
+}
+
+/// Join collinear pieces (dashes) whose gaps are at most `gap` ft.
+fn join(mut ls: Vec<L>, gap: f64) -> Vec<L> {
+    let mut out = Vec::new();
+    for horizontal in [true, false] {
+        let mut row: Vec<(f64, f64, f64)> = ls
+            .iter()
+            .filter(|l| if horizontal { l.horizontal() } else { l.vertical() })
+            .map(|l| if horizontal { ((l.a[1] + l.b[1]) / 2.0, l.a[0].min(l.b[0]), l.a[0].max(l.b[0])) } else { ((l.a[0] + l.b[0]) / 2.0, l.a[1].min(l.b[1]), l.a[1].max(l.b[1])) })
+            .collect();
+        row.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        let mut cur: Vec<(f64, f64, f64)> = Vec::new();
+        for (c, s0, s1) in row {
+            match cur.iter_mut().rev().find(|(cc, _, e)| (c - *cc).abs() < 0.05 && s0 - *e <= gap) {
+                Some(x) => x.2 = x.2.max(s1),
+                None => cur.push((c, s0, s1)),
+            }
+        }
+        out.extend(cur.into_iter().map(|(c, s0, s1)| if horizontal { L { a: [s0, c], b: [s1, c] } } else { L { a: [c, s0], b: [c, s1] } }));
+    }
+    ls.clear();
+    out
+}
+
+struct FootingRead {
+    a: [f64; 2],
+    b: [f64; 2],
+    width_in: f64,
+    /// From the wall's centerline to the footing's, in (to the left of the
+    /// wall's direction is positive).
+    offset_in: f64,
+    both: bool,
+}
+
+/// Footing lines along a wall: lines parallel to it, 1 to 18 in past its
+/// faces, along at least half its length.
+fn footing_under(w: &PlanWall, lines: &[L]) -> Option<FootingRead> {
+    let d = unit(w.a, w.b);
+    let n = [-d[1], d[0]];
+    let s_of = |p: [f64; 2]| p[0] * d[0] + p[1] * d[1];
+    let o_of = |p: [f64; 2]| p[0] * n[0] + p[1] * n[1];
+    let (ws0, ws1, wo) = (s_of(w.a).min(s_of(w.b)), s_of(w.a).max(s_of(w.b)), o_of(w.a));
+    let half = w.thickness_in / 24.0;
+    let mut left: Option<f64> = None;
+    let mut right: Option<f64> = None;
+    for l in lines {
+        let e = unit(l.a, l.b);
+        if (d[0] * e[1] - d[1] * e[0]).abs() > 0.02 {
+            continue;
+        }
+        let (s0, s1) = (s_of(l.a).min(s_of(l.b)), s_of(l.a).max(s_of(l.b)));
+        if s1.min(ws1) - s0.max(ws0) < 0.5 * (ws1 - ws0) {
+            continue;
+        }
+        let off = o_of(l.a) - wo;
+        let past = off.abs() - half;
+        if !(1.0 / 12.0..=18.0 / 12.0).contains(&past) {
+            continue;
+        }
+        let slot = if off > 0.0 { &mut left } else { &mut right };
+        if slot.is_none_or(|x| off.abs() < x.abs()) {
+            *slot = Some(off);
+        }
+    }
+    let (lo, hi, both) = match (left, right) {
+        (Some(l), Some(r)) => (r, l, true),
+        (Some(l), None) => (-l, l, false),
+        (None, Some(r)) => (r, -r, false),
+        (None, None) => return None,
+    };
+    let q = |v: f64| (v * 12.0 * 4.0).round() / 4.0;
+    let mid = (lo + hi) / 2.0;
+    let shift = [n[0] * mid, n[1] * mid];
+    Some(FootingRead { a: [w.a[0] + shift[0], w.a[1] + shift[1]], b: [w.b[0] + shift[0], w.b[1] + shift[1]], width_in: q(hi - lo), offset_in: q(mid), both })
+}
+
+/// Closed squares 9 in to 6 ft on a side, not on a wall.
+fn pads(lines: &[L], walls: &[PlanWall]) -> Vec<Rect> {
+    let hs: Vec<(f64, f64, f64)> = lines.iter().filter(|l| l.horizontal() && (0.6..=6.2).contains(&l.len())).map(|l| ((l.a[1] + l.b[1]) / 2.0, l.a[0].min(l.b[0]), l.a[0].max(l.b[0]))).collect();
+    let vs: Vec<(f64, f64, f64)> = lines.iter().filter(|l| l.vertical() && (0.6..=6.2).contains(&l.len())).map(|l| ((l.a[0] + l.b[0]) / 2.0, l.a[1].min(l.b[1]), l.a[1].max(l.b[1]))).collect();
+    let tol = 0.12;
+    let mut out: Vec<Rect> = Vec::new();
+    for (i, b) in hs.iter().enumerate() {
+        for t in &hs[i + 1..] {
+            let side = t.0 - b.0;
+            let side = if side < 0.0 { continue } else { side };
+            if !(0.75..=6.0).contains(&side) || (t.1 - b.1).abs() > tol || (t.2 - b.2).abs() > tol || ((b.2 - b.1) - side).abs() > tol * 2.0 {
+                continue;
+            }
+            let (x0, x1, y0, y1) = (b.1, b.2, b.0, t.0);
+            let has = |x: f64| vs.iter().any(|v| (v.0 - x).abs() < tol && (v.1 - y0).abs() < tol && (v.2 - y1).abs() < tol);
+            if !(has(x0) && has(x1)) {
+                continue;
+            }
+            let c = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+            let on_wall = walls.iter().any(|w| {
+                let d = unit(w.a, w.b);
+                let n = [-d[1], d[0]];
+                let s = (c[0] - w.a[0]) * d[0] + (c[1] - w.a[1]) * d[1];
+                let o = (c[0] - w.a[0]) * n[0] + (c[1] - w.a[1]) * n[1];
+                s > -side / 2.0 && s < w.length() + side / 2.0 && o.abs() < w.thickness_in / 24.0 + side / 2.0
+            });
+            if on_wall || out.iter().any(|r| (r.x0 - x0).abs() < tol && (r.y0 - y0).abs() < tol) {
+                continue;
+            }
+            out.push(Rect { x0, y0, x1, y1 });
+        }
+    }
+    out.sort_by(|a, b| a.y0.total_cmp(&b.y0).then(a.x0.total_cmp(&b.x0)));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn feet_and_inches() {
+        assert_eq!(ft(12.0 + 4.75 / 12.0), "12'-4 3/4\"");
+        assert_eq!(ft(0.5), "0'-6\"");
+    }
+
+    #[test]
+    fn storeys_from_titles() {
+        assert_eq!(storey_of("FOUNDATION PLAN"), Some(0));
+        assert_eq!(storey_of("MAIN FLOOR FRAMING PLAN"), Some(1));
+        assert_eq!(storey_of("SECOND FLOOR PLAN"), Some(2));
+        assert_eq!(storey_of("ROOF FRAMING PLAN"), Some(3));
+        assert_eq!(storey_of("PLAN"), None);
+    }
+
+    #[test]
+    fn footing_lines_on_both_faces_make_a_centered_footing() {
+        let w = PlanWall { id: "W1".into(), a: [0.0, 0.0], b: [20.0, 0.0], thickness_in: 8.0, exterior: true, openings: vec![] };
+        let lines = [L { a: [0.0, 10.0 / 12.0], b: [20.0, 10.0 / 12.0] }, L { a: [0.0, -10.0 / 12.0], b: [20.0, -10.0 / 12.0] }];
+        let f = footing_under(&w, &lines).unwrap();
+        assert!(f.both);
+        assert_eq!(f.width_in, 20.0);
+        assert_eq!(f.offset_in, 0.0);
+    }
+
+    #[test]
+    fn a_square_off_the_walls_is_a_pad() {
+        let sq = |x: f64, y: f64, s: f64| vec![L { a: [x, y], b: [x + s, y] }, L { a: [x, y + s], b: [x + s, y + s] }, L { a: [x, y], b: [x, y + s] }, L { a: [x + s, y], b: [x + s, y + s] }];
+        let mut ls = sq(5.0, 5.0, 2.0);
+        ls.extend(sq(0.0, -0.25, 1.0));
+        let w = PlanWall { id: "W1".into(), a: [0.0, 0.0], b: [20.0, 0.0], thickness_in: 8.0, exterior: true, openings: vec![] };
+        let p = pads(&ls, &[w]);
+        assert_eq!(p.len(), 1, "{p:?}");
+        assert!((p[0].x0 - 5.0).abs() < 1e-9);
+    }
+}

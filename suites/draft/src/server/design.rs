@@ -63,7 +63,7 @@ struct GroupRec {
 }
 
 /// The kind of the root thing made for a project that has none yet.
-const PROJECT_ROOT: &str = "project";
+pub(super) const PROJECT_ROOT: &str = "project";
 /// Properties the server keeps on a design's thing.
 const REVISION: &str = "revision";
 const CREATED_AT: &str = "created_at";
@@ -228,7 +228,7 @@ impl DraftService {
 
     // --- designs as things (system-core plan, step 4) ------------------------
 
-    fn system(&self) -> Store<'_> {
+    pub(super) fn system(&self) -> Store<'_> {
         Store::trusted(self.graph.as_ref()).announcing(self.changes.as_ref())
     }
 
