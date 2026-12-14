@@ -1,4 +1,4 @@
-# 0049 — The drafting window shows the structure as nodes, and a right click shows a node's relationships
+# 0050 — The drafting window shows the structure as nodes, and a right click shows a node's relationships
 
 **Status:** Proposed 2026-12-14
 

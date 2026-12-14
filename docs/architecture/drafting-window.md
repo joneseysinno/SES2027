@@ -50,7 +50,7 @@ the plane to hook the zero; G grid, Z zero follows/pinned, U units, O
 ortho/perspective, T top, L loupe, F home, N nodes view; right click (no
 drag) for a node's relationships.
 
-## Nodes view and right click (ADR 0049)
+## Nodes view and right click (ADR 0050)
 
 | Need | Use |
 | --- | --- |
