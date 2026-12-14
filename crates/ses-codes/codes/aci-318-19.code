@@ -123,6 +123,10 @@ sym ln ℓn section.lw
 sym Acw Acw section.aw
 sym Vdiag Vu,diag member.vu
 sym fce fce concrete.sigma
+sym Pnw Pn member.pn
+sym A1 A1 section.ag
+sym A2 A2 section.ag
+sym Bn Bn member.pn
 sym betas βs stm.beta
 sym betan βn stm.beta
 sym betac βc stm.beta
@@ -248,6 +252,10 @@ sec 9.9.1.1 | Deep beams ?
 ch 10 | Columns
 
 ch 11 | Walls
+sec 11.2 | General
+sec 11.2.3 | Load distribution
+sec 11.2.3.1 | Effective length for a concentrated load ?
+  note unless an analysis shows otherwise, the horizontal wall length effective for each concentrated load is not more than the lesser of the centre-to-centre distance between loads and the bearing width plus four times the wall thickness; it does not extend past vertical joints unless the design transfers force across them. SES also stops it at the wall ends
 sec 11.3 | Design limits
 sec 11.3.1 | Minimum wall thickness
 sec 11.3.1.1 | Minimum thickness by wall type
@@ -258,6 +266,16 @@ sec 11.4.1.1 | Required strength by analysis
 sec 11.5 | Design strength
 sec 11.5.1 | General
 sec 11.5.1.1 | Design strength at least required strength
+sec 11.5.3 | Axial load and out-of-plane flexure, simplified method
+sec 11.5.3.1 | Simplified axial strength of a wall ?
+  expr Pnw = 0.55*fc*Ag*(1 - (k*lc/(32*h))^2)
+  golden fc=2500 Ag=165 k=1 lc=108 h=6 -> Pnw=155090.3
+  note permitted when the resultant of all factored loads is within the middle third of the thickness (solid rectangular section); phi is that of a compression-controlled section, 0.65
+tab 11.5.3.2 | Effective length factor k for walls ?
+  lookup support -> k
+  row braced_restrained_one_or_both_ends | 0.8
+  row braced_unrestrained_both_ends | 1.0
+  row unbraced | 2.0
 sec 11.5.5 | Out-of-plane shear
 sec 11.5.5.1 | Out-of-plane shear per one-way slab provisions
 sec 11.6 | Reinforcement limits
@@ -595,6 +613,13 @@ sec 22.6.5 | Two-way shear strength provided by concrete
 tab 22.6.5.2 | vc for two-way members without shear reinforcement
   expr vc = min(4, 2 + 4/beta_c, 2 + alpha_s*d/bo)*lambda_s*lambda*sqrt(fc) !ip
   golden beta_c=1 alpha_s=40 d=10 bo=160 lambda_s=1 lambda=1 fc=4000 -> vc=252.98
+
+sec 22.8 | Bearing
+sec 22.8.3 | Design strength
+sec 22.8.3.2 | Design bearing strength ?
+  expr Bn = min(sqrt(A2/A1), 2)*0.85*fc*A1
+  golden A1=21 A2=21 fc=2500 -> Bn=44625
+  note A2 is the lower base of the largest frustum of a pyramid, cone or tapered wedge with side slopes of 1 vertical to 2 horizontal that fits wholly within the support; phi = 0.65 (Table 21.2.1)
 
 ch 23 | Strut-and-tie method
 sec 23.2 | Design considerations
