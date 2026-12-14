@@ -49,6 +49,9 @@ enum Drag {
     Pan {
         grabbed: LVec3,
         last: (f64, f64),
+        /// Where a right press started: released there, it is a right
+        /// click (the node's card), not a pan.
+        right_at: Option<(f64, f64)>,
     },
     /// A left press that has not moved far enough to be a drag.
     Click {
@@ -78,6 +81,13 @@ pub struct Controls {
     pub picked: Option<usize>,
     /// The tool a left click uses, and what it has drawn so far.
     pub maker: Maker,
+    /// The nodes view: what is drawn sits inside translucent boundaries of
+    /// the nodes it belongs to, with dots, names and relationship wires
+    /// (`crate::nodes`). Key N.
+    pub nodes_view: bool,
+    /// A right click waiting for the host: the node under it (if any) and
+    /// where, in CSS pixels.
+    context: Option<(Option<usize>, (f64, f64))>,
     drag: Option<Drag>,
 }
 
@@ -97,6 +107,8 @@ impl Controls {
             scene: None,
             picked: None,
             maker: Maker::default(),
+            nodes_view: false,
+            context: None,
             drag: None,
         }
     }
@@ -145,16 +157,79 @@ impl Controls {
     }
 
     /// The scene node under a pixel.
+    /// What the nodes view draws as glass is not picked here (a click goes
+    /// through it); see [`Controls::node_at`].
     pub fn pick(&self, px: (f64, f64)) -> Option<ScenePick> {
         let s = self.scene.as_ref()?;
-        s.pick(&self.camera, px, &self.drawn())
+        s.pick(&self.camera, px, &self.drawn_solid())
+    }
+
+    /// The node a click at `px` means: the drawn part under it, or, in the
+    /// nodes view, the innermost boundary it falls in.
+    pub fn node_at(&self, px: (f64, f64)) -> Option<usize> {
+        if let Some(hit) = self.pick(px) {
+            return Some(hit.node);
+        }
+        if !self.nodes_view {
+            return None;
+        }
+        let s = self.scene.as_ref()?;
+        s.pick_boundary(&self.camera, px, &self.boundaries())
+    }
+
+    /// The last right click, once: the node under it and where.
+    pub fn take_context(&mut self) -> Option<(Option<usize>, (f64, f64))> {
+        self.context.take()
+    }
+
+    /// The boundaries the nodes view shows now (empty when it is off):
+    /// what holds the drawn parts, and any drawn system or assembly (a
+    /// wall with nothing drawn inside it is still a boundary, as glass).
+    pub fn boundaries(&self) -> Vec<usize> {
+        match (&self.scene, self.nodes_view) {
+            (Some(s), true) => {
+                let drawn = self.drawn();
+                let mut out = s.boundaries(&drawn);
+                out.extend(drawn.into_iter().filter(|&i| s.is_container(i)));
+                out
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// What is drawn solid now: everything drawn, less what the nodes view
+    /// draws as glass.
+    pub fn drawn_solid(&self) -> Vec<usize> {
+        let drawn = self.drawn();
+        match (&self.scene, self.nodes_view) {
+            (Some(s), true) => drawn.into_iter().filter(|&i| !s.is_container(i)).collect(),
+            _ => drawn,
+        }
+    }
+
+    /// Pick a node by key (or by the graph node it stands for) and bring
+    /// all of it into view. False when the scene has no such node.
+    pub fn focus(&mut self, key: &str) -> bool {
+        let Some(s) = &self.scene else { return false };
+        let Some(i) = s.find(key) else { return false };
+        let extent = s.subtree_extent(i);
+        self.picked = Some(i);
+        if let Some(e) = extent {
+            self.look_at(Some(e));
+        }
+        true
     }
 
     /// Back to the start: all of the scene in view, or the zero.
     fn home(&mut self) {
+        let extent = self.scene.as_ref().and_then(|s| s.extent());
+        self.look_at(extent);
+    }
+
+    /// All of `extent` in view, from the south-east and a little above.
+    fn look_at(&mut self, extent: Option<(DVec3, DVec3)>) {
         let size = self.camera.size;
         let ortho = matches!(self.camera.projection, Projection::Ortho { .. });
-        let extent = self.scene.as_ref().and_then(|s| s.extent());
         self.camera = match extent {
             Some((lo, hi)) => {
                 let up = self.camera.up;
@@ -239,9 +314,15 @@ impl Controls {
                 pivot: self.under(px),
                 last: px,
             },
-            (Button::Middle, true, _) | (Button::Right, _, _) => Drag::Pan {
+            (Button::Middle, true, _) => Drag::Pan {
                 grabbed: self.under(px),
                 last: px,
+                right_at: None,
+            },
+            (Button::Right, _, _) => Drag::Pan {
+                grabbed: self.under(px),
+                last: px,
+                right_at: Some(px),
             },
             (Button::Left, _, false) => Drag::Click { at: px },
         });
@@ -256,9 +337,22 @@ impl Controls {
                 self.camera.orbit(pivot, -dx * ORBIT_RATE, -dy * ORBIT_RATE);
                 self.drag = Some(Drag::Orbit { pivot, last: px });
             }
-            Some(Drag::Pan { grabbed, last }) => {
-                self.camera.pan(grabbed, last, px);
-                self.drag = Some(Drag::Pan { grabbed, last: px });
+            Some(Drag::Pan {
+                grabbed,
+                last,
+                right_at,
+            }) => {
+                // A right press pans only once it has moved past the slop.
+                let still = right_at
+                    .is_some_and(|at| (px.0 - at.0).hypot(px.1 - at.1) <= CLICK_SLOP_PX);
+                if !still {
+                    self.camera.pan(grabbed, last, px);
+                }
+                self.drag = Some(Drag::Pan {
+                    grabbed,
+                    last: if still { last } else { px },
+                    right_at: right_at.filter(|_| still),
+                });
             }
             Some(Drag::Click { at }) if (px.0 - at.0).hypot(px.1 - at.1) > CLICK_SLOP_PX => {
                 // Left drag is kept for selection boxes (step 5).
@@ -275,7 +369,22 @@ impl Controls {
 
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         let click = matches!(self.drag, Some(Drag::Click { .. }));
+        let right_click = matches!(
+            self.drag,
+            Some(Drag::Pan {
+                right_at: Some(_),
+                ..
+            })
+        );
         self.drag = None;
+        if right_click {
+            let node = self.node_at(px);
+            if node.is_some() {
+                self.picked = node;
+            }
+            self.context = Some((node, px));
+            return true;
+        }
         if click && self.maker.tool != Tool::Look {
             return self.tool_click(px);
         }
@@ -340,6 +449,7 @@ impl Controls {
             "t" | "T" => self.look_down(),
             "l" | "L" => self.loupe = !self.loupe,
             "f" | "F" | "Home" => self.home(),
+            "n" | "N" => self.nodes_view = !self.nodes_view,
             _ => return false,
         }
         true
@@ -409,7 +519,8 @@ impl Controls {
                 Projection::Perspective { .. } => "perspective",
             },
             if self.loupe { " · loupe" } else { "" },
-        ) + &self
+        ) + (if self.nodes_view { " · nodes" } else { "" })
+            + &self
             .picked_label()
             .map(|l| format!(" · on {l}"))
             .unwrap_or_default()
@@ -568,6 +679,7 @@ mod tests {
             up: [0.0, 0.0, 1.0],
             nodes: vec![block.clone()],
             notes: vec![],
+            ..Default::default()
         });
         // Framed: the block is in the middle of the window.
         let (x, y) = c.camera.project(block.frame.pos).unwrap();

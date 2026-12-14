@@ -31,6 +31,7 @@ pub fn router(hub: Arc<GraphHub>) -> Router {
         .route("/projects/{id}/offers", post(offers))
         .route("/projects/{id}/links", post(link))
         .route("/projects/{id}/unlink", post(unlink))
+        .route("/projects/{id}/around/{node}", get(around))
         .with_state(hub)
 }
 
@@ -50,6 +51,16 @@ async fn scene(
     Json(req): Json<SceneRequest>,
 ) -> Result<Json<SceneReply>, SesError> {
     blocking(hub, move |hub| hub.scene(&p, id, &req)).await
+}
+
+/// One node and everything one step from it (the drafting window's right
+/// click).
+async fn around(
+    State(hub): State<Arc<GraphHub>>,
+    Extension(p): Extension<Principal>,
+    Path((id, node)): Path<(NodeRef, NodeRef)>,
+) -> Result<Json<ses_ports::describe::Around>, SesError> {
+    blocking(hub, move |hub| hub.around(&p, id, node)).await
 }
 
 #[derive(Deserialize)]

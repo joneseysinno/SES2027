@@ -17,6 +17,7 @@
 //! `ses-system`. A test reads the source and fails if a domain word
 //! appears.
 
+mod around;
 mod assemble;
 mod axis;
 mod build;
@@ -30,6 +31,7 @@ mod scene;
 #[cfg(test)]
 mod tests;
 
+pub use around::around;
 pub use assemble::{Assembled, assemble};
 pub use axis::{AxisMap, AxisValue, SUITE_AXIS};
 pub use build::{Input, build};

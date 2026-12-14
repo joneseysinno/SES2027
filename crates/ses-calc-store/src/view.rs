@@ -74,6 +74,7 @@ impl GraphSource for CalcStore {
         vec![
             LinkDecl::new(kinds::INPUT, SUITE, "Reads", "source", "consumer"),
             LinkDecl::new(kinds::LINK, SUITE, "Is", "source", "consumer"),
+            LinkDecl::new(kinds::CHECK_OF, SUITE, "Checks", "check", "thing"),
         ]
     }
 
@@ -96,6 +97,12 @@ impl GraphSource for CalcStore {
         let mut seen = BTreeSet::new();
         for calc in &calcs {
             reads.entry(calc.id).or_default();
+            // What it checks: the thing is another suite's node.
+            for edge in self.graph().edges_at(&calc.id, Some(kinds::CHECK_OF))? {
+                if edge.role("check") == Some(calc.id) && seen.insert(edge.id) {
+                    part.links.push(edge);
+                }
+            }
             for kind in [kinds::INPUT, kinds::LINK] {
                 for edge in self.graph().edges_at(&calc.id, Some(kind))? {
                     if edge.role("consumer") != Some(calc.id) {
@@ -130,7 +137,8 @@ impl GraphSource for CalcStore {
                 axes::FLOW_ORDER,
                 AxisValue::rank(step, format!("Step {}", step + 1)),
             )
-            .axis(axes::CHECK_STATUS, check);
+            .axis(axes::CHECK_STATUS, check)
+            .opens_at(format!("/projects/{project}/engineering/runs/{}", calc.id));
             part.nodes.insert(calc.id, info);
         }
         Ok(part)

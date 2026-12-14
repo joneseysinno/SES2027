@@ -24,6 +24,7 @@ pub mod frame;
 pub mod grid;
 pub mod lvec;
 pub mod make;
+pub mod nodes;
 pub mod pick;
 pub mod readout;
 pub mod scene;
@@ -38,7 +39,7 @@ pub use lvec::LVec3;
 pub use make::{DrawPlane, Made, Outline, RelMode, Seg, Tool};
 pub use pick::{BoxField, Field, Hit, PartRef};
 pub use readout::Readout;
-pub use scene::{Level, Node, Piece, Prim, Scene, ScenePick, Tone};
+pub use scene::{About, Level, Node, Piece, Prim, Scene, SceneLink, ScenePick, Tone};
 pub use sixdof::SixDof;
 pub use snap::{Candidate, FaceRef, Proposal, SnapKind};
 

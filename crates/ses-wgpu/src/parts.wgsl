@@ -65,7 +65,7 @@ const PAD = 0.5;
 fn vs(@builtin(vertex_index) v: u32, @builtin(instance_index) i: u32) -> VsOut {
     let n = insts[i];
     let c = CORNERS[INDEX[v]];
-    let local = mix(n.lo.xyz - PAD, n.hi.xyz + PAD, c);
+    let local = mix(n.lo.xyz - PAD - n.lo.w, n.hi.xyz + PAD + n.lo.w, c);
     let rel = n.c0.xyz * local.x + n.c1.xyz * local.y + n.c2.xyz * local.z + n.pos.xyz;
     var out: VsOut;
     out.pos = f.view_proj * vec4f(rel, 1.0);
@@ -219,6 +219,90 @@ fn fs(in: VsOut) -> FsOut {
 
     var out: FsOut;
     out.color = vec4f(c, 1.0);
+    let p = o + d * t;
+    let clip = f.view_proj * vec4f(p, 1.0);
+    out.depth = clamp(clip.z / clip.w, 0.0, 1.0);
+    return out;
+}
+
+// ---------------------------------------------------------------------------
+// The nodes view (aj 2026-12-14): a node's boundary as glass.
+//
+// Same instance box and the same field as a part, grown by `lo.w` mm, so
+// the boundary sits just outside what it holds. The ray marches on the
+// distance's size, so from inside a boundary (the camera in the building's
+// shell) it finds the far side instead of filling the screen. Colour is
+// mostly rim: faces seen edge-on glow, faces seen flat are nearly clear,
+// so nested boundaries read as outlines you look through. `hi.w` is the
+// boundary's base opacity, `color.w` how strongly its edges glow. Depth is
+// tested, never written.
+
+fn sd_hull(n: Inst, p: vec3f) -> f32 {
+    return sd_node(n, p) - n.lo.w;
+}
+
+@fragment
+fn fs_hull(in: VsOut) -> FsOut {
+    let n = insts[in.inst];
+    let ndc = vec2f(
+        in.pos.x / f.viewport.x * 2.0 - 1.0,
+        1.0 - in.pos.y / f.viewport.y * 2.0,
+    );
+    let ortho = f.fwd.w > 0.5;
+    let side = f.right.xyz * (ndc.x * f.right.w * f.up.w) + f.up.xyz * (ndc.y * f.right.w);
+    let o = select(vec3f(0.0), side, ortho);
+    let d = select(normalize(f.fwd.xyz + side), f.fwd.xyz, ortho);
+    let ro = o - n.pos.xyz;
+    let ol = vec3f(dot(n.c0.xyz, ro), dot(n.c1.xyz, ro), dot(n.c2.xyz, ro));
+    let dl = vec3f(dot(n.c0.xyz, d), dot(n.c1.xyz, d), dot(n.c2.xyz, d));
+    let grow = n.lo.w + PAD;
+    let inv = 1.0 / select(dl, vec3f(1e-12), abs(dl) < vec3f(1e-12));
+    let ta = (n.lo.xyz - grow - ol) * inv;
+    let tb = (n.hi.xyz + grow - ol) * inv;
+    let tmin = min(ta, tb);
+    let tmax = max(ta, tb);
+    var t = max(max(tmin.x, tmin.y), tmin.z);
+    let t_end = min(min(tmax.x, tmax.y), tmax.z);
+    if (!ortho) {
+        t = max(t, 1.0);
+    }
+    let px_at_1 = 2.0 * f.right.w / f.viewport.y;
+    var hit = false;
+    for (var i = 0; i < 128; i++) {
+        let dist = abs(sd_hull(n, ol + dl * t));
+        let eps = max(select(t * px_at_1, px_at_1, ortho) * 0.5, 1e-3);
+        if (dist < eps) {
+            hit = true;
+            break;
+        }
+        t += max(dist, eps * 0.5);
+        if (t > t_end) {
+            break;
+        }
+    }
+    if (!hit) {
+        discard;
+    }
+    let pl = ol + dl * t;
+    let h = max(select(t * px_at_1, px_at_1, ortho) * 0.25, 1e-3);
+    let k0 = vec3f(1.0, -1.0, -1.0);
+    let k1 = vec3f(-1.0, -1.0, 1.0);
+    let k2 = vec3f(-1.0, 1.0, -1.0);
+    let k3 = vec3f(1.0, 1.0, 1.0);
+    let gl = k0 * sd_hull(n, pl + k0 * h) + k1 * sd_hull(n, pl + k1 * h)
+        + k2 * sd_hull(n, pl + k2 * h) + k3 * sd_hull(n, pl + k3 * h);
+    let nl = normalize(gl + vec3f(1e-9));
+    let nw = normalize(n.c0.xyz * nl.x + n.c1.xyz * nl.y + n.c2.xyz * nl.z);
+    let facing = abs(dot(nw, -d));
+    let rim = pow(1.0 - facing, 2.5);
+    var c = mix(n.color.rgb, vec3f(1.0), 0.25 + 0.35 * rim);
+    var a = n.hi.w + (1.0 - n.hi.w) * 0.55 * n.color.w * rim;
+    if ((n.info.z & 1u) != 0u) {
+        c = mix(c, f.zero_color.rgb, 0.5);
+        a = min(1.0, a * 1.8 + 0.08);
+    }
+    var out: FsOut;
+    out.color = vec4f(c, a);
     let p = o + d * t;
     let clip = f.view_proj * vec4f(p, 1.0);
     out.depth = clamp(clip.z / clip.w, 0.0, 1.0);

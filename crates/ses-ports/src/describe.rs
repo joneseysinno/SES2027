@@ -98,6 +98,16 @@ pub struct NodeInfo {
     /// Its value on each axis the suite declared.
     #[serde(default)]
     pub axes: BTreeMap<String, AxisValue>,
+    /// What it is, as label and value pairs (its properties: material,
+    /// size, the numbers that place it). Shown when a person asks what a
+    /// node is; never used to link.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<(String, String)>,
+    /// Where its own screen is, when it has one (an app path such as
+    /// `/projects/{p}/engineering/runs/{id}`). The suite that describes the
+    /// node says it; a viewer only follows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub open: Option<String>,
 }
 
 impl NodeInfo {
@@ -109,7 +119,19 @@ impl NodeInfo {
             badge: None,
             ports: Vec::new(),
             axes: BTreeMap::new(),
+            facts: Vec::new(),
+            open: None,
         }
+    }
+
+    pub fn fact(mut self, label: impl Into<String>, value: impl Into<String>) -> Self {
+        self.facts.push((label.into(), value.into()));
+        self
+    }
+
+    pub fn opens_at(mut self, path: impl Into<String>) -> Self {
+        self.open = Some(path.into());
+        self
     }
 
     pub fn axis(mut self, id: &str, value: AxisValue) -> Self {
@@ -228,6 +250,49 @@ pub struct GraphPart {
     pub blobs: Vec<(NodeRef, NodeRef, Option<u64>)>,
     /// Its links. An end may be another suite's node (a check's thing).
     pub links: Vec<Edge>,
+}
+
+/// One node and everything one step from it, across every suite: what a
+/// person sees when they ask a node for its relationships (right click in
+/// the drafting window). Built by the composition root from every
+/// suite's [`GraphPart`]; nothing here is stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Around {
+    pub node: NodeRef,
+    /// How its suite describes it; `None` when no suite does (the node is
+    /// in the graph but not yet in any suite's picture).
+    #[serde(default)]
+    pub info: Option<NodeInfo>,
+    /// What it sits in (bigraph place), innermost first.
+    #[serde(default)]
+    pub within: Vec<Near>,
+    /// What sits in it.
+    #[serde(default)]
+    pub holds: Vec<Near>,
+    /// Its links, each read from this node's side.
+    #[serde(default)]
+    pub links: Vec<NearLink>,
+}
+
+/// A node one step away.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Near {
+    pub node: NodeRef,
+    #[serde(default)]
+    pub info: Option<NodeInfo>,
+}
+
+/// One link of the node, read from its side. `outgoing`: the node is at
+/// the link's `from_role` end ("this bears on the footing"); otherwise the
+/// other node is ("the roof bears on this"). The label is the declared
+/// word, never a made-up inverse.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NearLink {
+    pub edge: crate::graph::EdgeId,
+    pub kind: String,
+    pub label: String,
+    pub outgoing: bool,
+    pub other: Near,
 }
 
 /// Implemented by each suite (and shared store) that shows up in the node
