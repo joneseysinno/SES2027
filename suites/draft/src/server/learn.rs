@@ -1,4 +1,4 @@
-//! The learner on the graph (ADR 0058).
+//! The learner on the graph (ADR 0059).
 //!
 //! | node (space) | record | edges (this role, other role) |
 //! |---|---|---|

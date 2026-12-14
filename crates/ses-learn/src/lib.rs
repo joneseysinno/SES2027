@@ -1,5 +1,5 @@
 //! A small learner that gets better as a person corrects a reader
-//! (ADR 0058).
+//! (ADR 0059).
 //!
 //! A reader (any reader: drawings, documents, photos) proposes a label
 //! for each thing it sees, with how sure it is. A person then says

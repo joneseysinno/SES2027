@@ -1,5 +1,5 @@
 //! Learning to read an office's drawings, and to write in a style
-//! (ADR 0058).
+//! (ADR 0059).
 //!
 //! Every find a person ticks, retypes or rejects on the scan review is a
 //! lesson: the reader's guess beside the person's answer. `ses_learn`

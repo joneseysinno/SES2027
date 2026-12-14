@@ -288,7 +288,7 @@ pub mod spaces {
     // the thing, so a thing has one choice. Do not `alloc_node`.
     pub const CATALOG_USE: SpaceDecl = SpaceDecl::new(60, "catalog_use");
 
-    // Reading profiles (ADR 0058): one node per office (or other source)
+    // Reading profiles (ADR 0059): one node per office (or other source)
     // whose drawings are read, named by a person; a set links to it with
     // `read.from` (scan, profile). What the profile has learnt is not
     // stored: it is rebuilt from the answers on its sets' finds.

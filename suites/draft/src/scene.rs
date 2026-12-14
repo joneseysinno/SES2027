@@ -225,6 +225,7 @@ pub fn from_assembly(asm: &Assembly) -> Scene {
         );
     }
     Scene {
+        open_px: Vec::new(),
         name: asm.name.clone(),
         up: [0.0, 0.0, 1.0],
         nodes,
@@ -527,6 +528,7 @@ pub fn from_building(
         }
     }
     Scene {
+        open_px: Vec::new(),
         name: nodes[0].label.clone(),
         up: [0.0, 0.0, 1.0],
         nodes,
@@ -876,12 +878,42 @@ mod tests {
 /// children assemblies, theirs elements, deeper parts), since the nodes
 /// view nests glass by level. Each thing is its solved box. Relationships
 /// that are not placement (braces, bears on) are the wires.
+/// Half the thickness of an opening's pane (1/2"), quanta.
+const PANE_Q: i64 = ses_units::length::Q_PER_IN / 2;
+/// A wall opens to show what is inside it when its thickness is this many
+/// pixels on screen; a lintel shows its bars at this.
+const WALL_OPEN_PX: f64 = 36.0;
+const LINTEL_OPEN_PX: f64 = 48.0;
+/// Half a #5 bar's size (5/8"), quanta.
+const BAR_Q: i64 = ses_units::length::Q_PER_IN * 5 / 16;
+
+fn is_hole(kind: &str) -> bool {
+    kind.starts_with("void") || kind.starts_with("filler")
+}
+
+fn is_walled(kind: &str) -> bool {
+    kind == "wall" || kind.starts_with("wall/") || kind == "support/stem-wall"
+}
+
+fn thinnest(half: &[Length; 3]) -> usize {
+    (0..3).min_by_key(|k| half[*k].quanta()).unwrap_or(1)
+}
+
 pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::ThingId, library: &ses_system::Library) -> Scene {
     let solved = ses_system::solve(model, library);
     let mut nodes = Vec::new();
     let mut about = Vec::new();
     let mut links = Vec::new();
     let mut at_of: BTreeMap<String, u32> = BTreeMap::new();
+    let mut open_px = Vec::new();
+    let frame_of = |i: usize| {
+        solved.poses.get(i).map(|p| {
+            let c = |v: [i64; 3]| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64);
+            let m = DMat3::from_cols(c(p.rot[0]), c(p.rot[1]), c(p.rot[2]));
+            let l = Length::from_quanta;
+            Frame::new(DQuat::from_mat3(&m).normalize(), LVec3::new(l(p.pos[0]), l(p.pos[1]), l(p.pos[2])))
+        })
+    };
     // Parents before children: walk down from the root.
     let mut queue: Vec<(usize, Option<u32>, usize)> = model.index(root).map(|i| vec![(i, None, 0)]).unwrap_or_default();
     while let Some((i, parent, depth)) = queue.pop() {
@@ -906,17 +938,46 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
             "void" | "filler" => Tone::Finish,
             _ => Tone::Other,
         };
-        let pieces = if depth == 0 || sizes.contains(&Length::ZERO) {
+        let mut pieces = if depth == 0 || sizes.contains(&Length::ZERO) {
             Vec::new()
+        } else if is_hole(kind) {
+            // An opening shows as a thin pane in the middle of its wall;
+            // the wall itself is cut through (below).
+            let k = thinnest(&half);
+            let mut h = half;
+            h[k] = Length::from_quanta(PANE_Q);
+            vec![Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
         } else {
             vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
         };
-        let frame = solved.poses.get(i).map(|p| {
-            let c = |v: [i64; 3]| DVec3::new(v[0] as f64, v[1] as f64, v[2] as f64);
-            let m = DMat3::from_cols(c(p.rot[0]), c(p.rot[1]), c(p.rot[2]));
-            let l = Length::from_quanta;
-            Frame::new(DQuat::from_mat3(&m).normalize(), LVec3::new(l(p.pos[0]), l(p.pos[1]), l(p.pos[2])))
-        });
+        let frame = frame_of(i);
+        // A wall: each opening in it cut right through, so it reads as a
+        // wall with its windows and doors from across the room; it opens
+        // (to glass, in the nodes view) only up close.
+        let kids_of: Vec<usize> = model.things.iter().enumerate().filter(|(_, c)| c.parent.as_ref() == Some(&t.id)).map(|(k, _)| k).collect();
+        if is_walled(kind) && !pieces.is_empty()
+            && let Some(wf) = frame
+        {
+            let tk = thinnest(&half);
+            for &k in kids_of.iter().filter(|&&k| is_hole(model.things[k].kind.as_str())) {
+                let Some(of) = frame_of(k) else { continue };
+                let oh = model.things[k].body.sizes().map(|s| s.quanta() as f64 / 2.0);
+                // The opening's middle and its half sizes in the wall's frame.
+                let centre = of.pos.q() + of.rot * DVec3::new(oh[0], oh[1], oh[2]);
+                let c = wf.rot.inverse() * (centre - wf.pos.q());
+                let r = wf.rot.inverse() * of.rot;
+                let ext = |v: DVec3| (r * v).abs();
+                let e = ext(DVec3::X * oh[0]) + ext(DVec3::Y * oh[1]) + ext(DVec3::Z * oh[2]);
+                let mut h = [e.x, e.y, e.z].map(|v| Length::from_quanta(v.round() as i64));
+                h[tk] = Length::from_quanta(half[tk].quanta() + PANE_Q * 4);
+                let mut cut = Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::from_q(c)));
+                cut.cut = true;
+                pieces.push(cut);
+            }
+            if !kids_of.is_empty() {
+                open_px.push((nodes.len() as u32, WALL_OPEN_PX));
+            }
+        }
         nodes.push(Node {
             key: t.id.as_str().to_string(),
             label: if t.name.is_empty() { t.id.as_str().to_string() } else { t.name.clone() },
@@ -939,12 +1000,44 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
                 links.push(ses_view::SceneLink { from: t.id.as_str().to_string(), to: r.to.as_str().to_string(), label });
             }
         }
-        let mut kids: Vec<usize> = model.things.iter().enumerate().filter(|(_, c)| c.parent.as_ref() == Some(&t.id)).map(|(k, _)| k).collect();
+        // A concrete lintel's bars, view-only, seen when it opens up close:
+        // two at the bottom and two at the top, 2" clear of each face.
+        if kind.contains("lintel") && !sizes.contains(&Length::ZERO) {
+            let q = sizes.map(|s| s.quanta() as f64);
+            let long = (0..3).max_by(|a, b| q[*a].total_cmp(&q[*b])).unwrap_or(0);
+            let (a1, a2) = ((long + 1) % 3, (long + 2) % 3);
+            let cover = Length::inches(2).quanta() as f64 + BAR_Q as f64;
+            let at = |v: f64, k: usize| if q[k] > 2.0 * cover { [cover, q[k] - cover] } else { [v, v] };
+            let mut n = 0;
+            for u in at(q[a1] / 2.0, a1) {
+                for w in at(q[a2] / 2.0, a2) {
+                    n += 1;
+                    let mut half = [Length::from_quanta(BAR_Q); 3];
+                    half[long] = Length::from_quanta((q[long] / 2.0 - cover).max(1.0) as i64);
+                    let mut c = [0.0; 3];
+                    c[long] = q[long] / 2.0;
+                    c[a1] = u;
+                    c[a2] = w;
+                    nodes.push(Node {
+                        key: format!("{}#bar{n}", t.id.as_str()),
+                        label: format!("Bar {n} (#5, starting size)"),
+                        level: Level::Part,
+                        tone: Tone::Steel,
+                        parent: Some(me),
+                        frame: frame.unwrap_or(Frame::IDENTITY),
+                        pieces: vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::from_q(DVec3::new(c[0], c[1], c[2]))))],
+                    });
+                }
+            }
+            open_px.push((me, LINTEL_OPEN_PX));
+        }
+        let mut kids = kids_of;
         kids.reverse();
         queue.extend(kids.into_iter().map(|k| (k, Some(me), depth + 1)));
     }
     links.retain(|l| at_of.contains_key(&l.to));
     Scene {
+        open_px,
         name: name.to_string(),
         up: [0.0, 0.0, 1.0],
         nodes,

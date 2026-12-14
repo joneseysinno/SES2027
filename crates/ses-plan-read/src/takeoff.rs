@@ -186,6 +186,7 @@ pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
     let mut floors: Vec<f64> = facts.levels.iter().filter(|l| l.name.contains("FINISH FLOOR") || l.name == "F.F.").map(|l| l.elev_ft).collect();
     floors.dedup_by(|a, b| (*a - *b).abs() < 0.1);
     facts.north_deg = heads_from_elevations(&mut views, &elevs, &floors).unwrap_or(0);
+    facts.roofs = crate::facts::roofs_seen(&elevs);
     Ok(SetTakeoff { views, facts })
 }
 

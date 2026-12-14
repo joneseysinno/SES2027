@@ -131,6 +131,12 @@ pub struct Scene {
     /// Relationships between nodes, by key, for the nodes view's wires.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<SceneLink>,
+    /// Nodes that stay shut until they are this big on screen (their own
+    /// thinnest side, px), though their children are big enough to show:
+    /// (node index, px). A wall stays a solid wall from across the room
+    /// and opens into what is inside it (a lintel, its bars) up close.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub open_px: Vec<(u32, f64)>,
 }
 
 /// What a scene node is in the graph.
@@ -441,6 +447,12 @@ impl Scene {
                     .fold(0.0, f64::max),
             }
         };
+        let mut shut = vec![None; self.nodes.len()];
+        for &(i, px) in &self.open_px {
+            if let Some(s) = shut.get_mut(i as usize) {
+                *s = Some(px);
+            }
+        }
         let mut out = Vec::new();
         let mut stack: Vec<usize> = (0..self.nodes.len())
             .filter(|&i| self.nodes[i].parent.is_none())
@@ -449,7 +461,8 @@ impl Scene {
         while let Some(i) = stack.pop() {
             let n = &self.nodes[i];
             let open = !kids[i].is_empty()
-                && (n.pieces.is_empty() || kids[i].iter().any(|&k| thin_px(k) >= FOLD_PX));
+                && (n.pieces.is_empty() || kids[i].iter().any(|&k| thin_px(k) >= FOLD_PX))
+                && shut[i].is_none_or(|px| n.pieces.is_empty() || thin_px(i) >= px);
             if open {
                 stack.extend(kids[i].iter().rev());
             } else if !n.pieces.is_empty() {
@@ -633,6 +646,7 @@ mod tests {
             });
         }
         Scene {
+            open_px: Vec::new(),
             name: "floor".into(),
             up: up_z(),
             nodes,

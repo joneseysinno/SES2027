@@ -1,4 +1,4 @@
-# 0058 A small learner of our own learns each office's drawings, and the sheets are written in a learnt style
+# 0059 A small learner of our own learns each office's drawings, and the sheets are written in a learnt style
 
 Status: Proposed 2026-12-14
 Context: aj: "now that we are starting to read pdfs, is it a good time to

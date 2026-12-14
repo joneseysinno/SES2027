@@ -675,6 +675,7 @@ mod tests {
         };
         let mut c = controls();
         c.set_scene(Scene {
+            open_px: Vec::new(),
             name: "s".into(),
             up: [0.0, 0.0, 1.0],
             nodes: vec![block.clone()],

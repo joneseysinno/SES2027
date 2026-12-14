@@ -71,6 +71,15 @@ struct FactsRec {
     notes: Vec<(String, String, String, bool, Option<f64>)>,
     #[n(3)]
     north_deg: Option<u16>,
+    /// (face, seen on, from, to, pitch, low, high, along: (face, from, to))
+    #[n(4)]
+    roofs: Option<Vec<RoofRec>>,
+}
+
+type RoofRec = (String, String, f64, f64, f64, f64, f64, Option<(String, f64, f64)>);
+
+fn face_char(s: &str) -> char {
+    s.chars().next().unwrap_or('N')
 }
 
 impl FactsRec {
@@ -80,6 +89,7 @@ impl FactsRec {
             pitches: f.pitches.clone(),
             notes: f.notes.iter().map(|n| (n.text.clone(), n.sheet.clone(), n.about.clone(), n.markup, n.elev_ft)).collect(),
             north_deg: Some(f.north_deg),
+            roofs: Some(f.roofs.iter().map(|r| (r.face.to_string(), r.seen_on.clone(), r.from, r.to, r.pitch, r.low, r.high, r.along.map(|(c, a, b)| (c.to_string(), a, b)))).collect()),
         }
     }
     fn dto(&self) -> SetFactsDto {
@@ -88,6 +98,12 @@ impl FactsRec {
             pitches: self.pitches.clone(),
             notes: self.notes.iter().map(|(text, sheet, about, markup, elev_ft)| NoteDto { text: text.clone(), sheet: sheet.clone(), about: about.clone(), markup: *markup, elev_ft: *elev_ft }).collect(),
             north_deg: self.north_deg.unwrap_or(0),
+            roofs: self
+                .roofs
+                .iter()
+                .flatten()
+                .map(|(face, seen_on, from, to, pitch, low, high, along)| crate::scan::RoofSeenDto { face: face_char(face), seen_on: seen_on.clone(), from: *from, to: *to, pitch: *pitch, low: *low, high: *high, along: along.as_ref().map(|(c, a, b)| (face_char(c), *a, *b)) })
+                .collect(),
         }
     }
 }
@@ -305,7 +321,7 @@ impl DraftService {
         }
         self.graph.apply(ops)?;
         // What the set looks like, and which office it most likely came
-        // from (ADR 0058). A failure here does not lose the read.
+        // from (ADR 0059). A failure here does not lose the read.
         self.after_read(scan, bytes);
         let version = self.graph.version(&scan)?;
         self.changes.changed(&crate::keys::scan(scan), version);
@@ -375,7 +391,7 @@ impl DraftService {
     }
 
     /// The set as the screen sees it, with no access check (the learner
-    /// reads every set's answers; ADR 0058).
+    /// reads every set's answers; ADR 0059).
     pub(super) fn scan_dto(&self, id: NodeRef, can_edit: bool) -> SesResult<ScanDto> {
         let paths = self.kind_paths();
         let mut views = Vec::new();
@@ -746,7 +762,7 @@ impl DraftService {
         let dto = self.get_scan(p, id)?;
         let review = self.review_of(id)?.review;
         let name = self.scan_rec(id)?.name;
-        // Drawn in the style a profile learnt, when there is one (ADR 0058).
+        // Drawn in the style a profile learnt, when there is one (ADR 0059).
         let style = self.sheet_style(id)?;
         let pens = style.as_ref().map(crate::learn::pen_css).unwrap_or_default();
         Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts)

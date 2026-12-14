@@ -1,4 +1,4 @@
-//! The learner beside the scan review (ADR 0058).
+//! The learner beside the scan review (ADR 0059).
 //!
 //! Which office a set came from (picked, made, or proposed from how the
 //! set looks), how much has been learnt, which finds to check first (the

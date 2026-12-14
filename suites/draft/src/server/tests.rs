@@ -1412,10 +1412,11 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     assert_eq!(f.kind.as_str(), "support/footing");
     assert_eq!(f.place.as_ref().unwrap().face, "bottom");
 
-    // The sheets: foundation, roof framing, schedules.
+    // The sheets: foundation, roof framing, the stair, schedules.
     let sheets = w.draft.scan_sheets(&eng, id).unwrap();
     let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
+    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "STAIR FRAMING", "SCHEDULES & NOTES"]);
+    assert!(sheets[2].svg.contains("STAIR STR1 SECTION") && sheets[2].svg.contains("RISERS"));
     assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a checked footing carries no ?");
 }
 
@@ -1473,6 +1474,15 @@ fn wall_roles_moves_overhangs_stairs_and_the_takeoff_scene() {
     assert!(grew, "a 3 ft eave makes the rafter bay bigger: {before:?} -> {after:?}");
     assert_eq!(r.review.finds.iter().find(|p| p.id == r1b.id).unwrap().value("eave_ft"), Some("3"));
 
+    // Check the headers and lintels too, so they are built in their walls.
+    let mut review = r.review.clone();
+    let heads: Vec<ses_ports::NodeRef> = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap().finds.iter().filter(|f| f.key.starts_with('H')).map(|f| f.id).collect();
+    assert!(!heads.is_empty());
+    for p in review.finds.iter_mut().filter(|p| heads.contains(&p.id)) {
+        p.status = Status::Confirmed;
+    }
+    let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+
     // Build: roles on the walls, the moved length, shear walls brace a
     // roof diaphragm on lettered and numbered lines.
     let (_, notes) = w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
@@ -1501,9 +1511,40 @@ fn wall_roles_moves_overhangs_stairs_and_the_takeoff_scene() {
     let parent = scene.nodes[wall_node].parent.unwrap() as usize;
     assert_eq!(scene.nodes[parent].level, ses_view::scene::Level::Assembly, "a wall sits in its storey");
     assert!(scene.links.iter().any(|l| l.label.starts_with("Braces at")), "{:?}", scene.links);
+
+    // Headers and lintels are things inside their walls, over openings.
+    let over: Vec<&ses_system::Thing> = sys.model.things.iter().filter(|t| t.kind.as_str().contains("header") || t.kind.as_str().contains("lintel")).collect();
+    assert!(!over.is_empty(), "{notes:?}");
+    let hdr = over[0];
+    let host = hdr.parent.clone().unwrap();
+    assert!(sys.model.things.iter().any(|t| t.id == host && t.kind.as_str() == "wall"), "a header sits in a wall");
+    // In 3D the wall is cut through at each opening and stays shut until
+    // close; then its header shows (and a lintel's bars, closer still).
+    let wn = scene.nodes.iter().position(|n| n.key == host.as_str()).unwrap();
+    assert!(scene.nodes[wn].pieces.iter().any(|p| p.cut), "the wall has its openings cut");
+    assert!(scene.open_px.iter().any(|(i, _)| *i as usize == wn));
+    let hn = scene.nodes.iter().position(|n| n.key == hdr.id.as_str()).unwrap();
+    let (lo, hi) = scene.extent().unwrap();
+    let mid = (lo + hi) / 2.0;
+    let ft = |v: f64| v * ses_units::length::Q_PER_FT as f64;
+    let cam = |d: f64, at: glam::DVec3| {
+        ses_view::camera::Camera::looking_at(
+            ses_view::lvec::LVec3::from_q(at + glam::DVec3::new(0.0, -ft(d), ft(d) * 0.4)),
+            ses_view::lvec::LVec3::from_q(at),
+            glam::DVec3::Z,
+            ses_view::camera::Projection::Perspective { fov_y: 45f64.to_radians() },
+            (1000.0, 800.0),
+        )
+    };
+    let far = scene.visible(&cam(120.0, mid));
+    assert!(far.contains(&wn), "from across the site the wall is drawn whole");
+    assert!(!far.contains(&hn));
+    let hf = scene.nodes[hn].frame.pos.q();
+    let near = scene.visible(&cam(2.0, hf));
+    assert!(near.contains(&hn) && !near.contains(&wn), "up close the wall opens to its header");
 }
 
-/// ADR 0058: a set is measured when read and linked to an office; its
+/// ADR 0059: a set is measured when read and linked to an office; its
 /// answers teach the learner; the next set from the same office is linked
 /// without asking, and the learner proposes what the person answered last
 /// time (a rejected wall, a changed kind), with reasons; the sheets are

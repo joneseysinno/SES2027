@@ -49,6 +49,59 @@ pub struct SetFacts {
     /// Which way north points on the plans, degrees clockwise from up, as
     /// the elevations matched (0 when none did).
     pub north_deg: u16,
+    /// Each roof slope drawn on an elevation, where it sits across that
+    /// face: a set whose roofs change pitch shows it here.
+    pub roofs: Vec<RoofSeen>,
+}
+
+/// A roof slope seen on an elevation. `from`..`to` is where its edge sits
+/// across the face as drawn, 0 at the building's left side and 1 at its
+/// right (seen from outside, as the elevation is drawn).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RoofSeen {
+    /// `N`, `S`, `E`, `W`.
+    pub face: char,
+    /// "EAST ELEVATION (Page 3)".
+    pub seen_on: String,
+    pub from: f64,
+    pub to: f64,
+    pub pitch: f64,
+    /// Elevations of its low and high ends, ft.
+    pub low: f64,
+    pub high: f64,
+    pub up_right: bool,
+    /// Where walls rise to this roof's eave on a face at right angles to
+    /// this one (that face's letter and fractions across it), when one
+    /// shows it: how far this roof runs the other way.
+    pub along: Option<(char, f64, f64)>,
+}
+
+/// The roof slopes on each elevation, across the face as fractions of the
+/// building's width there.
+pub fn roofs_seen(elevs: &[crate::elevation::Elevation]) -> Vec<RoofSeen> {
+    let mut out = Vec::new();
+    for e in elevs {
+        let Some([a, b]) = e.span else { continue };
+        for r in &e.roofs {
+            let f = |x: f64| ((x - a) / (b - a)).clamp(-0.25, 1.25);
+            // On a face at right angles: uprights whose tops reach this
+            // roof's eave (within a foot), above the lowest floor.
+            let across = |c: char| matches!((e.face, c), ('N' | 'S', 'E' | 'W') | ('E' | 'W', 'N' | 'S'));
+            let along = elevs.iter().filter(|o| across(o.face)).find_map(|o| {
+                let [oa, ob] = o.span?;
+                let low = o.floors.first().copied().unwrap_or(f64::MIN);
+                let xs: Vec<f64> = o.uprights.iter().filter(|u| (u.2 - r.low).abs() < 1.0 && u.2 > low + 6.0).map(|u| u.0).collect();
+                if xs.len() < 2 {
+                    return None;
+                }
+                let g = |x: f64| ((x - oa) / (ob - oa)).clamp(0.0, 1.0);
+                let (lo, hi) = (g(xs.iter().cloned().fold(f64::MAX, f64::min)), g(xs.iter().cloned().fold(f64::MIN, f64::max)));
+                (hi - lo > 0.1).then_some((o.face, lo, hi))
+            });
+            out.push(RoofSeen { face: e.face, seen_on: format!("{} ({})", e.title, e.sheet), from: f(r.x0), to: f(r.x1), pitch: r.pitch, low: r.low, high: r.high, up_right: r.up_right, along });
+        }
+    }
+    out
 }
 
 impl SetFacts {
@@ -227,7 +280,7 @@ pub fn set_facts(sheets: &[Sheet]) -> SetFacts {
     }
     levels.sort_by(|a, b| a.elev_ft.total_cmp(&b.elev_ft).then(a.name.cmp(&b.name)));
     pitches.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.total_cmp(&b.0)));
-    SetFacts { levels, pitches, notes, north_deg: 0 }
+    SetFacts { levels, pitches, notes, north_deg: 0, roofs: Vec::new() }
 }
 
 #[cfg(test)]
