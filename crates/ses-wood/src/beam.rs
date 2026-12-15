@@ -44,18 +44,134 @@ pub enum MemberKind {
     Timber,
 }
 
-/// What carries the beam at each end, for bearing.
+/// What one end of the beam bears on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Support {
-    /// Only the beam's own Fc⊥ is checked (steel, concrete, or a post of
-    /// harder wood).
+pub enum BearsOn {
+    /// Jack studs (and the plates under them) of a wood wall: bearing
+    /// length is 1.5 in per stud.
     #[default]
-    Beam,
-    /// Jack studs and plates of this species (usually the softer side).
-    SpfStuds,
-    HemFirStuds,
-    DfStuds,
+    JackStuds,
+    /// A post: its depth along the beam is the bearing length. Only the
+    /// beam's own Fc⊥ is checked (the post's end grain is far stronger).
+    Post,
+    /// A wood plate or sill of a given length (its Fc⊥ is checked too).
+    Plate,
+    /// Concrete, masonry or steel: only the beam's own Fc⊥ is checked.
+    Hard,
+    /// A face-mount hanger: the beam ends at the face of the support. The
+    /// seat length is checked for the beam's Fc⊥; the hanger's own rating
+    /// is the maker's.
+    Hanger,
+}
+
+impl BearsOn {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::JackStuds => "jack studs",
+            Self::Post => "a post",
+            Self::Plate => "a wood plate",
+            Self::Hard => "concrete, masonry or steel",
+            Self::Hanger => "a hanger",
+        }
+    }
+}
+
+/// One end of the beam: what it bears on and how long the bearing is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EndSupport {
+    #[serde(default)]
+    pub on: BearsOn,
+    /// Jack studs under this end. Zero: as many as bearing needs (Auto).
+    #[serde(default)]
+    pub studs: f64,
+    /// Species of the studs or the plate (softer than the beam, usually).
+    #[serde(default = "default_stud_species")]
+    pub species: Species,
+    /// Bearing length along the beam for a post, plate, wall or hanger, in.
+    #[serde(default = "default_seat_in")]
+    pub length_in: f64,
+}
+
+fn default_stud_species() -> Species {
+    Species::Spf
+}
+
+fn default_seat_in() -> f64 {
+    3.5
+}
+
+impl Default for EndSupport {
+    fn default() -> Self {
+        Self { on: BearsOn::JackStuds, studs: 0.0, species: default_stud_species(), length_in: default_seat_in() }
+    }
+}
+
+/// How the design span is measured (NDS 3.2.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpanRule {
+    /// The opening plus half the bearing provided at each end: centre to
+    /// centre of bearing, where the reactions act.
+    #[default]
+    CenterOfBearing,
+    /// NDS 3.2.1: the opening plus half the bearing *required* at each end
+    /// (shorter, so it can only lower the numbers).
+    HalfRequired,
+}
+
+/// One family the sizing table tries (the engineer ticks these; ADR 0080).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "family", rename_all = "snake_case")]
+pub enum SizeTry {
+    /// Built-up plies of 2x6 to 2x12 of one stock, 2 to `max_plies` plies.
+    Sawn {
+        species: Species,
+        #[serde(default)]
+        grading: Grading,
+        #[serde(default)]
+        grade: Grade,
+        #[serde(default = "default_msr")]
+        msr: String,
+        #[serde(default = "three")]
+        max_plies: f64,
+    },
+    /// Solid timbers, 6x8 to 10x16, of one species and grade.
+    Timber { species: Species, #[serde(default)] grade: Grade },
+    /// Glulam of one combination, the usual widths and depths.
+    Glulam { glulam: String },
+    /// One maker's LVL, PSL or LSL product.
+    Scl { scl: String },
+}
+
+fn three() -> f64 {
+    3.0
+}
+
+impl SizeTry {
+    /// What the sizing table calls the family.
+    pub fn label(&self) -> String {
+        match self {
+            Self::Sawn { species, grading, grade, msr, max_plies } => {
+                let stock = Stock { species: *species, grading: *grading, grade: *grade, msr };
+                format!("Built-up 2x {} (2 to {} plies)", stock.label(), max_plies.round().max(2.0))
+            }
+            Self::Timber { species, grade } => format!("Timber {} {}", species.short(), grade.label()),
+            Self::Glulam { glulam } => products::glulam(glulam).map(|p| format!("Glulam {}", p.label)).unwrap_or_else(|| format!("Glulam {glulam}")),
+            Self::Scl { scl } => products::scl(scl).map(|p| format!("{} {}", p.family, p.label)).unwrap_or_else(|| scl.clone()),
+        }
+    }
+
+    /// The families a new sheet tries: built-up DF-L No.2, the first
+    /// LVL in the maker library, and 24F-V4 glulam.
+    pub fn defaults() -> Vec<SizeTry> {
+        let mut out = vec![SizeTry::Sawn { species: Species::DougFirLarch, grading: Grading::Visual, grade: Grade::No2, msr: default_msr(), max_plies: 3.0 }];
+        if let Some(p) = products::first_of("LVL") {
+            out.push(SizeTry::Scl { scl: p.key.clone() });
+        }
+        out.push(SizeTry::Glulam { glulam: "24F-V4".into() });
+        out
+    }
 }
 
 /// Which deflection the total limit is checked against.
@@ -71,80 +187,31 @@ pub enum TotalBasis {
     Creep,
 }
 
-/// A partial uniform load, plf by case, from `from_ft` to `to_ft`.
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct LineLoad {
-    #[serde(default)]
-    pub label: String,
-    pub from_ft: f64,
-    pub to_ft: f64,
-    #[serde(default)]
-    pub dead: f64,
-    #[serde(default)]
-    pub live: f64,
-    #[serde(default)]
-    pub snow: f64,
-    #[serde(default)]
-    pub roof_live: f64,
-    /// Building surface, diaphragm line, or entered. Empty cases keep the
-    /// four numbers above.
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub source: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub surface_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub diaphragm_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub line: String,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub width_ft: f64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cases: Vec<CaseAmount>,
-}
-
-fn is_zero(v: &f64) -> bool {
-    *v == 0.0
-}
-
-/// A point load, lb by case (a post or girder truss from above).
-#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
-pub struct PointLoad {
-    #[serde(default)]
-    pub label: String,
-    pub x_ft: f64,
-    #[serde(default)]
-    pub dead: f64,
-    #[serde(default)]
-    pub live: f64,
-    #[serde(default)]
-    pub snow: f64,
-    #[serde(default)]
-    pub roof_live: f64,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub source: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub surface_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub diaphragm_id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub line: String,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub width_ft: f64,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub cases: Vec<CaseAmount>,
-}
-
-/// What the sheet checks. Flat, so each field is one row on the form.
+/// What the sheet checks. Flat where it can be, so each field is one row
+/// on the form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodBeamInput {
-    /// Center to center of bearing, ft.
-    pub span_ft: f64,
-    /// Bearing length at each end, in.
-    pub bearing_in: f64,
+    /// Clear opening between the faces of the supports, ft.
+    pub opening_ft: f64,
+    /// The left end (A), and the right end (B) unless `same_ends`.
     #[serde(default)]
-    pub support: Support,
+    pub left: EndSupport,
+    #[serde(default)]
+    pub right: EndSupport,
+    /// Both ends bear on the same thing (the right end copies the left).
+    #[serde(default = "yes")]
+    pub same_ends: bool,
+    #[serde(default)]
+    pub span_rule: SpanRule,
 
+    /// The section on the sheet. Until `kept` it follows the sizing
+    /// table's Suggested section (the lightest that passes in the first
+    /// family tried); Use keeps one.
     pub member: MemberKind,
+    /// The engineer picked this section (Use); false while it follows
+    /// Suggested.
+    #[serde(default)]
+    pub kept: bool,
     /// Plies (sawn and SCL).
     pub plies: f64,
     pub nominal: Nominal,
@@ -174,6 +241,10 @@ pub struct WoodBeamInput {
     /// thickness for a header). Zero: any width.
     #[serde(default)]
     pub max_width_in: f64,
+    /// Deepest section the sizing table may offer, in (the room above a
+    /// header). Zero: any depth.
+    #[serde(default)]
+    pub max_depth_in: f64,
 
     /// Moisture content over 19% in service (16% for glulam).
     #[serde(default)]
@@ -189,36 +260,14 @@ pub struct WoodBeamInput {
     #[serde(default)]
     pub unbraced_ft: f64,
 
-    /// Floor width carried, ft.
+    /// Every load on the beam, one list: an area load (psf × LW), a line
+    /// load (plf) over the span or from–to, or a point load (lb) at x.
+    /// x, from and to are measured from the left reaction.
     #[serde(default)]
-    pub floor_trib_ft: f64,
-    #[serde(default)]
-    pub floor_dead_psf: f64,
-    #[serde(default)]
-    pub floor_live_psf: f64,
-    /// Roof width carried, ft (horizontal projection).
-    #[serde(default)]
-    pub roof_trib_ft: f64,
-    #[serde(default)]
-    pub roof_dead_psf: f64,
-    #[serde(default)]
-    pub roof_snow_psf: f64,
-    #[serde(default)]
-    pub roof_live_psf: f64,
-    /// Wall above, dead, plf. Used when [`Self::strips`] is absent.
-    #[serde(default)]
-    pub wall_plf: f64,
-    /// Named tributary loads. `None` keeps the floor, roof, and wall fields.
-    /// `Some` replaces them, including an empty list.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub strips: Option<Vec<TypedLoad>>,
+    pub loads: Vec<TypedLoad>,
     /// Add the beam's own weight to dead.
     #[serde(default = "yes")]
     pub self_weight: bool,
-    #[serde(default)]
-    pub line_loads: Vec<LineLoad>,
-    #[serde(default)]
-    pub point_loads: Vec<PointLoad>,
 
     /// Transient (live, snow, roof live) deflection limit, as L/n.
     pub live_limit: f64,
@@ -259,13 +308,17 @@ pub fn timber_nominal(s: &str) -> Option<(f64, f64)> {
 pub const TIMBERS: &[&str] = &["6x8", "6x10", "6x12", "6x14", "6x16", "8x10", "8x12", "8x14", "8x16", "8x18", "10x12", "10x14", "10x16"];
 
 impl Default for WoodBeamInput {
-    /// A 6 ft door header in an exterior wall under a floor and a roof.
+    /// A new sheet: a 6 ft opening on jack studs (Auto), no loads yet, and
+    /// a section that follows the sizing table until one is kept.
     fn default() -> Self {
         Self {
-            span_ft: 6.5,
-            bearing_in: 3.0,
-            support: Support::SpfStuds,
+            opening_ft: 6.0,
+            left: EndSupport::default(),
+            right: EndSupport::default(),
+            same_ends: true,
+            span_rule: SpanRule::CenterOfBearing,
             member: MemberKind::Sawn,
+            kept: false,
             plies: 2.0,
             nominal: Nominal::N2x12,
             species: Species::DougFirLarch,
@@ -279,22 +332,13 @@ impl Default for WoodBeamInput {
             ply_width_in: 1.75,
             depth_in: 11.875,
             max_width_in: 0.0,
+            max_depth_in: 0.0,
             wet: false,
             incised: false,
             repetitive: false,
             unbraced_ft: 0.0,
-            floor_trib_ft: 7.0,
-            floor_dead_psf: 15.0,
-            floor_live_psf: 40.0,
-            roof_trib_ft: 14.0,
-            roof_dead_psf: 15.0,
-            roof_snow_psf: 30.0,
-            roof_live_psf: 20.0,
-            wall_plf: 100.0,
-            strips: None,
+            loads: Vec::new(),
             self_weight: true,
-            line_loads: Vec::new(),
-            point_loads: Vec::new(),
             live_limit: 360.0,
             total_limit: 240.0,
             total_basis: TotalBasis::DeadPlusLive,
@@ -355,6 +399,69 @@ impl WoodBeamInput {
     pub fn stock(&self) -> Stock<'_> {
         Stock { species: self.species, grading: self.grading, grade: self.grade, msr: &self.msr }
     }
+
+    /// The two ends as checked: the right copies the left when
+    /// `same_ends`.
+    pub fn ends(&self) -> [EndSupport; 2] {
+        if self.same_ends { [self.left.clone(), self.left.clone()] } else { [self.left.clone(), self.right.clone()] }
+    }
+}
+
+/// Where the beam starts and stops, and the span it is checked over.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Geometry {
+    pub opening_ft: f64,
+    /// Bearing length provided at each end (A, B), in.
+    pub bearing_in: [f64; 2],
+    /// Jack studs at each end (0 when the end is not on studs).
+    pub studs: [u32; 2],
+    /// From the end of the span to the face of each support, in (the
+    /// shear check leaves out loads within d of the face).
+    pub face_in: [f64; 2],
+    /// Opening plus the bearing at each end (a hanger adds none).
+    pub beam_length_ft: f64,
+    /// Design span: where the reactions act.
+    pub span_ft: f64,
+}
+
+/// The layout before the check has run (one stud at an Auto end), for a
+/// picture drawn while the inputs cannot be checked.
+pub fn first_layout(i: &WoodBeamInput) -> Geometry {
+    layout(i, [1, 1], [0.0, 0.0])
+}
+
+/// The layout with `auto` jack studs at an Auto end and `required` bearing
+/// (for the NDS 3.2.1 span rule).
+fn layout(i: &WoodBeamInput, auto: [u32; 2], required: [f64; 2]) -> Geometry {
+    let ends = i.ends();
+    let mut g = Geometry { opening_ft: i.opening_ft, ..Geometry::default() };
+    let mut length = i.opening_ft;
+    let mut span = i.opening_ft;
+    for e in 0..2 {
+        let end = &ends[e];
+        let lb = match end.on {
+            BearsOn::JackStuds => {
+                let n = if end.studs >= 1.0 { end.studs.round() as u32 } else { auto[e].max(1) };
+                g.studs[e] = n;
+                1.5 * n as f64
+            }
+            _ => end.length_in,
+        };
+        g.bearing_in[e] = lb;
+        if end.on == BearsOn::Hanger {
+            continue;
+        }
+        length += lb / 12.0;
+        let half = match i.span_rule {
+            SpanRule::CenterOfBearing => lb / 2.0,
+            SpanRule::HalfRequired => required[e].min(lb) / 2.0,
+        };
+        g.face_in[e] = half;
+        span += half / 12.0;
+    }
+    g.beam_length_ft = length;
+    g.span_ft = span;
+    g
 }
 
 /// A code library address the sheet cites. Serialized as `code` + `loc` so
@@ -470,8 +577,18 @@ pub struct Step {
     pub cites: Vec<Cite>,
 }
 
+/// Bearing at one end.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bearing {
+    /// "A" (left) or "B" (right).
+    #[serde(default)]
+    pub end: String,
+    /// What the end bears on, in words.
+    #[serde(default)]
+    pub on: String,
+    /// The combination with the largest reaction at this end.
+    #[serde(default)]
+    pub combo: String,
     /// Largest reaction of any combination, lb.
     pub reaction: f64,
     pub fc_perp_beam: f64,
@@ -480,8 +597,14 @@ pub struct Bearing {
     pub fc_perp: f64,
     pub required_in: f64,
     pub provided_in: f64,
-    /// 1.5 in jack studs needed under each end (when on studs).
+    /// 1.5 in jack studs needed under this end (when on studs).
     pub jacks: u32,
+}
+
+impl Bearing {
+    pub fn ratio(&self) -> f64 {
+        if self.provided_in > 0.0 { self.required_in / self.provided_in } else { f64::INFINITY }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -499,13 +622,20 @@ pub struct Deflection {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodBeamResult {
+    /// Opening, bearing, beam length and design span.
+    #[serde(default)]
+    pub geometry: Geometry,
     pub section: Section,
     pub factors: Factors,
     /// Line loads by case from the surfaces, wall, and self-weight, plf.
     pub uniform: [f64; 4],
     pub combos: Vec<ComboCheck>,
     pub reactions: Vec<CaseReaction>,
+    /// The end that governs bearing.
     pub bearing: Bearing,
+    /// Both ends, A then B.
+    #[serde(default)]
+    pub bearings: Vec<Bearing>,
     pub deflection: Deflection,
     pub items: Vec<BeamItem>,
     /// Shear and moment of the combination that governs bending.
@@ -593,7 +723,7 @@ fn fmt_in(x: f64) -> String {
     if whole == 0 { format!("{num}/{den}") } else { format!("{whole} {num}/{den}") }
 }
 
-fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>) -> Result<Factors, String> {
+fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64) -> Result<Factors, String> {
     let mut cites = vec![nds("4.3", "Adjustment of reference design values")];
     let ct = 1.0;
     let kcr = look("3.5.2", &[if i.wet { "wet" } else { "dry" }], "Kcr")?;
@@ -669,7 +799,7 @@ fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>) -> Resul
             cites.push(nds("Table 5A", "Glulam reference values and wet service"));
             // CV = (21/L)^(1/x) (12/d)^(1/x) (5.125/b)^(1/x) ≤ 1, x = 10.
             let x = 10.0;
-            let l = i.span_ft.max(1e-6);
+            let l = span_ft.max(1e-6);
             let cv = ((21.0 / l).powf(1.0 / x) * (12.0 / sec.d).powf(1.0 / x) * (5.125 / sec.b).powf(1.0 / x)).min(1.0);
             cites.push(nds("5.3.6", "Volume factor"));
             Factors {
@@ -721,18 +851,9 @@ fn beam_stability(f: &Factors, fb_star: f64) -> f64 {
     (t - (t * t - a / 0.95).max(0.0).sqrt()).clamp(0.0, 1.0)
 }
 
-fn typed(cases: &[CaseAmount], id: &str, unit: &str, width_ft: f64, span_ft: f64) -> f64 {
-    cases
-        .iter()
-        .find(|c| c.load == id)
-        .map(|c| ses_calc::loads::in_unit(c.value, &c.unit, unit, width_ft, span_ft))
-        .unwrap_or(0.0)
-}
-
-/// Loads by case, and the uniform part (plf) that came from the surfaces.
-fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64; 4]), String> {
-    let l = i.span_ft;
-    let entered = entered_loads(i);
+/// Loads by case, and the full-span part (plf) of them.
+fn case_loads(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<([SpanLoads; 4], [f64; 4]), String> {
+    let entered = entered_loads(i, l);
     let mut uniform = entered.uniform;
     if i.self_weight {
         uniform[0] += sec.weight_plf;
@@ -743,20 +864,20 @@ fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64;
             cases[k].pieces.push(Piece { x0: 0.0, x1: l, w: *w });
         }
     }
-    for (n, ll) in entered.lines.iter().enumerate() {
-        let (a, b) = (ll.from_ft, ll.to_ft.min(l));
+    for b in entered.bands.iter().filter(|b| !b.full) {
+        let (a, e) = (b.from_ft, b.to_ft.min(l));
         if a < 0.0 || a >= l {
-            return Err(format!("Line load {} starts off the span (0 to {l} ft)", n + 1));
+            return Err(format!("{} starts off the span (0 to {} ft)", b.label, trim2(l)));
         }
-        for (k, w) in ll.w.into_iter().enumerate() {
-            if w != 0.0 && b > a {
-                cases[k].pieces.push(Piece { x0: a, x1: b, w });
+        for (k, w) in b.w.into_iter().enumerate() {
+            if w != 0.0 && e > a {
+                cases[k].pieces.push(Piece { x0: a, x1: e, w });
             }
         }
     }
-    for (n, p) in entered.points.iter().enumerate() {
+    for p in &entered.points {
         if !(p.x_ft >= 0.0 && p.x_ft <= l) {
-            return Err(format!("Point load {} is off the span (0 to {l} ft)", n + 1));
+            return Err(format!("{} is off the span (0 to {} ft)", p.label, trim2(l)));
         }
         for (k, v) in p.p.into_iter().enumerate() {
             if v != 0.0 {
@@ -767,121 +888,182 @@ fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64;
     Ok((cases, uniform))
 }
 
-/// One partial line load as entered, plf by case (D, L, S, Lr).
+/// The four gravity cases the ASD combinations use, by load type id.
+pub const GRAVITY: [&str; 4] = ["dead", "live", "snow", "roof_live"];
+
+/// The short name of a load type ("D", "W", "E").
+pub fn short_case(id: &str) -> String {
+    match id {
+        "dead" => "D",
+        "live" => "L",
+        "snow" => "S",
+        "roof_live" => "Lr",
+        "wind" => "W",
+        "seismic" => "E",
+        "rain" => "R",
+        "ice" => "Di",
+        "earth" => "H",
+        other => other,
+    }
+    .to_string()
+}
+
+/// One amount as entered: its type, value and unit ("D", 12, "psf").
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EnteredLine {
+pub struct EnteredAmount {
+    pub case: String,
+    pub value: f64,
+    pub unit: String,
+    /// Not one of D, L, S, Lr: shown, not checked.
+    pub not_gravity: bool,
+}
+
+/// A distributed load as entered, over its extent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnteredBand {
+    /// Its label, or W1, W2 by position.
     pub label: String,
+    /// Row in the load list.
+    pub row: usize,
     pub from_ft: f64,
     pub to_ft: f64,
+    /// Over the whole span.
+    pub full: bool,
+    /// Load width (tributary), ft; zero for a line load.
+    pub width_ft: f64,
+    /// plf by case (D, L, S, Lr).
     pub w: [f64; 4],
+    pub amounts: Vec<EnteredAmount>,
 }
 
 /// One point load as entered, lb by case (D, L, S, Lr).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EnteredPoint {
     pub label: String,
+    pub row: usize,
     pub x_ft: f64,
     pub p: [f64; 4],
+    pub amounts: Vec<EnteredAmount>,
 }
 
-/// The loads as the engineer entered them, by case, read the same way the
-/// check reads them (typed cases first, the four legacy numbers when a row
-/// has none). Pictures draw from this so they follow every edit, even
+/// The loads as the engineer entered them, read the same way the check
+/// reads them. Pictures draw from this so they follow every edit, even
 /// while the check itself cannot run (a load off the span).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct EnteredLoads {
     /// Full-span line loads by case, plf, without the beam's own weight.
     pub uniform: [f64; 4],
-    pub lines: Vec<EnteredLine>,
+    pub bands: Vec<EnteredBand>,
     pub points: Vec<EnteredPoint>,
-}
-
-impl EnteredLoads {
-    /// The tag a load carries on the drawing: its label, or W1 / P1.
-    pub fn line_tag(&self, n: usize) -> String {
-        tag(&self.lines[n].label, 'W', n)
-    }
-
-    pub fn point_tag(&self, n: usize) -> String {
-        tag(&self.points[n].label, 'P', n)
-    }
 }
 
 fn tag(label: &str, letter: char, n: usize) -> String {
     if label.trim().is_empty() { format!("{letter}{}", n + 1) } else { label.trim().to_string() }
 }
 
-/// What the engineer entered, by case (see [`EnteredLoads`]).
-pub fn entered_loads(i: &WoodBeamInput) -> EnteredLoads {
-    let l = i.span_ft;
-    let uniform = if let Some(strips) = &i.strips {
-        let mut u = [0.0; 4];
-        for s in strips {
-            u[0] += s.in_unit("dead", "plf", l);
-            u[1] += s.in_unit("live", "plf", l);
-            u[2] += s.in_unit("snow", "plf", l);
-            u[3] += s.in_unit("roof_live", "plf", l);
-        }
-        u
-    } else {
-        [
-            i.floor_trib_ft * i.floor_dead_psf + i.roof_trib_ft * i.roof_dead_psf + i.wall_plf,
-            i.floor_trib_ft * i.floor_live_psf,
-            i.roof_trib_ft * i.roof_snow_psf,
-            i.roof_trib_ft * i.roof_live_psf,
-        ]
-    };
-    let lines = i
-        .line_loads
+fn amounts(t: &TypedLoad) -> Vec<EnteredAmount> {
+    t.cases
         .iter()
-        .map(|ll| EnteredLine {
-            label: ll.label.clone(),
-            from_ft: ll.from_ft.min(ll.to_ft),
-            to_ft: ll.from_ft.max(ll.to_ft),
-            w: if ll.cases.is_empty() {
-                [ll.dead, ll.live, ll.snow, ll.roof_live]
-            } else {
-                ["dead", "live", "snow", "roof_live"].map(|id| typed(&ll.cases, id, "plf", ll.width_ft, l))
-            },
+        .filter(|c| c.value != 0.0)
+        .map(|c: &CaseAmount| EnteredAmount {
+            case: short_case(&c.load),
+            value: c.value,
+            unit: c.unit.clone(),
+            not_gravity: !GRAVITY.contains(&c.load.as_str()),
         })
-        .collect();
-    let points = i
-        .point_loads
-        .iter()
-        .map(|p| EnteredPoint {
-            label: p.label.clone(),
-            x_ft: p.x_ft,
-            p: if p.cases.is_empty() {
-                [p.dead, p.live, p.snow, p.roof_live]
-            } else {
-                ["dead", "live", "snow", "roof_live"].map(|id| typed(&p.cases, id, "lb", p.width_ft, l))
-            },
-        })
-        .collect();
-    EnteredLoads { uniform, lines, points }
+        .collect()
 }
 
-/// Shear and moment along the span under factors `k` on D, L, S, Lr, with
-/// the loads within `d` of the support face left out when `near_ends` is
-/// false (the shear check's own load). For the detailed results' diagrams.
-pub fn combo_stations(i: &WoodBeamInput, k: [f64; 4], near_ends: bool) -> Result<Vec<Station>, String> {
+/// What the engineer entered, over a span of `l` ft (see [`EnteredLoads`]).
+/// A row with x is a point load; any other row is distributed over from–to
+/// (the whole span when both are empty).
+pub fn entered_loads(i: &WoodBeamInput, l: f64) -> EnteredLoads {
+    let mut out = EnteredLoads::default();
+    let (mut nb, mut np) = (0, 0);
+    for (row, t) in i.loads.iter().enumerate() {
+        if let Some(x) = t.x_ft {
+            out.points.push(EnteredPoint {
+                label: tag(&t.label, 'P', np),
+                row,
+                x_ft: x,
+                p: GRAVITY.map(|id| t.in_unit(id, "lb", l)),
+                amounts: amounts(t),
+            });
+            np += 1;
+            continue;
+        }
+        let from = t.from_ft.unwrap_or(0.0);
+        let to = t.to_ft.unwrap_or(l);
+        let (from, to) = (from.min(to), from.max(to));
+        let full = from <= 1e-9 && to >= l - 1e-9;
+        let extent = if full { l } else { to - from };
+        let w = GRAVITY.map(|id| t.in_unit(id, "plf", extent));
+        if full {
+            for k in 0..4 {
+                out.uniform[k] += w[k];
+            }
+        }
+        out.bands.push(EnteredBand {
+            label: tag(&t.label, 'W', nb),
+            row,
+            from_ft: if full { 0.0 } else { from },
+            to_ft: if full { l } else { to },
+            full,
+            width_ft: t.width_ft,
+            w,
+            amounts: amounts(t),
+        });
+        nb += 1;
+    }
+    out
+}
+
+/// Shear and moment along the span of `r` under factors `k` on D, L, S,
+/// Lr, with the loads within `d` of the support face left out when
+/// `near_ends` is false (the shear check's own load). For the detailed
+/// results' diagrams.
+pub fn combo_stations(i: &WoodBeamInput, r: &WoodBeamResult, k: [f64; 4], near_ends: bool) -> Result<Vec<Station>, String> {
     let (sec, _) = section_of(i)?;
-    let (cases, _) = case_loads(i, &sec)?;
-    let l = i.span_ft;
-    let a = (i.bearing_in / 2.0 + sec.d) / 12.0;
+    let l = r.geometry.span_ft;
+    let (cases, _) = case_loads(i, &sec, l)?;
+    let a = shear_skip_ft(&r.geometry, sec.d);
     let used: Vec<SpanLoads> = if near_ends { cases.to_vec() } else { cases.iter().map(|c| c.without_ends(l, a)).collect() };
     let combo: statics::Combo<'_> = used.iter().zip(k.iter()).map(|(c, f)| (c, *f)).collect();
     Ok(statics::stations(l, &combo))
 }
 
-fn support_fc_perp(s: Support) -> Option<(f64, &'static str)> {
-    let fc = |sp| values(sp, Grade::No2).fc_perp;
-    match s {
-        Support::Beam => None,
-        Support::SpfStuds => Some((fc(Species::Spf), "SPF")),
-        Support::HemFirStuds => Some((fc(Species::HemFir), "Hem-Fir")),
-        Support::DfStuds => Some((fc(Species::DougFirLarch), "DF-L")),
+/// From each reaction, the length of span whose loads the shear check
+/// leaves out: to the support face plus d (3.4.3.1(a)), the nearer face
+/// (so less is left out, conservatively).
+fn shear_skip_ft(g: &Geometry, d: f64) -> f64 {
+    (g.face_in[0].min(g.face_in[1]) + d) / 12.0
+}
+
+/// Fc⊥ of the support itself when it is softer wood (studs or a plate).
+fn support_fc_perp(end: &EndSupport) -> Option<(f64, &'static str)> {
+    match end.on {
+        BearsOn::JackStuds | BearsOn::Plate => Some((values(end.species, Grade::No2).fc_perp, end.species.short())),
+        _ => None,
     }
+}
+
+/// Feet and inches to the nearest 1/8 in ("6' 3-1/2\"").
+pub fn ft_in(ft: f64) -> String {
+    let eighths = (ft * 96.0).round() as i64;
+    let (f, rest) = (eighths / 96, eighths % 96);
+    let (inch, frac) = (rest / 8, rest % 8);
+    let frac = match frac {
+        0 => String::new(),
+        n => {
+            let (mut a, mut b) = (n, 8);
+            while a % 2 == 0 {
+                a /= 2;
+                b /= 2;
+            }
+            format!("-{a}/{b}")
+        }
+    };
+    format!("{f}' {inch}{frac}\"")
 }
 
 fn trim2(x: f64) -> String {
@@ -901,25 +1083,57 @@ fn n0(x: f64) -> String {
     if r < 0 { format!("-{out}") } else { out }
 }
 
-/// Check the beam.
+/// Check the beam. An Auto end gets as many jack studs as its bearing
+/// needs: the studs move the reaction (and so the span), so the check runs
+/// again until the count settles.
 pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
-    if !(i.span_ft.is_finite() && i.span_ft > 0.0) {
-        return Err("Span must be greater than zero".into());
+    if !(i.opening_ft.is_finite() && i.opening_ft > 0.0) {
+        return Err("Opening must be greater than zero".into());
     }
-    if !(i.bearing_in.is_finite() && i.bearing_in > 0.0) {
-        return Err("Bearing length must be greater than zero".into());
+    for (name, end) in ["A", "B"].iter().zip(i.ends()) {
+        match end.on {
+            BearsOn::JackStuds if !(end.studs.is_finite() && end.studs >= 0.0) => {
+                return Err(format!("End {name}: jack studs must be zero (Auto) or more"));
+            }
+            BearsOn::JackStuds => {}
+            _ if !(end.length_in.is_finite() && end.length_in > 0.0) => {
+                return Err(format!("End {name}: bearing length must be greater than zero"));
+            }
+            _ => {}
+        }
     }
     if !(i.live_limit > 0.0 && i.total_limit > 0.0) {
         return Err("Deflection limits must be greater than zero".into());
     }
-    let l = i.span_ft;
+    let mut auto = [1u32, 1];
+    let mut required = [0.0f64; 2];
+    let mut last = None;
+    for _ in 0..8 {
+        let g = layout(i, auto, required);
+        let r = check_at(i, &g)?;
+        let needed: Vec<u32> = r.bearings.iter().map(|b| b.jacks.max(1)).collect();
+        let req: Vec<f64> = r.bearings.iter().map(|b| b.required_in).collect();
+        let next_auto = [auto[0].max(needed[0]), auto[1].max(needed[1])];
+        let settled = next_auto == auto && (i.span_rule == SpanRule::CenterOfBearing || (0..2).all(|e| (req[e] - required[e]).abs() < 1e-4));
+        auto = next_auto;
+        required = [req[0], req[1]];
+        last = Some(r);
+        if settled {
+            break;
+        }
+    }
+    last.ok_or_else(|| "The check did not run".into())
+}
+
+fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
+    let l = g.span_ft;
     let (sec, product) = section_of(i)?;
-    let f = factors(i, &sec, product)?;
-    let (cases, uniform) = case_loads(i, &sec)?;
+    let f = factors(i, &sec, product, l)?;
+    let (cases, uniform) = case_loads(i, &sec, l)?;
     let mut notes = Vec::new();
 
     // Shear: loads within d of the support face are left out (3.4.3.1(a)).
-    let a = (i.bearing_in / 2.0 + sec.d) / 12.0;
+    let a = shear_skip_ft(g, sec.d);
     let near: Vec<SpanLoads> = cases.iter().map(|c| c.without_ends(l, a)).collect();
 
     let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb;
@@ -977,18 +1191,42 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     };
     let cb = worst(|c| c.bending_ratio).clone();
     let cv_ = worst(|c| c.shear_ratio).clone();
-    let cr_ = worst(|c| c.r_left.max(c.r_right)).clone();
 
-    // Bearing (3.10): Cb = 1 at the end of a member; CD does not apply.
+    // Bearing (3.10) at each end: Cb = 1 at the end of a member; CD does
+    // not apply.
     let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct;
-    let support = support_fc_perp(i.support);
     let cm_support = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
-    let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
-    let fc_min = fc_beam.min(fc_support);
-    let reaction = cr_.r_left.max(cr_.r_right);
-    let required_in = reaction / (fc_min * sec.b);
-    let jacks = if support.is_some() { ((required_in / 1.5).ceil() as u32).max(1) } else { 0 };
-    let bearing = Bearing { reaction, fc_perp_beam: fc_beam, fc_perp_support: fc_support, fc_perp: fc_min, required_in, provided_in: i.bearing_in, jacks };
+    let ends = i.ends();
+    let mut bearings = Vec::new();
+    for e in 0..2 {
+        let end = &ends[e];
+        let at = |c: &ComboCheck| if e == 0 { c.r_left } else { c.r_right };
+        let c = combos.iter().max_by(|a, b| at(a).total_cmp(&at(b))).expect("D is always checked");
+        let support = support_fc_perp(end);
+        let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
+        let fc_min = fc_beam.min(fc_support);
+        let reaction = at(c);
+        let required_in = reaction / (fc_min * sec.b);
+        let jacks = if end.on == BearsOn::JackStuds { ((required_in / 1.5).ceil() as u32).max(1) } else { 0 };
+        let on = match end.on {
+            BearsOn::JackStuds => format!("{} {} jack stud(s)", g.studs[e], end.species.short()),
+            BearsOn::Plate => format!("a {} plate", end.species.short()),
+            other => other.label().to_string(),
+        };
+        bearings.push(Bearing {
+            end: ["A", "B"][e].into(),
+            on,
+            combo: c.name.clone(),
+            reaction,
+            fc_perp_beam: fc_beam,
+            fc_perp_support: fc_support,
+            fc_perp: fc_min,
+            required_in,
+            provided_in: g.bearing_in[e],
+            jacks,
+        });
+    }
+    let bearing = bearings.iter().max_by(|a, b| a.ratio().total_cmp(&b.ratio())).expect("two ends").clone();
 
     // Deflection (3.5): superpose each case's shape.
     let ei = f.e * f.cm_e * f.ct * f.ci_e * sec.i;
@@ -1047,7 +1285,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     let items = vec![
         item("Bending", cb.fb_actual, cb.fb_adj, "psi", &cb.name),
         item("Shear", cv_.fv_actual, cv_.fv_adj, "psi", &cv_.name),
-        item("Bearing", required_in, i.bearing_in, "in", &cr_.name),
+        item("Bearing", bearing.required_in, bearing.provided_in, "in", &bearing.combo),
         item("Live deflection", live_in, deflection.live_limit_in, "in", &live_combo),
         item("Total deflection", total_in, deflection.total_limit_in, "in", &total_combo),
     ];
@@ -1089,24 +1327,33 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     if i.repetitive && i.plies_n() < 3.0 {
         notes.push("Cr needs three or more plies; it is not applied.".into());
     }
-    if i.floor_live_psf > 0.0 && i.floor_trib_ft > 0.0 {
+    let entered = entered_loads(i, l);
+    if entered.bands.iter().any(|b| b.amounts.iter().any(|a| a.case == "L" && a.unit == "psf")) {
         notes.push("Floor live load is not reduced (ASCE 7 4.7 would allow it for large tributary areas).".into());
     }
+    if entered.bands.iter().chain([]).any(|b| b.amounts.iter().any(|a| a.not_gravity)) || entered.points.iter().any(|p| p.amounts.iter().any(|a| a.not_gravity)) {
+        notes.push("Wind, seismic and other non-gravity loads are shown on the picture but are not in the gravity combinations checked here.".into());
+    }
     notes.push("Temperature factor Ct = 1.0: sustained temperatures up to 100 °F.".into());
-    if !i.point_loads.is_empty() {
+    if !entered.points.is_empty() {
         notes.push("Point loads need a post or blocking below the beam's support to carry them; check the post and its bearing too.".into());
     }
+    if ends.iter().any(|e| e.on == BearsOn::Hanger) {
+        notes.push("A hanger end: pick a hanger whose rated load (the maker's catalogue, for the load duration used) is at least the reaction.".into());
+    }
 
-    let mut steps = steps(i, &sec, &f, &uniform, &cb, &cv_, &bearing, &deflection, support.map(|s| s.1), dead_factor);
-    steps.insert(2, reaction_step(l, &reactions, &cb));
+    let mut steps = steps(i, g, &sec, &f, &uniform, &cb, &cv_, &bearings, &deflection, dead_factor);
+    steps.insert(3, reaction_step(&reactions, &cb));
 
     Ok(WoodBeamResult {
+        geometry: g.clone(),
         section: sec,
         factors: f,
         uniform,
         combos,
         reactions,
         bearing,
+        bearings,
         deflection,
         items,
         governing_combo: gov_name,
@@ -1123,7 +1370,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
 
 /// Reactions of the combination that governs bending, from the reactions
 /// of each case (superposition), so the free body can be checked by hand.
-fn reaction_step(l: f64, reactions: &[CaseReaction], c: &ComboCheck) -> Step {
+fn reaction_step(reactions: &[CaseReaction], c: &ComboCheck) -> Step {
     let names = ["D", "L", "S", "Lr"];
     let mut left = Vec::new();
     let mut right = Vec::new();
@@ -1151,20 +1398,39 @@ fn reaction_step(l: f64, reactions: &[CaseReaction], c: &ComboCheck) -> Step {
 #[allow(clippy::too_many_arguments)]
 fn steps(
     i: &WoodBeamInput,
+    g: &Geometry,
     sec: &Section,
     f: &Factors,
     uniform: &[f64; 4],
     cb: &ComboCheck,
     cv: &ComboCheck,
-    b: &Bearing,
+    bearings: &[Bearing],
     d: &Deflection,
-    support: Option<&str>,
     dead_factor: f64,
 ) -> Vec<Step> {
     let mut out = Vec::new();
     let step = |title: &str, formula: &str, subst: String, result: String, cites: Vec<Cite>| Step {
         title: title.into(), formula: formula.into(), subst, result, cites,
     };
+    let ends = i.ends();
+    let end_text = |e: usize| -> String {
+        match ends[e].on {
+            BearsOn::JackStuds => format!("ℓb,{} = {} × 1.5 = {} in", ["A", "B"][e], g.studs[e], trim2(g.bearing_in[e])),
+            BearsOn::Hanger => format!("ℓb,{} = {} in (hanger seat, inside the opening)", ["A", "B"][e], trim2(g.bearing_in[e])),
+            _ => format!("ℓb,{} = {} in", ["A", "B"][e], trim2(g.bearing_in[e])),
+        }
+    };
+    let (formula, rule) = match i.span_rule {
+        SpanRule::CenterOfBearing => ("L = opening + ℓb,A/2 + ℓb,B/2;  beam = opening + ℓb,A + ℓb,B", "centre to centre of bearing"),
+        SpanRule::HalfRequired => ("L = opening + ℓb,A,req/2 + ℓb,B,req/2 (NDS 3.2.1);  beam = opening + ℓb,A + ℓb,B", "NDS 3.2.1, half the bearing required"),
+    };
+    out.push(step(
+        "Span and bearing",
+        formula,
+        format!("opening = {} ft;  {};  {}", trim2(g.opening_ft), end_text(0), end_text(1)),
+        format!("L = {:.3} ft ({rule});  beam length = {:.3} ft ({})", g.span_ft, g.beam_length_ft, ft_in(g.beam_length_ft)),
+        vec![nds("3.2.1", "Span of bending members")],
+    ));
     out.push(step(
         "Section",
         "A = b·d;  S = b·d²/6;  I = b·d³/12",
@@ -1172,50 +1438,33 @@ fn steps(
         format!("A = {:.2} in², S = {:.1} in³, I = {:.1} in⁴, self-weight {:.1} plf", sec.area, sec.s, sec.i, sec.weight_plf),
         vec![],
     ));
-    let entered = entered_loads(i);
-    let self_wt = if i.self_weight { format!(" + {:.1} self", sec.weight_plf) } else { String::new() };
-    let subst = match &i.strips {
-        Some(strips) if !strips.is_empty() => {
-            let mut parts: Vec<String> = strips
+    let entered = entered_loads(i, g.span_ft);
+    let mut parts: Vec<String> = entered
+        .bands
+        .iter()
+        .filter(|b| b.full)
+        .map(|b| {
+            let cases: Vec<String> = b
+                .amounts
                 .iter()
-                .map(|s| {
-                    let name = if s.label.is_empty() { "strip".to_string() } else { s.label.clone() };
-                    let cases: Vec<String> = ["dead", "live", "snow", "roof_live"]
-                        .iter()
-                        .zip(["D", "L", "S", "Lr"])
-                        .filter_map(|(id, c)| {
-                            let a = s.amount(id)?;
-                            (a.value != 0.0).then(|| {
-                                if a.unit == "psf" {
-                                    format!("{c} {}×{}", trim2(s.width_ft), trim2(a.value))
-                                } else {
-                                    format!("{c} {}", trim2(s.in_unit(id, "plf", i.span_ft)))
-                                }
-                            })
-                        })
-                        .collect();
-                    format!("{name}: {}", if cases.is_empty() { "0".into() } else { cases.join(", ") })
-                })
+                .filter(|a| !a.not_gravity)
+                .map(|a| if a.unit == "psf" { format!("{} {}×{}", a.case, trim2(b.width_ft), trim2(a.value)) } else { format!("{} {}", a.case, trim2(a.value)) })
                 .collect();
-            if i.self_weight {
-                parts.push(format!("self-weight D {:.1}", sec.weight_plf));
-            }
-            parts.join(";  ")
-        }
-        _ => format!(
-            "D = {}×{} + {}×{} + {} wall{self_wt};  L = {}×{};  S = {}×{};  Lr = {}×{}",
-            i.floor_trib_ft, i.floor_dead_psf, i.roof_trib_ft, i.roof_dead_psf, i.wall_plf,
-            i.floor_trib_ft, i.floor_live_psf, i.roof_trib_ft, i.roof_snow_psf, i.roof_trib_ft, i.roof_live_psf
-        ),
-    };
-    let extra = match (entered.lines.len(), entered.points.len()) {
+            format!("{}: {}", b.label, if cases.is_empty() { "0".into() } else { cases.join(", ") })
+        })
+        .collect();
+    if i.self_weight {
+        parts.push(format!("self-weight D {:.1}", sec.weight_plf));
+    }
+    let partial = entered.bands.iter().filter(|b| !b.full).count();
+    let extra = match (partial, entered.points.len()) {
         (0, 0) => String::new(),
         (a, b) => format!(" plus {a} partial and {b} point load(s), drawn on the elevation"),
     };
     out.push(step(
         "Uniform loads by case",
-        "w = trib × psf (+ wall, self-weight for dead)",
-        subst,
+        "w = LW × psf, or plf as entered (+ self-weight for dead)",
+        if parts.is_empty() { "no full-span loads".into() } else { parts.join(";  ") },
         format!("D {} plf, L {} plf, S {} plf, Lr {} plf{extra}", n0(uniform[0]), n0(uniform[1]), n0(uniform[2]), n0(uniform[3])),
         vec![],
     ));
@@ -1271,19 +1520,27 @@ fn steps(
         format!("fv = {} psi ≤ Fv′ = {} psi → {:.0}%", n0(cv.fv_actual), n0(cv.fv_adj), cv.shear_ratio * 100.0),
         vec![nds("3.4.2", "Actual shear stress parallel to grain"), nds("Eq. 3.4-2", "Shear stress in a rectangular bending member"), nds("3.4.3", "Shear design at supports")],
     ));
+    let support_text: Vec<String> = bearings
+        .iter()
+        .filter(|b| b.fc_perp_support != b.fc_perp_beam || b.on.contains("stud") || b.on.contains("plate"))
+        .map(|b| format!("end {} on {} = {} psi", b.end, b.on, n0(b.fc_perp_support)))
+        .collect();
+    let per_end: Vec<String> = bearings
+        .iter()
+        .map(|b| {
+            let jacks = if b.jacks > 0 { format!(", {} jack stud(s) needed", b.jacks) } else { String::new() };
+            format!("{}: R = {} lb ({}) → ℓb,req = {:.2} in ≤ {:.2} in provided{jacks}", b.end, n0(b.reaction), b.combo, b.required_in, b.provided_in)
+        })
+        .collect();
     out.push(step(
         "Bearing",
         "ℓb,req = R / (Fc⊥′ · b);  Fc⊥′ = Fc⊥·CM·Ct·Cb, Cb = 1 at a member end",
         format!(
-            "R = {} lb;  Fc⊥′ beam = {} psi{}",
-            n0(b.reaction), n0(b.fc_perp_beam),
-            support.map(|s| format!(", {s} studs/plate = {} psi", n0(b.fc_perp_support))).unwrap_or_default()
+            "Fc⊥′ beam = {} psi{}",
+            n0(bearings.first().map(|b| b.fc_perp_beam).unwrap_or(0.0)),
+            if support_text.is_empty() { String::new() } else { format!(";  {}", support_text.join(";  ")) }
         ),
-        format!(
-            "ℓb,req = {:.2} in ≤ {:.2} in provided{}",
-            b.required_in, b.provided_in,
-            if b.jacks > 0 { format!(";  {} jack stud(s) of 1.5 in each end", b.jacks) } else { String::new() }
-        ),
+        per_end.join(";  "),
         vec![nds("3.10", "Design for bearing")],
     ));
     out.push(step(
@@ -1302,116 +1559,207 @@ fn steps(
 /// One row of the sizing table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SizeOption {
+    /// The family tried ([`SizeTry::label`]).
     pub family: String,
+    /// Which of the sheet's tries it came from (0 first).
+    pub try_index: usize,
     pub label: String,
     pub pick: SectionPick,
+    /// The stock the section is cut from, as the sheet stores it.
+    pub stock: StockPick,
     pub ratio: f64,
     /// What governs ("Bending", "Live deflection", ...).
     pub governs: String,
     pub weight_plf: f64,
+    /// Jack studs needed at each end (0 when that end is not on studs).
+    pub studs: [u32; 2],
     pub passes: bool,
 }
 
-/// Every common section for the same span and loads, lightest passing
-/// first within each family. The sheet's own species, grade and
-/// conditions carry over.
-pub fn size_options(i: &WoodBeamInput) -> Vec<SizeOption> {
-    let mut picks: Vec<(String, SectionPick)> = Vec::new();
+/// The stock fields of a section (species, grade, grading, MSR grade).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StockPick {
+    pub species: Species,
+    pub grading: Grading,
+    pub grade: Grade,
+    pub msr: String,
+}
+
+impl WoodBeamInput {
+    /// This sheet with `o`'s section and stock on it.
+    pub fn with_option(&self, o: &SizeOption) -> Self {
+        let mut i = self.with_pick(&o.pick);
+        i.species = o.stock.species;
+        i.grading = o.stock.grading;
+        i.grade = o.stock.grade;
+        i.msr = o.stock.msr.clone();
+        i
+    }
+
+    /// Whether `o` is the section on the sheet now.
+    pub fn is_on_sheet(&self, o: &SizeOption) -> bool {
+        let sawn_like = matches!(o.pick.member, MemberKind::Sawn | MemberKind::Timber);
+        self.pick() == o.pick
+            && (!sawn_like || (self.species == o.stock.species && self.grading == o.stock.grading && self.grade == o.stock.grade && (self.grading == Grading::Visual || self.msr == o.stock.msr)))
+    }
+}
+
+/// Glulam sizes the table tries: the common western widths and depths in
+/// 1-1/2 in laminations.
+const GLULAM_WIDTHS: [f64; 5] = [3.125, 3.5, 5.125, 5.5, 6.75];
+
+fn picks_of(t: &SizeTry, base: &SectionPick) -> Vec<SectionPick> {
+    let mut out = Vec::new();
+    match t {
+        SizeTry::Sawn { max_plies, .. } => {
+            let top = max_plies.round().clamp(2.0, 5.0) as u32;
+            for plies in 2..=top {
+                for nom in [Nominal::N2x6, Nominal::N2x8, Nominal::N2x10, Nominal::N2x12] {
+                    out.push(SectionPick { member: MemberKind::Sawn, plies: plies as f64, nominal: nom, ..base.clone() });
+                }
+            }
+        }
+        SizeTry::Timber { .. } => {
+            for t in TIMBERS {
+                out.push(SectionPick { member: MemberKind::Timber, timber: (*t).into(), ..base.clone() });
+            }
+        }
+        SizeTry::Glulam { glulam } => {
+            for w in GLULAM_WIDTHS {
+                let mut d = 7.5;
+                while d <= 24.0 + 1e-9 {
+                    out.push(SectionPick { member: MemberKind::Glulam, glulam: glulam.clone(), width_in: w, depth_in: d, ..base.clone() });
+                    d += 1.5;
+                }
+            }
+        }
+        SizeTry::Scl { scl } => {
+            let fam = products::scl(scl).map(|p| p.family.clone()).unwrap_or_default();
+            let (plies_w, depths): (Vec<(f64, f64)>, &[f64]) = match fam.as_str() {
+                "PSL" => (vec![(1.0, 3.5), (1.0, 5.25), (1.0, 7.0)], &[9.25, 9.5, 11.25, 11.875, 14.0, 16.0, 18.0]),
+                "LSL" => (vec![(2.0, 1.75), (3.0, 1.75), (1.0, 3.5)], &[7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0]),
+                _ => (vec![(2.0, 1.75), (3.0, 1.75), (4.0, 1.75)], &[7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0, 18.0]),
+            };
+            for (plies, w) in plies_w {
+                for d in depths {
+                    out.push(SectionPick { member: MemberKind::Scl, plies, scl: scl.clone(), ply_width_in: w, depth_in: *d, ..base.clone() });
+                }
+            }
+        }
+    }
+    out
+}
+
+fn stock_of(t: &SizeTry, i: &WoodBeamInput) -> StockPick {
+    match t {
+        SizeTry::Sawn { species, grading, grade, msr, .. } => StockPick { species: *species, grading: *grading, grade: *grade, msr: msr.clone() },
+        SizeTry::Timber { species, grade } => StockPick { species: *species, grading: Grading::Visual, grade: *grade, msr: i.msr.clone() },
+        _ => StockPick { species: i.species, grading: i.grading, grade: i.grade, msr: i.msr.clone() },
+    }
+}
+
+/// Every section of every family in `tries` for this sheet's opening,
+/// supports, loads and conditions, within its fit limits. Per family:
+/// passing sections lightest first, then failing ones, least overstressed
+/// first.
+pub fn size_options(i: &WoodBeamInput, tries: &[SizeTry]) -> Vec<SizeOption> {
     let base = i.pick();
-    for plies in [2.0, 3.0, 4.0] {
-        for nom in [Nominal::N2x6, Nominal::N2x8, Nominal::N2x10, Nominal::N2x12] {
-            picks.push(("Sawn".into(), SectionPick { member: MemberKind::Sawn, plies, nominal: nom, ..base.clone() }));
-        }
-    }
-    // SCL families use the sheet's own product when it is of that family,
-    // else the first the maker library lists.
-    let scl_of = |fam: &str| -> Option<String> {
-        products::scl(&i.scl).filter(|p| p.family == fam && p.beam).or_else(|| products::first_of(fam)).map(|p| p.key.clone())
-    };
-    if let Some(key) = scl_of("LVL") {
-        for plies in [2.0, 3.0] {
-            for d in [7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0, 18.0] {
-                picks.push(("LVL".into(), SectionPick { member: MemberKind::Scl, plies, scl: key.clone(), ply_width_in: 1.75, depth_in: d, ..base.clone() }));
-            }
-        }
-    }
-    if let Some(key) = scl_of("PSL") {
-        for w in [3.5, 5.25] {
-            for d in [9.25, 11.25, 11.875, 14.0, 16.0, 18.0] {
-                picks.push(("PSL".into(), SectionPick { member: MemberKind::Scl, plies: 1.0, scl: key.clone(), ply_width_in: w, depth_in: d, ..base.clone() }));
-            }
-        }
-    }
-    if let Some(key) = scl_of("LSL") {
-        for w in [1.75, 3.5] {
-            for d in [7.25, 9.25, 9.5, 11.25, 11.875, 14.0, 16.0] {
-                picks.push(("LSL".into(), SectionPick { member: MemberKind::Scl, plies: if w < 2.0 { 2.0 } else { 1.0 }, scl: key.clone(), ply_width_in: w, depth_in: d, ..base.clone() }));
-            }
-        }
-    }
-    for t in TIMBERS {
-        picks.push(("Timber".into(), SectionPick { member: MemberKind::Timber, timber: (*t).into(), ..base.clone() }));
-    }
-    let mut out: Vec<SizeOption> = picks
-        .into_iter()
-        .filter_map(|(family, pick)| {
-            let trial = i.with_pick(&pick);
-            let r = check_beam(&trial).ok()?;
-            if i.max_width_in > 0.0 && r.section.b > i.max_width_in + 1e-6 {
-                return None;
-            }
-            let gov = r.items.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
-            Some(SizeOption {
-                family,
-                label: r.section.label.clone(),
-                pick,
-                ratio: r.ratio,
-                governs: gov.name.clone(),
-                weight_plf: r.section.weight_plf,
-                passes: r.passes,
+    let mut out = Vec::new();
+    for (try_index, t) in tries.iter().enumerate() {
+        let family = t.label();
+        let stock = stock_of(t, i);
+        // Within one width (or ply count) the picks come shallow to deep:
+        // after two that pass, deeper ones only weigh more, so they are
+        // not checked (this keeps the table quick enough to follow typing).
+        let mut passed: Vec<(String, u32)> = Vec::new();
+        let mut rows: Vec<SizeOption> = picks_of(t, &base)
+            .into_iter()
+            .filter_map(|pick| {
+                let series = match pick.member {
+                    MemberKind::Sawn => format!("{}", pick.plies),
+                    MemberKind::Glulam => format!("{}", pick.width_in),
+                    MemberKind::Scl => format!("{}x{}", pick.plies, pick.ply_width_in),
+                    MemberKind::Timber => pick.timber.clone(),
+                };
+                if passed.iter().any(|(k, n)| *k == series && *n >= 2) {
+                    return None;
+                }
+                let mut trial = i.with_pick(&pick);
+                trial.species = stock.species;
+                trial.grading = stock.grading;
+                trial.grade = stock.grade;
+                trial.msr = stock.msr.clone();
+                let (sec, _) = section_of(&trial).ok()?;
+                if i.max_width_in > 0.0 && sec.b > i.max_width_in + 1e-6 {
+                    return None;
+                }
+                if i.max_depth_in > 0.0 && sec.d > i.max_depth_in + 1e-6 {
+                    return None;
+                }
+                let r = check_beam(&trial).ok()?;
+                let gov = r.items.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
+                let studs = [0, 1].map(|e| r.bearings.get(e).map(|b| b.jacks).unwrap_or(0));
+                if r.passes {
+                    match passed.iter_mut().find(|(k, _)| *k == series) {
+                        Some((_, n)) => *n += 1,
+                        None => passed.push((series.clone(), 1)),
+                    }
+                }
+                Some(SizeOption {
+                    family: family.clone(),
+                    try_index,
+                    label: r.section.label.clone(),
+                    pick,
+                    stock: stock.clone(),
+                    ratio: r.ratio,
+                    governs: gov.name.clone(),
+                    weight_plf: r.section.weight_plf,
+                    studs,
+                    passes: r.passes,
+                })
             })
-        })
-        .collect();
-    out.sort_by(|a, b| {
-        a.family
-            .cmp(&b.family)
-            .then(b.passes.cmp(&a.passes))
-            .then(a.weight_plf.total_cmp(&b.weight_plf))
-    });
-    // Per family: the lightest few that pass, then the strongest that fails.
-    let mut kept = Vec::new();
-    for fam in ["Sawn", "LVL", "PSL", "LSL", "Glulam", "Timber"] {
-        let rows: Vec<&SizeOption> = out.iter().filter(|o| o.family == fam).collect();
-        let passing: Vec<&SizeOption> = rows.iter().copied().filter(|o| o.passes).take(3).collect();
-        if passing.is_empty() {
-            if let Some(best) = rows.iter().min_by(|a, b| a.ratio.total_cmp(&b.ratio)) {
-                kept.push((*best).clone());
-            }
-        } else {
-            kept.extend(passing.into_iter().cloned());
-        }
+            .collect();
+        rows.sort_by(|a, b| {
+            b.passes.cmp(&a.passes).then(if a.passes { a.weight_plf.total_cmp(&b.weight_plf) } else { a.ratio.total_cmp(&b.ratio) })
+        });
+        out.extend(rows);
     }
-    kept
+    out
+}
+
+/// The section the sheet follows until one is kept: the lightest that
+/// passes in the first family that has one.
+pub fn suggested(options: &[SizeOption]) -> Option<&SizeOption> {
+    options.iter().find(|o| o.passes)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// `span` ft centre to centre of 3 in of hard bearing at each end.
     fn simple(span: f64, w_dead: f64, w_live: f64) -> WoodBeamInput {
         WoodBeamInput {
-            span_ft: span,
-            bearing_in: 3.0,
-            support: Support::Beam,
-            floor_trib_ft: 1.0,
-            floor_dead_psf: w_dead,
-            floor_live_psf: w_live,
-            roof_trib_ft: 0.0,
-            wall_plf: 0.0,
+            opening_ft: span - 0.25,
+            left: EndSupport { on: BearsOn::Hard, length_in: 3.0, ..EndSupport::default() },
+            loads: vec![plf("Floor", &[("dead", w_dead), ("live", w_live)])],
             self_weight: false,
             nominal: Nominal::N2x10,
+            kept: true,
             ..WoodBeamInput::default()
         }
+    }
+
+    fn plf(label: &str, cases: &[(&str, f64)]) -> TypedLoad {
+        TypedLoad { label: label.into(), cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, "plf")).collect(), ..TypedLoad::default() }
+    }
+
+    fn area(label: &str, width: f64, cases: &[(&str, f64)]) -> TypedLoad {
+        TypedLoad { label: label.into(), width_ft: width, cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, "psf")).collect(), ..TypedLoad::default() }
+    }
+
+    fn point(label: &str, x: f64, cases: &[(&str, f64)]) -> TypedLoad {
+        TypedLoad { label: label.into(), x_ft: Some(x), cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, "lb")).collect(), ..TypedLoad::default() }
     }
 
     #[test]
@@ -1483,11 +1831,7 @@ mod tests {
     #[test]
     fn snow_gets_its_load_duration() {
         let mut i = simple(12.0, 0.0, 0.0);
-        i.floor_trib_ft = 0.0;
-        i.roof_trib_ft = 10.0;
-        i.roof_dead_psf = 15.0;
-        i.roof_snow_psf = 40.0;
-        i.roof_live_psf = 20.0;
+        i.loads = vec![area("Roof", 10.0, &[("dead", 15.0), ("snow", 40.0), ("roof_live", 20.0)])];
         let r = check_beam(&i).unwrap();
         // ASCE 7-22 (the default): strength-level snow enters ASD as 0.7S.
         let ds = r.combos.iter().find(|c| c.name == "D + 0.7S").unwrap();
@@ -1536,12 +1880,74 @@ mod tests {
     #[test]
     fn soft_jack_studs_govern_bearing() {
         let mut i = simple(8.0, 300.0, 500.0);
-        i.support = Support::SpfStuds;
+        i.left = EndSupport { on: BearsOn::JackStuds, studs: 2.0, ..EndSupport::default() };
         let r = check_beam(&i).unwrap();
         assert_eq!(r.bearing.fc_perp, 425.0);
         let need = 3200.0 / (425.0 * 3.0);
         assert!((r.bearing.required_in - need).abs() < 1e-6);
         assert_eq!(r.bearing.jacks, 2);
+        assert_eq!(r.bearings.len(), 2);
+    }
+
+    #[test]
+    fn opening_bearing_and_span() {
+        // 6 ft opening on 2 jack studs at A and a 5-1/2 in post at B.
+        let mut i = simple(8.0, 100.0, 200.0);
+        i.opening_ft = 6.0;
+        i.same_ends = false;
+        i.left = EndSupport { on: BearsOn::JackStuds, studs: 2.0, ..EndSupport::default() };
+        i.right = EndSupport { on: BearsOn::Post, length_in: 5.5, ..EndSupport::default() };
+        let g = check_beam(&i).unwrap().geometry;
+        assert_eq!(g.bearing_in, [3.0, 5.5]);
+        assert!((g.beam_length_ft - (6.0 + 8.5 / 12.0)).abs() < 1e-12);
+        assert!((g.span_ft - (6.0 + 4.25 / 12.0)).abs() < 1e-12);
+        // A hanger adds nothing to the length or the span.
+        i.right.on = BearsOn::Hanger;
+        let g = check_beam(&i).unwrap().geometry;
+        assert!((g.beam_length_ft - 6.25).abs() < 1e-12 && (g.span_ft - 6.125).abs() < 1e-12);
+        // NDS 3.2.1: half the bearing required, so never longer.
+        i.right.on = BearsOn::Post;
+        i.span_rule = SpanRule::HalfRequired;
+        let r = check_beam(&i).unwrap();
+        assert!(r.geometry.span_ft < 6.0 + 4.25 / 12.0);
+        let want = 6.0 + (r.bearings[0].required_in + r.bearings[1].required_in) / 24.0;
+        assert!((r.geometry.span_ft - want).abs() < 1e-3, "{} vs {want}", r.geometry.span_ft);
+    }
+
+    #[test]
+    fn auto_studs_settle_on_what_bearing_needs() {
+        let mut i = simple(10.0, 600.0, 1200.0);
+        i.opening_ft = 10.0;
+        i.left = EndSupport::default();
+        assert_eq!(i.left.on, BearsOn::JackStuds);
+        let r = check_beam(&i).unwrap();
+        let n = r.geometry.studs[0];
+        assert!(n >= 2, "{n}");
+        assert!(r.bearings.iter().all(|b| b.required_in <= b.provided_in + 1e-9), "{:?}", r.bearings);
+        // One stud fewer would not do.
+        assert!(r.bearing.required_in > 1.5 * (n - 1) as f64);
+        assert!((r.geometry.span_ft - (10.0 + 1.5 * n as f64 / 12.0)).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_picture_reads_the_list_as_the_check_does() {
+        let mut i = simple(12.0, 0.0, 0.0);
+        i.loads = vec![
+            area("Roof", 4.0, &[("dead", 15.0), ("snow", 30.0), ("wind", 10.0)]),
+            TypedLoad { from_ft: Some(2.0), to_ft: Some(5.0), ..plf("Wall", &[("dead", 120.0)]) },
+            point("Post", 3.0, &[("dead", 500.0), ("live", 800.0)]),
+        ];
+        let e = entered_loads(&i, 12.0);
+        assert_eq!(e.uniform, [60.0, 0.0, 120.0, 0.0]);
+        assert_eq!(e.bands.len(), 2);
+        assert!(e.bands[0].full && !e.bands[1].full);
+        assert!(e.bands[0].amounts.iter().any(|a| a.case == "W" && a.not_gravity));
+        assert_eq!(e.points[0].p, [500.0, 800.0, 0.0, 0.0]);
+        let r = check_beam(&i).unwrap();
+        let d = &r.reactions[0];
+        let want = 60.0 * 12.0 + 120.0 * 3.0 + 500.0;
+        assert!((d.left + d.right - want).abs() < 1e-6);
+        assert!(r.notes.iter().any(|n| n.contains("not in the gravity combinations")));
     }
 
     #[test]
@@ -1558,8 +1964,7 @@ mod tests {
     #[test]
     fn a_post_from_above_and_its_reactions() {
         let mut i = simple(12.0, 0.0, 0.0);
-        i.floor_trib_ft = 0.0;
-        i.point_loads.push(PointLoad { label: "P1".into(), x_ft: 4.0, dead: 1500.0, live: 3000.0, ..Default::default() });
+        i.loads = vec![point("P1", 4.0, &[("dead", 1500.0), ("live", 3000.0)])];
         let r = check_beam(&i).unwrap();
         let d = &r.reactions[0];
         assert!((d.left - 1000.0).abs() < 1e-9 && (d.right - 500.0).abs() < 1e-9);
@@ -1568,23 +1973,41 @@ mod tests {
         assert!((dl.m - 4500.0 * 4.0 * 8.0 / 12.0).abs() < 1e-6);
     }
 
-    #[test]
-    fn the_sizing_table_offers_passing_sections() {
-        let rows = size_options(&WoodBeamInput::default());
-        assert!(rows.iter().any(|r| r.family == "Sawn" && r.passes));
-        assert!(rows.iter().any(|r| r.family == "LVL" && r.passes));
-        for fam in ["Sawn", "LVL", "PSL", "LSL", "Glulam", "Timber"] {
-            let w: Vec<f64> = rows.iter().filter(|r| r.family == fam && r.passes).map(|r| r.weight_plf).collect();
-            assert!(w.windows(2).all(|p| p[0] <= p[1]), "{fam} {w:?}");
+    fn header() -> WoodBeamInput {
+        WoodBeamInput {
+            loads: vec![area("Floor", 7.0, &[("dead", 15.0), ("live", 40.0)]), area("Roof", 14.0, &[("dead", 15.0), ("snow", 30.0), ("roof_live", 20.0)]), plf("Wall", &[("dead", 100.0)])],
+            ..WoodBeamInput::default()
         }
     }
 
     #[test]
-    fn the_sizing_table_keeps_to_the_wall() {
-        let i = WoodBeamInput { max_width_in: 3.5, ..WoodBeamInput::default() };
-        let rows = size_options(&i);
+    fn the_sizing_table_offers_passing_sections() {
+        let tries = SizeTry::defaults();
+        let rows = size_options(&header(), &tries);
+        for (k, t) in tries.iter().enumerate() {
+            let fam: Vec<&SizeOption> = rows.iter().filter(|r| r.try_index == k).collect();
+            assert!(fam.iter().any(|r| r.passes), "{}", t.label());
+            let w: Vec<f64> = fam.iter().filter(|r| r.passes).map(|r| r.weight_plf).collect();
+            assert!(w.windows(2).all(|p| p[0] <= p[1]), "{w:?}");
+        }
+        let s = suggested(&rows).unwrap();
+        assert_eq!(s.try_index, 0);
+        assert!(s.passes);
+        // On the sheet, it checks the same.
+        let on = header().with_option(s);
+        assert!(on.is_on_sheet(s));
+        assert!((check_beam(&on).unwrap().ratio - s.ratio).abs() < 1e-12);
+    }
+
+    #[test]
+    fn the_sizing_table_keeps_to_the_wall_and_the_room_above() {
+        let i = WoodBeamInput { max_width_in: 3.5, max_depth_in: 11.25, ..header() };
+        let rows = size_options(&i, &SizeTry::defaults());
         assert!(!rows.is_empty());
-        assert!(rows.iter().all(|r| !r.label.starts_with("(3)") && !r.label.starts_with("(4)") && !r.label.contains("5 1/")));
+        for r in &rows {
+            let (sec, _) = section_of(&i.with_option(r)).unwrap();
+            assert!(sec.b <= 3.5 + 1e-9 && sec.d <= 11.25 + 1e-9, "{}", r.label);
+        }
     }
 
     #[test]

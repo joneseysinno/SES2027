@@ -53,6 +53,12 @@ pub fn LoadEntries(
     #[props(default)] show_x: bool,
     #[props(default)] show_ends: bool,
     #[props(default)] places: Vec<LoadPlaceOpt>,
+    /// One list of every kind of load on a member: each row is an area
+    /// load (psf × load width), a line load (plf, full or from–to) or a
+    /// point load (lb at x), picked in a Kind column. Columns with an empty
+    /// unit take the row's unit; width, x and from–to show where they apply.
+    #[props(default)]
+    kinds: bool,
     /// When false, a linked row is shown but a criteria or diaphragm change
     /// is not written back. A legacy diaphragm link uses this so opening the
     /// sheet does not replace the governing combination.
@@ -132,7 +138,11 @@ pub fn LoadEntries(
         let loads = loads.clone();
         move |_| {
             let mut next = loads.clone();
-            next.push(TypedLoad::entered(""));
+            let mut row = TypedLoad::entered("");
+            if kinds {
+                row.place = "area".into();
+            }
+            next.push(row);
             on_change.call(next);
         }
     };
@@ -217,10 +227,11 @@ pub fn LoadEntries(
                         thead {
                             tr {
                                 th { "Load" }
+                                if kinds { th { "Kind" } }
                                 if !places.is_empty() { th { "Where" } }
-                                if show_width { th { "Width (ft)" } }
-                                if show_x { th { "x (ft)" } }
-                                if show_ends { th { "From" } th { "To" } }
+                                if show_width || kinds { th { if kinds { "LW (ft)" } else { "Width (ft)" } } }
+                                if show_x || kinds { th { "x (ft)" } }
+                                if show_ends || kinds { th { "From (ft)" } th { "To (ft)" } }
                                 if show_height { th { {height_label.clone().unwrap_or_else(|| "Height (ft)".into())} } }
                                 for col in columns.iter() {
                                     th {
@@ -250,6 +261,30 @@ pub fn LoadEntries(
                                             },
                                         }
                                     }
+                                    if kinds {
+                                        td {
+                                            EngineerInput {
+                                                compact: true,
+                                                disabled: disabled || !load.is_entered(),
+                                                choice: Some(kind_of(load).to_string()),
+                                                choices: vec![
+                                                    Choice::new("area", "Area").about("psf × load width LW, over the span or from–to"),
+                                                    Choice::new("line", "Line").about("plf, over the span or from–to (a wall above, a ledger)"),
+                                                    Choice::new("point", "Point").about("lb at x (a post, a girder truss)"),
+                                                ],
+                                                on_choice: {
+                                                    let loads = loads.clone();
+                                                    move |v: String| {
+                                                        let mut next = loads.clone();
+                                                        if let Some(l) = next.get_mut(i) {
+                                                            set_kind(l, &v);
+                                                        }
+                                                        on_change.call(next);
+                                                    }
+                                                },
+                                            }
+                                        }
+                                    }
                                     if !places.is_empty() {
                                         td {
                                             EngineerInput {
@@ -275,7 +310,9 @@ pub fn LoadEntries(
                                             }
                                         }
                                     }
-                                    if show_width {
+                                    if kinds && kind_of(load) != "area" {
+                                        td { class: "muted", "—" }
+                                    } else if show_width || kinds {
                                         td {
                                             EngineerInput {
                                                 compact: true,
@@ -295,10 +332,15 @@ pub fn LoadEntries(
                                             }
                                         }
                                     }
-                                    if show_x {
-                                        td { {opt_ft(loads.clone(), i, load.x_ft, disabled, on_change, |l, v| l.x_ft = v)} }
+                                    if kinds && kind_of(load) != "point" {
+                                        td { class: "muted", "—" }
+                                    } else if show_x || kinds {
+                                        td { {opt_ft(loads.clone(), i, load.x_ft, disabled, on_change, |l, v| l.x_ft = v.or(Some(0.0)))} }
                                     }
-                                    if show_ends {
+                                    if kinds && kind_of(load) == "point" {
+                                        td { class: "muted", "—" }
+                                        td { class: "muted", "—" }
+                                    } else if show_ends || kinds {
                                         td { {opt_ft(loads.clone(), i, load.from_ft, disabled, on_change, |l, v| l.from_ft = v)} }
                                         td { {opt_ft(loads.clone(), i, load.to_ft, disabled, on_change, |l, v| l.to_ft = v)} }
                                     }
@@ -307,7 +349,7 @@ pub fn LoadEntries(
                                     }
                                     for col in columns.iter() {
                                         {
-                                            let unit = if col.unit.is_empty() { place_unit(&load.place) } else { col.unit };
+                                            let unit = if !col.unit.is_empty() { col.unit } else if kinds { kind_unit(kind_of(load)) } else { place_unit(&load.place) };
                                             rsx! { td {
                                                 EngineerInput {
                                                     compact: true,
@@ -356,6 +398,48 @@ pub fn LoadEntries(
                 }
             }
         }
+    }
+}
+
+/// What a row of a `kinds` list is: its own choice, else read from it.
+pub fn kind_of(load: &TypedLoad) -> &'static str {
+    if load.x_ft.is_some() {
+        return "point";
+    }
+    match load.place.as_str() {
+        "area" => "area",
+        "line" => "line",
+        _ if load.width_ft > 0.0 || load.cases.iter().any(|c| c.unit == "psf") => "area",
+        _ => "line",
+    }
+}
+
+fn kind_unit(kind: &str) -> &'static str {
+    match kind {
+        "area" => "psf",
+        "point" => "lb",
+        _ => "plf",
+    }
+}
+
+/// Make `load` a row of `kind`, keeping the numbers typed (now in the
+/// kind's unit).
+fn set_kind(load: &mut TypedLoad, kind: &str) {
+    let unit = kind_unit(kind);
+    match kind {
+        "point" => {
+            load.x_ft = Some(load.x_ft.or(load.from_ft).unwrap_or(0.0));
+            load.from_ft = None;
+            load.to_ft = None;
+            load.place = String::new();
+        }
+        _ => {
+            load.x_ft = None;
+            load.place = kind.into();
+        }
+    }
+    for c in &mut load.cases {
+        c.unit = unit.into();
     }
 }
 

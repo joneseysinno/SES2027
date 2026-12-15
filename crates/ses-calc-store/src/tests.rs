@@ -1940,3 +1940,36 @@ fn alternates_are_shared_option_nodes_checked_when_read() {
     assert!(w.graph.get(&crate::store::offer_node_for_tests(a.id)).unwrap().is_none());
     assert_eq!(w.graph.edges_at(&other.alternates[0].option.unwrap(), Some(kinds::OFFER_IS)).unwrap().len(), 1);
 }
+
+#[test]
+fn tries_are_shared_family_nodes_in_order() {
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    w.set_criteria(project, 0.0, 1);
+    let a = store.create(&eng, project, new(json!({ "a": 10.0 }))).unwrap();
+    let b = store.create(&eng, project, new(json!({ "a": 12.0 }))).unwrap();
+
+    let none = store.tries(&eng, a.id).unwrap();
+    assert!(!none.set && none.tries.is_empty());
+    let lvl = json!({ "family": "scl", "scl": "lvl" });
+    let sawn = json!({ "family": "sawn", "species": "Spf" });
+    let got = store
+        .set_tries(&eng, a.id, SetTries { tries: vec![lvl.clone(), sawn.clone(), lvl.clone()] }, ExpectVersion { version: Some(0) })
+        .unwrap();
+    assert!(got.set);
+    assert_eq!(got.tries, vec![lvl.clone(), sawn.clone()]);
+    // A stale revision is refused; an empty list is a choice too.
+    assert!(store.set_tries(&eng, a.id, SetTries::default(), ExpectVersion { version: Some(0) }).is_err());
+    store.set_tries(&eng, b.id, SetTries { tries: vec![lvl.clone()] }, ExpectVersion::default()).unwrap();
+    // One family node, tried by both sheets.
+    let family = w.graph.edges_at(&crate::store::tries_node_for_tests(a.id), Some(kinds::SIZE_TRIES)).unwrap();
+    let lvl_node = family.iter().find(|e| e.attr("rank") == Some("0")).and_then(|e| e.role("family")).unwrap();
+    assert_eq!(w.graph.edges_at(&lvl_node, Some(kinds::SIZE_TRIES)).unwrap().len(), 2);
+    assert!(matches!(store.set_tries(&eng, a.id, SetTries { tries: vec![json!(3)] }, ExpectVersion::default()), Err(SesError::Invalid(_))));
+    // Deleting a sheet removes its tries, not the shared family.
+    store.delete(&eng, a.id).unwrap();
+    assert!(w.graph.get(&crate::store::tries_node_for_tests(a.id)).unwrap().is_none());
+    assert_eq!(w.graph.edges_at(&lvl_node, Some(kinds::SIZE_TRIES)).unwrap().len(), 1);
+}

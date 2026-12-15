@@ -46,6 +46,8 @@ pub const SPACES: &[SpaceDecl] = &[
     spaces::SHEET_RULE,
     spaces::CALC_OFFER,
     spaces::CALC_OPTION,
+    spaces::CALC_TRIES,
+    spaces::SIZE_FAMILY,
 ];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).
@@ -60,6 +62,11 @@ pub mod keys {
     /// The alternates a sheet offers (ADR 0079).
     pub fn alternates(id: impl Display) -> String {
         format!("calc/alternates/{id}")
+    }
+
+    /// The families a sheet's sizing table tries (ADR 0080).
+    pub fn tries(id: impl Display) -> String {
+        format!("calc/tries/{id}")
     }
 
     /// A project's schedules (sheets that name a choice, with alternates).
@@ -111,6 +118,12 @@ pub mod kinds {
     /// offer (role `offer`) - option (role `option`), attr `rank` (0
     /// first): the sheet offers that choice too.
     pub const OFFER_IS: &str = "offer.is";
+    /// tries (role `tries`) - calc (role `calc`): the sheet whose sizing
+    /// table the tries node lists (ADR 0080).
+    pub const TRIES_OF: &str = "tries.of";
+    /// tries (role `tries`) - family (role `family`), attr `rank` (0
+    /// first): the sizing table tries that family.
+    pub const SIZE_TRIES: &str = "size.tries";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

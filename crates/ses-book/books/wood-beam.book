@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -12,9 +12,38 @@ intro
 
   Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against: if this book is rewritten, the tick shows as stale until it is checked again.
 
+topic span | Span, bearing and beam length
+steps Span and bearing
+views supports
+eq L = opening + ℓb,A / 2 + ℓb,B / 2
+eq beam = opening + ℓb,A + ℓb,B
+cite nds-2024 @ 3.2.1 | Span of bending members: clear span plus half the required bearing length at each end.
+cite breyer7 @ Ch. 6 ? | Span, bearing length and the support conditions of a header.
+idea
+  The engineer knows the opening: the clear distance between the faces of the supports (the rough opening of a door or window). The beam is longer than that, because each end has to sit on something: jack studs, a post, a plate or a wall. The beam is checked over its span, the distance between the two reactions.
+derivation
+  A reaction spread over a bearing length ℓb acts, as a resultant, at the middle of that length. With the opening between the faces, the reactions are therefore ℓb,A / 2 and ℓb,B / 2 outside the opening, so
+
+    L = opening + ℓb,A / 2 + ℓb,B / 2
+
+  and the beam itself is
+
+    beam length = opening + ℓb,A + ℓb,B
+
+  For jack studs, ℓb = number of studs × 1.5 in. A face-mount hanger holds the beam at the face of the support: the beam ends there, so it adds nothing to the length and the span is the opening.
+why
+  SES asks for the opening and what each end bears on, because those are what the drawings show; the bearing, the beam length and the span follow. Studs left at 0 are Auto: the check finds the reactions, works out the studs bearing needs, and runs again with that bearing (more studs make a slightly longer span and a slightly larger reaction) until the count stops changing. Centre to centre of the bearing provided is the default. The NDS 3.2.1 rule (half the bearing required) is offered under More: it gives a shorter span, so it can only lower the numbers.
+assumes
+  - Each end's reaction acts at the middle of the bearing provided.
+  - Both ends bear on the same thing unless "Both ends the same" is turned off.
+limits
+  - One simple span only: no cantilever past a support and no continuous beam over three supports.
+hand
+  Opening + half of each bearing length = L; opening + each bearing length = the beam to cut. For a 6 ft opening on two jack studs each end: L = 6 + 2 × 1.5 in / 12 = 6.25 ft and the beam is 6 ft 6 in.
+
 topic loads | Loads on the beam: tributary width, cases and self-weight
 steps Uniform loads by case
-views tributary elevation
+views elevation
 eq w = trib × q
 eq w_self = A / 144 × γ
 cite asce-7-22 @ 2.4 | Loads are kept by case (D, L, S, Lr) so that each ASD combination can factor them.
@@ -43,9 +72,11 @@ assumes
 limits
   - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
   - Wind uplift and lateral loads are not part of this check.
-  Posts, girder trusses and a wall over part of the span are entered as point loads (lb at x from the left support) and partial line loads (plf from a to b), each by case. The elevation picture draws them as entered: each line load as tall as its plf, each point load as long as its pounds, labelled with its total, and a key under the picture lists every load by case. The picture follows each edit, even while the check cannot run (a load placed off the span is listed and flagged instead of drawn).
+  Every load is one row of one list: an area load (psf by case times its load width LW), a line load (plf), either over the whole span or from one x to another, or a point load (lb at x). x, from and to are measured from the left reaction, the same zero the ruler under the picture uses. A new sheet starts with no loads.
+
+  The load picture draws the list as entered, the way beam programs do: one band of equal height per distributed load over its extent, labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the span is listed and flagged instead of drawn).
 hand
-  Multiply the tributary width by the psf of each case and add the wall and self-weight to the dead case. The printed D, L, S and Lr plf should match within rounding. Then compare the key under the elevation with the point and partial loads you meant to enter: a load in the wrong case or at the wrong x shows there first.
+  Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
 topic combos | ASD load combinations and load duration (CD)
 steps Adjustment factors
@@ -339,14 +370,15 @@ derivation
 
   The NDS reference Fc⊥ is a deformation limit (about 0.04 in. of crushing), not a crushing failure, which is why it has no load duration factor: deformation, not strength, is what is limited.
 why
-  SES uses the largest reaction of any combination, takes the smaller of the beam's Fc⊥′ and the supporting studs' Fc⊥′, uses Cb = 1.0 at the member end, and for a header on studs reports how many 1.5 in. jack studs are needed.
+  SES checks each end on its own: the largest reaction of any combination at that end, the smaller of the beam's Fc⊥′ and the studs' or plate's Fc⊥′, and Cb = 1.0 at the member end. On jack studs the bearing provided is the number of studs × 1.5 in. With studs on Auto, SES uses as many as the reaction needs (see the span topic).
 assumes
   - Cb = 1.0 (bearing at the end of the member).
-  - Jack studs of the species chosen on the sheet, No. 2 grade.
+  - Jack studs and plates of the species chosen for that end, No. 2 grade (stud grade has the same Fc⊥).
 limits
-  - Bearing on steel or concrete uses the beam's Fc⊥′ only.
+  - Bearing on a post, steel, concrete or masonry uses the beam's Fc⊥′ only: the post's end grain and the hard materials are far stronger across the contact.
+  - A hanger's own capacity is the maker's rating; SES checks only the beam on the seat.
 hand
-  Largest printed reaction ÷ (smaller Fc⊥′ × b) = required length; compare with the bearing length on the sheet.
+  At each end: largest printed reaction ÷ (smaller Fc⊥′ × b) = required length; compare with the bearing provided at that end.
 
 topic deflection | Deflection: elastic curve and superposition
 steps Deflection
@@ -403,6 +435,21 @@ limits
   - When part of the live load is sustained (storage, heavy furniture) add it to the long-term part by hand.
 hand
   Take the printed dead and live deflections, form factor × D + live, and compare with L × 12 / limit.
+
+topic sizing | Sizing first: the families tried and the Suggested section
+cite breyer7 @ Ch. 5 ? | Choosing among sawn lumber, glulam and structural composite lumber.
+idea
+  The engineer enters the opening, the supports and the loads, and ticks the families to size (built-up 2x of a species and grade, a timber grade, a glulam combination, a maker's LVL, PSL or LSL). The sizing table checks every section of each family with this sheet's loads and conditions and lists the lightest that pass.
+derivation
+  Nothing new is derived: each row is the whole check of this book run for one section. A row passes when every ratio is 1.0 or less. Rows are sorted by weight per foot, the usual proxy for cost within a family.
+why
+  Until a section is kept with Use, the sheet follows the Suggested section: the lightest that passes in the first family ticked. So a new sheet shows a working beam as soon as the loads are in, and grows with them. Once kept, the section stays even if the loads change, and turns red if it stops working. The families ticked are stored as edges from the sheet to shared family nodes in the graph, not as a list in the inputs.
+assumes
+  - Every section shares the sheet's supports, conditions and limits; the widest and deepest section that fit filter the list.
+limits
+  - Only the sizes in the table are tried (2x6 to 2x12 plies, the common timber, glulam and SCL depths).
+hand
+  Put any row on the sheet with Use: the whole check prints for it, and its worst ratio should match the table.
 
 topic options | Contractor options: alternate sections on the schedule
 cite breyer7 @ Ch. 5 ? | Sawn lumber, glulam and structural composite lumber as interchangeable beam choices.

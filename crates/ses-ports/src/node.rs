@@ -344,8 +344,20 @@ pub mod spaces {
     // One choice of a method's choice fields (a section: member, size,
     // stock), content-addressed by method and values, shared by every
     // sheet that offers it. Do not `alloc_node`.
-    // Next free id: 71.
     pub const CALC_OPTION: SpaceDecl = SpaceDecl::new(70, "calc_option");
+
+    // What a sheet's sizing table tries (ADR 0080): one node per calc,
+    // content-addressed by the calc, `tries.of` (tries, calc) and
+    // `size.tries` (tries, family) attr `rank`. Its record is the
+    // families' values in order, so its version moves when they change.
+    // Do not `alloc_node`.
+    pub const CALC_TRIES: SpaceDecl = SpaceDecl::new(71, "calc_tries");
+
+    // One family a sizing table can try (built-up 2x of a stock, a glulam
+    // combination, a maker's product), content-addressed by method and
+    // value, shared by every sheet that tries it. Do not `alloc_node`.
+    // Next free id: 73.
+    pub const SIZE_FAMILY: SpaceDecl = SpaceDecl::new(72, "size_family");
 }
 
 #[cfg(test)]

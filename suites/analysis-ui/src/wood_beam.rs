@@ -1,25 +1,24 @@
-//! Wood beam and header workbench. Inputs come from the method's schema;
-//! the results page shows the verdict, the shear/moment/deflection
-//! diagrams, every combination, reactions by case for the post or footing
-//! below, the worked steps, and a sizing table whose rows can be put back
-//! on the sheet.
+//! Wood beam and header workbench, sizing first (ADR 0080). Inputs: the
+//! opening and what each end bears on, one list of loads, and the families
+//! to size. Results: the verdict, the sizing table (the sheet follows its
+//! Suggested section until one is kept with Use), contractor options, the
+//! diagrams, every combination, reactions by case and the worked steps.
 
 use calc_members::wood_beam::{
-    ID, SizeOption, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
-    governing, schema, size_options, views, work_steps,
+    ID, SizeOption, SizeTry, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
+    governing, schema, size_options, suggested, views, work_steps,
 };
-use ses_calc_store::dto::AlternatesState;
-use ses_ui::Doc;
+use ses_calc_store::dto::{AlternatesState, SetTries, TriesState};
+use ses_ui::{Doc, DocSpec, Stored, use_doc};
 use dioxus::prelude::*;
 use ses_calc::Method;
-use ses_calc::loads::{CaseAmount, TypedLoad};
-use ses_wood::beam::{LineLoad, PointLoad};
+use ses_calc::loads::TypedLoad;
 use ses_calc::work::WorkStep;
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::svg::sketch_html;
 use ses_ui::{
-    Banner, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation, use_principal,
-    use_sheet,
+    Banner, Button, EngineerInput, KeyValue, Page, Pod, Tone, Wide, bump_generation, use_page_generation,
+    use_principal, use_sheet,
 };
 use suite_analysis::dto::RunDto;
 
@@ -102,7 +101,43 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     let preview_error = preview().err();
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
-    let options = use_memo(move || size_options(&WoodBeamInput { asce7: asce7(), ..inp() }));
+
+    // What the sizing table tries: graph edges once the sheet is saved
+    // (ADR 0080), this page's own list before that.
+    let tries_doc = use_tries((save.run_id)());
+    let mut local_tries = use_signal(SizeTry::defaults);
+    let tries: Vec<SizeTry> = tries_doc
+        .as_ref()
+        .and_then(|d| d.get())
+        .filter(|t| t.set)
+        .map(|t| t.tries.iter().filter_map(|v| serde_json::from_value(v.clone()).ok()).collect())
+        .unwrap_or_else(|| local_tries());
+    let mut tries_sig = use_signal(|| tries.clone());
+    if *tries_sig.peek() != tries {
+        tries_sig.set(tries.clone());
+    }
+    let set_tries = {
+        let tries_doc = tries_doc.clone();
+        move |next: Vec<SizeTry>| match &tries_doc {
+            Some(d) if d.get().is_some() => d.edit(|t| {
+                t.tries = next.iter().filter_map(|x| serde_json::to_value(x).ok()).collect();
+                t.set = true;
+            }),
+            _ => local_tries.set(next),
+        }
+    };
+    let options = use_memo(move || size_options(&WoodBeamInput { asce7: asce7(), ..inp() }, &tries_sig()));
+    let suggestion: Option<SizeOption> = suggested(&options()).cloned();
+    // Until a section is kept, the sheet follows Suggested.
+    use_effect(move || {
+        let rows = options();
+        let Some(best) = suggested(&rows) else { return };
+        let now = inp.peek().clone();
+        if !now.kept && !now.is_on_sheet(best) {
+            inp.set(now.with_option(best));
+        }
+    });
+
     let work: Vec<WorkStep> = live_result.as_ref().map(work_steps).unwrap_or_default();
     let engineer = use_principal().name;
     let alts = super::alternates::use_alternates((save.run_id)());
@@ -165,7 +200,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
-                extras: beam_load_extras(inp, &i),
+                extras: beam_extras(inp, &i, live_result.as_ref().map(|r| r.geometry.span_ft), tries.clone(), set_tries),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     WoodBeamCalc.edit(&mut v, &path, val);
@@ -205,8 +240,59 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
                         BeamVerdict { result: result.clone(), chips: ratio_chips.clone() }
+                        if i.kept {
+                            div { class: "muted",
+                                "Section kept with Use. "
+                                if suggestion.as_ref().is_some_and(|o| !i.is_on_sheet(o)) {
+                                    Button {
+                                        small: true,
+                                        onclick: move |_| {
+                                            inp.write().kept = false;
+                                            bump_generation(generation);
+                                        },
+                                        "Follow Suggested again"
+                                    }
+                                }
+                            }
+                        } else if suggestion.is_some() {
+                            p { class: "muted", "Suggested: the lightest section that passes in the first family tried. It follows the loads until you click Use on a row." }
+                        } else {
+                            Banner { tone: Tone::Bad, message: "No section in the families tried passes. Add a family under Size these, raise the fit limits, or add jack studs.".to_string() }
+                        }
                     }
                 }
+            }
+            Pod { collapsible: true, stack: true, title: "Sizing table",
+                Wide {
+                    SizingTable {
+                        options: options(),
+                        input: i.clone(),
+                        suggested: suggestion.clone(),
+                        alts: alts.clone(),
+                        on_use: {
+                            let alts = alts.clone();
+                            move |o: SizeOption| {
+                                let before = inp.peek().clone();
+                                let mut next = before.with_option(&o);
+                                next.kept = true;
+                                // Using an offered section swaps it with the sheet's own,
+                                // so the contractor keeps the same set of options.
+                                if let Some(d) = &alts {
+                                    let chosen = choice_of(&next, &o.pick);
+                                    if super::alternates::offered(Some(d), &chosen) {
+                                        super::alternates::toggle(d, chosen, String::new(), false);
+                                        let old = choice_of(&before, &before.pick());
+                                        super::alternates::toggle(d, old, String::new(), true);
+                                    }
+                                }
+                                inp.set(next);
+                                bump_generation(generation);
+                            }
+                        },
+                    }
+                }
+            }
+            if let Some(result) = live_result.clone() {
                 Pod { collapsible: true, stack: true, title: "Contractor options",
                     note: "Other sections the contractor may use instead of this one. Each is checked again with this sheet's loads whenever it is read, and all of them show on the project's Schedules page under this mark.".to_string(),
                     Wide {
@@ -229,37 +315,6 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 Pod { collapsible: true, stack: true, title: "How it is checked",
                     Wide { StepList { steps: work.clone() } }
-                }
-            }
-            Pod { collapsible: true, stack: true, title: "Sizing table",
-                Wide {
-                    p { class: "muted",
-                        "Common sections for the same span, loads, and conditions: the lightest that pass in each family, or the strongest if none passes. Set a maximum width on the Member pod to keep only sections that fit the wall. Use puts the section on the sheet; Offer gives a passing section to the contractor as an alternate (tick several)."
-                    }
-                    SizingTable {
-                        options: options(),
-                        input: i.clone(),
-                        alts: alts.clone(),
-                        on_use: {
-                            let alts = alts.clone();
-                            move |o: SizeOption| {
-                                let before = inp.peek().clone();
-                                let next = before.with_pick(&o.pick);
-                                // Using an offered section swaps it with the sheet's own,
-                                // so the contractor keeps the same set of options.
-                                if let Some(d) = &alts {
-                                    let chosen = choice_of(&before, &o.pick);
-                                    if super::alternates::offered(Some(d), &chosen) {
-                                        super::alternates::toggle(d, chosen, String::new(), false);
-                                        let old = choice_of(&before, &before.pick());
-                                        super::alternates::toggle(d, old, String::new(), true);
-                                    }
-                                }
-                                inp.set(next);
-                                bump_generation(generation);
-                            }
-                        },
-                    }
                 }
             }
         }
@@ -335,52 +390,81 @@ fn ReactionTable(result: WoodBeamResult) -> Element {
 fn SizingTable(
     options: Vec<SizeOption>,
     input: WoodBeamInput,
+    suggested: Option<SizeOption>,
     alts: Option<Doc<AlternatesState>>,
     on_use: EventHandler<SizeOption>,
 ) -> Element {
-    let current = input.pick();
+    let mut show_all = use_signal(|| false);
+    let mut families: Vec<(usize, String)> = Vec::new();
+    for o in &options {
+        if !families.iter().any(|(k, _)| *k == o.try_index) {
+            families.push((o.try_index, o.family.clone()));
+        }
+    }
+    let studs = |o: &SizeOption| -> String {
+        match o.studs {
+            [0, 0] => "—".into(),
+            [a, b] if a == b => format!("{a}"),
+            [a, b] => format!("{a} / {b}"),
+        }
+    };
     rsx! {
+        p { class: "muted",
+            "Every section of each family ticked under Size these, checked with this sheet's opening, supports and loads, lightest first. Use puts a section on the sheet and keeps it; Offer gives a passing section to the contractor as an alternate (tick several)."
+        }
+        if options.is_empty() {
+            p { class: "muted", "Nothing to show: tick a family under Size these, or loosen the widest and deepest section that fit." }
+        }
         table { class: "rs-table",
-            thead { tr { th { "Family" } th { class: "l", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } th { "Offer" } } }
+            thead { tr { th { class: "l", "Section" } th { "Weight, plf" } th { "Worst" } th { "Governs" } th { "Jack studs" } th { "" } th { "Offer" } } }
             tbody {
-                for (k, o) in options.iter().enumerate() {
-                    tr { key: "{k}",
-                        td { "{o.family}" }
-                        td { class: "l", "{o.label}" }
-                        td { class: if o.ratio > 1.0 { "bad" } else { "ok" }, {pct(o.ratio)} }
-                        td { "{o.governs}" }
-                        td { "{o.weight_plf:.1}" }
-                        td {
-                            if o.pick == current {
-                                span { class: "muted", "on sheet" }
+                for (k, family) in families.iter() {
+                    tr { key: "fam-{k}", td { class: "l", colspan: "7", strong { "{family}" } } }
+                    for (n, o) in options.iter().filter(|o| o.try_index == *k).enumerate().filter(|(n, o)| show_all() || (*n < 3 && o.passes) || (*n == 0)) {
+                        {
+                            let on_sheet = input.is_on_sheet(o);
+                            let is_suggested = suggested.as_ref() == Some(o);
+                            let choice = choice_of(&input.with_option(o), &o.pick);
+                            let on = super::alternates::offered(alts.as_ref(), &choice);
+                            let usable = alts.is_some() && (o.passes || on) && !on_sheet;
+                            let why = if alts.is_none() {
+                                "Save the sheet in a project to offer alternates"
+                            } else if !o.passes {
+                                "Only a passing section can be offered"
                             } else {
-                                button {
-                                    class: "btn small",
-                                    r#type: "button",
-                                    onclick: {
-                                        let o = o.clone();
-                                        move |_| on_use.call(o.clone())
-                                    },
-                                    "Use"
-                                }
-                            }
-                        }
-                        td {
-                            if o.pick != current {
-                                {
-                                    let choice = choice_of(&input, &o.pick);
-                                    let on = super::alternates::offered(alts.as_ref(), &choice);
-                                    let usable = alts.is_some() && (o.passes || on);
-                                    let why = if alts.is_none() {
-                                        "Save the sheet in a project to offer alternates"
-                                    } else if !o.passes {
-                                        "Only a passing section can be offered"
-                                    } else {
-                                        "Offer this section to the contractor as an alternate"
-                                    };
-                                    let alts = alts.clone();
-                                    let label = o.label.clone();
-                                    rsx! {
+                                "Offer this section to the contractor as an alternate"
+                            };
+                            let alts = alts.clone();
+                            let label = o.label.clone();
+                            let row_class = if on_sheet && !o.passes { "bad" } else if on_sheet { "strong" } else { "" };
+                            rsx! {
+                                tr { key: "{k}-{n}", class: row_class,
+                                    td { class: "l", "{o.label}" }
+                                    td { "{o.weight_plf:.1}" }
+                                    td { class: if o.ratio > 1.0 { "bad" } else { "ok" }, {pct(o.ratio)} }
+                                    td { "{o.governs}" }
+                                    td { {studs(o)} }
+                                    td {
+                                        if on_sheet && !input.kept && is_suggested {
+                                            span { class: "ok", "Suggested, on sheet" }
+                                        } else if on_sheet {
+                                            span { class: if o.passes { "muted" } else { "bad" }, "On sheet (kept)" }
+                                        } else {
+                                            if is_suggested {
+                                                span { class: "muted", "Suggested " }
+                                            }
+                                            button {
+                                                class: "btn small",
+                                                r#type: "button",
+                                                onclick: {
+                                                    let o = o.clone();
+                                                    move |_| on_use.call(o.clone())
+                                                },
+                                                "Use"
+                                            }
+                                        }
+                                    }
+                                    td {
                                         input {
                                             r#type: "checkbox",
                                             title: why,
@@ -400,6 +484,7 @@ fn SizingTable(
                 }
             }
         }
+        Button { small: true, onclick: move |_| show_all.toggle(), if show_all() { "Show the three lightest" } else { "Show all sizes" } }
     }
 }
 
@@ -422,8 +507,13 @@ fn pct(r: f64) -> String {
 
 fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
     let gov = r.combos.iter().find(|c| c.name == r.governing_combo);
+    let g = &r.geometry;
     let mut rows = vec![
         ("Section".into(), r.section.label.clone()),
+        (
+            "Opening / beam / span".into(),
+            format!("{} / {} / {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft),
+        ),
         ("b × d".into(), format!("{:.3} × {:.3} in", r.section.b, r.section.d)),
         ("S / I".into(), format!("{:.1} in³ / {:.1} in⁴", r.section.s, r.section.i)),
         ("Self-weight".into(), format!("{:.1} plf", r.section.weight_plf)),
@@ -450,10 +540,12 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
         };
         rows.push((it.name.clone(), format!("{what}: {a} / {b} {} = {} ({})", it.unit, pct(it.ratio), it.combo)));
     }
-    rows.push(("Bearing reaction".into(), format!("{} lb", n0(r.bearing.reaction))));
-    rows.push(("Fc⊥′ governing".into(), format!("{} psi", n0(r.bearing.fc_perp))));
-    if r.bearing.jacks > 0 {
-        rows.push(("Jack studs each end".into(), format!("{} (1.5 in each)", r.bearing.jacks)));
+    for b in &r.bearings {
+        let need = if b.jacks > 0 { format!(", {} jack stud(s) needed", b.jacks) } else { String::new() };
+        rows.push((
+            format!("End {} on {}", b.end, b.on),
+            format!("R = {} lb; ℓb {:.2} of {:.2} in (Fc⊥′ {} psi){need}", n0(b.reaction), b.required_in, b.provided_in, n0(b.fc_perp)),
+        ));
     }
     rows
 }
@@ -480,176 +572,192 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
     rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
 }
 
-fn plf_columns() -> Vec<LoadColumn> {
+/// One list of loads: each column takes the row's unit (psf, plf or lb).
+fn load_columns() -> Vec<LoadColumn> {
     vec![
-        LoadColumn { id: "dead", label: "D", unit: "plf" },
-        LoadColumn { id: "live", label: "L", unit: "plf" },
-        LoadColumn { id: "snow", label: "S", unit: "plf" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "plf" },
-        LoadColumn { id: "wind", label: "W", unit: "plf" },
-        LoadColumn { id: "seismic", label: "E", unit: "plf" },
+        LoadColumn { id: "dead", label: "D", unit: "" },
+        LoadColumn { id: "live", label: "L", unit: "" },
+        LoadColumn { id: "snow", label: "S", unit: "" },
+        LoadColumn { id: "roof_live", label: "Lr", unit: "" },
+        LoadColumn { id: "wind", label: "W", unit: "" },
+        LoadColumn { id: "seismic", label: "E", unit: "" },
     ]
 }
 
-fn lb_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "lb" },
-        LoadColumn { id: "live", label: "L", unit: "lb" },
-        LoadColumn { id: "snow", label: "S", unit: "lb" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "lb" },
-        LoadColumn { id: "wind", label: "W", unit: "lb" },
-        LoadColumn { id: "seismic", label: "E", unit: "lb" },
-    ]
-}
-
-fn shown_strips(i: &WoodBeamInput) -> Vec<TypedLoad> {
-    if let Some(strips) = &i.strips {
-        return strips.clone();
-    }
-    let mut out = Vec::new();
-    if i.floor_trib_ft != 0.0 || i.floor_dead_psf != 0.0 || i.floor_live_psf != 0.0 {
-        let mut t = TypedLoad::entered("Floor");
-        t.width_ft = i.floor_trib_ft;
-        t.cases = vec![
-            CaseAmount::new("dead", i.floor_dead_psf, "psf"),
-            CaseAmount::new("live", i.floor_live_psf, "psf"),
-        ];
-        out.push(t);
-    }
-    if i.roof_trib_ft != 0.0 || i.roof_dead_psf != 0.0 || i.roof_snow_psf != 0.0 || i.roof_live_psf != 0.0 {
-        let mut t = TypedLoad::entered("Roof");
-        t.width_ft = i.roof_trib_ft;
-        t.cases = vec![
-            CaseAmount::new("dead", i.roof_dead_psf, "psf"),
-            CaseAmount::new("snow", i.roof_snow_psf, "psf"),
-            CaseAmount::new("roof_live", i.roof_live_psf, "psf"),
-        ];
-        out.push(t);
-    }
-    if i.wall_plf != 0.0 {
-        let mut t = TypedLoad::entered("Wall");
-        t.cases = vec![CaseAmount::new("dead", i.wall_plf, "plf")];
-        out.push(t);
-    }
-    out
-}
-
-fn shown_points(loads: &[PointLoad]) -> Vec<TypedLoad> {
-    loads.iter().map(|p| {
-        let mut t = TypedLoad::default();
-        t.label = p.label.clone();
-        t.x_ft = Some(p.x_ft);
-        t.source = p.source.clone();
-        t.surface_id = p.surface_id.clone();
-        t.diaphragm_id = p.diaphragm_id.clone();
-        t.line = p.line.clone();
-        t.width_ft = p.width_ft;
-        t.cases = if p.cases.is_empty() {
-            vec![
-                CaseAmount::new("dead", p.dead, "lb"),
-                CaseAmount::new("live", p.live, "lb"),
-                CaseAmount::new("snow", p.snow, "lb"),
-                CaseAmount::new("roof_live", p.roof_live, "lb"),
-            ]
-        } else {
-            p.cases.clone()
-        };
-        t
-    }).collect()
-}
-
-fn store_points(loads: Vec<TypedLoad>) -> Vec<PointLoad> {
-    loads.into_iter().map(|t| PointLoad {
-        label: t.label,
-        x_ft: t.x_ft.unwrap_or(0.0),
-        source: t.source,
-        surface_id: t.surface_id,
-        diaphragm_id: t.diaphragm_id,
-        line: t.line,
-        width_ft: t.width_ft,
-        cases: t.cases,
-        ..PointLoad::default()
-    }).collect()
-}
-
-fn shown_lines(loads: &[LineLoad]) -> Vec<TypedLoad> {
-    loads.iter().map(|p| {
-        let mut t = TypedLoad::default();
-        t.label = p.label.clone();
-        t.from_ft = Some(p.from_ft);
-        t.to_ft = Some(p.to_ft);
-        t.source = p.source.clone();
-        t.surface_id = p.surface_id.clone();
-        t.diaphragm_id = p.diaphragm_id.clone();
-        t.line = p.line.clone();
-        t.width_ft = p.width_ft;
-        t.cases = if p.cases.is_empty() {
-            vec![
-                CaseAmount::new("dead", p.dead, "plf"),
-                CaseAmount::new("live", p.live, "plf"),
-                CaseAmount::new("snow", p.snow, "plf"),
-                CaseAmount::new("roof_live", p.roof_live, "plf"),
-            ]
-        } else {
-            p.cases.clone()
-        };
-        t
-    }).collect()
-}
-
-fn store_lines(loads: Vec<TypedLoad>) -> Vec<LineLoad> {
-    loads.into_iter().map(|t| LineLoad {
-        label: t.label,
-        from_ft: t.from_ft.unwrap_or(0.0),
-        to_ft: t.to_ft.unwrap_or(0.0),
-        source: t.source,
-        surface_id: t.surface_id,
-        diaphragm_id: t.diaphragm_id,
-        line: t.line,
-        width_ft: t.width_ft,
-        cases: t.cases,
-        ..LineLoad::default()
-    }).collect()
-}
-
-fn beam_load_extras(mut inp: Signal<WoodBeamInput>, i: &WoodBeamInput) -> Vec<(String, Element)> {
-    let span = i.span_ft;
-    let strips = shown_strips(i);
-    let points = shown_points(&i.point_loads);
-    let lines = shown_lines(&i.line_loads);
+fn beam_extras(
+    mut inp: Signal<WoodBeamInput>,
+    i: &WoodBeamInput,
+    span_ft: Option<f64>,
+    tries: Vec<SizeTry>,
+    set_tries: impl FnMut(Vec<SizeTry>) + Clone + 'static,
+) -> Vec<(String, Element)> {
+    let span = span_ft.unwrap_or(i.opening_ft);
     vec![
         (
             "loads".into(),
             rsx! {
                 LoadEntries {
-                    loads: strips,
-                    columns: plf_columns(),
+                    loads: i.loads.clone(),
+                    columns: load_columns(),
                     span_ft: span,
-                    show_width: true,
-                    on_change: move |loads: Vec<TypedLoad>| { inp.write().strips = Some(loads); },
+                    kinds: true,
+                    on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = loads; },
                 }
             },
         ),
-        (
-            "points".into(),
-            rsx! {
-                p { "Point loads" }
-                LoadEntries {
-                    loads: points,
-                    columns: lb_columns(),
-                    span_ft: span,
-                    show_x: true,
-                    on_change: move |loads: Vec<TypedLoad>| { inp.write().point_loads = store_points(loads); },
-                }
-                p { "Partial line loads" }
-                LoadEntries {
-                    loads: lines,
-                    columns: plf_columns(),
-                    span_ft: span,
-                    show_ends: true,
-                    on_change: move |loads: Vec<TypedLoad>| { inp.write().line_loads = store_lines(loads); },
-                }
-            },
-        ),
+        ("size".into(), rsx! { SizeThese { tries, on_change: set_tries } }),
     ]
+}
+
+/// Every family the sizing table can add, for the "Add a family…" list.
+fn family_menu() -> Vec<(String, SizeTry)> {
+    use ses_wood::lumber::{Grade, Grading, Species};
+    let mut out = Vec::new();
+    for sp in Species::ALL {
+        for g in [Grade::No2, Grade::No1, Grade::SelectStructural] {
+            let t = SizeTry::Sawn { species: sp, grading: Grading::Visual, grade: g, msr: "2100f-1.8E".into(), max_plies: 3.0 };
+            out.push((format!("Built-up 2x {} {}", sp.short(), g.label()), t));
+        }
+    }
+    for msr in ses_wood::lumber::msr_choices() {
+        let t = SizeTry::Sawn { species: Species::DougFirLarch, grading: Grading::Msr, grade: Grade::No2, msr: msr.0.into(), max_plies: 3.0 };
+        out.push((format!("Built-up 2x MSR {}", msr.0), t));
+    }
+    for sp in [Species::DougFirLarch, Species::HemFir, Species::SouthernPine] {
+        for g in [Grade::No2, Grade::No1, Grade::SelectStructural] {
+            out.push((format!("Timber {} {}", sp.short(), g.label()), SizeTry::Timber { species: sp, grade: g }));
+        }
+    }
+    for p in ses_wood::beam::products::glulams() {
+        out.push((format!("Glulam {}", p.label), SizeTry::Glulam { glulam: p.key.clone() }));
+    }
+    for p in ses_wood::beam::products::beam_scl() {
+        out.push((format!("{} {}", p.family, p.label), SizeTry::Scl { scl: p.key.clone() }));
+    }
+    out
+}
+
+/// The families the sizing table tries, in order (the first gives the
+/// Suggested section), each untickable, with an "Add a family…" list.
+#[component]
+fn SizeThese(tries: Vec<SizeTry>, on_change: EventHandler<Vec<SizeTry>>) -> Element {
+    let menu = family_menu();
+    let menu_add = menu.clone();
+    rsx! {
+        div { class: "le",
+            table {
+                tbody {
+                    for (k, t) in tries.iter().enumerate() {
+                        tr { key: "{k}",
+                            td {
+                                input {
+                                    r#type: "checkbox",
+                                    checked: true,
+                                    title: "Untick to stop sizing this family",
+                                    onchange: {
+                                        let tries = tries.clone();
+                                        move |_| {
+                                            let mut next = tries.clone();
+                                            next.remove(k);
+                                            on_change.call(next);
+                                        }
+                                    },
+                                }
+                            }
+                            td { class: "l", "{t.label()}" if k == 0 { span { class: "muted", "  (Suggested comes from here)" } } }
+                            td {
+                                if let SizeTry::Sawn { max_plies, .. } = t {
+                                    EngineerInput {
+                                        compact: true,
+                                        unit: "plies max",
+                                        value: Some(*max_plies),
+                                        on_value: {
+                                            let tries = tries.clone();
+                                            move |v: Option<f64>| {
+                                                let mut next = tries.clone();
+                                                if let Some(SizeTry::Sawn { max_plies, .. }) = next.get_mut(k) {
+                                                    *max_plies = v.unwrap_or(3.0).round().clamp(2.0, 5.0);
+                                                }
+                                                on_change.call(next);
+                                            }
+                                        },
+                                    }
+                                }
+                            }
+                            td {
+                                if k > 0 {
+                                    Button {
+                                        small: true,
+                                        ghost: true,
+                                        onclick: {
+                                            let tries = tries.clone();
+                                            move |_| {
+                                                let mut next = tries.clone();
+                                                let t = next.remove(k);
+                                                next.insert(0, t);
+                                                on_change.call(next);
+                                            }
+                                        },
+                                        "Make first"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "tools",
+                select {
+                    value: "",
+                    onchange: {
+                        let tries = tries.clone();
+                        move |e: Event<FormData>| {
+                            let Ok(n) = e.value().parse::<usize>() else { return };
+                            let Some((_, t)) = menu_add.get(n) else { return };
+                            if tries.contains(t) {
+                                return;
+                            }
+                            let mut next = tries.clone();
+                            next.push(t.clone());
+                            on_change.call(next);
+                        }
+                    },
+                    option { value: "", "Add a family to size…" }
+                    for (n, (label, t)) in menu.iter().enumerate() {
+                        if !tries.contains(t) {
+                            option { value: "{n}", "{label}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn tries_spec(run: String) -> DocSpec<TriesState> {
+    let r2 = run.clone();
+    DocSpec::new(
+        move |api| {
+            let run = run.clone();
+            async move {
+                let s: TriesState = api.get(&ses_calc_store::client::tries(&run)).await?;
+                let revision = s.revision;
+                Ok(Stored { doc: s, revision })
+            }
+        },
+        move |api, draft: TriesState, revision| {
+            let run = r2.clone();
+            async move {
+                let s = ses_calc_store::client::set_tries(&api, &run, revision, &SetTries { tries: draft.tries }).await?;
+                let revision = s.revision;
+                Ok(Stored { doc: s, revision })
+            }
+        },
+    )
+}
+
+/// The families the saved run `run` tries (None until the sheet is saved).
+fn use_tries(run: Option<String>) -> Option<Doc<TriesState>> {
+    let key = run.as_ref().map(ses_calc_store::keys::tries);
+    use_doc(key, move || tries_spec(run.unwrap_or_default()))
 }

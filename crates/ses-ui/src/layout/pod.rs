@@ -16,9 +16,12 @@ pub fn Pod(
     /// Lay the body out as one vertical stack that grows with its content.
     #[props(default)]
     stack: bool,
+    /// Start collapsed (a "More" pod of rarely changed inputs).
+    #[props(default)]
+    closed: bool,
     children: Element,
 ) -> Element {
-    let mut open = use_signal(|| true);
+    let mut open = use_signal(|| !closed);
     let show_header = collapsible || title.is_some() || commands.is_some();
     let collapsed = collapsible && !open();
     let class = if collapsed { "pod is-collapsed" } else { "pod" };

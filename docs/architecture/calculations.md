@@ -230,6 +230,15 @@ and `GET /api/calc/projects/{id}/schedule` lists every such sheet by mark
 with its choice and alternates (Engineering › Schedules). See
 [ADR 0079](../decisions/0079-alternates-and-schedules.md).
 
+Such a sheet may also **size itself**: which families its sizing table
+tries is a relationship too (space 71 `calc_tries`, one per sheet,
+`tries.of` and ranked `size.tries` edges to shared space 72 `size_family`
+nodes), read and replaced through `GET`/`PUT /api/calc/nodes/{id}/tries`
+(`calc/tries/{id}` doc). The store keeps each family's value opaque; the
+method defines it (`ses_wood::beam::SizeTry`). The wood beam follows the
+lightest passing section until the engineer keeps one (`kept`). See
+[ADR 0080](../decisions/0080-wood-beam-sizing-first.md).
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

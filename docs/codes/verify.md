@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1194 provisions, 266 equations (each with golden cases), 1349 table rows.
+Library: 15 editions, 1196 provisions, 266 equations (each with golden cases), 1349 table rows.
 
 ## ASCE 7-16
 

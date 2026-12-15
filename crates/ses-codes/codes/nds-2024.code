@@ -100,6 +100,8 @@ sec 2.3.7 | Time effect factor (LRFD only) ?
 ch 3 | Design provisions and equations
 sec 3.1 | General
 sec 3.2 | Bending members: general
+sec 3.2.1 | Span of bending members
+  note simple beams: clear span plus 1/2 the required bearing length at each end
 sec 3.3 | Bending members: flexure
 sec 3.3.3 | Beam stability factor
 tab 3.3.3 | Effective length for bending members
