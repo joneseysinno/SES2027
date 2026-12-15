@@ -142,6 +142,11 @@ pub fn CalcForm(
     /// only to be replaced by the project's value on save.
     #[props(default)]
     locked: Vec<(String, String)>,
+    /// Linked inputs and the address answering the graph tree of where the
+    /// project value they read is used (ADR 0062). The input's graph button
+    /// shows it under "Across the project".
+    #[props(default)]
+    uses: Vec<(String, String)>,
     /// Group that draws `insert` at the start of its fields. A page uses
     /// this for a control the schema cannot describe, such as picking
     /// another run in the project.
@@ -271,6 +276,7 @@ pub fn CalcForm(
                         problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
                         metric: metric_units(),
                         locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
+                        uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                         lit: lit_path.as_deref() == Some(spec.path.as_str()),
                         usage: input_use(&schema, &spec, &steps, &governing, &views),
                         on_hover: move |p: Option<String>| hovered.set(p),
@@ -342,6 +348,7 @@ fn InputRow(
     problem: Option<String>,
     metric: bool,
     #[props(default)] locked: Option<String>,
+    #[props(default)] uses: Option<String>,
     lit: bool,
     #[props(default)] usage: Option<InputUse>,
     on_hover: EventHandler<Option<String>>,
@@ -396,6 +403,7 @@ fn InputRow(
                     restrictions: limits,
                     refs: citations(&spec.code),
                     usage: usage.clone(),
+                    uses: uses.clone(),
                     on_value: move |v: Option<f64>| {
                         let stored = match v {
                             Some(x) => serde_json::json!(convert(x, &back_unit, &stored_unit).unwrap_or(x)),
@@ -409,30 +417,36 @@ fn InputRow(
         Kind::Choice { options } => {
             let p = path.clone();
             let opts = options.clone();
+            // Options are named by position; a value that is none of them
+            // (blank, or from an older save) shows "Choose…" so that every
+            // real choice is a change and reaches the page.
+            let now = options
+                .iter()
+                .position(|o| o.value == value)
+                .map(|i| i.to_string())
+                .unwrap_or_default();
+            let choices: Vec<ses_ui::Choice> = options
+                .iter()
+                .enumerate()
+                .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
+                .collect();
             rsx! {
-                div { class: "cf-line",
-                    span { class: "lbl", "{label}" }
-                    select {
-                        onchange: move |e| {
-                            if let Ok(ix) = e.value().parse::<usize>()
-                                && let Some(o) = opts.get(ix)
-                            {
-                                on_edit.call((p.clone(), o.value.clone()));
-                            }
-                        },
-                        // A value that is none of the choices (blank, or from an
-                        // older save) shows as "Choose..." so that every real
-                        // choice is a change and reaches the page.
-                        if !options.iter().any(|o| o.value == value) {
-                            option { value: "", selected: true, disabled: true, "Choose…" }
+                EngineerInput {
+                    label: label.clone(),
+                    choice: Some(now),
+                    choices,
+                    locked: locked.clone(),
+                    summary: spec.help.clone().unwrap_or_default(),
+                    refs: citations(&spec.code),
+                    usage: usage.clone(),
+                    uses: uses.clone(),
+                    on_choice: move |ix: String| {
+                        if let Ok(ix) = ix.parse::<usize>()
+                            && let Some(o) = opts.get(ix)
+                        {
+                            on_edit.call((p.clone(), o.value.clone()));
                         }
-                        for (ix , o) in options.iter().enumerate() {
-                            option { value: "{ix}", selected: o.value == value, "{o.label}" }
-                        }
-                    }
-                    if usage.is_some() {
-                        UsageButton { on: graph(), onclick: move |_| graph.toggle() }
-                    }
+                    },
                 }
             }
         }
@@ -465,6 +479,7 @@ fn InputRow(
                     summary: spec.help.clone().unwrap_or_default(),
                     refs: citations(&spec.code),
                     usage: usage.clone(),
+                    uses: uses.clone(),
                     on_text: move |t: String| on_edit.call((p.clone(), Value::String(t))),
                 }
             }
@@ -536,8 +551,10 @@ fn InputRow(
             }
         }
     };
-    let cites: Vec<ClauseRef> = if matches!(spec.kind, Kind::Number { .. }) {
-        Vec::new() // EngineerInput shows them in its info body
+    // EngineerInput shows help and citations in its info part.
+    let in_input = matches!(spec.kind, Kind::Number { .. } | Kind::Choice { .. } | Kind::Text { .. });
+    let cites: Vec<ClauseRef> = if in_input {
+        Vec::new()
     } else {
         spec.code.clone()
     };
@@ -556,13 +573,13 @@ fn InputRow(
                     }
                 }
             }
-            if let (Some(h), false) = (&spec.help, matches!(spec.kind, Kind::Number { .. })) {
+            if let (Some(h), false) = (&spec.help, in_input) {
                 p { class: "cf-help", "{h}" }
             }
             if let Some(p) = problem {
                 p { class: "cf-bad", "{p}" }
             }
-            if let (true, Some(u)) = (graph() && matches!(spec.kind, Kind::Choice { .. } | Kind::Toggle), usage.clone()) {
+            if let (true, Some(u)) = (graph() && matches!(spec.kind, Kind::Toggle), usage.clone()) {
                 UsagePanel { usage: u }
             }
         }
@@ -580,21 +597,28 @@ fn TableCell(
     match &spec.kind {
         Kind::Choice { options } => {
             let opts = options.clone();
+            let now = options
+                .iter()
+                .position(|o| o.value == value)
+                .map(|i| i.to_string())
+                .unwrap_or_default();
+            let choices: Vec<ses_ui::Choice> = options
+                .iter()
+                .enumerate()
+                .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
+                .collect();
             rsx! {
-                select {
-                    onchange: move |e| {
-                        if let Ok(ix) = e.value().parse::<usize>()
+                EngineerInput {
+                    compact: true,
+                    choice: Some(now),
+                    choices,
+                    on_choice: move |ix: String| {
+                        if let Ok(ix) = ix.parse::<usize>()
                             && let Some(o) = opts.get(ix)
                         {
                             on_edit.call((path.clone(), o.value.clone()));
                         }
                     },
-                    if !options.iter().any(|o| o.value == value) {
-                        option { value: "", selected: true, disabled: true, "Choose…" }
-                    }
-                    for (ix , o) in options.iter().enumerate() {
-                        option { value: "{ix}", selected: o.value == value, "{o.label}" }
-                    }
                 }
             }
         }

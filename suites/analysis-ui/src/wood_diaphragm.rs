@@ -139,6 +139,7 @@ pub fn WoodDiaphragmWorkbench(seed: Option<RunDto>) -> Element {
                 CalcForm {
                     schema: schema.clone(),
                     locked: save.locked(),
+                    uses: save.uses(),
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: gov,
                     views: views(&i),

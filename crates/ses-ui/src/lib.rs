@@ -46,8 +46,9 @@ pub use doc::{
 pub use expr::SLOPE_UNIT;
 pub use expr::{evaluate as evaluate_expression, format_number};
 pub use fields::{
-    Checkbox, Citation, EngineerInput, EngineerOutput, Field, InputUse, NumberField, ProjectSelect,
-    TextArea, TextInput, UsageButton, UsagePanel, UseCheck, UseStep, read_number,
+    Checkbox, Choice, Citation, EngineerInput, EngineerOutput, Field, InputUse, NumberField,
+    ProjectSelect, TextArea, TextInput, UsageButton, UsagePanel, UseCheck, UseNode, UseStep,
+    UsedByPanel, read_number,
 };
 pub use gallery::UiGallery;
 pub use icons::Icon;

@@ -22,6 +22,7 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
             get(get_criteria).put(save_criteria),
         )
         .route("/projects/{id}/criteria/values", get(criteria_values))
+        .route("/projects/{id}/criteria/used-by", get(criteria_used_by))
         .route("/projects/{id}/site-data", get(site_data).post(fill_site_data))
         .route(
             "/runs/{id}",
@@ -116,6 +117,15 @@ async fn criteria_values(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<CriteriaValueDto>>, SesError> {
     blocking(s, move |svc| svc.criteria_values(&p, id)).await
+}
+
+async fn criteria_used_by(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<UsedByQuery>,
+) -> Result<Json<ses_ports::describe::UseNode>, SesError> {
+    blocking(s, move |svc| svc.criteria_used_by(&p, id, q)).await
 }
 
 async fn site_data(

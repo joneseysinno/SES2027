@@ -78,6 +78,34 @@ impl ProjectCriteriaSave {
         }
     }
 
+    /// Where the number at `field` (a JSON pointer in the criteria) goes
+    /// across the project, for an input's graph button (ADR 0062). `None`
+    /// until a project is chosen.
+    pub fn uses(&self, field: &str) -> Option<String> {
+        self.used_by(field, &[], "")
+    }
+
+    /// [`Self::uses`] for a dropdown: each other option is tried.
+    pub fn uses_choice(&self, field: &str, choices: &[ses_ui::Choice]) -> Option<String> {
+        let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
+        self.used_by(field, &ids, "")
+    }
+
+    /// [`Self::uses_choice`] for a building criterion, whose pick is also a
+    /// graph node calcs link to.
+    pub fn uses_pick(&self, field: &str, criterion: &str, choices: &[ses_ui::Choice]) -> Option<String> {
+        let ids: Vec<String> = choices.iter().map(|c| c.id.clone()).collect();
+        self.used_by(field, &ids, criterion)
+    }
+
+    fn used_by(&self, field: &str, choices: &[String], pick: &str) -> Option<String> {
+        let project = self.project_id();
+        if project.is_empty() {
+            return None;
+        }
+        Some(suite_analysis::client::criteria_used_by(project, field, choices, pick))
+    }
+
     /// The live criteria (defaults until loaded). Subscribes the caller.
     pub fn criteria(&self) -> DesignCriteria {
         self.doc.and_then(|d| d.get()).unwrap_or_default()

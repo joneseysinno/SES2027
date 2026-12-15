@@ -206,8 +206,13 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   box-shadow: -2px 1px 4px rgba(20, 33, 61, .06);
 }
 .stage-tab:hover { background: var(--btn-hover); }
+/* The open page's tab: filled, and flush with the page it opens. */
+.stage-tab.on {
+  background: var(--accent); border-color: var(--accent); color: #fff; cursor: default;
+}
 .stage-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-/* Side by side once every page fits. The rail is the pages that did not. */
+/* Side by side once every page fits, in document order (inputs first, so
+   on the left): no column is assigned by registration order (ADR 0062). */
 @container stage (min-width: 1056px) {
   .stage[data-pages="2"] {
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -218,8 +223,6 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   }
   .stage[data-pages="2"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
   .stage[data-pages="2"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
-  .stage[data-pages="2"] > .page[data-index="0"] { grid-column: 1; }
-  .stage[data-pages="2"] > .page[data-index="1"] { grid-column: 2; }
   .stage[data-pages="2"]:has(> .page ~ .page) > .page,
   .stage[data-pages="2"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
   .stage[data-pages="2"] > .page.is-inactive { display: flex; }
@@ -236,9 +239,6 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   }
   .stage[data-pages="3"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
   .stage[data-pages="3"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
-  .stage[data-pages="3"] > .page[data-index="0"] { grid-column: 1; }
-  .stage[data-pages="3"] > .page[data-index="1"] { grid-column: 2; }
-  .stage[data-pages="3"] > .page[data-index="2"] { grid-column: 3; }
   .stage[data-pages="3"]:has(> .page ~ .page) > .page,
   .stage[data-pages="3"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
   .stage[data-pages="3"] > .page.is-inactive { display: flex; }
@@ -255,10 +255,6 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   }
   .stage[data-pages="4"] > :not(.page):not(.stage-rail) { grid-column: 1 / -1; }
   .stage[data-pages="4"]:has(> :not(.page):not(.stage-rail)) > .page { grid-row: 2; }
-  .stage[data-pages="4"] > .page[data-index="0"] { grid-column: 1; }
-  .stage[data-pages="4"] > .page[data-index="1"] { grid-column: 2; }
-  .stage[data-pages="4"] > .page[data-index="2"] { grid-column: 3; }
-  .stage[data-pages="4"] > .page[data-index="3"] { grid-column: 4; }
   .stage[data-pages="4"]:has(> .page ~ .page) > .page,
   .stage[data-pages="4"]:has(> .page ~ .page) > .page ~ .page:not(.is-active),
   .stage[data-pages="4"] > .page.is-inactive { display: flex; }
@@ -791,3 +787,35 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .use-list .t { font-weight: 600; }
 .use-list .eq { overflow-x: auto; }
 .use-empty { color: var(--muted); margin: 0; }
+/* Dropdown EngineerInput (ADR 0062): the same row, box and info button as
+   a number; what each option means is in the info part. */
+.eng-slot.choice { flex: 1 1 60%; }
+select.eng-box.choice { width: 100%; max-width: none; field-sizing: fixed; cursor: pointer; }
+select.eng-box.choice:disabled { cursor: not-allowed; }
+.eng-choices { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.eng-choices > div { display: grid; grid-template-columns: minmax(7em, max-content) 1fr; gap: 2px 10px; padding: 2px 4px; border-radius: 4px; }
+.eng-choices > div.on { background: var(--info-bg); }
+.eng-choices dt { font-weight: 600; }
+.eng-choices dt em { font-weight: 400; color: var(--info-text); font-style: normal; }
+.eng-choices dd { margin: 0; color: var(--text); }
+/* Where a value goes across the project: a tree read along graph links. */
+.use-across { margin-top: 6px; }
+.use-across h5 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.use-panel.graph { border-top: 0; margin-top: 2px; padding-top: 0; }
+.use-sum { margin: 0 0 4px; color: var(--muted); }
+.use-tree, .use-tree ul { list-style: none; margin: 0; padding: 0; }
+.use-tree ul { margin-left: 10px; padding-left: 12px; border-left: 1px solid var(--line, #ccc); }
+.use-node { position: relative; padding: 3px 0 0 0; }
+.use-tree ul > .use-node::before {
+  content: ""; position: absolute; left: -12px; top: 12px; width: 10px; border-top: 1px solid var(--line, #ccc);
+}
+.use-node > .via { display: block; font-size: 10.5px; color: var(--muted); }
+.use-node > .what { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px;
+  border: 1px solid var(--line-soft, #eee); border-radius: 4px; padding: 2px 6px; background: var(--card); }
+.use-node.good > .what { border-color: #7cc495; }
+.use-node.warn > .what { border-color: var(--warn, #d69e2e); }
+.use-node.bad > .what { border-color: var(--bad); background: var(--bad-bg); }
+.use-node .title { font-weight: 600; }
+.use-node button.title.open { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--accent); cursor: pointer; text-decoration: underline; }
+.use-node .kind { font-size: 10.5px; color: var(--info-text); background: var(--info-bg); border-radius: 999px; padding: 0 6px; }
+.use-node .detail { color: var(--muted); font-variant-numeric: tabular-nums; }

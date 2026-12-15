@@ -1,6 +1,6 @@
 # 0055 Stage pages sit side by side, or the closed one is a tab on the right
 
-Status: Accepted 2026-12-14
+Status: Accepted 2026-12-14; order and tab choice amended by ADR 0062 (document order, every page a tab, choice kept by label)
 Context: An analysis sheet is two pages in one stage: the inputs, and the
 results (a criteria sheet calls the second page Sheet). The stage laid them
 out with `repeat(auto-fit, minmax(560px, 1fr))` and a single `1fr` row.

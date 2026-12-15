@@ -2,7 +2,7 @@ use dioxus::document;
 use dioxus::prelude::*;
 
 use super::live::bump_generation;
-use super::stage::{PageSlot, StageTabs, page_is_open};
+use super::stage::{PageSlot, StageTabs, page_is_open, register};
 
 /// One screen inside a stage: a fixed header, optional notices, then a
 /// scrolling body of pods.
@@ -51,34 +51,33 @@ pub fn Page(
         if !changed {
             return;
         }
+        // Sorted by creation number, whatever order the effects run in.
         tabs.pages.with_mut(|pages| {
-            if let Some(slot) = pages.iter_mut().find(|p| p.id == page_num) {
-                slot.label = tab_label.clone();
-            } else {
-                pages.push(PageSlot {
+            register(
+                pages,
+                PageSlot {
                     id: page_num,
                     label: tab_label.clone(),
-                });
-            }
+                },
+            )
         });
     }));
     use_drop(move || {
         let Some(mut tabs) = tabs else {
             return;
         };
+        // The chosen tab is a label, so it outlives a remount: leave it.
         tabs.pages
             .with_mut(|pages| pages.retain(|p| p.id != page_num));
-        if *tabs.active.peek() == Some(page_num) {
-            tabs.active.set(None);
-        }
     });
     let (class, index) = match tabs {
         None => ("page", None),
         Some(tabs) => {
             let pages = tabs.pages.read();
+            let chosen = tabs.chosen.read();
             if pages.is_empty() {
                 ("page", None)
-            } else if page_is_open(&pages, (tabs.active)(), page_num) {
+            } else if page_is_open(&pages, chosen.as_deref(), page_num) {
                 (
                     "page is-active",
                     pages.iter().position(|p| p.id == page_num),

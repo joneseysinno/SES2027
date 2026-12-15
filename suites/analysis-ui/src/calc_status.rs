@@ -22,7 +22,7 @@ use ses_calc::Governing;
 use ses_calc_store::client as calc;
 use ses_calc_store::dto::{CalcNodeDto, LinkChoice, LinkDto, SetLinks, UpgradePreviewDto};
 use ses_ui::{
-    ApiClient, Banner, Doc, Stored, Tone, stamp, use_action, use_api, use_get_when, use_principal,
+    ApiClient, Banner, Choice, Doc, EngineerInput, Stored, Tone, stamp, use_action, use_api, use_get_when, use_principal,
 };
 use suite_analysis::client;
 use suite_analysis::dto::{CriteriaValueDto, HistoryEntryDto, RunDto, SaveRun};
@@ -102,6 +102,17 @@ pub fn CalcStatus(save: PageSave) -> Element {
     let mut linked = save.linked;
     if *linked.peek() != locked {
         linked.set(locked);
+    }
+    // The value each linked input reads is a graph node: its "used by" tree
+    // shows on the input's graph button.
+    let uses: Vec<(String, String)> = r
+        .links
+        .iter()
+        .filter_map(|l| Some((l.field.clone(), ses_calc_store::client::used_by(l.value?))))
+        .collect();
+    let mut uses_now = save.uses;
+    if *uses_now.peek() != uses {
+        uses_now.set(uses);
     }
     let id = r.id.to_string();
     let engineer = me.can_run_analysis();
@@ -408,20 +419,17 @@ fn LinkedInputs(
                             tr { key: "{l.field}",
                                 td { title: "{symbols}", "{l.label}" }
                                 td {
-                                    select {
+                                    EngineerInput {
+                                        compact: true,
                                         disabled: frozen,
-                                        value: "{selected}",
-                                        onchange: move |e| {
-                                            let v = e.value();
+                                        choice: Some(selected),
+                                        choices: std::iter::once(Choice::new("", "Entered on this calc"))
+                                            .chain(choices.iter().map(|c| Choice::new(c.id.to_string(), format!("{}: {} {}", c.label, num(c.value), c.unit))))
+                                            .collect::<Vec<_>>(),
+                                        on_choice: move |v: String| {
                                             let value = v.parse().ok();
                                             set_link(doc, restore, id.clone(), field.clone(), value);
                                         },
-                                        option { value: "", "Entered on this calc" }
-                                        for c in choices.iter() {
-                                            option { key: "{c.id}", value: "{c.id}",
-                                                "{c.label}: {num(c.value)} {c.unit}"
-                                            }
-                                        }
                                     }
                                 }
                                 td { class: if l.stale { "r stale" } else { "r" }, "{now}" }

@@ -11,7 +11,7 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{Axis, Block, DesignCriteria, RoofForm, evaluate_geometry};
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
+    Banner, Button, Choice, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
     bump_generation, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -189,36 +189,28 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                                 text: b.name.clone(),
                                 on_text: move |v: String| edit_block(save, generation, i, |b| b.name = v),
                             }
-                            label { class: "field",
-                                span { "Roof" }
-                                select {
-                                    value: "{b.roof.id()}",
-                                    onchange: move |e| {
-                                        let v = e.value();
+                            EngineerInput {
+                                label: "Roof",
+                                choice: Some(b.roof.id().to_string()),
+                                choices: RoofForm::ALL.iter().map(|r| Choice::new(r.id(), r.label())).collect::<Vec<_>>(),
+                                summary: "The roof shape; snow drifts and wind zones follow from it.",
+                                on_choice: move |v: String| {
                                         edit_block(save, generation, i, |b| {
                                             b.roof = RoofForm::from_id(&v);
                                             if b.roof != RoofForm::Flat && b.pitch <= 0.0 {
                                                 b.pitch = 4.0;
                                             }
                                         });
-                                    },
-                                    for r in RoofForm::ALL {
-                                        option { key: "{r.id()}", value: "{r.id()}", "{r.label()}" }
-                                    }
-                                }
+                                },
                             }
                             if b.roof != RoofForm::Flat {
-                                label { class: "field",
-                                    span { if b.roof == RoofForm::Mono { "High edge along" } else { "Ridge along" } }
-                                    select {
-                                        value: if b.ridge == Axis::X { "x" } else { "y" },
-                                        onchange: move |e| {
-                                            let v = e.value();
-                                            edit_block(save, generation, i, |b| b.ridge = if v == "y" { Axis::Y } else { Axis::X });
-                                        },
-                                        option { value: "x", "x (east-west)" }
-                                        option { value: "y", "y (north-south)" }
-                                    }
+                                EngineerInput {
+                                    label: if b.roof == RoofForm::Mono { "High edge along" } else { "Ridge along" },
+                                    choice: Some(if b.ridge == Axis::X { "x" } else { "y" }.to_string()),
+                                    choices: vec![Choice::new("x", "x (east-west)"), Choice::new("y", "y (north-south)")],
+                                    on_choice: move |v: String| {
+                                        edit_block(save, generation, i, |b| b.ridge = if v == "y" { Axis::Y } else { Axis::X });
+                                    },
                                 }
                             }
                         }
@@ -244,22 +236,16 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                                     edit_block(save, generation, i, |b| b.stories = v.max(1.0).round() as u32);
                                 },
                             }
-                            label { class: "field",
-                                span { "Roof surface (Building loads)" }
-                                select {
-                                    value: b.roof_surface.clone().unwrap_or_default(),
-                                    onchange: move |e| {
-                                        let v = e.value();
-                                        edit_block(save, generation, i, |b| b.roof_surface = (!v.is_empty()).then_some(v));
-                                    },
-                                    option { value: "", "None" }
-                                    for (id, name) in surfaces.iter() {
-                                        option { key: "{id}", value: "{id}", "{name}" }
-                                    }
-                                    if let Some(sf) = b.roof_surface.as_ref().filter(|sf| !surfaces.iter().any(|(id, _)| id == *sf)) {
-                                        option { value: "{sf}", "{sf} (not on Building loads)" }
-                                    }
-                                }
+                            EngineerInput {
+                                label: "Roof surface",
+                                choice: Some(b.roof_surface.clone().unwrap_or_default()),
+                                choices: std::iter::once(Choice::new("", "None"))
+                                    .chain(surfaces.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())))
+                                    .collect::<Vec<_>>(),
+                                summary: "The Building loads surface whose dead and snow loads this block's roof carries.",
+                                on_choice: move |v: String| {
+                                    edit_block(save, generation, i, |b| b.roof_surface = (!v.is_empty()).then_some(v));
+                                },
                             }
                         }
                         Commands {

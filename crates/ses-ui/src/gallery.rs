@@ -14,6 +14,7 @@ pub fn UiGallery() -> Element {
     let checked = use_signal(|| true);
     let mut eng = use_signal(|| Some(12.5_f64));
     let mut load = use_signal(|| Some(180.0_f64));
+    let mut exposure = use_signal(|| "C".to_string());
     let tones = [Tone::Neutral, Tone::Ok, Tone::Info, Tone::Warn, Tone::Bad];
 
     rsx! {
@@ -102,6 +103,17 @@ pub fn UiGallery() -> Element {
                                 summary: "Try 12ft*15psf — length times pressure evaluates to plf.",
                                 restrictions: "Finite number in plf.",
                                 on_value: move |v| load.set(v),
+                            }
+                            EngineerInput {
+                                label: "Exposure category",
+                                choice: Some(exposure()),
+                                choices: vec![
+                                    Choice::new("B", "B").about("Urban, suburban and wooded terrain."),
+                                    Choice::new("C", "C").about("Open terrain with scattered obstructions."),
+                                    Choice::new("D", "D").about("Flat, unobstructed areas and water."),
+                                ],
+                                summary: "A dropdown is an EngineerInput too: what each option means is in the info part.",
+                                on_choice: move |v: String| exposure.set(v),
                             }
                             EngineerOutput {
                                 label: "Maximum moment",

@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::loads::{CaseAmount, TypedLoad, source_building, source_diaphragm};
 use ses_criteria::loads::refresh_building;
-use ses_ui::{Button, EngineerInput, Wide, use_get_when, use_project_scope};
+use ses_ui::{Button, Choice, EngineerInput, Wide, use_get_when, use_project_scope};
 use suite_analysis::client;
 use suite_analysis::dto::RunDto;
 
@@ -252,16 +252,19 @@ pub fn LoadEntries(
                                     }
                                     if !places.is_empty() {
                                         td {
-                                            select {
+                                            EngineerInput {
+                                                compact: true,
                                                 disabled: disabled,
-                                                value: "{load.place}",
-                                                onchange: {
+                                                choice: Some(load.place.clone()),
+                                                choices: std::iter::once(Choice::new("", "—"))
+                                                    .chain(places.iter().map(|p| Choice::new(p.id, p.label)))
+                                                    .collect::<Vec<_>>(),
+                                                on_choice: {
                                                     let loads = loads.clone();
                                                     let places = places.clone();
-                                                    move |e: Event<FormData>| {
+                                                    move |v: String| {
                                                         let mut next = loads.clone();
                                                         if let Some(l) = next.get_mut(i) {
-                                                            let v = e.value();
                                                             if places.iter().any(|p| p.id == v) {
                                                                 l.place = v;
                                                             }
@@ -269,10 +272,6 @@ pub fn LoadEntries(
                                                         on_change.call(next);
                                                     }
                                                 },
-                                                option { value: "", "—" }
-                                                for p in places.iter() {
-                                                    option { value: "{p.id}", "{p.label}" }
-                                                }
                                             }
                                         }
                                     }

@@ -9,7 +9,7 @@ use ses_criteria::{
     Axis, FoundationForm, Link, Overhangs, PartKind, Porch, Relation, RoofForm, Side, Structure,
 };
 use ses_ui::{
-    Banner, Button, Commands, ConfirmButton, EngineerInput, Inputs, Pod, Tone, Wide,
+    Banner, Button, Choice, Commands, ConfirmButton, EngineerInput, Inputs, Pod, Tone, Wide,
     bump_generation,
 };
 
@@ -617,8 +617,7 @@ fn kind_fields(
         let id = id.clone();
         move |f: fn(&mut PartKind, &str)| {
             let id = id.clone();
-            move |e: FormEvent| {
-                let v = e.value();
+            move |v: String| {
                 set_kind(save, generation, id.clone(), move |k| f(k, &v));
             }
         }
@@ -631,15 +630,11 @@ fn kind_fields(
             top_ft,
             ..
         } => rsx! {
-            label { class: "field",
-                span { "Type" }
-                select {
-                    value: "{form.id()}",
-                    onchange: pick(|k, v| if let PartKind::Foundation { form, .. } = k { *form = FoundationForm::from_id(v) }),
-                    for f in FoundationForm::ALL {
-                        option { value: "{f.id()}", "{f.label()}" }
-                    }
-                }
+            EngineerInput {
+                label: "Type",
+                choice: Some(form.id().to_string()),
+                choices: FoundationForm::ALL.iter().map(|f| Choice::new(f.id(), f.label())).collect::<Vec<_>>(),
+                on_choice: pick(|k, v| if let PartKind::Foundation { form, .. } = k { *form = FoundationForm::from_id(v) }),
             }
             Inputs {
                 {field("Length (along x)", "ft", length, |k, v| if let PartKind::Foundation { length, .. } = k { *length = v.max(1.0) })}
@@ -666,17 +661,13 @@ fn kind_fields(
             height_ft,
             parapet_ft,
         } => rsx! {
-            label { class: "field",
-                span { "Side" }
-                select {
-                    value: "{side.label()}",
-                    onchange: pick(|k, v| if let PartKind::Wall { side, .. } = k {
-                        *side = match v { "north" => Side::North, "east" => Side::East, "west" => Side::West, _ => Side::South };
-                    }),
-                    for sd in [Side::South, Side::East, Side::North, Side::West] {
-                        option { value: "{sd.label()}", "{sd.label()}" }
-                    }
-                }
+            EngineerInput {
+                label: "Side",
+                choice: Some(side.label().to_string()),
+                choices: [Side::South, Side::East, Side::North, Side::West].iter().map(|sd| Choice::plain(sd.label())).collect::<Vec<_>>(),
+                on_choice: pick(|k, v| if let PartKind::Wall { side, .. } = k {
+                    *side = match v { "north" => Side::North, "east" => Side::East, "west" => Side::West, _ => Side::South };
+                }),
             }
             Inputs {
                 {field("Height (floor to plate)", "ft", height_ft, |k, v| if let PartKind::Wall { height_ft, .. } = k { *height_ft = v.max(0.0) })}
@@ -707,24 +698,17 @@ fn kind_fields(
             let id3 = id.clone();
             rsx! {
                 Inputs {
-                    label { class: "field",
-                        span { "Form" }
-                        select {
-                            value: "{form.id()}",
-                            onchange: pick(|k, v| if let PartKind::Roof { form, .. } = k { *form = RoofForm::from_id(v) }),
-                            for f in RoofForm::ALL {
-                                option { value: "{f.id()}", "{f.label()}" }
-                            }
-                        }
+                    EngineerInput {
+                        label: "Form",
+                        choice: Some(form.id().to_string()),
+                        choices: RoofForm::ALL.iter().map(|f| Choice::new(f.id(), f.label())).collect::<Vec<_>>(),
+                        on_choice: pick(|k, v| if let PartKind::Roof { form, .. } = k { *form = RoofForm::from_id(v) }),
                     }
-                    label { class: "field",
-                        span { "Ridge along" }
-                        select {
-                            value: if ridge == Axis::X { "x" } else { "y" },
-                            onchange: pick(|k, v| if let PartKind::Roof { ridge, .. } = k { *ridge = if v == "y" { Axis::Y } else { Axis::X } }),
-                            option { value: "x", "x (east-west)" }
-                            option { value: "y", "y (north-south)" }
-                        }
+                    EngineerInput {
+                        label: "Ridge along",
+                        choice: Some(if ridge == Axis::X { "x" } else { "y" }.to_string()),
+                        choices: vec![Choice::new("x", "x (east-west)"), Choice::new("y", "y (north-south)")],
+                        on_choice: pick(|k, v| if let PartKind::Roof { ridge, .. } = k { *ridge = if v == "y" { Axis::Y } else { Axis::X } }),
                     }
                     {num("Slope", ses_ui::SLOPE_UNIT, pitch, {
                         let id = id.clone();
@@ -864,20 +848,15 @@ fn link_fields(
         }) if part == id => {
             let side = *side;
             rsx! {
-                label { class: "field",
-                    span { "Against its" }
-                    select {
-                        value: "{side.label()}",
-                        onchange: move |e: FormEvent| {
-                            let v = e.value();
-                            edit_parts(save, generation, move |s| if let Some(Link::Beside { side, .. }) = s.links.get_mut(i) {
-                                *side = match v.as_str() { "north" => Side::North, "south" => Side::South, "west" => Side::West, _ => Side::East };
-                            });
-                        },
-                        for sd in [Side::East, Side::West, Side::North, Side::South] {
-                            option { value: "{sd.label()}", "{sd.label()} side" }
-                        }
-                    }
+                EngineerInput {
+                    label: "Against its",
+                    choice: Some(side.label().to_string()),
+                    choices: [Side::East, Side::West, Side::North, Side::South].iter().map(|sd| Choice::new(sd.label(), format!("{} side", sd.label()))).collect::<Vec<_>>(),
+                    on_choice: move |v: String| {
+                        edit_parts(save, generation, move |s| if let Some(Link::Beside { side, .. }) = s.links.get_mut(i) {
+                            *side = match v.as_str() { "north" => Side::North, "south" => Side::South, "west" => Side::West, _ => Side::East };
+                        });
+                    },
                 }
                 {num("Shifted along that side", "ft", *offset_ft, edit(|l, v| if let Link::Beside { offset_ft, .. } = l { *offset_ft = v }))}
             }

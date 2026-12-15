@@ -62,6 +62,7 @@ fn bars_or_designer() -> Kind {
         ses_calc::schema::Choice {
             value: Value::Null,
             label: "Designer".into(),
+            about: "Let the design search pick it.".into(),
         },
     );
     Kind::Choice { options }
@@ -85,11 +86,13 @@ fn soil_presets() -> Kind {
         .map(|p| ses_calc::schema::Choice {
             value: Value::String(p.id.clone()),
             label: format!("{} ({})", p.name, p.uscs),
+            about: p.note.clone(),
         })
         .collect();
     options.push(ses_calc::schema::Choice {
         value: Value::String("custom".into()),
         label: "Entered values (report or engineer)".into(),
+        about: "Type the soil numbers from the geotechnical report or your own judgement.".into(),
     });
     Kind::Choice { options }
 }
@@ -493,9 +496,9 @@ pub fn schema() -> Schema {
             "design",
             Kind::Choice {
                 options: vec![
-                    ses_calc::schema::Choice { value: Value::Null, label: "One, at the soil face (default)".into() },
-                    ses_calc::schema::Choice { value: json!("Double"), label: "Two curtains".into() },
-                    ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into() },
+                    ses_calc::schema::Choice { value: Value::Null, label: "One, at the soil face (default)".into(), about: "A single curtain on the retained-soil face, where the stem is in tension.".into() },
+                    ses_calc::schema::Choice { value: json!("Double"), label: "Two curtains".into(), about: "A curtain at each face.".into() },
+                    ses_calc::schema::Choice { value: json!("Center"), label: "One, centered".into(), about: "A single curtain in the middle of the stem.".into() },
                 ],
             },
         )
