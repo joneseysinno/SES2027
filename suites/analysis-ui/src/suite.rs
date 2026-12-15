@@ -231,18 +231,19 @@ fn AnalysisSuite(selection: Selection) -> Element {
             },
             {action.error()}
             Stage { dense: true,
-                if scope.is_none() && matches!(selection, Selection::None | Selection::Calculator(_)) {
-                    Page {
-                        title: "Project",
-                        PodProjectPicker { picked }
-                    }
-                }
+                // The project picker is a pod on the page, not a page of its
+                // own: a third page beside a sheet's inputs and results made
+                // the stage need 1592px, so below that only one page showed
+                // (ADR 0062). Criteria sheets carry their own picker.
                 match &selection {
                     Selection::None => rsx! {
                         Page {
                             title: if scope.is_some() { "Engineering" } else { "Analysis" },
                             subtitle: "Choose a sheet from the ribbon".to_string(),
                             notices: rsx! { Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() } },
+                            if scope.is_none() {
+                                PodProjectPicker { picked }
+                            }
                             EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
                         }
                     },
@@ -260,6 +261,9 @@ fn AnalysisSuite(selection: Selection) -> Element {
                         Page {
                             title: "New sheet",
                             notices: rsx! { Banner { tone: Tone::Warn, message: REVIEW_NOTICE.to_string() } },
+                            if scope.is_none() {
+                                PodProjectPicker { picked }
+                            }
                             EmptyState { message: "Use the ribbon to open a new sheet. Existing sheets are in the project tree." }
                         }
                     },

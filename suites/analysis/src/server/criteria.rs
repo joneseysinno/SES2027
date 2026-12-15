@@ -1148,6 +1148,13 @@ pub(crate) fn value_ops(
     Ok(ops)
 }
 
+/// A value as a person reads it: at most four decimals, no trailing zeros.
+fn short_number(v: f64) -> String {
+    let s = format!("{v:.4}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    if s == "-0" { "0".into() } else { s.to_string() }
+}
+
 /// Run `f` in the adopted frame over the database's copy of the code
 /// library (ADR 0007), so a table row corrected on the verify screen is the
 /// row used; the shipped release is the fallback while the library is not
@@ -1666,6 +1673,80 @@ impl AnalysisService {
             .into_iter()
             .map(|v| value_dto(self.graph.as_ref(), v))
             .collect())
+    }
+
+    /// Where one criteria input goes (ADR 0062): the shared values it moves
+    /// (found by nudging it, see `ses_criteria::uses`), each with what reads
+    /// it along graph links, and for a building criterion the calcs linked
+    /// to its pick node. The root is the input; nothing is stored.
+    pub fn criteria_used_by(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        q: crate::dto::UsedByQuery,
+    ) -> SesResult<ses_ports::describe::UseNode> {
+        use ses_criteria::uses::{Nudge, moved, variants};
+        use ses_ports::describe::UseNode;
+        self.check_project_access(p, project, false)?;
+        let criteria = self.load_criteria(project)?;
+        let mut keys = std::collections::BTreeSet::new();
+        let keys_choice = q.choices.as_deref().is_some_and(|c| !c.trim().is_empty());
+        let current = q
+            .field
+            .as_deref()
+            .and_then(|f| serde_json::to_value(&criteria).ok()?.pointer(f)?.as_f64());
+        if let Some(field) = q.field.as_deref().filter(|f| f.starts_with('/')) {
+            let nudge = match q.choices.as_deref().map(str::trim).filter(|c| !c.is_empty()) {
+                Some(list) => Nudge::Choice(list.split(',').map(|s| s.trim().to_string()).collect()),
+                None => Nudge::Number,
+            };
+            let base = with_frame(self.graph.as_ref(), &criteria, |f| {
+                ses_criteria::criteria_values_in(&criteria, f)
+            })?;
+            for v in variants(&criteria, field, &nudge) {
+                let other = with_frame(self.graph.as_ref(), &v, |f| ses_criteria::criteria_values_in(&v, f))?;
+                keys.extend(moved(&base, &other));
+            }
+        }
+        let mut root = UseNode {
+            title: "This input".into(),
+            kind: "Input".into(),
+            ..UseNode::default()
+        };
+        if let Some(criterion) = q.pick.as_deref().filter(|c| !c.is_empty()) {
+            let node = ses_codes::picks::pick_node(project, criterion);
+            if let Some(pick) = ses_codes::picks::read_pick(self.graph.as_ref(), &node)? {
+                let readers = self.calcs.used_by(p, node)?;
+                root.children.push(UseNode {
+                    node: Some(node),
+                    title: pick.criterion_label.clone(),
+                    kind: "Project choice".into(),
+                    via: "is stored as".into(),
+                    detail: pick.label.clone(),
+                    children: readers,
+                    ..UseNode::default()
+                });
+            }
+        }
+        let values = ses_codes::values_of(self.graph.as_ref(), &project)?;
+        for v in values.into_iter().filter(|v| keys.contains(&v.key)) {
+            let readers = self.calcs.used_by(p, v.node)?;
+            // The input's own copy carries its number; the rest are worked
+            // out from it.
+            let entered = !keys_choice && current.is_some_and(|n| (n - v.value).abs() <= 1e-9 * n.abs().max(1.0));
+            root.children.push(UseNode {
+                node: Some(v.node),
+                title: v.label.clone(),
+                kind: "Shared value".into(),
+                via: if entered { "is published as".into() } else { "works out".into() },
+                detail: format!("{} {}", short_number(v.value), v.unit).trim().to_string(),
+                children: readers,
+                ..UseNode::default()
+            });
+        }
+        // Published copies first, then what is worked out, each by title.
+        root.children.sort_by(|a, b| (a.via != "is published as", &a.title).cmp(&(b.via != "is published as", &b.title)));
+        Ok(root)
     }
 
     /// Store each surface and link it to `node`.

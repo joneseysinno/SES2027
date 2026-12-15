@@ -6,7 +6,7 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{WindMethod, evaluate_wind_building};
 use ses_ui::{
-    Banner, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation, use_action,
+    Banner, Choice, Citation, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation, use_action,
     use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -28,7 +28,11 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
     let c = save.criteria();
     let frame = c.frame();
     let asce = frame.edition_id("ASCE 7");
-    let enclosures = frame.lookup_rows("ASCE 7", "GCpi");
+    let enclosures: Vec<Choice> = frame
+        .lookup_rows("ASCE 7", "GCpi")
+        .iter()
+        .map(|s| Choice::new(s.clone(), s.replace('_', " ")))
+        .collect();
     let wb = c.wind_building.clone();
     let on_commit = move |_| save.save_now();
 
@@ -48,35 +52,37 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
             Pod { collapsible: true, stack: true, title: "Building wind",
                 p { class: "muted", "Wind speed, exposure, Kzt and elevation are on Site criteria; the building is drawn in Drafting." }
                 Inputs {
-                    label { class: "field",
-                        span { "Enclosure (Table 26.13-1)" }
-                        select {
-                            value: "{wb.enclosure}",
-                            onchange: move |e| {
-                                let v = e.value();
-                                save.edit(|cr| cr.wind_building.enclosure = v);
-                                bump_generation(generation);
-                            },
-                            for s in enclosures.iter() {
-                                option { key: "{s}", value: "{s}", "{s.replace('_', \" \")}" }
-                            }
-                        }
+                    EngineerInput {
+                        label: "Enclosure",
+                        choice: Some(wb.enclosure.clone()),
+                        choices: enclosures.clone(),
+                        summary: "How open the building's walls are. It sets the internal pressure coefficient GCpi.",
+                        refs: vec![Citation::new("ASCE 7", "26.12", "Enclosure classification"), Citation::new("ASCE 7", "Table 26.13-1", "Internal pressure coefficient")],
+                        uses: save.uses_choice("/wind_building/enclosure", &enclosures),
+                        on_choice: move |v: String| {
+                            save.edit(|cr| cr.wind_building.enclosure = v);
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "MWFRS method" }
-                        select {
-                            value: if wb.method == WindMethod::Directional { "directional" } else { "auto" },
-                            onchange: move |e| {
-                                let v = if e.value() == "directional" { WindMethod::Directional } else { WindMethod::Auto };
-                                save.edit(|cr| cr.wind_building.method = v);
-                                bump_generation(generation);
-                            },
-                            option { value: "auto", "Envelope (Ch. 28) where low-rise, else directional" }
-                            option { value: "directional", "Directional (Ch. 27) everywhere" }
-                        }
+                    EngineerInput {
+                        label: "MWFRS method",
+                        choice: Some(if wb.method == WindMethod::Directional { "directional" } else { "auto" }.to_string()),
+                        choices: vec![
+                            Choice::new("auto", "Envelope (Ch. 28) where low-rise, else directional")
+                                .about("Low-rise blocks (mean roof height ≤ 60 ft and not over the least width) use the envelope procedure; others use the directional one."),
+                            Choice::new("directional", "Directional (Ch. 27) everywhere")
+                                .about("Every block uses the directional procedure, low-rise or not."),
+                        ],
+                        uses: save.uses_choice("/wind_building/method", &[Choice::plain("auto"), Choice::plain("directional")]),
+                        on_choice: move |v: String| {
+                            let v = if v == "directional" { WindMethod::Directional } else { WindMethod::Auto };
+                            save.edit(|cr| cr.wind_building.method = v);
+                            bump_generation(generation);
+                        },
                     }
                     EngineerInput {
                         label: "C&C effective wind area", unit: "ft²", value: Some(wb.cc_area_ft2),
+                        uses: save.uses("/wind_building/cc_area_ft2"),
                         on_value: move |v: Option<f64>| if let Some(v) = v {
                             save.edit(|cr| cr.wind_building.cc_area_ft2 = v.max(1.0));
                             bump_generation(generation);

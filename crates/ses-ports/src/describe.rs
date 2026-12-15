@@ -295,6 +295,43 @@ pub struct NearLink {
     pub other: Near,
 }
 
+/// Where a value goes: a tree read along graph links, root first. The root
+/// is the value (or the choice) an input sets; each child is something that
+/// reads its parent, with the link it was reached by read from the
+/// reader's side ("reads it as span"), never a made-up inverse. Built on
+/// request from the links; nothing here is stored (ADR 0062).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct UseNode {
+    /// The graph node, when it is one. `None` for a step that is worked out
+    /// rather than stored (a criteria value derived from the input).
+    #[serde(default)]
+    pub node: Option<NodeRef>,
+    pub title: String,
+    /// What it is, in a word or two ("Shared value", "Calculation", "Thing").
+    #[serde(default)]
+    pub kind: String,
+    /// How it was reached from its parent ("reads it as /span_ft").
+    #[serde(default)]
+    pub via: String,
+    /// One line about it now (`25 psf`, `fails`, `stale`).
+    #[serde(default)]
+    pub detail: String,
+    #[serde(default)]
+    pub tone: Tone,
+    /// An app path that opens it, when there is one.
+    #[serde(default)]
+    pub open: Option<String>,
+    #[serde(default)]
+    pub children: Vec<UseNode>,
+}
+
+impl UseNode {
+    /// Every node in the tree, the root included.
+    pub fn count(&self) -> usize {
+        1 + self.children.iter().map(UseNode::count).sum::<usize>()
+    }
+}
+
 /// Implemented by each suite (and shared store) that shows up in the node
 /// editor.
 pub trait GraphSource: Send + Sync {

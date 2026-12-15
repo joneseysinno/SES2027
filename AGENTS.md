@@ -81,20 +81,32 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     * Do not add `pod-grid`, `pod-grid3`, `row2`, `ff-grid`, or a side-by-side
       calc column on an analysis sheet. Other suites keep `Fields` and `Row`.
     * The input page and the results page sit side by side when the stage
-      is wide enough. When it is not, the closed page is a tab on the right
-      edge. Do not stack those pages.
-    See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md) and
-    [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md).
+      is wide enough. When it is not, one page shows and every page is a
+      tab on the right edge. Do not stack those pages. Write the input
+      `Page` first: the stage keeps document order, so it is on the left.
+      Do not add a third page beside them (a picker is a pod).
+    See [ADR 0030](docs/decisions/0030-analysis-sheet-layout.md),
+    [ADR 0055](docs/decisions/0055-stage-pages-side-by-side-or-a-right-tab.md) and
+    [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).
 
 13. **Every typed entry is a `ses_ui::EngineerInput`**: numbers (`value` +
     `on_value`, with `unit`), text (`text` + `on_text`), multi-line notes
     (`multiline`), and table cells (`compact: true`). Never write
     `input { value: .. }` or `textarea { value: .. }` for something a
     person types: Dioxus rewrites `value` on every render and typed
-    characters get lost. Checkboxes, selects, sliders and file pickers stay
-    as they are. A calculator workbench calls `save.use_follow(..)` and
-    passes `locked: save.locked()` to `CalcForm`. See
-    [ADR 0033](docs/decisions/0033-one-input-component.md).
+    characters get lost. **A dropdown that sets a value is an
+    `EngineerInput` too** (`choice` + `choices: Vec<ses_ui::Choice>` +
+    `on_choice`); what each option means goes in `Choice::about` (the info
+    part), never in a paragraph under the box, and never write
+    `select { value: .. }`. A select that runs a command ("Add load…") may
+    stay native. Checkboxes, sliders and file pickers stay as they are.
+    Give an input that sets a graph value `uses` (the address of its
+    used-by tree: `ProjectCriteriaSave::uses*` on criteria sheets,
+    `save.uses()` to `CalcForm` on calculators). A calculator workbench
+    calls `save.use_follow(..)` and passes `locked: save.locked()` and
+    `uses: save.uses()` to `CalcForm`. See
+    [ADR 0033](docs/decisions/0033-one-input-component.md) and
+    [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply

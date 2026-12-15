@@ -204,6 +204,21 @@ pub struct SiteFillRequest {
     pub longitude: Option<f64>,
 }
 
+/// "Where is this criteria input used?" (ADR 0062).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct UsedByQuery {
+    /// JSON pointer of the input in the criteria record
+    /// (`/snow/ground_snow_psf`).
+    #[serde(default)]
+    pub field: Option<String>,
+    /// For a dropdown: its option ids, comma separated. Empty: a number.
+    #[serde(default)]
+    pub choices: Option<String>,
+    /// A building criterion id: its pick node is read too.
+    #[serde(default)]
+    pub pick: Option<String>,
+}
+
 /// The project's last site-data fill, evaluated for an exposure category
 /// (the screen passes the one being edited; Kzt's K1 depends on it).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

@@ -8,20 +8,19 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::building_criteria::ids;
 use ses_criteria::definitions::{Answer, CriterionDef, OptionDef, library};
-use ses_criteria::{DesignCriteria, RiskCategory, evaluate_building_criteria, evaluate_geometry};
+use ses_criteria::{DesignCriteria, Frame, RiskCategory, evaluate_building_criteria, evaluate_geometry};
 use ses_ui::{
-    Banner, Button, Commands, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation,
+    Banner, Button, Choice, Citation, Commands, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation,
     project_path, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::{ProjectCriteriaSave, use_project_criteria};
 use super::design_criteria::{
-    SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
+    SHEET_CSS, SheetPodView, project_picker, risk_choices, status_commands, use_history_restore,
 };
 
 const CSS: &str = r#"
-.bc-help { font-size: 12px; color: var(--muted, #666); margin: -4px 0 8px; }
 .views { display: flex; flex-direction: column; gap: 12px; }
 .views figure { margin: 0; }
 .views figcaption { font-size: 12px; color: var(--muted, #666); margin-bottom: 4px; }
@@ -61,37 +60,57 @@ fn grouped(options: &[OptionDef]) -> Vec<(Option<String>, Vec<OptionDef>)> {
     out
 }
 
+/// A criterion's options as dropdown choices: grouped under their table
+/// headings, each saying where it comes from.
+fn choices_of(options: &[OptionDef], frame: &Frame) -> Vec<Choice> {
+    grouped(options)
+        .into_iter()
+        .flat_map(|(heading, list)| {
+            list.into_iter().map(move |o| {
+                let about = o
+                    .cite
+                    .as_ref()
+                    .map(|r| match r.cite(frame) {
+                        Some(c) => format!("From {}.", c.label()),
+                        None => format!("From {} {}.", r.family, r.loc),
+                    })
+                    .unwrap_or_default();
+                Choice::new(o.id.clone(), o.label.clone())
+                    .about(about)
+                    .group(heading.clone().unwrap_or_default())
+            })
+        })
+        .collect()
+}
+
+/// The criterion's own provision, for the info part.
+fn refs_of(def: &CriterionDef, frame: &Frame) -> Vec<Citation> {
+    def.cite
+        .iter()
+        .map(|r| match r.cite(frame) {
+            Some(c) => Citation::new(c.edition.clone(), c.loc.clone(), def.name.clone()),
+            None => Citation::new(r.family.clone(), r.loc.clone(), def.name.clone()),
+        })
+        .collect()
+}
+
 #[component]
 fn PickField(save: ProjectCriteriaSave, generation: Signal<u64>, def: CriterionDef, options: Vec<OptionDef>) -> Element {
     let c = save.criteria();
+    let frame = c.frame();
     let value = picked(&c, &def);
     let id = def.id.clone();
+    let choices = choices_of(&options, &frame);
+    let uses = save.uses_pick(&format!("/building_criteria/picks/{}", def.id), &def.id, &choices);
     rsx! {
-        label { class: "field",
-            span { "{def.name}" }
-            select {
-                value: "{value}",
-                onchange: move |e| set_pick(save, generation, id.clone(), e.value()),
-                for (k, (heading, list)) in grouped(&options).into_iter().enumerate() {
-                    match heading {
-                        Some(h) => rsx! {
-                            optgroup { key: "{k}", label: "{h}",
-                                for o in list {
-                                    option { key: "{o.id}", value: "{o.id}", selected: o.id == value, "{o.label}" }
-                                }
-                            }
-                        },
-                        None => rsx! {
-                            for o in list {
-                                option { key: "{o.id}", value: "{o.id}", selected: o.id == value, "{o.label}" }
-                            }
-                        },
-                    }
-                }
-            }
-        }
-        if !def.help.is_empty() {
-            p { class: "bc-help", "{def.help}" }
+        EngineerInput {
+            label: def.name.clone(),
+            choice: Some(value),
+            choices,
+            summary: def.help.clone(),
+            refs: refs_of(&def, &frame),
+            uses,
+            on_choice: move |v: String| set_pick(save, generation, id.clone(), v),
         }
     }
 }
@@ -99,6 +118,7 @@ fn PickField(save: ProjectCriteriaSave, generation: Signal<u64>, def: CriterionD
 #[component]
 fn NumberField(save: ProjectCriteriaSave, generation: Signal<u64>, def: CriterionDef) -> Element {
     let c = save.criteria();
+    let frame = c.frame();
     let unit = match &def.answer {
         Answer::Number { unit } => unit.clone(),
         _ => String::new(),
@@ -114,6 +134,9 @@ fn NumberField(save: ProjectCriteriaSave, generation: Signal<u64>, def: Criterio
             integer,
             optional: true,
             placeholder,
+            summary: def.help.clone(),
+            refs: refs_of(&def, &frame),
+            uses: save.uses(&format!("/building_criteria/numbers/{}", def.id)),
             value: c.building_criteria.number(&def.id),
             on_value: move |v: Option<f64>| {
                 let id = id.clone();
@@ -128,9 +151,6 @@ fn NumberField(save: ProjectCriteriaSave, generation: Signal<u64>, def: Criterio
                 });
                 bump_generation(generation);
             },
-        }
-        if !def.help.is_empty() {
-            p { class: "bc-help", "{def.help}" }
         }
     }
 }
@@ -174,21 +194,18 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 Pod { key: "{group}", collapsible: true, stack: true, title: title.clone(),
                     Inputs {
                         if group == "building" {
-                            label { class: "field",
-                                span { "Risk Category" }
-                                select {
-                                    value: "{risk.id()}",
-                                    onchange: move |e| {
-                                        let v = e.value();
-                                        save.edit(|cr| cr.site.risk_category = RiskCategory::from_id(&v));
-                                        bump_generation(generation);
-                                    },
-                                    for r in [RiskCategory::I, RiskCategory::II, RiskCategory::III, RiskCategory::IV] {
-                                        option { key: "{r.id()}", value: "{r.id()}", selected: r == risk, "{r.id()}" }
-                                    }
-                                }
+                            EngineerInput {
+                                label: "Risk Category",
+                                choice: Some(risk.id().to_string()),
+                                choices: risk_choices(),
+                                summary: "The same value as on Site criteria: changing it here changes it there.",
+                                refs: vec![Citation::new("IBC", "Table 1604.5", "Risk category of buildings")],
+                                uses: save.uses_choice("/site/risk_category", &risk_choices()),
+                                on_choice: move |v: String| {
+                                    save.edit(|cr| cr.site.risk_category = RiskCategory::from_id(&v));
+                                    bump_generation(generation);
+                                },
                             }
-                            p { class: "bc-help", "IBC Table 1604.5. The same value as on Site criteria." }
                         }
                         for def in lib.in_group(&group).cloned() {
                             match def.answer {

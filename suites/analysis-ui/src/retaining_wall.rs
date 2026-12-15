@@ -264,6 +264,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 CalcForm {
                     schema: schema.clone(),
                     locked: save.locked(),
+                    uses: save.uses(),
                     value: serde_json::to_value(&i).unwrap_or_default(),
                     governing: calc_retaining_wall::governing(&result.sheet),
                     views: describe::views(&i),
