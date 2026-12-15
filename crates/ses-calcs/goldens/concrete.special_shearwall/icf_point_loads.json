@@ -715,8 +715,8 @@
               "title": "φ for moment and axial force"
             }
           ],
-          "result": "φMn = 888.2 kip-ft against Mu = 101.5 kip-ft",
-          "subst": "Pu = 10.7 kip, c = 7.49 in, εt = 0.05410, φ = 0.90, Pn = 11.8 kip, Mn = 986.8 kip-ft",
+          "result": "φMn = 888.2 kip-ft",
+          "subst": "Mu = 101.5 kip-ft, Pu = 10.7 kip, c = 7.49 in, εt = 0.05410, φ = 0.90, Pn = 11.8 kip, Mn = 986.8 kip-ft",
           "title": "Flexure — Seismic, most gravity"
         },
         {
@@ -942,8 +942,8 @@
               "title": "φ for moment and axial force"
             }
           ],
-          "result": "φMn = 859.4 kip-ft against Mu = 95.8 kip-ft",
-          "subst": "Pu = 5.4 kip, c = 7.04 in, εt = 0.05773, φ = 0.90, Pn = 6.0 kip, Mn = 954.8 kip-ft",
+          "result": "φMn = 859.4 kip-ft",
+          "subst": "Mu = 95.8 kip-ft, Pu = 5.4 kip, c = 7.04 in, εt = 0.05773, φ = 0.90, Pn = 6.0 kip, Mn = 954.8 kip-ft",
           "title": "Flexure — Seismic, least gravity"
         },
         {

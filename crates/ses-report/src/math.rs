@@ -144,21 +144,33 @@ pub fn split_parts(s: &str) -> Vec<&str> {
 
 /// "f′c = 2500 psi, fy = 60000 psi" → ["f′c = 2500 psi", "fy = 60000 psi"].
 /// A ", " splits only when what follows it, up to the next " = ", is one
-/// short symbol (no space, no comma): "60,000" and "(3h, 18 in.)" stay whole,
-/// and "a = b = c" stays one chain.
+/// short symbol (no space; "φPn,max" is one): "60,000" and "(3h, 18 in.)" stay whole,
+/// and "a = b = c" stays one chain. A "; " splits whenever both sides are
+/// equations ("ℓn/h = 1.33; Vu = 5.0 kip; 4λ√f′c Acw = 47.3 kip").
 pub fn split_assignments(part: &str) -> Vec<&str> {
     let mut out = vec![];
     let mut start = 0;
     let mut from = 0;
-    while let Some(k) = part[from..].find(", ") {
-        let at = from + k;
+    loop {
+        let comma = part[from..].find(", ").map(|k| (from + k, false));
+        let semi = part[from..].find("; ").map(|k| (from + k, true));
+        let next = match (comma, semi) {
+            (Some(a), Some(b)) => Some(if a.0 < b.0 { a } else { b }),
+            (a, b) => a.or(b),
+        };
+        let Some((at, strong)) = next else { break };
         let after = &part[at + 2..];
-        let symbol = after
-            .find(" = ")
-            .map(|e| &after[..e])
-            .filter(|sym| !sym.is_empty() && sym.chars().count() <= 12 && !sym.contains(' ') && !sym.contains(','));
-        // Only split when the piece before the comma is itself an assignment.
-        if symbol.is_some() && part[start..at].contains(" = ") {
+        let eq = if strong {
+            let end = after.find("; ").unwrap_or(after.len());
+            after[..end].contains(" = ")
+        } else {
+            after
+                .find(" = ")
+                .map(|e| &after[..e])
+                .is_some_and(|sym| !sym.is_empty() && sym.chars().count() <= 12 && !sym.contains(' '))
+        };
+        // Only split when the piece before is itself an equation.
+        if eq && part[start..at].contains(" = ") {
             out.push(part[start..at].trim());
             start = at + 2;
         }
@@ -569,8 +581,18 @@ mod tests {
         );
         assert_eq!(split_assignments("Vn = a = b"), vec!["Vn = a = b"]);
         assert_eq!(
+            split_assignments("Po = 2354.9 kip, φPn,max = 1224.5 kip"),
+            vec!["Po = 2354.9 kip", "φPn,max = 1224.5 kip"]
+        );
+        assert_eq!(
             split_assignments("hw = 10.0 ft, ℓw = 12.0 ft, tw = 6.00 in, hw/ℓw = 0.83"),
             vec!["hw = 10.0 ft", "ℓw = 12.0 ft", "tw = 6.00 in", "hw/ℓw = 0.83"]
         );
+        assert_eq!(
+            split_assignments("ℓn/h = 1.33; Vu = 5.00 kip; 4λ√f′c Acw = 4 × 1.00 = 47.3 kip"),
+            vec!["ℓn/h = 1.33", "Vu = 5.00 kip", "4λ√f′c Acw = 4 × 1.00 = 47.3 kip"]
+        );
+        assert_eq!(split_assignments("τ = V/(tw·L); σ = P/A ± Mc/I"), vec!["τ = V/(tw·L)", "σ = P/A ± Mc/I"]);
+        assert_eq!(split_assignments("Rule: see 18.10; a = b"), vec!["Rule: see 18.10; a = b"]);
     }
 }

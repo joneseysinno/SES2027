@@ -165,6 +165,19 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  [docs/architecture/files.md](docs/architecture/files.md) and
  [ADR 0053](docs/decisions/0053-project-files-and-a-document-library.md).
 
+19. **Every calculation sheet has three result levels** (aj, 2026-12-15):
+ a **summary** (one page: verdict, worst ratio of each check, key results,
+ one picture), the **report** (today's intermediate summary with the
+ sheet's tables), and **detailed** results, in which every step shows its
+ equation, the numbers in it and the answer, *beside a picture of what it
+ works from* (a free body, a strain diagram, a model). A method supplies
+ these through `Method::work` (`ses_calc::work::Work`: steps,
+ `StepFigure`s naming their steps, key results); `SheetDoc::work_from`
+ hands them to the print buttons. `ses-calcs/src/levels.rs` checks every
+ golden case. A new calculator ships with all three; the `NOT_YET` list of
+ older ones may only shrink. See
+ [ADR 0078](docs/decisions/0078-three-result-levels.md).
+
 ## Before you finish
 
 * `cargo test --workspace` (the desktop crate needs GTK/WebKit dev libs on Linux).

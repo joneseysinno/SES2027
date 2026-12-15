@@ -2,6 +2,7 @@
 
 mod describe;
 mod pictures;
+mod work;
 mod shearwall;
 
 pub use describe::{detail_views, schedule, schema, views};

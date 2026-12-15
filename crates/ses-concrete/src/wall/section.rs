@@ -278,6 +278,58 @@ fn mirror_bars(bars: &[BarAt], lw: f64) -> Vec<BarAt> {
 }
 
 /// Strength at `pu` (lb, compression positive), compression tried on each end.
+/// One bar at neutral-axis depth `c` (compression from x = 0).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarState {
+    pub x: f64,
+    pub area: f64,
+    /// Compression positive.
+    pub strain: f64,
+    /// psi, compression positive, capped at ±fy.
+    pub stress: f64,
+    /// lb, compression positive (the displaced concrete is not taken off).
+    pub force: f64,
+}
+
+/// Strain, stress and force in each bar with the neutral axis at `c`, for
+/// drawing the strain-compatibility picture of a flexure step.
+pub fn bar_states(c: f64, bars: &[BarAt]) -> Vec<BarState> {
+    bars.iter()
+        .filter(|b| b.area > 0.0)
+        .map(|b| {
+            let strain = if c > 1e-8 { ECU * (c - b.x) / c } else { -ECU };
+            let stress = (ES * strain).clamp(-b.fy, b.fy);
+            BarState { x: b.x, area: b.area, strain, stress, force: stress * b.area }
+        })
+        .collect()
+}
+
+/// The design interaction diagram with compression from x = 0:
+/// `(φMn, φPn)` points, lb-in and lb, from pure tension to φPn,max.
+pub fn interaction(fc: f64, slices: &[ConcreteSlice], bars: &[BarAt]) -> Vec<(f64, f64)> {
+    let (ag, xg, _) = gross(slices);
+    let lw = slices.iter().map(|s| s.x1).fold(0.0, f64::max);
+    let ast: f64 = bars.iter().map(|b| b.area).sum();
+    let steel: f64 = bars.iter().map(|b| b.fy * b.area).sum();
+    let po = 0.85 * fc * (ag - ast) + steel;
+    let cap = PHI_COMPRESSION * 0.80 * po;
+    let mut out = vec![(0.0, -0.90 * steel)];
+    let n = 60;
+    for k in 1..=n {
+        // Dense near small c, where the curve turns.
+        let c = lw * 1.5 * (k as f64 / n as f64).powi(2);
+        let p = forces(c, fc, xg, slices, bars);
+        let phi = phi_flexure(p.eps_t, p.fy_t);
+        let pn = (phi * p.pn).min(cap);
+        out.push(((phi * p.mn).max(0.0), pn));
+        if phi * p.pn >= cap {
+            break;
+        }
+    }
+    out.push((0.0, cap));
+    out
+}
+
 pub fn section_at(
     lw: f64,
     fc: f64,

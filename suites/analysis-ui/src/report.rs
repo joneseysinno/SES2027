@@ -6,8 +6,8 @@
 use serde_json::Value;
 use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
-use ses_calc::work::WorkStep;
-use ses_calc::{Governing, Method, fingerprint};
+use ses_calc::work::{Work, WorkStep};
+use ses_calc::{Governing, Method, Outcome, fingerprint};
 use ses_report::{Meta, Report, Textbook, textbook_html};
 use suite_analysis::dto::BookView;
 
@@ -28,6 +28,9 @@ pub struct SheetDoc {
     pub governing: Vec<Governing>,
     pub passes: Option<bool>,
     pub steps: Vec<WorkStep>,
+    /// The method's steps with their pictures and key results, for the
+    /// summary and detailed levels (ADR 0078). Empty: `steps`, no pictures.
+    pub work: Work,
     pub warnings: Vec<String>,
     /// Inputs read from the project: path and where from.
     pub linked: Vec<(String, String)>,
@@ -56,6 +59,7 @@ impl SheetDoc {
             governing: Vec::new(),
             passes: None,
             steps: Vec::new(),
+            work: Work::default(),
             warnings: Vec::new(),
             linked: Vec::new(),
         }
@@ -70,6 +74,22 @@ impl SheetDoc {
     pub fn steps(mut self, steps: Vec<WorkStep>) -> Self {
         self.steps = steps;
         self
+    }
+
+    /// The method's own steps, pictures and key results for this run.
+    pub fn work_from(mut self, method: &dyn Method, result: &Value) -> Self {
+        self.work = method.work(&self.input, &Outcome::new(result.clone()));
+        self
+    }
+
+    /// What the detailed level prints: the method's work, or the sheet's
+    /// steps when the method has none.
+    fn detail_work(&self) -> Work {
+        if self.work.steps.is_empty() {
+            Work { steps: self.steps.clone(), ..self.work.clone() }
+        } else {
+            self.work.clone()
+        }
     }
 
     pub fn warnings(mut self, w: Vec<String>) -> Self {
@@ -124,6 +144,55 @@ impl SheetDoc {
         r.steps(&self.steps);
         r.notes("Notes", &self.warnings);
         r.finish()
+    }
+
+    /// Level 1, the short summary: one page if it can be. Verdict, the worst
+    /// ratio of each check, the key results and one picture.
+    pub fn summary(&self) -> String {
+        let mut r = Report::new("Summary", &self.meta());
+        r.raw(r#"<div class="summary">"#);
+        r.verdict(self.passes, &self.failing());
+        r.ratios(&ses_report::worst_each(&self.governing));
+        let key: Vec<(String, String)> =
+            self.work.key.iter().take(ses_calc::work::SUMMARY_KEY_ROWS).cloned().collect();
+        r.key_results(&key);
+        let pic = self.work.figures.first().map(|f| &f.view).or_else(|| self.views.first());
+        if let Some(v) = pic {
+            r.figure(v);
+        }
+        if !self.warnings.is_empty() {
+            r.para(&format!(
+                "{} note(s) on the intermediate report. Every step is worked, with its pictures, in the detailed results.",
+                self.warnings.len()
+            ));
+        }
+        r.raw("</div>");
+        r.finish()
+    }
+
+    /// Level 3, the detailed results: inputs with their pictures, then every
+    /// step with the free body or diagram it works from, then notes.
+    pub fn detailed(&self) -> String {
+        let mut r = Report::new("Detailed results", &self.meta());
+        r.verdict(self.passes, &self.failing());
+        r.ratios(&self.governing);
+        if let Some(schema) = &self.schema {
+            r.inputs(schema, &self.input, &self.views);
+        }
+        r.detailed_steps(&self.detail_work());
+        r.notes("Notes", &self.warnings);
+        r.finish()
+    }
+
+    fn failing(&self) -> String {
+        let verdict = self
+            .governing
+            .iter()
+            .filter(|g| !g.ok)
+            .map(|g| g.label.clone())
+            .collect::<Vec<_>>()
+            .join(", ");
+        if verdict.is_empty() { String::new() } else { format!("not satisfied: {verdict}") }
     }
 
     /// The audit textbook: the method's book (with its marks) around this

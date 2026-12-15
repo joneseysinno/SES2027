@@ -139,6 +139,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
     let doc = SheetDoc::new(&SpecialShearwall, &(save.title)(), serde_json::to_value(&i).unwrap_or_default())
         .governing(gov.clone(), live_result.as_ref().map(|r| r.passes))
         .steps(work.clone())
+        .work_from(&SpecialShearwall, &live_result.as_ref().map(|r| serde_json::to_value(r).unwrap_or_default()).unwrap_or_default())
         .warnings(live_result.as_ref().map(|r| r.warnings.clone()).unwrap_or_default())
         .linked(save.locked())
         .engineer(&engineer);

@@ -20,7 +20,7 @@ pub mod textbook;
 pub mod verify;
 
 pub use textbook::{Textbook, textbook_html};
-pub use doc::{Meta, Report, num};
+pub use doc::{Meta, Report, num, worst_each};
 
 /// HTML-escape text.
 pub fn esc(s: &str) -> String {

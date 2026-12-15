@@ -169,7 +169,10 @@ pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
     }
 }
 
-/// Print commands for the results header. "Audit textbook" fetches the
+/// Print commands for the results header, one per result level (ADR 0078):
+/// "Summary" (one page), "Report" (the intermediate summary, the sheet's
+/// own tables) and "Detailed" (every step with its pictures). "Audit
+/// textbook" fetches the
 /// method's book (with everyone's verification marks) and prints it around
 /// this sheet's own steps (ADR 0069).
 #[component]
@@ -183,7 +186,21 @@ pub fn PrintCommand(
     let mut busy = use_signal(|| false);
     rsx! {
         Commands {
-            Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Print report" }
+            if let Some(doc) = audit.clone() {
+                Button {
+                    small: true,
+                    onclick: move |_| super::print::print_html(&doc.summary()),
+                    "Summary"
+                }
+            }
+            Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Report" }
+            if let Some(doc) = audit.clone() {
+                Button {
+                    small: true,
+                    onclick: move |_| super::print::print_html(&doc.detailed()),
+                    "Detailed"
+                }
+            }
             if let Some(doc) = audit {
                 Button {
                     small: true,

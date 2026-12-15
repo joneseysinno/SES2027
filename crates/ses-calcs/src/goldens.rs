@@ -37,7 +37,7 @@ fn sdc_d() -> Value {
     to(c)
 }
 
-fn cases(id: &str, blank: Value) -> Vec<Case> {
+pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
     let criteria = to(DesignCriteria::default());
     let mut out = vec![Case::new("blank", blank).bind("criteria", criteria.clone())];
     match id {

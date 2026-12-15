@@ -7,7 +7,7 @@ use serde_json::Value;
 use ses_calc::Governing;
 use ses_calc::schema::{InputSpec, Kind, Schema};
 use ses_calc::sketch::View;
-use ses_calc::work::WorkStep;
+use ses_calc::work::{Work, WorkStep};
 
 use crate::math::{MATH_CSS, equations_html, text_html};
 use crate::style::{BOOK_CSS, REPORT_CSS};
@@ -219,6 +219,53 @@ impl Report {
             self.h.push_str(&step_html(k, s));
         }
         self
+    }
+
+    /// The detailed results: every step, each followed by the pictures that
+    /// belong to it. A picture shared by several steps prints at the first
+    /// and is pointed to by number after that.
+    pub fn detailed_steps(&mut self, work: &Work) -> &mut Self {
+        if work.steps.is_empty() {
+            return self;
+        }
+        self.h2("Calculation, step by step");
+        let mut printed: Vec<(String, usize)> = Vec::new();
+        let mut group = String::new();
+        for (k, s) in work.steps.iter().enumerate() {
+            if !s.group.is_empty() && s.group != group {
+                group = s.group.clone();
+                let _ = write!(self.h, "<h3>{}</h3>", esc(&group));
+            }
+            self.h.push_str(r#"<div class="detail">"#);
+            self.h.push_str(&step_html(k, s));
+            let n = s.number(k);
+            let mut seen = Vec::new();
+            for v in work.figures_for(&n) {
+                let key = format!("{}\u{1}{}", v.id, v.title);
+                if let Some((_, fig)) = printed.iter().find(|(id, _)| *id == key) {
+                    seen.push(format!("Figure {fig} ({})", v.title));
+                    continue;
+                }
+                let fig = printed.len() + 1;
+                printed.push((key, fig));
+                let _ = write!(self.h, r#"<p class="figcap">Figure {fig}</p>"#);
+                self.h.push_str(&view_html(v));
+            }
+            if !seen.is_empty() {
+                let _ = write!(self.h, r#"<p class="figcap">See {}.</p>"#, esc(&seen.join(", ")));
+            }
+            self.h.push_str("</div>");
+        }
+        self
+    }
+
+    /// The summary's few key results, two columns.
+    pub fn key_results(&mut self, rows: &[(String, String)]) -> &mut Self {
+        if rows.is_empty() {
+            return self;
+        }
+        self.h2("Key results");
+        self.kv(rows)
     }
 
     pub fn notes(&mut self, title: &str, notes: &[String]) -> &mut Self {

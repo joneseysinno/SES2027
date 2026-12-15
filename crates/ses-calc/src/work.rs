@@ -273,3 +273,104 @@ mod tests {
         assert!(names_symbol("hw/ℓw = 0.83", "ℓw"));
     }
 }
+
+/// A picture that belongs to worked steps: the free body a step sums, the
+/// strain diagram its strength comes from, the strut-and-tie model it
+/// checks. The detailed results print it beside each step it names.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepFigure {
+    /// Step numbers as printed ("7.1", "8.3").
+    pub steps: Vec<String>,
+    pub view: View,
+}
+
+impl StepFigure {
+    pub fn new(steps: &[&str], view: View) -> Self {
+        Self {
+            steps: steps.iter().map(|s| s.to_string()).collect(),
+            view,
+        }
+    }
+}
+
+/// What the three result levels print beyond the outcome itself
+/// (aj, 2026-12-15; ADR 0078, AGENTS.md rule 18):
+///
+/// 1. **Summary**, one page: verdict, governing ratios, `key` results and
+///    the first figure.
+/// 2. **Intermediate**: the sheet's own report (result tables, steps).
+/// 3. **Detailed**: every step in `steps`, each with its figures, so no
+///    result needs asking how it was reached.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Work {
+    pub steps: Vec<WorkStep>,
+    #[serde(default)]
+    pub figures: Vec<StepFigure>,
+    /// The few numbers an engineer copies onto the drawings (bar callouts,
+    /// the governing force), for the one-page summary.
+    #[serde(default)]
+    pub key: Vec<(String, String)>,
+}
+
+/// A one-page summary keeps at most this many key results.
+pub const SUMMARY_KEY_ROWS: usize = 14;
+
+impl Work {
+    /// Steps read from a result that stores them under `steps`, in either
+    /// the `ses_check::Step` or the [`WorkStep`] shape. No figures.
+    pub fn from_result(result: &serde_json::Value) -> Work {
+        let steps = match result.get("steps") {
+            Some(v) => serde_json::from_value::<Vec<ses_check::sheet::Step>>(v.clone())
+                .map(|s| s.iter().map(WorkStep::from).collect())
+                .or_else(|_| serde_json::from_value::<Vec<WorkStep>>(v.clone()))
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        Work {
+            steps,
+            ..Default::default()
+        }
+    }
+
+    /// The step number of each step, as printed.
+    pub fn numbers(&self) -> Vec<String> {
+        self.steps.iter().enumerate().map(|(k, s)| s.number(k)).collect()
+    }
+
+    /// The figures that belong to step `n`.
+    pub fn figures_for<'a>(&'a self, n: &'a str) -> impl Iterator<Item = &'a View> + 'a {
+        self.figures
+            .iter()
+            .filter(move |f| f.steps.iter().any(|s| s == n))
+            .map(|f| &f.view)
+    }
+
+    /// Steps no figure belongs to.
+    pub fn bare_steps(&self) -> Vec<String> {
+        self.numbers()
+            .into_iter()
+            .filter(|n| self.figures_for(n).next().is_none())
+            .collect()
+    }
+
+    /// Steps that do not show the equation, the numbers in it, and the
+    /// answer.
+    pub fn incomplete_steps(&self) -> Vec<String> {
+        self.steps
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.formula.trim().is_empty() || s.subst.trim().is_empty() || s.result.trim().is_empty())
+            .map(|(k, s)| s.number(k))
+            .collect()
+    }
+
+    /// Figures that name a step that is not there.
+    pub fn orphan_figures(&self) -> Vec<String> {
+        let ns = self.numbers();
+        self.figures
+            .iter()
+            .filter(|f| f.steps.is_empty() || f.steps.iter().any(|s| !ns.contains(s)))
+            .map(|f| f.view.title.clone())
+            .collect()
+    }
+}

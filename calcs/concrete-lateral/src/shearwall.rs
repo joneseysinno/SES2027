@@ -771,6 +771,18 @@ pub struct SpecialWallResult {
     pub steps: Vec<Step>,
 }
 
+/// The concrete and bars of the designed wall section, for the pictures of
+/// the flexure steps. The loads are not needed for the section itself.
+pub(crate) fn section_pieces(
+    input: &SpecialWallInput,
+    r: &SpecialWallResult,
+) -> Option<(Vec<ses_concrete::wall::ConcreteSlice>, Vec<ses_concrete::wall::BarAt>)> {
+    let designed = input.with_design(&r.design);
+    let loads = forces::loads(&designed, None).ok()?;
+    let a = wall_evaluate(&problem(&designed, &loads)).ok()?;
+    Some((a.slices, a.bars))
+}
+
 pub fn evaluate(
     input: &SpecialWallInput,
     diaphragm: Option<&Value>,
@@ -1148,7 +1160,8 @@ fn combo_steps(
         ],
         "find c where φ(εt) · Pn(c) = Pu ;  φMn = φ · Mn(c)",
         &format!(
-            "Pu = {:.1} kip, c = {:.2} in, εt = {:.5}, φ = {:.2}, Pn = {:.1} kip, Mn = {:.1} kip-ft",
+            "Mu = {:.1} kip-ft, Pu = {:.1} kip, c = {:.2} in, εt = {:.5}, φ = {:.2}, Pn = {:.1} kip, Mn = {:.1} kip-ft",
+            c.mu_lb_in / 12_000.0,
             c.pu_lb / 1000.0,
             w.c,
             w.eps_t,
@@ -1156,11 +1169,7 @@ fn combo_steps(
             w.pn / 1000.0,
             w.mn_lb_in / 12_000.0
         ),
-        &format!(
-            "φMn = {:.1} kip-ft against Mu = {:.1} kip-ft",
-            w.phi_mn_lb_in / 12_000.0,
-            c.mu_lb_in / 12_000.0
-        ),
+        &format!("φMn = {:.1} kip-ft", w.phi_mn_lb_in / 12_000.0),
         Some(chk(c.flexure_ratio <= 1.0, "Mu / φMn", c.flexure_ratio)),
         if w.equilibrated {
             "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu."
@@ -2195,6 +2204,9 @@ impl Method for SpecialShearwall {
     }
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+    fn work(&self, input: &Value, outcome: &ses_calc::Outcome) -> ses_calc::work::Work {
+        crate::work::work(input, outcome)
     }
     fn edit(&self, input: &mut Value, path: &str, value: Value) {
         ses_calc::schema::set(input, path, value);

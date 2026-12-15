@@ -301,7 +301,12 @@ was removed in ADR 0035; the generated form is the only input screen.
 
 ## Reports, the audit textbook and the re-check (ADR 0046, ADR 0069)
 
-Every analysis sheet prints the same two documents through `ses-report`:
+Every analysis sheet prints the same documents through `ses-report`: the
+three result levels (ADR 0078: **Summary** one page, **Report**, **Detailed**
+with a picture beside every step) and the audit textbook. The detailed level
+comes from `Method::work` (steps, `StepFigure`s that name the steps they
+belong to, key results for the summary); call `SheetDoc::work_from(&Method,
+&result_json)`. `ses-calcs/src/levels.rs` checks it on every golden case.
 
 * **Worked steps**: `ses_calc::WorkStep` is the one shape. `From<&ses_check::Step>`
   converts the shared step; a method with its own step type maps it in the

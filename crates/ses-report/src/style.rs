@@ -56,6 +56,9 @@ table.kv td:first-child{width:34%;color:#333}
 h2.tight{margin-top:10px}
 .pb{break-before:page}
 @media screen{body{background:#e9e9e9}.page{background:#fff;margin:12px auto;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:.5in .55in}}
+.detail{border-left:3px solid #ccd;padding-left:8px;margin:10px 0}
+.figcap{font-size:10.5px;font-weight:600;margin:6px 0 2px;break-after:avoid}
+.summary .fig svg{max-height:3.4in}
 "#;
 
 /// The audit textbook's own pieces: topics, tick boxes, derivation lines.

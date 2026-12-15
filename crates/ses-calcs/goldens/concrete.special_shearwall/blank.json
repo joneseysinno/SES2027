@@ -718,8 +718,8 @@
               "title": "φ for moment and axial force"
             }
           ],
-          "result": "φMn = 829.6 kip-ft against Mu = 85.8 kip-ft",
-          "subst": "Pu = 0.0 kip, c = 6.58 in, εt = 0.06199, φ = 0.90, Pn = 0.0 kip, Mn = 921.7 kip-ft",
+          "result": "φMn = 829.6 kip-ft",
+          "subst": "Mu = 85.8 kip-ft, Pu = 0.0 kip, c = 6.58 in, εt = 0.06199, φ = 0.90, Pn = 0.0 kip, Mn = 921.7 kip-ft",
           "title": "Flexure — Seismic"
         },
         {
