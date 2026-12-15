@@ -192,6 +192,70 @@ pub fn source_line(n: &NoteDto, how: How) -> String {
     format!("{what}: {text}{}", if n.text.chars().count() > 90 { "..." } else { "" })
 }
 
+/// The roles an assembly of `scope` has, (role, kind path): the things
+/// built as it play them (ADR 0082, step 4).
+fn roles_of(scope: &str) -> &'static [(&'static str, &'static str)] {
+    match scope {
+        "wall" | "shear wall" | "exterior wall" | "interior wall" => &[("wall", "wall"), ("stem wall", "support/stem-wall")],
+        "floor" => &[("floor", "floor"), ("joists", "member/beam/joist"), ("trusses", "member/truss"), ("framing", "member")],
+        "roof" => &[("roof", "roof"), ("rafters", "member/beam/rafter"), ("joists", "member/beam/joist"), ("trusses", "member/truss"), ("framing", "member")],
+        "header" => &[("header", "member/beam/header")],
+        "deck" => &[("deck", "floor/deck"), ("joists", "member/beam/joist"), ("framing", "member")],
+        "footing" => &[("footing", "support/footing")],
+        _ => &[],
+    }
+}
+
+/// The role a thing of `kind` plays in an assembly of `scope`.
+pub fn role_for(scope: &str, kind: &str) -> Option<&'static str> {
+    let rs = roles_of(scope);
+    rs.iter().find(|(_, k)| *k == kind).or_else(|| rs.iter().find(|(_, k)| kind.starts_with(&format!("{k}/")))).map(|(r, _)| *r)
+}
+
+fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.to_ascii_lowercase().chars() {
+        if c.is_ascii_alphanumeric() || c == '.' {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_string()
+}
+
+/// An accepted note as a shared type (ADR 0082, step 4): its id comes
+/// from what it says, so the same assembly on two sets, or two projects,
+/// is one type. Its values are each role's `makes`. It starts unchecked,
+/// like every new type, until an engineer checks it.
+pub fn assembly_type(n: &NoteDto) -> ses_system::Type {
+    let vals: Vec<String> = n.values.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    let words: Vec<String> = n.values.iter().map(|(k, v)| format!("{} {v}", k.trim_end_matches("_in").replace('_', " "))).collect();
+    let scope = {
+        let mut c = n.scope.chars();
+        c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
+    };
+    ses_system::Type {
+        id: format!("assembly/{}/{}", slug(&n.scope), slug(&vals.join(" "))),
+        name: format!("{scope}: {}", words.join(", ")),
+        stand_ins: Vec::new(),
+        roles: roles_of(&n.scope)
+            .iter()
+            .map(|(r, k)| ses_system::Role { name: (*r).to_string(), kind: ses_system::KindRef::new(*k), makes: vals.join("; "), checked_by: None, feeds: Vec::new() })
+            .collect(),
+        checked: false,
+    }
+}
+
+/// For each find, the accepted note it is built as: the best accepted one
+/// that covers it.
+pub fn built_as(notes: &[NoteDto], cover: &BTreeMap<NodeRef, Vec<(NodeRef, How)>>) -> BTreeMap<NodeRef, NodeRef> {
+    cover
+        .iter()
+        .filter_map(|(f, list)| list.iter().find(|(n, _)| notes.iter().any(|x| x.id == *n && x.status == Status::Confirmed)).map(|(n, _)| (*f, *n)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +315,24 @@ mod tests {
         let notes = vec![note(1, "wall", &[("stud_depth_in", "5.5")], None)];
         let cover = applies(std::slice::from_ref(&v), &notes, &BTreeMap::new(), &BTreeMap::new(), &[]);
         assert!(values(std::slice::from_ref(&v), &notes, &cover).is_empty());
+    }
+
+    #[test]
+    fn an_accepted_note_is_a_type_its_things_play_roles_in() {
+        let mut ext = note(1, "exterior wall", &[("stud_depth_in", "5.5"), ("stud_spacing_in", "16")], None);
+        let t = assembly_type(&ext);
+        assert_eq!(t.id, "assembly/exterior-wall/stud-depth-in-5.5-stud-spacing-in-16");
+        assert_eq!(t.name, "Exterior wall: stud depth 5.5, stud spacing 16");
+        assert!(!t.checked);
+        assert_eq!(role_for("exterior wall", "wall"), Some("wall"));
+        assert_eq!(role_for("floor", "member/beam/joist"), Some("joists"));
+        assert_eq!(role_for("floor", "member/beam"), Some("framing"));
+        assert_eq!(role_for("header", "wall"), None);
+        // Only accepted notes are built as.
+        let cover: BTreeMap<NodeRef, Vec<(NodeRef, How)>> = [(n(1), vec![(ext.id, How::Narrow)])].into_iter().collect();
+        assert!(built_as(std::slice::from_ref(&ext), &cover).is_empty());
+        ext.status = Status::Confirmed;
+        assert_eq!(built_as(std::slice::from_ref(&ext), &cover).get(&n(1)), Some(&ext.id));
     }
 
     #[test]

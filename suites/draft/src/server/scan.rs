@@ -1116,6 +1116,27 @@ impl DraftService {
             .map(|f| (f.id, f.props.iter().filter(|(k, _)| k.ends_with(".from") || f.props.iter().any(|(x, _)| *x == format!("{k}.from"))).cloned().collect::<Vec<_>>()))
             .filter(|(_, v)| !v.is_empty())
             .collect();
+        // Accepted notes become shared types; what they cover plays their
+        // roles (ADR 0082, step 4).
+        let (built_as, types) = {
+            let review_now = self.review_of(id)?.review;
+            let kinds_now: BTreeMap<NodeRef, String> = review_now.finds.iter().map(|p| (p.id, p.kind.clone())).collect();
+            let shear: BTreeMap<NodeRef, bool> = roles.iter().map(|(k, (r, _))| (*k, r.shear)).collect();
+            let storeys = frame::storeys(&dto.views, &review_now, &dto.facts);
+            let cover = crate::scan::notes::applies(&dto.views, &dto.notes, &kinds_now, &shear, &storeys);
+            let as_ = crate::scan::notes::built_as(&dto.notes, &cover);
+            let mut types: BTreeMap<NodeRef, (String, String, u64)> = BTreeMap::new();
+            for n in dto.notes.iter().filter(|n| as_.values().any(|x| *x == n.id)) {
+                let t = crate::scan::notes::assembly_type(n);
+                // A type an engineer has checked or changed is left as it is.
+                let version = match ses_system_store::types::load_type(self.graph.as_ref(), &t.id)? {
+                    Some((_, v)) => v,
+                    None => ses_system_store::types::save_type(self.graph.as_ref(), &t)?,
+                };
+                types.insert(n.id, (t.id, n.scope.clone(), version));
+            }
+            (as_, types)
+        };
         let mut tries = 0;
         loop {
             tries += 1;
@@ -1172,10 +1193,29 @@ impl DraftService {
                 let snapshot = model.clone();
                 model.things.retain(|t| !snapshot.within(&t.id, &old));
             }
-            model.things.extend(built.things.clone());
+            // Each thing built as an accepted assembly plays its role.
+            let mut plays: Vec<(ThingId, String, String)> = Vec::new();
+            let mut things = built.things.clone();
+            for (find, thing) in &built.made {
+                let Some((tid, scope, _)) = built_as.get(find).and_then(|n| types.get(n)) else { continue };
+                if let Some(t) = things.iter_mut().find(|t| &t.id == thing)
+                    && let Some(role) = crate::scan::notes::role_for(scope, t.kind.as_str())
+                {
+                    t.plays = Some(role.to_string());
+                    plays.push((thing.clone(), tid.clone(), role.to_string()));
+                }
+            }
+            model.things.extend(things);
             let made = built.made.clone();
+            let applied: Vec<(String, u64)> = {
+                let mut v: Vec<(String, u64)> = types.values().filter(|(t, _, _)| plays.iter().any(|p| p.1 == *t)).map(|(t, _, ver)| (t.clone(), *ver)).collect();
+                v.sort();
+                v.dedup();
+                v
+            };
             let takeoff_id = takeoff.clone();
             let graph = self.graph.clone();
+            let (n_plays, n_types) = (plays.len(), applied.len());
             let result = self.system().save_then(p, project, saved.revision, Some(&root), &model, &saved.flows, move |ids| {
                 let mut ops = Vec::new();
                 for (find, _) in &made {
@@ -1193,6 +1233,29 @@ impl DraftService {
                 }
                 if let Some(node) = ids.get(&takeoff_id) {
                     ops.push(Op::Link(edge(kinds::BUILT, ("scan", id), ("thing", *node))));
+                    // The assemblies it was built as (ADR 0082).
+                    use ses_system_store::types::{kinds as tk, role_node, type_node};
+                    for e in graph.edges_at(node, Some(tk::APPLIED))? {
+                        if e.role("thing") == Some(*node) {
+                            ops.push(Op::Unlink(e.id));
+                        }
+                    }
+                    for (t, ver) in &applied {
+                        ops.push(Op::Link(edge(tk::APPLIED, ("thing", *node), ("type", type_node(t))).attr("version", ver.to_string())));
+                    }
+                    for (_, thing) in &made {
+                        let Some(n) = ids.get(thing) else { continue };
+                        for e in graph.edges_at(n, Some(tk::PLAYS))? {
+                            if e.role("thing") == Some(*n) {
+                                ops.push(Op::Unlink(e.id));
+                            }
+                        }
+                    }
+                    for (thing, t, role) in &plays {
+                        if let Some(n) = ids.get(thing) {
+                            ops.push(Op::Link(edge(tk::PLAYS, ("thing", *n), ("role", role_node(t, role)))));
+                        }
+                    }
                 }
                 Ok(ops)
             });
@@ -1207,6 +1270,9 @@ impl DraftService {
                     self.note(project, p, &format!("Built {n} things from drawing set \"{}\"", rec.name));
                     let mut notes = built.notes;
                     notes.insert(0, format!("Built {n} things in the takeoff \"{}\".", rec.name));
+                    if n_plays > 0 {
+                        notes.push(format!("{n_plays} things are built as {n_types} accepted assemblies from the notes; each is a type, unchecked until an engineer checks it."));
+                    }
                     return Ok((out, notes));
                 }
                 Err(SesError::Conflict(_)) if tries < 4 => continue,

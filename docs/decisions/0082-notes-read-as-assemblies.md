@@ -4,7 +4,7 @@ Status: Proposed 2026-12-15
 Context: aj: "the whole pdf needs to be read because often in the notes it
 gives what the wall and roof construction is." Step 3 of the PDF reader plan
 aj approved on 2026-12-15. Step 4 (accepted assemblies become types on Build)
-comes next.
+is part of this decision, below.
 
 ## What was wrong
 
@@ -83,9 +83,26 @@ labels give values.
   bays.
 - The S-2, S-3 and roof framing labels each land on their bay.
 
+**Accepted assemblies become types (step 4).** On Build, each accepted
+note that covers a built thing becomes a system-core type
+(`notes::assembly_type`, saved with `ses_system_store::types::save_type`).
+- Its id comes from what it says ("assembly/exterior-wall/stud-depth-in-5.5-
+  stud-spacing-in-16"), so the same assembly on another set or project is
+  the same type.
+- Its roles are fixed by scope: a wall assembly has "wall" and "stem wall",
+  a floor "floor", "joists", "trusses" and "framing", and so on. Each
+  role's `makes` holds the values.
+- It starts unchecked, like every new type, until an engineer checks it. A
+  type that already exists is left alone, so an engineer's check or edit
+  stays.
+- Each built thing it covers (the best accepted note for that thing) plays
+  its role: `Thing::plays`, `thing.plays` to the role, and `type.applied`
+  from the takeoff to the type at its version. Unaccepted notes still give
+  values but make no type.
+
 ## Not done
 
 - Wall type tags and schedules ("WALL TYPE, SEE WALL SCHEDULE SD1").
 - Leaders: a label goes to the nearest find, not along its leader line.
 - No OCR. Scanned sets have no text to read.
-- Step 4: accepted assemblies become shared types on Build.
+- No role names a checking method yet, so a type adds no check slots.

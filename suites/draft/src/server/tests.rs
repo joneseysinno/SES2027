@@ -1943,6 +1943,8 @@ fn general_notes_say_what_walls_are_built_of() {
     let mut r = w.draft.get_review(&dft, id).unwrap();
     let int_note = set.notes.iter().find(|n| n.scope == "interior wall").unwrap().id;
     r.review.notes.iter_mut().find(|n| n.id == int_note).unwrap().status = crate::scan::Status::Rejected;
+    // Accept the exterior one: Build makes it a type (step 4).
+    r.review.notes.iter_mut().find(|n| n.id == ext.id).unwrap().status = crate::scan::Status::Confirmed;
     for f in r.review.finds.iter_mut() {
         f.status = crate::scan::Status::Confirmed;
     }
@@ -1953,9 +1955,19 @@ fn general_notes_say_what_walls_are_built_of() {
     assert_eq!(inside.prop("stud_depth_in"), None);
 
     // Build carries the exterior wall's studs onto its thing.
-    w.draft.build_scan(&dft, id, None).unwrap();
+    let (_, built_notes) = w.draft.build_scan(&dft, id, None).unwrap();
+    assert!(built_notes.iter().any(|n| n.contains("accepted assemblies")), "{built_notes:?}");
     let saved = things_of(&w, &dft, project);
     let t = saved.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(outside.key.as_str())).unwrap();
     assert_eq!(t.props.get("stud_depth_in").map(String::as_str), Some("5.5"));
     assert!(t.props.contains_key("stud_depth_in.from"));
+    // It plays the wall role of the exterior wall assembly, a type that
+    // starts unchecked; the partition (its note discarded) plays nothing.
+    assert_eq!(t.plays.as_deref(), Some("wall"));
+    let tid = crate::scan::notes::assembly_type(ext).id;
+    let (ty, _) = ses_system_store::types::load_type(w.draft.graph.as_ref(), &tid).unwrap().unwrap();
+    assert!(!ty.checked);
+    assert!(ty.roles.iter().any(|r| r.name == "wall" && r.makes.contains("stud_depth_in=5.5")));
+    let part = saved.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(inside.key.as_str())).unwrap();
+    assert_eq!(part.plays, None);
 }
