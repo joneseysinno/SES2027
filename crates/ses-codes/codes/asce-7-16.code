@@ -31,6 +31,10 @@ sym Ce Ce snow.ce
 sym Ct Ct snow.ct
 sym Cs Cs snow.cs
 sym theta θ building.roof_slope
+sym slip slip snow.slippery
+sym Rroof R[roof] snow.roof_r_value
+sym vent vent snow.ventilated
+sym icedam ice snow.ice_dam_applies
 sym gamma γ snow.density
 sym hd hd snow.drift_height
 sym hdw hd[w] snow.drift_height_windward
@@ -323,14 +327,28 @@ eq 7.4-1 | Sloped roof snow load
   expr ps = Cs*pf
   golden Cs=0.8 pf=21 -> ps=16.8
 fig 7.4-1 | Roof slope factor Cs ?
-  expr Cs = max(0, min(1, (70 - theta)/(70 - if(Ct <= 1.05, 30, if(Ct < 1.15, 37.5, 45)))))
-  golden theta=20 Ct=1.0 -> Cs=1
-  golden theta=45 Ct=1.0 -> Cs=0.625
-  golden theta=50 Ct=1.2 -> Cs=0.8
-  note our encoding of the unobstructed non-slippery curves only: Cs = 1 up to a knee angle set by Ct, then straight to 0 at 70 deg; slippery curves not encoded
+  expr Cs = max(0, min(1, (70 - theta)/(70 - if(Ct <= 1.05, if(slip >= 0.5, if(Rroof >= if(vent >= 0.5, 20, 30), 5, 30), 30), if(Ct < 1.15, if(slip >= 0.5, 10, 37.5), if(slip >= 0.5, 15, 45))))))
+  golden theta=20 Ct=1.0 slip=0 Rroof=0 vent=0 -> Cs=1
+  golden theta=45 Ct=1.0 slip=0 Rroof=0 vent=0 -> Cs=0.625
+  golden theta=50 Ct=1.2 slip=0 Rroof=0 vent=0 -> Cs=0.8
+  golden theta=26.565 Ct=1.0 slip=1 Rroof=38 vent=0 -> Cs=0.668231
+  golden theta=26.565 Ct=1.0 slip=1 Rroof=19 vent=0 -> Cs=1
+  golden theta=26.565 Ct=1.0 slip=1 Rroof=21 vent=1 -> Cs=0.668231
+  golden theta=26.565 Ct=1.1 slip=1 Rroof=0 vent=0 -> Cs=0.723917
+  golden theta=26.565 Ct=1.2 slip=1 Rroof=0 vent=0 -> Cs=0.789727
+  note our encoding of the unobstructed curves: Cs = 1 up to a knee angle, then straight to 0 at 70 deg. Knee by Ct: warm (Ct 1.0 or less) 30 deg, 5 deg if slippery; Ct 1.1 37.5 deg, 10 deg if slippery; Ct 1.2 or more 45 deg, 15 deg if slippery. A warm roof uses the slippery line only with R of at least 30 (unventilated) or 20 (ventilated), 7.4.1
+sec 7.4.1 | Warm roof slope factor ?
+  note Ct of 1.0 or less: the dashed (slippery) line only for unobstructed slippery surfaces that let snow slide off the eaves, with R of at least 30 (unventilated) or 20 (ventilated); otherwise the solid line
+sec 7.4.2 | Cold roof slope factor ?
+  note Ct of 1.1 or more: the dashed line for unobstructed slippery surfaces; otherwise the solid line. Slippery: metal, slate, glass, and bituminous, rubber and plastic membranes with a smooth surface; membranes with an embedded aggregate or mineral granule surface are not slippery, nor are asphalt shingles, wood shingles and shakes
 sec 7.4.5 | Ice dams and icicles along eaves ?
   expr pice = 2*pf
   golden pf=30 -> pice=60
+  expr icedam = if(Ct <= 1.0, if(Rroof < if(vent >= 0.5, 20, 30), 1, 0), 0)
+  golden Ct=1.0 Rroof=19 vent=1 -> icedam=1
+  golden Ct=1.0 Rroof=21 vent=1 -> icedam=0
+  golden Ct=1.0 Rroof=29 vent=0 -> icedam=1
+  golden Ct=1.1 Rroof=0 vent=0 -> icedam=0
   note warm roofs that drain over their eaves (unventilated with R under 30, ventilated with R under 20, ft2 h F/Btu) carry 2pf on all overhanging portions, pf being that of the heated roof upslope of the wall; no other load but dead with it
 sec 7.5 | Partial loading
 sec 7.6 | Unbalanced roof snow loads

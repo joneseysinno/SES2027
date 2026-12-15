@@ -318,6 +318,10 @@ q wind.p_min_wall | psf | Minimum MWFRS wind load on walls
 q wind.p_min_roof | psf | Minimum MWFRS wind load on roofs
 q wind.mwfrs_shear | kips | MWFRS wind base shear in one direction
 q snow.ice_dam | psf | Ice dam load on eave overhangs
+q snow.slippery | | Unobstructed slippery roof surface (1 yes, 0 no)
+q snow.roof_r_value | | Thermal resistance R of the roof, ft2 h F/Btu
+q snow.ventilated | | Ventilated roof (1 yes, 0 no)
+q snow.ice_dam_applies | | Ice dam load applies at the eaves (1 yes, 0 no)
 q wind.overhang_uplift | psf | Net upward pressure on a roof overhang or attached roof
 # --- wind split by what it acts on, 2026-12-15 --------------------------------
 q wind.mwfrs_pressure | psf | MWFRS external design pressure on one face (wall side or roof zone) in one wind direction

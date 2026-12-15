@@ -548,6 +548,9 @@ pub struct DesignCriteria {
     pub snow: SnowCriteria,
     #[serde(default)]
     pub surfaces: Vec<BuildingSurface>,
+    /// Roofs typed on the roof snow sheet (ADR 0073), each its own node.
+    #[serde(default)]
+    pub roofs: Vec<crate::roof_snow::SnowRoof>,
     /// Office material defaults every calculator can link to.
     #[serde(default)]
     pub materials: crate::loads::MaterialCriteria,
@@ -581,6 +584,7 @@ impl Default for DesignCriteria {
             wind_building: WindBuildingCriteria::default(),
             snow: SnowCriteria::default(),
             surfaces: Vec::new(),
+            roofs: Vec::new(),
             materials: crate::loads::MaterialCriteria::default(),
             adoption: crate::frame::Adoption::default(),
             soil: crate::soil::SoilCriteria::default(),
@@ -692,6 +696,9 @@ pub struct SnowSheet {
     /// The sheet's cited lines.
     #[serde(default)]
     pub lines: Vec<crate::sheet::SheetLine>,
+    /// Sloped roof snow ps of every roof: the sheet's headline.
+    #[serde(default)]
+    pub roofs: Vec<crate::roof_snow::RoofPs>,
     /// One pod per roof (balanced, unbalanced, parapet drift) and per
     /// roof step (drifts, sliding snow).
     #[serde(default)]
@@ -828,7 +835,8 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
     let mut assumptions = vec![
         "Design aid only. A licensed engineer must review before relying on these values.".into(),
         "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.".into(),
-        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.".into(),
+        "Each roof has its own Ce, Ct and so its own pf; Cs from the curves of Fig. 7.4-1 for its Ct and surface (slippery only where unobstructed and the edition allows it).".into(),
+        "Roofs are typed on this sheet or drawn in Drafting; a typed roof that follows a drawn part reads the numbers it leaves blank from the drawing.".into(),
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.".into(),
     ];
     let rs = crate::roof_snow::roof_snow(input, frame);
@@ -846,6 +854,7 @@ pub fn evaluate_snow_in(input: &DesignCriteria, frame: &crate::frame::Frame) -> 
         flat_roof_psf: f.governing,
         flat_roof_source: if f.entered { "entered".to_string() } else { f.pf.cite.label() },
         lines: crate::sheet::roof_snow_lines(input, frame),
+        roofs: rs.roofs,
         pods: rs.pods,
         views: rs.views,
         assumptions,

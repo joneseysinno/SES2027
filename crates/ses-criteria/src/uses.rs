@@ -44,10 +44,15 @@ fn set_at(root: &mut Value, pointer: &str, value: Value) -> bool {
     };
     let mut at = root;
     for p in path {
-        let Value::Object(map) = at else {
-            return false;
+        at = match at {
+            Value::Object(map) => map.entry(p.clone()).or_insert_with(|| Value::Object(Default::default())),
+            // A list on the way (`/roofs/1/pitch`, `/surfaces/0/dead_psf`).
+            Value::Array(items) => match p.parse::<usize>().ok().and_then(|i| items.get_mut(i)) {
+                Some(item) => item,
+                None => return false,
+            },
+            _ => return false,
         };
-        at = map.entry(p.clone()).or_insert_with(|| Value::Object(Default::default()));
     }
     match at {
         Value::Object(map) => {
@@ -161,6 +166,28 @@ mod tests {
         );
         assert!(keys.contains("seismic/ie") || keys.contains("snow/is"), "{keys:?}");
         assert!(!keys.contains("material/fc"));
+    }
+
+    #[test]
+    fn a_roof_input_moves_that_roof_only() {
+        let mut c = DesignCriteria::default();
+        c.snow.ground_snow_psf = 40.0;
+        c.roofs = vec![
+            crate::roof_snow::SnowRoof::new("r1", "House"),
+            crate::roof_snow::SnowRoof::new("r2", "Garage"),
+        ];
+        let keys = moved_by(&c, "/roofs/1/thermal", Nudge::Choice(vec!["unheated".into()]));
+        assert!(keys.contains("roof/r2/ps"), "{keys:?}");
+        assert!(!keys.contains("roof/r1/ps"), "{keys:?}");
+        // A list item's own number (surfaces were never found before).
+        let mut c2 = c.clone();
+        c2.use_residential_surfaces();
+        let i = c2.surfaces.iter().position(|s| s.id == "roof").unwrap();
+        let keys = moved_by(&c2, &format!("/surfaces/{i}/dead_psf"), Nudge::Number);
+        assert!(keys.iter().any(|k| k.starts_with("surface/roof/")), "{keys:?}");
+        // A blank slope is tried as a typed one.
+        let keys = moved_by(&c, "/roofs/0/pitch", Nudge::Number);
+        assert!(keys.contains("roof/r1/theta"), "{keys:?}");
     }
 
     #[test]

@@ -27,6 +27,7 @@
       "rain_intensity_in_hr": null
     },
     "revision": 0,
+    "roofs": [],
     "seismic": {
       "pgam": 0.6,
       "request_url": "",

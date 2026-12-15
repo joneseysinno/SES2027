@@ -1,6 +1,6 @@
 {
   "method": "wind_cc_criteria",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -53,6 +53,7 @@
       "rain_intensity_in_hr": null
     },
     "revision": 0,
+    "roofs": [],
     "seismic": null,
     "seismic_building": {
       "components": [],
