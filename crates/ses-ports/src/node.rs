@@ -309,8 +309,21 @@ pub mod spaces {
     // A person's verification mark on one point of a topic (a cited
     // source, the derivation, the worked example): who, when, agree or
     // not. `book.verifies` (mark, topic, by). Allocated.
-    // Next free id: 65.
     pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
+
+    // (65 is hazard_grid, the Utah snow study grid; PR 86.)
+
+    // The seismic sheet's story table (ADR 0072): one node per level of a
+    // project (name, height above the base), content-addressed by
+    // (project, level id). `story.level` (level, project), attr `order`.
+    pub const STORY_LEVEL: SpaceDecl = SpaceDecl::new(66, "story_level");
+
+    // One row of the story table: an area of a component at a level.
+    // Content-addressed by (project, row id). `story.at` (item, level),
+    // attr `order`; `story.uses` (item, surface): the Building loads
+    // surface whose loads make its psf (none: the record's typed psf).
+    // Next free id: 68.
+    pub const STORY_ITEM: SpaceDecl = SpaceDecl::new(67, "story_item");
 }
 
 #[cfg(test)]

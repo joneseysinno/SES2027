@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 14 editions, 1175 provisions, 260 equations (each with golden cases), 1221 table rows.
+Library: 14 editions, 1177 provisions, 264 equations (each with golden cases), 1221 table rows.
 
 ## ASCE 7-16
 
@@ -15,6 +15,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 
 - **2.3.1** Basic combinations: number or title
 - **Table 3.2-1** Design lateral soil load by soil classification: number or title; row `GW` → gamma_s = 35; row `GP` → gamma_s = 35; row `SW` → gamma_s = 35; row `SP` → gamma_s = 35; row `GM` → gamma_s = 35; row `SM` → gamma_s = 45; row `SC` → gamma_s = 85; row `ML` → gamma_s = 85; row `CL` → gamma_s = 100
+- **4.3.2** Provision for partitions: number or title
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
 - **7.4.5** Ice dams and icicles along eaves: number or title
 - **Fig. 7.6-1** Ground snow loads for drift height: number or title
@@ -55,6 +56,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **2.3.1** Basic combinations: number or title
 - **2.4.5** Basic combinations with seismic load effects: row `9` → fD, fL, fS, fEh, fEv = 1, 0.75, 0.1, 0.525, 0.525; change: snow in combination 9 reduced from 0.75S
 - **Table 3.2-1** Design lateral soil load by soil classification: number or title; row `GW` → gamma_s = 35; row `GP` → gamma_s = 35; row `SW` → gamma_s = 35; row `SP` → gamma_s = 35; row `GM` → gamma_s = 35; row `SM` → gamma_s = 45; row `SC` → gamma_s = 85; row `ML` → gamma_s = 85; row `CL` → gamma_s = 100
+- **4.3.2** Provision for partitions: number or title
 - **Fig. 7.2-1** Ground snow loads for the conterminous United States: number or title
 - **Table 7.3-1** Exposure factor Ce: number or title
 - **Table 7.3-2** Thermal factor Ct: number or title

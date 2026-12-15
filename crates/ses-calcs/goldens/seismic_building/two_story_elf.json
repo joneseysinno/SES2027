@@ -56,11 +56,15 @@
     "seismic_building": {
       "components": [],
       "floor_surface": null,
+      "items": [],
+      "levels": [],
+      "partitions_psf": null,
       "period_structure": "all_other",
       "rho": null,
       "system": "A.15_light_frame_wood_wsp",
       "use_simplified": false,
-      "wall_surface": null
+      "wall_surface": null,
+      "weight_from": "building"
     },
     "site": {
       "address": "",
@@ -598,7 +602,7 @@
                 "loc": "12.7.2",
                 "verify": true
               },
-              "concept": null,
+              "concept": "seismic.wx",
               "key": "seismic_building/level/1/w",
               "label": "Level 1 at 10 ft",
               "source": "sum of pieces in W",
@@ -614,7 +618,7 @@
                 "loc": "12.7.2",
                 "verify": true
               },
-              "concept": null,
+              "concept": "seismic.wx",
               "key": "seismic_building/level/2/w",
               "label": "Level 2 at 20 ft",
               "source": "sum of pieces in W",
@@ -731,8 +735,24 @@
                 "verify": false
               },
               "concept": null,
+              "key": "seismic_building/level/1/cvx",
+              "label": "Level 1 at 10 ft, distribution factor",
+              "source": "wx hx^k / Σ wi hi^k",
+              "symbol": "Cvx",
+              "text": null,
+              "unit": "",
+              "value": 0.3622448979591837
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
               "key": "seismic_building/level/1/fx_elf",
-              "label": "Level 1 force, ELF",
+              "label": "Level 1 at 10 ft, force, ELF",
               "source": "Cvx V",
               "symbol": "Fx",
               "text": null,
@@ -747,8 +767,24 @@
                 "verify": false
               },
               "concept": null,
+              "key": "seismic_building/level/2/cvx",
+              "label": "Level 2 at 20 ft, distribution factor",
+              "source": "wx hx^k / Σ wi hi^k",
+              "symbol": "Cvx",
+              "text": null,
+              "unit": "",
+              "value": 0.6377551020408163
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "12.8.3",
+                "verify": false
+              },
+              "concept": null,
               "key": "seismic_building/level/2/fx_elf",
-              "label": "Level 2 force, ELF",
+              "label": "Level 2 at 20 ft, force, ELF",
               "source": "Cvx V",
               "symbol": "Fx",
               "text": null,
@@ -821,7 +857,7 @@
               },
               "concept": null,
               "key": "seismic_building/level/1/fx_simple",
-              "label": "Level 1 force, simplified",
+              "label": "Level 1 at 10 ft, force, simplified",
               "source": "wx / W V",
               "symbol": "Fx",
               "text": null,
@@ -837,7 +873,7 @@
               },
               "concept": null,
               "key": "seismic_building/level/2/fx_simple",
-              "label": "Level 2 force, simplified",
+              "label": "Level 2 at 20 ft, force, simplified",
               "source": "wx / W V",
               "symbol": "Fx",
               "text": null,

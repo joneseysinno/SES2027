@@ -289,16 +289,30 @@ intro
   Tick a box only after reading the cited source yourself.
 
 topic weight | Effective seismic weight
-cite asce-7-22 @ 12.7.2 | Effective seismic weight W.
+eq W = Σ wx;   wx = Σ (component psf × area) at level x
+eq component psf = D + pws (roofs) + ppart (floors) + 0.25 L (storage rows)
+eq pws = 0.20 pf where pf > 30 psf (ASCE 7-16);   0.15 pf where pf > 45 psf (ASCE 7-22)
+eq Utah: pws = (0.20 + 0.025 (A − 5)) pf ≥ 0.20 pf where pf > 30 psf (IBC 2021 amendment); A = elevation / 1000 ft
+cite asce-7-22 @ 12.7.2 | Effective seismic weight W: dead load plus items 1 to 5.
+cite asce-7-22 @ 4.3.2 ? | Partition load in floor design (what item 2 refers to).
 cite asce-7-22 @ 12.14.8.2 ? | Weight in the simplified procedure.
 idea
-  Inertia force is mass times acceleration, so the weight that moves with the floor is what counts: dead load, partitions, permanent equipment, and part of the roof snow where it is heavy.
+  Inertia force is mass times acceleration, so the weight that moves with the floor is what counts: dead load, partitions, permanent equipment, part of storage, and part of the roof snow where it is heavy. Ordinary floor live load (people, furniture that moves) is not seismic mass.
 derivation
-  W = Σ (dead load of each level, half the walls above and below) + 20% of flat-roof snow where pf > 30 psf. The snow part is read from the library formula (pws), which the Utah amendment replaces.
+  12.7.2 defines W as the dead load above the base plus five items: (1) 25% of floor live load in storage areas (not public garages or open parking; may be left out where it is no more than 5% of the level's weight); (2) where a partition load is used in floor design, the actual partition weight or 10 psf of floor area, whichever is greater; (3) total operating weight of permanent equipment; (4) a share of the flat-roof snow where pf is high (20% over 30 psf in ASCE 7-16, 15% over 45 psf in ASCE 7-22); (5) the weight of landscaping and roof gardens. Each item is read from the code library (pws, pwp, pwl), and the Utah amendment replaces pws on Utah sites.
+
+  The sheet takes W one of two ways. From the drawn building it multiplies each surface's dead load by the plan area and gives each level half the walls above and below. From the story table (the way the office's story-weight spreadsheet works) the engineer lists each level with its height above the base hx, and under it each component that weighs there, picked from Building loads or typed in psf, with the area that goes to that level. The component's seismic psf is its dead load plus the shares above that apply to its kind: snow on roof components, partitions on floor components, 25% of live load on rows marked storage. A typed psf (equipment, landscaping) is used as typed.
 why
-  Storage live load (25%) is not included; floor live is not seismic mass in ordinary buildings.
+  The story table and the old spreadsheet agree where the code and the spreadsheet agree. Three differences are deliberate. The spreadsheet always added 20% of the roof snow; the code adds it only above the pf threshold, so at pf = 30 psf (ASCE 7-16) the roof carries dead load only. The spreadsheet used the Utah 2021 formula on every project; the sheet uses the adopted edition (ASCE 7-22 and the Utah 2024 amendment use 15% over 45 psf). The spreadsheet had no partitions or storage; the sheet adds them when the engineer enters a partition load or marks a storage row.
+assumes
+  - Areas are tributary areas the engineer types (a wall: its length times the height that goes to the level). Later they can be linked from Drafting.
+  - The flat-roof snow pf used for pws is the governing flat-roof value on Site criteria. The Utah amendment lets Is be taken as 1.0 in Ws; the sheet does not reduce it (conservative under ASCE 7-16).
+  - A level at the base (hx = 0) is listed and left out of W; its weight goes straight to the foundation.
+limits
+  - The 5% storage exception and the public garage exception are the engineer's call: leave the storage box off.
+  - A row whose component was removed from Building loads drops out of W and says so.
 hand
-  Sum surface dead × area per level, add wall weight, add snow if pf > 30.
+  For each level: Σ (dead + shares) × area, in kips. Check pf against the threshold before adding snow. W is the sum of the levels.
 
 topic elf | Equivalent lateral force: Cs and V
 eq Ta = Ct hn^x
@@ -333,6 +347,8 @@ idea
   The first mode of a cantilever building is close to a straight line, so acceleration grows with height; heavier, higher floors get more of the shear. Longer periods bring in higher modes, bent upward by k.
 derivation
   For a linear mode shape the inertia force at each level is proportional to wx hx, which normalised by the sum gives Cvx with k = 1.
+why
+  This is what the separate ELF program did with the spreadsheet's story weights; the sheet now does it from the same wx. Note the force at a level, Fx, is not Cs × wx: upper levels get more than their share and lower levels less. A diaphragm design force Fpx (12.10.1.1) is a separate check.
 hand
   wx hx / Σ wh for each level, times V.
 

@@ -86,6 +86,15 @@ pub mod kinds {
     /// survey (role `survey`) - everything it found (role `item`, many):
     /// site observations and terrain grids. One hyperedge per fill.
     pub const SURVEY_FOUND: &str = "survey.found";
+    /// story level (role `level`) - project (role `project`), attr
+    /// `order`: a level of the seismic sheet's story table (ADR 0072).
+    pub const STORY_LEVEL: &str = "story.level";
+    /// story item (role `item`) - story level (role `level`), attr `order`:
+    /// the row's weight goes to that level.
+    pub const STORY_AT: &str = "story.at";
+    /// story item (role `item`) - surface (role `surface`): the Building
+    /// loads component whose loads make the row's psf.
+    pub const STORY_USES: &str = "story.uses";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

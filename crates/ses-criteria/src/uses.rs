@@ -44,10 +44,15 @@ fn set_at(root: &mut Value, pointer: &str, value: Value) -> bool {
     };
     let mut at = root;
     for p in path {
-        let Value::Object(map) = at else {
-            return false;
+        at = match at {
+            Value::Object(map) => map.entry(p.clone()).or_insert_with(|| Value::Object(Default::default())),
+            // A row of a list (`/seismic_building/items/3/area_ft2`).
+            Value::Array(items) => match p.parse::<usize>().ok().and_then(|i| items.get_mut(i)) {
+                Some(slot) => slot,
+                None => return false,
+            },
+            _ => return false,
         };
-        at = map.entry(p.clone()).or_insert_with(|| Value::Object(Default::default()));
     }
     match at {
         Value::Object(map) => {

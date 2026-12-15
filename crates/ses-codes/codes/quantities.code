@@ -304,6 +304,10 @@ q snow.sliding | plf | Sliding snow load per foot of eave
 q seismic.k | | Vertical distribution exponent
 q seismic.fx | kips | Seismic force at a level
 q seismic.snow_psf | psf | Roof snow included in the effective seismic weight
+q seismic.partition_psf | psf | Partition weight included in the effective seismic weight
+q seismic.storage_psf | psf | Storage live load included in the effective seismic weight
+q seismic.wx | kips | Portion of the effective seismic weight at a level
+q load.partition | psf | Partition load used in floor design
 q seismic.site_elevation_kft | | Site elevation above sea level in thousands of feet
 q seismic.simplified_f | | Simplified-method story factor F
 q building.stories | | Number of stories above grade
