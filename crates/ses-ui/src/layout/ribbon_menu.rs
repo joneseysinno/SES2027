@@ -2,7 +2,7 @@
 //!
 //! A category (Design criteria, Gravity, …) is a single pill: an icon, the
 //! category name, and a chevron. The sheets sit in the menu, so the ribbon
-//! stays the same width as sheets are added (ADR 0067).
+//! stays the same width as sheets are added (ADR 0068).
 
 use dioxus::document;
 use dioxus::prelude::*;

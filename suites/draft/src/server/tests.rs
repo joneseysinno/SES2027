@@ -1815,9 +1815,15 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     let cad = ses_plan_read::sample::cad_plan_pdf();
     assert!(matches!(w.draft.add_pdf(&dft, id, Some(r.revision - 1), "layers.pdf", &cad), Err(SesError::Conflict(_))));
     let two = w.draft.add_pdf(&dft, id, Some(r.revision), "layers.pdf", &cad).unwrap();
-    assert_eq!(two.views.len(), 2);
-    assert_eq!(two.views[1].file, "layers.pdf");
-    assert_eq!(two.views[1].page, 2, "pages number on through the files");
+    // The same plan in both: one drawing (ADR 0068), its walls once.
+    assert_eq!(two.views.len(), 1, "{:?}", two.views.iter().map(|v| (&v.sheet, &v.title)).collect::<Vec<_>>());
+    assert!(two.views[0].sheet.contains(" + "), "{}", two.views[0].sheet);
+    assert!(two.views[0].file.contains("layers.pdf"), "{}", two.views[0].file);
+    assert!(two.views[0].notes.iter().any(|n| n.starts_with("One drawing from several sheets")), "{:?}", two.views[0].notes);
+    let walls = |v: &crate::scan::ScanViewDto| v.finds.iter().filter(|f| f.proposed == "wall").count();
+    let cad_walls = ses_plan_read::read_sets(&[("x.pdf", cad.as_slice())]).unwrap().views[0].finds.iter().filter(|f| f.kind == "wall").count();
+    assert_eq!(walls(&two.views[0]), cad_walls, "each wall once");
+    assert!(two.views[0].finds.iter().filter(|f| f.proposed == "wall").all(|f| f.prop("also_on").is_some() || f.prop("from_sheet").is_some()), "each wall says where else it is drawn");
     assert_eq!(two.summary.confirmed, 1, "the first file's checks stay");
     assert_eq!(two.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["plans-printed.pdf", "layers.pdf"]);
     assert_eq!(files.kept.lock().unwrap().len(), 2);
@@ -1826,7 +1832,7 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
 
     // A PDF with no plans is read for what it says, and adds no views.
     let three = w.draft.add_pdf(&dft, id, None, "cover.pdf", &ses_plan_read::sample::blank_pdf()).unwrap();
-    assert_eq!(three.views.len(), 2);
+    assert_eq!(three.views.len(), 1);
     assert_eq!(three.files.len(), 3);
     // The same file name twice is refused.
     assert!(matches!(w.draft.add_pdf(&dft, id, None, "layers.pdf", &cad), Err(SesError::Invalid(_))));
@@ -1874,4 +1880,30 @@ fn walls_are_added_and_deleted_by_hand() {
     let made = |fid| dto.views[0].finds.iter().find(|f| f.id == fid).and_then(|f| f.made.clone());
     assert!(made(new.id).is_some(), "the added wall is built");
     assert!(made(gone).is_none(), "the deleted wall is not");
+}
+
+/// A real architect's set and its structural set, read one after the
+/// other into one drawing (ADR 0068). The PDFs are a client's, so they are
+/// not in the repository: `SES_ARCH_PDF=a.pdf SES_STRUCT_PDF=s.pdf cargo
+/// test -p suite-draft --features server -- --ignored arch_and_structural`.
+#[test]
+#[ignore]
+fn arch_and_structural_sets_make_one_drawing() {
+    let (Ok(a), Ok(s)) = (std::env::var("SES_ARCH_PDF"), std::env::var("SES_STRUCT_PDF")) else { return };
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let arch = std::fs::read(a).unwrap();
+    let st = std::fs::read(s).unwrap();
+    let one = w.draft.create_scan_from(&dft, project, "Set", "arch.pdf", &arch).unwrap();
+    let id = one.summary.id;
+    let two = w.draft.add_pdf(&dft, id, None, "structural.pdf", &st).unwrap();
+    for v in &two.views {
+        let walls = v.finds.iter().filter(|f| f.proposed == "wall" || f.proposed == "support/stem-wall").count();
+        let doors = v.finds.iter().filter(|f| f.proposed == "filler/door").count();
+        let windows = v.finds.iter().filter(|f| f.proposed == "filler/window").count();
+        let both = v.finds.iter().filter(|f| f.prop("also_on").is_some()).count();
+        let only = v.finds.iter().filter(|f| f.prop("from_sheet").is_some()).count();
+        println!("{} | {} | {walls} walls, {doors} doors, {windows} windows; {both} on both, {only} only on the other", v.sheet, v.title);
+        println!("   {}", v.notes.first().cloned().unwrap_or_default());
+    }
 }

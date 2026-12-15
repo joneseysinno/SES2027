@@ -21,6 +21,7 @@
 //! A find keeps the thing it made (`scan.made`), so building again keeps
 //! each thing's id and the links other suites hold to it.
 
+pub mod combine;
 pub mod frame;
 pub mod pieces;
 pub mod sheets;
