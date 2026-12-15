@@ -327,6 +327,10 @@ q snow.roof_r_value | | Thermal resistance R of the roof, ft2 h F/Btu
 q snow.ventilated | | Ventilated roof (1 yes, 0 no)
 q snow.ice_dam_applies | | Ice dam load applies at the eaves (1 yes, 0 no)
 q wind.overhang_uplift | psf | Net upward pressure on a roof overhang or attached roof
+# --- wind split by what it acts on, 2026-12-15 --------------------------------
+q wind.mwfrs_pressure | psf | MWFRS external design pressure on one face (wall side or roof zone) in one wind direction
+q wind.internal_pressure | psf | Internal pressure on every enclosing surface, either sign
+q wind.cc_pressure | psf | Components and cladding design pressure on one zone at one effective wind area
 # --- topography (Fig. 26.8-1), 2026-12-05 -------------------------------------
 q wind.hill_height | ft | Height of a hill or escarpment relative to the upwind terrain
 q wind.hill_half_length | ft | Distance upwind of the crest to where the ground is half the hill height below it

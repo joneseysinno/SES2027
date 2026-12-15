@@ -1305,7 +1305,7 @@ fn the_wind_building_sheet_saves_its_choices_and_publishes_cited_pressures() {
     assert_eq!(read.criteria.wind_building.enclosure, "partially_enclosed");
     assert_eq!(read.criteria.wind_building.cc_area_ft2, 20.0);
     let vs = w.svc.criteria_values(&eng, project).unwrap();
-    let r3 = vs.iter().find(|v| v.key == "wind_building/b1/cc_r3").expect("corner uplift");
+    let r3 = vs.iter().find(|v| v.key == "wind_cc/b1/roof_cladding/3").expect("corner uplift");
     assert!(r3.value < 0.0);
     assert_eq!(r3.cites, ["ASCE 7-22 Fig. 30.3-2A"]);
     assert!(vs.iter().any(|v| v.key == "wind_building/v_ns" && v.value > 0.0));
@@ -1601,6 +1601,44 @@ fn a_new_wood_diaphragm_follows_the_roof_diaphragm_pick() {
     // Cd follows the seismic system.
     let cd = calc.links.iter().find(|l| l.field == "/cd").unwrap();
     assert_eq!(cd.value_now, Some(4.0));
+}
+
+#[test]
+fn wind_pressures_act_on_the_walls_and_roof_they_load() {
+    use ses_criteria::{Block, RoofForm};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.wind_site.wind_speed_mph = 115.0;
+        c.building.blocks = vec![Block { length: 60.0, width: 40.0, eave_ft: 12.0, roof: RoofForm::Flat, ..Block::new("b1", "Main") }];
+    });
+    let parts = building_parts(&w, project);
+    let values = ses_codes::values_of(w.graph.as_ref(), &project).unwrap();
+    let value = |key: &str| values.iter().find(|v| v.key == key).unwrap_or_else(|| panic!("no value {key}")).node;
+    let on = |key: &str| ses_codes::on_of(w.graph.as_ref(), &value(key)).unwrap();
+    let mut walls: Vec<NodeRef> = ["b1/w1n", "b1/w1s", "b1/w1e", "b1/w1w"].iter().map(|m| parts[*m]).collect();
+    walls.sort_by_key(|n| (n.space, n.id));
+    // C&C: a stud pressure on every wall, a sheathing uplift on the roof.
+    assert_eq!(on("wind_cc/b1/wall_framing/5n"), walls);
+    assert_eq!(on("wind_cc/b1/roof_cladding/3"), vec![parts["b1"]]);
+    // MWFRS: the windward wall for north-south wind on the north and south walls.
+    let mut ns = vec![parts["b1/w1n"], parts["b1/w1s"]];
+    ns.sort_by_key(|n| (n.space, n.id));
+    assert_eq!(on("wind_building/b1/ns/z1"), ns);
+    // A member check on the north wall finds its wind loads by the part.
+    let north = ses_codes::values_on(w.graph.as_ref(), &parts["b1/w1n"]).unwrap();
+    assert!(north.iter().any(|v| v.concept.as_deref() == Some("wind.cc_pressure")));
+    assert!(north.iter().any(|v| v.concept.as_deref() == Some("wind.mwfrs_pressure")));
+    assert!(north.iter().any(|v| v.concept.as_deref() == Some("wind.internal_pressure")));
+    // Taller walls: the edges hold (same parts), the numbers move.
+    let before = value("wind_cc/b1/wall_framing/5n");
+    save_with(&w, &eng, project, |c| c.building.blocks[0].eave_ft = 14.0);
+    let values = ses_codes::values_of(w.graph.as_ref(), &project).unwrap();
+    let after = values.iter().find(|v| v.key == "wind_cc/b1/wall_framing/5n").unwrap();
+    assert_eq!(after.node, before);
+    assert_eq!(ses_codes::on_of(w.graph.as_ref(), &before).unwrap(), walls);
 }
 
 #[test]

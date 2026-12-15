@@ -1,5 +1,5 @@
 # Criteria sheets (methods site_criteria, snow_criteria, wind_site_criteria,
-# wind_building_criteria, seismic_criteria, seismic_building,
+# wind_building_criteria, wind_cc_criteria, seismic_criteria, seismic_building,
 # building_criteria, building_geometry, building_loads, design_criteria;
 # engine ses_criteria).
 # Written 2026-12-15. The criteria sheets evaluate every formula and table
@@ -298,9 +298,11 @@ idea
 hand
   Compare with the Site criteria wind pod.
 
-book wind_building_criteria | Wind on the building (MWFRS and components and cladding)
+book wind_building_criteria | Wind on the building, main wind force resisting system (MWFRS)
 intro
-  This book explains the Wind (building) sheet. For each block it finds the velocity pressure at the mean roof height, the main wind-force resisting system (MWFRS) shear in each direction, and components and cladding (C&C) pressures for roof zones. Low-rise blocks use the envelope procedure (Ch. 28); others use the directional procedure (Ch. 27). All coefficients are read from the code library in the adopted edition.
+  This book explains the Wind (MWFRS) sheet. For each block it finds the velocity pressure at the mean roof height, the pressure on each face of the block (windward, leeward and side walls, roof zones) in each wind direction, the internal pressure, and the MWFRS shear in each direction. Low-rise blocks use the envelope procedure (Ch. 28); others use the directional procedure (Ch. 27). All coefficients are read from the code library in the adopted edition. Components and cladding are a separate sheet with its own book (Wind (C&C)), because they answer a different question.
+
+  Every pressure and force on this sheet is linked in the graph to the building parts it acts on (a `value.on` edge from the value to the wall or roof parts), so a shear wall, diaphragm or connection check can find the wind on its part.
 
   Tick a box only after reading the cited source yourself.
 
@@ -325,41 +327,97 @@ limits
 hand
   Kz from the formula at h, then 0.00256 Kz Kzt (Kd) Ke V².
 
+topic faces | Pressure on each face, and the parts it acts on
+eq p = qh Kd (GCpf)                    (envelope, external, 7-22)
+eq p = qh Kd G Cp                      (directional, external, 7-22)
+eq pi = ± qh Kd (GCpi)                 (internal, on every wall and the roof)
+cite asce-7-22 @ Fig. 28.3-1 | GCpf by zone for low-rise buildings, load cases A and B.
+cite asce-7-22 @ Eq. 28.3-1 | Envelope design pressure.
+cite asce-7-22 @ Fig. 27.3-1 | Cp for windward, leeward and side walls and flat roofs.
+cite asce-7-22 @ Eq. 27.3-1 | Directional design pressure.
+cite asce-7-22 @ Table 26.13-1 | Internal pressure GCpi.
+idea
+  Wind pushes on the face it blows into, sucks on the face it leaves and on the faces it runs along, and lifts most roofs. Air leaking through the walls also pressurises (or depressurises) the inside, which pushes outward (or inward) on every wall and the roof at once.
+derivation
+  The sheet gives the external pressure on each face for each wind direction: north-south wind loads the north and south walls (windward and leeward) and runs along the east and west walls (side walls). For the envelope procedure, wind across the ridge is load case A (zones 1 windward wall, 2 windward roof, 3 leeward roof, 4 leeward wall); wind along the ridge is case B (zones 5 and 6 the windward and leeward end walls, 1 and 4 the side walls, 2 and 3 the roof). Each zone also has an end-zone value (1E to 6E) over a strip 2a wide at the building's corners. The net pressure on a surface is the external value minus the internal one, with the internal pressure taken with whichever sign is worse.
+why
+  The faces are separate graph values, each linked to the parts it acts on, so a check reads only the pressure on its own wall or roof. Internal pressure is its own value: it cancels in the building's shear (equal and opposite on opposite walls) but not on any one surface.
+assumes
+  - The windward wall pressure of the directional procedure is taken at qh over the full height (conservative below h).
+limits
+  - Directional roof coefficients are encoded only for slopes under 10°.
+  - Torsional load cases (Fig. 27.3-8) are not generated.
+hand
+  Pick the case from the ridge direction, read GCpf for each zone at the roof slope, multiply by qh Kd. For a net surface load add ± qh Kd GCpi.
+
 topic mwfrs | MWFRS shear
-eq p = qh [(GCpf) − (GCpi)]            (envelope, Ch. 28)
-eq p = q G Cp − qi (GCpi)              (directional, Ch. 27)
+eq V = Σ (p windward − p leeward) × wall area
 cite asce-7-22 @ 28.1 ? | Envelope procedure scope (low-rise: h ≤ 60 ft and h ≤ least width).
 cite asce-7-22 @ Fig. 28.3-1 | GCpf for low-rise buildings.
-cite asce-7-22 @ Eq. 28.3-1 | Envelope design pressure.
-cite asce-7-22 @ Fig. 27.3-1 | Cp, walls and roofs.
-cite asce-7-22 @ Eq. 27.3-1 | Directional design pressure.
 cite asce-7-22 @ 26.11.1 | Gust-effect factor G = 0.85 for rigid buildings.
-cite asce-7-22 @ Table 26.13-1 | Internal pressure GCpi.
 cite asce-7-22 @ 27.1.5 | Minimum 16 psf on walls and 8 psf on roofs.
 idea
   The wind pushes on the windward wall and sucks on the leeward wall; both add to the shear the building must resist. Internal pressure acts equally on opposite walls and cancels in the shear.
 derivation
-  Shear in one direction = (windward pressure − leeward pressure) × wall area projected on the plane normal to the wind, summed over the height. The envelope coefficients GCpf already include the gust factor and are the worst of many wind directions measured in wind tunnels, including the end zone of width 2a.
+  Shear in one direction = (windward pressure − leeward pressure) × wall area projected on the plane normal to the wind, summed over the height. The envelope coefficients GCpf already include the gust factor and are the worst of many wind directions measured in wind tunnels, including the end zone of width 2a. The shear is linked to the roof (the diaphragm that collects it) and to the walls running with the wind (the walls that take it to the ground).
 why
   The envelope procedure is simpler and usually governs small buildings; SES picks it for blocks that qualify and the directional procedure otherwise. The minimum load case of 27.1.5 is checked.
 assumes
   - Enclosed or partially enclosed as picked.
 limits
-  - Torsional load cases (Fig. 27.3-8) are not generated.
+  - Horizontal roof components are left out of the shear.
 hand
   qh × (GCpf windward − GCpf leeward) × area, plus the end zone.
 
-topic cc | Components and cladding
-eq p = qh [(GCp) − (GCpi)]
-cite asce-7-22 @ Fig. 30.3-1 | GCp for walls.
-cite asce-7-22 @ Fig. 30.3-2A | GCp for gable roofs.
-cite asce-7-22 @ Eq. 30.3-1 | C&C design pressure.
+book wind_cc_criteria | Wind on components and cladding (C&C)
+intro
+  This book explains the Wind (C&C) sheet. Components and cladding are the pieces that catch the wind first and pass it on: sheathing, siding, roofing and their fasteners, and the studs, trusses and rafters behind them. The sheet gives each block's zone pressures for four element groups (wall framing, wall cladding, roof framing, roof cladding), each at its own effective wind area, and links every pressure to the walls or roof it acts on so a stud or truss check can find it.
+
+  Tick a box only after reading the cited source yourself.
+
+topic cc | Why C&C is its own sheet
+eq p = qh Kd [(GCp) − (GCpi)]          (7-22; 7-16 has Kd inside qh)
+cite asce-7-22 @ Eq. 30.3-1 | C&C design pressure, low-rise.
+cite asce-7-22 @ Table 26.13-1 | Internal pressure GCpi.
+cite breyer7 @ Ch. 2 ? | Wind loads on wood buildings: MWFRS and C&C.
 idea
-  Small pieces (a stud, a sheathing panel, a fastener) see local gust peaks much higher than the building average, highest at corners and edges.
+  The MWFRS pressure is an average over a whole face, right for the building's shear and overturning. A small piece sees the gust peaks that the average smooths away: a sheathing panel at a roof corner can see two or three times the average. C&C coefficients (GCp) are those local peaks, measured in wind tunnels.
 derivation
-  GCp falls with the effective wind area Ae (larger areas average out the peaks); the library evaluates the log-linear curves at Ae.
+  The same velocity pressure qh is multiplied by GCp for the zone and the element's area, minus the internal pressure with the worse sign: + GCpi for suction (outward) and − GCpi for push (inward), so both effects add.
+why
+  A wall stud is checked for C&C pressure on its own and for MWFRS pressure when it is part of the lateral system, never a mix: keeping two sheets keeps the two numbers apart, and each is its own kind of graph value (wind.cc_pressure and wind.mwfrs_pressure).
+limits
+  - Low-rise only (h ≤ 60 ft).
 hand
-  GCp at Ae for the zone, times qh, minus internal.
+  Read GCp at the element's Ae for the zone, then qh Kd (GCp ∓ GCpi).
+
+topic area | Effective wind area of each element
+eq Ae = L × max(s, L/3)
+cite asce-7-22 @ 26.2 ? | Effective wind area: span length times an effective width not less than one-third of the span.
+idea
+  The larger the area a piece collects wind from, the more the peaks average out, so GCp falls as Ae grows. A stud collects from its whole height times a strip of wall; a sheathing fastener from a few square feet.
+derivation
+  Wall studs: L is the tallest story of wall under the roof (floor to plate), s = 16 in, so Ae = L²/3 once L is over 4 ft. Roof framing: from the Roof framing pick on Building criteria, a truss or joist spans wall to wall (the width across the ridge); a rafter spans eave to ridge along the slope (half the width for a gable or hip, divided by cos θ); s = 24 in. Cladding (sheathing, siding, roofing and fasteners) uses the entered area, 10 ft² by default, which gives the highest GCp.
+why
+  Using one area for every element either overloads the framing (10 ft² on a stud) or underloads the fasteners. The framing areas follow the parts drawn in Drafting, so a taller wall updates its stud pressure.
+assumes
+  - Stud spacing 16 in and truss or rafter spacing 24 in for the width (the span/3 limit governs for usual spans).
+hand
+  Ae = L × max(s, L/3); for an 8 ft wall, 8 × 2.67 = 21.3 ft².
+
+topic zones | Wall and roof zones
+cite asce-7-22 @ Fig. 30.3-1 | GCp for walls, zones 4 (field) and 5 (corners), h ≤ 60 ft.
+cite asce-7-22 @ Fig. 30.3-2A | GCp for roofs up to 7°, zones 1′, 1, 2 and 3.
+cite asce-7-22 @ Fig. 28.3-1 | Edge zone width a.
+idea
+  Flow separates at the building's corners and edges, so suctions peak there. Walls have a field (zone 4) and corner strips of width a (zone 5). Flat and low-slope roofs have an interior (1′), a field (1), edges (2) and corners (3).
+derivation
+  a = 10% of the least horizontal dimension or 0.4h, whichever is smaller, but not less than 4% of the least dimension or 3 ft. Inward pressure is the same in zones 4 and 5.
+limits
+  - Roofs steeper than 7° (Fig. 30.3-2B and on) are not in the library yet; those roofs show no C&C pressure and the sheet says so.
+  - Overhang C&C zones and the 10% wall reduction for roofs of 10° or less are not taken.
+hand
+  For each zone, GCp from the figure at Ae, then the pressure equation.
 
 book seismic_criteria | Seismic (legacy)
 intro

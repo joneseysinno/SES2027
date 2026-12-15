@@ -50,7 +50,8 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
         (ses_criteria::BUILDING_CRITERIA_ID, "Building criteria"),
         (ses_criteria::SNOW_ID, "Roof snow"),
         (ses_criteria::SEISMIC_BUILDING_ID, "Seismic (building)"),
-        (ses_criteria::WIND_BUILDING_ID, "Wind (building)"),
+        (ses_criteria::WIND_BUILDING_ID, "Wind (MWFRS)"),
+        (ses_criteria::WIND_CC_ID, "Wind (C&C)"),
         (ses_criteria::BUILDING_LOADS_ID, "Building loads"),
     ];
 

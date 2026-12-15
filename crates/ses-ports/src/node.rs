@@ -324,7 +324,7 @@ pub mod spaces {
     // Allocated.
     pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
 
-    // The seismic sheet's story table (ADR 0074): one node per level of a
+    // The seismic sheet's story table (ADR 0075): one node per level of a
     // project (name, height above the base), content-addressed by
     // (project, level id). `story.level` (level, project), attr `order`.
     pub const STORY_LEVEL: SpaceDecl = SpaceDecl::new(67, "story_level");

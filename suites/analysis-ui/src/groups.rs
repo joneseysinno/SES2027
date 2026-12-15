@@ -76,6 +76,7 @@ const PLACES: &[(&str, SheetGroup, bool)] = &[
         SheetGroup::DesignCriteria,
         true,
     ),
+    (ses_criteria::WIND_CC_ID, SheetGroup::DesignCriteria, true),
     (
         ses_criteria::BUILDING_LOADS_ID,
         SheetGroup::DesignCriteria,

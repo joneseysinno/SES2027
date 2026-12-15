@@ -99,6 +99,11 @@ pub mod kinds {
     /// (role `evidence`): a site observation or terrain grid. Dropped when
     /// the number no longer equals what the evidence proposed.
     pub const FROM: &str = "value.from";
+    /// shared value (role `value`) → every part it acts on (role `part`,
+    /// many): one hyperedge per value. A wall pressure on the wall things,
+    /// a roof uplift on the roof thing, so a member check can find the
+    /// loads on the part it checks.
+    pub const ON: &str = "value.on";
     /// project (role `project`) → the adoption bundle it is designed
     /// under (role `bundle`): the frame its criteria resolve in.
     pub const PROJECT_ADOPTS: &str = "project.adopts";
@@ -129,6 +134,7 @@ pub const KINDS: &[Entry] = &[
     e(kinds::CHECKS, Reader::Check, "check record → the library item it verified, and who", true),
     e(kinds::CITES, Reader::Values, "shared value → the provision it comes from, in the owner's frame", true),
     e(kinds::FROM, Reader::Values, "shared value → the fetched evidence it was accepted from", true),
+    e(kinds::ON, Reader::Values, "shared value → the parts it acts on (hyperedge)", true),
     e(kinds::PROJECT_ADOPTS, Reader::Composition, "project → the adoption bundle it is designed under", true),
     e(kinds::CRITERION_OPTION, Reader::Values, "criterion → an option an owner may pick (criteria library)", true),
     e(kinds::PICK_OF, Reader::Values, "a pick → its owner (project); one per criterion", true),

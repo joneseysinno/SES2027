@@ -7,7 +7,7 @@ use serde_json::Value;
 use ses_check::CalcError;
 use ses_criteria::{
     DesignCriteria, BUILDING_CRITERIA_ID, BUILDING_LOADS_ID, evaluate_building_criteria, GEOMETRY_ID, evaluate_geometry, evaluate_wind_building, SEISMIC_BUILDING_ID, evaluate_seismic_building, DESIGN_CRITERIA_VERSION, SEISMIC_ID, SITE_ID, SNOW_ID,
-    WIND_BUILDING_ID, WIND_SITE_ID, evaluate_building_loads, evaluate_design_criteria,
+    WIND_BUILDING_ID, WIND_CC_ID, WIND_SITE_ID, evaluate_wind_cc, evaluate_building_loads, evaluate_design_criteria,
     evaluate_seismic, evaluate_site_sheet, evaluate_snow, evaluate_wind_site,
 };
 
@@ -110,9 +110,17 @@ criteria_calc!(
 criteria_calc!(
     WindBuildingCriteriaCalc,
     WIND_BUILDING_ID,
-    "Wind (building)",
-    "Velocity pressure at each block's mean roof height, MWFRS wind shear by the envelope procedure (Ch. 28) for low-rise blocks and the directional procedure (Ch. 27) otherwise, and components and cladding pressures (Ch. 30), in the adopted ASCE 7 edition.",
+    "Wind (MWFRS)",
+    "Main wind force resisting system in the adopted ASCE 7 edition: velocity pressure at each block's mean roof height, the pressure on each face (walls by side, roof zones) in each wind direction, internal pressure, and wind shear, by the envelope procedure (Ch. 28) for low-rise blocks and the directional procedure (Ch. 27) otherwise. Each pressure and force is linked to the building parts it acts on.",
     evaluate_wind_building
+);
+
+criteria_calc!(
+    WindCcCriteriaCalc,
+    WIND_CC_ID,
+    "Wind (C&C)",
+    "Components and cladding (ASCE 7 Ch. 30, low-rise) in the adopted edition: zone pressures on walls and roofs for wall framing, wall cladding, roof framing and roof cladding, each at its own effective wind area (framing from the parts' spans, 26.2). Each pressure is linked to the walls or roof it acts on.",
+    evaluate_wind_cc
 );
 
 criteria_calc!(
