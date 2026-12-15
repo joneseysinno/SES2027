@@ -403,7 +403,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     };
     let propose = move |_| repropose();
     // Plans of one storey on more than one sheet (an architect's plan and
-    // an engineer's framing plan): one drawing (ADR 0067).
+    // an engineer's framing plan): one drawing (ADR 0068).
     let apart = {
         let mut seen = std::collections::BTreeMap::new();
         for v in scan.views.iter().filter(|v| !is_layout(&v.title)) {

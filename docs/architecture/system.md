@@ -306,7 +306,7 @@ thing per piece at its own pitch; the drafting window draws them member by
 member), and lets walls be added and deleted by hand. ADR 0066 makes the
 structural sheets from what the takeoff built (the drawing), proposes beams
 where joists end with no wall under them, and lets a person draw joists,
-trusses, rafters and beams on a plan. ADR 0067 combines plans of one storey of
+trusses, rafters and beams on a plan. ADR 0068 combines plans of one storey of
 one building, from one PDF or several, into one view (`scan::combine`).
 
 ## What a suite does

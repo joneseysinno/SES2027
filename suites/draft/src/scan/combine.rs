@@ -1,4 +1,4 @@
-//! One drawing from several sheets (ADR 0067): plans of the same storey
+//! One drawing from several sheets (ADR 0068): plans of the same storey
 //! of the same building, from one PDF or several (an architect's floor
 //! plan and an engineer's framing plan), become one plan. What both show
 //! is one find; what only one shows joins it.

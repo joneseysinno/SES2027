@@ -1,4 +1,4 @@
-# 0067 One drawing from several sheets: plans of one storey combine into one plan
+# 0068 One drawing from several sheets: plans of one storey combine into one plan
 
 Status: Proposed 2026-12-15
 Context: aj: "i do not want a different drawing when multiple pdfs are put

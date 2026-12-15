@@ -155,13 +155,16 @@ h3 { margin: 0 0 8px; font-size: 14px; }
   padding-bottom: 12px; border-bottom: 1px solid var(--line); overflow-x: auto;
   flex: none;
 }
+/* An open category menu paints over the stage and is not clipped. */
+.ribbon.ribbon-open { overflow: visible; position: relative; z-index: 20; }
 .ribbon-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .ribbon-label {
   font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--muted);
 }
 .ribbon-links { display: flex; flex-wrap: wrap; gap: 6px; }
 .ribbon-link {
-  display: inline-block; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
   background: #fff; color: var(--text); text-decoration: none; white-space: nowrap; font-size: 13px;
   font: inherit; cursor: pointer; line-height: 1.2;
 }
@@ -169,6 +172,30 @@ h3 { margin: 0 0 8px; font-size: 14px; }
 .ribbon-link.active {
   background: var(--accent); border-color: var(--accent); color: #fff;
 }
+/* Category button: icon, name, chevron. The panel hangs under the button. */
+.ribbon-menu { position: relative; }
+.ribbon-menu > .ribbon-link { position: relative; z-index: 3; }
+.ribbon-chevron { display: inline-block; font-size: 11px; line-height: 1; }
+.ribbon-menu.open .ribbon-chevron { transform: rotate(180deg); }
+.ribbon-menu-backdrop { position: fixed; inset: 0; z-index: 1; }
+.ribbon-menu-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 2;
+  min-width: 220px; max-width: 320px;
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(20, 33, 61, .18); padding: 4px;
+  display: flex; flex-direction: column;
+}
+.ribbon-menu-panel.end { left: auto; right: 0; }
+.ribbon-menu-item {
+  display: block; width: 100%; border: none; background: none; text-align: left;
+  padding: 7px 10px; border-radius: 6px; font: inherit; font-size: 13px;
+  color: var(--text); cursor: pointer;
+}
+.ribbon-menu-item:hover { background: var(--info-tint); color: var(--info-text); }
+.ribbon-menu-item.active,
+.ribbon-menu-item.active:hover { background: var(--accent); color: #fff; }
+.ribbon-menu-item:disabled { opacity: .5; cursor: default; }
+.ribbon-menu-item:disabled:hover { background: none; color: var(--text); }
 /* The slot is the size container. Queries style .stage, a descendant, so
    they are allowed to change its layout. Widths match stage.rs:
    520px per page plus 16px between them. */

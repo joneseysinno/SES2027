@@ -309,7 +309,7 @@ impl DraftService {
         // from (ADR 0059). A failure here does not lose the read.
         self.after_read(scan, bytes);
         self.keep_pdf(p, project, scan, 0, &file, bytes);
-        // Plans of one storey on several sheets: one drawing (ADR 0067).
+        // Plans of one storey on several sheets: one drawing (ADR 0068).
         self.combine_views(p, scan, None)?;
         let version = self.graph.version(&scan)?;
         self.changes.changed(&crate::keys::scan(scan), version);
@@ -396,7 +396,7 @@ impl DraftService {
         self.graph.apply(ops)?;
         drop(_lock);
         self.keep_pdf(p, project, id, files.len() - 1, &file, bytes);
-        // Its plans join the set's plans of the same storeys (ADR 0067).
+        // Its plans join the set's plans of the same storeys (ADR 0068).
         self.combine_views(p, id, None)?;
         let version = self.graph.version(&id)?;
         self.changes.changed(&crate::keys::scan(id), version);
@@ -404,7 +404,7 @@ impl DraftService {
         self.get_scan(p, id)
     }
 
-    /// One drawing from several sheets (ADR 0067): plans of the same
+    /// One drawing from several sheets (ADR 0068): plans of the same
     /// storey of the same building, whichever PDF they came from, become
     /// one view. The floor plan stays and the others join it: a find both
     /// show is one find (the surer reading of its kind wins while it is
@@ -629,7 +629,7 @@ impl DraftService {
                 }
             }
             let line = format!("{} now holds {}: {same_n} finds both show are one, {new_n} only on the other sheets joined it.", if brec.title.is_empty() { &brec.sheet } else { &brec.title }, joined.join(" and "));
-            bview.notes.insert(0, format!("One drawing from several sheets (ADR 0067): {line}"));
+            bview.notes.insert(0, format!("One drawing from several sheets (ADR 0068): {line}"));
             ops.push(Op::put_cbor(*bvn, &bview)?);
             words.push(line);
         }

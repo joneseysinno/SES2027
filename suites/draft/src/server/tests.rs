@@ -1815,7 +1815,7 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     let cad = ses_plan_read::sample::cad_plan_pdf();
     assert!(matches!(w.draft.add_pdf(&dft, id, Some(r.revision - 1), "layers.pdf", &cad), Err(SesError::Conflict(_))));
     let two = w.draft.add_pdf(&dft, id, Some(r.revision), "layers.pdf", &cad).unwrap();
-    // The same plan in both: one drawing (ADR 0067), its walls once.
+    // The same plan in both: one drawing (ADR 0068), its walls once.
     assert_eq!(two.views.len(), 1, "{:?}", two.views.iter().map(|v| (&v.sheet, &v.title)).collect::<Vec<_>>());
     assert!(two.views[0].sheet.contains(" + "), "{}", two.views[0].sheet);
     assert!(two.views[0].file.contains("layers.pdf"), "{}", two.views[0].file);
@@ -1883,7 +1883,7 @@ fn walls_are_added_and_deleted_by_hand() {
 }
 
 /// A real architect's set and its structural set, read one after the
-/// other into one drawing (ADR 0067). The PDFs are a client's, so they are
+/// other into one drawing (ADR 0068). The PDFs are a client's, so they are
 /// not in the repository: `SES_ARCH_PDF=a.pdf SES_STRUCT_PDF=s.pdf cargo
 /// test -p suite-draft --features server -- --ignored arch_and_structural`.
 #[test]
