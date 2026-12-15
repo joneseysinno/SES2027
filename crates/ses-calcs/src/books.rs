@@ -9,16 +9,12 @@ use crate::registry;
 /// Methods without a book yet. Remove a line when its book lands; never
 /// add one (a new calculator ships with its book).
 const PENDING: &[&str] = &[
-    "beam",
     "building_criteria",
     "building_geometry",
     "building_loads",
-    "column",
     "concrete.special_shearwall",
-    "crane_pad_bearing",
     "design_criteria",
     "floor_joist",
-    "foundation",
     "seismic_building",
     "seismic_criteria",
     "site_criteria",
