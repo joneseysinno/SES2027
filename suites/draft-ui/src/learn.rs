@@ -24,13 +24,23 @@ pub(crate) const CSS: &str = r#"
 
 /// The learner's label in words.
 pub(crate) fn label_words(label: &str) -> String {
-    if label == NONE { "not there (reject)".into() } else { label.to_string() }
+    if label == NONE {
+        "not there (reject)".into()
+    } else {
+        label.to_string()
+    }
 }
 
 /// Office, lessons and what to check first. Asks again after every save
 /// of the review (a new `revision`).
 #[component]
-pub(crate) fn LearnPanel(id: NodeRef, revision: u64, can_edit: bool, learned: Signal<Option<LearnedDto>>, on_pick: EventHandler<NodeRef>) -> Element {
+pub(crate) fn LearnPanel(
+    id: NodeRef,
+    revision: u64,
+    can_edit: bool,
+    learned: Signal<Option<LearnedDto>>,
+    on_pick: EventHandler<NodeRef>,
+) -> Element {
     let mut tick = use_signal(|| 0u32);
     let mut rev = use_signal(|| revision);
     if *rev.peek() != revision {
@@ -75,18 +85,40 @@ pub(crate) fn LearnPanel(id: NodeRef, revision: u64, can_edit: bool, learned: Si
     };
     let link2 = link.clone();
     let link3 = link.clone();
-    let mine = d.profile.and_then(|p| list.iter().find(|x| x.id == p)).cloned();
+    let mine = d
+        .profile
+        .and_then(|p| list.iter().find(|x| x.id == p))
+        .cloned();
     let api3 = api.clone();
     let set_ours = move |(pid, on): (NodeRef, bool)| {
         let api = api3.clone();
         action.run(async move {
-            client::edit_profile(&api, pid, &EditProfile { name: None, ours: Some(on) }).await?;
+            client::edit_profile(
+                &api,
+                pid,
+                &EditProfile {
+                    name: None,
+                    ours: Some(on),
+                },
+            )
+            .await?;
             tick += 1;
             Ok(())
         });
     };
-    let hint = d.likely.first().filter(|(p, _, l)| Some(*p) != d.profile && *l >= 0.4).cloned();
-    let first: Vec<LearnedFind> = d.order.iter().filter_map(|f| d.find(*f)).filter(|f| f.doubt >= 0.3).take(8).cloned().collect();
+    let hint = d
+        .likely
+        .first()
+        .filter(|(p, _, l)| Some(*p) != d.profile && *l >= 0.4)
+        .cloned();
+    let first: Vec<LearnedFind> = d
+        .order
+        .iter()
+        .filter_map(|f| d.find(*f))
+        .filter(|f| f.doubt >= 0.3)
+        .take(8)
+        .cloned()
+        .collect();
 
     rsx! {
         div { class: "sc-learn",
@@ -157,7 +189,13 @@ pub(crate) fn LearnPanel(id: NodeRef, revision: u64, can_edit: bool, learned: Si
 pub(crate) fn LearnLine(find: LearnedFind) -> Element {
     let sure = (find.sure * 100.0).round();
     if !find.agrees {
-        let why = find.reasons.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+        let why = find
+            .reasons
+            .iter()
+            .take(2)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join(" ");
         return rsx! { div { class: "sc-learnt differs", "Learnt: {label_words(&find.label)}? ({sure}%) {why}" } };
     }
     match find.reasons.iter().find(|r| r.starts_with("Like ")) {

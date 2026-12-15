@@ -632,7 +632,11 @@ pub fn EngineerInput(
         || has_about;
     let has_graph = usage.is_some() || uses.is_some();
     let chosen = choice.clone().unwrap_or_default();
-    let about_list: Vec<Choice> = if has_about { choices.clone() } else { Vec::new() };
+    let about_list: Vec<Choice> = if has_about {
+        choices.clone()
+    } else {
+        Vec::new()
+    };
     // A dropdown whose only information is what its options mean shows
     // just that list (no "no additional information" line above it).
     let only_choices =

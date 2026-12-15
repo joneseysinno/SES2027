@@ -40,8 +40,8 @@ pub use data::{
 };
 use dioxus::prelude::*;
 pub use doc::{
-    Doc, DocForm, DocSpec, DocStore, QUIET, SaveState, SaveStatus, Stored, provide_doc_store,
-    rebase, use_doc, use_doc_form, use_doc_store,
+    Doc, DocForm, DocSpec, DocStore, QUIET, Resume, SaveState, SaveStatus, Stored,
+    provide_doc_store, rebase, resume_here, use_doc, use_doc_form, use_doc_store,
 };
 pub use expr::SLOPE_UNIT;
 pub use expr::{evaluate as evaluate_expression, format_number};

@@ -54,7 +54,10 @@ pub(super) fn register(pages: &mut Vec<PageSlot>, slot: PageSlot) {
         have.label = slot.label;
         return;
     }
-    let at = pages.iter().position(|p| p.id > slot.id).unwrap_or(pages.len());
+    let at = pages
+        .iter()
+        .position(|p| p.id > slot.id)
+        .unwrap_or(pages.len());
     pages.insert(at, slot);
 }
 
@@ -62,7 +65,12 @@ pub(super) fn register(pages: &mut Vec<PageSlot>, slot: PageSlot) {
 /// document does not list (not drawn yet) keep their place after the ones
 /// it does. Returns true when the order changed.
 pub(super) fn follow_document(pages: &mut Vec<PageSlot>, in_document: &[u64]) -> bool {
-    let rank = |id: u64| in_document.iter().position(|d| *d == id).unwrap_or(usize::MAX);
+    let rank = |id: u64| {
+        in_document
+            .iter()
+            .position(|d| *d == id)
+            .unwrap_or(usize::MAX)
+    };
     let before: Vec<u64> = pages.iter().map(|p| p.id).collect();
     // Stable: pages the document does not list keep creation order.
     pages.sort_by_key(|p| rank(p.id));
@@ -249,7 +257,10 @@ mod tests {
         // A page not drawn yet stays after the drawn ones.
         let mut pages = vec![slot(1, "A"), slot(2, "B"), slot(3, "C")];
         follow_document(&mut pages, &[3, 1]);
-        assert_eq!(pages.iter().map(|p| p.id).collect::<Vec<_>>(), vec![3, 1, 2]);
+        assert_eq!(
+            pages.iter().map(|p| p.id).collect::<Vec<_>>(),
+            vec![3, 1, 2]
+        );
     }
 
     #[test]

@@ -77,7 +77,11 @@ mod tests {
         assert!(is_active_path("/projects/p1", "/projects/p1", &all));
         assert!(is_active_path("/projects/p1/", "/projects/p1", &all));
         assert!(!is_active_path("/projects/p1/tasks", "/projects/p1", &all));
-        assert!(is_active_path("/projects/p1/tasks", "/projects/p1/tasks", &all));
+        assert!(is_active_path(
+            "/projects/p1/tasks",
+            "/projects/p1/tasks",
+            &all
+        ));
         assert!(!is_active_path("/projects/p10", "/projects/p1", &all));
     }
 

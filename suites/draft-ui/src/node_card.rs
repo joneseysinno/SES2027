@@ -143,7 +143,10 @@ pub fn NodeCard(
         return rsx! {};
     };
     let left = format!("left: min({:.0}px, calc(100% - 350px));", ctx.x + 12.0);
-    let top = format!("top: max(8px, min({:.0}px, calc(100% - 420px)));", ctx.y - 10.0);
+    let top = format!(
+        "top: max(8px, min({:.0}px, calc(100% - 420px)));",
+        ctx.y - 10.0
+    );
     let mut crumbs: Vec<(usize, ChainLink)> = chain.iter().cloned().enumerate().collect();
     crumbs.reverse();
     let res = around.read().clone();

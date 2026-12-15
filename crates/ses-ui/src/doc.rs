@@ -199,12 +199,17 @@ where
     /// document is reloaded and the command tried once more at the new
     /// revision, so commands that express intent ("move by 10 mm") land on
     /// top of other people's work.
+    ///
+    /// The command runs in the document store, the scope above the screen.
+    /// Write the screen's own signals from [`resume_here`], not from here.
     pub fn command<F, Fut>(&self, run: F)
     where
         F: Fn(ApiClient, u64) -> Fut + 'static,
         Fut: Future<Output = Result<Stored<T>, ApiError>> + 'static,
     {
-        self.send(Msg::Command(Rc::new(move |api, rev| Box::pin(run(api, rev)))));
+        self.send(Msg::Command(Rc::new(move |api, rev| {
+            Box::pin(run(api, rev))
+        })));
     }
 
     /// True while something is waiting to reach the server.
@@ -253,6 +258,36 @@ where
     fn send(&self, msg: Msg<T>) {
         let _ = self.tx.peek().unbounded_send(msg);
     }
+}
+
+/// A handle from [`resume_here`]. `send` wakes the screen that is waiting.
+#[derive(Clone)]
+pub struct Resume<T> {
+    tx: futures_channel::mpsc::UnboundedSender<T>,
+}
+
+impl<T> Resume<T> {
+    /// Hand `value` to the waiting screen. Does nothing if that screen has closed.
+    pub fn send(&self, value: T) {
+        let _ = self.tx.unbounded_send(value);
+    }
+}
+
+/// Run `update` on the screen that called this, once a [`Doc::command`] sends.
+///
+/// Call it from the event handler, and `send` from the command. The command
+/// runs in the document store, above the screen, so a signal the screen
+/// created cannot be written there: Dioxus drops it with the screen. A 409
+/// retry may send again. Closing the screen cancels the wait, and a command
+/// that returns before sending leaves the screen as it was.
+pub fn resume_here<T: 'static>(mut update: impl FnMut(T) + 'static) -> Resume<T> {
+    let (tx, mut rx) = futures_channel::mpsc::unbounded();
+    spawn(async move {
+        while let Some(value) = rx.next().await {
+            update(value);
+        }
+    });
+    Resume { tx }
 }
 
 /// Every open document, keyed by a string the suite picks
@@ -331,10 +366,8 @@ impl DocStore {
             status: Signal::new_in_scope(SaveState::Loading, self.scope),
             tx: CopyValue::new_in_scope(tx, self.scope),
         };
-        let task = Runtime::current().spawn(
-            self.scope,
-            save_loop(doc, spec(), self.api.clone(), rx),
-        );
+        let task =
+            Runtime::current().spawn(self.scope, save_loop(doc, spec(), self.api.clone(), rx));
         self.tasks.borrow_mut().push(task);
         self.docs.borrow_mut().insert(
             key.to_string(),
@@ -400,7 +433,12 @@ impl DocStore {
     }
 
     fn remote_all(&self) {
-        let all: Vec<_> = self.docs.borrow().values().map(|e| e.remote.clone()).collect();
+        let all: Vec<_> = self
+            .docs
+            .borrow()
+            .values()
+            .map(|e| e.remote.clone())
+            .collect();
         for remote in all {
             remote(u64::MAX);
         }
@@ -562,7 +600,9 @@ where
         ..
     } = doc;
     loop {
-        let Some(sent) = draft.peek().clone() else { return };
+        let Some(sent) = draft.peek().clone() else {
+            return;
+        };
         if base.peek().as_ref() == Some(&sent) {
             if !matches!(*status.peek(), SaveState::Conflict(_)) {
                 status.set(SaveState::Saved);
@@ -648,7 +688,11 @@ where
                 let more = base.peek().as_ref() != Some(&next);
                 draft.set(Some(next));
                 if !matches!(*status.peek(), SaveState::Conflict(_)) {
-                    status.set(if more { SaveState::Dirty } else { SaveState::Saved });
+                    status.set(if more {
+                        SaveState::Dirty
+                    } else {
+                        SaveState::Saved
+                    });
                 }
                 return;
             }
@@ -719,7 +763,11 @@ where
             }
             let more = merged != theirs.doc;
             draft.set(Some(merged));
-            status.set(if more { SaveState::Dirty } else { SaveState::Saved });
+            status.set(if more {
+                SaveState::Dirty
+            } else {
+                SaveState::Saved
+            });
             Some(more)
         }
         Merge::Conflict(mut kept, fields) => {
@@ -884,7 +932,11 @@ fn merge_value(
         }
         return Value::Object(out);
     }
-    conflicts.push(if path.is_empty() { "the document".into() } else { path.to_string() });
+    conflicts.push(if path.is_empty() {
+        "the document".into()
+    } else {
+        path.to_string()
+    });
     m.clone()
 }
 
@@ -901,7 +953,11 @@ mod tests {
     }
 
     fn s(a: &str, w: f64, sn: f64) -> Site {
-        Site { address: a.into(), wind: w, snow: sn }
+        Site {
+            address: a.into(),
+            wind: w,
+            snow: sn,
+        }
     }
 
     #[test]

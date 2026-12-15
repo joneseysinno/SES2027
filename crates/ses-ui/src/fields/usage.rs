@@ -13,8 +13,8 @@
 //! it under the same button (ADR 0062).
 
 use dioxus::prelude::*;
-pub use ses_ports::describe::UseNode;
 use ses_ports::describe::Tone;
+pub use ses_ports::describe::UseNode;
 
 /// Where one input goes.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -31,7 +31,10 @@ pub struct InputUse {
 
 impl InputUse {
     pub fn is_empty(&self) -> bool {
-        self.steps.is_empty() && self.checks.is_empty() && self.clauses.is_empty() && self.pictures.is_empty()
+        self.steps.is_empty()
+            && self.checks.is_empty()
+            && self.clauses.is_empty()
+            && self.pictures.is_empty()
     }
 }
 
@@ -83,7 +86,11 @@ fn fit(s: &str, max: usize) -> String {
 }
 
 fn pct(r: f64) -> String {
-    if r.is_finite() && r < 1e98 { format!("{:.0}%", r * 100.0) } else { "—".into() }
+    if r.is_finite() && r < 1e98 {
+        format!("{:.0}%", r * 100.0)
+    } else {
+        "—".into()
+    }
 }
 
 /// The graph and, under it, each step's equations.
@@ -116,13 +123,27 @@ pub fn UsagePanel(usage: InputUse) -> Element {
         .iter()
         .enumerate()
         .take(MAX_STEPS)
-        .map(|(k, s)| (fit(&format!("{} {}", s.n, s.title), 52), String::new(), Some(k)))
+        .map(|(k, s)| {
+            (
+                fit(&format!("{} {}", s.n, s.title), 52),
+                String::new(),
+                Some(k),
+            )
+        })
         .collect();
     if usage.steps.len() > MAX_STEPS {
-        steps.push((format!("and {} more steps", usage.steps.len() - MAX_STEPS), String::new(), None));
+        steps.push((
+            format!("and {} more steps", usage.steps.len() - MAX_STEPS),
+            String::new(),
+            None,
+        ));
     }
     let lanes: Vec<Lane> = vec![
-        Lane { name: "Steps", class: "step", items: steps },
+        Lane {
+            name: "Steps",
+            class: "step",
+            items: steps,
+        },
         Lane {
             name: "Checks",
             class: "check",
@@ -131,19 +152,31 @@ pub fn UsagePanel(usage: InputUse) -> Element {
                 .iter()
                 .map(|c| {
                     let r = c.ratio.map(pct).unwrap_or_else(|| "—".into());
-                    (fit(&format!("{}  {r}", c.label), 52), if c.ok { String::new() } else { " bad".into() }, None)
+                    (
+                        fit(&format!("{}  {r}", c.label), 52),
+                        if c.ok { String::new() } else { " bad".into() },
+                        None,
+                    )
                 })
                 .collect(),
         },
         Lane {
             name: "Code",
             class: "ref",
-            items: usage.clauses.iter().map(|c| (fit(c, 52), String::new(), None)).collect(),
+            items: usage
+                .clauses
+                .iter()
+                .map(|c| (fit(c, 52), String::new(), None))
+                .collect(),
         },
         Lane {
             name: "Pictures",
             class: "pic",
-            items: usage.pictures.iter().map(|c| (fit(c, 52), String::new(), None)).collect(),
+            items: usage
+                .pictures
+                .iter()
+                .map(|c| (fit(c, 52), String::new(), None))
+                .collect(),
         },
     ]
     .into_iter()
@@ -155,7 +188,11 @@ pub fn UsagePanel(usage: InputUse) -> Element {
     let mid = |y: f64| y + h / 2.0;
     let curve = |ax: f64, ay: f64, bx: f64, by: f64| {
         let c = (bx - ax) * 0.5;
-        format!("M{ax:.1},{ay:.1} C{:.1},{ay:.1} {:.1},{by:.1} {bx:.1},{by:.1}", ax + c, bx - c)
+        format!(
+            "M{ax:.1},{ay:.1} C{:.1},{ay:.1} {:.1},{by:.1} {bx:.1},{by:.1}",
+            ax + c,
+            bx - c
+        )
     };
 
     let mut nodes: Vec<Element> = Vec::new();
@@ -175,7 +212,12 @@ pub fn UsagePanel(usage: InputUse) -> Element {
         for (k, (text, extra, step)) in lane.items.iter().enumerate() {
             let ny = y + k as f64 * row;
             edges.push(curve(x1 + w1, mid(ly), x2, mid(ny)));
-            let cls = format!("n {}{}{}", lane.class, extra, if step.is_some() { " pick" } else { "" });
+            let cls = format!(
+                "n {}{}{}",
+                lane.class,
+                extra,
+                if step.is_some() { " pick" } else { "" }
+            );
             let step = *step;
             nodes.push(rsx! {
                 g {
@@ -194,11 +236,26 @@ pub fn UsagePanel(usage: InputUse) -> Element {
         y += n * row;
     }
     let name = fit(&usage.name, 21);
-    let where_head = if usage.group.is_empty() { "Where".to_string() } else { format!("Where (input in the {} pod)", usage.group) };
+    let where_head = if usage.group.is_empty() {
+        "Where".to_string()
+    } else {
+        format!("Where (input in the {} pod)", usage.group)
+    };
     let width = x2 + w2 + 4.0;
     let shown: Vec<(usize, UseStep)> = match picked() {
-        Some(k) => usage.steps.get(k).cloned().map(|s| vec![(k, s)]).unwrap_or_default(),
-        None => usage.steps.iter().cloned().enumerate().take(MAX_STEPS).collect(),
+        Some(k) => usage
+            .steps
+            .get(k)
+            .cloned()
+            .map(|s| vec![(k, s)])
+            .unwrap_or_default(),
+        None => usage
+            .steps
+            .iter()
+            .cloned()
+            .enumerate()
+            .take(MAX_STEPS)
+            .collect(),
     };
 
     rsx! {

@@ -9,10 +9,16 @@
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{Badge, Banner, Button, Commands, DocSpec, Pod, Stored, Tone, use_action, use_api, use_doc, use_get};
+use ses_ui::{
+    Badge, Banner, Button, Commands, DocSpec, Pod, Stored, Tone, resume_here, use_action, use_api,
+    use_doc, use_get,
+};
 use suite_draft::client;
+use suite_draft::scan::{
+    AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
+    ScanViewDto, SheetSvg, Status, is_layout,
+};
 use suite_draft::scan::{frame, pieces};
-use suite_draft::scan::{AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary, ScanViewDto, SheetSvg, Status, is_layout};
 
 const CSS: &str = r#"
 .sc-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; font-size: 12px; }
@@ -73,11 +79,17 @@ pub(crate) fn spec(id: NodeRef) -> DocSpec<ScanReview> {
     DocSpec::new(
         move |api| async move {
             let r = client::get_review(&api, id).await?;
-            Ok(Stored { revision: r.revision, doc: r.review })
+            Ok(Stored {
+                revision: r.revision,
+                doc: r.review,
+            })
         },
         move |api, d: ScanReview, rev| async move {
             let r = client::save_review(&api, id, rev, &d).await?;
-            Ok(Stored { revision: r.revision, doc: r.review })
+            Ok(Stored {
+                revision: r.revision,
+                doc: r.review,
+            })
         },
     )
 }
@@ -115,11 +127,28 @@ pub fn ScanDrawings(project: String) -> Element {
             let mut id = None;
             for file in files {
                 let fname = file.name();
-                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
+                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError {
+                    status: 0,
+                    message: format!("Could not read {fname}: {e}"),
+                })?;
                 match id {
                     None => {
-                        let set = if name.peek().trim().is_empty() { fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string() } else { name.peek().clone() };
-                        let dto = client::create_scan_from(&api, *pid_sig.peek(), &set, &fname, bytes.to_vec()).await?;
+                        let set = if name.peek().trim().is_empty() {
+                            fname
+                                .trim_end_matches(".pdf")
+                                .trim_end_matches(".PDF")
+                                .to_string()
+                        } else {
+                            name.peek().clone()
+                        };
+                        let dto = client::create_scan_from(
+                            &api,
+                            *pid_sig.peek(),
+                            &set,
+                            &fname,
+                            bytes.to_vec(),
+                        )
+                        .await?;
                         id = Some(dto.summary.id);
                     }
                     Some(i) => {
@@ -139,7 +168,9 @@ pub fn ScanDrawings(project: String) -> Element {
         Some(Ok(v)) => v.clone(),
         _ => Vec::new(),
     };
-    let current = open().filter(|o| sets.iter().any(|s| s.id == *o)).or_else(|| sets.first().map(|s| s.id));
+    let current = open()
+        .filter(|o| sets.iter().any(|s| s.id == *o))
+        .or_else(|| sets.first().map(|s| s.id));
 
     rsx! {
         style { {CSS} }
@@ -210,7 +241,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     };
     let scan = scan.clone();
     let Some(doc) = doc else { return rsx! {} };
-    let Some(review) = doc.get() else { return rsx! { p { class: "muted", "Loading the review..." } } };
+    let Some(review) = doc.get() else {
+        return rsx! { p { class: "muted", "Loading the review..." } };
+    };
     let kinds: Vec<KindChoice> = match &*kinds.read() {
         Some(Ok(k)) => k.clone(),
         _ => Vec::new(),
@@ -225,10 +258,19 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     // plan the roof framing plan. The proposed framing those walls hold up
     // is drawn on it, moved into the plan's own frame.
     let storeys = frame::storeys(&scan.views, &review, &scan.facts);
-    let here = if is_layout(&view.title) { None } else { storeys.iter().position(|s| s.title == view.title) };
+    let here = if is_layout(&view.title) {
+        None
+    } else {
+        storeys.iter().position(|s| s.title == view.title)
+    };
     let lifted: Vec<NodeRef> = match (here, scan.views.iter().find(|v| is_layout(&v.title))) {
         (Some(k), Some(l)) => {
-            let above: Vec<FindDto> = l.finds.iter().filter(|f| f.prop("plan").and_then(|p| frame::carried_by(&storeys, p)) == Some(k)).cloned().collect();
+            let above: Vec<FindDto> = l
+                .finds
+                .iter()
+                .filter(|f| f.prop("plan").and_then(|p| frame::carried_by(&storeys, p)) == Some(k))
+                .cloned()
+                .collect();
             let ids = above.iter().map(|f| f.id).collect();
             view.finds.extend(above);
             ids
@@ -236,8 +278,16 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         _ => Vec::new(),
     };
     let total = review.finds.len();
-    let checked = review.finds.iter().filter(|f| f.status == Status::Confirmed).count();
-    let unchecked = review.finds.iter().filter(|f| f.status == Status::Unchecked).count();
+    let checked = review
+        .finds
+        .iter()
+        .filter(|f| f.status == Status::Confirmed)
+        .count();
+    let unchecked = review
+        .finds
+        .iter()
+        .filter(|f| f.status == Status::Unchecked)
+        .count();
     let can_edit = scan.can_edit;
 
     let set_pick = move |f: NodeRef, change: Box<dyn FnOnce(&mut FindPick)>| {
@@ -257,8 +307,15 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         }
         doc.flush();
         reading.set(true);
+        // The command runs in the document store. These signals belong to
+        // this screen, so the update comes back here (see `resume_here`).
+        let done = resume_here(move |_: ()| {
+            reading.set(false);
+            refresh += 1;
+        });
         doc.command(move |api, rev| {
             let files = files.clone();
+            let done = done.clone();
             async move {
                 let mut version = Some(rev);
                 let mut out = Ok(());
@@ -267,21 +324,28 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     let bytes = match file.read_bytes().await {
                         Ok(b) => b,
                         Err(e) => {
-                            out = Err(ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") });
+                            out = Err(ses_ui::ApiError {
+                                status: 0,
+                                message: format!("Could not read {fname}: {e}"),
+                            });
                             break;
                         }
                     };
-                    if let Err(e) = client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec()).await {
+                    if let Err(e) =
+                        client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec()).await
+                    {
                         out = Err(e);
                         break;
                     }
                 }
-                reading.set(false);
-                refresh += 1;
+                done.send(());
                 on_changed.call(());
                 out?;
                 let r = client::get_review(&api, id).await?;
-                Ok(Stored { revision: r.revision, doc: r.review })
+                Ok(Stored {
+                    revision: r.revision,
+                    doc: r.review,
+                })
             }
         });
     };
@@ -298,30 +362,52 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let check_view = move |_| {
         let ids = view_ids.clone();
         doc.edit(move |r: &mut ScanReview| {
-            for p in r.finds.iter_mut().filter(|p| p.status == Status::Unchecked && ids.contains(&p.id)) {
+            for p in r
+                .finds
+                .iter_mut()
+                .filter(|p| p.status == Status::Unchecked && ids.contains(&p.id))
+            {
                 p.status = Status::Confirmed;
             }
         });
     };
     let repropose = move || {
         doc.flush();
-        doc.command(move |api, rev| async move {
-            let b = client::frame_scan(&api, id, rev).await?;
-            notes.set(b.notes.clone());
+        let done = resume_here(move |n: Vec<String>| {
+            notes.set(n);
             refresh += 1;
-            on_changed.call(());
-            Ok(Stored { revision: b.review.revision, doc: b.review.review })
+        });
+        doc.command(move |api, rev| {
+            let done = done.clone();
+            async move {
+                let b = client::frame_scan(&api, id, rev).await?;
+                done.send(b.notes.clone());
+                on_changed.call(());
+                Ok(Stored {
+                    revision: b.review.revision,
+                    doc: b.review.review,
+                })
+            }
         });
     };
     let propose = move |_| repropose();
     let build = move |_| {
         doc.flush();
-        doc.command(move |api, rev| async move {
-            let b = client::build_scan(&api, id, rev).await?;
-            notes.set(b.notes.clone());
+        let done = resume_here(move |n: Vec<String>| {
+            notes.set(n);
             refresh += 1;
-            on_changed.call(());
-            Ok(Stored { revision: b.review.revision, doc: b.review.review })
+        });
+        doc.command(move |api, rev| {
+            let done = done.clone();
+            async move {
+                let b = client::build_scan(&api, id, rev).await?;
+                done.send(b.notes.clone());
+                on_changed.call(());
+                Ok(Stored {
+                    revision: b.review.revision,
+                    doc: b.review.review,
+                })
+            }
         });
     };
     // A find's new shape: one box is a move; several are pieces (ADR 0058).
@@ -331,7 +417,12 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             Box::new(move |p: &mut FindPick| {
                 p.set.retain(|(k, _)| k != "pieces");
                 let b = pieces::bounds(&ps);
-                p.moved = Some(FindShape::Rect { x0: b[0], y0: b[1], x1: b[2], y1: b[3] });
+                p.moved = Some(FindShape::Rect {
+                    x0: b[0],
+                    y0: b[1],
+                    x1: b[2],
+                    y1: b[3],
+                });
                 if ps.len() > 1 {
                     p.set.push(("pieces".into(), pieces::format_pieces(&ps)));
                 } else {
@@ -345,12 +436,27 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     // Each wall's roles as the proposal sees them: your ticks, else the
     // reader's guess.
     let roles_of = frame::wall_roles(&scan.views, &review, &scan.facts);
-    let finds: Vec<(FindDto, FindPick)> = view.finds.iter().filter_map(|f| pick_of(f.id).map(|p| (f.clone(), p))).collect();
-    let learn_views: Vec<Vec<NodeRef>> = scan.views.iter().map(|v| v.finds.iter().map(|f| f.id).collect()).collect();
-    let shown: Vec<(FindDto, FindPick)> = finds.iter().filter(|(_, p)| !only_unchecked() || p.status == Status::Unchecked).cloned().collect();
-    let sel: Option<(FindDto, FindPick)> = picked().and_then(|id| finds.iter().find(|(f, _)| f.id == id).cloned());
+    let finds: Vec<(FindDto, FindPick)> = view
+        .finds
+        .iter()
+        .filter_map(|f| pick_of(f.id).map(|p| (f.clone(), p)))
+        .collect();
+    let learn_views: Vec<Vec<NodeRef>> = scan
+        .views
+        .iter()
+        .map(|v| v.finds.iter().map(|f| f.id).collect())
+        .collect();
+    let shown: Vec<(FindDto, FindPick)> = finds
+        .iter()
+        .filter(|(_, p)| !only_unchecked() || p.status == Status::Unchecked)
+        .cloned()
+        .collect();
+    let sel: Option<(FindDto, FindPick)> =
+        picked().and_then(|id| finds.iter().find(|(f, _)| f.id == id).cloned());
     let notes_now = notes();
-    let note_count = notes_now.len() + view.notes.len() + usize::from(!scan.facts.levels.is_empty() || !scan.facts.notes.is_empty());
+    let note_count = notes_now.len()
+        + view.notes.len()
+        + usize::from(!scan.facts.levels.is_empty() || !scan.facts.notes.is_empty());
 
     rsx! {
         div { class: "sc-head",
@@ -422,15 +528,20 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id,
                         on_add: move |add: AddFind| {
                             doc.flush();
+                            let done = resume_here(move |new_id: Option<NodeRef>| {
+                                if let Some(new_id) = new_id {
+                                    picked.set(Some(new_id));
+                                }
+                                refresh += 1;
+                            });
                             doc.command(move |api, rev| {
                                 let add = add.clone();
+                                let done = done.clone();
                                 async move {
                                 let before: Vec<NodeRef> = doc.get().map(|r| r.finds.iter().map(|p| p.id).collect()).unwrap_or_default();
                                 let r = client::add_find(&api, id, rev, &add).await?;
-                                if let Some(new) = r.review.finds.iter().find(|p| !before.contains(&p.id)) {
-                                    picked.set(Some(new.id));
-                                }
-                                refresh += 1;
+                                let new_id = r.review.finds.iter().find(|p| !before.contains(&p.id)).map(|p| p.id);
+                                done.send(new_id);
                                 Ok(Stored { revision: r.revision, doc: r.review })
                                 }
                             });
@@ -499,7 +610,19 @@ fn files_line(scan: &ScanDto) -> String {
     let each: Vec<String> = scan
         .files
         .iter()
-        .map(|f| format!("{} ({} page{}{})", f.name, f.pages, if f.pages == 1 { "" } else { "s" }, if f.doc.is_some() { ", in the project's files" } else { "" }))
+        .map(|f| {
+            format!(
+                "{} ({} page{}{})",
+                f.name,
+                f.pages,
+                if f.pages == 1 { "" } else { "s" },
+                if f.doc.is_some() {
+                    ", in the project's files"
+                } else {
+                    ""
+                }
+            )
+        })
         .collect();
     format!("Read from {}.", each.join(", "))
 }
@@ -511,7 +634,10 @@ fn facts_line(scan: &ScanDto) -> String {
     let mut parts = Vec::new();
     let floors = f.floors();
     if !floors.is_empty() {
-        parts.push(format!("Finish floors {}", floors.iter().map(|v| ft(*v)).collect::<Vec<_>>().join(", ")));
+        parts.push(format!(
+            "Finish floors {}",
+            floors.iter().map(|v| ft(*v)).collect::<Vec<_>>().join(", ")
+        ));
     }
     if let Some(t) = f.named(&["T.O. FOOTING", "T.O. FTG"]).first() {
         parts.push(format!("top of footing {}", ft(t.0)));
@@ -519,15 +645,26 @@ fn facts_line(scan: &ScanDto) -> String {
     if let Some(p) = f.main_pitch() {
         parts.push(format!("main roof {p}:12"));
     }
-    let mut seen: Vec<String> = f.roofs.iter().map(|r| format!("{}:12 up to {}", r.pitch, ft(r.high))).collect();
+    let mut seen: Vec<String> = f
+        .roofs
+        .iter()
+        .map(|r| format!("{}:12 up to {}", r.pitch, ft(r.high)))
+        .collect();
     seen.dedup();
     if !seen.is_empty() {
         parts.push(format!("roof slopes on the elevations {}", seen.join(", ")));
     }
     if !f.notes.is_empty() {
-        parts.push(format!("{} framing notes ({} reviewer markups)", f.notes.len(), f.notes.iter().filter(|n| n.markup).count()));
+        parts.push(format!(
+            "{} framing notes ({} reviewer markups)",
+            f.notes.len(),
+            f.notes.iter().filter(|n| n.markup).count()
+        ));
     }
-    format!("Read off the elevations and sections: {}.", parts.join("; "))
+    format!(
+        "Read off the elevations and sections: {}.",
+        parts.join("; ")
+    )
 }
 
 /// The structural sheets drawn from the set as checked (ADR 0052).
@@ -560,20 +697,34 @@ fn view_label(v: &ScanViewDto, st: &[frame::FrameStorey]) -> String {
     if is_layout(&v.title) {
         return "All proposed structure".into();
     }
-    let title = if v.title.is_empty() { format!("Plan on page {}", v.page) } else { v.title.clone() };
+    let title = if v.title.is_empty() {
+        format!("Plan on page {}", v.page)
+    } else {
+        v.title.clone()
+    };
     // What this plan is, structurally: the framing its walls hold up.
     let carries = match st.iter().position(|s| s.title == v.title) {
-        Some(k) if k + 1 < st.len() => format!(" = {} framing", short_title(&frame::floor_name(st, k + 1))),
+        Some(k) if k + 1 < st.len() => {
+            format!(" = {} framing", short_title(&frame::floor_name(st, k + 1)))
+        }
         Some(_) => " = roof framing".to_string(),
         None => String::new(),
     };
-    format!("{} {}{}{}", v.sheet, short_title(&title), carries, if v.source == "scan" { " (scan)" } else { "" })
+    format!(
+        "{} {}{}{}",
+        v.sheet,
+        short_title(&title),
+        carries,
+        if v.source == "scan" { " (scan)" } else { "" }
+    )
 }
 
 /// "SECOND FLOOR PLAN (1760 S.F.)" -> "SECOND FLOOR".
 fn short_title(t: &str) -> String {
     let t = t.split('(').next().unwrap_or(t).trim();
-    t.trim_end_matches(" PLAN").trim_end_matches(" Plan").to_string()
+    t.trim_end_matches(" PLAN")
+        .trim_end_matches(" Plan")
+        .to_string()
 }
 
 /// Tools for the selected find, over the drawing: split an outline or a
@@ -604,28 +755,55 @@ fn SelTools(
     let at = piece.min(n.saturating_sub(1));
     let roof = find.prop("pitch").is_some();
     let outline = matches!(pick.kind.as_str(), "floor" | "foundation" | "roof");
-    let own = find.prop("pitch").and_then(|v| v.parse::<f64>().ok()).or(facts_pitch);
+    let own = find
+        .prop("pitch")
+        .and_then(|v| v.parse::<f64>().ok())
+        .or(facts_pitch);
     let mut pitches = pieces::pitches_of(Some(&pick));
     pitches.resize(n, None);
-    let words = if outline { pieces::shape_words(&ps, 0.0) } else { Vec::new() };
+    let words = if outline {
+        pieces::shape_words(&ps, 0.0)
+    } else {
+        Vec::new()
+    };
     let changed = pick.moved.is_some() || pick.value("pieces").is_some();
     // Openings a person adds: in the selected wall at its middle, 3 ft
     // wide, or in the selected floor's middle piece, 4 x 4 ft.
-    let wall_line = match (pick.kind.as_str(), pick.moved.clone().unwrap_or_else(|| find.shape.clone())) {
-        ("wall" | "support/stem-wall", FindShape::Line { a, b, width }) if pick.status != Status::Rejected => Some((a, b, width)),
+    let wall_line = match (
+        pick.kind.as_str(),
+        pick.moved.clone().unwrap_or_else(|| find.shape.clone()),
+    ) {
+        ("wall" | "support/stem-wall", FindShape::Line { a, b, width })
+            if pick.status != Status::Rejected =>
+        {
+            Some((a, b, width))
+        }
         _ => None,
     };
-    let floor_at = (matches!(pick.kind.as_str(), "floor" | "foundation") && pick.status != Status::Rejected).then(|| {
-        let r = ps.get(at).copied().unwrap_or(ps[0]);
-        [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0]
-    });
+    let floor_at = (matches!(pick.kind.as_str(), "floor" | "foundation")
+        && pick.status != Status::Rejected)
+        .then(|| {
+            let r = ps.get(at).copied().unwrap_or(ps[0]);
+            [(r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0]
+        });
     let add_in_wall = move |kind: &'static str| {
         if let Some((a, b, width)) = wall_line {
-            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
+            let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2))
+                .sqrt()
+                .max(1e-9);
             let (ux, uy) = ((b[0] - a[0]) / len, (b[1] - a[1]) / len);
             let half = 1.5_f64.min(len / 2.0 - 0.25).max(0.5);
             let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-            on_add.call(AddFind { view: view_id, kind: kind.into(), host: Some(id), shape: FindShape::Line { a: [m[0] - ux * half, m[1] - uy * half], b: [m[0] + ux * half, m[1] + uy * half], width } });
+            on_add.call(AddFind {
+                view: view_id,
+                kind: kind.into(),
+                host: Some(id),
+                shape: FindShape::Line {
+                    a: [m[0] - ux * half, m[1] - uy * half],
+                    b: [m[0] + ux * half, m[1] + uy * half],
+                    width,
+                },
+            });
         }
     };
     let (find_s, pick_s) = (find.clone(), pick.clone());
@@ -709,21 +887,40 @@ fn FindRow(
         _ => "sc-row",
     };
     let sure = (find.confidence * 100.0).round() as i64;
-    let tone = if find.confidence >= 0.8 { Tone::Ok } else if find.confidence >= 0.6 { Tone::Info } else { Tone::Warn };
+    let tone = if find.confidence >= 0.8 {
+        Tone::Ok
+    } else if find.confidence >= 0.6 {
+        Tone::Info
+    } else {
+        Tone::Warn
+    };
     let id = find.id;
     let mut options = kinds.clone();
     if !options.iter().any(|k| k.path == pick.kind) {
-        options.insert(0, KindChoice { path: pick.kind.clone(), name: pick.kind.clone() });
+        options.insert(
+            0,
+            KindChoice {
+                path: pick.kind.clone(),
+                name: pick.kind.clone(),
+            },
+        );
     }
     let changed = pick.kind != find.proposed;
-    let is_wall = (pick.kind == "wall" || pick.kind == "support/stem-wall") && pick.status != Status::Rejected;
+    let is_wall = (pick.kind == "wall" || pick.kind == "support/stem-wall")
+        && pick.status != Status::Rejected;
     let (now, roles_why) = roles.clone().unwrap_or_default();
     let said = pick.roles.is_some();
     let typed: Vec<(&'static str, &'static str, Option<f64>)> = ["eave_ft", "rake_ft"]
         .iter()
         .zip(["Eave overhang", "Rake overhang"])
         .filter(|(k, _)| find.prop(k).is_some())
-        .map(|(k, l)| (*k, l, pick.value(k).or(find.prop(k)).and_then(|v| v.parse().ok())))
+        .map(|(k, l)| {
+            (
+                *k,
+                l,
+                pick.value(k).or(find.prop(k)).and_then(|v| v.parse().ok()),
+            )
+        })
         .collect();
     let moved = pick.moved.is_some() || pick.value("pieces").is_some();
     rsx! {
@@ -825,7 +1022,17 @@ struct Drag {
 /// lines across that axis, and the ends, faces and sides of other finds
 /// (and of this find's other pieces), all within `band` the other way.
 #[allow(clippy::too_many_arguments)]
-fn snap_to(view: &ScanViewDto, others: &[(NodeRef, Geom)], me: NodeRef, mine: &[[f64; 4]], skip: Option<usize>, axis_x: bool, band: (f64, f64), want: f64, tol: f64) -> (f64, bool) {
+fn snap_to(
+    view: &ScanViewDto,
+    others: &[(NodeRef, Geom)],
+    me: NodeRef,
+    mine: &[[f64; 4]],
+    skip: Option<usize>,
+    axis_x: bool,
+    band: (f64, f64),
+    want: f64,
+    tol: f64,
+) -> (f64, bool) {
     let mut best: Option<(f64, f64)> = None;
     let mut take = |c: f64| {
         let d = (c - want).abs();
@@ -873,7 +1080,11 @@ fn snap_to(view: &ScanViewDto, others: &[(NodeRef, Geom)], me: NodeRef, mine: &[
                     }
                 } else {
                     // Across: its centerline and faces, if it reaches.
-                    let (c, s0, s1) = if axis_x { (a[0], a[1], b[1]) } else { (a[1], a[0], b[0]) };
+                    let (c, s0, s1) = if axis_x {
+                        (a[0], a[1], b[1])
+                    } else {
+                        (a[1], a[0], b[0])
+                    };
                     if overlaps(s0, s1) {
                         for v in [c, c - w / 2.0, c + w / 2.0] {
                             take(v);
@@ -895,8 +1106,17 @@ fn snap_to(view: &ScanViewDto, others: &[(NodeRef, Geom)], me: NodeRef, mine: &[
 }
 
 /// The new shape for pointer `p` (plan ft) dragging `d`.
-fn dragged(view: &ScanViewDto, others: &[(NodeRef, Geom)], d: &Drag, p: [f64; 2], tol: f64) -> (Geom, bool) {
-    let snap = |mine: &[[f64; 4]], skip: Option<usize>, axis_x: bool, band: (f64, f64), want: f64| snap_to(view, others, d.id, mine, skip, axis_x, band, want, tol);
+fn dragged(
+    view: &ScanViewDto,
+    others: &[(NodeRef, Geom)],
+    d: &Drag,
+    p: [f64; 2],
+    tol: f64,
+) -> (Geom, bool) {
+    let snap =
+        |mine: &[[f64; 4]], skip: Option<usize>, axis_x: bool, band: (f64, f64), want: f64| {
+            snap_to(view, others, d.id, mine, skip, axis_x, band, want, tol)
+        };
     match (&d.start, d.grip) {
         (Geom::Line(a, b, w), Grip::End(end)) => {
             let runs_x = (a[1] - b[1]).abs() < 1e-6;
@@ -905,7 +1125,11 @@ fn dragged(view: &ScanViewDto, others: &[(NodeRef, Geom)], d: &Drag, p: [f64; 2]
             let (s, ok) = snap(&[], None, runs_x, (at - w / 2.0, at + w / 2.0), want);
             let q = if runs_x { [s, at] } else { [at, s] };
             let (mut a, mut b) = (*a, *b);
-            if end == 0 { a = q } else { b = q }
+            if end == 0 {
+                a = q
+            } else {
+                b = q
+            }
             if ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt() < 0.5 {
                 return (d.now.clone(), d.snapped);
             }
@@ -917,13 +1141,30 @@ fn dragged(view: &ScanViewDto, others: &[(NodeRef, Geom)], d: &Drag, p: [f64; 2]
             let runs_x = (a[1] - b[1]).abs() < 1e-6;
             let (a1, b1) = ([a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy]);
             // Across the run: its line snaps; along: its first end snaps.
-            let (at, ok1) = if runs_x { snap(&[], None, false, (a1[0], b1[0]), a1[1]) } else { snap(&[], None, true, (a1[1], b1[1]), a1[0]) };
-            let (s, ok2) = if runs_x { snap(&[], None, true, (at - w / 2.0, at + w / 2.0), a1[0]) } else { snap(&[], None, false, (at - w / 2.0, at + w / 2.0), a1[1]) };
-            let (ex, ey) = if runs_x { (s - a1[0], at - a1[1]) } else { (at - a1[0], s - a1[1]) };
-            (Geom::Line([a1[0] + ex, a1[1] + ey], [b1[0] + ex, b1[1] + ey], *w), ok1 || ok2)
+            let (at, ok1) = if runs_x {
+                snap(&[], None, false, (a1[0], b1[0]), a1[1])
+            } else {
+                snap(&[], None, true, (a1[1], b1[1]), a1[0])
+            };
+            let (s, ok2) = if runs_x {
+                snap(&[], None, true, (at - w / 2.0, at + w / 2.0), a1[0])
+            } else {
+                snap(&[], None, false, (at - w / 2.0, at + w / 2.0), a1[1])
+            };
+            let (ex, ey) = if runs_x {
+                (s - a1[0], at - a1[1])
+            } else {
+                (at - a1[0], s - a1[1])
+            };
+            (
+                Geom::Line([a1[0] + ex, a1[1] + ey], [b1[0] + ex, b1[1] + ey], *w),
+                ok1 || ok2,
+            )
         }
         (Geom::Pieces(ps), Grip::Side(i, side)) => {
-            let Some(r) = ps.get(i).copied() else { return (d.now.clone(), false) };
+            let Some(r) = ps.get(i).copied() else {
+                return (d.now.clone(), false);
+            };
             let axis_x = side % 2 == 0;
             let band = if axis_x { (r[1], r[3]) } else { (r[0], r[2]) };
             let (v, ok) = snap(ps, Some(i), axis_x, band, if axis_x { p[0] } else { p[1] });
@@ -937,17 +1178,30 @@ fn dragged(view: &ScanViewDto, others: &[(NodeRef, Geom)], d: &Drag, p: [f64; 2]
             (Geom::Pieces(out), ok)
         }
         (Geom::Pieces(ps), Grip::Piece(i)) => {
-            let Some(r) = ps.get(i).copied() else { return (d.now.clone(), false) };
+            let Some(r) = ps.get(i).copied() else {
+                return (d.now.clone(), false);
+            };
             let g = d.grab.unwrap_or(p);
             let (dx, dy) = (p[0] - g[0], p[1] - g[1]);
             let r1 = [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy];
             let (x0, okx) = snap(ps, Some(i), true, (r1[1], r1[3]), r1[0]);
-            let ex = if okx { x0 - r1[0] } else { snap(ps, Some(i), true, (r1[1], r1[3]), r1[2]).0 - r1[2] };
+            let ex = if okx {
+                x0 - r1[0]
+            } else {
+                snap(ps, Some(i), true, (r1[1], r1[3]), r1[2]).0 - r1[2]
+            };
             let (y0, oky) = snap(ps, Some(i), false, (r1[0], r1[2]), r1[1]);
-            let ey = if oky { y0 - r1[1] } else { snap(ps, Some(i), false, (r1[0], r1[2]), r1[3]).0 - r1[3] };
+            let ey = if oky {
+                y0 - r1[1]
+            } else {
+                snap(ps, Some(i), false, (r1[0], r1[2]), r1[3]).0 - r1[3]
+            };
             let mut out = ps.clone();
             out[i] = [r1[0] + ex, r1[1] + ey, r1[2] + ex, r1[3] + ey];
-            (Geom::Pieces(out), okx || oky || ex.abs() > 1e-9 || ey.abs() > 1e-9)
+            (
+                Geom::Pieces(out),
+                okx || oky || ex.abs() > 1e-9 || ey.abs() > 1e-9,
+            )
         }
         _ => (d.now.clone(), false),
     }
@@ -981,7 +1235,11 @@ fn PlanPicture(
         let (dx, dy) = (-off[0] * sign, -off[1] * sign);
         match g {
             Geom::Line(a, b, w) => Geom::Line([a[0] + dx, a[1] + dy], [b[0] + dx, b[1] + dy], w),
-            Geom::Pieces(ps) => Geom::Pieces(ps.into_iter().map(|r| [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy]).collect()),
+            Geom::Pieces(ps) => Geom::Pieces(
+                ps.into_iter()
+                    .map(|r| [r[0] + dx, r[1] + dy, r[2] + dx, r[3] + dy])
+                    .collect(),
+            ),
         }
     };
     let lift_c = lift.clone();
@@ -994,20 +1252,37 @@ fn PlanPicture(
             Geom::Pieces(ps) => ps[0],
             _ => f.shape.bounds(),
         };
-        bb = [bb[0].min(b[0] - 1.0), bb[1].min(b[1] - 1.0), bb[2].max(b[2] + 1.0), bb[3].max(b[3] + 1.0)];
+        bb = [
+            bb[0].min(b[0] - 1.0),
+            bb[1].min(b[1] - 1.0),
+            bb[2].max(b[2] + 1.0),
+            bb[3].max(b[3] + 1.0),
+        ];
     }
     let (vw, vh) = (bb[2] - bb[0], bb[3] - bb[1]);
     let y = move |v: f64| bb[3] - v + bb[1];
     let mut d = String::with_capacity(view.lines.len() * 28);
     for l in &view.lines {
         let (ax, ay, bx, by) = (l[0] as f64, l[1] as f64, l[2] as f64, l[3] as f64);
-        if ax < bb[0] || bx < bb[0] || ax > bb[2] || bx > bb[2] || ay < bb[1] || by < bb[1] || ay > bb[3] || by > bb[3] {
+        if ax < bb[0]
+            || bx < bb[0]
+            || ax > bb[2]
+            || bx > bb[2]
+            || ay < bb[1]
+            || by < bb[1]
+            || ay > bb[3]
+            || by > bb[3]
+        {
             continue;
         }
         d.push_str(&format!("M{:.2} {:.2}L{:.2} {:.2}", ax, y(ay), bx, y(by)));
     }
     let pick_of = |f: NodeRef| review.finds.iter().find(|p| p.id == f);
-    let status = |f: NodeRef| pick_of(f).map(|p| (p.status, p.kind.clone())).unwrap_or((Status::Unchecked, String::new()));
+    let status = |f: NodeRef| {
+        pick_of(f)
+            .map(|p| (p.status, p.kind.clone()))
+            .unwrap_or((Status::Unchecked, String::new()))
+    };
     // Where each find is now: being dragged, moved or split by a person,
     // or as read.
     let dragging = drag();
@@ -1015,13 +1290,21 @@ fn PlanPicture(
         if let Some(dr) = dragging.as_ref().filter(|dr| dr.id == f.id) {
             return dr.now.clone();
         }
-        let g = match pick_of(f.id).and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone()) {
+        let g = match pick_of(f.id)
+            .and_then(|p| p.moved.clone())
+            .unwrap_or_else(|| f.shape.clone())
+        {
             FindShape::Line { a, b, width } => Geom::Line(a, b, width),
             FindShape::Rect { .. } => Geom::Pieces(pieces::shape_pieces(f, pick_of(f.id))),
         };
         lift(f.id, g, 1.0)
     };
-    let all: Vec<(NodeRef, Geom)> = view.finds.iter().filter(|f| status(f.id).0 != Status::Rejected).map(|f| (f.id, geom_of(f))).collect();
+    let all: Vec<(NodeRef, Geom)> = view
+        .finds
+        .iter()
+        .filter(|f| status(f.id).0 != Status::Rejected)
+        .map(|f| (f.id, geom_of(f)))
+        .collect();
     // Outlines under walls, walls under openings.
     let mut order: Vec<&FindDto> = view.finds.iter().collect();
     let rank = |f: &FindDto| match status(f.id).1.as_str() {
@@ -1040,15 +1323,23 @@ fn PlanPicture(
     // on the window.
     let view_s = view.clone();
     let all_s = all.clone();
-    let start = use_callback(move |(id, grip, from, client): (NodeRef, Grip, Geom, (f64, f64))| {
-        let first = Drag { id, grip, start: from.clone(), now: from, grab: None, snapped: false };
-        drag.set(Some(first));
-        let view = view_s.clone();
-        let all = all_s.clone();
-        let lift_c = lift_c.clone();
-        spawn(async move {
-            let js = format!(
-                r#"const svg = document.getElementById('sc-plan');
+    let start = use_callback(
+        move |(id, grip, from, client): (NodeRef, Grip, Geom, (f64, f64))| {
+            let first = Drag {
+                id,
+                grip,
+                start: from.clone(),
+                now: from,
+                grab: None,
+                snapped: false,
+            };
+            drag.set(Some(first));
+            let view = view_s.clone();
+            let all = all_s.clone();
+            let lift_c = lift_c.clone();
+            spawn(async move {
+                let js = format!(
+                    r#"const svg = document.getElementById('sc-plan');
 if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
 const m = svg.getScreenCTM().inverse();
 const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
@@ -1060,48 +1351,60 @@ const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.r
 window.addEventListener('mousemove', mv, true);
 window.addEventListener('mouseup', up, true);
 await fin;"#,
-                cx = client.0,
-                cy = client.1
-            );
-            let mut ev = document::eval(&js);
-            while let Ok(msg) = ev.recv::<Vec<f64>>().await {
-                let (kind, sx, sy) = (msg.first().copied().unwrap_or(9.0) as i64, msg.get(1).copied().unwrap_or(0.0), msg.get(2).copied().unwrap_or(0.0));
-                let p = [sx, bb[3] + bb[1] - sy];
-                let Some(mut dr) = drag.peek().clone() else { break };
-                match kind {
-                    2 => {
-                        dr.grab = Some(p);
-                        drag.set(Some(dr));
-                    }
-                    0 | 1 => {
-                        let (g, ok) = dragged(&view, &all, &dr, p, tol);
-                        dr.now = g;
-                        dr.snapped = ok;
-                        if kind == 1 {
-                            drag.set(None);
-                            if dr.now != dr.start {
-                                match lift_c(dr.id, dr.now, -1.0) {
-                                    Geom::Line(a, b, width) => on_move.call((dr.id, FindShape::Line { a, b, width })),
-                                    Geom::Pieces(ps) => on_pieces.call((dr.id, ps)),
+                    cx = client.0,
+                    cy = client.1
+                );
+                let mut ev = document::eval(&js);
+                while let Ok(msg) = ev.recv::<Vec<f64>>().await {
+                    let (kind, sx, sy) = (
+                        msg.first().copied().unwrap_or(9.0) as i64,
+                        msg.get(1).copied().unwrap_or(0.0),
+                        msg.get(2).copied().unwrap_or(0.0),
+                    );
+                    let p = [sx, bb[3] + bb[1] - sy];
+                    let Some(mut dr) = drag.peek().clone() else {
+                        break;
+                    };
+                    match kind {
+                        2 => {
+                            dr.grab = Some(p);
+                            drag.set(Some(dr));
+                        }
+                        0 | 1 => {
+                            let (g, ok) = dragged(&view, &all, &dr, p, tol);
+                            dr.now = g;
+                            dr.snapped = ok;
+                            if kind == 1 {
+                                drag.set(None);
+                                if dr.now != dr.start {
+                                    match lift_c(dr.id, dr.now, -1.0) {
+                                        Geom::Line(a, b, width) => {
+                                            on_move.call((dr.id, FindShape::Line { a, b, width }))
+                                        }
+                                        Geom::Pieces(ps) => on_pieces.call((dr.id, ps)),
+                                    }
                                 }
+                                break;
                             }
+                            drag.set(Some(dr));
+                        }
+                        _ => {
+                            drag.set(None);
                             break;
                         }
-                        drag.set(Some(dr));
-                    }
-                    _ => {
-                        drag.set(None);
-                        break;
                     }
                 }
-            }
-        });
-    });
+            });
+        },
+    );
     let drag_note = dragging.as_ref().map(|dr| {
         let f = |v: f64| suite_draft::expr::ft_in(v * 12.0);
         let what = match (&dr.now, dr.grip) {
             (Geom::Line(a, b, _), _) => f(((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()),
-            (Geom::Pieces(ps), Grip::Side(i, _) | Grip::Piece(i)) => ps.get(i).map(|r| format!("{} x {}", f(r[2] - r[0]), f(r[3] - r[1]))).unwrap_or_default(),
+            (Geom::Pieces(ps), Grip::Side(i, _) | Grip::Piece(i)) => ps
+                .get(i)
+                .map(|r| format!("{} x {}", f(r[2] - r[0]), f(r[3] - r[1])))
+                .unwrap_or_default(),
             _ => String::new(),
         };
         format!("{what}{}", if dr.snapped { " (snapped)" } else { "" })

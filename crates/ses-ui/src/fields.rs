@@ -21,4 +21,4 @@ pub use number_field::NumberField;
 pub use project_select::ProjectSelect;
 pub use text_area::TextArea;
 pub use text_input::TextInput;
-pub use usage::{InputUse, UseCheck, UseNode, UseStep, UsageButton, UsagePanel, UsedByPanel};
+pub use usage::{InputUse, UsageButton, UsagePanel, UseCheck, UseNode, UseStep, UsedByPanel};

@@ -13,7 +13,11 @@ pub struct Citation {
 }
 
 impl Citation {
-    pub fn new(source: impl Into<String>, loc: impl Into<String>, title: impl Into<String>) -> Self {
+    pub fn new(
+        source: impl Into<String>,
+        loc: impl Into<String>,
+        title: impl Into<String>,
+    ) -> Self {
         Self {
             source: source.into(),
             loc: loc.into(),

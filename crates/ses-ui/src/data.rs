@@ -6,9 +6,9 @@ pub use name::{PersonName, person_name};
 
 use dioxus::prelude::*;
 use serde::de::DeserializeOwned;
+use ses_ports::ProjectSummary;
 use ses_ports::auth::PersonDto;
 use ses_ports::client::ApiError;
-use ses_ports::ProjectSummary;
 
 use crate::use_api;
 

@@ -144,6 +144,13 @@ first), each on top of the last, and the answer becomes the document. On a
 which is right for intent ("move by 3 mm" lands on top of someone else's
 move). Example: drafting (`draft-ui/src/ledger.rs`).
 
+The command runs in the document store, the scope above the screen. A
+signal the screen created is dropped when the screen closes, so writing it
+from the command warns and can run after the screen is gone. Call
+`resume_here` in the event handler, `send` the result from the command, and
+update the screen's signals in that closure. `on_changed` and other
+callbacks already run in the scope that created them.
+
 ## Conflicts (409)
 
 A save carries the revision it was made from. The server refuses a stale one

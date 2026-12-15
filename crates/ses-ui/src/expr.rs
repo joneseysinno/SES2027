@@ -105,19 +105,43 @@ impl Dims {
 
     fn add(self, other: Dims) -> Result<Dims, String> {
         Ok(Dims {
-            length: self.length.checked_add(other.length).ok_or("Dimension overflow")?,
-            mass: self.mass.checked_add(other.mass).ok_or("Dimension overflow")?,
-            time: self.time.checked_add(other.time).ok_or("Dimension overflow")?,
-            angle: self.angle.checked_add(other.angle).ok_or("Dimension overflow")?,
+            length: self
+                .length
+                .checked_add(other.length)
+                .ok_or("Dimension overflow")?,
+            mass: self
+                .mass
+                .checked_add(other.mass)
+                .ok_or("Dimension overflow")?,
+            time: self
+                .time
+                .checked_add(other.time)
+                .ok_or("Dimension overflow")?,
+            angle: self
+                .angle
+                .checked_add(other.angle)
+                .ok_or("Dimension overflow")?,
         })
     }
 
     fn sub(self, other: Dims) -> Result<Dims, String> {
         Ok(Dims {
-            length: self.length.checked_sub(other.length).ok_or("Dimension overflow")?,
-            mass: self.mass.checked_sub(other.mass).ok_or("Dimension overflow")?,
-            time: self.time.checked_sub(other.time).ok_or("Dimension overflow")?,
-            angle: self.angle.checked_sub(other.angle).ok_or("Dimension overflow")?,
+            length: self
+                .length
+                .checked_sub(other.length)
+                .ok_or("Dimension overflow")?,
+            mass: self
+                .mass
+                .checked_sub(other.mass)
+                .ok_or("Dimension overflow")?,
+            time: self
+                .time
+                .checked_sub(other.time)
+                .ok_or("Dimension overflow")?,
+            angle: self
+                .angle
+                .checked_sub(other.angle)
+                .ok_or("Dimension overflow")?,
         })
     }
 
@@ -161,7 +185,7 @@ fn push_dim(parts: &mut Vec<String>, name: &str, exp: i8) {
 fn known_dim_name(d: Dims) -> Option<&'static str> {
     match (d.length, d.mass, d.time, d.angle) {
         (1, 0, 0, 0) => Some("ft"),
-        (1, 0, -2, 0) => Some("g"), // acceleration
+        (1, 0, -2, 0) => Some("g"),   // acceleration
         (0, 1, -2, 0) => Some("plf"), // force / length ≈ M T^-2 when L cancelled
         (1, 1, -2, 0) => Some("lb"),
         (-1, 1, -2, 0) => Some("psf"),
@@ -300,7 +324,9 @@ fn field_unit_def(field_unit: &str) -> Result<Option<UnitDef>, String> {
     if u.is_empty() {
         return Ok(None);
     }
-    lookup_unit(u).map(Some).ok_or_else(|| format!("Unknown field unit '{u}'"))
+    lookup_unit(u)
+        .map(Some)
+        .ok_or_else(|| format!("Unknown field unit '{u}'"))
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -391,7 +417,12 @@ impl Qty {
         if self.si < 0.0 {
             return Err("Square root of a negative number".into());
         }
-        for e in [self.dims.length, self.dims.mass, self.dims.time, self.dims.angle] {
+        for e in [
+            self.dims.length,
+            self.dims.mass,
+            self.dims.time,
+            self.dims.angle,
+        ] {
             if e % 2 != 0 {
                 return Err("Square root needs even dimensions".into());
             }
@@ -432,11 +463,7 @@ impl Qty {
                     return Ok(self.si);
                 }
                 if self.dims != u.dims {
-                    return Err(format!(
-                        "Expected {}, got {}",
-                        u.name,
-                        self.dims.label()
-                    ));
+                    return Err(format!("Expected {}, got {}", u.name, self.dims.label()));
                 }
                 Ok(self.si / u.si_per)
             }
@@ -555,9 +582,7 @@ impl<'a> Parser<'a> {
                 }
                 v
             }
-            Some(b'0'..=b'9') | Some(b'.') => {
-                Qty::dimensionless(self.parse_number()?)
-            }
+            Some(b'0'..=b'9') | Some(b'.') => Qty::dimensionless(self.parse_number()?),
             Some(b'a'..=b'z') | Some(b'A'..=b'Z') => self.parse_ident()?,
             Some(c) => return Err(format!("Unexpected character '{}'", c as char)),
             None => return Err("Unexpected end of expression".into()),

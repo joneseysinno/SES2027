@@ -17,10 +17,7 @@ pub fn bump_generation(mut generation: Signal<u64>) {
 ///
 /// Prefer reading signals with the `()` form inside `calc` so nested `write()`
 /// calls invalidate the memo.
-pub fn use_sheet<T>(
-    generation: Signal<u64>,
-    mut calc: impl FnMut() -> T + 'static,
-) -> Memo<T>
+pub fn use_sheet<T>(generation: Signal<u64>, mut calc: impl FnMut() -> T + 'static) -> Memo<T>
 where
     T: PartialEq + Clone + 'static,
 {
