@@ -23,6 +23,7 @@ pub const LATITUDE: &str = "site/latitude";
 pub const LONGITUDE: &str = "site/longitude";
 pub const ELEVATION: &str = "site/elevation";
 pub const KZT: &str = "wind/kzt";
+pub const SNOW_PG: &str = "snow/pg";
 
 /// One number a service returned for the site.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +65,14 @@ pub struct SiteProposal {
     pub current: Option<f64>,
     /// The criteria hold exactly this proposal.
     pub accepted: bool,
+    /// Shown for reference; the adopted code takes the value from
+    /// elsewhere, so it cannot be accepted.
+    #[serde(default)]
+    pub reference_only: bool,
+    /// What the engineer should know before accepting (code basis,
+    /// warnings), in words.
+    #[serde(default)]
+    pub notes: Vec<String>,
 }
 
 /// What the site sheet shows about the last fill.
@@ -93,6 +102,7 @@ pub fn current(c: &DesignCriteria, key: &str) -> Option<f64> {
         LONGITUDE => c.site.longitude,
         ELEVATION => c.site.elevation_ft,
         KZT => Some(c.wind_site.kzt),
+        SNOW_PG => Some(c.snow.ground_snow_psf),
         _ => None,
     }
 }
@@ -104,6 +114,7 @@ pub fn accept(c: &mut DesignCriteria, key: &str, value: f64) -> bool {
         LONGITUDE => c.site.longitude = Some(value),
         ELEVATION => c.site.elevation_ft = Some(value),
         KZT => c.wind_site.kzt = value,
+        SNOW_PG => c.snow.ground_snow_psf = value,
         _ => return false,
     }
     true
@@ -136,6 +147,8 @@ pub fn proposals(c: &DesignCriteria, s: &Survey, topo: Option<&TopoResult>) -> V
             source,
             current: cur,
             accepted: cur.is_some_and(|v| same(v, value)),
+            reference_only: false,
+            notes: Vec::new(),
         });
     };
     let round6 = |v: f64| (v * 1e6).round() / 1e6;
@@ -156,6 +169,11 @@ pub fn proposals(c: &DesignCriteria, s: &Survey, topo: Option<&TopoResult>) -> V
             None => "USGS 3DEP terrain: no qualifying hill or escarpment".into(),
         };
         push(KZT, "Topographic factor Kzt", kzt.max(1.0), "", src);
+    }
+    if let Some(mut p) = crate::utah_snow::proposal(c, s) {
+        p.current = current(c, SNOW_PG);
+        p.accepted = p.current.is_some_and(|v| same(v, p.value));
+        out.push(p);
     }
     out
 }
@@ -184,7 +202,7 @@ pub fn site_data_sheet(c: &DesignCriteria, s: &Survey, frame: &Frame) -> SiteDat
 /// proposal (`entered` becomes `USGS 3DEP (EPQS), 1 m`).
 pub fn mark_sources(sheet: &mut SiteCriteriaSheet, proposals: &[SiteProposal]) {
     for line in sheet.pods.iter_mut().flat_map(|p| p.lines.iter_mut()) {
-        if let Some(p) = proposals.iter().find(|p| p.key == line.key && p.accepted) {
+        if let Some(p) = proposals.iter().find(|p| p.key == line.key && p.accepted && !p.reference_only) {
             line.source = p.source.clone();
         }
     }
