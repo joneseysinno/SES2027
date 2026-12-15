@@ -55,4 +55,5 @@ pub const SOURCES: &[(&str, &str)] = &[
     ("retaining-wall.book", include_str!("../books/retaining-wall.book")),
     ("design-aids.book", include_str!("../books/design-aids.book")),
     ("wood-lateral.book", include_str!("../books/wood-lateral.book")),
+    ("special-wall.book", include_str!("../books/special-wall.book")),
 ];
