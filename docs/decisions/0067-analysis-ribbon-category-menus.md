@@ -1,4 +1,4 @@
-# 0066 The analysis ribbon opens sheets from a category menu
+# 0067 The analysis ribbon opens sheets from a category menu
 
 Status: Proposed 2026-12-15
 Context: Design criteria, Gravity, Lateral, and Foundation each put every

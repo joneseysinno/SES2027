@@ -12,7 +12,7 @@ pub fn Ribbon(children: Element) -> Element {
     let open = use_signal(|| 0u32);
     use_context_provider(|| OpenRibbonMenu(open));
     // While a menu is open the ribbon must not clip it, and it has to paint
-    // over the stage underneath (ADR 0066).
+    // over the stage underneath (ADR 0067).
     let class = if open() == 0 {
         "ribbon"
     } else {

@@ -252,6 +252,11 @@ pub struct AddFind {
     #[serde(default)]
     pub host: Option<NodeRef>,
     pub shape: FindShape,
+    /// Framing a person draws (ADR 0066): the plan it belongs to (`roof`,
+    /// `floor:<title>`, `walls:<title>`). It goes in the structural layout,
+    /// moved from the plan's frame by that plan's offset.
+    #[serde(default)]
+    pub plan: Option<String>,
 }
 
 /// The title of the view that holds the proposed structure.

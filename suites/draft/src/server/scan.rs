@@ -896,7 +896,9 @@ impl DraftService {
             }
         }
         let mut gone_edges = std::collections::BTreeSet::new();
-        for (n, _) in had.values().filter(|(n, _)| !keep.contains(n)) {
+        // Framing a person drew stays (ADR 0066).
+        let by_hand = |r: &FindRec| r.props.iter().any(|p| p.key == "added" && p.value == "true");
+        for (n, _) in had.values().filter(|(n, r)| !keep.contains(n) && !by_hand(r)) {
             for e in self.graph.edges_at(n, None)? {
                 if gone_edges.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
@@ -934,8 +936,25 @@ impl DraftService {
             return Err(bad(format!("The kind library has no kind {}.", add.kind)));
         }
         let tree = self.scan_tree(id)?;
-        let Some((vn, _, finds)) = tree.iter().find(|(v, _, _)| *v == add.view) else {
+        let Some((from_vn, from_v, _)) = tree.iter().find(|(v, _, _)| *v == add.view) else {
             return Err(SesError::NotFound("That view is not in this drawing set.".into()));
+        };
+        // Framing drawn on a plan goes in the structural layout, in its frame.
+        let mut add = add;
+        let framing = add.plan.clone().filter(|_| add.host.is_none());
+        let (vn, finds) = if framing.is_some() && !is_layout(&from_v.title) {
+            let Some((lv, _, lf)) = tree.iter().find(|(_, v, _)| is_layout(&v.title)) else {
+                return Err(bad("Propose the structure first (Propose structure): framing a person draws goes with it."));
+            };
+            let off = from_v.offset.unwrap_or_default();
+            add.shape = match add.shape {
+                FindShape::Rect { x0, y0, x1, y1 } => FindShape::Rect { x0: x0 + off[0], y0: y0 + off[1], x1: x1 + off[0], y1: y1 + off[1] },
+                FindShape::Line { a, b, width } => FindShape::Line { a: [a[0] + off[0], a[1] + off[1]], b: [b[0] + off[0], b[1] + off[1]], width },
+            };
+            (lv, lf)
+        } else {
+            let (_, _, f) = tree.iter().find(|(v, _, _)| v == from_vn).expect("found above");
+            (from_vn, f)
         };
         let key = match add.host {
             Some(h) => {
@@ -949,13 +968,23 @@ impl DraftService {
             None => {
                 // A wall added by hand is WN1, WN2 (new walls); anything
                 // else OP1, OP2.
-                let pre = if add.kind == "wall" || add.kind == "support/stem-wall" { "WN" } else { "OP" };
+                let pre = match add.kind.as_str() {
+                    "wall" | "support/stem-wall" => "WN",
+                    k if framing.is_some() && k.contains("truss") => "TN",
+                    k if framing.is_some() && k.contains("rafter") => "RN",
+                    k if framing.is_some() && k.contains("joist") => "JN",
+                    _ if framing.is_some() => "BN",
+                    _ => "OP",
+                };
                 let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix(pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
                 format!("{pre}{n}")
             }
         };
         let mut props = vec![Prop { key: "added".into(), value: "true".into() }];
-        if let FindShape::Line { a, b, width } = &add.shape
+        if let Some(plan) = &framing {
+            let pitch = self.scan_rec(id)?.facts.map(|f| f.dto()).and_then(|f| frame::heights(&f, 1).pitch).unwrap_or(6.0);
+            props.extend(crate::scan::frame::drawn_framing(&add.kind, plan, &add.shape, pitch).into_iter().map(|(key, value)| Prop { key, value }));
+        } else if let FindShape::Line { a, b, width } = &add.shape
             && add.host.is_none()
         {
             let thk = (width * 12.0 * 100.0).round() / 100.0;
@@ -1002,7 +1031,8 @@ impl DraftService {
         // Drawn in the style a profile learnt, when there is one (ADR 0059).
         let style = self.sheet_style(id)?;
         let pens = style.as_ref().map(crate::learn::pen_css).unwrap_or_default();
-        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts)
+        let drawn = self.drawn(p, id)?;
+        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts, Some(&drawn))
             .into_iter()
             .map(|mut pg| {
                 if let Some(s) = &style {
@@ -1015,6 +1045,33 @@ impl DraftService {
                 crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg }
             })
             .collect())
+    }
+
+    /// What the takeoff built, by the find that made it (ADR 0066): the
+    /// structural sheets are drawn from this, so they show what the
+    /// drawing shows. A split bay's other pieces are the things with the
+    /// same mark from the same sheet.
+    fn drawn(&self, p: &Principal, id: NodeRef) -> SesResult<crate::scan::sheets::Drawn> {
+        let project = self.scan_project(id)?;
+        let rec = self.scan_rec(id)?;
+        let Some((built, _)) = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next() else {
+            return Err(SesError::NotFound(format!("\"{}\" has not been built yet: the structural sheets are drawn from the drawing, so check its finds and press Build first.", rec.name)));
+        };
+        let saved = self.system().load(p, project)?;
+        let root = ThingId::new(built.to_string());
+        let mut drawn = crate::scan::sheets::Drawn::default();
+        for (_, _, finds) in self.scan_tree(id)? {
+            for (f, _) in finds {
+                let Some((t, _)) = self.others(f, kinds::MADE, "find", "thing")?.into_iter().next() else { continue };
+                let tid = ThingId::new(t.to_string());
+                let Some(first) = saved.model.get(&tid).filter(|x| saved.model.within(&x.id, &root)) else { continue };
+                let same = |x: &Thing| x.id != first.id && saved.model.within(&x.id, &root) && x.props.get("scan.key") == first.props.get("scan.key") && x.props.get("scan.sheet") == first.props.get("scan.sheet") && x.kind == first.kind;
+                let mut all = vec![first.props.clone()];
+                all.extend(saved.model.things.iter().filter(|x| same(x)).map(|x| x.props.clone()));
+                drawn.made.insert(f, all);
+            }
+        }
+        Ok(drawn)
     }
 
     /// The takeoff this set built, as nested nodes for the drafting window.
