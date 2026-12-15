@@ -402,6 +402,37 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         });
     };
     let propose = move |_| repropose();
+    // Plans of one storey on more than one sheet (an architect's plan and
+    // an engineer's framing plan): one drawing (ADR 0067).
+    let apart = {
+        let mut seen = std::collections::BTreeMap::new();
+        for v in scan.views.iter().filter(|v| !is_layout(&v.title)) {
+            if let Some(st) = suite_draft::scan::storey_of(&v.title) {
+                *seen.entry(st).or_insert(0usize) += 1;
+            }
+        }
+        seen.values().any(|n| *n > 1)
+    };
+    let combine = move |_| {
+        doc.flush();
+        let done = resume_here(move |n: Vec<String>| {
+            notes.set(if n.is_empty() { vec!["Nothing to combine: no two plans of one storey of the same building.".to_string()] } else { n });
+            view_at.set(0);
+            refresh += 1;
+        });
+        doc.command(move |api, rev| {
+            let done = done.clone();
+            async move {
+                let b = client::combine_scan(&api, id, rev).await?;
+                done.send(b.notes.clone());
+                on_changed.call(());
+                Ok(Stored {
+                    revision: b.review.revision,
+                    doc: b.review.review,
+                })
+            }
+        });
+    };
     let build = move |_| {
         doc.flush();
         let done = resume_here(move |n: Vec<String>| {
@@ -481,6 +512,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                 }
                 Button { small: true, onclick: check_sure, "Tick 80% sure" }
                 Button { small: true, onclick: check_view, "Tick rest of view" }
+                if apart {
+                    Button { small: true, onclick: combine, "Combine into one drawing" }
+                }
                 Button { small: true, onclick: propose, "Propose structure" }
                 Button { small: true, primary: true, onclick: build, disabled: checked == 0, "Build checked" }
             }
