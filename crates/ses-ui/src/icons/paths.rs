@@ -20,6 +20,14 @@ pub fn icon_paths(name: &str) -> &'static str {
         "file" => "M6 3h8l4 4v14H6z M14 3v4h4",
         // A clock face: prior saves of the open sheet.
         "history" => "M12 4a8 8 0 1 0 8 8 M12 8v5l3 2 M16 3v4h4",
+        // A clipboard with a short list: design criteria.
+        "criteria" => "M8 3h8v3H8z M6 6h12v15H6z M9 10h6 M9 14h6 M9 18h4",
+        // A beam with a downward arrow.
+        "gravity" => "M3 7h18v3H3z M12 10v7 M8 14l4 4 4-4",
+        // Opposing horizontal arrows.
+        "lateral" => "M3 8h13 M12 5l4 3-4 3 M21 16H8 M12 13l-4 3 4 3",
+        // A wall stem on a footing.
+        "foundation" => "M9 3h6v11H9z M3 14h18v4H3z",
         _ => "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
     }
 }
@@ -39,6 +47,15 @@ mod tests {
             "accounting",
             "billing",
         ];
+        let fallback = icon_paths("nope");
+        for n in names {
+            assert_ne!(icon_paths(n), fallback, "{n} falls back to the dot");
+        }
+    }
+
+    #[test]
+    fn analysis_categories_have_their_own_icons() {
+        let names = ["criteria", "gravity", "lateral", "foundation"];
         let fallback = icon_paths("nope");
         for n in names {
             assert_ne!(icon_paths(n), fallback, "{n} falls back to the dot");

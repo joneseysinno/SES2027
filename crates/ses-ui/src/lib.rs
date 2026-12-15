@@ -54,7 +54,8 @@ pub use gallery::UiGallery;
 pub use icons::Icon;
 pub use layout::{
     Button, Commands, Fields, Inputs, Page, Pod, Ribbon, RibbonButton, RibbonGroup, RibbonLink,
-    Row, Stage, Suite, Table, Wide, bump_generation, button_class, use_page_generation, use_sheet,
+    RibbonMenu, RibbonMenuItem, Row, Stage, Suite, Table, Wide, bump_generation, button_class,
+    use_page_generation, use_sheet,
 };
 pub use scope::{
     is_active_path, project_path, provide_project_scope, scoped_path, use_project_scope,
