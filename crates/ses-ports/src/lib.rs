@@ -13,6 +13,7 @@ pub mod changes;
 pub mod describe;
 pub mod directory;
 pub mod error;
+pub mod files;
 pub mod fmt;
 pub mod graph;
 pub mod lens;
@@ -37,6 +38,7 @@ pub use changes::ChangeFeed;
 pub use changes::{Change, ChangeLog, ChangesDto, NoChanges};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
+pub use files::{KeptFile, NoFiles, ProjectFiles};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, NewEdge, Op, Record,
     Tag,

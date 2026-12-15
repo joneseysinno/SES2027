@@ -84,3 +84,78 @@ fn the_cad_takeoff_names_doors_windows_and_the_stair() {
     let door = v.finds.iter().find(|f| f.kind == "filler/door").unwrap();
     assert!(door.host.as_deref().is_some_and(|h| h.starts_with('W')));
 }
+
+/// The same sheet printed through a print driver: every line on one layer,
+/// only the pen weights left (walls 0.5 pt, the rest 0.25 pt, plus a light
+/// pair of lines 6 in apart that is not a wall). The walls are read from
+/// their weight, the gaps become openings, and the view says how.
+#[test]
+fn a_flattened_plan_with_no_layers_is_read_by_line_weight() {
+    let mut s = read_page(&sheet(), 1).unwrap();
+    for st in &mut s.strokes {
+        if st.layer != "A-WALL" {
+            st.width = 0.25;
+        }
+        st.layer = "0".into();
+    }
+    // A light pair (a dimension string's extension lines) beside the plan.
+    for y in [-60.0, -51.0] {
+        s.strokes.push(crate::Stroke { layer: "0".into(), width: 0.25, pieces: vec![vec![[0.0, y], [540.0, y]]], filled: false, stroked: true });
+    }
+    assert!(crate::plans(&s, &crate::Layers::for_sheet(&s)).iter().all(|v| v.exterior().count() != 4), "the flat sheet alone should not read cleanly");
+    let t = crate::takeoff::sheet_takeoff(&s, None);
+    assert_eq!(t.len(), 1, "{t:#?}");
+    let v = &t[0];
+    assert_eq!(v.title, "MAIN FLOOR PLAN");
+    assert!((v.size[0] - 30.0).abs() < 0.1 && (v.size[1] - 20.0).abs() < 0.1, "{:?}", v.size);
+    assert!(v.notes.iter().any(|n| n.contains("no drawing layers") && n.contains("0.50 pt")), "{:?}", v.notes);
+    let walls = v.finds.iter().filter(|f| f.kind == "wall").count();
+    assert_eq!(walls, 5, "{:#?}", v.finds.iter().map(|f| (&f.key, &f.kind)).collect::<Vec<_>>());
+    assert!(v.finds.iter().filter(|f| f.host.is_some()).count() >= 2, "the window and door gaps are openings");
+}
+
+/// A PDF with nothing on it that reads as a plan says why, page by page.
+#[test]
+fn a_set_with_no_plans_says_why() {
+    let e = crate::read_set(&crate::sample::blank_pdf()).unwrap_err();
+    assert!(e.starts_with("No plan views were found in this PDF (1 page)."), "{e}");
+    assert!(e.contains("almost nothing drawn"), "{e}");
+}
+
+/// Several PDFs read as one set: pages numbered on through the files, each
+/// view naming its file, and a file that is not a PDF named in the error.
+#[test]
+fn several_pdfs_read_as_one_set() {
+    let blank = crate::sample::blank_pdf();
+    let cad = sheet();
+    let set = crate::read_sets(&[("cover.pdf", &blank), ("plans.pdf", &cad)]).unwrap();
+    assert_eq!(set.views.len(), 1);
+    assert_eq!(set.views[0].file, "plans.pdf");
+    assert_eq!(set.views[0].page, 2);
+    let e = crate::read_sets(&[("plans.pdf", &cad), ("notes.txt", b"hello")]).unwrap_err();
+    assert!(e.starts_with("notes.txt: Not a PDF"), "{e}");
+}
+
+/// The flattened sample as real PDF bytes, through the whole set reader.
+#[test]
+fn a_flattened_pdf_reads_as_a_set() {
+    let set = crate::read_set(&crate::sample::flat_plan_pdf()).unwrap();
+    assert_eq!(set.views.len(), 1);
+    assert_eq!(set.views[0].title, "MAIN FLOOR PLAN");
+    assert_eq!(set.views[0].finds.iter().filter(|f| f.kind == "wall").count(), 5);
+}
+
+/// Wall finds say which layer and pen weight they were read from, so an
+/// office's layer names can be learnt (ADR 0059).
+#[test]
+fn wall_finds_name_their_layer_and_line_weight() {
+    let t = crate::read_set(&sheet()).unwrap();
+    let w = t.views[0].finds.iter().find(|f| f.kind == "wall").unwrap();
+    let prop = |k: &str| w.props.iter().find(|p| p.0 == k).map(|p| p.1.clone());
+    assert_eq!(prop("layer").as_deref(), Some("A-WALL"));
+    assert_eq!(prop("line_weight_pt").as_deref(), Some("0.50"));
+    let flat = crate::read_set(&crate::sample::flat_plan_pdf()).unwrap();
+    let w = flat.views[0].finds.iter().find(|f| f.kind == "wall").unwrap();
+    assert!(w.props.contains(&("layer".into(), "(none)".into())));
+    assert!(w.props.contains(&("line_weight_pt".into(), "0.50".into())));
+}

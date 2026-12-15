@@ -102,6 +102,8 @@ pub struct DraftService {
     options: Options,
     pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
     pub(super) building: Arc<dyn ses_ports::BuildingSource>,
+    /// Where PDFs read into drawing sets are kept (the project's files).
+    pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
 }
 
 /// Point spacing for the field view when the caller does not ask.
@@ -125,12 +127,20 @@ impl DraftService {
             options: Options::default(),
             changes: Arc::new(ses_ports::NoChanges),
             building: Arc::new(ses_ports::NoBuilding),
+            files: Arc::new(ses_ports::NoFiles),
         }
     }
 
     /// Where the project's building (the criteria's assemblies) is read.
     pub fn with_building(mut self, building: Arc<dyn ses_ports::BuildingSource>) -> Self {
         self.building = building;
+        self
+    }
+
+    /// Keep the PDFs read into drawing sets in the project's files (ADR
+    /// 0063).
+    pub fn with_files(mut self, files: Arc<dyn ses_ports::ProjectFiles>) -> Self {
+        self.files = files;
         self
     }
 

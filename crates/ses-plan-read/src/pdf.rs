@@ -92,6 +92,25 @@ impl Sheet {
         self.texts.iter().filter(|t| shaped(&t.text)).max_by(|a, b| a.size.total_cmp(&b.size)).map(|t| t.text.trim().to_string())
     }
 
+    /// The sheet with each layer split by line weight (`0~0.36pt`). A set
+    /// printed through a print driver or flattened has lost its CAD layers,
+    /// so every line sits on one layer; the pen weights survive, and an
+    /// office draws its walls in their own (usually the heaviest common)
+    /// weight, so the walls come apart from dimensions, furniture and
+    /// hatching again.
+    pub fn split_by_weight(&self) -> Sheet {
+        let mut out = self.clone();
+        for s in &mut out.strokes {
+            s.layer = format!("{}~{:.2}pt", s.layer, s.width);
+        }
+        out
+    }
+
+    /// The line weight a split layer stands for, pt.
+    pub fn weight_of(layer: &str) -> Option<f64> {
+        layer.rsplit_once('~')?.1.strip_suffix("pt")?.parse().ok()
+    }
+
     pub fn layers(&self) -> Vec<String> {
         let mut l: Vec<String> = self.strokes.iter().map(|s| s.layer.clone()).chain(self.texts.iter().map(|t| t.layer.clone())).collect();
         l.sort();

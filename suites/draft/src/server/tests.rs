@@ -1682,3 +1682,80 @@ fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
     let roof = sheets.iter().find(|s| s.title == "ROOF FRAMING").unwrap();
     assert!(roof.svg.matches("class=\"rafter\"").count() + roof.svg.matches("class=\"truss\"").count() > 10, "members drawn one by one");
 }
+
+/// Files kept in memory, for the drawing-set tests (the library suite is
+/// the real store).
+#[derive(Default)]
+struct MemFiles {
+    kept: std::sync::Mutex<Vec<(NodeRef, String, Vec<String>, Vec<u8>)>>,
+}
+
+impl ses_ports::ProjectFiles for MemFiles {
+    fn keep(&self, _: &Principal, _: NodeRef, filename: &str, _: &str, tags: &[String], bytes: Vec<u8>) -> ses_ports::SesResult<ses_ports::KeptFile> {
+        let mut k = self.kept.lock().unwrap();
+        let doc = NodeRef::new(spaces::PERSON.id, 90_000 + k.len() as u128);
+        k.push((doc, filename.into(), tags.to_vec(), bytes));
+        Ok(ses_ports::KeptFile { doc, filing: doc })
+    }
+    fn bytes(&self, _: &Principal, _: NodeRef, doc: NodeRef) -> ses_ports::SesResult<Vec<u8>> {
+        self.kept.lock().unwrap().iter().find(|k| k.0 == doc).map(|k| k.3.clone()).ok_or_else(|| SesError::NotFound("no such file".into()))
+    }
+}
+
+/// ADR 0063: a PDF printed through a print driver (no layers) still reads;
+/// each PDF read is kept in the project's files tagged "drawing set" and
+/// the project's code; a second PDF reads into the same set, its plans
+/// joining and the first set's checks staying; a PDF with no plans adds
+/// what it says; the same name twice is refused.
+#[test]
+fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
+    use crate::scan::Status;
+    let mut w = world();
+    let files = Arc::new(MemFiles::default());
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_files(files.clone());
+    let (_eng, dft, project) = job(&w);
+
+    let flat = ses_plan_read::sample::flat_plan_pdf();
+    let scan = w.draft.create_scan_from(&dft, project, "Sample set", "C:\\jobs\\plans-printed.pdf", &flat).unwrap();
+    let id = scan.summary.id;
+    assert_eq!(scan.views.len(), 1);
+    assert!(scan.views[0].notes.iter().any(|n| n.contains("no drawing layers")), "{:?}", scan.views[0].notes);
+    assert_eq!(scan.files.len(), 1);
+    assert_eq!(scan.files[0].name, "plans-printed.pdf");
+    assert!(scan.files[0].doc.is_some());
+    {
+        let k = files.kept.lock().unwrap();
+        assert_eq!(k.len(), 1);
+        assert_eq!(k[0].1, "plans-printed.pdf");
+        assert_eq!(k[0].2, vec!["drawing set".to_string(), "RL100".to_string()]);
+    }
+
+    // Check one find, then read a second PDF into the set.
+    let mut r = w.draft.get_review(&dft, id).unwrap();
+    r.review.finds[0].status = Status::Confirmed;
+    let r = w.draft.save_review(&dft, id, Some(r.revision), r.review).unwrap();
+    let cad = ses_plan_read::sample::cad_plan_pdf();
+    assert!(matches!(w.draft.add_pdf(&dft, id, Some(r.revision - 1), "layers.pdf", &cad), Err(SesError::Conflict(_))));
+    let two = w.draft.add_pdf(&dft, id, Some(r.revision), "layers.pdf", &cad).unwrap();
+    assert_eq!(two.views.len(), 2);
+    assert_eq!(two.views[1].file, "layers.pdf");
+    assert_eq!(two.views[1].page, 2, "pages number on through the files");
+    assert_eq!(two.summary.confirmed, 1, "the first file's checks stay");
+    assert_eq!(two.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), vec!["plans-printed.pdf", "layers.pdf"]);
+    assert_eq!(files.kept.lock().unwrap().len(), 2);
+    // Its finds are reviewable with the rest.
+    assert_eq!(w.draft.get_review(&dft, id).unwrap().review.finds.len(), two.views.iter().map(|v| v.finds.len()).sum::<usize>());
+
+    // A PDF with no plans is read for what it says, and adds no views.
+    let three = w.draft.add_pdf(&dft, id, None, "cover.pdf", &ses_plan_read::sample::blank_pdf()).unwrap();
+    assert_eq!(three.views.len(), 2);
+    assert_eq!(three.files.len(), 3);
+    // The same file name twice is refused.
+    assert!(matches!(w.draft.add_pdf(&dft, id, None, "layers.pdf", &cad), Err(SesError::Invalid(_))));
+
+    // With no file store the read still works; the PDF is just not kept.
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone());
+    let alone = w.draft.create_scan(&dft, project, "No store", &cad).unwrap();
+    assert_eq!(alone.files.len(), 1);
+    assert!(alone.files[0].doc.is_none());
+}

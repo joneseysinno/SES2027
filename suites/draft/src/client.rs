@@ -242,16 +242,31 @@ pub async fn list_scans(api: &ApiClient, project: NodeRef) -> Result<Vec<crate::
 }
 
 /// Send a PDF to be read. `name` names the set.
-pub async fn create_scan(api: &ApiClient, project: NodeRef, name: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+fn query_text(t: &str) -> String {
     let mut q = String::new();
-    for b in name.bytes() {
+    for b in t.bytes() {
         if b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.' {
             q.push(b as char);
         } else {
             q.push_str(&format!("%{b:02X}"));
         }
     }
-    api.post_bytes(&format!("{}?name={q}", scans(project)), "application/pdf", pdf).await
+    q
+}
+
+pub async fn create_scan(api: &ApiClient, project: NodeRef, name: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+    api.post_bytes(&format!("{}?name={}", scans(project), query_text(name)), "application/pdf", pdf).await
+}
+
+/// Read the PDF `file` as a new set (kept in the project's files too).
+pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+    api.post_bytes(&format!("{}?name={}&file={}", scans(project), query_text(name), query_text(file)), "application/pdf", pdf).await
+}
+
+/// Read one more PDF into a set (ADR 0063).
+pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
+    let v = version.map(|v| format!("&version={v}")).unwrap_or_default();
+    api.post_bytes(&format!("{}/pdfs?file={}{v}", scan(id), query_text(file)), "application/pdf", pdf).await
 }
 
 pub async fn get_scan(api: &ApiClient, id: NodeRef) -> Result<crate::scan::ScanDto, ApiError> {

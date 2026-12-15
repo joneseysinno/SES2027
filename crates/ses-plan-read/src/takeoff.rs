@@ -100,6 +100,9 @@ pub struct ViewTakeoff {
     /// lowest plan's), ft: plans of one building are drawn apart on the
     /// sheets, and their walls line up once shifted by this.
     pub offset: [f64; 2],
+    /// The PDF it came from, when a set is read from several
+    /// ([`read_sets`]); empty for one.
+    pub file: String,
 }
 
 /// A whole set: its plan views, lined up, and what the elevations,
@@ -166,10 +169,39 @@ pub fn read_takeoff(bytes: &[u8]) -> Result<Vec<ViewTakeoff>, String> {
 /// the set's levels, pitches and framing notes.
 pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
     let pages = crate::raster::read_all_any(bytes)?;
+    let files = vec![String::new(); pages.len()];
+    set_of(pages, &files)
+}
+
+/// The takeoff of several PDFs read as one set: an architect's plans, the
+/// elevations in another file, a structural set. Every page of every file
+/// is read together, so plans in one file line up with plans in another,
+/// and the levels, pitches and elevations in one give heads and sills to
+/// the openings on the plans of another. Pages are numbered on through the
+/// files in the order given; each view names its file.
+pub fn read_sets(files: &[(&str, &[u8])]) -> Result<SetTakeoff, String> {
+    let mut pages = Vec::new();
+    let mut names = Vec::new();
+    for (name, bytes) in files {
+        let at = pages.len() as u32;
+        let read = crate::raster::read_all_any(bytes).map_err(|e| format!("{name}: {e}"))?;
+        for (mut sheet, scan) in read {
+            sheet.page += at;
+            pages.push((sheet, scan));
+            names.push(name.to_string());
+        }
+    }
+    set_of(pages, &names)
+}
+
+fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<SetTakeoff, String> {
     let mut views = Vec::new();
     let mut problems = Vec::new();
-    for (sheet, scan) in &pages {
-        views.extend(sheet_takeoff(sheet, scan.as_ref()));
+    for ((sheet, scan), file) in pages.iter().zip(files) {
+        views.extend(sheet_takeoff(sheet, scan.as_ref()).into_iter().map(|mut v| {
+            v.file = file.clone();
+            v
+        }));
         if let Some(s) = scan
             && s.notes.iter().any(|n| n.contains("cannot read"))
         {
@@ -178,6 +210,23 @@ pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
     }
     if views.is_empty() && !problems.is_empty() {
         return Err(problems.join(" "));
+    }
+    // No titled plan anywhere: the titles may be drawn as lines (text
+    // exported as geometry). Keep every cluster of walls, untitled.
+    if views.is_empty() {
+        for ((sheet, scan), file) in pages.iter().zip(files) {
+            views.extend(sheet_views(sheet, scan.as_ref(), true).into_iter().map(|mut v| {
+                v.file = file.clone();
+                if v.title.is_empty() || v.title == "Plan" {
+                    v.title = format!("Plan on {}", v.sheet);
+                }
+                v.notes.push("No plan title was found on this sheet (its text may be drawn as lines), so this group of walls is kept as a plan. Reject it if it is an elevation or a detail.".into());
+                v
+            }));
+        }
+    }
+    if views.is_empty() {
+        return Err(no_plans_why(&pages));
     }
     let sheets: Vec<Sheet> = pages.into_iter().map(|(s, _)| s).collect();
     let mut facts = crate::facts::set_facts(&sheets);
@@ -188,6 +237,33 @@ pub fn read_set(bytes: &[u8]) -> Result<SetTakeoff, String> {
     facts.north_deg = heads_from_elevations(&mut views, &elevs, &floors).unwrap_or(0);
     facts.roofs = crate::facts::roofs_seen(&elevs);
     Ok(SetTakeoff { views, facts })
+}
+
+/// Why no plan was found, page by page, in words.
+fn no_plans_why(pages: &[(Sheet, Option<ScanInfo>)]) -> String {
+    let mut lines = 0;
+    let mut pictures = 0;
+    let mut empty = 0;
+    for (sheet, scan) in pages {
+        if scan.is_some() || (!sheet.images.is_empty() && sheet.strokes.len() < 50) {
+            pictures += 1;
+        } else if sheet.strokes.len() < 50 {
+            empty += 1;
+        } else {
+            lines += 1;
+        }
+    }
+    let mut why = format!("No plan views were found in this PDF ({} page{}).", pages.len(), if pages.len() == 1 { "" } else { "s" });
+    if lines > 0 {
+        why.push_str(&format!(" {lines} page{} drawn in lines, but no wall lines running in pairs a wall's thickness apart were found on them.", if lines == 1 { " is" } else { "s are" }));
+    }
+    if pictures > 0 {
+        why.push_str(&format!(" {pictures} page{} pictures; their lines were traced but no walls came out (a scan reads best at 150 dpi or more, squared to the page).", if pictures == 1 { " is" } else { "s are" }));
+    }
+    if empty > 0 {
+        why.push_str(&format!(" {empty} page{} almost nothing drawn.", if empty == 1 { " has" } else { "s have" }));
+    }
+    why
 }
 
 /// Give plan openings their heads and sills from the elevations. Each plan
@@ -427,16 +503,101 @@ pub fn line_up(views: &mut [ViewTakeoff]) {
 
 /// The takeoff of one page.
 pub fn sheet_takeoff(sheet: &Sheet, scan: Option<&ScanInfo>) -> Vec<ViewTakeoff> {
-    let layers = if scan.is_some() { Layers::scanned() } else { Layers::for_sheet(sheet) };
+    sheet_views(sheet, scan, false)
+}
+
+/// The plan views on a sheet; `untitled` keeps CAD views with no plan
+/// title too (a set whose text was exported as lines has no titles).
+fn sheet_views(sheet: &Sheet, scan: Option<&ScanInfo>, untitled: bool) -> Vec<ViewTakeoff> {
+    let mut layers = if scan.is_some() { Layers::scanned() } else { Layers::for_sheet(sheet) };
+    // No layer holds walls: the set was printed or flattened and its CAD
+    // layers are gone. Read the walls from their line weight instead.
+    let split;
+    let mut by_weight = None;
+    let flat = sheet.strokes.iter().map(|s| s.layer.as_str()).collect::<std::collections::BTreeSet<_>>().len() <= 2;
+    let sheet = if scan.is_none() && (flat || !layers.finds_walls(sheet)) {
+        split = weight_walls(sheet);
+        layers = Layers::for_sheet(&split.0);
+        by_weight = split.1;
+        if let Some(w) = by_weight {
+            layers.own_wall.retain(|l| Sheet::weight_of(l).is_some_and(|x| (x - w).abs() < 1e-6));
+            // No door or window layers either: read the gaps the way a
+            // scan's are (a gap in a wall line is an opening).
+            layers.scanned = true;
+        }
+        &split.0
+    } else {
+        sheet
+    };
     let label = sheet.number().unwrap_or_else(|| format!("Page {}", sheet.page));
+    // Which layers and pen weight the walls were read from, put on each
+    // wall find so the learner (ADR 0059) learns an office's layer names.
+    let wall_layers: Vec<String> = if by_weight.is_some() {
+        Vec::new()
+    } else {
+        sheet.layers().into_iter().filter(|l| layers.is_wall(l)).collect()
+    };
+    let wall_weight = by_weight.or_else(|| {
+        let mut by: Vec<(f64, f64)> = Vec::new();
+        for s in sheet.strokes.iter().filter(|s| layers.is_wall(&s.layer)) {
+            let len: f64 = s.pieces.iter().flat_map(|p| p.windows(2)).map(|w| ((w[1][0] - w[0][0]).powi(2) + (w[1][1] - w[0][1]).powi(2)).sqrt()).sum();
+            match by.iter_mut().find(|b| (b.0 - s.width).abs() < 1e-3) {
+                Some(b) => b.1 += len,
+                None => by.push((s.width, len)),
+            }
+        }
+        by.into_iter().max_by(|a, b| a.1.total_cmp(&b.1)).map(|b| b.0)
+    });
     crate::plan::plans(sheet, &layers)
         .into_iter()
         .filter(|v| !skipped(&v.title))
         // A CAD sheet titles its plans; lines with no plan title there are
         // an elevation, a section or a detail. A scan has no titles to go by.
-        .filter(|v| scan.is_some() || (v.title != "Plan" && !v.title.is_empty()))
-        .map(|v| view_takeoff(sheet, &v, &label, scan))
+        .filter(|v| scan.is_some() || untitled || (v.title != "Plan" && !v.title.is_empty()))
+        .filter(|v| v.outline.width().is_finite() && v.outline.width() >= 8.0 && v.outline.height() >= 8.0)
+        .map(|v| {
+            let mut t = view_takeoff(sheet, &v, &label, scan);
+            if scan.is_none() {
+                for f in t.finds.iter_mut().filter(|f| f.kind == "wall") {
+                    f.props.push(("layer".into(), if wall_layers.is_empty() { "(none)".into() } else { wall_layers.join(", ") }));
+                    if let Some(w) = wall_weight {
+                        f.props.push(("line_weight_pt".into(), format!("{w:.2}")));
+                    }
+                }
+            }
+            if let Some(w) = by_weight {
+                t.notes.push(format!("This PDF has no drawing layers (it was printed or flattened), so the walls were read from their line weight ({w:.2} pt) and doors, windows and stairs from the gaps and lines around them."));
+            }
+            t
+        })
         .collect()
+}
+
+/// The sheet split into layers by line weight, and the wall weight: the
+/// heaviest weight whose lines run in pairs a wall's thickness apart
+/// (lighter pairs are dimension strings, casework and hatching). Heavier
+/// lines inside the walls' reach join them (an office may pen its exterior
+/// walls heavier); heavier lines outside it are the border and title block.
+fn weight_walls(sheet: &Sheet) -> (Sheet, Option<f64>) {
+    let mut split = sheet.split_by_weight();
+    let paired = Layers::for_sheet(&split).own_wall;
+    let Some(w) = paired.iter().filter_map(|l| Sheet::weight_of(l)).reduce(f64::max) else { return (split, None) };
+    let is_w = |l: &str| Sheet::weight_of(l).is_some_and(|x| (x - w).abs() < 1e-6);
+    let mut bb = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+    for (a, b, _) in split.segments(|l| is_w(l)) {
+        for p in [a, b] {
+            bb = [bb[0].min(p[0]), bb[1].min(p[1]), bb[2].max(p[0]), bb[3].max(p[1])];
+        }
+    }
+    let wall_layer = paired.iter().find(|l| is_w(l)).cloned().unwrap_or_default();
+    for s in &mut split.strokes {
+        let heavier = Sheet::weight_of(&s.layer).is_some_and(|x| x > w + 1e-6);
+        let inside = s.pieces.iter().flatten().all(|p| p[0] >= bb[0] && p[0] <= bb[2] && p[1] >= bb[1] && p[1] <= bb[3]);
+        if heavier && inside {
+            s.layer = wall_layer.clone();
+        }
+    }
+    (split, Some(w))
 }
 
 #[derive(Clone, Copy)]
@@ -628,7 +789,7 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
         notes.push("Only the 12,000 longest lines are shown.".into());
     }
 
-    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0] }
+    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0], file: String::new() }
 }
 
 fn side(w: &PlanWall) -> &'static str {
@@ -818,6 +979,7 @@ mod tests {
             lines: vec![],
             notes: vec![],
             offset: [0.0, 0.0],
+            file: String::new(),
         };
         let mut v = vec![view("SECOND FLOOR PLAN", 4.5), view("MAIN FLOOR PLAN", 0.0)];
         line_up(&mut v);

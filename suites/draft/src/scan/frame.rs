@@ -1121,7 +1121,7 @@ pub(crate) mod tests_support {
     }
 
     pub(crate) fn view(title: &str, size: [f64; 2], offset: [f64; 2], finds: Vec<FindDto>) -> ScanViewDto {
-        ScanViewDto { id: n(9000 + title.len() as u128), sheet: "A1".into(), page: 1, title: title.into(), scale_text: String::new(), source: "cad".into(), size, notes: vec![], lines: vec![], finds, offset }
+        ScanViewDto { id: n(9000 + title.len() as u128), sheet: "A1".into(), page: 1, title: title.into(), scale_text: String::new(), source: "cad".into(), size, notes: vec![], lines: vec![], finds, offset, file: String::new() }
     }
 
     /// A 40 x 30 ft two storey box: 12" ICF outside, an interior 12" wall

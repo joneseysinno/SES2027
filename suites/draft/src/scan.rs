@@ -165,6 +165,39 @@ pub struct SetFactsDto {
 }
 
 impl SetFactsDto {
+    /// What both say: levels, pitches, notes and roofs from either, each
+    /// once; north from `self` unless it has none.
+    pub fn merged(&self, more: &SetFactsDto) -> SetFactsDto {
+        let mut out = self.clone();
+        for l in &more.levels {
+            match out.levels.iter_mut().find(|o| o.name == l.name && (o.elev_ft - l.elev_ft).abs() < 0.01) {
+                Some(o) => o.seen = o.seen.max(l.seen),
+                None => out.levels.push(l.clone()),
+            }
+        }
+        out.levels.sort_by(|a, b| a.elev_ft.total_cmp(&b.elev_ft));
+        for p in &more.pitches {
+            match out.pitches.iter_mut().find(|o| (o.0 - p.0).abs() < 1e-6) {
+                Some(o) => o.1 = o.1.max(p.1),
+                None => out.pitches.push(*p),
+            }
+        }
+        for n in &more.notes {
+            if !out.notes.iter().any(|o| o.text == n.text && o.sheet == n.sheet) {
+                out.notes.push(n.clone());
+            }
+        }
+        for r in &more.roofs {
+            if !out.roofs.contains(r) {
+                out.roofs.push(r.clone());
+            }
+        }
+        if out.north_deg == 0 {
+            out.north_deg = more.north_deg;
+        }
+        out
+    }
+
     /// The compass words for a direction on the plan: along x (`true`) or
     /// along y.
     pub fn compass(&self, along_x: bool) -> &'static str {
@@ -321,6 +354,19 @@ pub struct ScanDto {
     /// The takeoff thing, once built.
     pub built: Option<String>,
     pub can_edit: bool,
+    /// The PDFs the set was read from, in order (ADR 0063).
+    #[serde(default)]
+    pub files: Vec<ScanFileDto>,
+}
+
+/// One PDF a set was read from.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScanFileDto {
+    pub name: String,
+    pub pages: u32,
+    /// The project's files keep it (tagged "drawing set" and the project's
+    /// code); the library's document id.
+    pub doc: Option<NodeRef>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -341,6 +387,9 @@ pub struct ScanViewDto {
     /// over each other once shifted by this).
     #[serde(default)]
     pub offset: [f64; 2],
+    /// The PDF the view is on, when the set was read from several.
+    #[serde(default)]
+    pub file: String,
 }
 
 impl ScanViewDto {
