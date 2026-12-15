@@ -243,3 +243,7 @@ pub use ses_codes::browse::{
     LibrarySummary, LookupView, OutlineRow, PortView, Related, RowView,
 };
 pub use ses_codes::checks::{CheckInput, CheckRec, Target as CheckTarget};
+
+/// The audit textbook: a method's commentary with its verification marks
+/// (ADR 0066); see `ses_book`.
+pub use ses_book::{BookSummary, BookView, CheckView as BookCheck, MarkInput, MarkView, TopicView};

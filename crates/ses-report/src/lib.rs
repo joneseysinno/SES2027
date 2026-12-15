@@ -1,23 +1,25 @@
 //! Printed analysis documents, one look for all of them.
 //!
 //! * [`doc`]: the calculation report builder every sheet prints through.
-//! * [`audit`]: the audit sheet for review by several reviewers.
+//! * [`textbook`]: the audit textbook: the commentary, derivations and
+//!   sources behind the method, the sheet's numbers as worked examples,
+//!   and a box for each point a reader verifies (ADR 0066).
 //! * [`verify`]: an independent re-evaluation of each step's printed
-//!   arithmetic, shown on the audit sheet.
+//!   arithmetic, shown in the audit textbook.
 //! * [`math`]: worked steps typeset like a hand calculation.
 //! * [`svg`]: a method's sketch as SVG for paper.
 //! * [`style`]: the stylesheet.
 //!
 //! Pure strings, no UI: a desktop, web or server build prints the same page.
 
-pub mod audit;
 pub mod doc;
 pub mod math;
 pub mod style;
 pub mod svg;
+pub mod textbook;
 pub mod verify;
 
-pub use audit::{Audit, audit_html};
+pub use textbook::{Textbook, textbook_html};
 pub use doc::{Meta, Report, num};
 
 /// HTML-escape text.

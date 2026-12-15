@@ -1,0 +1,16 @@
+# The office's own textbooks (aj, 2026-12-15). A cite names one by key.
+# Locations in the books are chapters and named tables only; no page numbers
+# are written until someone checks them against the printed copy. A cite
+# whose location is not confirmed ends in `?` and prints "verify".
+
+source roark8 | Roark's Formulas for Stress and Strain, 8th edition | Warren C. Young, Richard G. Budynas, Ali M. Sadegh
+  Elastic formulas: section properties (Appendix A), beam shear, moment, slope and deflection tables (beams chapter). Used for statics, section properties and deflection.
+
+source wight7 | Reinforced Concrete: Mechanics and Design, 7th edition | James K. Wight
+  Written to ACI 318-14 (verify on the title page). Flexure, shear, development, walls and footings.
+
+source breyer7 | Design of Wood Structures, ASD/LRFD, 7th edition | Donald E. Breyer, Kenneth J. Fridley, Kelly E. Cobeen, David G. Pollock
+  Written to the 2012 NDS and ASCE 7-10 (verify on the title page). Loads, wood properties, sawn and glulam beam design, load duration, beam stability. Later NDS editions renumbered some clauses: compare the clause, not the number.
+
+source mccormac | Design of Reinforced Concrete | Jack C. McCormac (with Russell H. Brown in later editions)
+  Edition not recorded yet: write it here when the office copy is checked.

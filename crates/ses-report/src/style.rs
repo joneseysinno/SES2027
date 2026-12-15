@@ -1,4 +1,4 @@
-//! The one look of every printed analysis document: report, audit sheet,
+//! The one look of every printed analysis document: report, audit textbook,
 //! and the retaining wall's own packages. Compact type, so a page holds a
 //! page's worth of work.
 
@@ -58,22 +58,26 @@ h2.tight{margin-top:10px}
 @media screen{body{background:#e9e9e9}.page{background:#fff;margin:12px auto;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:.5in .55in}}
 "#;
 
-/// The audit sheet's own pieces: sign-off grid, tick boxes, comment lines.
-pub const AUDIT_CSS: &str = r#"
-.audit .box{display:inline-block;width:10px;height:10px;border:1px solid #333;vertical-align:-1px;margin-right:3px}
-.audit td.tick{width:28px;text-align:center}
-.audit th.tick{width:28px;text-align:center;font-size:9px}
-.audit td.line{height:20px}
-.audit table.signoff td{height:26px}
-.audit table.signoff td.disp{font-size:9.5px;white-space:nowrap}
-.audit .verify{font-size:9.5px;white-space:nowrap}
-.audit .verify.agree{color:#1d6b35}
-.audit .verify.differ{color:#a11818;font-weight:700}
-.audit .verify.open{color:#666}
-.audit .astep{border:1px solid #999;margin:6px 0;break-inside:avoid}
-.audit .astep .hd{display:flex;justify-content:space-between;gap:8px;background:#f2f2f2;padding:3px 6px;border-bottom:1px solid #999;font-weight:600}
-.audit .astep .bd{padding:4px 6px}
-.audit .astep table{margin:4px 0 0}
-.audit .legend{font-size:9.5px;color:#333}
-.audit .stamp{border:1px dashed #666;height:1.1in}
+/// The audit textbook's own pieces: topics, tick boxes, derivation lines.
+pub const BOOK_CSS: &str = r#"
+.book .topic{margin-top:4px}
+.book .topic h2{break-before:auto}
+.book .keyeq{border:1px solid #bbb;background:#f7f7f7;padding:4px 8px;margin:4px 0 6px;break-inside:avoid}
+.book .keyeq div{margin:2px 0}
+.book .deq{margin:3px 0 3px 18px}
+.book .deq .gap,.bookp .deq .gap{display:inline-block;width:1.6em}
+.book ul{margin:3px 0;padding-left:18px}
+.book ol.toc{columns:2;font-size:10.5px}
+.book .legend{font-size:9.5px;color:#333}
+.book .bx{display:inline-block;width:12px;height:12px;border:1px solid #333;text-align:center;line-height:11px;font-size:10px;font-weight:700;vertical-align:-2px}
+.book .bx.ok{color:#1d6b35;border-color:#1d6b35}
+.book .bx.bad{color:#a11818;border-color:#a11818}
+.book .bx.stale{color:#9a6700;border-color:#9a6700}
+.book table.vt{break-inside:avoid}
+.book table.vt td.bxc,.book table.vt th.bxc{width:22px;text-align:center}
+.book .vl{color:#9a6700;font-size:9.5px}
+.book .verify{font-size:9.5px;margin:1px 0 0 8px}
+.book .verify.agree{color:#1d6b35}
+.book .verify.differ{color:#a11818;font-weight:700}
+.book ul.src li{margin:2px 0}
 "#;

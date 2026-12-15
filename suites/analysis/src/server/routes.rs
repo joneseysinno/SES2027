@@ -34,6 +34,9 @@ pub fn router(service: Arc<AnalysisService>) -> Router {
         .route("/codes/editions/{id}/outline", get(code_outline))
         .route("/codes/items/{node}", get(code_item))
         .route("/codes/items/{node}/checks", post(check_code_item))
+        .route("/books", get(books))
+        .route("/books/{method}", get(book))
+        .route("/books/{method}/marks", post(mark_book))
         .with_state(service)
 }
 
@@ -190,4 +193,21 @@ async fn check_code_item(
 ) -> Result<(StatusCode, Json<CheckRec>), SesError> {
     let rec = blocking_raw(s, move |svc| svc.check_code_item(&p, node, body)).await?;
     Ok((StatusCode::CREATED, Json(rec)))
+}
+
+async fn books(State(s): S) -> Result<Json<Vec<BookSummary>>, SesError> {
+    blocking(s, move |svc| svc.books()).await
+}
+
+async fn book(State(s): S, Path(method): Path<String>) -> Result<Json<BookView>, SesError> {
+    blocking(s, move |svc| svc.book(&method)).await
+}
+
+async fn mark_book(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(method): Path<String>,
+    Json(body): Json<MarkInput>,
+) -> Result<Json<BookView>, SesError> {
+    blocking(s, move |svc| svc.mark_book(&p, &method, body)).await
 }

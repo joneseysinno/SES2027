@@ -24,6 +24,7 @@ mod seismic_criteria;
 mod site_data_view;
 mod result_views;
 mod suite;
+mod textbook;
 mod tree;
 mod wind_criteria;
 mod special_shearwall;
@@ -34,6 +35,7 @@ mod wood_diaphragm;
 mod wood_shearwall;
 
 pub use codes::{CodeEditionPage, CodeItemPage, CodeLibraryPage};
+pub use textbook::{TextbookListPage, TextbookPage};
 pub use geometry_criteria::BuildingPartsPage;
 pub use history::{
     HistoryRestore, HistoryToggle, HistoryTree, provide_history_open, provide_history_restore,

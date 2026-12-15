@@ -116,39 +116,42 @@ pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
     }
 }
 
-/// Print and audit commands for the results header. "Audit sheet" prints
-/// the review copy with one column per reviewer.
+/// Print commands for the results header. "Audit textbook" fetches the
+/// method's book (with everyone's verification marks) and prints it around
+/// this sheet's own steps (ADR 0066).
 #[component]
 pub fn PrintCommand(
     on_print: EventHandler<()>,
-    /// Called with the reviewer roles. Omit on a sheet with nothing to audit.
+    /// The sheet's document. Omit on a sheet with nothing to audit.
     #[props(default)]
-    on_audit: Option<EventHandler<Vec<String>>>,
+    audit: Option<super::report::SheetDoc>,
 ) -> Element {
-    let mut reviewers = use_signal(|| 3usize);
+    let api = ses_ui::use_api();
+    let mut busy = use_signal(|| false);
     rsx! {
         Commands {
             Button { primary: true, small: true, onclick: move |_| on_print.call(()), "Print report" }
-            if let Some(audit) = on_audit {
-                select {
-                    class: "chip-add",
-                    title: "Reviewers on the audit sheet",
-                    style: "width:auto",
-                    onchange: move |e| {
-                        if let Ok(n) = e.value().parse::<usize>() {
-                            reviewers.set(n);
-                        }
-                    },
-                    for n in 1..=5usize {
-                        option { value: "{n}", selected: reviewers() == n,
-                            if n == 1 { "1 reviewer" } else { "{n} reviewers" }
-                        }
-                    }
-                }
+            if let Some(doc) = audit {
                 Button {
                     small: true,
-                    onclick: move |_| audit.call(super::report::reviewer_roles(reviewers())),
-                    "Audit sheet"
+                    busy: busy(),
+                    onclick: move |_| {
+                        let doc = doc.clone();
+                        let api = api.clone();
+                        busy.set(true);
+                        spawn(async move {
+                            // From the graph, with everyone's marks. Offline: the
+                            // built-in text without marks. No book: steps only.
+                            let book: Option<suite_analysis::dto::BookView> =
+                                match api.get(&suite_analysis::client::book(&doc.method)).await {
+                                    Ok(b) => Some(b),
+                                    Err(_) => ses_book::preview(&doc.method),
+                                };
+                            super::print::print_html(&doc.textbook(book.as_ref()));
+                            busy.set(false);
+                        });
+                    },
+                    "Audit textbook"
                 }
             }
         }

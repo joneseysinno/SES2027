@@ -295,7 +295,7 @@ was removed in ADR 0035; the generated form is the only input screen.
   (limits, missing required values). It does not replace the method's own
   checks in `evaluate`.
 
-## Reports, audit sheets and the re-check (ADR 0046)
+## Reports, the audit textbook and the re-check (ADR 0046, ADR 0066)
 
 Every analysis sheet prints the same two documents through `ses-report`:
 
@@ -308,9 +308,20 @@ Every analysis sheet prints the same two documents through `ses-report`:
   `.linked(..)`, `.engineer(..)`. `doc.report(|rep| report_body(rep, ..))`
   prints the report. The shared head comes first (verdict and governing
   ratios), then the sheet's own tables, then inputs by pod with their
-  pictures, steps and notes. `doc.audit(&roles)` prints the audit sheet.
-  `PrintCommand { on_print, on_audit }` offers both buttons and a reviewer
-  count.
+  pictures, steps and notes. `doc.textbook(book)` prints the audit
+  textbook. `PrintCommand { on_print, audit: Some(doc.clone()) }` offers
+  "Print report" and "Audit textbook" (which fetches the method's book with
+  its marks, or the built-in text offline).
+* **Audit textbook** (`ses-book`, ADR 0066): a method's commentary is a
+  `.book` file in `crates/ses-book/books/` (add it to `ses_book::SOURCES`),
+  imported into the graph at start. Each topic names the sheet steps it
+  explains (`steps`, title prefixes) and the pictures it draws (`views`);
+  `ses-report/tests/textbook.rs` fails when a golden step of a method with
+  a book is explained by no topic. Cite code provisions by library key
+  (`nds-2024 @ Eq. 3.3-6`, checked against the code library) and textbooks
+  by their `source` key; a textbook location not checked against the copy
+  ends in `?` and prints "verify". Never write a page number we have not
+  seen. Verification marks are recorded on Analysis › Textbook.
 * **On screen**: `Verdict`, `ResultTable` (cells over 100% marked) and
   `StepList` (typeset, with "SES re-check: n of n equations agree") from
   `result_views.rs`. Put the steps in a "How it is checked" pod.

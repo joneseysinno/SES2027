@@ -5,11 +5,13 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "One look for every printed analysis document: report, audit sheet, typeset math, sketches, arithmetic re-check"
+description = "One look for every printed analysis document: report, audit textbook, typeset math, sketches, arithmetic re-check"
 
 [dependencies]
 ses-calc = { workspace = true }
+ses-book = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
 ses-calcs = { path = "../ses-calcs" }
+calc-members = { workspace = true }
