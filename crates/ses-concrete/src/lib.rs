@@ -11,7 +11,7 @@ pub mod wall;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,
-    ColumnOption, DesignMethod, LoadCase, MaterialId, MemberOption, Step, WallDemand, WallMaterial,
+    ColumnOption, DesignMethod, MaterialId, MemberOption, Step, WallDemand, WallMaterial,
     WallOption, aci,
 };
 
@@ -155,21 +155,39 @@ impl WallMaterial for Concrete {
         let fc = 4000.0;
         let fy = 60_000.0;
 
-        let mu = demand.loads.loads.iter().map(|l| l.moment.abs()).sum::<f64>() * 1.6;
-        let pu = demand.loads.loads.iter().map(|l| l.axial).sum::<f64>() * 1.2;
-        let flex = phi_mn_rect(RectSection {
-            b,
-            d,
-            as_,
-            fc,
-            fy,
-            pu,
-        });
-        let ratio = if flex.phi_mn > 0.0 {
-            mu / flex.phi_mn
-        } else {
-            f64::INFINITY
+        // Every row of the project's ASCE 7 2.3.1 / 2.3.6 (code library),
+        // each with its own axial: low axial can govern flexure.
+        let axial = ses_codes::combos::Loads::axial(&demand.loads);
+        let m_of = |case: ses_check::LoadCase| {
+            demand.loads.loads.iter().filter(|l| l.case == case).map(|l| l.moment.abs()).sum::<f64>()
         };
+        use ses_check::LoadCase as C;
+        let moment = ses_codes::combos::Loads {
+            d: m_of(C::Dead),
+            l: m_of(C::Live),
+            lr: m_of(C::RoofLive),
+            s: m_of(C::Snow),
+            r: m_of(C::Rain),
+            w: m_of(C::Wind),
+            e: m_of(C::Seismic),
+            h: m_of(C::Earth),
+        };
+        let rows = ses_codes::combos::combos(
+            if demand.asce7.is_empty() { ses_codes::combos::DEFAULT_ASCE7 } else { &demand.asce7 },
+            ses_codes::combos::Set::Strength,
+        )
+        .unwrap_or_default();
+        let mut flex = phi_mn_rect(RectSection { b, d, as_, fc, fy, pu: 0.0 });
+        let mut ratio = if rows.is_empty() { f64::INFINITY } else { 0.0 };
+        for c in &rows {
+            let mu = c.apply(&moment);
+            let f = phi_mn_rect(RectSection { b, d, as_, fc, fy, pu: c.apply(&axial) });
+            let r = if f.phi_mn > 0.0 { mu / f.phi_mn } else { f64::INFINITY };
+            if r > ratio {
+                ratio = r;
+                flex = f;
+            }
+        }
         vec![WallOption {
             option: MemberOption {
                 material: MaterialId::Concrete,
@@ -203,16 +221,11 @@ impl ColumnMaterial for Concrete {
         let as_ = 4.0 * Bar::N7.area();
         let ag = b * h;
         let pn_max = phi_pn_max(ag, as_, fc, fy, false);
-        let pu = demand
-            .loads
-            .loads
-            .iter()
-            .map(|l| match l.case {
-                LoadCase::Dead => 1.2 * l.axial,
-                LoadCase::Live => 1.6 * l.axial,
-                _ => 1.0 * l.axial,
-            })
-            .sum::<f64>();
+        // Governing row of the project's ASCE 7 2.3.1 / 2.3.6 (code library).
+        let loads = ses_codes::combos::Loads::axial(&demand.loads);
+        let pu = ses_codes::combos::governing(&demand.asce7, ses_codes::combos::Set::Strength, &loads)
+            .map(|c| c.apply(&loads))
+            .unwrap_or(f64::INFINITY);
         let ratio = if pn_max > 0.0 { pu / pn_max } else { f64::INFINITY };
         vec![ColumnOption {
             option: MemberOption {
@@ -236,35 +249,17 @@ impl ColumnMaterial for Concrete {
 
 fn beam_demands(demand: &BeamDemand) -> (f64, f64, CaseLoads) {
     let l = demand.span_ft;
-    let mut mu = 0.0_f64;
-    let mut vu = 0.0_f64;
     let mut link = CaseLoads::default();
-    // Simple span: wL²/8 and wL/2 per case, then strength factors for governing.
+    // Simple span: left reaction wL/2 per case, unfactored.
     for load in &demand.loads_plf.loads {
-        let w = load.axial; // plf stored in axial for line loads
-        let m = w * l * l / 8.0; // lb-ft
-        let v = w * l / 2.0; // lb
-        link.push(CaseLoad::new(load.case, v, 0.0, 0.0)); // left reaction = V
-        let (fm, fv) = match load.case {
-            LoadCase::Dead => (1.2, 1.2),
-            LoadCase::Live | LoadCase::RoofLive | LoadCase::Snow | LoadCase::Rain => (1.6, 1.6),
-            LoadCase::Wind | LoadCase::Seismic => (1.0, 1.0),
-            LoadCase::Earth => (1.6, 1.6),
-        };
-        mu = mu.max(fm * m);
-        vu = vu.max(fv * v);
-        // Also accumulate absolute for a simple D+L check
-        let _ = (m, v);
+        link.push(CaseLoad::new(load.case, load.axial * l / 2.0, 0.0, 0.0));
     }
-    // Governing from summed strength combination 1.2D+1.6L
-    let wd = demand.loads_plf.axial(LoadCase::Dead);
-    let wl = demand.loads_plf.axial(LoadCase::Live)
-        + demand
-            .loads_plf
-            .axial(LoadCase::Snow)
-            .max(demand.loads_plf.axial(LoadCase::RoofLive));
-    let wu = 1.2 * wd + 1.6 * wl;
-    mu = wu * l * l / 8.0;
-    vu = wu * l / 2.0;
+    // The governing row of the project's ASCE 7 2.3.1 (code library).
+    let loads = ses_codes::combos::Loads::axial(&demand.loads_plf);
+    let wu = ses_codes::combos::governing(&demand.asce7, ses_codes::combos::Set::Strength, &loads)
+        .map(|c| c.apply(&loads))
+        .unwrap_or(f64::INFINITY);
+    let mu = wu * l * l / 8.0;
+    let vu = wu * l / 2.0;
     (mu, vu, link)
 }

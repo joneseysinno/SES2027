@@ -591,6 +591,15 @@ impl DesignCriteria {
         crate::frame::Frame::for_site(self.adoption.base(), &self.site)
     }
 
+    /// The adopted ASCE 7 edition's key (`asce-7-22`), the edition every
+    /// calculator's load combinations come from.
+    pub fn asce7_key(&self) -> String {
+        self.frame()
+            .edition("ASCE 7")
+            .map(|e| e.key.clone())
+            .unwrap_or_else(|| ses_codes::combos::DEFAULT_ASCE7.to_string())
+    }
+
     /// Flat-roof snow in the adopted edition (see [`crate::sheet::flat_roof`]).
     pub fn flat_roof_psf(&self) -> f64 {
         crate::sheet::flat_roof(self, &self.frame()).governing

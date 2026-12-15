@@ -7,7 +7,8 @@
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::TypedLoad;
 
-use ses_check::{Check, Step, aci};
+use ses_check::{Check, Step, aci, asce};
+use ses_codes::combos::{Combo, Loads, Set, governing};
 
 use crate::ES;
 use crate::flexure::{RectSection, as_min, phi_mn_rect};
@@ -62,6 +63,13 @@ pub struct ConcreteBeamInput {
     pub control_joint: bool,
     #[serde(default)]
     pub jambs_take_thrust: bool,
+    /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
+    #[serde(default = "default_asce7")]
+    pub asce7: String,
+}
+
+fn default_asce7() -> String {
+    ses_codes::combos::DEFAULT_ASCE7.into()
 }
 
 impl Default for ConcreteBeamInput {
@@ -90,6 +98,7 @@ impl Default for ConcreteBeamInput {
             bearing_held: true,
             control_joint: false,
             jambs_take_thrust: true,
+            asce7: default_asce7(),
         }
     }
 }
@@ -254,6 +263,10 @@ struct Parts {
     wu: f64,
     w_service: f64,
     w_sustained: f64,
+    /// Governing strength combination and its factored live/roof/snow, plf.
+    strength: Combo,
+    wt_u: f64,
+    service: Combo,
 }
 
 fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
@@ -305,9 +318,10 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
     } else {
         0.0
     };
-    let (dead_uniform, live, w_peak, superimposed) = if arching {
+    // Uniform loads by case: dead, live, roof live, snow.
+    let (dead_uniform, l, lr, sn, w_peak, superimposed) = if arching {
         let peak = input.wall_psf.max(0.0) * (span_in / 2.0) / 12.0;
-        (self_weight, 0.0, peak, 0.0)
+        (self_weight, 0.0, 0.0, 0.0, peak, 0.0)
     } else if let Some(loads) = &input.uniform_loads {
         let mut dead = 0.0;
         let mut live_sum = 0.0;
@@ -319,30 +333,35 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
             roof_live += load.in_unit("roof_live", "plf", input.span_ft).max(0.0);
             snow += load.in_unit("snow", "plf", input.span_ft).max(0.0);
         }
-        let r = roof_live.max(snow);
-        let transient = (1.6 * live_sum)
-            .max(1.6 * live_sum + 0.5 * r)
-            .max(1.6 * r + 0.5 * live_sum);
-        let live_eq = if transient > 0.0 { transient / 1.6 } else { 0.0 };
-        (self_weight + wall + dead, live_eq, 0.0, dead)
+        (self_weight + wall + dead, live_sum, roof_live, snow, 0.0, dead)
     } else {
         (
             self_weight + wall + input.dead_plf.max(0.0),
             input.live_plf.max(0.0),
             0.0,
+            0.0,
+            0.0,
             input.dead_plf.max(0.0),
         )
     };
+    // The combinations of the project's ASCE 7 edition (2.3.1 strength,
+    // 2.4.1 service), read from the code library. The triangle counts by
+    // its moment: w L²/12 is 2/3 of a uniform w L²/8.
+    let g = Loads { d: dead_uniform + w_peak * 2.0 / 3.0, l, lr, s: sn, ..Default::default() };
+    let strength = governing(&input.asce7, Set::Strength, &g)?;
+    let service = governing(&input.asce7, Set::Asd, &g)?;
+    let wt_u = strength.transient(&g);
+    let live = service.transient(&g);
 
     let x = bearing / 2.0 + d;
     let mu_service =
         uniform_moment_lb_in(dead_uniform + live, span_in) + triangle_moment_lb_in(w_peak, span_in);
     let mu_dead =
         uniform_moment_lb_in(dead_uniform, span_in) + triangle_moment_lb_in(w_peak, span_in);
-    let mu = 1.2 * mu_dead + 1.6 * uniform_moment_lb_in(live, span_in);
-    let vu = 1.2
+    let mu = strength.d * mu_dead + uniform_moment_lb_in(wt_u, span_in);
+    let vu = strength.d
         * (uniform_shear_lb(dead_uniform, span_in, x) + triangle_shear_lb(w_peak, span_in, x))
-        + 1.6 * uniform_shear_lb(live, span_in, x);
+        + uniform_shear_lb(wt_u, span_in, x);
     let wu = if span_in > 0.0 {
         mu * 96.0 / (span_in * span_in)
     } else {
@@ -376,6 +395,9 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
         wu,
         w_service,
         w_sustained,
+        strength,
+        wt_u,
+        service,
     })
 }
 
@@ -471,7 +493,7 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
 
     let mut notes = vec![
         "Simply supported. Shear is taken at d from the inside face of the bearing.".into(),
-        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.".into(),
+        format!("Strength uses {} ({}); deflection the service row {}. Normalweight concrete, λ = 1.", parts.strength.name(), parts.strength.cite, parts.service.name()),
         if shear.equation_a {
             "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.".into()
         } else {
@@ -633,31 +655,43 @@ fn beam_steps(p: &StepParts) -> Vec<Step> {
         g(q.span_in),
         if i.lintel { format!("; clear span = {} − {} = {} in", g(q.span_in), g(q.bearing), g(q.clear_in)) } else { String::new() }
     );
+    let combo = format!(
+        "{} ({}); service {} ({})",
+        q.strength.name(),
+        q.strength.cite,
+        q.service.name(),
+        q.service.cite
+    );
     let loads = if q.arching {
         format!(
-            "{span}; arching: w_D = {} plf self-weight; w_t = {} × {}/2 / 12 = {} plf; M_u = 1.2 × ({} × {}²/96 + {} × {}²/144) / 12,000",
+            "{span}; arching: w_D = {} plf self-weight; w_t = {} × {}/2 / 12 = {} plf; {combo}; M_u = {} × ({} × {}²/96 + {} × {}²/144) / 12,000",
             g(q.self_weight), g(i.wall_psf), g(q.span_in), g(q.w_peak),
-            g(q.dead_uniform), g(q.span_in), g(q.w_peak), g(q.span_in)
+            g(q.strength.d), g(q.dead_uniform), g(q.span_in), g(q.w_peak), g(q.span_in)
         )
     } else {
         format!(
-            "{span}; w_D = {} self + {} wall + {} superimposed = {} plf; w_L = {} plf; M_u = (1.2 × {} + 1.6 × {}) × {}²/96 / 12,000",
+            "{span}; w_D = {} self + {} wall + {} superimposed = {} plf; service w_L+Lr+S = {} plf; {combo}; factored w_L+Lr+S = {} plf; M_u = ({} × {} + {}) × {}²/96 / 12,000",
             g(q.self_weight),
             g(q.dead_uniform - q.self_weight - q.superimposed),
             g(q.superimposed),
             g(q.dead_uniform),
             g(q.live),
-            g(q.dead_uniform), g(q.live), g(q.span_in)
+            g(q.wt_u),
+            g(q.strength.d), g(q.dead_uniform), g(q.wt_u), g(q.span_in)
         )
     };
     out.push(step(
         "2",
         "Loads and factored moment",
-        vec![aci("5.3.1", "Load combinations, 1.2D + 1.6L")],
+        vec![
+            asce("2.3.1", "Strength load combinations of the adopted edition"),
+            asce("2.4.1", "Service (allowable stress) combinations for deflection"),
+            aci("5.3.1", "Load combinations"),
+        ],
         if q.arching {
-            "M_u = 1.2 (w_D L²/8 + w_t L²/12) ;  arching per TMS 402 5.2.1.1"
+            "M_u = γ_D (w_D L²/8 + w_t L²/12) ;  arching per TMS 402 5.2.1.1"
         } else {
-            "M_u = (1.2 w_D + 1.6 w_L) L²/8"
+            "M_u = (γ_D w_D + Σ γ_i w_i) L²/8, governing row of ASCE 7 2.3.1"
         },
         loads,
         format!("M_u = {} kip-ft ;  w_u = {} plf (equivalent uniform)", g(q.mu / 12_000.0), g(q.wu)),

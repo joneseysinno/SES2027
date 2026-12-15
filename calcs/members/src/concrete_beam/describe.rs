@@ -53,7 +53,7 @@ pub fn schema() -> Schema {
                 "One layer of tension bars. Stirrup spacing 0 means no stirrups. One fy is used for the bars and the stirrups.",
             ),
             Group::new("loads", "Loads").view("loads").note(
-                "Add a building surface or label a load and type D, L, S, and Lr, in plf. Factored as 1.2D + 1.6L, with roof live or snow in place of live when that combination is larger. A lintel's own weight is added on the lintel group.",
+                "Add a building surface or label a load and type D, L, S, and Lr, in plf. Factored by the governing strength row of the project's ASCE 7 edition (2.3.1), read from the code library. A lintel's own weight is added on the lintel group.",
             ),
             Group::new("lintel", "Lintel")
                 .view("lintel")
@@ -237,7 +237,10 @@ fn loads_view(i: &ConcreteBeamInput) -> Sketch {
     let tall = 0.22 * span;
     let hd = tall * i.dead_plf.max(0.0) / total;
     let hl = tall * i.live_plf.max(0.0) / total;
-    let wu = 1.2 * i.dead_plf + 1.6 * i.live_plf;
+    let g = ses_codes::combos::Loads { d: i.dead_plf.max(0.0), l: i.live_plf.max(0.0), ..Default::default() };
+    let row = ses_codes::combos::governing(&i.asce7, ses_codes::combos::Set::Strength, &g).ok();
+    let wu = row.as_ref().map(|c| c.apply(&g)).unwrap_or(0.0);
+    let row = row.map(|c| c.name()).unwrap_or_default();
     let mut items = vec![
         Item::Region { id: "member".into(), points: rect(0.0, 0.0, span, h), fill: Fill::Concrete },
         Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * span, -0.05 * span], [0.03 * span, -0.05 * span]], fill: Fill::Structure },
@@ -254,7 +257,7 @@ fn loads_view(i: &ConcreteBeamInput) -> Sketch {
     items.push(Item::Note {
         id: "wu".into(),
         at: [span * 0.5, -0.14 * span],
-        text: format!("wu = 1.2D + 1.6L = {} plf, plus the member's own weight", fmt(wu)),
+        text: format!("wu = {row} = {} plf, plus the member's own weight", fmt(wu)),
         size: 0.035 * span,
         anchor: ses_calc::sketch::Anchor::Middle,
     });

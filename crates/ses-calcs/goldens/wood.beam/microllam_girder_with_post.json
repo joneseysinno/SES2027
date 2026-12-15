@@ -1,7 +1,8 @@
 {
   "method": "wood.beam",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
+    "asce7": "asce-7-22",
     "bearing_in": 4.5,
     "depth_in": 16.0,
     "floor_dead_psf": 15.0,
@@ -95,37 +96,20 @@
           "x_m": 8.0
         },
         {
-          "bending_ratio": 0.37829910369449093,
+          "bending_ratio": 0.333582897584031,
           "cd": 1.15,
           "cl": 0.9812844577174114,
-          "fb_actual": 1087.7142857142858,
+          "fb_actual": 959.1428571428571,
           "fb_adj": 2875.2758732220223,
           "fb_star": 2989.9999999999995,
-          "fv_actual": 55.70293898809524,
+          "fv_actual": 50.34579613095238,
           "fv_adj": 327.75,
-          "m": 20304.0,
-          "name": "D + S",
-          "r_left": 3476.0,
-          "r_right": 3476.0,
-          "shear_ratio": 0.1699555728088337,
-          "v_design": 3119.3645833333335,
-          "x_m": 8.0
-        },
-        {
-          "bending_ratio": 0.6808787650419363,
-          "cd": 1.15,
-          "cl": 0.9812844577174114,
-          "fb_actual": 1957.7142857142858,
-          "fb_adj": 2875.2758732220223,
-          "fb_star": 2989.9999999999995,
-          "fv_actual": 110.54668898809524,
-          "fv_adj": 327.75,
-          "m": 36544.0,
-          "name": "D + 0.75L + 0.75S",
-          "r_left": 7186.0,
-          "r_right": 7186.0,
-          "shear_ratio": 0.3372896689186735,
-          "v_design": 6190.614583333334,
+          "m": 17904.0,
+          "name": "D + 0.7S",
+          "r_left": 3176.0,
+          "r_right": 3176.0,
+          "shear_ratio": 0.15361036195561367,
+          "v_design": 2819.3645833333335,
           "x_m": 8.0
         },
         {
@@ -143,6 +127,23 @@
           "r_right": 6436.0,
           "shear_ratio": 0.2727125104427736,
           "v_design": 5440.614583333334,
+          "x_m": 8.0
+        },
+        {
+          "bending_ratio": 0.6473416104590914,
+          "cd": 1.15,
+          "cl": 0.9812844577174114,
+          "fb_actual": 1861.2857142857142,
+          "fb_adj": 2875.2758732220223,
+          "fb_star": 2989.9999999999995,
+          "fv_actual": 106.5288318452381,
+          "fv_adj": 327.75,
+          "m": 34744.0,
+          "name": "D + 0.75L + 0.525S",
+          "r_left": 6961.0,
+          "r_right": 6961.0,
+          "shear_ratio": 0.32503076077875853,
+          "v_design": 5965.614583333334,
           "x_m": 8.0
         }
       ],
@@ -1683,7 +1684,7 @@
             }
           ],
           "formula": "Fb′ = Fb·CD·CM·Ct·CL·CF·CV·Ci·Cr  (CL and CV: lesser governs)",
-          "result": "CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live",
+          "result": "CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live; combinations from ASCE 7-22 2.4.1",
           "subst": "Fb = 2,600 psi, Fv = 285 psi, Fc⊥ = 750 psi, E = 2,000,000 psi;  CM = 1.00/1.00/1.00/1.00 (Fb/Fv/Fc⊥/E), Ct = 1.00, Ci = 1.00, Cr = 1.00, CV = (12/d)^n = 0.962 (maker's depth factor)",
           "title": "Adjustment factors"
         },

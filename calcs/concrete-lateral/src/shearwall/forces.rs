@@ -203,7 +203,7 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
         let factored: Vec<(f64, super::gravity::Factored)> = input
             .point_loads
             .iter()
-            .map(|p| (p.x_ft * 12.0, super::gravity::with_lateral(p, kind)))
+            .map(|p| (p.x_ft * 12.0, super::gravity::with_lateral(p, kind, &super::snow(input))))
             .collect();
         cases.push(LoadCase {
             name,
@@ -411,7 +411,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
                 " Gravity on this pier: {:.1} kip most, {:.1} kip least ({}); checked with the couple both ways.",
                 gmax / 1000.0,
                 gmin / 1000.0,
-                super::gravity::label_with(case.kind)
+                super::gravity::label_with(case.kind, &super::snow(input))
             ));
         }
         segments.push(CheckedSegment {
@@ -454,7 +454,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         let alone: Vec<(f64, f64)> = input
             .point_loads
             .iter()
-            .map(|p| (p.x_ft * 12.0, super::gravity::alone(p).0))
+            .map(|p| (p.x_ft * 12.0, super::gravity::alone(p, &super::snow(input)).0))
             .collect();
         let (vg, mg) = super::gravity::on_lintel(lintel, &rects, &case.points_max);
         let (vg_alone, mg_alone) = super::gravity::on_lintel(lintel, &rects, &alone);

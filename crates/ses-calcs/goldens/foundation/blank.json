@@ -1,8 +1,9 @@
 {
   "method": "foundation",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "allowable_pressure_psf": 3000.0,
+    "asce7": "",
     "length_ft": 4.0,
     "loads": {
       "loads": []
@@ -107,10 +108,17 @@
           },
           "formula": "q = P / A ≤ q_allow",
           "n": "1",
-          "note": "Uses unfactored D+L(+S) from the linked column.",
-          "refs": [],
+          "note": "Governing service row ASCE 7-22 2.4.1 (1) of the linked column's loads.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Allowable stress load combinations"
+            }
+          ],
           "result": "150 psf (ratio 0.05)",
-          "subst": "P = 2.4 kips; A = 16.0 sf",
+          "subst": "D: P = 2.4 kips; A = 16.0 sf",
           "title": "Service bearing pressure"
         },
         {
@@ -125,6 +133,12 @@
           "refs": [
             {
               "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength load combinations"
+            },
+            {
+              "confirm": false,
               "loc": "13.3",
               "source": "Aci",
               "title": "Shallow foundations"
@@ -137,7 +151,7 @@
             }
           ],
           "result": "φMn = 12131 lb-ft/ft",
-          "subst": "ℓ = 1.50 ft; M_u = 0 lb-ft/ft",
+          "subst": "1.4D: q_u = 0 psf; ℓ = 1.50 ft; M_u = 0 lb-ft/ft",
           "title": "Footing flexure φMn"
         }
       ]

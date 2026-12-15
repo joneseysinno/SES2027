@@ -540,6 +540,7 @@ dependencies = [
  "serde_json",
  "ses-calc",
  "ses-check",
+ "ses-codes",
  "ses-concrete",
  "ses-criteria",
 ]
@@ -575,6 +576,7 @@ dependencies = [
  "ses-calc",
  "ses-cfs",
  "ses-check",
+ "ses-codes",
  "ses-concrete",
  "ses-criteria",
  "ses-soil",
@@ -590,6 +592,7 @@ dependencies = [
  "serde_json",
  "ses-calc",
  "ses-check",
+ "ses-codes",
  "ses-concrete",
  "ses-criteria",
  "ses-report",
@@ -5220,6 +5223,7 @@ dependencies = [
  "calc-wood-lateral",
  "serde",
  "serde_json",
+ "ses-book",
  "ses-calc",
  "ses-check",
  "ses-codes",
@@ -5255,6 +5259,7 @@ dependencies = [
  "minicbor",
  "serde",
  "ses-calc",
+ "ses-check",
  "ses-graph",
  "ses-ports",
  "tempfile",
@@ -5472,6 +5477,7 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "ses-check",
+ "ses-codes",
 ]
 
 [[package]]

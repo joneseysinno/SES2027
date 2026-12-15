@@ -1,7 +1,8 @@
 {
   "method": "retaining_wall",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "input": {
+    "asce7": "",
     "cant": {
       "friction": null,
       "fs_overturning": 1.5,
@@ -877,6 +878,12 @@
               "n": "2.1",
               "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is neither is present), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
               "refs": [
+                {
+                  "confirm": false,
+                  "loc": "2.3.1",
+                  "source": "Asce",
+                  "title": "Strength load combinations of the adopted edition (snow factors)"
+                },
                 {
                   "confirm": false,
                   "loc": "Table 5.3.1",
@@ -1765,6 +1772,7 @@
           "y_max": 7.65105309402529
         },
         "wall": {
+          "asce7": "asce-7-22",
           "cant": {
             "friction": null,
             "fs_overturning": 1.5,
@@ -2559,6 +2567,12 @@
             "n": "2.1",
             "note": "Each line keeps its own class and so its own load factor. Roof live and snow are never added together: the larger governs the service checks (on the wall top that is neither is present), and each is run in its own strength combination. Surcharge on the backfill is lateral earth pressure (H) on the wall and vertical load on the soil-side footing projection. Wall and footing self-weight are computed and added as dead load.",
             "refs": [
+              {
+                "confirm": false,
+                "loc": "2.3.1",
+                "source": "Asce",
+                "title": "Strength load combinations of the adopted edition (snow factors)"
+              },
               {
                 "confirm": false,
                 "loc": "Table 5.3.1",
@@ -3447,6 +3461,7 @@
         "y_max": 7.65105309402529
       },
       "wall": {
+        "asce7": "asce-7-22",
         "cant": {
           "friction": null,
           "fs_overturning": 1.5,

@@ -1446,6 +1446,7 @@ fn a_porch_footing_carries_the_sum_of_its_post_reactions_and_a_snow_change_rerun
             roof_live: 0.0,
             unbraced_ft: 0.0,
             line_loads: false,
+            asce7: String::new(),
         })
         .unwrap()
     };

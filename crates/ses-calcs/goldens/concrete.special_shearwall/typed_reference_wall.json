@@ -1,7 +1,8 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "6.0.0",
+  "version": "7.0.0",
   "input": {
+    "asce7": "",
     "confinement_ft": 20.0,
     "cover_condition": "icf",
     "cover_in": 0.75,

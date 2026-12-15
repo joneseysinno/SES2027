@@ -1,7 +1,8 @@
 {
   "method": "concrete.beam",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "input": {
+    "asce7": "asce-7-22",
     "b_in": 7.625,
     "bar": "N4",
     "bar_count": 2.0,
@@ -41,13 +42,13 @@
       "deflection_limit_in": 0.42458333333333337,
       "deflection_ratio": 0.5501578173870671,
       "et": 0.013182871093750001,
-      "flexure_ratio": 0.650630354303445,
+      "flexure_ratio": 0.6506303543034447,
       "ie_in4": 76.71693696149751,
       "mn_kip_ft": 10.824252651880425,
-      "mu_kip_ft": 6.3383286041666675,
+      "mu_kip_ft": 6.338328604166666,
       "notes": [
         "Simply supported. Shear is taken at d from the inside face of the bearing.",
-        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.",
+        "Strength uses 1.2D + 1.6L + 0.5Lr (ASCE 7-22 2.3.1 (2 Lr)); deflection the service row D + L. Normalweight concrete, λ = 1.",
         "Stirrups are below Av,min, so Vc is 8 λs λ (ρw)^(1/3) √f′c bw d.",
         "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.",
         "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged.",
@@ -80,25 +81,37 @@
         },
         {
           "check": null,
-          "formula": "M_u = (1.2 w_D + 1.6 w_L) L²/8",
+          "formula": "M_u = (γ_D w_D + Σ γ_i w_i) L²/8, governing row of ASCE 7 2.3.1",
           "n": "2",
           "note": "",
           "refs": [
             {
               "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength load combinations of the adopted edition"
+            },
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Service (allowable stress) combinations for deflection"
+            },
+            {
+              "confirm": false,
               "loc": "5.3.1",
               "source": "Aci",
-              "title": "Load combinations, 1.2D + 1.6L"
+              "title": "Load combinations"
             }
           ],
           "result": "M_u = 6.338 kip-ft ;  w_u = 703 plf (equivalent uniform)",
-          "subst": "L = 8.492 ft = 102 in; clear span = 102 − 0.000 = 102 in; w_D = 61.00 self + 0.000 wall + 125 superimposed = 186 plf; w_L = 300 plf; M_u = (1.2 × 186 + 1.6 × 300) × 102²/96 / 12,000",
+          "subst": "L = 8.492 ft = 102 in; clear span = 102 − 0.000 = 102 in; w_D = 61.00 self + 0.000 wall + 125 superimposed = 186 plf; service w_L+Lr+S = 300 plf; 1.2D + 1.6L + 0.5Lr (ASCE 7-22 2.3.1 (2 Lr)); service D + L (ASCE 7-22 2.4.1 (2)); factored w_L+Lr+S = 480 plf; M_u = (1.200 × 186 + 480) × 102²/96 / 12,000",
           "title": "Loads and factored moment"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.650630354303445,
+            "ratio": 0.6506303543034447,
             "text": "M_u = 6.338 ≤ φM_n = 9.742 kip-ft"
           },
           "formula": "a = A_s f_y / (0.85 f′c b) ;  c = a/β_1 ;  ε_t = 0.003 (d − c)/c ;  φM_n = φ A_s f_y (d − a/2)",
@@ -262,12 +275,12 @@
       "vc_kip": 4.702243618601307,
       "vs_kip": 0.0,
       "vu_kip": 2.641395,
-      "wu_plf": 703.2
+      "wu_plf": 703.1999999999999
     },
     "governing": [
       {
         "label": "Flexure",
-        "ratio": 0.650630354303445,
+        "ratio": 0.6506303543034447,
         "ok": true
       },
       {

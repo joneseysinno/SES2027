@@ -249,6 +249,8 @@ pub struct WoodColumnInput {
     /// level, psf, over `wind_width_ft` of wall.
     pub wind_psf: f64,
     pub wind_width_ft: f64,
+    /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
+    pub asce7: String,
 }
 
 impl Default for WoodColumnInput {
@@ -296,6 +298,7 @@ impl Default for WoodColumnInput {
             ecc_in: 0.0,
             wind_psf: 0.0,
             wind_width_ft: 0.0,
+            asce7: crate::combos::DEFAULT_ASCE7.into(),
         }
     }
 }
@@ -496,27 +499,6 @@ const LOAD_CASES: [LoadCase; 6] = [
     LoadCase::Seismic,
 ];
 
-/// ASCE 7 2.4.1 ASD combinations: name, factors (D, L, S, Lr, W, E), wind
-/// factor on the face pressure, and the NDS Table 2.3.2 duration key.
-const COMBOS: &[(&str, [f64; 6], &str)] = &[
-    ("D", [1.0, 0.0, 0.0, 0.0, 0.0, 0.0], "permanent"),
-    ("D + L", [1.0, 1.0, 0.0, 0.0, 0.0, 0.0], "ten_years"),
-    ("D + S", [1.0, 0.0, 1.0, 0.0, 0.0, 0.0], "two_months"),
-    ("D + Lr", [1.0, 0.0, 0.0, 1.0, 0.0, 0.0], "seven_days"),
-    ("D + 0.75L + 0.75S", [1.0, 0.75, 0.75, 0.0, 0.0, 0.0], "two_months"),
-    ("D + 0.75L + 0.75Lr", [1.0, 0.75, 0.0, 0.75, 0.0, 0.0], "seven_days"),
-    ("D + 0.6W", [1.0, 0.0, 0.0, 0.0, 0.6, 0.0], "ten_minutes"),
-    ("D + 0.7E", [1.0, 0.0, 0.0, 0.0, 0.0, 0.7], "ten_minutes"),
-    ("D + 0.75L + 0.75(0.6W) + 0.75S", [1.0, 0.75, 0.75, 0.0, 0.45, 0.0], "ten_minutes"),
-    ("D + 0.75L + 0.75(0.6W) + 0.75Lr", [1.0, 0.75, 0.0, 0.75, 0.45, 0.0], "ten_minutes"),
-    ("D + 0.75L + 0.75(0.7E) + 0.75S", [1.0, 0.75, 0.75, 0.0, 0.0, 0.525], "ten_minutes"),
-];
-
-/// Uplift combinations (wind and seismic taken upward).
-const UPLIFT: &[(&str, [f64; 6])] = &[
-    ("0.6D − 0.6W", [0.6, 0.0, 0.0, 0.0, -0.6, 0.0]),
-    ("0.6D − 0.7E", [0.6, 0.0, 0.0, 0.0, 0.0, -0.7]),
-];
 
 fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
     ses_codes::catalog()
@@ -804,10 +786,16 @@ fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> 
     let f = &b.f;
     let ct = 1.0;
     let mut combos = Vec::new();
-    for (name, k, dur) in COMBOS {
+    // ASCE 7 2.4.1 and 2.4.5 in the project's edition; factors on D, L, S,
+    // Lr, W, E. Rows where wind or seismic act against 0.6D are uplift.
+    let (table, up): (Vec<_>, Vec<_>) = crate::combos::asd(&i.asce7, true)?
+        .into_iter()
+        .partition(|c| !(c.k[0] < 1.0 && (c.k[4] != 0.0 || c.k[5] != 0.0)));
+    for c in &table {
+        let (name, k, dur) = (&c.name, &c.k, c.duration);
         let transient: f64 = (1..6).map(|j| (k[j] * cases[j]).abs()).sum::<f64>()
             + if k[4] > 0.0 { i.wind_psf.abs() * i.wind_width_ft.abs() } else { 0.0 };
-        if *name != "D" && transient == 0.0 {
+        if name != "D" && transient == 0.0 {
             continue;
         }
         // A combination named for wind or seismic runs only when that load
@@ -841,10 +829,11 @@ fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> 
         combos.push(ColumnCombo { name: name.to_string(), cd, p, m, fc_star, cp: cpv, fc_adj, fc, fb, fb_adj, ratio });
     }
     let mut uplift = (0.0, String::new());
-    for (name, k) in UPLIFT {
-        let p: f64 = k[0] * cases[0] + k[4] * cases[4].abs() + k[5] * cases[5].abs();
+    for c in &up {
+        let k = &c.k;
+        let p: f64 = k[0] * cases[0] - k[4] * cases[4].abs() - k[5] * cases[5].abs();
         if p < uplift.0 {
-            uplift = (p, name.to_string());
+            uplift = (p, format!("{} (wind/seismic acting up)", c.name));
         }
     }
     Ok(Run { combos, uplift })
@@ -1287,8 +1276,12 @@ mod tests {
     fn snow_takes_its_load_duration_and_wind_adds_bending() {
         let mut i = WoodColumnInput::default();
         let r = check_column(&i).unwrap();
-        let ds = r.combos.iter().find(|c| c.name == "D + S").unwrap();
+        // ASCE 7-22 snow is strength level: ASD carries 0.7S (2.4.1).
+        let ds = r.combos.iter().find(|c| c.name == "D + 0.7S").unwrap();
         assert_eq!(ds.cd, 1.15);
+        i.asce7 = "asce-7-16".into();
+        let old = check_column(&i).unwrap();
+        assert!(old.combos.iter().any(|c| c.name == "D + S"));
         i.wind_psf = 25.0;
         i.wind_width_ft = 4.0;
         let w = check_column(&i).unwrap();

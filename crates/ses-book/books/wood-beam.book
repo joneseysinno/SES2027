@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -48,7 +48,8 @@ hand
 
 topic combos | ASD load combinations and load duration (CD)
 steps Adjustment factors
-cite asce-7-22 @ 2.4.1 | The basic ASD combinations with gravity loads: D; D + L; D + (Lr or S); D + 0.75L + 0.75(Lr or S).
+cite asce-7-22 @ 2.4.1 | The basic ASD combinations with gravity loads: D; D + L; D + (Lr or 0.7S); D + 0.75L + 0.75(Lr or 0.7S).
+cite asce-7-16 @ 2.4.1 | The same rows under IBC 2021, with snow at 1.0S and 0.75S.
 cite nds-2024 @ 2.3.2 | Load duration factor: wood carries a short load better than a long one; use the CD of the shortest load in the combination.
 cite nds-2024 @ Table 2.3.2 | CD values: permanent 0.9, ten years 1.0, two months 1.15, seven days 1.25.
 cite breyer7 @ Ch. 4 ? | The Madison curve and the load duration factor.
@@ -61,18 +62,22 @@ derivation
 
     permanent → CD = 0.9;  ten years (floor live) → 1.0;  two months (snow) → 1.15;  seven days (roof live) → 1.25
 
-  In a combination the whole load is checked with the factor of its shortest load (NDS 2.3.2.2), because the short load comes on top of the long ones only for its own duration. The six combinations SES checks are:
+  In a combination the whole load is checked with the factor of its shortest load (NDS 2.3.2.2), because the short load comes on top of the long ones only for its own duration. Under ASCE 7-22 (IBC 2024) the six combinations SES checks are:
 
-    D (0.9);  D + L (1.0);  D + S (1.15);  D + Lr (1.25);  D + 0.75L + 0.75S (1.15);  D + 0.75L + 0.75Lr (1.25)
+    D (0.9);  D + L (1.0);  D + 0.7S (1.15);  D + Lr (1.25);  D + 0.75L + 0.525S (1.15);  D + 0.75L + 0.75Lr (1.25)
+
+  Under ASCE 7-16 (IBC 2021) the snow rows read D + S and D + 0.75L + 0.75S.
 why
+  The rows are not typed into the calculator. SES reads them from the code library for the edition the project's design criteria adopt (IBC 2024 → ASCE 7-22, IBC 2021 → ASCE 7-16), so the sheet and the snow load always come from the same edition. ASCE 7-22 maps snow at strength level (about 1/0.7 of the old service-level value), so its ASD rows multiply snow by 0.7; the two changes cancel for a roof whose ground snow did not change.
+
   SES checks every combination with its own CD instead of picking the "largest load" combination first. CL depends on Fb* (which includes CD), so the stability factor is also worked out per combination. A combination with no transient load in it is skipped, except D alone, which is always checked.
 assumes
-  - Snow on the beam is the allowable-stress (service) snow load, used at 1.0S in D + S and 0.75S in D + 0.75L + 0.75S.
+  - The snow load S on the beam is the snow of the adopted edition: strength-level under ASCE 7-22, service-level under ASCE 7-16. A snow load typed by hand must be from the same edition as the project.
 limits
-  - ASCE 7-22 writes snow in the ASD combinations as 0.7S and 0.525S, because its snow maps are strength-level. SES's snow load today is computed by the ASCE 7-16 method (service level), and the beam uses the 7-16 factors (1.0S, 0.75S). The pair is consistent, but the clause cited is the 7-22 one. If the criteria move to 7-22 strength-level snow, these factors must change with them. Check this point with care.
   - Wind and seismic combinations are not checked: this is a gravity beam.
+  - Rain rows are left out; SES has no rain case.
 hand
-  For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
+  For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + 0.7S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
 
 topic statics | Reactions, shear and moment on a simple span
 steps Bending; Shear

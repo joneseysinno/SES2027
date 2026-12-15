@@ -2,14 +2,16 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ses_check::{CalcError, CaseLoads, Check, LoadCase, Step, aci};
+use ses_check::{CalcError, CaseLoads, Check, Step, aci, asce};
 use ses_concrete::{phi_mn_rect, phi_vc_one_way, Bar, RectSection};
 use ses_soil::{BearingInput, evaluate_bearing};
 
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
 pub const ID: &str = "foundation";
-pub const VERSION: u32 = 1;
+/// 2 (2026-12-15): load combinations from the code library in the
+/// project's ASCE 7 edition, every row (was 1.2D + 1.6L only).
+pub const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FoundationInput {
@@ -23,6 +25,10 @@ pub struct FoundationInput {
     /// Unfactored vertical loads from the column / wall (axial in lb).
     #[serde(default)]
     pub loads: CaseLoads,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 impl Default for FoundationInput {
@@ -33,6 +39,7 @@ impl Default for FoundationInput {
             thickness_in: 12.0,
             allowable_pressure_psf: 3000.0,
             loads: CaseLoads::default(),
+            asce7: String::new(),
         }
     }
 }
@@ -63,13 +70,14 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
         }
     }
 
-    // Service load for bearing: D + L + max(S, Lr) unfactored, lb → kips.
-    let p_lb = input.loads.axial(LoadCase::Dead)
-        + input.loads.axial(LoadCase::Live)
-        + input
-            .loads
-            .axial(LoadCase::Snow)
-            .max(input.loads.axial(LoadCase::RoofLive));
+    // The project's ASCE 7 rows from the code library: bearing is an
+    // allowable check, so the governing 2.4.1 row; flexure and shear the
+    // governing 2.3.1 row.
+    use ses_codes::combos::{Loads, Set, governing};
+    let loads = Loads::axial(&input.loads);
+    let asd = governing(&input.asce7, Set::Asd, &loads).map_err(CalcError::Invalid)?;
+    let lrfd = governing(&input.asce7, Set::Strength, &loads).map_err(CalcError::Invalid)?;
+    let p_lb = asd.apply(&loads);
     let self_weight_kips =
         input.length_ft * input.width_ft * (input.thickness_in / 12.0) * 0.150;
     let bearing = evaluate_bearing(&BearingInput {
@@ -83,9 +91,7 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
     // Strength flexure of a 1-ft strip at the face of a centered 12" column.
     let col = 12.0_f64; // in
     let cantilever_ft = (input.width_ft * 12.0 - col) / 2.0 / 12.0;
-    let qu = (1.2 * input.loads.axial(LoadCase::Dead)
-        + 1.6 * input.loads.axial(LoadCase::Live))
-        / (input.length_ft * input.width_ft); // psf factored approx
+    let qu = lrfd.apply(&loads) / (input.length_ft * input.width_ft); // psf, net of footing weight
     let mu = qu * cantilever_ft * cantilever_ft / 2.0; // lb-ft/ft
     let d = input.thickness_in - 3.0; // 3" cover to bottom bars
     let flex = phi_mn_rect(RectSection {
@@ -110,10 +116,11 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
         Step {
             n: "1".into(),
             title: "Service bearing pressure".into(),
-            refs: Vec::new(),
+            refs: vec![asce("2.4.1", "Allowable stress load combinations")],
             formula: "q = P / A ≤ q_allow".into(),
             subst: format!(
-                "P = {:.1} kips; A = {:.1} sf",
+                "{}: P = {:.1} kips; A = {:.1} sf",
+                asd.name(),
                 bearing.total_load_kips, bearing.area_sf
             ),
             result: format!("{:.0} psf (ratio {:.2})", bearing.applied_pressure_psf, bearing.demand_capacity_ratio),
@@ -122,14 +129,14 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
                 text: format!("q / q_allow = {:.2}", bearing.demand_capacity_ratio),
                 ratio: Some(bearing.demand_capacity_ratio),
             }),
-            note: "Uses unfactored D+L(+S) from the linked column.".into(),
+            note: format!("Governing service row {} of the linked column's loads.", asd.cite),
         },
         Step {
             n: "2".into(),
             title: "Footing flexure φMn".into(),
-            refs: vec![aci("13.3", "Shallow foundations"), aci("22.2", "Flexural strength")],
+            refs: vec![asce("2.3.1", "Strength load combinations"), aci("13.3", "Shallow foundations"), aci("22.2", "Flexural strength")],
             formula: "M_u = q_u ℓ² / 2".into(),
-            subst: format!("ℓ = {cantilever_ft:.2} ft; M_u = {mu:.0} lb-ft/ft"),
+            subst: format!("{}: q_u = {qu:.0} psf; ℓ = {cantilever_ft:.2} ft; M_u = {mu:.0} lb-ft/ft", lrfd.name()),
             result: format!("φMn = {:.0} lb-ft/ft", flex.phi_mn),
             check: Some(Check {
                 ok: flex_ratio <= 1.0,
@@ -171,6 +178,13 @@ impl Method for FoundationCalc {
         "Spread footing: soil bearing and concrete flexure/shear from linked column loads."
     }
 
+    /// The project's design criteria pick the ASCE 7 edition of the load
+    /// combinations.
+    fn ports(&self) -> &'static [ses_calc::Port] {
+        const PORTS: &[ses_calc::Port] = &[ses_calc::Port::CRITERIA];
+        PORTS
+    }
+
     fn version(&self) -> MethodVersion {
         MethodVersion::legacy(VERSION)
     }
@@ -189,7 +203,10 @@ impl Method for FoundationCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: FoundationInput = inputs.parse()?;
+        let mut parsed: FoundationInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            parsed.asce7 = k;
+        }
         let result = evaluate_foundation(&parsed)?;
         let passes = result.passes;
         let gov = vec![
@@ -204,7 +221,7 @@ impl Method for FoundationCalc {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ses_check::CaseLoad;
+    use ses_check::{CaseLoad, LoadCase};
 
     #[test]
     fn column_link_feeds_bearing() {
@@ -217,6 +234,7 @@ mod tests {
             thickness_in: 12.0,
             allowable_pressure_psf: 3000.0,
             loads,
+            asce7: String::new(),
         })
         .unwrap();
         assert!(r.bearing_ratio > 0.0);

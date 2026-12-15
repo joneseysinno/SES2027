@@ -47,7 +47,9 @@ impl Method for WoodBeamCalc {
         // and the default product and sizing families changed. New inputs
         // (grading, msr, timber) have defaults; old generic SCL keys still
         // read with their old numbers.
-        MethodVersion::new(2, 0, 0)
+        // 3.0.0 (2026-12-15): load combinations from the code library in the
+        // project's ASCE 7 edition (7-22 snow: 0.7S, 0.525S).
+        MethodVersion::new(3, 0, 0)
     }
 
     /// The larger end reaction by case, unfactored, for the post, trimmer
@@ -75,6 +77,9 @@ impl Method for WoodBeamCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: WoodBeamInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         refresh_beam_loads(&mut input, &inputs);
         let result = check_beam(&input).map_err(CalcError::Invalid)?;
         let gov = governing(&result);

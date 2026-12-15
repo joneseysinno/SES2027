@@ -27,7 +27,10 @@ pub use design::DesignView;
 use forces::CheckedSegment;
 
 pub const ID: &str = "concrete.special_shearwall";
-pub const VERSION: MethodVersion = MethodVersion::new(6, 0, 0);
+/// 7.0.0 (2026-12-15): point-load snow factors from the project's ASCE 7
+/// edition (7-22: 1.0S, 0.3S, 0.15S with E). Lr and S are factored each
+/// by its own row instead of the larger of the two at one factor.
+pub const VERSION: MethodVersion = MethodVersion::new(7, 0, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -392,6 +395,15 @@ pub struct SpecialWallInput {
     /// End conditions for the simplified axial check under a point load.
     #[serde(default)]
     pub wall_ends: WallEnds,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
+}
+
+/// The snow factors of the wall's ASCE 7 edition, from the code library.
+pub(crate) fn snow(i: &SpecialWallInput) -> ses_codes::combos::SnowFactors {
+    ses_codes::combos::snow_factors(&i.asce7).expect("ASCE 7 strength rows in the code library")
 }
 
 impl Default for SpecialWallInput {
@@ -468,6 +480,7 @@ impl SpecialWallInput {
             pu_kips: None,
             point_loads: Vec::new(),
             wall_ends: WallEnds::Pinned,
+            asce7: String::new(),
         }
     }
 
@@ -530,6 +543,7 @@ impl SpecialWallInput {
             pu_kips: None,
             point_loads: Vec::new(),
             wall_ends: WallEnds::Pinned,
+            asce7: String::new(),
         }
     }
 }
@@ -813,7 +827,7 @@ pub fn evaluate(
         .map(|c| PointLoadView {
             name: c.name.clone(),
             x_ft: c.x_in / 12.0,
-            combo: c.combo.into(),
+            combo: c.combo.clone(),
             pu_kips: c.pu_lb / 1000.0,
             pu_wall_kips: c.pu_wall_lb / 1000.0,
             be_in: c.be_in,
@@ -2102,6 +2116,9 @@ impl Method for SpecialShearwall {
     }
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<ses_calc::Outcome, CalcError> {
         let mut input = inputs.parse::<SpecialWallInput>()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         refresh_wall_loads(&mut input, &inputs);
         let diaphragm = inputs
             .bound

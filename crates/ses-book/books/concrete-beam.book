@@ -1,0 +1,166 @@
+# Concrete beam and lintel (method concrete.beam, engine ses_concrete::beam).
+# Written 2026-12-15 against concrete.beam 2.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book concrete.beam | Reinforced concrete beam and lintel (ACI 318-19)
+intro
+  This book explains every number on the concrete beam sheet: the loads and the governing combination, the flexural strength from the Whitney stress block, the minimum steel, one-way shear, and the long-term deflection with the effective moment of inertia. It also covers the masonry lintel case, where arching of the wall above can take load off the lintel.
+
+  The beam is one simple span, designed by strength design: factored loads (ASCE 7 Section 2.3 of the project's edition) against φ times the nominal strength. Deflection uses service loads (Section 2.4).
+
+  Tick a box only after reading the cited source yourself.
+
+topic section | Section, cover and effective depth
+steps Section
+views section
+eq d = h − cover − d_stirrup − d_bar / 2
+cite aci-318-19 @ 20.5.1.3 | Specified concrete cover for cast-in-place members.
+cite wight7 @ Ch. 4 ? | Effective depth and the parts of a beam section.
+cite mccormac @ Ch. 3 ? | Flexural analysis of a rectangular beam: effective depth.
+idea
+  The steel resists tension only where it is, so what matters is the distance d from the compression face to the centroid of the tension bars. Cover protects the bars from fire and corrosion and is measured to the outside of the stirrups.
+derivation
+  For one layer of bars: d = h − cover − stirrup diameter − bar diameter / 2. A_s = number of bars × area of one bar.
+why
+  SES takes one layer of bottom bars; that is what lintels and short house beams use.
+assumes
+  - One layer of tension steel, no compression steel counted.
+limits
+  - Two layers need the centroid of both; not modelled.
+hand
+  Subtract the printed cover, stirrup and half-bar from h.
+
+topic loads | Loads, combinations and the factored moment
+steps Loads and factored moment
+views loads
+eq M_u = (γ_D w_D + Σ γ_i w_i) L² / 8
+eq M_u = γ_D (w_D L²/8 + w_t L²/12)   (arching: triangle of wall)
+cite asce-7-22 @ 2.3.1 | Strength combinations of the adopted edition: 1.4D; 1.2D + 1.6L + (0.5Lr or 0.3S); 1.2D + (1.6Lr or 1.0S) + L.
+cite asce-7-16 @ 2.3.1 | IBC 2021 rows, with 1.6S and 0.5S.
+cite aci-318-19 @ 5.3.1 | ACI's load factor table, which repeats ASCE 7-16; IBC 1605.1 sends strength design to ASCE 7.
+cite asce-7-22 @ 2.4.1 | Service rows for deflection.
+cite roark8 @ Ch. 8, Table 8.1 ? | Moments of a simple span under uniform and triangular load.
+idea
+  Strength design multiplies each load by a factor that reflects how uncertain it is (dead load is known well, live and snow less so), then requires the member's reduced strength to exceed the factored effect. The combination that gives the largest factored load governs.
+derivation
+  For each row of ASCE 7 2.3.1 of the project's edition, w_u = γ_D w_D + γ_L w_L + γ_Lr w_Lr + γ_S w_S, and the row with the largest w_u governs (1.4D included, for beams that carry little else). For a uniform load on a simple span, M = w L²/8 and V = w (L/2 − x).
+
+  For a masonry lintel with arching, the wall above acts as a triangle of height L/2 whose load peaks at mid-span: M = w_t L²/12 for a triangular load of peak w_t.
+why
+  The rows are read from the code library, never typed (ADR 0070): ACI 318-19 Table 5.3.1 is a copy of the ASCE 7-16 rows, so under IBC 2024 (ASCE 7-22, strength-level snow) it would count snow 60% high. Deflection uses the governing service row of 2.4.1.
+assumes
+  - A typed snow load is the adopted edition's snow.
+  - Arching (TMS 402 5.2.1.1) only when the bond, bearing, jambs and the wall height above all allow it.
+limits
+  - Simple span only; no continuity or point loads.
+hand
+  Factor each case by the printed row, add, and use w L²/8 (plus w_t L²/12 for arching).
+
+topic flexure | Flexural strength: the Whitney stress block
+steps Flexural strength
+views section
+eq a = A_s f_y / (0.85 f′c b)
+eq c = a / β1;  ε_t = 0.003 (d − c) / c
+eq φM_n = φ A_s f_y (d − a/2)
+cite aci-318-19 @ 22.2.2.4.1 | The equivalent rectangular stress block 0.85 f′c over depth a = β1 c.
+cite aci-318-19 @ Table 22.2.2.4.3 | β1: 0.85 up to 4,000 psi, less 0.05 per 1,000 psi, not below 0.65.
+cite aci-318-19 @ Table 21.2.2 | φ from the net tensile strain: 0.90 tension-controlled.
+cite aci-318-19 @ 9.3.3.1 | Beams must have ε_t ≥ 0.004.
+cite wight7 @ Ch. 4 ? | Flexural strength of rectangular beams and the stress block.
+cite mccormac @ Ch. 3 ? | Strength analysis of beams.
+idea
+  At failure the top of the beam crushes at a strain of 0.003 while the bottom steel yields. The real curved compression stress is replaced by a rectangle of 0.85 f′c over a depth a = β1 c that has the same force and the same centroid. Equilibrium then gives the depth of the block and the lever arm.
+derivation
+  Force balance: C = 0.85 f′c a b equals T = A_s f_y (steel yielded), so a = A_s f_y / (0.85 f′c b). The neutral axis is c = a / β1. Similar triangles of the strain diagram give the steel strain ε_t = 0.003 (d − c)/c, which confirms yield (ε_t ≥ f_y/E_s) and sets φ. The couple C × (d − a/2) is the nominal moment.
+why
+  SES checks ε_t ≥ 0.004 (9.3.3.1) and takes φ from Table 21.2.2, so an over-reinforced beam is caught rather than credited.
+assumes
+  - Plane sections remain plane; concrete tension is ignored.
+limits
+  - Compression steel is not counted.
+hand
+  a, c, ε_t and φA_s f_y (d − a/2) with the printed numbers; φM_n ≥ M_u.
+
+topic minimum | Minimum flexural steel
+steps Minimum flexural steel
+eq A_s,min = max(3√f′c, 200) b_w d / f_y
+cite aci-318-19 @ 9.6.1.2 | Minimum flexural reinforcement.
+cite wight7 @ Ch. 4 ? | Why a minimum: the beam must not fail when it cracks.
+idea
+  A lightly reinforced beam is strong until the concrete cracks; then the little steel there is must take the whole tension at once. If it cannot, the beam fails suddenly at first cracking. The minimum steel makes the cracked strength exceed the cracking moment.
+derivation
+  Setting φM_n of the minimum steel above the cracking moment M_cr = f_r S with f_r = 7.5√f′c leads, with rounding, to the code's 3√f′c b_w d / f_y, with 200 b_w d / f_y as a floor for low-strength concrete.
+why
+  Checked as printed; ACI also allows 4/3 of the required steel instead (9.6.1.3), which SES does not use.
+assumes
+  - Rectangular section.
+limits
+  - The 4/3 alternative is not taken.
+hand
+  max(3√f′c, 200) × b × d / f_y against the printed A_s.
+
+topic shear | One-way shear
+steps One-way shear
+eq V_c = 2λ√f′c b_w d   (A_v ≥ A_v,min)
+eq V_c = 8 λ_s λ ρ_w^(1/3) √f′c b_w d ≤ 5λ√f′c b_w d   (A_v < A_v,min)
+eq V_s = A_v f_yt d / s;  φV_n = 0.75 (V_c + V_s)
+cite aci-318-19 @ 9.4.3.2 | Critical section at d from the face of the support.
+cite aci-318-19 @ Table 22.5.5.1 | V_c for nonprestressed members, with and without minimum stirrups.
+cite aci-318-19 @ 22.5.8.5.3 | V_s of vertical stirrups.
+cite aci-318-19 @ Table 9.6.3.3 | Minimum shear reinforcement A_v,min.
+cite wight7 @ Ch. 6 ? | Shear in beams: diagonal cracking, Vc and stirrups.
+idea
+  Near the supports, shear and bending together open diagonal cracks. The concrete carries part of the shear across them (aggregate interlock, the compression zone, dowel action) and stirrups crossing the crack carry the rest.
+derivation
+  A 45° crack crosses d / s stirrups, each carrying A_v f_yt, so V_s = A_v f_yt d / s. ACI 318-19 gives V_c two ways: the simple 2λ√f′c b_w d when at least minimum stirrups are present, and a size-effect form 8 λ_s λ ρ_w^(1/3) √f′c b_w d without them (λ_s = √(2/(1 + d/10)) ≤ 1), because deep beams without stirrups were found to fail at lower shear stress.
+why
+  The load inside d of the support goes straight into it by arch action, so shear is taken at d from the face.
+assumes
+  - Normalweight concrete, λ = 1.
+limits
+  - Deep beams (clear span ≤ 4h) are flagged; strut-and-tie is not done here.
+hand
+  V_u at x = bearing/2 + d; V_c by the formula printed; φV_n ≥ V_u.
+
+topic properties | Section properties for deflection
+steps Section properties for deflection
+eq E_c = w_c^1.5 × 33 √f′c;  f_r = 7.5 λ √f′c
+eq M_cr = f_r I_g / (h/2)
+eq c = nρd (√(1 + 2/(nρ)) − 1);  I_cr = b c³/3 + n A_s (d − c)²
+cite aci-318-19 @ 19.2.2.1 | Modulus of elasticity of concrete.
+cite aci-318-19 @ 19.2.3.1 | Modulus of rupture.
+cite wight7 @ Ch. 9 ? | Cracked transformed section and serviceability.
+idea
+  Before cracking the whole concrete section bends. After cracking only the concrete above the neutral axis and the steel (transformed into equivalent concrete by n = E_s/E_c) resist bending, so the beam is much more flexible.
+derivation
+  Transformed section: the first moments of the compression concrete and the transformed steel about the neutral axis balance, b c²/2 = n A_s (d − c), which solves to the printed c. I_cr = b c³/3 + n A_s (d − c)².
+why
+  Normalweight concrete at 150 pcf.
+assumes
+  - Linear elastic materials at service load.
+limits
+  - Compression steel is not transformed.
+hand
+  Solve b c²/2 = n A_s (d − c) for c and compare with the printed value.
+
+topic deflection | Effective moment of inertia and long-term deflection
+steps Deflection
+eq I_e = I_cr / (1 − (⅔ M_cr / M_a)² (1 − I_cr / I_g))
+eq Δ = 5 w L⁴ / (384 E_c I_e)
+eq Δ_total = Δ_D+L + λ_Δ Δ_D;  λ_Δ = ξ / (1 + 50ρ′)
+cite aci-318-19 @ Table 24.2.3.5 | Effective moment of inertia (the 2019 Bischoff form).
+cite aci-318-19 @ 24.2.4.1.3 | Time-dependent factor ξ = 2.0 at five years or more.
+cite aci-318-19 @ Table 24.2.2 | Maximum permissible calculated deflections.
+cite wight7 @ Ch. 9 ? | Deflection of concrete beams, creep and shrinkage.
+idea
+  A cracked beam's stiffness lies between I_g and I_cr, depending on how much of it is cracked. Under sustained load, creep and shrinkage keep the deflection growing for years.
+derivation
+  ACI 318-19 replaced Branson's equation with Bischoff's, I_e above, which averages the flexibility (1/I) along the beam rather than the stiffness; it is more accurate for lightly reinforced members. The 2/3 on M_cr allows for shrinkage restraint lowering the real cracking moment. Long-term deflection adds λ_Δ times the sustained deflection, with ξ = 2.0 at five years.
+why
+  Service load is the governing ASCE 7 2.4.1 row; sustained load is dead only (ρ′ = 0, so λ_Δ = 2.0). The limit is L/240.
+assumes
+  - Uniform load, simple span.
+limits
+  - Sustained live load (storage) is not added to the long-term part.
+hand
+  I_e, then 5wL⁴/(384 E_c I_e) for service and dead; Δ_total = Δ_D+L + 2 Δ_D ≤ L/240.

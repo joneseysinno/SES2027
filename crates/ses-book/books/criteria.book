@@ -1,0 +1,446 @@
+# Criteria sheets (methods site_criteria, snow_criteria, wind_site_criteria,
+# wind_building_criteria, seismic_criteria, seismic_building,
+# building_criteria, building_geometry, building_loads, design_criteria;
+# engine ses_criteria).
+# Written 2026-12-15. The criteria sheets evaluate every formula and table
+# from the code library in the project's adopted edition (Frame::eval,
+# Frame::lookup), so the equations printed here are the ASCE 7-22 forms and
+# the ASCE 7-16 forms are named where they differ. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book site_criteria | Site criteria (location, snow, wind, seismic, soil, rain and ice)
+intro
+  This book explains the Site criteria sheet: the values that belong to the ground the building stands on, before any building is drawn. Each pod (location, snow, wind, seismic, soil, rain and ice, materials) reads its equations and tables from the code library in the project's adopted edition, so an IBC 2024 project uses ASCE 7-22 and an IBC 2021 project uses ASCE 7-16 without any code path changing.
+
+  The sheet only collects and derives site values. Roof snow on the real roofs, wind on the real blocks and seismic base shear are separate sheets that read these values.
+
+  Tick a box only after reading the cited source yourself.
+
+topic risk | Risk category and importance factors
+cite ibc-2024 @ 1604.5 | Risk category of the building.
+cite asce-7-22 @ Table 1.5-1 | Risk category by use and occupancy.
+cite asce-7-22 @ Table 1.5-2 | Importance factors Ie (seismic) and, in 7-16, Is and Iice.
+idea
+  The risk category says how bad a failure would be: barns and sheds (I), ordinary buildings (II), assembly and schools (III), essential facilities (IV). Higher categories are designed for rarer events.
+derivation
+  ASCE 7-22 moved snow and wind risk into the maps (ground snow and wind speed are given per risk category), so only Ie for seismic is left in Table 1.5-2. ASCE 7-16 still multiplies snow by Is from the same table.
+why
+  The sheet looks Ie (and Is under 7-16) up from the library, so changing the adopted code changes the factor and its cite together.
+assumes
+  - The engineer picks the risk category; SES does not infer it from occupancy.
+limits
+  - Mixed-use buildings take the highest category of any portion unless separated (IBC 1604.5.1); not checked.
+hand
+  Find the row in Table 1.5-2 for the risk category.
+
+topic snow | Ground and flat-roof snow
+eq pf = 0.7 Ce Ct pg            (ASCE 7-22 Eq. 7.3-1)
+eq pf = 0.7 Ce Ct Is pg         (ASCE 7-16 Eq. 7.3-1)
+eq pm = minimum low-slope roof snow (7-22 7.3.3: by risk category up to pm,max; 7-16 7.3.4: Is pg for pg ≤ 20 psf, else 20 Is)
+cite asce-7-22 @ 7.2 | Ground snow pg from the map or the state study.
+cite asce-7-22 @ Eq. 7.3-1 | Flat roof snow.
+cite asce-7-22 @ Table 7.3-1 | Exposure factor Ce.
+cite asce-7-22 @ Table 7.3-2 | Thermal factor Ct.
+cite asce-7-22 @ 7.3.3 | Minimum snow load for low-slope roofs.
+cite asce-7-16 @ 7.3.4 | Minimum snow load for low-slope roofs (7-16).
+cite asce-7-16 @ Eq. 7.3-1 | Flat roof snow with Is (7-16).
+idea
+  Ground snow is the weight of snow lying on open ground in the design event. A roof keeps less than the ground: wind scours an exposed roof (Ce) and heat from inside melts a warm roof (Ct). The 0.7 is the measured average ratio of roof snow to ground snow.
+derivation
+  pf = 0.7 Ce Ct pg is an empirical fit, not a derivation from physics: it comes from paired roof and ground measurements. The minimum pm is a floor for low-slope roofs where a single storm can load the roof without drifting.
+why
+  ASCE 7-22 gives pg at strength level for each risk category (hence no Is), which is why the load combinations use 1.0S and 0.7S for ASD. The site sheet evaluates whichever formula the adopted edition carries; entering a 7-16 ground snow under IBC 2024 would be wrong, and the sheet says so in the snow pod.
+assumes
+  - pg is entered or looked up for the site; SES does not read the snow maps.
+limits
+  - Utah: the state amendment replaces the ground snow and the snow in seismic weight (IBC 1608 and 1613 as amended); used when the site is detected as Utah.
+hand
+  0.7 × Ce × Ct × pg (× Is under 7-16); compare with pm for slopes under 15°.
+
+topic wind | Basic wind speed, exposure and ground elevation
+eq Ke = e^(−0.0000362 zg)
+cite asce-7-22 @ 26.5 | Basic wind speed V by risk category.
+cite asce-7-22 @ 26.7 | Exposure category B, C or D from the upwind surface roughness.
+cite asce-7-22 @ Eq. 26.8-1 | Topographic factor Kzt = (1 + K1 K2 K3)².
+cite asce-7-22 @ Fig. 26.8-1 | K1, γ and μ for ridges, escarpments and hills.
+cite asce-7-22 @ 26.9 | Ground elevation factor Ke.
+idea
+  The wind speed V is a 3-second gust at 33 ft in open terrain. Exposure describes the ground upwind: rough suburbs (B) slow the wind near the ground, open fields (C) and shorelines (D) do not. A hill speeds wind up over its crest (Kzt). Thin air at altitude pushes less (Ke).
+derivation
+  Wind pressure is dynamic pressure ½ ρ V². With standard air density and V in mph this is 0.00256 V² psf; Ke corrects ρ for elevation, Kz for height and exposure, Kzt for the hill.
+why
+  "Fill from coordinates" measures the hill from USGS elevations and computes K1, K2 and K3 from Fig. 26.8-1 in the library, so the topographic factor is traceable to its figure.
+assumes
+  - V is entered for the site from the hazard tool.
+limits
+  - Special wind regions and tornado loads (7-22 Ch. 32) are not handled.
+hand
+  Ke from the site elevation; Kzt = (1 + K1 K2 K3)² with the hill's H, Lh and distance.
+
+topic seismic | Mapped and design spectral accelerations, seismic design category
+eq SDS = ⅔ SMS;   SD1 = ⅔ SM1
+cite asce-7-22 @ 11.4.2 | Mapped acceleration parameters.
+cite asce-7-22 @ 11.4.4 | Site-adjusted MCER spectral accelerations SMS, SM1.
+cite asce-7-22 @ Eq. 11.4-3 | SDS = ⅔ SMS.
+cite asce-7-22 @ Eq. 11.4-4 | SD1 = ⅔ SM1.
+cite asce-7-22 @ 11.4.6 | Design response spectrum.
+cite asce-7-22 @ 11.6 | Seismic design category.
+cite asce-7-22 @ Table 11.6-1 | SDC from SDS.
+cite asce-7-22 @ Table 11.6-2 | SDC from SD1.
+cite asce-7-22 @ Eq. 11.8-1 | PGAM for liquefaction and wall pressures.
+idea
+  The maps give the ground shaking of the maximum considered earthquake. Soft soil amplifies it (the site class), and design is at two-thirds of that level because a code building is expected to have a margin of about 1.5 against collapse.
+derivation
+  ASCE 7-22 gives SMS and SM1 directly from the multi-period spectra for the site class (the USGS service returns them); ASCE 7-16 computes SMS = Fa SS and SM1 = Fv S1. Either way SDS and SD1 are two-thirds of the MCER values.
+why
+  The USGS values are frozen on save so a later change to the web service cannot move a stamped design.
+assumes
+  - Site class from geotechnical report or the Default envelope (C, CD and D).
+limits
+  - Site class F needs a site response analysis; excluded.
+hand
+  ⅔ × SMS and ⅔ × SM1, then the stricter SDC of Tables 11.6-1 and 11.6-2.
+
+topic soil | Presumptive soil values
+cite ibc-2024 @ Table 1806.2 | Presumptive allowable bearing, lateral bearing and sliding friction by soil class.
+cite ibc-2024 @ 1803 | Geotechnical investigations; expansive soils.
+idea
+  Without a soils report the IBC lets the engineer use conservative presumptive values for the soil type: bearing pressure, passive lateral bearing per foot of depth, and a sliding coefficient.
+why
+  The pick is stored, the values come from the library row, and a value entered from a soils report wins and is marked entered.
+assumes
+  - The soil class is known from the site.
+limits
+  - Expansive or collapsible soil needs a report; the sheet only flags it.
+hand
+  Read the Table 1806.2 row.
+
+topic rain_ice | Rain and ice
+cite asce-7-22 @ 8 | Rain loads (entered intensity).
+cite asce-7-22 @ 10 | Atmospheric ice loads (entered thickness and concurrent wind).
+idea
+  These values are carried for the calculators that need them; the site sheet does not compute rain ponding or ice loads.
+hand
+  Values are entered; check against the maps.
+
+book snow_criteria | Roof snow (sloped, unbalanced, drift, sliding)
+intro
+  This book explains the Roof snow sheet. Starting from the flat-roof snow pf and minimum pm on the Site criteria sheet, it finds the snow on each real roof of the building: sloped roof snow, unbalanced snow on gables and hips, drifts at roof steps and parapets, sliding snow from a high roof onto a lower one, and ice dams at eaves. Every number is a formula of the adopted edition read from the code library; the sheet decides which case applies and draws the snow as a depth on the section.
+
+  Tick a box only after reading the cited source yourself.
+
+topic sloped | Sloped roof snow
+eq ps = Cs pf
+cite asce-7-22 @ 7.4 | Sloped roof snow loads.
+cite asce-7-22 @ Eq. 7.4-1 | ps = Cs pf.
+cite asce-7-22 @ Fig. 7.4-1 | Roof slope factor Cs by Ct and surface.
+idea
+  Snow slides off a steep roof. Cs falls from 1 at low slopes to 0 at 70°; warm and slippery roofs shed snow at lower slopes than cold rough ones.
+derivation
+  Cs is read as a piecewise linear function of slope for the thermal condition (the curves of Fig. 7.4-1).
+why
+  pm is a separate uniform case under 15°; it is not added to ps or to drifts.
+assumes
+  - Non-slippery surface unless the roof says otherwise.
+hand
+  Cs from the figure at the slope, times pf.
+
+topic unbalanced | Unbalanced snow on gable and hip roofs
+cite asce-7-22 @ 7.6.1 | Unbalanced snow on hip and gable roofs.
+cite asce-7-22 @ 7.6 | Unbalanced roof snow; the leeward surcharge uses the drift height.
+idea
+  Wind across a ridge strips snow from the windward side and drops it on the leeward side. Code covers slopes from ½ on 12 to 7 on 12.
+derivation
+  Narrow roofs (eave to ridge 20 ft or less) are loaded with a uniform leeward load on the leeward side and nothing windward. Wider roofs get 0.3 ps windward, and ps plus a rectangular surcharge of hd γ / √S over 8 hd √S / 3 leeward, where hd is the drift height for the windward roof length.
+why
+  The 7-16 narrow-roof leeward load is Is pg; in 7-22 it is pg. The library formula carries the right one.
+limits
+  - Curved, sawtooth and multiple folded roofs are not covered.
+hand
+  Check the slope range, then the narrow or wide case.
+
+topic drift | Drifts at roof steps and parapets
+eq γ = 0.13 pg + 14 ≤ 30 pcf
+eq 7-16: hd = 0.43 lu^(1/3) (pg + 10)^(1/4) − 1.5
+eq 7-22: hd = 1.5 √(pg^0.74 lu^0.70 W2^1.7 / γ)
+eq w = 4 hd (hd ≤ hc);  w = 4 hd² / hc ≤ 8 hc (hd > hc)
+cite asce-7-22 @ 7.7.1 | Drifts on lower roofs: leeward and windward, hc/hb limit.
+cite asce-7-22 @ Eq. 7.7-1 | Snow density γ.
+cite asce-7-22 @ Eq. 7.6-1 ? | Drift height (7-22 with the wind parameter W2).
+cite asce-7-22 @ 7.8 | Roof projections and parapets.
+cite asce-7-16 @ 7.7.1 | Drift height in 7-16 from lu and pg only.
+idea
+  Wind carries snow off a high roof and drops it in the wind shadow below the step (leeward drift), or piles it against the face of a wall the wind blows into (windward drift, three-quarters of the height). The drift is a triangle of snow whose height depends on how much roof upwind feeds it.
+derivation
+  The drift cross-section is a triangle of height hd and width w. If it would be taller than the clear space hc it is cut at hc and lengthened so the area (snow volume) is the same: ½ hc w′ = ½ hd (4 hd) gives w′ = 4 hd²/hc, capped at 8 hc. The surcharge is γ hd at the wall and zero at the toe.
+why
+  ASCE 7-22 added W2, the winter wind parameter, so drifts depend on how windy the site is; without W2 the 7-22 drift cannot be computed and the sheet says so instead of falling back to the 7-16 formula. Drifts are skipped where hc/hb < 0.2, as the code allows.
+assumes
+  - lu is the length of the roof upwind of the drift, read from the blocks.
+limits
+  - Drifts at rooftop units narrower than 15 ft and adjacent structures over 20 ft apart are not drawn.
+hand
+  γ, hd from lu (and W2), compare with hc, then w and pd = γ hd.
+
+topic sliding | Sliding snow and ice dams
+eq sliding = 0.4 pf W   (plf, spread over 15 ft)
+eq ice dam = 2 pf on overhangs
+cite asce-7-22 @ 7.9 | Sliding snow onto a lower roof.
+cite asce-7-22 @ 7.4.5 | Ice dams and icicles along eaves.
+idea
+  Snow sliding off a steep upper roof lands on the roof below. Meltwater refreezing at a cold eave forms an ice dam.
+derivation
+  The sliding load is 40% of the balanced load on the upper roof's horizontal width W, spread over 15 ft of the lower roof (or its width, if less).
+why
+  Sliding is considered only for upper roofs steeper than ¼ on 12 (slippery) or 2 on 12 (other); SES uses the 2 on 12 limit unless the roof is marked slippery.
+hand
+  0.4 × pf × W / 15 ft gives psf on the lower roof.
+
+book wind_site_criteria | Wind site (legacy)
+intro
+  This entry is kept so older links resolve. Its values (basic wind speed, exposure, ground elevation) are the Wind pod of Site criteria; see the wind topic of the Site criteria book for the theory.
+
+topic wind_site | What the legacy sheet shows
+cite asce-7-22 @ 26.5 | Basic wind speed.
+cite asce-7-22 @ 26.7 | Exposure category.
+idea
+  The sheet echoes the entered wind speed and exposure; it computes nothing new.
+hand
+  Compare with the Site criteria wind pod.
+
+book wind_building_criteria | Wind on the building (MWFRS and components and cladding)
+intro
+  This book explains the Wind (building) sheet. For each block it finds the velocity pressure at the mean roof height, the main wind-force resisting system (MWFRS) shear in each direction, and components and cladding (C&C) pressures for roof zones. Low-rise blocks use the envelope procedure (Ch. 28); others use the directional procedure (Ch. 27). All coefficients are read from the code library in the adopted edition.
+
+  Tick a box only after reading the cited source yourself.
+
+topic qz | Velocity pressure
+eq qz = 0.00256 Kz Kzt Ke V²          (7-22; Kd moves into the pressure equations)
+eq qz = 0.00256 Kz Kzt Kd Ke V²       (7-16)
+eq Kz = 2.41 (z / zg)^(2/α)  for 15 ft ≤ z ≤ zg   (7-22; 2.01 in 7-16)
+cite asce-7-22 @ 26.10 | Velocity pressure.
+cite asce-7-22 @ Eq. 26.10-1 | qz.
+cite asce-7-22 @ Table 26.11-1 | Terrain constants α and zg.
+cite asce-7-22 @ Table 26.6-1 | Directionality factor Kd.
+cite asce-7-22 @ 26.2 ? | Definition of mean roof height.
+cite breyer7 @ Ch. 2 ? | Wind loads on wood buildings.
+idea
+  Velocity pressure is the stagnation pressure of the wind at a height: the push the air would exert if brought to rest. Wind is faster higher up, more so over smooth terrain.
+derivation
+  Bernoulli: q = ½ ρ V². Standard air ρ = 0.0765 lb/ft³ with V in mph converted to ft/s gives ½ × (0.0765/32.2) × (1.467 V)² = 0.00256 V² psf. Kz is the power-law wind profile, squared because pressure goes as speed squared.
+why
+  Mean roof height is the eave height when the roof slope is 10° or less, else the average of eave and ridge (ASCE 7 definitions).
+limits
+  - Kz is taken at 15 ft below 15 ft.
+hand
+  Kz from the formula at h, then 0.00256 Kz Kzt (Kd) Ke V².
+
+topic mwfrs | MWFRS shear
+eq p = qh [(GCpf) − (GCpi)]            (envelope, Ch. 28)
+eq p = q G Cp − qi (GCpi)              (directional, Ch. 27)
+cite asce-7-22 @ 28.1 ? | Envelope procedure scope (low-rise: h ≤ 60 ft and h ≤ least width).
+cite asce-7-22 @ Fig. 28.3-1 | GCpf for low-rise buildings.
+cite asce-7-22 @ Eq. 28.3-1 | Envelope design pressure.
+cite asce-7-22 @ Fig. 27.3-1 | Cp, walls and roofs.
+cite asce-7-22 @ Eq. 27.3-1 | Directional design pressure.
+cite asce-7-22 @ 26.11.1 | Gust-effect factor G = 0.85 for rigid buildings.
+cite asce-7-22 @ Table 26.13-1 | Internal pressure GCpi.
+cite asce-7-22 @ 27.1.5 | Minimum 16 psf on walls and 8 psf on roofs.
+idea
+  The wind pushes on the windward wall and sucks on the leeward wall; both add to the shear the building must resist. Internal pressure acts equally on opposite walls and cancels in the shear.
+derivation
+  Shear in one direction = (windward pressure − leeward pressure) × wall area projected on the plane normal to the wind, summed over the height. The envelope coefficients GCpf already include the gust factor and are the worst of many wind directions measured in wind tunnels, including the end zone of width 2a.
+why
+  The envelope procedure is simpler and usually governs small buildings; SES picks it for blocks that qualify and the directional procedure otherwise. The minimum load case of 27.1.5 is checked.
+assumes
+  - Enclosed or partially enclosed as picked.
+limits
+  - Torsional load cases (Fig. 27.3-8) are not generated.
+hand
+  qh × (GCpf windward − GCpf leeward) × area, plus the end zone.
+
+topic cc | Components and cladding
+eq p = qh [(GCp) − (GCpi)]
+cite asce-7-22 @ Fig. 30.3-1 | GCp for walls.
+cite asce-7-22 @ Fig. 30.3-2A | GCp for gable roofs.
+cite asce-7-22 @ Eq. 30.3-1 | C&C design pressure.
+idea
+  Small pieces (a stud, a sheathing panel, a fastener) see local gust peaks much higher than the building average, highest at corners and edges.
+derivation
+  GCp falls with the effective wind area Ae (larger areas average out the peaks); the library evaluates the log-linear curves at Ae.
+hand
+  GCp at Ae for the zone, times qh, minus internal.
+
+book seismic_criteria | Seismic (legacy)
+intro
+  This entry is kept so older links resolve. Its values are the Seismic pod of Site criteria; see the seismic topic of the Site criteria book.
+
+topic seismic_echo | What the legacy sheet shows
+cite asce-7-22 @ 11.4.5 | Design spectral acceleration parameters.
+idea
+  The sheet echoes the multi-period values returned by the USGS service and frozen on save.
+hand
+  Compare with the Site criteria seismic pod.
+
+book seismic_building | Seismic base shear (ELF and simplified)
+intro
+  This book explains the Seismic (building) sheet: effective seismic weight by level, base shear by the equivalent lateral force procedure (12.8) and, where the building qualifies, the simplified alternative (12.14), and the vertical distribution to levels. The system factors R, Ω0 and Cd come from the Building criteria sheet.
+
+  Tick a box only after reading the cited source yourself.
+
+topic weight | Effective seismic weight
+cite asce-7-22 @ 12.7.2 | Effective seismic weight W.
+cite asce-7-22 @ 12.14.8.2 ? | Weight in the simplified procedure.
+idea
+  Inertia force is mass times acceleration, so the weight that moves with the floor is what counts: dead load, partitions, permanent equipment, and part of the roof snow where it is heavy.
+derivation
+  W = Σ (dead load of each level, half the walls above and below) + 20% of flat-roof snow where pf > 30 psf. The snow part is read from the library formula (pws), which the Utah amendment replaces.
+why
+  Storage live load (25%) is not included; floor live is not seismic mass in ordinary buildings.
+hand
+  Sum surface dead × area per level, add wall weight, add snow if pf > 30.
+
+topic elf | Equivalent lateral force: Cs and V
+eq Ta = Ct hn^x
+eq Cs = SDS / (R / Ie)  ≤ SD1 / (T (R / Ie))  ≥ 0.044 SDS Ie ≥ 0.01
+eq V = Cs W
+cite asce-7-22 @ 12.8 | Equivalent lateral force procedure.
+cite asce-7-22 @ Eq. 12.8-7 | Approximate period.
+cite asce-7-22 @ Table 12.8-2 | Ct and x by structure type.
+cite asce-7-22 @ Eq. 12.8-2 | Cs.
+cite asce-7-22 @ Eq. 12.8-3 | Upper limit of Cs for T ≤ TL.
+cite asce-7-22 @ Eq. 12.8-5 | Lower limit of Cs.
+cite asce-7-22 @ Eq. 12.8-6 | Lower limit where S1 ≥ 0.6g.
+cite asce-7-22 @ Eq. 12.8-1 | V = Cs W.
+idea
+  The building is treated as a single oscillator: its period picks a point on the design spectrum, and the force is that acceleration times the mass, reduced by R because the system is allowed to yield and dissipate energy.
+derivation
+  Spectral acceleration Sa = SDS on the plateau and SD1/T on the descending branch. Dividing by R/Ie converts elastic demand to design force. The floor 0.044 SDS Ie guards long-period buildings against too low a design force.
+why
+  Ta is the approximate period; using it (rather than an analysed period) is conservative on the descending branch.
+assumes
+  - Regular building; no irregularity penalties applied.
+limits
+  - Buildings over 160 ft or with irregularities that forbid ELF are not screened.
+hand
+  Ta, then the three Cs limits, then V = Cs W.
+
+topic distribution | Vertical distribution
+eq Fx = Cvx V;  Cvx = wx hx^k / Σ wi hi^k
+eq k = 1 (T ≤ 0.5 s);  2 (T ≥ 2.5 s);  linear between
+cite asce-7-22 @ 12.8.3 | Vertical distribution of seismic forces.
+idea
+  The first mode of a cantilever building is close to a straight line, so acceleration grows with height; heavier, higher floors get more of the shear. Longer periods bring in higher modes, bent upward by k.
+derivation
+  For a linear mode shape the inertia force at each level is proportional to wx hx, which normalised by the sum gives Cvx with k = 1.
+hand
+  wx hx / Σ wh for each level, times V.
+
+topic simplified | Simplified alternative
+eq V = F SDS W / R
+cite asce-7-22 @ 12.14.1.1 | Conditions for the simplified procedure.
+cite asce-7-22 @ 12.14.8.1 | Simplified base shear and F by stories.
+idea
+  Stiff, regular, light-frame or bearing-wall buildings up to three stories can use a plateau-only base shear with a story factor F of 1.0, 1.1 or 1.2.
+derivation
+  No period is computed; the plateau SDS is used, and the force is distributed in proportion to weight (Fx = wx / W × V).
+why
+  Shown beside ELF where the building qualifies; the engineer picks which governs.
+hand
+  F × SDS × W / R.
+
+topic asd | Design base shear, ASD and vertical seismic
+eq ASD: 0.7 E;   Ev = 0.2 SDS D
+cite asce-7-22 @ 2.4.5 | ASD combinations with seismic (0.7E).
+cite asce-7-22 @ Eq. 12.4-4a | Vertical seismic load effect.
+cite asce-7-22 @ 12.3.4 | Redundancy factor ρ.
+idea
+  E is a strength-level load. For allowable stress design it is multiplied by 0.7. Vertical ground shaking adds or removes up to 0.2 SDS of the dead load.
+hand
+  0.7 × V; 0.2 × SDS × D.
+
+book building_criteria | Building criteria (occupancy, system, diaphragms)
+intro
+  This book explains the Building criteria sheet: project-wide picks that every lateral sheet reads, chiefly the seismic force-resisting system with its R, Ω0, Cd and height limit from Table 12.2-1, and the roof and floor diaphragm flexibility.
+
+  Tick a box only after reading the cited source yourself.
+
+topic system | Seismic force-resisting system
+cite asce-7-22 @ 12.2 | Structural system selection.
+cite asce-7-22 @ Table 12.2-1 | R, Ω0, Cd and height limits by SDC.
+cite breyer7 @ Ch. 2 ? | Seismic loads and R for wood shear wall buildings.
+idea
+  R says how much a system may be designed below elastic demand because it bends and yields without collapsing. Cd scales the elastic drift back up to the real drift. Ω0 estimates how much stronger than designed the system really is, for elements that must not fail first.
+derivation
+  The factors are tabulated from test, analysis and experience; they are not derived. The table also sets where a system may be used (NP = not permitted, or a height limit) for each seismic design category.
+why
+  The row is a library lookup; a row still marked verify prints a note. Ω0 is reduced by 0.5 for flexible diaphragms (footnote g), but not below 2.0, as the sheet shows.
+limits
+  - Combinations of systems (12.2.2, 12.2.3) are not handled.
+hand
+  Read the row for the system and the SDC column.
+
+topic diaphragm | Diaphragm flexibility
+cite asce-7-22 @ 12.3.1.1 | Flexible diaphragm condition (wood panels over wood shear walls, etc.).
+cite asce-7-22 @ 12.3.1.2 | Rigid diaphragm condition.
+idea
+  A flexible diaphragm spreads lateral load to walls by tributary width, like a simple beam; a rigid one by wall stiffness, with torsion.
+hand
+  Check the picked condition against 12.3.1.
+
+topic occupancy | Risk category and occupancy
+cite ibc-2024 @ 1604.5 | Risk category.
+idea
+  Occupancy and risk category are picks carried to the site sheet and the seismic and wind sheets.
+hand
+  Confirm the pick against IBC Table 1604.5.
+
+book building_geometry | Building parts (blocks; legacy)
+intro
+  This entry is kept for older links; the building is drawn in Drafting. It shows the building as plan blocks (size, eave height, roof form, parapet) and finds every roof step where a high roof meets a lower one. The snow, wind and seismic sheets read these numbers.
+
+topic steps | Roof steps from blocks
+cite asce-7-22 @ 7.7.1 | lu and hb at a roof step feed the drift calculation.
+idea
+  Two blocks that touch in plan with different eave heights make a step. The step height, the length of the shared edge, and the upwind roof lengths on each side (lu upper and lower) are found geometrically.
+derivation
+  The shared edge is the overlap of the two blocks' facing sides; the step height is the difference of the eave (or parapet) heights there.
+hand
+  Overlap of the facing sides; difference of the heights.
+
+book building_loads | Building surface loads
+intro
+  This book explains the Building loads sheet: each building surface (roof, floor, wall) carries its dead load and a list of other loads (roof live, snow, ice, rain, wind, seismic). Each is entered, or derived from the rest of the criteria; the sheet says which.
+
+  Tick a box only after reading the cited source yourself.
+
+topic live | Floor and roof live loads
+cite asce-7-22 @ Table 4.3-1 | Minimum uniform live loads by occupancy.
+cite asce-7-22 @ 4.8 | Roof live load reduction (not applied; 20 psf is the unreduced ordinary roof value).
+cite ibc-2024 @ 1607 | Live loads.
+idea
+  Live loads are the people, furniture and stored things that come and go. The code tabulates a uniform minimum for each use. Roofs carry 20 psf for workers and materials during maintenance.
+why
+  Reductions for large tributary areas (4.7) are left to the member sheets.
+hand
+  Read the occupancy row.
+
+topic derived | Derived loads: snow and wall seismic
+eq wall out-of-plane: Fp = 0.4 SDS Ie × wall weight ≥ 0.1 × wall weight
+cite asce-7-22 @ 12.11.1 | Structural walls: out-of-plane force.
+cite asce-7-22 @ Eq. 7.3-1 | Roof snow from the flat-roof snow load.
+idea
+  A wall must span between floors against its own inertia when the ground shakes; 0.4 SDS Ie is that acceleration. Roof snow on a surface is the flat-roof snow of the site sheet unless entered.
+hand
+  0.4 × SDS × Ie, at least 0.1, times the wall psf.
+
+book design_criteria | Design criteria (legacy)
+intro
+  This entry is kept so older bookmarks resolve; it opens Site criteria. Its values are explained in the Site criteria book.
+
+topic legacy | What the legacy entry shows
+cite asce-7-22 @ 1.5 | Classification of buildings.
+idea
+  The legacy sheet echoes the stored criteria. Nothing is computed that the Site criteria sheet does not compute.
+hand
+  Open Site criteria.

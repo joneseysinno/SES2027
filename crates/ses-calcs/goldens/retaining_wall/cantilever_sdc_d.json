@@ -1,7 +1,8 @@
 {
   "method": "retaining_wall",
-  "version": "9.0.0",
+  "version": "10.0.0",
   "input": {
+    "asce7": "",
     "cant": {
       "friction": null,
       "fs_overturning": 1.5,
@@ -1773,6 +1774,7 @@
           "y_max": 0.0
         },
         "wall": {
+          "asce7": "asce-7-22",
           "cant": {
             "friction": null,
             "fs_overturning": 1.5,
@@ -3449,6 +3451,7 @@
         "y_max": 0.0
       },
       "wall": {
+        "asce7": "asce-7-22",
         "cant": {
           "friction": null,
           "fs_overturning": 1.5,

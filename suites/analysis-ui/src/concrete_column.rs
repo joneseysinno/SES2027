@@ -88,7 +88,8 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
-    let preview = use_sheet(generation, move || check_and_optimize(&inp()));
+    let asce7 = super::criteria_save::use_project_asce7();
+    let preview = use_sheet(generation, move || check_and_optimize(&ConcreteColumnInput { asce7: asce7(), ..inp() }));
     let i = inp();
     let live: Option<ConcreteColumnResult> = preview().ok();
     let preview_error = preview().err();
@@ -109,7 +110,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
     let optimized: Option<(ConcreteColumnOption, ConcreteColumnResult)> = live
         .as_ref()
         .and_then(|r| r.optimized.clone())
-        .and_then(|o| check_column(&i.with_pick(&o.pick)).ok().map(|r| (o, r)));
+        .and_then(|o| check_column(&ConcreteColumnInput { asce7: asce7(), ..i.with_pick(&o.pick) }).ok().map(|r| (o, r)));
 
     let on_commit = {
         let save = save.clone();

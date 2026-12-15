@@ -40,6 +40,8 @@ pub fn registry() -> Registry {
 }
 
 #[cfg(test)]
+mod books;
+#[cfg(test)]
 mod citations;
 #[cfg(test)]
 mod crosscheck;

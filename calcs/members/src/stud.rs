@@ -24,8 +24,17 @@ impl Method for WallStudCalc {
         "Sawn wall stud to NDS: axial load from above, out-of-plane wind, bearing on the plate and wind deflection, with the tallest height that passes."
     }
 
+    /// The project's design criteria pick the ASCE 7 edition of the load
+    /// combinations.
+    fn ports(&self) -> &'static [ses_calc::Port] {
+        const PORTS: &[ses_calc::Port] = &[ses_calc::Port::CRITERIA];
+        PORTS
+    }
+
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-15): load combinations from the code library in the
+        // project's ASCE 7 edition (7-22 snow: 0.7S, 0.525S).
+        MethodVersion::new(2, 0, 0)
     }
 
     fn blank(&self) -> Value {
@@ -33,7 +42,10 @@ impl Method for WallStudCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let input: StudInput = inputs.parse()?;
+        let mut input: StudInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         let r = check_stud(&input).map_err(CalcError::Invalid)?;
         let gov = r
             .items

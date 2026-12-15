@@ -149,6 +149,12 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  provisions the library has and textbook chapters, never an unseen page
  number; mark an unconfirmed location `?`. See
  [ADR 0069](docs/decisions/0069-audit-textbook.md).
+ **A new calculator ships with its book** (`ses-calcs/src/books.rs` fails
+ without one; there is no exception list). **Never type a load
+ factor:** take combinations from `ses_codes::combos` for the input's
+ `asce7`, set from the linked criteria (`ses_criteria::bound_asce7`). If a
+ calculator does not follow the code it cites, fix the calculator. See
+ [ADR 0070](docs/decisions/0070-load-combinations-follow-the-adopted-edition.md).
 
 18. **Outside documents live once.** A file's bytes are one library blob.
  A project files that document with an edge, so a manufacturer PDF is the

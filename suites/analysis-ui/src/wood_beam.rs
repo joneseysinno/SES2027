@@ -93,13 +93,14 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
-    let preview = use_sheet(generation, move || check_beam(&inp()));
+    let asce7 = super::criteria_save::use_project_asce7();
+    let preview = use_sheet(generation, move || check_beam(&WoodBeamInput { asce7: asce7(), ..inp() }));
     let i = inp();
     let live_result: Option<WoodBeamResult> = preview().ok();
     let preview_error = preview().err();
     let gov = live_result.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
-    let options = use_memo(move || size_options(&inp()));
+    let options = use_memo(move || size_options(&WoodBeamInput { asce7: asce7(), ..inp() }));
     let work: Vec<WorkStep> = live_result.as_ref().map(work_steps).unwrap_or_default();
     let engineer = use_principal().name;
     let doc = {

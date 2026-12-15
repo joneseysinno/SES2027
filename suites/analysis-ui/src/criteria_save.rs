@@ -61,6 +61,21 @@ pub fn use_criteria_doc(project: Option<String>) -> Option<Doc<DesignCriteria>> 
     use_doc(key, move || criteria_spec(project))
 }
 
+/// The ASCE 7 edition key (`asce-7-22`) the open project's design criteria
+/// adopt, for a calculator's live preview; the server sets the same from
+/// the linked criteria when it saves. Outside a project: the SES default.
+pub fn use_project_asce7() -> Memo<String> {
+    let scope = use_project_scope();
+    let project = scope.map(|s| s()).unwrap_or_default();
+    let doc = use_criteria_doc((!project.is_empty()).then_some(project));
+    use_memo(move || {
+        doc.as_ref()
+            .and_then(|d| d.get())
+            .map(|c| c.asce7_key())
+            .unwrap_or_else(|| "asce-7-22".to_string())
+    })
+}
+
 /// What a criteria page holds: the shared document plus the project picker
 /// used outside a project.
 #[derive(Clone, Copy, PartialEq)]

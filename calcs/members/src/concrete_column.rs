@@ -38,7 +38,10 @@ impl Method for ConcreteColumnCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 0, 0)
+        // 2.0.0 (2026-12-15): strength rows are the project's ASCE 7 2.3.1 and
+        // 2.3.6 from the code library, not ACI Table 5.3.1's 7-16 copy (7-22
+        // snow: 1.0S, 0.3S, 0.15S).
+        MethodVersion::new(2, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -62,6 +65,9 @@ impl Method for ConcreteColumnCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: ConcreteColumnInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         crate::wood_column::refresh(&mut input.areas, &inputs);
         crate::wood_column::refresh(&mut input.axial, &inputs);
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;

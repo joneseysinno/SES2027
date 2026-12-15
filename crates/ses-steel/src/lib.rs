@@ -4,7 +4,7 @@ pub mod shapes;
 
 use ses_check::{
     BeamDemand, BeamMaterial, BeamOption, CaseLoad, CaseLoads, Check, ColumnDemand, ColumnMaterial,
-    ColumnOption, DesignMethod, DiaphragmMaterial, LoadCase, MaterialId, MemberOption, Step,
+    ColumnOption, DesignMethod, DiaphragmMaterial, MaterialId, MemberOption, Step,
     WallMaterial, aisc,
 };
 
@@ -56,8 +56,11 @@ impl ColumnMaterial for Steel {
         };
         let pn = fcr * ag; // kips if area in in² and fcr in ksi
         let phi_pn = 0.9 * pn;
-        let pu = demand.loads.axial(LoadCase::Dead) * 1.2 / 1000.0
-            + demand.loads.axial(LoadCase::Live) * 1.6 / 1000.0;
+        let loads = ses_codes::combos::Loads::axial(&demand.loads);
+        let pu = ses_codes::combos::governing(&demand.asce7, ses_codes::combos::Set::Strength, &loads)
+            .map(|c| c.apply(&loads))
+            .unwrap_or(f64::INFINITY)
+            / 1000.0;
         let ratio = if phi_pn > 0.0 {
             pu / phi_pn
         } else {
@@ -111,14 +114,12 @@ impl DiaphragmMaterial for Steel {
 fn check_beam(demand: &BeamDemand, shape: WShape) -> BeamOption {
     let fy = 50.0_f64; // ksi
     let l = demand.span_ft;
-    let wd = demand.loads_plf.axial(LoadCase::Dead) / 1000.0; // kip/ft
-    let wl = demand.loads_plf.axial(LoadCase::Live) / 1000.0;
-    let ws = demand
-        .loads_plf
-        .axial(LoadCase::Snow)
-        .max(demand.loads_plf.axial(LoadCase::RoofLive))
-        / 1000.0;
-    let wu = 1.2 * wd + 1.6 * (wl.max(ws));
+    // The governing row of the project's ASCE 7 2.3.1 (code library).
+    let loads = ses_codes::combos::Loads::axial(&demand.loads_plf);
+    let wu = ses_codes::combos::governing(&demand.asce7, ses_codes::combos::Set::Strength, &loads)
+        .map(|c| c.apply(&loads))
+        .unwrap_or(f64::INFINITY)
+        / 1000.0; // kip/ft
     let mu = wu * l * l / 8.0; // kip-ft
     let vu = wu * l / 2.0; // kips
 

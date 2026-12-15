@@ -321,7 +321,13 @@ Every analysis sheet prints the same two documents through `ses-report`:
   (`nds-2024 @ Eq. 3.3-6`, checked against the code library) and textbooks
   by their `source` key; a textbook location not checked against the copy
   ends in `?` and prints "verify". Never write a page number we have not
-  seen. Verification marks are recorded on Analysis › Textbook.
+  seen. Verification marks are recorded on Analysis › Textbook. Every
+  registered method needs a book (`ses-calcs/src/books.rs`, ADR 0070).
+* **Load combinations** (ADR 0070): never typed. `ses_codes::combos`
+  reads ASCE 7 Chapter 2 of the edition named by the input's `asce7`,
+  which the method sets from its linked criteria
+  (`ses_criteria::bound_asce7`); wood ASD rows carry their CD
+  (`ses_wood::combos`).
 * **On screen**: `Verdict`, `ResultTable` (cells over 100% marked) and
   `StepList` (typeset, with "SES re-check: n of n equations agree") from
   `result_views.rs`. Put the steps in a "How it is checked" pod.

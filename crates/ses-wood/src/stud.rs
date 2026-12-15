@@ -43,6 +43,8 @@ pub struct StudInput {
     /// Wind deflection limit, as L/n. 240 for brittle finishes, 120 for
     /// flexible (IBC Table 1604.3).
     pub defl_limit: f64,
+    /// ASCE 7 edition of the load combinations (`asce-7-22`): the project's.
+    pub asce7: String,
 }
 
 impl Default for StudInput {
@@ -60,6 +62,7 @@ impl Default for StudInput {
             wind_psf: 25.0,
             sheathed: true,
             defl_limit: 240.0,
+            asce7: crate::combos::DEFAULT_ASCE7.into(),
         }
     }
 }
@@ -171,45 +174,27 @@ fn factors(nom: Nominal, repetitive: bool) -> Result<Factors, String> {
 }
 
 /// ASCE 7 ASD combinations that carry load: (name, D, L, Lr, S, W, duration).
-fn combos(i: &StudInput) -> Vec<(String, [f64; 5], usize)> {
-    let mut out = vec![("D".to_string(), [1.0, 0.0, 0.0, 0.0, 0.0], PERMANENT)];
+/// The ASD combinations of the project's ASCE 7 edition (code library,
+/// 2.4.1) that carry a load this wall has; factors on D, L, Lr, S, W.
+/// Seismic rows are left out: a stud wall's in-plane seismic is the shear
+/// wall's check, and out-of-plane seismic is far below wind here.
+fn combos(i: &StudInput) -> Result<Vec<(String, [f64; 5], usize)>, String> {
     let has = |x: f64| x.abs() > 0.0;
-    if has(i.live_plf) {
-        out.push(("D + L".into(), [1.0, 1.0, 0.0, 0.0, 0.0], TEN_YEARS));
-    }
-    // "Lr or S": each that is present, alone and with 0.75 L.
-    for (name, at, dur, load) in [
-        ("Lr", 2, SEVEN_DAYS, i.roof_live_plf),
-        ("S", 3, TWO_MONTHS, i.snow_plf),
-    ] {
-        if !has(load) {
-            continue;
-        }
-        let mut f = [1.0, 0.0, 0.0, 0.0, 0.0];
-        f[at] = 1.0;
-        out.push((format!("D + {name}"), f, dur));
-        if has(i.live_plf) {
-            let mut f = [1.0, 0.75, 0.0, 0.0, 0.0];
-            f[at] = 0.75;
-            out.push((format!("D + 0.75L + 0.75{name}"), f, dur));
-        }
-    }
-    if has(i.wind_psf) {
-        out.push(("D + 0.6W".into(), [1.0, 0.0, 0.0, 0.0, 0.6], TEN_MINUTES));
-        let roof = if i.snow_plf >= i.roof_live_plf {
-            (3, "S")
-        } else {
-            (2, "Lr")
-        };
-        let mut f = [1.0, 0.75, 0.0, 0.0, 0.45];
-        f[roof.0] = 0.75;
-        out.push((
-            format!("D + 0.75L + 0.75(0.6W) + 0.75{}", roof.1),
-            f,
-            TEN_MINUTES,
-        ));
-    }
-    out
+    let present = [true, has(i.live_plf), has(i.snow_plf), has(i.roof_live_plf), has(i.wind_psf)];
+    Ok(crate::combos::asd(&i.asce7, true)?
+        .into_iter()
+        .filter(|c| c.k[5] == 0.0 && (0..5).all(|j| c.k[j] == 0.0 || present[j]))
+        .map(|c| {
+            let dur = match c.duration {
+                "permanent" => PERMANENT,
+                "ten_years" => TEN_YEARS,
+                "two_months" => TWO_MONTHS,
+                "seven_days" => SEVEN_DAYS,
+                _ => TEN_MINUTES,
+            };
+            (c.name, [c.k[0], c.k[1], c.k[3], c.k[2], c.k[4]], dur)
+        })
+        .collect())
 }
 
 struct Run {
@@ -219,7 +204,7 @@ struct Run {
     p_max: f64,
 }
 
-fn run(i: &StudInput, f: &Factors, height_ft: f64) -> Run {
+fn run(i: &StudInput, f: &Factors, table: &[(String, [f64; 5], usize)], height_ft: f64) -> Run {
     let s = SawnSection::from_nominal(i.nominal);
     let v = values(i.species, i.grade);
     let le = height_ft * 12.0;
@@ -233,7 +218,7 @@ fn run(i: &StudInput, f: &Factors, height_ft: f64) -> Run {
     let fce1 = 0.822 * emin_adj / ((le / s.d) * (le / s.d));
     let mut out = Vec::new();
     let mut p_max: f64 = 0.0;
-    for (name, k, dur) in combos(i) {
+    for (name, k, dur) in table.iter().cloned() {
         let cd = f.cd[dur];
         let line =
             k[0] * i.dead_plf + k[1] * i.live_plf + k[2] * i.roof_live_plf + k[3] * i.snow_plf;
@@ -286,8 +271,8 @@ fn deflection(i: &StudInput, height_ft: f64) -> (f64, f64) {
     (5.0 * w * l.powi(4) / (384.0 * v.e * s.i), l / i.defl_limit)
 }
 
-fn worst(i: &StudInput, f: &Factors, h: f64) -> f64 {
-    let r = run(i, f, h);
+fn worst(i: &StudInput, f: &Factors, table: &[(String, [f64; 5], usize)], h: f64) -> f64 {
+    let r = run(i, f, table, h);
     let mut worst = r.combos.iter().map(|c| c.ratio).fold(0.0, f64::max);
     if r.le_d > 50.0 {
         worst = f64::INFINITY;
@@ -326,7 +311,8 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
         return Err("The deflection limit must be greater than zero".into());
     }
     let f = factors(i.nominal, i.spacing_in <= 24.0)?;
-    let r = run(i, &f, i.height_ft);
+    let table = combos(i)?;
+    let r = run(i, &f, &table, i.height_ft);
     let s = SawnSection::from_nominal(i.nominal);
     let v = values(i.species, i.grade);
     let mut items = Vec::new();
@@ -386,12 +372,12 @@ pub fn check_stud(i: &StudInput) -> Result<StudCheck, String> {
     let ratio = items.iter().map(|x| x.ratio).fold(0.0, f64::max);
     // Tallest passing height, by halving, to 1/8 in.
     let (mut lo, mut hi) = (0.0_f64, 60.0_f64);
-    if worst(i, &f, hi) <= 1.0 {
+    if worst(i, &f, &table, hi) <= 1.0 {
         lo = hi;
     } else {
         while (hi - lo) * 12.0 > 0.125 {
             let mid = (lo + hi) / 2.0;
-            if worst(i, &f, mid) <= 1.0 {
+            if worst(i, &f, &table, mid) <= 1.0 {
                 lo = mid;
             } else {
                 hi = mid;
@@ -455,7 +441,13 @@ mod tests {
 
     #[test]
     fn snow_takes_its_two_month_duration() {
-        let c = check_stud(&axial_only()).unwrap();
+        // ASCE 7-22 (strength-level snow): D + 0.7S = 300 + 315 = 615 plf.
+        let now = check_stud(&axial_only()).unwrap();
+        let s22 = now.combos.iter().find(|c| c.name == "D + 0.7S").unwrap();
+        assert!((s22.p_lb - 615.0 * 16.0 / 12.0).abs() < 1e-9);
+        assert_eq!(s22.cd, 1.15);
+        // ASCE 7-16 wrote D + S.
+        let c = check_stud(&StudInput { asce7: "asce-7-16".into(), ..axial_only() }).unwrap();
         let snow = c.combos.iter().find(|c| c.name == "D + S").unwrap();
         assert_eq!(snow.cd, 1.15);
         // 750 plf × 16/12 = 1,000 lb on one 2x6.

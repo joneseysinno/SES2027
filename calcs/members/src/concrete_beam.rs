@@ -34,7 +34,10 @@ impl Method for ConcreteBeamCalc {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(1, 2, 0)
+        // 2.0.0 (2026-12-15): the governing strength row (1.4D included) and
+        // the service row come from the code library in the project's ASCE 7
+        // edition (7-22 snow: 1.0S, 0.3S).
+        MethodVersion::new(2, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -56,6 +59,9 @@ impl Method for ConcreteBeamCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: ConcreteBeamInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         if let Some(loads) = input.uniform_loads.as_mut() {
             refresh_typed(loads, &inputs);
         }

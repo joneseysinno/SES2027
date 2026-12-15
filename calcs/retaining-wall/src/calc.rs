@@ -11,6 +11,7 @@ use crate::inputs::{
 };
 use crate::refs::{CodeRef, Source, aci, asce, bowles, bowles_confirm, cite, ibc};
 use crate::soil;
+use ses_codes::combos::SnowFactors;
 use serde::{Deserialize, Serialize};
 
 pub(crate) const ES: f64 = 29_000_000.0; // psi, ACI 318-19 20.2.2.2
@@ -703,7 +704,32 @@ pub(crate) struct Combo {
 /// Strength combinations for the load classes present. Roof live and snow are
 /// alternatives ("Lr or S or R"), so each gets its own combinations. With
 /// `with_h` false the H term is left out, as for the footing of a pinned wall.
-pub(crate) fn strength_combos(ld: &Loads, with_h: bool) -> Vec<Combo> {
+/// A load factor as a combination prints it: 1.6, 0.5, 0.15.
+/// The snow factors of the wall's ASCE 7 edition, from the code library.
+pub(crate) fn snow(inp: &Inputs) -> SnowFactors {
+    ses_codes::combos::snow_factors(&inp.asce7).expect("ASCE 7 strength rows in the code library")
+}
+
+pub(crate) fn fac(x: f64) -> String {
+    let mut n = format!("{x:.2}");
+    if n.ends_with('0') {
+        n.pop();
+    }
+    n
+}
+
+/// The factors on a roof load (Lr or S) in rows 2, 3 and 4 of the strength
+/// table: Lr 0.5 / 1.6 / 0.5 in every edition; S from the edition (ASCE 7-22
+/// snow is strength-level: 0.3 / 1.0 / 0.3).
+pub(crate) fn roof_factors(k: LoadKind, sn: &SnowFactors) -> (f64, f64, f64) {
+    if k == LoadKind::Snow {
+        (sn.with_live, sn.primary, sn.with_wind)
+    } else {
+        (0.5, 1.6, 0.5)
+    }
+}
+
+pub(crate) fn strength_combos(ld: &Loads, sn: &SnowFactors, with_h: bool) -> Vec<Combo> {
     let h = if with_h { " + 1.6H" } else { "" };
     let fh = if with_h { 1.6 } else { 0.0 };
     let loc = |eq: &'static str| -> &'static str {
@@ -755,10 +781,11 @@ ir: 0.0,
         });
     } else {
         for &k in &roofs {
+            let r = roof_factors(k, sn).0;
             v.push(Combo {
-                name: format!("1.2D + 1.6L + 0.5{}{h}", k.symbol()),
+                name: format!("1.2D + 1.6L + {}{}{h}", fac(r), k.symbol()),
                 loc: loc("b"),
-                f: with_roof(f(1.2, 1.6, 0.0, 0.0), k, 0.5),
+                f: with_roof(f(1.2, 1.6, 0.0, 0.0), k, r),
                 fh,
                 fw: 0.0,
                 fe: 0.0,
@@ -768,10 +795,11 @@ ir: 0.0,
             });
         }
         for &k in &roofs {
+            let r = roof_factors(k, sn).1;
             v.push(Combo {
-                name: format!("1.2D + 1.6{} + 1.0L{h}", k.symbol()),
+                name: format!("1.2D + {}{} + 1.0L{h}", fac(r), k.symbol()),
                 loc: loc("c"),
-                f: with_roof(f(1.2, 1.0, 0.0, 0.0), k, 1.6),
+                f: with_roof(f(1.2, 1.0, 0.0, 0.0), k, r),
                 fh,
                 fw: 0.0,
                 fe: 0.0,
@@ -798,25 +826,26 @@ ir: 0.0,
 }
 
 /// Names of the strength combinations the wall is checked for, in order.
-pub fn combination_names(ld: &Loads) -> Vec<String> {
-    strength_combos(ld, true)
+pub fn combination_names(ld: &Loads, asce7: &str) -> Vec<String> {
+    let sn = ses_codes::combos::snow_factors(asce7).expect("ASCE 7 strength rows in the code library");
+    strength_combos(ld, &sn, true)
         .into_iter()
         .map(|c| c.name)
         .collect()
 }
 
 /// Gravity combinations plus seismic (e, g) when a seismic earth-pressure increment is present.
-fn propped_combos(ld: &Loads, has_delta: bool) -> Vec<Combo> {
-    let mut v = strength_combos(ld, true);
+fn propped_combos(ld: &Loads, sn: &SnowFactors, has_delta: bool) -> Vec<Combo> {
+    let mut v = strength_combos(ld, sn, true);
     if !has_delta {
         return v;
     }
     let f = |d: f64, l: f64, lr: f64, s: f64| Factors { d, l, lr, s };
-    let s_fac = if ld.has(LoadKind::Snow) { 0.2 } else { 0.0 };
+    let s_fac = if ld.has(LoadKind::Snow) { sn.seismic } else { 0.0 };
     v.push(Combo {
         name: format!(
             "1.2D + 1.0E + 1.0L{} + 1.6H",
-            if s_fac > 0.0 { " + 0.2S" } else { "" }
+            if s_fac > 0.0 { format!(" + {}S", fac(s_fac)) } else { String::new() }
         ),
         loc: "Eq. (5.3.1e), 5.3.8",
         f: f(1.2, 1.0, 0.0, s_fac),
@@ -945,7 +974,7 @@ pub(crate) fn footing_strength(inp: &Inputs, fs: &FootingService, fixed: bool) -
     let tf = ft.thickness;
     let d_f = tf - ft.cover - ft.bars.bar.dia() / 2.0;
     // With a fixed base the wall moment (an H effect, factor 1.6 per 5.3.8) enters the footing.
-    let combos = strength_combos(ld, fixed);
+    let combos = strength_combos(ld, &snow(inp), fixed);
     let (heel, toe) = (fs.heel, fs.toe);
     let x_face_toe = heel + w.thickness / 12.0;
     let res = combos
@@ -1376,7 +1405,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     b.add(
         Group::Loads,
         "Applied loads",
-        vec![aci("Table 5.3.1", "Load combinations; Lr, S and R are alternatives"), aci("5.3.8", "H included with factor 1.6 where it adds to the primary effect")],
+        vec![asce("2.3.1", "Strength load combinations of the adopted edition (snow factors)"), aci("Table 5.3.1", "Load combinations; Lr, S and R are alternatives"), aci("5.3.8", "H included with factor 1.6 where it adds to the primary effect")],
         "P = Σ P_i by class on top of the wall ;  q = q_D + q_L + max(q_Lr, q_S) on the backfill",
         listing,
         format!("Top of wall: {} plf ;  backfill: {} psf ;  service surcharge q = {} psf", totals(LoadPlace::WallTop), totals(LoadPlace::Backfill), f0(q_sur)),
@@ -1561,7 +1590,7 @@ pub fn analyze_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     let has_e = delta_pah > 0.0 || w_ir > 0.0;
     let e_shear = |y: f64| e_earth.shear(y) + e_wall.shear(y);
     let e_moment = |y: f64| e_earth.moment(y) + e_wall.moment(y);
-    let combos = propped_combos(ld, has_e);
+    let combos = propped_combos(ld, &snow(inp), has_e);
     // Service moment from E at the span (largest anywhere: conservative, since
     // the E peak is higher up than the static one) and at the base.
     let (m_seis_span, y_seis) = if has_e {

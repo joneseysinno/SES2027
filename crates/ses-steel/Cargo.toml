@@ -9,4 +9,5 @@ description = "AISC 360-22 structural steel member checks"
 
 [dependencies]
 ses-check = { workspace = true }
+ses-codes = { workspace = true }
 serde = { workspace = true }

@@ -1,0 +1,211 @@
+# Special structural wall (method concrete.special_shearwall, engine
+# ses_concrete::wall). Written 2026-12-15 against 7.0.0. Textbook
+# locations are chapters, never pages, and end in `?` until aj has checked
+# them. Read with ADR 0041 (boundary elements only when 18.10.6 triggers).
+
+book concrete.special_shearwall | Special structural wall (ACI 318-19 Chapter 18)
+intro
+  This book explains the special concrete wall sheet: a wall that resists wind, seismic or earth shear in its own plane, with openings cut into piers and lintels. It covers the minimum web steel, the wall's flexural and axial strength, its shear strength, when the wall's ends need special boundary elements (and when ordinary edge ties will do), development of the bars, coupling beams over openings, and concentrated gravity loads on top.
+
+  Forces are strength level. Tick a box only after reading the cited source yourself.
+
+topic section | Wall section, materials and cover
+steps Wall section; Materials; Cover
+views geometry section
+cite aci-318-19 @ 18.2.5 | Concrete in special structural walls: f′c ≥ 3,000 psi.
+cite aci-318-19 @ 18.2.6 | Reinforcement in special systems: ASTM A706 or qualifying A615.
+cite aci-318-19 @ 11.2.3.1 | Wall thickness rules.
+cite aci-318-19 @ Table 20.5.1.3.1 | Specified cover.
+cite wight7 @ Ch. 18 ? | Structural walls (verify the chapter number).
+idea
+  A special wall is expected to yield in a strong earthquake and keep its strength through many cycles. That asks more of the materials than ordinary walls: a minimum concrete strength and reinforcement whose yield and tensile strength are controlled.
+derivation
+  The sheet's f′c and fy are checked against the Chapter 18 limits; cover follows Table 20.5.1.3.1 for the exposure.
+why
+  The office designs many 6 in. ICF walls (one curtain); Chapter 18 asks for two curtains in some cases (18.10.2.2), which the sheet flags.
+assumes
+  - Normalweight concrete.
+limits
+  - Precast and coupled-core walls are outside this method.
+hand
+  Compare the printed f′c and fy with the limits.
+
+topic web | Web reinforcement
+steps Web reinforcement
+eq ρℓ, ρt ≥ 0.0025;  s ≤ 18 in.
+eq two curtains when Vu > 2λ√f′c Acv or hw/lw ≥ 2.0
+cite aci-318-19 @ 18.10.2.1 | Minimum distributed web reinforcement ratios 0.0025 and maximum spacing.
+cite aci-318-19 @ 18.10.2.2 | Two curtains when the shear or the wall's slenderness asks for them.
+cite aci-318-19 @ Table 11.6.1 | Minimum reinforcement of ordinary walls (wind-only walls).
+idea
+  The web steel carries shear across diagonal cracks and keeps them narrow through cycles; two curtains hold the concrete together when the wall is highly stressed in shear.
+derivation
+  ρ = A_s / (s × t) per direction.
+why
+  Construction defaults to the code minimum and the sheet shows what it chose and why; an entered layout is checked as entered.
+assumes
+  - Bars evenly spaced.
+limits
+  - Walls with ρ under the minimum fail.
+hand
+  Bar area ÷ (spacing × thickness).
+
+topic loads | Loads, piers and demands
+steps Loads and demands; Pier
+views fbd
+eq V = Σ forces above the cut;  M = Σ force × height above the cut
+cite asce-7-22 @ 2.3.1 | Strength rows with W (0.3S under 7-22) and H.
+cite asce-7-22 @ 2.3.6 | Strength rows with E (0.15S under 7-22).
+cite aci-318-19 @ 18.10.3 | Design forces: shear amplification for special walls.
+idea
+  The lateral forces applied up the wall give a shear and an overturning moment at each level; at the base they are largest. Openings cut the wall into piers beside them, which share the shear by stiffness, and lintels over them.
+derivation
+  Each pier takes a share of V; its axial load from overturning is the couple M / lever arm. Gravity on the wall is factored with the lateral case as most (1.2D + 0.5L + snow) and least (0.9D) compression, each checked.
+why
+  Gravity factors come from the project's ASCE 7 edition (ADR 0070); 0.5L is the 2.3.1 exception for L₀ ≤ 100 psf.
+assumes
+  - Rigid diaphragm delivering the force at the top unless entered by level.
+limits
+  - Walls of several stories with different openings need each level checked.
+hand
+  Sum the printed forces × heights.
+
+topic flexure | Flexure and axial strength
+steps Flexure; Axial
+eq Pn,max = 0.80 Po;  Po = 0.85 f′c (Ag − Ast) + fy Ast
+eq φMn from strain compatibility over the wall's length (all bars)
+cite aci-318-19 @ 22.2.2.4.1 | Rectangular stress block.
+cite aci-318-19 @ Eq. 22.4.2.2 | Po.
+cite aci-318-19 @ Table 22.4.2.1 | Maximum axial strength.
+cite aci-318-19 @ Table 21.2.2 | φ from strain.
+cite aci-318-19 @ 11.5.3.1 | Simplified axial strength of walls.
+cite wight7 @ Ch. 11 ? | Interaction of axial load and moment.
+idea
+  In its plane the wall is a very deep column: every vertical bar along its length helps resist the overturning moment, and the boundary bars at the ends do most of it.
+derivation
+  As for a column: choose the neutral-axis depth c, strains from 0.003 at the compression end, bar stresses, sum forces and moments. The depth c at the design load is also what the displacement method uses.
+why
+  All the web bars are counted, not just the ends.
+assumes
+  - Plane sections.
+limits
+  - Flanged (L, T) walls are not modelled.
+hand
+  At the governing load, find c and check φMn ≥ Mu.
+
+topic shear | Shear strength
+steps Shear
+eq Vn = Acv (αc λ √f′c + ρt fy)
+eq αc = 3.0 (hw/lw ≤ 1.5) to 2.0 (hw/lw ≥ 2.0)
+eq Vn ≤ 8 Acv √f′c  (all piers);  ≤ 10 Acv √f′c (one pier)
+cite aci-318-19 @ 18.10.4.1 | Shear strength of special walls.
+cite aci-318-19 @ 18.10.4.3 | ρℓ ≥ ρt for walls with hw/lw ≤ 2.0.
+cite aci-318-19 @ 18.10.4.4 | Shear limits for wall piers.
+cite aci-318-19 @ 21.2.4.1 | φ = 0.60 for shear when the nominal shear is below the shear that develops Mn.
+cite wight7 @ Ch. 18 ? | Shear in structural walls.
+idea
+  The concrete and the horizontal steel share the in-plane shear; squat walls (low hw/lw) carry more through the concrete because the shear travels as a strut.
+derivation
+  Acv = thickness × length. αc varies linearly between hw/lw = 1.5 and 2.0.
+why
+  Shear demand is amplified for seismic per 18.10.3 so the wall yields in flexure before it fails in shear.
+assumes
+  - Normalweight concrete (λ = 1).
+limits
+  - Sliding shear at the base is checked only by the code's limits.
+hand
+  Acv × (αc √f′c + ρt fy) × φ against Vu.
+
+topic boundary | When the ends need special boundary elements
+steps Boundary trigger; Boundary zone extent; Edge ties without a special element; Edge detailing
+views boundary
+eq stress method: Pu/Ag + Mu yc / Ig ≥ 0.2 f′c
+eq displacement method: c ≥ lw / (600 (1.5 δu / hw)),  δu/hw ≥ 0.005
+eq length ≥ max(c − 0.1 lw, c/2)
+cite aci-318-19 @ 18.10.6.1 | Which of the two triggers applies.
+cite aci-318-19 @ 18.10.6.3 | Stress-based trigger.
+cite aci-318-19 @ 18.10.6.4 | Detailing of special boundary elements.
+cite aci-318-19 @ 18.10.6.5 | Ends that need no special element: ties where ρ at the end exceeds 400/fy.
+cite aci-318-19 @ Table 18.10.6.5b | Tie spacing at wall ends.
+cite aci-318-19 @ Eq. 18.7.5.4a | Confinement steel (as for columns).
+cite aci-318-19 @ Eq. 18.7.5.4b | Confinement steel, second equation.
+idea
+  When the wall's compression end is strained hard (a long neutral axis or a high compressive stress), the concrete must be confined by closely spaced hoops so it can keep carrying load after the cover spalls. When it is not, ordinary edge ties hold the end bars from buckling.
+derivation
+  The displacement method asks whether the compression strain at the edge at the design drift exceeds about 0.003: the drift ratio δu/hw, times the curvature length, sets that strain, which leads to the c ≥ lw / (600 × 1.5 δu/hw) form. The stress method is the older, simpler gauge: a linear elastic stress of 0.2 f′c at the edge.
+why
+  SES adds special boundary elements only when 18.10.6 triggers (ADR 0041); otherwise it ties the ends per 18.10.6.5 when their steel ratio asks for it.
+assumes
+  - δu from the entered design displacement (displacement method) or the stress method otherwise.
+limits
+  - Walls continuous over several levels need the critical section judgment of 18.10.6.2.
+hand
+  Pu/Ag + Mu yc/Ig against 0.2 f′c, or c against the displacement limit.
+
+topic development | Development and splices
+steps Development
+eq ℓd by Eq. 25.4.2.4a, ×1.25 for bars that yield in a special wall
+cite aci-318-19 @ 18.10.2 | Reinforcement of special walls, including development and splices (verify the subclause in the printed code).
+cite aci-318-19 @ Eq. 25.4.2.4a | Development length of straight bars.
+cite aci-318-19 @ Table 25.5.2.1 | Lap splice classes.
+cite wight7 @ Ch. 8 ? | Development and splices.
+idea
+  Bars that yield in cycles lose bond faster, so Chapter 18 asks for longer development and keeps splices out of the yielding region where it can.
+derivation
+  ℓd from the general equation with the special-wall factor.
+why
+  Checked for the end bars at the base.
+assumes
+  - Uncoated bars.
+limits
+  - Mechanical splices are not checked.
+hand
+  ℓd with the printed ψ factors.
+
+topic lintel | Coupling beams (lintels)
+steps Lintel
+views geometry
+eq ℓn/h ≥ 4: designed as a beam (18.6);  ℓn/h < 2 with Vu > 4λ√f′c Acw: diagonal bars
+eq strut-and-tie: Fns = βs 0.85 f′c Acs;  ties As fy
+cite aci-318-19 @ 18.10.7 | Coupling beams.
+cite aci-318-19 @ 18.10.7.3 | When diagonal reinforcement is required.
+cite aci-318-19 @ 23.2.7 | Strut-and-tie: when a deep member uses it.
+cite aci-318-19 @ Eq. 23.4.3 | Strut strength.
+cite aci-318-19 @ Table 23.4.3a | Strut coefficient βs.
+cite aci-318-19 @ 23.8 | Strength of ties.
+cite aci-318-19 @ Table 23.9.2 | Node strength coefficients.
+cite wight7 @ Ch. 17 ? | Strut-and-tie models (verify the chapter).
+idea
+  A lintel between two piers is a short, deep beam that is bent in double curvature as the piers sway. Slender ones act as beams; short ones carry shear through a diagonal strut, which is what the strut-and-tie model shows.
+derivation
+  The strut runs corner to corner; its force is the shear over sin θ, its strength βs × 0.85 f′c × area. Ties at top and bottom carry the horizontal components and must be anchored past the nodes (C-hooks, development).
+why
+  The class of the coupling beam (by ℓn/h and shear) decides which rules apply.
+assumes
+  - Gravity on the lintel from point loads above is added.
+limits
+  - Diagonally reinforced beams are flagged, not detailed.
+hand
+  ℓn/h; θ from geometry; strut force and capacity.
+
+topic points | Concentrated gravity loads on the wall
+steps Girder; Post
+eq effective length b_e = bearing + 4t (limited by spacing and edges)
+eq φPn = 0.55 φ f′c Ag (1 − (k lc / 32h)²)   (simplified wall axial)
+eq bearing: φ 0.85 f′c A1 √(A2/A1) ≤ 2
+cite aci-318-19 @ 11.2.3.1 | Effective length of wall for a concentrated load.
+cite aci-318-19 @ 11.5.3.1 | Simplified axial strength of walls.
+cite aci-318-19 @ Table 11.5.3.2 | Effective length factor k.
+cite aci-318-19 @ 22.8.3.2 | Bearing strength with the √(A2/A1) increase.
+idea
+  A girder or post landing on the wall spreads its load down a widening strip of wall; the wall under it must carry it as a short column, and the concrete right under the bearing must not crush.
+derivation
+  The strip width grows at about 2 vertical to 1 horizontal each side; the simplified wall equation is a column formula for walls with small eccentricity.
+why
+  The gravity factors come from the project's ASCE 7 edition: 1.4D, 1.2D + 1.6L + (0.5Lr or 0.3S), 1.2D + (1.6Lr or 1.0S) + 0.5L under ASCE 7-22.
+assumes
+  - Load within the wall's middle third of thickness.
+limits
+  - Large eccentricities need a column check.
+hand
+  b_e, then 0.55 φ f′c b_e t (1 − (k lc/32t)²) against Pu.

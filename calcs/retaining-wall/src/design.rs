@@ -1297,15 +1297,20 @@ mod tests {
         assert!((v_s - v_lr - 300.0).abs() < 1e-9);
         // The service resultant carries the snow but not the roof live load as well.
         assert!((fs.vs - v_s).abs() < 1e-9, "{} vs {}", fs.vs, v_s);
-        let names: Vec<String> = crate::calc::strength_combos(&d.loads, true)
-            .into_iter()
-            .map(|c| c.name)
-            .collect();
+        let names = |key: &str| -> Vec<String> {
+            let sn = ses_codes::combos::snow_factors(key).unwrap();
+            crate::calc::strength_combos(&d.loads, &sn, true).into_iter().map(|c| c.name).collect()
+        };
+        // ASCE 7-22 snow is strength level: 1.0S primary, 0.3S with 1.6L.
+        let n22 = names("asce-7-22");
         assert!(
-            names.contains(&"1.2D + 1.6S + 1.0L + 1.6H".to_string())
-                && names.contains(&"1.2D + 1.6L + 0.5Lr + 1.6H".to_string()),
-            "{names:?}"
+            n22.contains(&"1.2D + 1.0S + 1.0L + 1.6H".to_string())
+                && n22.contains(&"1.2D + 1.6L + 0.3S + 1.6H".to_string())
+                && n22.contains(&"1.2D + 1.6L + 0.5Lr + 1.6H".to_string()),
+            "{n22:?}"
         );
+        let n16 = names("asce-7-16");
+        assert!(n16.contains(&"1.2D + 1.6S + 1.0L + 1.6H".to_string()), "{n16:?}");
     }
 
     #[test]

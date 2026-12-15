@@ -282,7 +282,12 @@
           "id": "mwfrs-b1",
           "lines": [
             {
-              "cite": null,
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
               "concept": "wind.mean_roof_height",
               "key": "wind_building/b1/h",
               "label": "Mean roof height for wind",
@@ -325,7 +330,12 @@
               "value": 31.982985047894523
             },
             {
-              "cite": null,
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "28.1",
+                "verify": true
+              },
               "concept": null,
               "key": "wind_building/b1/method",
               "label": "MWFRS method",
@@ -500,7 +510,12 @@
           "id": "mwfrs-b2",
           "lines": [
             {
-              "cite": null,
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "26.2",
+                "verify": true
+              },
               "concept": "wind.mean_roof_height",
               "key": "wind_building/b2/h",
               "label": "Mean roof height for wind",
@@ -543,7 +558,12 @@
               "value": 35.202712952348406
             },
             {
-              "cite": null,
+              "cite": {
+                "edition": "ASCE 7-22",
+                "key": "asce-7-22",
+                "loc": "28.1",
+                "verify": true
+              },
               "concept": null,
               "key": "wind_building/b2/method",
               "label": "MWFRS method",

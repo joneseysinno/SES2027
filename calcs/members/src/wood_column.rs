@@ -40,7 +40,9 @@ impl Method for WoodColumnCalc {
         // 2.0.0 (2026-12-14): lumber and timber values come from the code
         // library (Tables 4A-4D, Southern Pine, MSR); SCL is a maker product
         // whose Fc and Ft are the maker's, and the default product changed.
-        MethodVersion::new(2, 0, 0)
+        // 3.0.0 (2026-12-15): load combinations from the code library in the
+        // project's ASCE 7 edition (7-22 snow: 0.7S, 0.525S).
+        MethodVersion::new(3, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {
@@ -60,6 +62,9 @@ impl Method for WoodColumnCalc {
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
         let mut input: WoodColumnInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            input.asce7 = k;
+        }
         refresh(&mut input.areas, &inputs);
         refresh(&mut input.axial, &inputs);
         let result = check_and_optimize(&input).map_err(CalcError::Invalid)?;

@@ -1,0 +1,273 @@
+# Retaining wall (method retaining_wall, engine calc_retaining_wall).
+# Written 2026-12-15 against retaining_wall 10.0.0. The sheet itself also
+# cites Bowles, Foundation Analysis and Design (5th), and AASHTO for soil
+# mechanics; those are not office textbooks yet, so this book points to the
+# office's concrete texts and to the codes. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book retaining_wall | Retaining wall: cantilever and propped basement wall (ACI 318-19)
+intro
+  This book explains both kinds of wall the sheet designs. A cantilever wall stands free: its footing and the soil on its heel keep it from sliding and overturning, and its stem bends as a cantilever from the footing. A propped (basement) wall is held at the top by the floor and spans vertically between the floor and the footing.
+
+  The soil push is worked out at service level for stability (overturning, sliding, bearing: safety factors), and factored for strength of the concrete (strength design, ASCE 7 Section 2.3 of the project's edition with earth H at 1.6 where it adds).
+
+  Tick a box only after reading the cited source yourself.
+
+topic soil | Soil properties
+steps Soil properties; Equivalent fluid pressure
+cite ibc-2024 @ 1806.2 | Presumptive load-bearing values where no report is given.
+cite ibc-2024 @ 1807.2 | Retaining walls are designed for the lateral soil loads of Section 1610 (verify the 1610 text in the printed IBC).
+cite mccormac @ Retaining walls chapter ? | Soil pressures on retaining walls.
+idea
+  A wall design starts from the soil: its unit weight γ, its friction angle φ, its friction against the base, and the allowable bearing pressure. Where the geotechnical report gives an equivalent fluid pressure (psf per ft of depth), it replaces γK.
+derivation
+  An equivalent fluid pressure EFP means p(z) = EFP × z, the same as γ K z.
+why
+  Report values win over presets; presets are typical values for each soil class.
+assumes
+  - Drained backfill, no water pressure behind the wall.
+limits
+  - Saturated or clay backfill with water needs the report's pressures.
+hand
+  Read γ, φ, μ and q_allow from the printed soil table.
+
+topic pressure | Lateral earth pressure: active, at rest and surcharge
+steps Rankine active pressure coefficient; At-rest pressure coefficient; Height of the virtual back; Earth thrust on the virtual back; Soil pressure at base of wall; Lateral pressure from uniform surcharge
+views pressure
+eq Kₐ = tan²(45° − φ/2)
+eq Kₐ = cos β (cos β − √(cos²β − cos²φ)) / (cos β + √(cos²β − cos²φ))   (sloped backfill)
+eq K₀ = 1 − sin φ
+eq Pₐ = ½ K γ H′²  at H′/3;  P_q = K q H′  at H′/2
+cite ibc-2024 @ 1807.2 | Retaining walls: lateral soil loads per Section 1610, where walls restrained at the top take at-rest pressure (verify in the printed IBC).
+cite mccormac @ Retaining walls chapter ? | Rankine pressure and the virtual back.
+cite wight7 @ Ch. 15 ? | Footings and walls (verify the chapter on retaining walls).
+idea
+  Soil pushes on a wall more the less the wall moves. A cantilever wall leans out slightly, the soil behind it slides on a wedge, and the push drops to the active pressure. A basement wall held by the floor cannot move, so the soil stays at rest and pushes harder.
+derivation
+  Rankine: in a soil at failure, Mohr's circle touches the failure line τ = σ tan φ. With the vertical stress σ₁ = γz as the major principal stress, the minor one is σ₃ = σ₁ tan²(45° − φ/2), so Kₐ = tan²(45° − φ/2). Integrating p = K γ z over height H gives ½ K γ H² acting at H/3. A uniform surcharge q adds a rectangle K q over the height, acting at H/2.
+
+  For a cantilever wall, the soil on the heel moves with the wall, so the pressure is taken on a vertical "virtual back" through the heel's end, of height H′ = stem + heel × tan β + footing. Jaky's K₀ = 1 − sin φ is used for the propped wall.
+why
+  The virtual back is the textbook (Rankine) way to treat the heel soil as part of the wall. On sloped backfill the thrust is parallel to the slope, so it has a vertical part that helps stability.
+assumes
+  - Cohesionless backfill; no wall friction on the virtual back beyond the slope angle.
+limits
+  - Compaction pressures and water are not included.
+hand
+  tan²(45° − φ/2), then ½ K γ H′² and K q H′ with the printed heights.
+
+topic seismic | Earthquake earth pressure
+steps Seismic Design Category requires earthquake
+views seismic
+eq K_AE by Mononobe–Okabe;  ΔP_AE = ½ γ H² (K_AE − Kₐ) at 0.6H
+eq ΔP_AE ≈ ⅜ k_h γ H²   (Seed & Whitman)
+cite ibc-2024 @ 1803.5.12 | Seismic Design Categories D to F: dynamic lateral earth pressure on walls.
+cite asce-7-22 @ 2.3.6 | Strength combinations with E.
+cite asce-7-22 @ 2.4.5 | Allowable stress combinations with E (0.7E).
+idea
+  In an earthquake the soil wedge behind the wall is accelerated sideways and pushes harder. The increase is classed as earthquake load E, not soil load H.
+derivation
+  Mononobe–Okabe extends Coulomb's wedge with a horizontal inertia force k_h W: tilting the gravity by ψ = arctan k_h gives K_AE. Seed and Whitman's simplification for level backfill and φ near 35° gives the increment ⅜ k_h γ H² acting at 0.6H.
+why
+  The increment (K_AE − Kₐ) is added so a static at-rest or EFP pressure is never reduced. The safety factor against overturning and sliding may drop to 1.1 with earthquake load (IBC).
+assumes
+  - k_v = 0; vertical back.
+limits
+  - When φ − β − ψ ≤ 0 there is no real wedge and the method stops.
+hand
+  ⅜ × k_h × γ × H² and its arm 0.6H.
+
+topic loads | Loads on the wall and the load combinations
+steps Applied loads; Service vertical loads and eccentricity; Factored axial load
+views section
+cite asce-7-22 @ 2.3.1 | Strength rows of the adopted edition (7-22 snow: 1.0S, 0.3S).
+cite asce-7-22 @ 2.3.6 | Strength rows with seismic: 0.15S with E under 7-22.
+cite asce-7-16 @ 2.3.1 | IBC 2021 rows (1.6S, 0.5S, 0.2S).
+cite aci-318-19 @ 5.3.8 | Lateral earth H at 1.6 where it adds; 0.9 where it counteracts and is permanent.
+idea
+  Besides the soil, a wall carries what stands on it (a wall or building above, as load lines by case) and a surcharge on the backfill. Each is kept by case and factored by every strength row of the project's ASCE 7 edition, with H at 1.6.
+derivation
+  The rows follow ACI 5.3.1's shape (a: 1.4D; b: 1.2D + 1.6L + 0.5(Lr or S); c: 1.2D + 1.6(Lr or S) + L ...) but their snow factors come from the edition in the code library: under ASCE 7-22, 0.3S in row b, 1.0S in row c, 0.3S with wind and 0.15S with E.
+why
+  ACI Table 5.3.1 is a copy of the ASCE 7-16 rows; under IBC 2024 the strength-level snow of ASCE 7-22 would be counted 60% high (ADR 0070). Resisting moments in stability use dead load only.
+assumes
+  - A typed snow load is the adopted edition's snow.
+limits
+  - Ev is not added.
+hand
+  Rebuild the governing row from the printed case loads and factors.
+
+topic stability | Overturning, sliding and bearing
+steps Overturning about the toe; Sliding on the base; Base friction and passive resistance; Resultant location and bearing pressure; Soil bearing pressure
+views stability
+eq FS_OT = ΣM_R / ΣM_O ≥ 1.5
+eq FS_SL = (μ ΣV + Pₚ) / ΣP_h ≥ 1.5
+eq e = B/2 − (ΣM_R − ΣM_O)/ΣV;  q = ΣV/B (1 ± 6e/B)  for e ≤ B/6
+eq q_max = 2ΣV / (3(B/2 − e))  for e > B/6
+cite ibc-2024 @ 1807.2.3 | Safety factor 1.5 against overturning and sliding (1.1 with earthquake).
+cite aci-318-19 @ 13.3.1.1 | Footing area from unfactored loads and the permissible bearing pressure.
+cite mccormac @ Retaining walls chapter ? | Stability of cantilever walls.
+idea
+  A cantilever wall must not tip over its toe, slide along its base, or press the soil harder than it can take. These are checked with service loads and safety factors, because the soil's resistance is uncertain.
+derivation
+  Overturning: moments about the toe of the weights (stem, footing, heel soil) against the moments of the soil thrust. Sliding: friction μ ΣV (μ = tan δ) plus any passive resistance against the horizontal push. Bearing: the resultant's position gives the eccentricity e; within the middle third (e ≤ B/6) the pressure is a trapezoid, beyond it a triangle over 3(B/2 − e).
+why
+  Passive resistance in front of the toe is neglected unless asked for, because that soil may be dug out or eroded. Live load is left out of the resisting side.
+assumes
+  - Rigid footing; linear soil pressure.
+limits
+  - Global (deep-seated) stability is the geotechnical engineer's check.
+hand
+  Sum the printed weights × arms and the thrust × arm; ratios against 1.5; e and q from the formulas.
+
+topic propped | The propped (basement) wall as a beam
+steps Support reactions; Maximum service moment; Shear at d from the base; Shear at d below the diaphragm
+views supports
+eq R_top = P H/3 / H  (triangle);  M_max = 0.064 P H  near 0.42H from the base (pinned base)
+cite aci-318-19 @ 11.8.2.1 | The wall analysed as simply supported for out-of-plane load.
+cite aci-318-19 @ 7.4.3.2 | Critical section for shear at d from the face of support.
+cite roark8 @ Ch. 8, Table 8.1 ? | Simply supported beam under a triangular (linearly varying) load.
+idea
+  A basement wall spans vertically from the footing to the floor, loaded by a triangle of soil pressure (plus the surcharge rectangle). It is a simply supported beam on its side.
+derivation
+  For a triangular load of total P on a simple span H, the top reaction is P/3 and the base reaction 2P/3; the shear is zero at H/√3 from the top (0.577H), where M_max = P H / (9√3) ≈ 0.064 P H. With a fixed base the moment moves to the base.
+why
+  The wall's ends are treated as the sheet says (pinned or fixed base); a fixed base is detailed with hooked bars into the footing.
+assumes
+  - The floor diaphragm holds the top before backfilling.
+limits
+  - Backfilling before the floor is built is a cantilever case; brace the wall.
+hand
+  Rebuild the reactions and M_max from the printed pressures.
+
+topic stem | Stem flexure
+steps Stem shear and moment at the top of footing; Effective depth and steel; Design flexural strength; Material and section properties
+views bars
+eq a = A_s f_y / (0.85 f′c b);  φM_n = φ A_s f_y (d − a/2)
+eq A_se = A_s + (P_u / f_y)(h/2)/d   (axial load as extra steel)
+cite aci-318-19 @ 13.3.7.1 | The stem of a cantilever retaining wall designed as a one-way slab.
+cite aci-318-19 @ 22.2.2.4.1 | Equivalent rectangular stress block.
+cite aci-318-19 @ Table 21.2.2 | φ for moment and axial force.
+cite wight7 @ Ch. 4 ? | Flexure of rectangular sections.
+idea
+  The stem is a vertical slab, 12 in. wide per foot of wall, bent by the soil. Its steel goes on the soil (tension) face. The small axial load from above helps a little, which the code allows as an equivalent extra area of steel.
+derivation
+  As for a beam: force balance gives a, and the couple gives φM_n. The axial term follows from the stress block with compression P_u added on the concrete side.
+why
+  One curtain at the soil face by default (ACI 11.7.2.3 exempts cantilever retaining walls from two layers); two only when one cannot pass.
+assumes
+  - Strip of 12 in.; normalweight concrete.
+limits
+  - The stem is checked at its base and where bars are cut off.
+hand
+  a, then φ A_s f_y (d − a/2) per foot against M_u.
+
+topic slender | Slenderness and deflection of the stem
+steps Slenderness: moment magnifier; Cracked section for slenderness; Magnified design moment; Conditions for the slender-wall method; Service out-of-plane deflection; Service deflection at the top of the stem
+eq M_u = M_ua / (1 − 5 P_u ℓc² / (0.75 × 48 E_c I_cr))
+eq Δ_s ≤ ℓc / 150
+eq P_c = π² (EI)eff / (kℓu)²;  δ = 1 / (1 − P_u / 0.75P_c)
+cite aci-318-19 @ 11.8.1.1 | Conditions for the alternative (slender-wall) method.
+cite aci-318-19 @ 11.8.3.1 | Factored moment with P-Δ by the slender-wall method.
+cite aci-318-19 @ 11.8.4.3 | Service deflection with cracked and uncracked stiffness.
+cite aci-318-19 @ 6.6.4.4.2 | Critical buckling load P_c.
+cite aci-318-19 @ 6.6.4.6.2 | Sway magnifier for the cantilever stem.
+cite wight7 @ Ch. 12 ? | Slender members and P-Δ.
+idea
+  A tall thin wall carrying load from above bows out under the soil, and the axial load then bends it further. For a propped wall ACI's slender-wall method gives the amplified moment directly from the cracked stiffness; a cantilever stem is a sway column and uses the sway magnifier.
+derivation
+  The midheight deflection of a simply supported wall with moment M is 5 M ℓc² / (48 E I). Adding P Δ to M and solving the resulting geometric series gives the slender-wall magnifier above (0.75 is the stiffness reduction).
+why
+  SES limits the service deflection to ℓc/150, as the code asks for the slender-wall method, and also reports the top deflection of a cantilever stem.
+assumes
+  - P_u at midheight ≤ 0.06 f′c A_g and the section tension-controlled (11.8.1.1).
+limits
+  - Outside those conditions the wall is checked as a column (Chapter 6).
+hand
+  I_cr from the printed c; then the magnifier and Δ_s.
+
+topic shear | Shear in the stem
+steps Stem shear at d above the footing; One-way shear strength of the wall
+eq V_c = 2λ√f′c b d  (with λ_s by 22.5.5.1.3 where it applies)
+cite aci-318-19 @ 11.5.5.1 | Out-of-plane shear of walls by 22.5.
+cite aci-318-19 @ 22.5.5.1.3 | Size effect factor λ_s.
+cite aci-318-19 @ Table 21.2.1 | φ = 0.75 for shear.
+idea
+  A retaining wall has no stirrups, so the concrete alone must carry the shear.
+derivation
+  V_u is taken at d above the footing (or below the floor for a propped wall), where the reaction puts the end in compression.
+why
+  The stem's depth is usually set by shear in tall walls, so the designer thickens the stem rather than add stirrups.
+assumes
+  - Normalweight concrete.
+limits
+  - No stirrups are designed.
+hand
+  2√f′c × 12 × d × 0.75 against V_u at d.
+
+topic detailing | Minimum steel, spacing, cover and thickness
+steps Minimum flexural reinforcement; Horizontal reinforcement; Maximum bar spacing; Concrete cover; Stem thickness and curtains; Minimum vertical reinforcement; Minimum horizontal reinforcement; Two layers of reinforcement; Minimum wall thickness
+cite aci-318-19 @ 11.6.1 | Minimum wall reinforcement.
+cite aci-318-19 @ Table 11.6.1 | Minimum horizontal and vertical ratios.
+cite aci-318-19 @ 11.7.2.1 | Maximum spacing of longitudinal reinforcement.
+cite aci-318-19 @ 11.7.2.3 | Two layers for walls over 10 in., except basement and cantilever retaining walls.
+cite aci-318-19 @ 11.3.1.1 | Minimum wall thickness.
+cite aci-318-19 @ Table 20.5.1.3.1 | Cover: 3 in. cast against earth, 1½ to 2 in. formed and exposed to earth.
+cite aci-318-19 @ 24.4.3.2 | Shrinkage and temperature steel 0.0018 A_g.
+idea
+  Walls crack from shrinkage and temperature even when the loads are small, so a minimum of steel each way controls the cracks; spacing limits keep cracks narrow; cover protects the bars from the wet soil.
+derivation
+  The ratios are fractions of the gross area per foot of wall: horizontal 0.0020 to 0.0025, vertical 0.0012 to 0.0015 depending on bar size and grade (Table 11.6.1).
+why
+  The designer tries bar sizes and spacings and keeps the lightest that meets every rule.
+assumes
+  - Formed faces exposed to earth take the formed-face cover.
+limits
+  - Waterproofing and drainage are not designed.
+hand
+  ρ × 12 × h against the printed area per foot; spacing against 3h and 18 in.
+
+topic development | Development and splices of the stem bars
+steps Development of the stem bars into the footing; Lap splice of the dowels with the stem bars
+eq ℓ_dh = (f_y ψ_e ψ_r ψ_o ψ_c / (55 λ √f′c)) d_b^1.5 ≥ 8d_b, 6 in.
+eq ℓ_d = (3/40)(f_y / (λ√f′c))(ψ_t ψ_e ψ_s ψ_g / ((c_b + K_tr)/d_b)) d_b;  Class B lap 1.3 ℓ_d
+cite aci-318-19 @ 13.3.7.3 | Stem flexural reinforcement developed into the footing.
+cite aci-318-19 @ 25.4.3.1 | Development length of standard hooks.
+cite aci-318-19 @ 25.4.2.4 | Development length of straight bars.
+cite aci-318-19 @ 25.5.2.1 | Class B tension lap splice 1.3 ℓ_d.
+cite wight7 @ Ch. 8 ? | Development, anchorage and splices.
+idea
+  A bar can only reach its yield force if it is embedded far enough to transfer that force to the concrete by bond. The stem's tension steel, largest at the base, must be developed into the footing, usually with a hook, and lapped with the stem bars above.
+derivation
+  The development equations come from bond tests: the required length grows with f_y and d_b and falls with √f′c and with confinement. ψ_r = 1.6 for hooks unless confined by ties or spaced ≥ 6d_b (ACI 318-19 Table 25.4.3.2).
+why
+  The footing depth is checked against ℓ_dh; this often sets the footing thickness of a cantilever wall.
+assumes
+  - Uncoated bars; normalweight concrete.
+limits
+  - Mechanical splices are not considered.
+hand
+  ℓ_dh and 1.3ℓ_d with the printed ψ factors.
+
+topic footing | Footing strength
+steps Factored bearing pressure; Toe flexure; Toe shear; Heel flexure; Heel shear; Footing minimum; Footing proportions; Footing longitudinal; Flexure in the interior projection; One-way shear in the interior projection; Flexure in the soil-side projection
+views section
+eq M_toe = ∫ q_u (x) x dx  − weight of the toe;  M_heel = soil and heel weight − upward pressure
+cite aci-318-19 @ 13.2.6.1 | Foundations designed for factored loads and induced reactions.
+cite aci-318-19 @ Table 13.2.7.1 | Critical section for moment at the face of a concrete wall.
+cite aci-318-19 @ 13.2.7.2 | Critical section for one-way shear at d from the face.
+cite aci-318-19 @ 13.3.1.2 | Depth above the bottom steel at least 6 in.
+cite aci-318-19 @ 7.6.1.1 | Minimum reinforcement of one-way slabs and footings.
+cite wight7 @ Ch. 15 ? | Footings: one-way flexure and shear.
+idea
+  The footing is two cantilevers from the stem: the toe is pushed up by the soil (tension at the bottom), and the heel is pushed down by the soil above it more than the soil below pushes up (tension at the top).
+derivation
+  Factor the loads, find the factored bearing pressure distribution, then take moments and shears of the pressure and weights about the stem faces (moment) and at d from the face (shear, where the face is in compression).
+why
+  The footing steel layer that resists each moment is checked separately; longitudinal (temperature) steel along the wall is added.
+assumes
+  - Linear factored bearing pressure.
+limits
+  - Shear keys are not designed.
+hand
+  Take moments of the printed pressure trapezoid over the toe length about the stem face.
