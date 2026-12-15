@@ -1,0 +1,84 @@
+# Floor joist (method floor_joist, engine ses_wood::joist).
+# Written 2026-12-15 against floor_joist 1.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book floor_joist | Floor joist (NDS, ASD; or the maker's I-joist values)
+intro
+  This book explains the floor joist sheet: one repetitive joist under a uniform floor load, checked for bending, shear and deflection. A sawn joist is checked to the NDS with its adjustment factors from the code library; a prefabricated I-joist against the maker's published allowable moment, shear and stiffness.
+
+  Floor joists carry dead and floor live load only, so the only ASD combinations are D and D + L, which are the same in every ASCE 7 edition.
+
+  Tick a box only after reading the cited source yourself.
+
+topic loads | Load on one joist
+eq w = q × spacing / 12   (plf from psf)
+eq M = w L² / 8;  V = w L / 2
+cite asce-7-22 @ 2.4.1 | D and D + L.
+cite roark8 @ Ch. 8, Table 8.1 ? | Simple-span moment, shear and deflection under uniform load.
+cite breyer7 @ Ch. 6 ? | Joists and rafters.
+idea
+  Each joist carries the floor between it and its neighbours: the floor psf times the spacing. As a simple span it bends most at mid-span and shears most at the supports.
+derivation
+  Equilibrium of a simple span under uniform load gives R = wL/2 and M_max = wL²/8 at mid-span.
+why
+  Dead load alone is checked too, because its load duration factor is 0.9.
+assumes
+  - Simple span, uniform load.
+limits
+  - Point loads from walls above need a beam or a doubled joist.
+hand
+  psf × spacing / 12, then wL²/8 and wL/2.
+
+topic sawn | Sawn joists: adjusted bending and shear
+eq Fb′ = Fb CD CM Ct CL CF Cr;  M′ = Fb′ S
+eq Fv′ = Fv CD CM Ct;  V′ = Fv′ × 2A / 3
+cite nds-2024 @ Table 2.3.2 | CD: 0.9 permanent, 1.0 floor live.
+cite nds-2024 @ 4.3.9 | Repetitive member factor Cr = 1.15.
+cite nds-2024 @ 4.3.6 | Size factor CF (Supplement Table 4A).
+cite nds-2024 @ Table 4A | Reference design values.
+cite breyer7 @ Ch. 6 ? | Sawn beam design.
+idea
+  Joists at 24 in. or less joined by the subfloor share load, so a weak one is helped by its neighbours: the repetitive member factor raises Fb by 15%. The subfloor braces the compression edge, so CL = 1.
+derivation
+  Allowable moment M′ = Fb′ S; allowable shear from fv = 3V/(2A) ≤ Fv′ gives V′ = 2 Fv′ A / 3.
+why
+  Factors are read from the code library, so the check follows the NDS edition loaded.
+assumes
+  - Dry service, normal temperature.
+limits
+  - Notches at the bearing are not checked.
+hand
+  Fb × CD × CF × Cr × S and Fv × CD × 2A/3 against wL²/8 and wL/2.
+
+topic ijoist | I-joists: the maker's values
+cite nds-2024 @ 2.3.2 | The maker's allowables are at 100% load duration; dead alone is checked at 0.9.
+idea
+  A prefabricated I-joist is an engineered product: its strength and stiffness come from the maker's testing and evaluation report, not from NDS tables.
+derivation
+  The allowable moment and shear are multiplied by CD and by the number of plies; the stiffness EI is the maker's.
+why
+  Each I-joist value is marked verify until an engineer checks it against the current evaluation report.
+assumes
+  - Web stiffeners and bearing as the maker requires.
+limits
+  - Holes in the web follow the maker's charts, not checked here.
+hand
+  The maker's M and V against wL²/8 and wL/2.
+
+topic deflection | Deflection limits
+eq Δ = 5 w L⁴ / (384 E I)
+eq live ≤ L/360 (or as entered);  total ≤ L/240
+cite ibc-2024 @ Table 1604.3 | Deflection limits for floor members.
+cite roark8 @ Ch. 8, Table 8.1 ? | Deflection of a simple span under uniform load.
+idea
+  Floors are usually governed by stiffness, not strength: a bouncy floor is the common complaint. The live load deflection limit keeps the floor feeling solid; the total limit protects finishes.
+derivation
+  Integrating the moment twice (E I y″ = −M) with zero deflection at the supports gives 5 w L⁴ / (384 E I) at mid-span.
+why
+  Creep is not added for sawn joists here; for wet service or heavy sustained load, see the wood beam book's creep topic.
+assumes
+  - E is the average modulus (not Emin).
+limits
+  - Vibration (beyond the deflection limit) is not checked.
+hand
+  5 w L⁴ / (384 E I) with w in lb/in. and L in in.
