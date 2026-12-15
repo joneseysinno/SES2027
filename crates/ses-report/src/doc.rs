@@ -10,7 +10,7 @@ use ses_calc::sketch::View;
 use ses_calc::work::WorkStep;
 
 use crate::math::{MATH_CSS, equations_html, text_html};
-use crate::style::{AUDIT_CSS, REPORT_CSS};
+use crate::style::{BOOK_CSS, REPORT_CSS};
 use crate::svg::view_html;
 use crate::{esc, pct};
 
@@ -38,14 +38,14 @@ pub struct Report {
 }
 
 impl Report {
-    /// Opens a document. `kind` names it ("Calculation", "Audit sheet").
+    /// Opens a document. `kind` names it ("Calculation", "Audit textbook").
     pub fn new(kind: &str, meta: &Meta) -> Report {
         let mut h = String::with_capacity(64 * 1024);
         let title = if meta.title.trim().is_empty() { "Untitled calculation" } else { meta.title.trim() };
         let doc_name = format!("{title} — {kind}");
         let _ = write!(
             h,
-            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SES — {}</title><style>{REPORT_CSS}{MATH_CSS}{AUDIT_CSS}{}</style></head><body><div class="page">"#,
+            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>SES — {}</title><style>{REPORT_CSS}{MATH_CSS}{BOOK_CSS}{}</style></head><body><div class="page">"#,
             esc(&doc_name),
             page_boxes(&doc_name)
         );

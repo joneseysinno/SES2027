@@ -48,6 +48,19 @@ pub fn code_item(node: impl Display) -> String {
     format!("{BASE}/codes/items/{node}")
 }
 
+/// The audit textbooks (ADR 0069).
+pub fn books() -> String {
+    format!("{BASE}/books")
+}
+
+pub fn book(method: &str) -> String {
+    format!("{BASE}/books/{}", encode(method))
+}
+
+pub async fn mark_book(api: &ApiClient, method: &str, body: &MarkInput) -> Result<BookView, ApiError> {
+    api.post(&format!("{}/marks", book(method)), body).await
+}
+
 /// Escape a query value (edition ids have spaces, JSON pointers slashes).
 fn encode(s: &str) -> String {
     s.replace('%', "%25")

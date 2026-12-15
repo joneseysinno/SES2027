@@ -335,10 +335,7 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                             print_html(&html);
                         }
                     },
-                    on_audit: {
-                        let doc = doc.clone();
-                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
-                    },
+                    audit: Some(doc.clone()),
                 }
                 Commands {
                     Button {

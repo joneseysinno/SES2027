@@ -23,6 +23,7 @@ ses-graphview = { workspace = true }
 ses-graph = { workspace = true }
 ses-calcs = { workspace = true }
 ses-codes = { workspace = true }
+ses-book = { workspace = true }
 ses-calc-store = { workspace = true, features = ["server"] }
 suite-project = { workspace = true, features = ["server"] }
 suite-analysis = { workspace = true, features = ["server"] }

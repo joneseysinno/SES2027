@@ -178,10 +178,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         }
                     },
-                    on_audit: {
-                        let doc = doc.clone();
-                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
-                    },
+                    audit: Some(doc.clone()),
                 }
             },
             if let Some(e) = preview_error.clone() {

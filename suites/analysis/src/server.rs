@@ -1,3 +1,4 @@
+mod book;
 mod codes;
 mod criteria;
 mod routes;

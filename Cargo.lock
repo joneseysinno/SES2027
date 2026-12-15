@@ -5147,6 +5147,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-book"
+version = "0.1.0"
+dependencies = [
+ "minicbor",
+ "serde",
+ "ses-codes",
+ "ses-graph",
+ "ses-ports",
+ "tempfile",
+]
+
+[[package]]
 name = "ses-building"
 version = "0.1.0"
 dependencies = [
@@ -5394,7 +5406,9 @@ dependencies = [
 name = "ses-report"
 version = "0.1.0"
 dependencies = [
+ "calc-members",
  "serde_json",
+ "ses-book",
  "ses-calc",
  "ses-calcs",
 ]
@@ -5412,6 +5426,7 @@ dependencies = [
  "rand 0.8.8",
  "serde",
  "serde_json",
+ "ses-book",
  "ses-calc-store",
  "ses-calcs",
  "ses-codes",
@@ -5840,6 +5855,7 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "ses-book",
  "ses-calc",
  "ses-calc-store",
  "ses-calcs",
@@ -5866,6 +5882,7 @@ dependencies = [
  "dioxus",
  "serde",
  "serde_json",
+ "ses-book",
  "ses-calc",
  "ses-calc-store",
  "ses-calc-ui",

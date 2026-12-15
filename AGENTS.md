@@ -137,12 +137,18 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).
 
 17. **Every analysis sheet prints through `ses-report`.** Build a
- `SheetDoc`. Wire `PrintCommand { on_print, on_audit }`. Show results with
+ `SheetDoc`. Wire `PrintCommand { on_print, audit: Some(doc.clone()) }`. Show results with
  `Verdict`, `ResultTable` and `StepList`, and pass `steps` to `CalcForm`.
  Never write a sheet-local report, step card or result-table CSS. Every
  input pod names a picture (`Group::view`). Printed substitutions must
  re-evaluate to their printed result (`ses-report` golden test). See
  [ADR 0046](docs/decisions/0046-one-report-audit-and-input-pictures.md).
+ The audit print is a textbook (ADR 0069): a calculator's commentary is a
+ `.book` file in `crates/ses-book/books/`; every step a sheet prints must be
+ explained by a topic (`ses-report/tests/textbook.rs`). Cite only code
+ provisions the library has and textbook chapters, never an unseen page
+ number; mark an unconfirmed location `?`. See
+ [ADR 0069](docs/decisions/0069-audit-textbook.md).
 
 18. **Outside documents live once.** A file's bytes are one library blob.
  A project files that document with an edge, so a manufacturer PDF is the

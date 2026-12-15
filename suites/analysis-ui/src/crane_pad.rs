@@ -193,10 +193,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                             }
                         }
                     },
-                    on_audit: {
-                        let doc = doc.clone();
-                        move |roles: Vec<String>| print_html(&doc.audit(&roles))
-                    },
+                    audit: Some(doc.clone()),
                 }
             },
             match &live_result {

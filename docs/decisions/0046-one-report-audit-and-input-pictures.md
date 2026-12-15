@@ -1,6 +1,8 @@
 # 0046 One report, a peer-review audit sheet, and a picture in every input pod
 
-Status: Accepted 2026-12-13
+Status: Accepted 2026-12-13. The audit sheet part is superseded by
+[ADR 0069](0069-audit-textbook.md): the audit print is now a textbook of
+the theory and sources, not a reviewer sign-off form.
 Context: Each analysis sheet printed its own report with its own CSS, step
 card and tables. Fonts were large, pages scrolled too far, and drawings
 scaled their text with the page. There was no record for a checker or a peer

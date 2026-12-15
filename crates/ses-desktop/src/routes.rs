@@ -10,7 +10,7 @@ use ses_ui::{
 };
 use suite_analysis_ui::{
     AnalysisPage, BuildingPartsPage, CalculatorPage, CodeEditionPage, CodeItemPage,
-    CodeLibraryPage, EngineeringTree, ProjectCalculatorPage, ProjectEngineeringPage,
+    CodeLibraryPage, EngineeringTree, TextbookListPage, TextbookPage, ProjectCalculatorPage, ProjectEngineeringPage,
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
 };
@@ -125,6 +125,11 @@ pub enum Route {
         CodeEditionPage { edition: String },
         #[route("/analysis/codes/:edition/:item")]
         CodeItemPage { edition: String, item: String },
+        // The audit textbook (fixed `textbook` before `:calculator`).
+        #[route("/analysis/textbook")]
+        TextbookListPage {},
+        #[route("/analysis/textbook/:method")]
+        TextbookPage { method: String },
         #[route("/analysis/runs/:id")]
         RunPage { id: String },
         #[route("/analysis/:calculator")]
@@ -286,6 +291,14 @@ mod tests {
         assert!(matches!(
             Route::from_str("/analysis/crane-pad"),
             Ok(Route::CalculatorPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/textbook"),
+            Ok(Route::TextbookListPage {})
+        ));
+        assert!(matches!(
+            Route::from_str("/analysis/textbook/wood.beam"),
+            Ok(Route::TextbookPage { method }) if method == "wood.beam"
         ));
     }
 

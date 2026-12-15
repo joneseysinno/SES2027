@@ -1,0 +1,397 @@
+# Wood beam and header (method wood.beam, engine ses_wood::beam).
+# Written 2026-12-15 against wood.beam 2.0.0. Every topic says what the code
+# does today; where SES differs from the textbook way, the "why" says so.
+# Textbook locations are chapters, never pages, and all end in `?` until
+# aj has checked them against the office copy.
+
+book wood.beam | Wood beam and header (NDS, ASD)
+intro
+  This book explains every number on the wood beam sheet: where the loads come from, how the beam carries them, which stresses are checked and against what. Each topic gives the idea in words, the derivation from first principles, why SES does it the way it does, the assumptions and limits, and how to check it by hand. The printed copy puts the sheet's own numbers under each topic as a worked example.
+
+  The beam is one simple span. It is designed by allowable stress design (ASD): service loads are combined by ASCE 7 Section 2.4, and each stress is compared with an adjusted design value from the NDS, F′ = F × (the adjustment factors that apply). A check passes when the ratio of actual to allowable is 1.0 or less.
+
+  Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against: if this book is rewritten, the tick shows as stale until it is checked again.
+
+topic loads | Loads on the beam: tributary width, cases and self-weight
+steps Uniform loads by case
+views tributary elevation
+eq w = trib × q
+eq w_self = A / 144 × γ
+cite asce-7-22 @ 2.4 | Loads are kept by case (D, L, S, Lr) so that each ASD combination can factor them.
+cite breyer7 @ Ch. 2 ? | Tributary width and the load path from sheathing to joists to beam.
+idea
+  A beam carries the floor or roof that is closer to it than to the next support. That strip is its tributary width. A floor load in pounds per square foot (psf) times the tributary width in feet is a line load on the beam in pounds per foot (plf).
+
+  Loads are kept apart by case: dead (D), floor live (L), snow (S) and roof live (Lr). They are not added yet, because each combination factors them differently and each has its own load duration (see the next two topics).
+derivation
+  A joist that spans s between two beams and carries q (psf) over its spacing puts q × s / 2 per foot of beam on each beam, by symmetry. When the beam carries joists from both sides with spans s₁ and s₂, the tributary width is
+
+    trib = s₁ / 2 + s₂ / 2
+
+  and the line load is
+
+    w = trib × q   (psf × ft = lb/ft)
+
+  A wall above adds its own weight per foot directly to the dead case. The beam's own weight is its area times the wood's density:
+
+    w_self = (b × d / 144) × γ   (in² ÷ 144 = ft², × pcf = plf)
+why
+  SES keeps every load by case all the way through, so a reaction can be passed down to the post or footing below with its cases intact (the force flow). Self-weight uses 35 pcf for Douglas Fir, Hem-Fir, SPF, glulam and SCL and 40 pcf for Southern Pine timbers. These are rounded, slightly high densities for seasoned wood. Self-weight is small next to the floor or roof, so the round number is enough.
+assumes
+  - Joists are simply supported, so half of each span goes to each beam. A continuous joist over the beam puts more than half on the interior support (about 5/8 of the span for two equal spans): enter the larger width.
+  - Linked floor and roof loads come from the project criteria and stay current with it.
+limits
+  - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
+  - Wind uplift and lateral loads are not part of this check.
+hand
+  Multiply the tributary width by the psf of each case and add the wall and self-weight to the dead case. The printed D, L, S and Lr plf should match within rounding.
+
+topic combos | ASD load combinations and load duration (CD)
+steps Adjustment factors
+cite asce-7-22 @ 2.4.1 | The basic ASD combinations with gravity loads: D; D + L; D + (Lr or S); D + 0.75L + 0.75(Lr or S).
+cite nds-2024 @ 2.3.2 | Load duration factor: wood carries a short load better than a long one; use the CD of the shortest load in the combination.
+cite nds-2024 @ Table 2.3.2 | CD values: permanent 0.9, ten years 1.0, two months 1.15, seven days 1.25.
+cite breyer7 @ Ch. 4 ? | The Madison curve and the load duration factor.
+idea
+  Wood is a viscoelastic material: under a constant load it slowly loses strength, so a load held for years breaks a piece at a lower stress than a load held for minutes. The NDS reference values are set for "normal" duration, about ten years of the full load. The load duration factor CD scales them for other durations: up for short loads (snow, roof live, wind), down for permanent load.
+
+  Because of this, the heaviest combination is not always the one that governs. Dead load alone is checked at CD = 0.9 and can govern when dead load is most of the total.
+derivation
+  The Madison curve is the test result behind CD: the stress a piece can carry, as a fraction of its short-term strength, falls by roughly a constant amount for every tenfold increase in load duration. Reading it at each duration, relative to ten years, gives the factors:
+
+    permanent → CD = 0.9;  ten years (floor live) → 1.0;  two months (snow) → 1.15;  seven days (roof live) → 1.25
+
+  In a combination the whole load is checked with the factor of its shortest load (NDS 2.3.2.2), because the short load comes on top of the long ones only for its own duration. The six combinations SES checks are:
+
+    D (0.9);  D + L (1.0);  D + S (1.15);  D + Lr (1.25);  D + 0.75L + 0.75S (1.15);  D + 0.75L + 0.75Lr (1.25)
+why
+  SES checks every combination with its own CD instead of picking the "largest load" combination first. CL depends on Fb* (which includes CD), so the stability factor is also worked out per combination. A combination with no transient load in it is skipped, except D alone, which is always checked.
+assumes
+  - Snow on the beam is the allowable-stress (service) snow load, used at 1.0S in D + S and 0.75S in D + 0.75L + 0.75S.
+limits
+  - ASCE 7-22 writes snow in the ASD combinations as 0.7S and 0.525S, because its snow maps are strength-level. SES's snow load today is computed by the ASCE 7-16 method (service level), and the beam uses the 7-16 factors (1.0S, 0.75S). The pair is consistent, but the clause cited is the 7-22 one. If the criteria move to 7-22 strength-level snow, these factors must change with them. Check this point with care.
+  - Wind and seismic combinations are not checked: this is a gravity beam.
+hand
+  For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
+
+topic statics | Reactions, shear and moment on a simple span
+steps Bending; Shear
+views elevation diagrams
+eq R_A = Σ P_i (L − a_i) / L
+eq dV/dx = −w;  dM/dx = V
+eq M_max = w L² / 8  (full uniform load)
+eq M = P a b / L  (point load P at a, b = L − a)
+cite roark8 @ Ch. 8, Table 8.1 ? | Shear and moment of a simply supported beam under uniform, partial uniform and point loads.
+cite breyer7 @ Ch. 3 ? | Statics, shear and moment diagrams for beams.
+idea
+  A simple span rests on two supports that hold it up but do not stop it from rotating. Equilibrium alone gives the two reactions; cutting the beam at any point and balancing the piece on one side gives the shear V and bending moment M at that point. The moment is largest where the shear crosses zero.
+
+  Because the beam is linear elastic, the effects of separate loads add (superposition). SES solves each case once and sums the cases with each combination's factors.
+derivation
+  Sum of moments about the right support, for loads P_i at a_i from the left support (a line load is its resultant at its centroid):
+
+    R_A × L = Σ P_i (L − a_i)   so   R_A = Σ P_i (L − a_i) / L,   R_B = Σ P_i − R_A
+
+  For a small piece dx of beam with line load w, vertical and rotational equilibrium give
+
+    dV/dx = −w        dM/dx = V
+
+  so the moment changes by the area of the shear diagram, and M is largest where V = 0. For a full uniform load w on span L:
+
+    V(x) = w (L/2 − x),   M(x) = w x (L − x) / 2,   M_max = M(L/2) = w L² / 8
+
+  For a point load P at a from the left support (b = L − a):
+
+    R_A = P b / L,   M_max = R_A × a = P a b / L
+why
+  SES does not pick formulas from a table. It builds the shear diagram piece by piece: a station at each load edge and point load and an even grid in between. The moment is integrated from the shear, so any mix of uniform, partial and point loads is exact at the stations where the extremes can occur. Each case is solved on its own, so the reactions can be passed down by case.
+assumes
+  - Pinned supports at the centre of each bearing. Span L is centre to centre of bearing.
+  - Loads act straight down through the beam's centroid (no twist).
+limits
+  - Continuous beams, cantilevers and overhangs are not covered by this method.
+hand
+  For a uniformly loaded beam, w L² / 8 (ft·lb) should match the printed M of the governing combination. With point loads, take moments about one support for the reactions, then the moment under the largest point load is R × a minus the moments of the loads to its left.
+
+topic section | Section properties of a rectangle: A, S, I
+steps Section
+views section
+eq A = b d
+eq I = b d³ / 12
+eq S = I / (d/2) = b d² / 6
+cite roark8 @ Appendix A, Table A.1 ? | Area, moment of inertia and section modulus of a solid rectangle.
+cite breyer7 @ Ch. 6 ? | Dressed (net) sizes of sawn lumber and why they are used.
+idea
+  Bending stress depends on the section modulus S and deflection on the moment of inertia I. Both grow fast with depth (S with d², I with d³), which is why a deeper beam is so much stronger and stiffer than a wider one.
+
+  Sawn lumber is sized by its dressed (net) dimensions, not its name: a 2x10 is 1.5 in × 9.25 in. Built-up plies add their widths, and act as one beam when they are fastened together.
+derivation
+  Take the neutral axis at mid-depth. The moment of inertia is the integral of y² over the area:
+
+    I = ∫ y² dA = ∫ from −d/2 to d/2 of y² b dy = b [y³/3] from −d/2 to d/2 = b d³ / 12
+
+  The extreme fibre is c = d/2 from the axis, so
+
+    S = I / c = (b d³ / 12) / (d / 2) = b d² / 6
+why
+  SES works from b and d directly, the way the NDS Supplement tabulates them, so a glulam or SCL of any depth uses the same three lines. The plies of a built-up beam add their widths; no reduction is taken for the gaps between them.
+assumes
+  - The plies are nailed or bolted together well enough to share the load and bend as one (see the note on the sheet).
+limits
+  - Notches, holes and tapered ends are not considered; a notch at the support needs its own check (NDS 3.4.3.2).
+hand
+  b × d, b d² / 6 and b d³ / 12 with the net sizes printed on the sheet.
+
+topic factors | Adjusted design values: what each factor does
+steps Adjustment factors
+views factors
+eq Fb′ = Fb × CD × CM × Ct × CL × CF × CV × Ci × Cr
+eq Fv′ = Fv × CD × CM × Ct × Ci
+eq Fc⊥′ = Fc⊥ × CM × Ct × Ci × Cb
+eq E′ = E × CM × Ct × Ci
+cite nds-2024 @ 4.3 | Adjustment of reference design values for sawn lumber.
+cite nds-2024 @ Table 4.3.1 | Which factors apply to which design value (ASD).
+cite nds-2024 @ Table 4A | Reference design values and the wet service and size factors for visually graded lumber.
+cite nds-2024 @ 4.3.8 | Incising factor Ci.
+cite nds-2024 @ 4.3.9 | Repetitive member factor Cr: three or more members spaced 24 in. or less, joined by a load-distributing element.
+cite breyer7 @ Ch. 4 ? | The adjustment factors and their physical reasons.
+idea
+  The NDS Supplement tabulates reference design values for a standard condition: dry use, normal temperatures, normal load duration, a standard size. Each adjustment factor corrects for one way the real beam differs from that standard. The allowable value is the reference value times every factor that applies; a factor that does not apply is 1.0.
+derivation
+  The factors and the physical reason for each:
+
+  - CD, load duration: wood is stronger for short loads (see the combinations topic).
+  - CM, wet service: wet wood (moisture content over 19% in service) is weaker and more flexible. For Fb, CM = 1.0 when Fb × CF ≤ 1,150 psi, because small, lower-grade pieces lose little.
+  - Ct, temperature: sustained heat above 100 °F weakens wood. SES uses Ct = 1.0.
+  - CL, beam stability: a slender beam can buckle sideways before it reaches its bending strength (own topic).
+  - CF and CV, size and volume: bigger pieces are weaker per square inch (own topic).
+  - Ci, incising: the cuts that let preservative into treated lumber reduce strength and stiffness.
+  - Cr, repetitive member: when three or more members share load through sheathing or fastening, a weak piece is helped by its neighbours, so Fb may be raised 15%.
+  - Cb, bearing area: a short bearing away from the end of the member spreads into the wood beside it. At a member end Cb = 1.0.
+why
+  SES reads every reference value and factor from the code library (NDS Supplement Tables 4A to 4D, glulam Table 5A, the makers' SCL reports), so the values the sheet uses can be traced and checked on Analysis › Codes. Rows still marked ? there are not yet checked against the printed table.
+assumes
+  - Ct = 1.0 (sustained temperature 100 °F or less).
+  - Cr only with three or more plies and only when asked.
+limits
+  - Fc⊥ takes no load duration factor, and neither Fv nor Fc⊥ takes a size factor.
+hand
+  Look up Fb, Fv, Fc⊥ and E for the species and grade in the printed Supplement table and multiply out the factors printed on the sheet.
+
+topic size | Size and volume effect: CF, CV and the maker's depth factor
+steps Adjustment factors
+eq CF = (12 / d)^(1/9)  (sawn beams and stringers deeper than 12 in.)
+eq CV = (21 / L)^(1/x) × (12 / d)^(1/x) × (5.125 / b)^(1/x) ≤ 1.0
+eq CV = (12 / d)^n  (SCL, n from the maker)
+cite nds-2024 @ 4.3.6 | Size factor for sawn lumber.
+cite nds-2024 @ 5.3.6 | Volume factor for glulam.
+cite nds-2024 @ Eq. 5.3-1 | The glulam volume factor equation.
+cite nds-2024 @ 8.3.6 | Structural composite lumber: the maker's volume or depth factor.
+cite breyer7 @ Ch. 4 ? | The size factor CF for sawn lumber.
+cite breyer7 @ Ch. 5 ? | The volume factor CV for glulam, and why CL and CV are not used together.
+idea
+  Wood fails at its worst defect: a knot, a slope of grain, a check. A bigger piece holds more defects, so it is more likely to contain a bad one, and its strength per square inch is lower. This is the weakest-link (brittle fracture) idea, and it is why the NDS gives deeper and longer members a factor below 1.0.
+derivation
+  Weibull's weakest-link theory gives the strength of a brittle material in terms of its stressed volume V:
+
+    F₂ / F₁ = (V₁ / V₂)^(1/k)
+
+  where k is the Weibull shape parameter of the material (a larger k means less scatter, so a weaker size effect). Glulam's reference volume is 5.125 in. × 12 in. × 21 ft; writing V as b × d × L gives the NDS volume factor with x in place of k:
+
+    CV = (21 / L)^(1/x) × (12 / d)^(1/x) × (5.125 / b)^(1/x),   x = 10 (most species), 20 (Southern Pine)
+
+  For sawn lumber the Supplement tables give CF for each width and size class; for beams and stringers deeper than 12 in. the depth term alone is used, CF = (12/d)^(1/9). SCL makers publish their own depth exponent n.
+why
+  Sawn lumber: CF and CL both apply (they act on different things). Glulam and SCL: the lesser of CL and CV is used, not both, because the volume factor already describes failure of the whole highly stressed zone, which is not where a beam fails by sideways buckling. This follows the NDS.
+assumes
+  - Glulam uses x = 10.
+limits
+  - SES uses x = 10 for every glulam combination. Southern Pine glulam would use x = 20 (a CV closer to 1.0): for Southern Pine glulam the sheet is conservative.
+hand
+  With the sheet's L (ft), d and b (in.), compute CV and compare with the printed value; for sawn lumber, compare CF with the Supplement table for the size.
+
+topic stability | Beam stability factor CL (lateral-torsional buckling)
+steps Beam stability
+views factors
+eq RB = √(ℓe d / b²) ≤ 50
+eq FbE = 1.20 Emin′ / RB²
+eq CL = (1 + FbE/Fb*) / 1.9 − √( ((1 + FbE/Fb*) / 1.9)² − (FbE/Fb*) / 0.95 )
+cite nds-2024 @ 3.3.3 | Beam stability factor CL: CL = 1.0 when the compression edge is braced along its length.
+cite nds-2024 @ Table 3.3.3 | Effective length ℓe for a single span, any load: 2.06ℓu, 1.63ℓu + 3d, or 1.84ℓu by ℓu/d.
+cite nds-2024 @ Eq. 3.3-5 | Slenderness ratio RB.
+cite nds-2024 @ Eq. 3.3-6 | The CL equation and FbE = 1.20 Emin′/RB².
+cite breyer7 @ Ch. 6 ? | Lateral stability of beams, effective length, and the CL equation.
+cite roark8 @ Ch. 10 ? | Elastic lateral buckling of deep rectangular beams.
+idea
+  A deep, narrow beam bent about its strong axis can fail by kicking sideways and twisting: the compression edge buckles like a column, and the tension edge holds it back, so the section rolls over. This is lateral-torsional buckling. Joists, rafters or sheathing fastened to the compression edge stop it (CL = 1.0). A header or beam with a long unbraced compression edge needs CL.
+derivation
+  The elastic critical moment of a simply supported rectangular beam in uniform moment, free to twist between braced ends, is (Timoshenko):
+
+    M_cr = (π / ℓu) √( E I_y G J )
+
+  with I_y = d b³ / 12 and, for a narrow rectangle, J ≈ d b³ / 3. Dividing by S = b d² / 6 gives a critical stress that falls with ℓe d / b², so the NDS defines the slenderness
+
+    RB = √( ℓe d / b² )
+
+  and writes the critical stress as FbE = KbE × Emin′ / RB². KbE = 1.20 when Emin (the fifth-percentile, safety-adjusted E for stability) is used. The effective length ℓe accounts for the load and support shape (for example 1.84 ℓu for a single span, any load, when ℓu/d is over 14.3).
+
+  CL then blends material strength and buckling. With α = FbE / Fb*, where Fb* is Fb with every factor except CL and CV (CD, CM, Ct, CF, Ci, Cr):
+
+    CL = (1 + α) / 1.9 − √( ((1 + α) / 1.9)² − α / 0.95 )
+
+  This is the Ylinen form, (1 + α)/(2c) − √(((1 + α)/(2c))² − α/c) with c = 0.95. When the beam is stocky (α large) CL tends to 1.0; when it is slender (α small) CL tends to α, the elastic buckling limit.
+why
+  SES uses the "single span, any load" row of Table 3.3.3, which is right for any mix of loads the sheet allows. Because Fb* includes CD, CL is worked out again for every combination. RB over 50 is not allowed by the NDS; SES raises the ratio so the sheet fails and says to brace closer.
+assumes
+  - ℓu is the distance between points where the compression edge is held against sideways movement and the ends are held against rotation.
+  - Emin′ = Emin × CM × Ct × Ci.
+limits
+  - The derivation above is the textbook background; the NDS Commentary is the authority on how KbE and the ℓe table were set. SES uses the NDS values, not the derivation.
+hand
+  From the sheet's ℓu and d, pick the Table 3.3.3 row by ℓu/d, compute ℓe, RB, FbE and CL. The printed CL is for the combination that governs bending.
+
+topic bending | Bending stress: fb = M / S
+steps Bending
+views diagrams
+eq σ = M y / I
+eq fb = M / S ≤ Fb′
+cite nds-2024 @ 3.3 | Bending members, flexure: fb = M/S ≤ Fb′.
+cite roark8 @ Ch. 8 ? | Flexure formula of elastic straight beams.
+cite breyer7 @ Ch. 6 ? | Bending design of sawn and glulam beams.
+idea
+  A bent beam is squeezed on the inside of the curve and stretched on the outside. The stress is zero at the neutral axis and grows straight-line to a maximum at the top and bottom edges. That edge stress, fb, must stay below the allowable bending stress Fb′.
+derivation
+  Euler–Bernoulli beam theory: plane sections stay plane and the material is linear elastic. Then strain varies linearly with the distance y from the neutral axis, ε = y / ρ (ρ is the radius of curvature), and stress σ = E y / ρ. The internal moment balances the applied moment:
+
+    M = ∫ σ y dA = (E / ρ) ∫ y² dA = E I / ρ
+
+  so σ = M y / I. The largest stress is at y = c = d / 2:
+
+    fb = M c / I = M / S
+
+  With M in ft·lb and S in in³: fb = M × 12 / S (psi).
+why
+  SES computes fb for every combination and compares each with Fb′ for that combination (its own CD and CL). The governing combination is the one with the largest ratio, which is not always the largest moment.
+assumes
+  - The beam stays elastic up to the allowable stress (ASD).
+  - Plies act together.
+limits
+  - Wood in bending fails in tension at a defect on the tension edge, not by yielding; the reference values include that. There is no plastic reserve in ASD for wood.
+hand
+  fb = 12 M / S with the printed M and S. Then Fb′ = Fb* × CL (or × the lesser of CL and CV for glulam and SCL), and the ratio fb / Fb′.
+
+topic shear | Shear stress: fv = 3V / (2bd), loads near the supports
+steps Shear
+views diagrams
+eq τ = V Q / (I b)
+eq fv = 3V / (2 b d) ≤ Fv′
+cite nds-2024 @ 3.4.2 | Actual shear stress parallel to grain.
+cite nds-2024 @ Eq. 3.4-2 | fv = 3V/(2bd) for a rectangular beam.
+cite nds-2024 @ 3.4.3 | Loads within a distance d of the support face may be left out of V.
+cite roark8 @ Ch. 8 ? | Shear stress distribution in a rectangular beam, VQ/(Ib).
+cite breyer7 @ Ch. 6 ? | Horizontal shear in wood beams and the reduced shear near supports.
+idea
+  Bending stresses change along the beam, so neighbouring layers of wood try to slide past each other. The stress that resists this sliding is horizontal shear, and it is largest at the neutral axis. Wood is weak in shear along the grain (it splits along the grain easily), so shear often governs short, heavily loaded beams.
+derivation
+  The horizontal shear stress at a height y comes from the change in bending force above that layer (Jourawski):
+
+    τ = V Q / (I b)
+
+  where Q is the first moment of the area above the layer about the neutral axis. At the neutral axis of a rectangle, Q = b (d/2) (d/4) = b d² / 8, so
+
+    τ_max = V (b d² / 8) / ((b d³ / 12) × b) = 3 V / (2 b d)
+
+  1.5 times the average shear V / A.
+
+  Near a support part of the load goes straight down into the bearing in compression and does not cause horizontal shear. The NDS therefore lets loads within a distance d of the face of the support be left out of V.
+why
+  SES removes every uniform and point load closer than (bearing length / 2 + d) to each support centreline, that is within d of the support face, then finds the largest shear of each combination with what is left. A point load close to the support therefore does not count in shear, as the NDS allows.
+assumes
+  - The support face is at half the bearing length from the centreline.
+limits
+  - A notched end has its own shear equation (NDS 3.4.3.2), not done here.
+  - Concentrated loads near a support also need the bearing and the post below checked.
+hand
+  For a uniform load, V at distance d from the face ≈ w (L/2 − bearing/2/12 − d/12). Then fv = 1.5 V / (b d) and Fv′ = Fv × CD × CM × Ct × Ci.
+
+topic bearing | Bearing perpendicular to grain at the supports
+steps Bearing
+views elevation
+eq ℓb,req = R / (Fc⊥′ × b)
+eq Fc⊥′ = Fc⊥ × CM × Ct × Ci × Cb
+cite nds-2024 @ 3.10 | Design for bearing.
+cite nds-2024 @ 3.10.2 | Bearing perpendicular to grain: Fc⊥′ and the bearing area factor.
+cite breyer7 @ Ch. 6 ? | Bearing stress at beam supports, compression perpendicular to grain.
+idea
+  At each end the reaction pushes the beam down onto its support, crushing wood across the grain. Wood is much weaker across the grain than along it, so the bearing length must be long enough. The weaker of the two pieces governs: often the plate or the studs under a header, not the header itself.
+derivation
+  The bearing stress is the reaction over the contact area:
+
+    fc⊥ = R / (b ℓb) ≤ Fc⊥′   so   ℓb,req = R / (Fc⊥′ b)
+
+  The NDS reference Fc⊥ is a deformation limit (about 0.04 in. of crushing), not a crushing failure, which is why it has no load duration factor: deformation, not strength, is what is limited.
+why
+  SES uses the largest reaction of any combination, takes the smaller of the beam's Fc⊥′ and the supporting studs' Fc⊥′, uses Cb = 1.0 at the member end, and for a header on studs reports how many 1.5 in. jack studs are needed.
+assumes
+  - Cb = 1.0 (bearing at the end of the member).
+  - Jack studs of the species chosen on the sheet, No. 2 grade.
+limits
+  - Bearing on steel or concrete uses the beam's Fc⊥′ only.
+hand
+  Largest printed reaction ÷ (smaller Fc⊥′ × b) = required length; compare with the bearing length on the sheet.
+
+topic deflection | Deflection: elastic curve and superposition
+steps Deflection
+views deflected diagrams
+eq E I y″ = −M(x)
+eq Δ = 5 w L⁴ / (384 E I)  (full uniform load)
+eq Δ = P L³ / (48 E I)  (point load at mid-span)
+cite nds-2024 @ 3.5 | Bending members, deflection.
+cite roark8 @ Ch. 8, Table 8.1 ? | Deflection formulas of simply supported beams; the differential equation of the elastic curve.
+cite roark8 @ Ch. 8 ? | Shear deflection of beams.
+cite breyer7 @ Ch. 6 ? | Deflection of wood beams and the apparent E.
+idea
+  Under load the beam bends into a curve; deflection is how far it moves down. Too much deflection cracks finishes, makes floors bouncy and ponds water on roofs, so it is limited even when the beam is strong enough.
+derivation
+  The curvature of the beam is M / (E I) (from the bending topic). For small slopes curvature is y″, so
+
+    E I y″ = −M(x)
+
+  Integrating twice with y = 0 at both supports gives the elastic curve. For a full uniform load, M = w x (L − x) / 2 and the mid-span deflection is
+
+    Δ = 5 w L⁴ / (384 E I)
+
+  and for a point load P at mid-span, Δ = P L³ / (48 E I). With w in plf, L in ft and E in psi, convert to inches: w/12 lb/in. and L × 12 in.
+why
+  SES integrates y″ = −M/(EI) numerically (trapezoid rule, 600 steps) for each case's own moment diagram, so any mix of partial and point loads is handled, and adds the cases with each combination's factors. The live (transient) deflection is the largest of L, S, Lr and the two 0.75 combinations. Sawn lumber and glulam use the tabulated E, which is an apparent E that already includes a small allowance for shear deflection. SCL makers publish a true bending E and a shear modulus G, so for SCL SES adds the shear deflection M(x) / (κ G A) with κ = 5/6.
+assumes
+  - E′ = E × CM × Ct × Ci (not Emin, which is for stability).
+limits
+  - Ponding on flat roofs is not checked.
+hand
+  For a uniform load: 5 w L⁴ / (384 E′ I) with w in lb/in., L in in. Compare with the printed transient deflection for the live case.
+
+topic creep | Long-term deflection and the limits
+steps Deflection
+views deflected
+eq Δ_T = Kcr Δ_LT + Δ_ST
+eq Δ ≤ L / limit
+cite nds-2024 @ 3.5.2 | Long-term loading: Kcr = 1.5 for seasoned lumber, glulam and SCL in dry service; 2.0 when wet or unseasoned.
+cite ibc-2024 @ Table 1604.3 | Deflection limits: L/360 floor live, L/240 floor total; L/240 roof snow or live, L/180 total (with plaster ceilings, tighter).
+cite breyer7 @ Ch. 6 ? | Creep of wood beams under sustained load.
+idea
+  Wood under a load held for years keeps deflecting slowly (creep). A dead load that causes 0.2 in. on the day the beam is loaded can cause about 0.3 in. years later. The total deflection limit is meant for that long-term shape.
+derivation
+  The NDS adds creep to the long-term part of the load only:
+
+    Δ_T = Kcr × Δ_LT + Δ_ST
+
+  where Δ_LT is the deflection from the long-term load (dead load, and any live load that stays on) and Δ_ST from the short-term load. The limits compare Δ with the span over a number: L/360 means Δ ≤ L × 12 / 360 in.
+why
+  The sheet lets the engineer choose how dead load enters the total: D (as IBC Table 1604.3 states it), 0.5D (IBC note d, allowed for seasoned dry wood), or Kcr × D (the NDS creep approach). The choice is printed in the step. The live limit is checked against the largest transient deflection.
+assumes
+  - None of the live load is treated as long-term.
+limits
+  - When part of the live load is sustained (storage, heavy furniture) add it to the long-term part by hand.
+hand
+  Take the printed dead and live deflections, form factor × D + live, and compare with L × 12 / limit.

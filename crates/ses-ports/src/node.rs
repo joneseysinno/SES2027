@@ -297,8 +297,20 @@ pub mod spaces {
     // How one read set is drawn (text heights, pens, sheet size, layer
     // names), measured from the PDF when it was read; `read.style`
     // (style, scan). Kept because the PDF is not.
-    // Next free id: 63.
     pub const READ_STYLE: SpaceDecl = SpaceDecl::new(62, "read_style");
+
+    // The audit textbook (ADR 0069): the commentary behind each
+    // calculator, one node per book, topic and textbook source.
+    // Content-addressed by key (`ses_book::ids`). Do not `alloc_node`.
+    // `book.has` (book, topic), `book.cites` (topic, source: a textbook
+    // here or a provision in CODE_LIBRARY).
+    pub const BOOK_ITEM: SpaceDecl = SpaceDecl::new(63, "book_item");
+
+    // A person's verification mark on one point of a topic (a cited
+    // source, the derivation, the worked example): who, when, agree or
+    // not. `book.verifies` (mark, topic, by). Allocated.
+    // Next free id: 65.
+    pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
 }
 
 #[cfg(test)]

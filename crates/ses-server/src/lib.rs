@@ -177,6 +177,14 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Err(e) => tracing::warn!("code library higraph not read: {e}"),
     }
 
+    // The audit textbook (ADR 0066): each calculator's commentary, after the
+    // code library because its cites are edges to provisions there.
+    match ses_book::seed(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("audit textbook: imported the built-in books ({n} graph ops)"),
+        Err(e) => tracing::warn!("audit textbook not imported: {e}"),
+    }
+
     // Kind libraries are data in the graph (ADR 0037). The files shipped
     // with this binary are imported once; a second start writes nothing
     // when they are unchanged.

@@ -170,6 +170,7 @@ fn AnalysisSuite(selection: Selection) -> Element {
                 Ribbon {
                     RibbonGroup { label: "Codes".to_string(),
                         RibbonLink { to: "/analysis/codes".to_string(), label: "Code library".to_string(), active: false }
+                        RibbonLink { to: "/analysis/textbook".to_string(), label: "Audit textbook".to_string(), active: false }
                     }
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {

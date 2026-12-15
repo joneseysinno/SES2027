@@ -1,5 +1,5 @@
 //! Every analysis sheet prints through here: the calculation report and the
-//! audit sheet share one look (`ses_report`), one header block, one inputs
+//! audit textbook share one look (`ses_report`), one header block, one inputs
 //! section built from the method's schema, and one worked-steps section.
 //! A sheet adds only its own result tables.
 
@@ -8,13 +8,17 @@ use ses_calc::schema::Schema;
 use ses_calc::sketch::View;
 use ses_calc::work::WorkStep;
 use ses_calc::{Governing, Method, fingerprint};
-use ses_report::{Audit, Meta, Report, audit_html};
+use ses_report::{Meta, Report, Textbook, textbook_html};
+use suite_analysis::dto::BookView;
 
 /// What a sheet hands to its report and audit sheet.
 #[derive(Clone, PartialEq)]
 pub struct SheetDoc {
     pub title: String,
     pub method_name: String,
+    /// The method's id (`wood.beam`): its textbook's key.
+    pub method: String,
+    /// Id and version, as printed (`wood.beam 2.0.0`).
     pub method_id: String,
     pub engineer: String,
     pub fingerprint: String,
@@ -41,6 +45,7 @@ impl SheetDoc {
         SheetDoc {
             title: title.to_string(),
             method_name: method.name().to_string(),
+            method: method.id().to_string(),
             method_id: format!("{} {}", method.id(), method.version()),
             engineer: String::new(),
             fingerprint: fingerprint(method.id(), method.version(), &input, &Default::default()),
@@ -121,19 +126,19 @@ impl SheetDoc {
         r.finish()
     }
 
-    /// The audit sheet for `reviewers` (roles, one column each).
-    pub fn audit(&self, reviewers: &[String]) -> String {
-        audit_html(&Audit {
+    /// The audit textbook: the method's book (with its marks) around this
+    /// sheet's own worked steps. `None`: no book yet, steps only.
+    pub fn textbook(&self, book: Option<&BookView>) -> String {
+        textbook_html(&Textbook {
             meta: &self.meta(),
+            book,
             schema: self.schema.as_ref(),
             value: &self.input,
-            linked: &self.linked,
             views: &self.views,
             steps: &self.steps,
             governing: &self.governing,
             passes: self.passes,
             warnings: &self.warnings,
-            reviewers,
         })
     }
 }
@@ -141,10 +146,4 @@ impl SheetDoc {
 /// Steps of the shared `ses_check::Step` shape.
 pub fn work_steps(steps: &[ses_check::Step]) -> Vec<WorkStep> {
     steps.iter().map(WorkStep::from).collect()
-}
-
-/// Reviewer roles for `n` reviewers.
-pub fn reviewer_roles(n: usize) -> Vec<String> {
-    const ROLES: [&str; 5] = ["Checker", "Peer reviewer", "Approver", "Second peer reviewer", "Agency reviewer"];
-    (0..n.clamp(1, ROLES.len())).map(|k| ROLES[k].to_string()).collect()
 }
