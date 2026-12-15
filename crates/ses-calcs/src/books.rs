@@ -19,7 +19,6 @@ const PENDING: &[&str] = &[
     "design_criteria",
     "floor_joist",
     "foundation",
-    "retaining_wall",
     "seismic_building",
     "seismic_criteria",
     "site_criteria",
