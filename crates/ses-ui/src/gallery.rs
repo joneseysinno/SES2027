@@ -28,6 +28,13 @@ pub fn UiGallery() -> Element {
                     RibbonGroup { label: "Other",
                         RibbonLink { to: "/people", label: "People", active: false }
                     }
+                    RibbonMenu {
+                        label: "Gravity".to_string(),
+                        icon: "gravity".to_string(),
+                        active: true,
+                        RibbonMenuItem { label: "Wood beam / header".to_string(), active: true, onclick: |_| {} }
+                        RibbonMenuItem { label: "Concrete beam".to_string(), onclick: |_| {} }
+                    }
                 }
             },
             Stage {
