@@ -24,6 +24,8 @@ const SPACES: &[SpaceDecl] = &[
     spaces::TERRAIN_GRID,
     spaces::HAZARD_GRID,
     spaces::FRAMING_SYSTEM,
+    spaces::STORY_LEVEL,
+    spaces::STORY_ITEM,
 ];
 
 impl SuiteMeta for AnalysisSuite {

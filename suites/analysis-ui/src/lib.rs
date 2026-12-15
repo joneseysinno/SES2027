@@ -21,6 +21,7 @@ mod ratios;
 mod report;
 mod retaining_wall;
 mod seismic_criteria;
+mod seismic_stories;
 mod site_data_view;
 mod result_views;
 mod suite;

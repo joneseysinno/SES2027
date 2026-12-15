@@ -6,6 +6,11 @@
 //! code library. Weight comes from the systems' projection and from the
 //! criteria surface loads. This sheet does not declare a wall or a floor
 //! of its own.
+//!
+//! Or, with `weight_from: stories` (ADR 0076), from the story table: levels
+//! with their height above the base, and under each, Building loads
+//! components times the area typed for that level, each component's psf
+//! being its dead load plus the 12.7.2 shares for its kind.
 
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Item, Sketch, View};
@@ -40,6 +45,73 @@ pub struct SeismicBuildingCriteria {
     /// Extra weight the engineer adds (psf × area at a level).
     #[serde(default)]
     pub components: Vec<WeightComponent>,
+    /// Where W comes from: the drawn building, or the story table.
+    #[serde(default)]
+    pub weight_from: WeightFrom,
+    /// Partition load used in floor design, psf. `None`: no partition load
+    /// (12.7.2 item 2 then adds nothing). Entered: the larger of it and the
+    /// code minimum goes on every floor in W.
+    #[serde(default)]
+    pub partitions_psf: Option<f64>,
+    /// The story table's levels (diaphragms), lowest first by elevation.
+    /// Stored as their own graph nodes, not in the criteria record.
+    #[serde(default)]
+    pub levels: Vec<StoryLevel>,
+    /// The story table's rows: a Building loads component × an area at a
+    /// level. Stored as graph nodes linked to their level and surface.
+    #[serde(default)]
+    pub items: Vec<StoryItem>,
+}
+
+/// Where the effective seismic weight comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WeightFrom {
+    /// The drawn building: surfaces × plan areas, walls half a story up and down.
+    #[default]
+    Building,
+    /// The story table: each level lists components (Building loads
+    /// surfaces, or a typed psf) and their areas.
+    Stories,
+}
+
+/// One level of the story table: a diaphragm and its height above the base.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StoryLevel {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    /// Height above the base, hx (ft). A level at or below the base (or
+    /// without a height) is listed and left out of W.
+    #[serde(default)]
+    pub elevation_ft: Option<f64>,
+}
+
+/// One row of the story table: what weighs (a component) and how much of
+/// it (an area) goes to which level.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct StoryItem {
+    pub id: String,
+    /// The level's id.
+    #[serde(default)]
+    pub level: String,
+    /// The Building loads surface whose loads make the psf. `None`: the
+    /// engineer types the psf.
+    #[serde(default)]
+    pub surface: Option<String>,
+    /// The typed psf, used when there is no surface.
+    #[serde(default)]
+    pub psf: Option<f64>,
+    /// Tributary area at the level, ft² (a wall: length × the height
+    /// tributary to this level).
+    #[serde(default)]
+    pub area_ft2: Option<f64>,
+    /// A note for the row ("Back main roof", "North wall, upper half").
+    #[serde(default)]
+    pub name: String,
+    /// A storage floor: 25% of its live load joins W (12.7.2 item 1).
+    #[serde(default)]
+    pub storage: bool,
 }
 
 impl Default for SeismicBuildingCriteria {
@@ -52,6 +124,10 @@ impl Default for SeismicBuildingCriteria {
             floor_surface: None,
             wall_surface: None,
             components: Vec::new(),
+            weight_from: WeightFrom::Building,
+            partitions_psf: None,
+            levels: Vec::new(),
+            items: Vec::new(),
         }
     }
 }
@@ -103,6 +179,9 @@ impl WeightPiece {
 /// One level of the building: elevation and seismic weight.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Level {
+    /// The story table's level name(s) at this height; empty from the drawn building.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
     pub elevation_ft: f64,
     pub weight_kips: f64,
     /// Force at the level in the design procedure, kips.
@@ -117,6 +196,9 @@ pub struct SeismicBuildingSheet {
     /// Every building part and added component as psf × area.
     #[serde(default)]
     pub pieces: Vec<WeightPiece>,
+    /// The story table's rows with their effective psf, when W comes from it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<ItemWeight>,
     /// Design base shear, kips (12.14 when chosen and allowed, else 12.8).
     pub base_shear_kips: Option<f64>,
     pub procedure: String,
@@ -158,7 +240,7 @@ fn push_piece(pieces: &mut Vec<WeightPiece>, p: WeightPiece) {
 }
 
 /// Every weight row from the building and the engineer's components.
-fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, utah: bool, notes: &mut Vec<String>) -> Vec<WeightPiece> {
+fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, partition_psf: f64, utah: bool, notes: &mut Vec<String>) -> Vec<WeightPiece> {
     let sb = &c.seismic_building;
     let floor = surface_dead(c, sb.floor_surface.as_deref(), SurfaceKind::Floor);
     let wall = surface_dead(c, sb.wall_surface.as_deref(), SurfaceKind::Wall);
@@ -304,6 +386,22 @@ fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, utah: bool, notes: &mut
                         added: false,
                     },
                 );
+                if partition_psf > 0.0 {
+                    push_piece(
+                        &mut pieces,
+                        WeightPiece {
+                            id: format!("block/{}/partitions/{i}", b.id),
+                            name: format!("{} floor {i} partitions", b.name),
+                            kind: "partition".into(),
+                            elevation_ft: Some(elev),
+                            psf: partition_psf,
+                            area_ft2: area,
+                            in_w: true,
+                            source: "12.7.2 item 2".into(),
+                            added: false,
+                        },
+                    );
+                }
             } else {
                 push_piece(
                     &mut pieces,
@@ -441,6 +539,133 @@ fn weight_pieces(c: &DesignCriteria, roof_snow_psf: f64, utah: bool, notes: &mut
     pieces
 }
 
+/// What one story-table row puts in W, by part (psf), and its total.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ItemWeight {
+    pub id: String,
+    /// The level's id.
+    pub level: String,
+    /// The component's name (the surface's, or "Typed").
+    pub component: String,
+    pub dead_psf: f64,
+    /// Roof snow share (12.7.2 item 4, or the state's amendment).
+    pub snow_psf: f64,
+    /// Partitions (12.7.2 item 2), floors only.
+    pub partition_psf: f64,
+    /// 25% of storage live load (12.7.2 item 1), when the row is storage.
+    pub storage_psf: f64,
+    pub area_ft2: f64,
+    /// True when the row is in W (component, area and a level above the base).
+    pub in_w: bool,
+    /// Why a row is left out, or empty.
+    #[serde(default)]
+    pub why_out: String,
+}
+
+impl ItemWeight {
+    /// The effective seismic psf of the row: dead + snow + partitions + storage.
+    pub fn psf(&self) -> f64 {
+        self.dead_psf + self.snow_psf + self.partition_psf + self.storage_psf
+    }
+
+    pub fn weight_kips(&self) -> f64 {
+        self.psf() * self.area_ft2 / 1000.0
+    }
+
+    /// "D 15 + snow 6" (the parts that are not zero).
+    pub fn breakdown(&self) -> String {
+        let mut parts = vec![format!("D {}", fmt(self.dead_psf))];
+        for (name, v) in [("snow", self.snow_psf), ("partitions", self.partition_psf), ("storage", self.storage_psf)] {
+            if v > 0.0 {
+                parts.push(format!("{name} {}", fmt(v)));
+            }
+        }
+        parts.join(" + ")
+    }
+}
+
+/// The shares 12.7.2 adds on top of a surface's dead load.
+#[derive(Debug, Clone, Copy, Default)]
+struct Shares {
+    snow_psf: f64,
+    partition_psf: f64,
+}
+
+/// Every story-table row's weight, and the rows as weight pieces.
+fn story_pieces(c: &DesignCriteria, frame: &Frame, shares: Shares, notes: &mut Vec<String>) -> (Vec<ItemWeight>, Vec<WeightPiece>) {
+    let sb = &c.seismic_building;
+    let mut rows = Vec::new();
+    let mut pieces = Vec::new();
+    for item in &sb.items {
+        let level = sb.levels.iter().find(|l| l.id == item.level);
+        let surface = item.surface.as_deref().and_then(|id| c.surfaces.iter().find(|s| s.id == id));
+        let mut row = ItemWeight {
+            id: item.id.clone(),
+            level: item.level.clone(),
+            area_ft2: item.area_ft2.unwrap_or(0.0).max(0.0),
+            ..ItemWeight::default()
+        };
+        let mut why = Vec::new();
+        match (item.surface.as_deref(), surface) {
+            (Some(_), Some(s)) => {
+                row.component = s.name.clone();
+                row.dead_psf = s.dead_psf;
+                match s.kind {
+                    SurfaceKind::Roof => row.snow_psf = shares.snow_psf,
+                    SurfaceKind::Floor => row.partition_psf = shares.partition_psf,
+                    _ => {}
+                }
+                if item.storage {
+                    let live = s.resolved_live_psf(&c.surfaces);
+                    row.storage_psf = frame.eval(F, "pwl", &[("L", live)]).map_or(0.25 * live, |v| v.value);
+                }
+            }
+            (Some(id), None) => {
+                row.component = format!("({id} is not on Building loads)");
+                why.push("component not found");
+            }
+            (None, _) => {
+                row.component = "Typed".into();
+                match item.psf {
+                    Some(p) => row.dead_psf = p,
+                    None => why.push("no psf"),
+                }
+            }
+        }
+        if row.area_ft2 <= 0.0 {
+            why.push("no area");
+        }
+        let elev = level.and_then(|l| l.elevation_ft);
+        match (level, elev) {
+            (None, _) => why.push("no level"),
+            (Some(_), None) => why.push("level has no height"),
+            (Some(_), Some(e)) if e <= 0.0 => why.push("level at the base"),
+            _ => {}
+        }
+        row.in_w = why.is_empty();
+        row.why_out = why.join(", ");
+        let level_name = level.map_or_else(String::new, |l| l.name.clone());
+        let name = if item.name.is_empty() { row.component.clone() } else { format!("{} ({})", item.name, row.component) };
+        pieces.push(WeightPiece {
+            id: format!("story/{}", item.id),
+            name,
+            kind: "story".into(),
+            elevation_ft: elev.filter(|e| *e > 0.0),
+            psf: row.psf(),
+            area_ft2: row.area_ft2,
+            in_w: row.in_w,
+            source: if row.in_w { format!("{level_name}: {}", row.breakdown()) } else { format!("not in W: {}", row.why_out) },
+            added: false,
+        });
+        rows.push(row);
+    }
+    let out = rows.iter().filter(|r| !r.in_w && !r.why_out.is_empty()).count();
+    if out > 0 {
+        notes.push(format!("{out} story row(s) are not in W yet (missing component, area or level height)."));
+    }
+    (rows, pieces)
+}
+
 /// Levels of the building from the weight pieces that are in W, lb.
 fn levels_from_pieces(pieces: &[WeightPiece]) -> Vec<(f64, f64)> {
     let mut out: Vec<(f64, f64)> = Vec::new();
@@ -486,7 +711,13 @@ fn simplified_limits(c: &DesignCriteria, stories: u32) -> Vec<String> {
 pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingSheet {
     let mut notes = Vec::new();
     let mut out = SeismicBuildingSheet::default();
-    if c.building.blocks.is_empty() {
+    let from_stories = c.seismic_building.weight_from == WeightFrom::Stories;
+    if from_stories && c.seismic_building.levels.is_empty() {
+        notes.push("Add a level to the story table (or take the weight from the drawn building).".into());
+        out.notes = notes;
+        return out;
+    }
+    if !from_stories && c.building.blocks.is_empty() {
         notes.push("Draw the building in Drafting (Building parts) to get seismic weights and forces.".into());
         out.notes = notes;
         return out;
@@ -540,8 +771,35 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     if frame.utah && c.site.elevation_ft.is_none() {
         notes.push("Utah snow in W uses site elevation; none entered, so A is 0 (the 0.15 pf floor when pf is over 45 psf). Fill ground elevation on Site criteria.".into());
     }
-    let pieces = weight_pieces(c, snow_psf, frame.utah, &mut notes);
+    // 12.7.2 item 2: partitions, the larger of the design partition load and the minimum.
+    let part = sb.partitions_psf.filter(|v| *v > 0.0).and_then(|pp| frame.eval(F, "pwp", &[("pp", pp)]).ok());
+    let partition_psf = part.as_ref().map_or(0.0, |p| p.value);
+    let pieces = if from_stories {
+        let (rows, pieces) = story_pieces(c, frame, Shares { snow_psf, partition_psf }, &mut notes);
+        out.items = rows;
+        pieces
+    } else {
+        weight_pieces(c, snow_psf, partition_psf, frame.utah, &mut notes)
+    };
     let lv = levels_from_pieces(&pieces);
+    // A level's name: the story table's level(s) at that height.
+    let level_name = |e: f64| -> String {
+        if !from_stories {
+            return String::new();
+        }
+        let names: Vec<&str> = sb
+            .levels
+            .iter()
+            .filter(|l| l.elevation_ft.is_some_and(|x| same_elev(x, e)))
+            .map(|l| l.name.as_str())
+            .filter(|n| !n.is_empty())
+            .collect();
+        names.join(" / ")
+    };
+    let level_label = |i: usize, e: f64| -> String {
+        let n = level_name(e);
+        if n.is_empty() { format!("Level {} at {} ft", i + 1, fmt(e)) } else { format!("{n} at {} ft", fmt(e)) }
+    };
     let w_lb: f64 = lv.iter().map(|l| l.1).sum();
     let w = w_lb / 1000.0;
     let mut wl = Vec::new();
@@ -553,10 +811,14 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         };
         wl.push(SheetLine::num("seismic_building/snow", "", "Roof snow in W", p.value, "psf", snow_src).cite(Some(p.cite.clone())));
     }
+    if let (Some(pp), Some(p)) = (sb.partitions_psf, &part) {
+        wl.push(SheetLine::num("seismic_building/partitions", "", "Partitions in W, on floors", p.value, "psf", format!("design partition load {} psf, 10 psf minimum", fmt(pp))).cite(Some(p.cite.clone())));
+    }
     for (i, (e, wx)) in lv.iter().enumerate() {
         wl.push(
-            SheetLine::num(&format!("seismic_building/level/{}/w", i + 1), "wx", &format!("Level {} at {} ft", i + 1, fmt(*e)), wx / 1000.0, "kips", "sum of pieces in W")
-                .cite(cite("12.7.2")),
+            SheetLine::num(&format!("seismic_building/level/{}/w", i + 1), "wx", &level_label(i, *e), wx / 1000.0, "kips", if from_stories { "sum of the level's rows" } else { "sum of pieces in W" })
+                .cite(cite("12.7.2"))
+                .value_of("seismic.wx"),
         );
     }
     wl.push(SheetLine::num("seismic_building/w", "W", "Effective seismic weight", w, "kips", "sum of levels").cite(cite("12.7.2")).value_of("seismic.weight"));
@@ -564,9 +826,17 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         id: "weight".into(),
         title: "Seismic weight".into(),
         lines: wl,
-        notes: vec![
-            "Each row is pounds per square foot times its area. Plan area only (no slope, no overhangs). Half of each story's walls go to the level above and half below; the lower half of the first story is listed and left out of W. Walls shared by two blocks count twice. Foundations, footings, beams and posts are listed; add a component to put them in W.".into(),
-        ],
+        notes: if from_stories {
+            vec![
+                "Each row is its component's effective psf times the area typed for it at that level. The effective psf is the Building loads dead load, plus the roof snow share on roof components, partitions on floor components, and 25% of live load on rows marked storage.".into(),
+                "Type a wall's area as its length times the height tributary to the level (usually half the story above and half the story below).".into(),
+                "Snow joins W only where the code says (ASCE 7-16: pf over 30 psf; ASCE 7-22: over 45 psf; Utah: the elevation formula above the same threshold). It is not added at a lower pf.".into(),
+            ]
+        } else {
+            vec![
+                "Each row is pounds per square foot times its area. Plan area only (no slope, no overhangs). Half of each story's walls go to the level above and half below; the lower half of the first story is listed and left out of W. Walls shared by two blocks count twice. Foundations, footings, beams and posts are listed; add a component to put them in W.".into(),
+            ]
+        },
     });
     out.pieces = pieces;
 
@@ -625,7 +895,12 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         el.push(SheetLine::num("seismic_building/k", "k", "Distribution exponent", k.value, "", "from T").cite(Some(k.cite.clone())));
     }
     for (i, f) in fx_elf.iter().enumerate() {
-        el.push(SheetLine::num(&format!("seismic_building/level/{}/fx_elf", i + 1), "Fx", &format!("Level {} force, ELF", i + 1), *f, "kips", "Cvx V").cite(cite("12.8.3")));
+        let cvx = match &v_elf {
+            Some(v) if v.value > 0.0 => *f / v.value,
+            _ => 0.0,
+        };
+        el.push(SheetLine::num(&format!("seismic_building/level/{}/cvx", i + 1), "Cvx", &format!("{}, distribution factor", level_label(i, lv[i].0)), cvx, "", "wx hx^k / Σ wi hi^k").cite(cite("12.8.3")));
+        el.push(SheetLine::num(&format!("seismic_building/level/{}/fx_elf", i + 1), "Fx", &format!("{}, force, ELF", level_label(i, lv[i].0)), *f, "kips", "Cvx V").cite(cite("12.8.3")));
     }
     out.pods.push(SheetPod {
         id: "elf".into(),
@@ -635,7 +910,8 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     });
 
     // 12.14 simplified.
-    let stories = c.stories();
+    // The story table's levels in W are the stories; else Building criteria's count.
+    let stories = if from_stories { (lv.len() as u32).max(1) } else { c.stories() };
     let why_not = simplified_limits(c, stories);
     let f12 = frame.lookup_at(F, "12.14.8.1", "F12", &[&stories.min(3).to_string()]).ok();
     let v_simple = f12.as_ref().and_then(|f| frame.eval_at(F, "12.14.8.1", &[("F12", f.value), ("SDS", sp.sds), ("W", w), ("Rsys", r.value)]).ok());
@@ -653,7 +929,7 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
     if let Some(v) = &v_simple {
         sl.push(SheetLine::num("seismic_building/v_simple", "V", "Base shear, simplified", v.value, "kips", "F SDS W / R").cite(Some(v.cite.clone())));
         for (i, f) in fx_simple.iter().enumerate() {
-            sl.push(SheetLine::num(&format!("seismic_building/level/{}/fx_simple", i + 1), "Fx", &format!("Level {} force, simplified", i + 1), *f, "kips", "wx / W V").cite(cite("12.14.8.2")));
+            sl.push(SheetLine::num(&format!("seismic_building/level/{}/fx_simple", i + 1), "Fx", &format!("{}, force, simplified", level_label(i, lv[i].0)), *f, "kips", "wx / W V").cite(cite("12.14.8.2")));
         }
     }
     out.pods.push(SheetPod {
@@ -682,15 +958,15 @@ pub fn seismic_building(c: &DesignCriteria, frame: &Frame) -> SeismicBuildingShe
         dl.push(SheetLine::num("seismic_building/v_asd", "0.7 V", "Base shear for ASD", 0.7 * v.value, "kips", "0.7E").cite(cite("2.4.5")));
     }
     for (i, f) in fx.iter().enumerate() {
-        dl.push(SheetLine::num(&format!("seismic_building/level/{}/fx", i + 1), "Fx", &format!("Level {} at {} ft", i + 1, fmt(lv[i].0)), *f, "kips", "design").value_of("seismic.fx"));
+        dl.push(SheetLine::num(&format!("seismic_building/level/{}/fx", i + 1), "Fx", &level_label(i, lv[i].0), *f, "kips", "design").value_of("seismic.fx"));
     }
     dl.push(SheetLine::num("seismic_building/ev", "Ev", "Vertical seismic, per unit dead", 0.2 * sp.sds, "× D", "0.2 SDS").cite(frame.cite(F, "Eq. 12.4-4a")));
     out.pods.insert(0, SheetPod { id: "design".into(), title: "Design forces".into(), lines: dl, notes: vec![] });
 
-    out.levels = lv.iter().zip(fx.iter()).map(|((e, w), f)| Level { elevation_ft: *e, weight_kips: w / 1000.0, force_kips: *f }).collect();
+    out.levels = lv.iter().zip(fx.iter()).map(|((e, w), f)| Level { name: level_name(*e), elevation_ft: *e, weight_kips: w / 1000.0, force_kips: *f }).collect();
     out.base_shear_kips = v.as_ref().map(|v| v.value);
     out.procedure = procedure.into();
-    out.views.push(force_view(c, &out.levels, out.base_shear_kips));
+    out.views.push(if from_stories { story_view(&out.levels, out.base_shear_kips) } else { force_view(c, &out.levels, out.base_shear_kips) });
     out.notes = notes;
     out
 }
@@ -721,6 +997,32 @@ fn force_view(c: &DesignCriteria, levels: &[Level], v: Option<f64>) -> View {
     View {
         id: "seismic-forces".into(),
         title: "Seismic forces, south elevation".into(),
+        sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()] },
+    }
+}
+
+/// The story table drawn as a stick: a line per level at its height, the
+/// level forces and the base shear.
+fn story_view(levels: &[Level], v: Option<f64>) -> View {
+    let width = 30.0;
+    let top = levels.last().map_or(10.0, |l| l.elevation_ft);
+    let mut items = vec![
+        Item::Line { a: [-5.0, 0.0], b: [width + 5.0, 0.0], stroke: ses_calc::sketch::Stroke::Ground },
+        Item::Line { a: [0.0, 0.0], b: [0.0, top], stroke: ses_calc::sketch::Stroke::Outline },
+        Item::Line { a: [width, 0.0], b: [width, top], stroke: ses_calc::sketch::Stroke::Outline },
+    ];
+    for (i, l) in levels.iter().enumerate() {
+        items.push(Item::Line { a: [0.0, l.elevation_ft], b: [width, l.elevation_ft], stroke: ses_calc::sketch::Stroke::Outline });
+        let name = if l.name.is_empty() { format!("Level {}", i + 1) } else { l.name.clone() };
+        items.push(Item::Label { id: format!("lvl-{}", i + 1), at: [width / 2.0, l.elevation_ft + 0.8], text: format!("{name}: wx {} k, hx {} ft", fmt(l.weight_kips), fmt(l.elevation_ft)), input: None });
+        items.push(Item::Arrow { id: format!("fx-{}", i + 1), at: [0.0, l.elevation_ft], dir: [1.0, 0.0], text: format!("F{} = {} k", i + 1, fmt(l.force_kips)), input: None });
+    }
+    if let Some(v) = v {
+        items.push(Item::Arrow { id: "v".into(), at: [-2.0, 0.0], dir: [-1.0, 0.0], text: format!("V = {} k", fmt(v)), input: None });
+    }
+    View {
+        id: "seismic-forces".into(),
+        title: "Seismic forces by level".into(),
         sketch: Sketch { items, warnings: vec!["Forces act in either direction; shown one way.".into()] },
     }
 }
@@ -903,5 +1205,114 @@ mod tests {
         c.site.elevation_ft = None;
         let s = seismic_building(&c, &c.frame());
         assert!(s.notes.iter().any(|n| n.contains("elevation")));
+    }
+
+    fn story_table(adoption: Adoption) -> DesignCriteria {
+        let mut c = two_story(adoption);
+        c.building = BuildingGeometry::default();
+        c.surfaces.push(surface("veneer", SurfaceKind::Wall, 30.0));
+        let sb = &mut c.seismic_building;
+        sb.weight_from = WeightFrom::Stories;
+        sb.levels = vec![
+            StoryLevel { id: "l2".into(), name: "Roof".into(), elevation_ft: Some(20.0) },
+            StoryLevel { id: "l1".into(), name: "Second floor".into(), elevation_ft: Some(10.0) },
+        ];
+        let row = |id: &str, level: &str, surface: &str, area: f64| StoryItem {
+            id: id.into(),
+            level: level.into(),
+            surface: Some(surface.into()),
+            area_ft2: Some(area),
+            ..StoryItem::default()
+        };
+        // The spreadsheet's "Back main roof": roof 30 x 20, veneer wall 4.5 x 30.
+        sb.items = vec![row("i1", "l2", "roof", 600.0), row("i2", "l2", "veneer", 135.0), row("i3", "l1", "floor", 600.0), row("i4", "l1", "veneer", 270.0)];
+        c
+    }
+
+    #[test]
+    fn the_story_table_reproduces_the_spreadsheet_where_the_code_agrees() {
+        let mut c = story_table(Adoption::Ibc2021);
+        c.snow.ground_snow_psf = 30.0 / 0.7; // pf = 30 psf: the spreadsheet's example
+        let s = seismic_building(&c, &c.frame());
+        // Code: pf = 30 is not over 30, so no snow. Roof level 15 x 600 + 30 x 135 = 13,050 lb
+        // (the spreadsheet adds 0.2 x 30 = 6 psf anyway: 16,650 lb).
+        assert_eq!(s.levels.len(), 2);
+        assert!((s.levels[1].weight_kips - 13.05).abs() < 1e-9, "{}", s.levels[1].weight_kips);
+        assert_eq!(s.levels[1].name, "Roof");
+        // Second floor: 12 x 600 + 30 x 270 = 15,300 lb.
+        assert!((s.levels[0].weight_kips - 15.3).abs() < 1e-9);
+        assert!((line(&s, "seismic_building/w").unwrap().value.unwrap() - 28.35).abs() < 1e-9);
+        // pf = 40: 20% joins W on the roof row only.
+        c.snow.ground_snow_psf = 40.0 / 0.7;
+        let s = seismic_building(&c, &c.frame());
+        let roof = s.items.iter().find(|r| r.id == "i1").unwrap();
+        assert!((roof.snow_psf - 8.0).abs() < 1e-9 && (roof.psf() - 23.0).abs() < 1e-9);
+        assert_eq!(roof.breakdown(), "D 15 + snow 8");
+        let wall = s.items.iter().find(|r| r.id == "i2").unwrap();
+        assert_eq!(wall.snow_psf, 0.0);
+        assert!((s.levels[1].weight_kips - (23.0 * 0.6 + 4.05)).abs() < 1e-9);
+        // ELF: Cvx = wx hx / sum (k = 1), and sums to 1.
+        let v = line(&s, "seismic_building/v").unwrap().value.unwrap();
+        let (w1, w2) = (s.levels[0].weight_kips, s.levels[1].weight_kips);
+        let cv2 = w2 * 20.0 / (w1 * 10.0 + w2 * 20.0);
+        assert!((line(&s, "seismic_building/level/2/cvx").unwrap().value.unwrap() - cv2).abs() < 1e-9);
+        assert!((s.levels[1].force_kips - cv2 * v).abs() < 1e-9);
+        assert!(s.views[0].sketch.items.iter().any(|i| i.id() == Some("lvl-2")));
+    }
+
+    #[test]
+    fn partitions_and_storage_join_floor_rows_as_12_7_2_says() {
+        let mut c = story_table(Adoption::Ibc2024);
+        c.seismic_building.partitions_psf = Some(5.0); // under the 10 psf minimum
+        c.surfaces.push(BuildingSurface { live_override_psf: Some(125.0), ..surface("store", SurfaceKind::Floor, 20.0) });
+        c.seismic_building.items.push(StoryItem { id: "i5".into(), level: "l1".into(), surface: Some("store".into()), area_ft2: Some(100.0), storage: true, ..StoryItem::default() });
+        let s = seismic_building(&c, &c.frame());
+        let floor = s.items.iter().find(|r| r.id == "i3").unwrap();
+        assert!((floor.partition_psf - 10.0).abs() < 1e-9);
+        let store = s.items.iter().find(|r| r.id == "i5").unwrap();
+        assert!((store.storage_psf - 31.25).abs() < 1e-9 && (store.psf() - (20.0 + 10.0 + 31.25)).abs() < 1e-9);
+        assert!(line(&s, "seismic_building/partitions").is_some());
+        let roof = s.items.iter().find(|r| r.id == "i1").unwrap();
+        assert_eq!(roof.partition_psf, 0.0, "partitions are on floors only");
+    }
+
+    #[test]
+    fn incomplete_rows_and_base_levels_stay_out_of_w() {
+        let mut c = story_table(Adoption::Ibc2024);
+        c.seismic_building.levels.push(StoryLevel { id: "l0".into(), name: "Slab".into(), elevation_ft: Some(0.0) });
+        c.seismic_building.items.push(StoryItem { id: "i6".into(), level: "l0".into(), surface: Some("floor".into()), area_ft2: Some(600.0), ..StoryItem::default() });
+        c.seismic_building.items.push(StoryItem { id: "i7".into(), level: "l2".into(), psf: None, area_ft2: Some(10.0), ..StoryItem::default() });
+        c.seismic_building.items.push(StoryItem { id: "i8".into(), level: "l2".into(), psf: Some(8.0), area_ft2: Some(50.0), name: "Mechanical unit".into(), ..StoryItem::default() });
+        let s = seismic_building(&c, &c.frame());
+        assert!(!s.items.iter().find(|r| r.id == "i6").unwrap().in_w);
+        assert_eq!(s.items.iter().find(|r| r.id == "i7").unwrap().why_out, "no psf");
+        assert!(s.items.iter().find(|r| r.id == "i8").unwrap().in_w);
+        assert_eq!(s.levels.len(), 2);
+        assert!((s.levels[1].weight_kips - (13.05 + 0.4)).abs() < 1e-9);
+        assert!(s.notes.iter().any(|n| n.contains("not in W")));
+        // 12.14 counts the story table's levels in W.
+        assert!(line(&s, "seismic_building/f").unwrap().source.starts_with("2 stories"));
+    }
+
+    #[test]
+    fn a_story_table_without_levels_asks_for_one() {
+        let mut c = story_table(Adoption::Ibc2024);
+        c.seismic_building.levels.clear();
+        let s = seismic_building(&c, &c.frame());
+        assert!(s.levels.is_empty() && s.notes[0].contains("Add a level"));
+    }
+
+    #[test]
+    fn a_story_row_area_is_used_by_its_level_weight_and_forces() {
+        use crate::uses::{Nudge, moved, variants};
+        let c = story_table(Adoption::Ibc2024);
+        let base = crate::values::criteria_values(&c);
+        let mut keys = std::collections::BTreeSet::new();
+        for v in variants(&c, "/seismic_building/items/0/area_ft2", &Nudge::Number) {
+            keys.extend(moved(&base, &crate::values::criteria_values(&v)));
+        }
+        assert!(keys.contains("seismic_building/level/2/w"), "{keys:?}");
+        assert!(keys.contains("seismic_building/w"), "{keys:?}");
+        assert!(keys.contains("seismic_building/level/2/fx"), "{keys:?}");
     }
 }

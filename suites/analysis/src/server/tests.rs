@@ -1214,6 +1214,81 @@ fn the_seismic_building_sheet_saves_its_choices_and_publishes_base_shear() {
 }
 
 #[test]
+fn the_story_table_is_level_and_row_nodes_linked_to_their_surface() {
+    use ses_criteria::{BuildingSurface, LiveLoadOccupancy, StoryItem, StoryLevel, SurfaceKind, WeightFrom};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let surface = |id: &str, kind: SurfaceKind, dead: f64| BuildingSurface {
+        id: id.into(),
+        name: id.into(),
+        kind,
+        dead_psf: dead,
+        occupancy: LiveLoadOccupancy::NoLive,
+        live_override_psf: None,
+        serves: None,
+        loads: Some(vec![]),
+    };
+    let row = |id: &str, level: &str, surface: Option<&str>, area: f64| StoryItem {
+        id: id.into(),
+        level: level.into(),
+        surface: surface.map(String::from),
+        psf: surface.is_none().then_some(8.0),
+        area_ft2: Some(area),
+        name: format!("row {id}"),
+        storage: false,
+    };
+    save_with(&w, &eng, project, |c| {
+        c.seismic = Some(ses_criteria::SeismicSnapshot {
+            ss: 1.5, s1: 0.6, sds: 1.0, sd1: 0.6, sms: 1.5, sm1: 0.9, sdc: "D".into(), pgam: 0.6, tl: 8.0, ts: 0.6, t0: 0.12,
+            request_url: String::new(), response_date: String::new(),
+        });
+        c.surfaces = vec![surface("roof", SurfaceKind::Roof, 15.0), surface("veneer", SurfaceKind::Wall, 30.0)];
+        let sb = &mut c.seismic_building;
+        sb.weight_from = WeightFrom::Stories;
+        sb.levels = vec![StoryLevel { id: "l1".into(), name: "Roof".into(), elevation_ft: Some(10.0) }];
+        sb.items = vec![row("i1", "l1", Some("roof"), 600.0), row("i2", "l1", Some("veneer"), 135.0), row("i3", "l1", None, 50.0)];
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(read.seismic_building.weight_from, WeightFrom::Stories);
+    assert_eq!(read.seismic_building.levels.len(), 1);
+    assert_eq!(read.seismic_building.items.iter().map(|i| i.surface.clone()).collect::<Vec<_>>(), [Some("roof".into()), Some("veneer".into()), None]);
+    assert_eq!(read.seismic_building.items[2].psf, Some(8.0));
+    // The relationships are edges, the record holds only what was typed.
+    let item = super::criteria::stories_item_node(project, "i1");
+    let uses = w.graph.edges_at(&item, Some(crate::kinds::STORY_USES)).unwrap();
+    assert_eq!(uses.len(), 1);
+    let at = w.graph.edges_at(&item, Some(crate::kinds::STORY_AT)).unwrap();
+    assert_eq!(at[0].role("level"), Some(super::criteria::stories_level_node(project, "l1")));
+    // W = 15 x 600 + 30 x 135 + 8 x 50 = 13,450 lb, published.
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    let wv = vs.iter().find(|v| v.key == "seismic_building/w").expect("W");
+    assert!((wv.value - 13.45).abs() < 1e-9, "{}", wv.value);
+    assert!(vs.iter().any(|v| v.key == "seismic_building/level/1/w"));
+    let version = w.graph.version(&item).unwrap();
+    // A quick second save rewrites surfaces in place: the row keeps its node
+    // and record, and its link moves to the new surface node.
+    save_with(&w, &eng, project, |c| {
+        c.seismic_building.items.retain(|i| i.id != "i3");
+        c.seismic_building.items[1].area_ft2 = Some(270.0);
+    });
+    assert_eq!(w.graph.version(&item).unwrap(), version, "unchanged row, unchanged node");
+    let uses2 = w.graph.edges_at(&item, Some(crate::kinds::STORY_USES)).unwrap();
+    assert_eq!(uses2.len(), 1);
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(read.seismic_building.items.len(), 2);
+    assert_eq!(read.seismic_building.items[0].surface.as_deref(), Some("roof"));
+    assert_eq!(read.seismic_building.items[1].area_ft2, Some(270.0));
+    assert!(w.graph.get(&super::criteria::stories_item_node(project, "i3")).unwrap().is_none(), "a removed row's node is gone");
+    // Removing the level removes its rows.
+    save_with(&w, &eng, project, |c| c.seismic_building.levels.clear());
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert!(read.seismic_building.levels.is_empty() && read.seismic_building.items.is_empty());
+    assert!(w.graph.get(&item).unwrap().is_none());
+}
+
+#[test]
 fn the_wind_building_sheet_saves_its_choices_and_publishes_cited_pressures() {
     use ses_criteria::{Block, RoofForm};
     let w = world();

@@ -42,7 +42,8 @@ pub use frame::{Adoption, Cite, Cited, Frame, criteria_site_is_utah, site_is_uta
 pub use wind_building::{WindBuildingSheet, WindMethod, evaluate_wind_building, wind_building};
 pub use wind_cc::{WindCcSheet, evaluate_wind_cc, wind_cc};
 pub use seismic_building::{
-    SeismicBuildingCriteria, SeismicBuildingSheet, WeightComponent, WeightPiece, evaluate_seismic_building,
+    ItemWeight, SeismicBuildingCriteria, SeismicBuildingSheet, StoryItem, StoryLevel, WeightComponent, WeightFrom, WeightPiece,
+    evaluate_seismic_building,
     seismic_building,
 };
 pub use sheet::{

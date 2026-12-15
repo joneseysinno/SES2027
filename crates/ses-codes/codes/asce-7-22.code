@@ -88,6 +88,9 @@ sym Wp Wp seismic.wp
 sym ka ka seismic.ka
 sym k k seismic.k
 sym pws p[sE] seismic.snow_psf
+sym pp p[part] load.partition
+sym pwp p[pE] seismic.partition_psf
+sym pwl p[LE] seismic.storage_psf
 sym F12 F[12.14] seismic.simplified_f
 sym stories N[st] building.stories
 sym Lf Lf seismic.lf
@@ -286,6 +289,8 @@ tab 4.3-1 | Minimum uniformly distributed and concentrated live loads
   row passenger_garage | 40
   row roof_ordinary | 20
   note balconies and decks: 1.5 times the occupancy served, not over 100 psf
+sec 4.3.2 | Provision for partitions ?
+  note partition load where partition locations can change, at least 15 psf, not required where live load exceeds 80 psf
 sec 4.4 | Concentrated live loads
 sec 4.5 | Loads on handrail, guardrail, grab bar and vehicle barrier systems
 sec 4.7 | Reduction in uniformly distributed live loads
@@ -633,6 +638,12 @@ sec 12.7.2 | Effective seismic weight ?
   expr pws = if(pf > 45, 0.15*pf, 0)
   golden pf=60 -> pws=9
   golden pf=40 -> pws=0
+  expr pwp = if(pp > 0, max(pp, 10), 0)
+  golden pp=15 -> pwp=15
+  golden pp=5 -> pwp=10
+  golden pp=0 -> pwp=0
+  expr pwl = 0.25*L
+  golden L=125 -> pwl=31.25
   change 15 percent of snow where pf exceeds 45 psf (was 20 percent over 30 psf), snow now strength level ?
   note snow part of W per square foot of roof; also 25 percent of storage live, partitions at least 10 psf, permanent equipment
 sec 12.8 | Equivalent lateral force procedure

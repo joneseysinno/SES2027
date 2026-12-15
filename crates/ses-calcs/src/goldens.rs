@@ -459,6 +459,40 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
                 c.seismic_building.use_simplified = simplified;
                 out.push(Case::new(name, to(c)));
             }
+            // The office story-weight spreadsheet's way: levels and component rows.
+            {
+                use ses_criteria::{StoryItem, StoryLevel, WeightFrom};
+                let mut c: DesignCriteria = serde_json::from_value(sdc_d()).unwrap();
+                c.surfaces = vec![
+                    surface("roof", SurfaceKind::Roof, 15.0),
+                    surface("floor", SurfaceKind::Floor, 12.0),
+                    surface("veneer", SurfaceKind::Wall, 30.0),
+                ];
+                c.snow.ground_snow_psf = 60.0;
+                let sb = &mut c.seismic_building;
+                sb.weight_from = WeightFrom::Stories;
+                sb.partitions_psf = Some(15.0);
+                sb.levels = vec![
+                    StoryLevel { id: "l1".into(), name: "Second floor".into(), elevation_ft: Some(10.0) },
+                    StoryLevel { id: "l2".into(), name: "Roof".into(), elevation_ft: Some(20.0) },
+                ];
+                let row = |id: &str, level: &str, surface: Option<&str>, psf: Option<f64>, area: f64| StoryItem {
+                    id: id.into(),
+                    level: level.into(),
+                    surface: surface.map(String::from),
+                    psf,
+                    area_ft2: Some(area),
+                    ..StoryItem::default()
+                };
+                sb.items = vec![
+                    row("i1", "l2", Some("roof"), None, 600.0),
+                    row("i2", "l2", Some("veneer"), None, 135.0),
+                    row("i3", "l2", None, Some(8.0), 40.0),
+                    row("i4", "l1", Some("floor"), None, 600.0),
+                    row("i5", "l1", Some("veneer"), None, 270.0),
+                ];
+                out.push(Case::new("story_table", to(c)));
+            }
         }
         "concrete.special_shearwall" => {
             use calc_concrete_lateral::{CoverCondition, LoadKind, SpecialWallInput, WallLoad};

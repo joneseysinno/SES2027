@@ -321,8 +321,20 @@ pub mod spaces {
     // A roof typed on the roof snow sheet (ADR 0073): its slope, shape,
     // thermal condition, exposure and surface. `criteria.roof` (criteria,
     // roof), `roof.follows` (roof, building part it reads blanks from).
-    // Allocated. Next free id: 67.
+    // Allocated.
     pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
+
+    // The seismic sheet's story table (ADR 0076): one node per level of a
+    // project (name, height above the base), content-addressed by
+    // (project, level id). `story.level` (level, project), attr `order`.
+    pub const STORY_LEVEL: SpaceDecl = SpaceDecl::new(67, "story_level");
+
+    // One row of the story table: an area of a component at a level.
+    // Content-addressed by (project, row id). `story.at` (item, level),
+    // attr `order`; `story.uses` (item, surface): the Building loads
+    // surface whose loads make its psf (none: the record's typed psf).
+    // Next free id: 69.
+    pub const STORY_ITEM: SpaceDecl = SpaceDecl::new(68, "story_item");
 }
 
 #[cfg(test)]

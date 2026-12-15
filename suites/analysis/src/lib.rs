@@ -95,6 +95,15 @@ pub mod kinds {
     /// site observation (role `observation`) - hazard grid (role `grid`):
     /// the library grid a fetched number was read from (ADR 0071).
     pub const OBSERVATION_READ: &str = "observation.read";
+    /// story level (role `level`) - project (role `project`), attr
+    /// `order`: a level of the seismic sheet's story table (ADR 0076).
+    pub const STORY_LEVEL: &str = "story.level";
+    /// story item (role `item`) - story level (role `level`), attr `order`:
+    /// the row's weight goes to that level.
+    pub const STORY_AT: &str = "story.at";
+    /// story item (role `item`) - surface (role `surface`): the Building
+    /// loads component whose loads make the row's psf.
+    pub const STORY_USES: &str = "story.uses";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

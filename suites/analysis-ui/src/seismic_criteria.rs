@@ -5,7 +5,7 @@
 
 use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
-use ses_criteria::{SurfaceKind, WeightComponent, evaluate_seismic_building};
+use ses_criteria::{SurfaceKind, WeightComponent, WeightFrom, evaluate_seismic_building};
 use ses_ui::{
     Banner, Button, Choice, Citation, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
     bump_generation, use_action, use_page_generation, use_project_scope, use_sheet,
@@ -13,6 +13,7 @@ use ses_ui::{
 use suite_analysis::dto::REVIEW_NOTICE;
 
 use super::criteria_save::use_project_criteria;
+use super::seismic_stories::StoryTable;
 use super::design_criteria::{
     SHEET_CSS, SheetPodView, project_picker, status_commands, use_history_restore,
 };
@@ -86,6 +87,23 @@ pub fn SeismicBuildingWorkbench() -> Element {
         .map(|s| s.levels.iter().map(|l| l.elevation_ft).collect())
         .unwrap_or_default();
     let on_commit = move |_| save.save_now();
+    let from_stories = sb.weight_from == WeightFrom::Stories;
+    let line_value = |key: &str| -> f64 {
+        sheet
+            .as_ref()
+            .and_then(|s| ses_criteria::seismic_building::line(s, key))
+            .and_then(|l| l.value)
+            .unwrap_or(0.0)
+    };
+    let snow_psf = line_value("seismic_building/snow");
+    let partition_psf = line_value("seismic_building/partitions");
+    let story_rows = sheet.as_ref().map(|s| s.items.clone()).unwrap_or_default();
+    let weight_choices = vec![
+        Choice::new("stories", "Story table (components × areas)")
+            .about("List each level and, under it, the Building loads components that weigh on it with the area of each. The sheet adds the 12.7.2 shares (roof snow, partitions, storage) and sums wx per level."),
+        Choice::new("building", "Drawn building (automatic)")
+            .about("Weights from the building drawn in Drafting: surface dead loads times plan areas, walls half a story up and down."),
+    ];
 
     rsx! {
         style { {SHEET_CSS} }
@@ -145,6 +163,36 @@ pub fn SeismicBuildingWorkbench() -> Element {
                             bump_generation(generation);
                         },
                     }
+                }
+            }
+            Pod { collapsible: true, stack: true, title: "Seismic weight",
+                Inputs {
+                    EngineerInput {
+                        label: "Seismic weight from",
+                        choice: Some(if from_stories { "stories" } else { "building" }.to_string()),
+                        choices: weight_choices.clone(),
+                        summary: "Where the effective seismic weight W and its split by level come from.",
+                        refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight")],
+                        uses: save.uses_choice("/seismic_building/weight_from", &weight_choices),
+                        on_choice: move |v: String| {
+                            save.edit(|cr| {
+                                cr.seismic_building.weight_from = if v == "stories" { WeightFrom::Stories } else { WeightFrom::Building };
+                            });
+                            bump_generation(generation);
+                            save.save_now();
+                        },
+                    }
+                    EngineerInput {
+                        label: "Partition load in floor design", unit: "psf", value: sb.partitions_psf, optional: true, placeholder: "none",
+                        summary: "Blank where floors are not designed for a partition load (homes, where the live load covers partitions). Entered: floors in W carry the larger of it and 10 psf.",
+                        refs: vec![Citation::new("ASCE 7", "12.7.2", "Effective seismic weight, item 2"), Citation::new("ASCE 7", "4.3.2", "Provision for partitions")],
+                        uses: save.uses("/seismic_building/partitions_psf"),
+                        on_value: move |v: Option<f64>| {
+                            save.edit(|cr| cr.seismic_building.partitions_psf = v);
+                            bump_generation(generation);
+                        },
+                    }
+                    if !from_stories {
                     EngineerInput {
                         label: "Floor dead load from",
                         choice: Some(sb.floor_surface.clone().unwrap_or_default()),
@@ -165,6 +213,10 @@ pub fn SeismicBuildingWorkbench() -> Element {
                             bump_generation(generation);
                         },
                     }
+                    }
+                }
+                if from_stories {
+                    StoryTable { save, generation, rows: story_rows.clone(), snow_psf, partition_psf }
                 }
             }
         }
@@ -182,6 +234,7 @@ pub fn SeismicBuildingWorkbench() -> Element {
                             }
                         }
                     }
+                    if !from_stories {
                     Pod { collapsible: true, stack: true, title: "Seismic weight",
                         Commands {
                             Button {
@@ -369,7 +422,8 @@ pub fn SeismicBuildingWorkbench() -> Element {
                             }
                         }
                     }
-                    for pod in s.pods.iter().filter(|p| p.id != "weight") {
+                    }
+                    for pod in s.pods.iter().filter(|p| p.id != "weight" || from_stories) {
                         Pod { collapsible: true, stack: true, key: "{pod.id}", title: pod.title.clone(),
                             SheetPodView { pod: pod.clone() }
                         }

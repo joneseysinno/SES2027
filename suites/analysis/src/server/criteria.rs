@@ -19,6 +19,10 @@ use super::AnalysisService;
 
 mod legacy;
 mod record;
+mod stories;
+
+#[cfg(test)]
+pub(crate) use stories::{item_node as stories_item_node, level_node as stories_level_node};
 
 pub use legacy::converters;
 
@@ -1131,6 +1135,13 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     let mut criteria = criteria_from_rec(rec, surfaces);
     criteria.building = load_blocks(graph, &node)?;
     criteria.roofs = load_roofs(graph, &node)?;
+    let surface_id = |n: &NodeRef| -> Option<String> {
+        let bytes = graph.get(n).ok()??;
+        Some(ses_ports::cbor::decode::<record::SurfaceBody>(&bytes).ok()?.view().id)
+    };
+    let (levels, items) = stories::load(graph, &project, &surface_id)?;
+    criteria.seismic_building.levels = levels;
+    criteria.seismic_building.items = items;
     // Picks are the project's own (`pick.of`), not the criteria record's.
     for p in ses_codes::picks::picks_of(graph, &project)? {
         if !p.by_default {
@@ -1663,10 +1674,11 @@ impl AnalysisService {
                             ops.push(Op::Delete { node: sid });
                         }
                     }
-                    self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
+                    let surface_nodes = self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
                     drop_roof_ops(self.graph.as_ref(), &old, &mut ops)?;
                     let follows =
                         roof_ops(self.graph.as_ref(), old, &body.criteria.roofs, &mut ops)?;
+                    ops.extend(stories::sync_ops(self.graph.as_ref(), project, &body.criteria.seismic_building, &surface_nodes)?);
                     drop_block_ops(self.graph.as_ref(), &old, &mut ops)?;
                     let (more, on) = self.value_ops_on(project, &body.criteria)?;
                     ops.extend(more);
@@ -1726,8 +1738,9 @@ impl AnalysisService {
             ],
         )));
 
-        self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
+        let surface_nodes = self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
         let follows = roof_ops(self.graph.as_ref(), node, &body.criteria.roofs, &mut ops)?;
+        ops.extend(stories::sync_ops(self.graph.as_ref(), project, &body.criteria.seismic_building, &surface_nodes)?);
         let (more, on) = self.value_ops_on(project, &body.criteria)?;
         ops.extend(more);
         save_building(
@@ -1913,15 +1926,17 @@ impl AnalysisService {
         Ok(root)
     }
 
-    /// Store each surface and link it to `node`.
+    /// Store each surface and link it to `node`. Answers each surface id's node.
     fn surface_ops(
         &self,
         node: NodeRef,
         surfaces: &[BuildingSurface],
         ops: &mut Vec<Op>,
-    ) -> SesResult<()> {
+    ) -> SesResult<std::collections::HashMap<String, NodeRef>> {
+        let mut nodes = std::collections::HashMap::new();
         for surface in surfaces {
             let sid = self.graph.alloc_node(spaces::ANALYSIS_SURFACE)?;
+            nodes.insert(surface.id.clone(), sid);
             let srec = SurfaceRec {
                 id: surface.id.clone(),
                 name: surface.name.clone(),
@@ -1941,7 +1956,7 @@ impl AnalysisService {
                 ],
             )));
         }
-        Ok(())
+        Ok(nodes)
     }
 
     pub(crate) fn load_criteria(&self, project: NodeRef) -> SesResult<DesignCriteria> {

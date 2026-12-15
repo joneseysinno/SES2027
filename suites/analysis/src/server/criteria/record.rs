@@ -84,7 +84,13 @@ impl CriteriaBody {
                 adoption: r.adoption,
                 soil: r.soil.clone(),
                 rain_ice: r.rain_ice.clone(),
-                seismic_building: r.seismic_building.clone(),
+                // The story table is graph nodes (`stories`), not record fields.
+                seismic_building: {
+                    let mut sb = r.seismic_building.clone();
+                    sb.levels.clear();
+                    sb.items.clear();
+                    sb
+                },
                 building_numbers: r.building_numbers.clone(),
             }),
         }
