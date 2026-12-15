@@ -1,4 +1,4 @@
-//! Accept and discard on the drawing itself (ADR 0080): where each find's
+//! Accept and discard on the drawing itself (ADR 0081): where each find's
 //! chip sits, which chips fold into one "N to check" badge, what is next
 //! to check, what a dragged box takes in, and which openings go with a
 //! wall. Plain geometry in the view's own frame (ft, y up), so the review

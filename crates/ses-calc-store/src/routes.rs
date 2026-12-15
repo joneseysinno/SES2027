@@ -37,6 +37,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/sheets/rule", get(sheet_rule).put(save_sheet_rule))
         .route("/nodes/{id}/covers", get(covers))
         .route("/nodes/{id}/alternates", get(get_alternates).put(set_alternates))
+        .route("/nodes/{id}/tries", get(get_tries).put(set_tries))
         .route("/projects/{id}/schedule", get(schedule))
         .route("/things/{id}/checks", get(checks_of))
         .with_state(store)
@@ -291,6 +292,24 @@ async fn set_alternates(
     Json(body): Json<SetAlternates>,
 ) -> Result<Json<AlternatesState>, SesError> {
     blocking(s, move |st| st.set_alternates(&p, id, body, expect)).await
+}
+
+async fn get_tries(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<TriesState>, SesError> {
+    blocking(s, move |st| st.tries(&p, id)).await
+}
+
+async fn set_tries(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SetTries>,
+) -> Result<Json<TriesState>, SesError> {
+    blocking(s, move |st| st.set_tries(&p, id, body, expect)).await
 }
 
 async fn schedule(

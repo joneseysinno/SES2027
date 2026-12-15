@@ -1,4 +1,4 @@
-# 0080 Accept and discard on the drawing; the right side shows the properties the graph needs
+# 0081 Accept and discard on the drawing; the right side shows the properties the graph needs
 
 Status: Proposed 2026-12-15
 Context: aj: "can we then put the accept and discard buttons on the drawing

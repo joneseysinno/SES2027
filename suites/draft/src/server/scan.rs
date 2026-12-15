@@ -494,7 +494,7 @@ impl DraftService {
                             // Where they disagree on a value the graph needs,
                             // the base sheet (the architect's plan, which
                             // sorts first) keeps its value and the other is
-                            // kept beside it (aj, 2026-12-15; ADR 0080).
+                            // kept beside it (aj, 2026-12-15; ADR 0081).
                             let also = view_words(ov);
                             for pr in &orec.props {
                                 match srec.props.iter().find(|x| x.key == pr.key) {

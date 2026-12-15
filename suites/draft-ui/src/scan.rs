@@ -248,7 +248,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut view_at = use_signal(|| 0usize);
     let mut picked = use_signal(|| None::<NodeRef>);
     let mut piece = use_signal(|| 0usize);
-    // Finds taken in by a dragged box, or picked with Shift (ADR 0080).
+    // Finds taken in by a dragged box, or picked with Shift (ADR 0081).
     let mut many = use_signal(Vec::<NodeRef>::new);
     let mut notes = use_signal(Vec::<String>::new);
     let mut sheets_on = use_signal(|| false);
@@ -332,7 +332,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         });
     };
     // Accept, discard or undo several at once, from the chips, the keys or
-    // the panel (ADR 0080).
+    // the panel (ADR 0081).
     let set_status = move |ids: Vec<NodeRef>, s: Status| {
         doc.edit(move |r: &mut ScanReview| {
             for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
@@ -1309,7 +1309,7 @@ fn PlanPicture(
     on_piece: EventHandler<usize>,
     on_move: EventHandler<(NodeRef, FindShape)>,
     on_pieces: EventHandler<(NodeRef, Vec<[f64; 4]>)>,
-    /// Finds taken in by a dragged box (ADR 0080).
+    /// Finds taken in by a dragged box (ADR 0081).
     many: Vec<NodeRef>,
     /// Accept, discard or undo from a chip.
     on_status: EventHandler<(Vec<NodeRef>, Status)>,
@@ -1505,7 +1505,7 @@ await fin;"#,
         format!("{what}{}", if dr.snapped { " (snapped)" } else { "" })
     });
     let handle_fill = "#fff";
-    // Accept and discard chips beside each find (ADR 0080): walls off
+    // Accept and discard chips beside each find (ADR 0081): walls off
     // their middle outside the building, outlines in their top-left
     // corner, openings only with their wall. Chips too close together fold
     // into a badge that selects them all.

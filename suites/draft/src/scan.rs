@@ -752,7 +752,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             let (l, t) = if runs_x { (b[2] - b[0], b[3] - b[1]) } else { (b[3] - b[1], b[2] - b[0]) };
             let stem = f.kind == "support/stem-wall";
             // A plate height a person typed (or a note gave) wins over the
-            // levels; then the levels; then the office default (ADR 0080).
+            // levels; then the levels; then the office default (ADR 0081).
             let plate = prop_ft(f, "plate_ft").filter(|h| *h > 1.0);
             let h = plate.or(read_height).unwrap_or(if stem { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
             storey_height = storey_height.max(h);
@@ -828,7 +828,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             made.push((f.id, id.clone()));
             things.push(thing(id, &f.kind, format!("{} {}", kind_word(&f.kind), f.key), &did, [b[2] - b[0], b[3] - b[1], WALL_HEIGHT], Some(place(&did, "top", [b[0], b[1]], 0.0, false)), p));
         }
-        // Decks (ADR 0080): an outline beside this storey's floor, carrying
+        // Decks (ADR 0081): an outline beside this storey's floor, carrying
         // its elevation and framing as values; set level with the floor.
         for (v, f) in all.iter().filter(|(_, f)| f.kind == "floor/deck") {
             let b = f.shape.bounds();
@@ -1064,7 +1064,7 @@ mod tests {
         FindShape::Line { a, b, width: w }
     }
 
-    /// Values from the properties panel reach the things (ADR 0080): a
+    /// Values from the properties panel reach the things (ADR 0081): a
     /// typed plate height stands the wall that tall, a typed footing depth
     /// makes the footing that deep, and a deck is built with its values.
     #[test]

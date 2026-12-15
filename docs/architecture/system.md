@@ -307,7 +307,7 @@ member), and lets walls be added and deleted by hand. ADR 0066 makes the
 structural sheets from what the takeoff built (the drawing), proposes beams
 where joists end with no wall under them, and lets a person draw joists,
 trusses, rafters and beams on a plan. ADR 0068 combines plans of one storey of
-one building, from one PDF or several, into one view (`scan::combine`). ADR 0080 moves accept and discard onto the drawing
+one building, from one PDF or several, into one view (`scan::combine`). ADR 0081 moves accept and discard onto the drawing
 (`scan::chips`) and turns the right side into the properties the graph
 needs, each marked typed, read, conflict or assumed (`scan::fields`).
 

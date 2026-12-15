@@ -87,10 +87,11 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
         let n = s.number(k);
         let t = s.title.as_str();
         let after = |p: &str| t.strip_prefix(p).map(str::trim);
-        if t == "Section" {
+        if t == "Span and bearing" {
+            add(&n, find("supports"));
+        } else if t == "Section" {
             add(&n, Some(view("section", "Section", section(i, Some(r)))));
         } else if t == "Uniform loads by case" {
-            add(&n, find("tributary"));
             add(&n, find("elevation"));
         } else if let Some(name) = after("Reactions,") {
             add(&n, combo(name).map(fbd));
@@ -107,7 +108,9 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
                 add(&n, Some(shear_picture(i, r, c)));
             }
         } else if t == "Bearing" {
-            add(&n, Some(bearing_picture(i, r)));
+            for (e, b) in r.bearings.iter().enumerate() {
+                add(&n, Some(bearing_picture(i, r, e, b)));
+            }
         } else if t == "Deflection" {
             add(&n, find("deflected"));
         }
@@ -125,8 +128,10 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     let right = r.reactions.iter().map(|x| format!("{} {}", short(&x.case), n0(x.right))).collect::<Vec<_>>().join(", ");
     key.push(("Reactions left (service)".into(), format!("{left} lb")));
     key.push(("Reactions right (service)".into(), format!("{right} lb")));
-    if r.bearing.jacks > 0 {
-        key.push(("Jack studs each end".into(), r.bearing.jacks.to_string()));
+    let g = &r.geometry;
+    key.insert(1, ("Opening / beam length / span".into(), format!("{} / {} / {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft)));
+    for b in &r.bearings {
+        key.push((format!("End {} bears on", b.end), b.on.clone()));
     }
     Work { steps, figures: figs, key }
 }
@@ -144,7 +149,7 @@ fn short(case: &str) -> &str {
 /// The top (compression) edge in plan: braced along its length, or held
 /// only at the points ℓu apart, with ℓe and what it gives.
 fn stability(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
-    let l = i.span_ft.max(0.5);
+    let l = r.geometry.span_ft.max(0.5);
     let s = l;
     let ts = 0.04 * s;
     let w = 0.04 * s;
@@ -177,12 +182,12 @@ fn stability(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
 /// The shear of the shear check's combination with the loads within d of
 /// each support face left out, and the zones they are left out of.
 fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View {
-    let l = i.span_ft.max(0.5);
+    let l = r.geometry.span_ft.max(0.5);
     let s = l;
     let ts = 0.05 * s;
     let dh = 0.16 * s;
-    let all = combo_stations(i, c.k, true).unwrap_or_default();
-    let cut = combo_stations(i, c.k, false).unwrap_or_default();
+    let all = combo_stations(i, r, c.k, true).unwrap_or_default();
+    let cut = combo_stations(i, r, c.k, false).unwrap_or_default();
     let vmax = all.iter().chain(cut.iter()).map(|p| p.v.abs()).fold(0.0, f64::max).max(1.0);
     let mut items = vec![Item::Line { a: [0.0, 0.0], b: [l, 0.0], stroke: Stroke::Outline }];
     if !all.is_empty() {
@@ -194,13 +199,13 @@ fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View 
     for w in cut.windows(2) {
         items.push(Item::Line { a: [w[0].x, dh * w[0].v / vmax], b: [w[1].x, dh * w[1].v / vmax], stroke: Stroke::Outline });
     }
-    let a = (i.bearing_in / 2.0 + r.section.d) / 12.0;
+    let a = (r.geometry.face_in[0].min(r.geometry.face_in[1]) + r.section.d) / 12.0;
     for (id, x0, x1) in [("end-left", 0.0, a.min(l / 2.0)), ("end-right", (l - a).max(l / 2.0), l)] {
         items.push(Item::Line { a: [x0, -1.15 * dh], b: [x0, 1.15 * dh], stroke: Stroke::Hidden });
         items.push(Item::Line { a: [x1, -1.15 * dh], b: [x1, 1.15 * dh], stroke: Stroke::Hidden });
         items.push(note(format!("{id}-t"), [(x0 + x1) / 2.0, -1.3 * dh], "≤ d", ts, Anchor::Middle));
     }
-    items.push(Item::Dim { id: "a".into(), a: [0.0, -1.15 * dh], b: [a.min(l), -1.15 * dh], offset: -0.12 * s, text: format!("ℓb/2 + d = {:.2} ft", a), input: None });
+    items.push(Item::Dim { id: "a".into(), a: [0.0, -1.15 * dh], b: [a.min(l), -1.15 * dh], offset: -0.12 * s, text: format!("to the face + d = {:.2} ft", a), input: None });
     items.push(note("v", [l / 2.0, 1.35 * dh], format!("V = {} lb with the ends left out ({}); outline: V with every load", n0(c.v_design), c.name), ts, Anchor::Middle));
     view(format!("shear-{}", c.name), format!("Shear, {}: loads within d of the support face left out (NDS 3.4.3.1)", c.name), Sketch { items, warnings: Vec::new() })
 }
@@ -208,19 +213,18 @@ fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View 
 /// One end of the beam on its support: the bearing provided, the length
 /// the reaction needs on the softer of the beam and the support, and the
 /// jack studs that give it.
-fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
-    let b = &r.bearing;
+fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult, e: usize, b: &ses_wood::beam::Bearing) -> View {
     let d = r.section.d;
-    let lb = i.bearing_in.max(0.5);
+    let lb = b.provided_in.max(0.5);
     let len = (lb * 3.0).max(b.required_in * 1.5).max(d * 1.2);
     let ts = 0.08 * d.max(lb);
     let sh = 1.2 * d; // height of the support drawn
     let mut items = vec![rect("beam-end", 0.0, 0.0, len, d, Fill::Structure)];
-    if b.jacks > 0 {
+    let studs = r.geometry.studs[e];
+    if i.ends()[e].on == ses_wood::beam::BearsOn::JackStuds && studs > 0 {
         // The provided bearing, as the 1.5 in studs it is made of.
-        let n = (lb / 1.5).round().max(1.0) as usize;
-        let w = lb / n as f64;
-        for k in 0..n {
+        let w = lb / studs as f64;
+        for k in 0..studs as usize {
             let x0 = k as f64 * w;
             items.push(rect(format!("jack-{k}"), x0, -sh, x0 + w, 0.0, Fill::Structure));
         }
@@ -230,10 +234,11 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
     // The length the reaction needs, from the end of the beam.
     items.push(Item::Line { a: [b.required_in, -0.3 * sh], b: [b.required_in, 1.15 * d], stroke: Stroke::Hidden });
     items.push(note("req", [b.required_in + 0.3 * ts, 1.2 * d], format!("ℓb needed = {:.2} in", b.required_in), ts, Anchor::Start));
-    items.push(Item::Dim { id: "provided".into(), a: [0.0, -sh], b: [lb, -sh], offset: -0.25 * d, text: format!("ℓb = {:.2} in provided", lb), input: Some("/bearing_in".into()) });
+    let path = if e == 0 || i.same_ends { "/left" } else { "/right" };
+    items.push(Item::Dim { id: "provided".into(), a: [0.0, -sh], b: [lb, -sh], offset: -0.25 * d, text: format!("ℓb = {:.2} in provided", lb), input: Some(format!("{path}/studs")) });
     items.push(Item::Arrow { id: "r".into(), at: [lb / 2.0, -sh - 0.55 * d], dir: [0.0, 0.5 * d], text: String::new(), input: None });
-    items.push(note("r-t", [lb + 0.5 * ts, -sh - 0.6 * d], format!("R = {} lb", n0(b.reaction)), ts, Anchor::Start));
-    let what = if b.jacks > 0 { format!("{} jack stud(s), 1.5 in each", b.jacks) } else { "support".to_string() };
+    items.push(note("r-t", [lb + 0.5 * ts, -sh - 0.6 * d], format!("R = {} lb ({})", n0(b.reaction), b.combo), ts, Anchor::Start));
+    let what = if b.jacks > 0 { format!("{} ({} needed)", b.on, b.jacks) } else { b.on.clone() };
     items.push(note("what", [lb + 0.5 * ts, -0.5 * sh], what, ts, Anchor::Start));
     items.push(Item::Key {
         id: "bearing".into(),
@@ -244,7 +249,7 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
             vec!["Governs (softer)".into(), n0(b.fc_perp)],
         ],
     });
-    view("bearing", "Bearing at the end: ℓb needed = R / (Fc⊥′ · b)", Sketch { items, warnings: Vec::new() })
+    view(format!("bearing-{}", b.end), format!("Bearing at end {}: ℓb needed = R / (Fc⊥′ · b)", b.end), Sketch { items, warnings: Vec::new() })
 }
 
 #[cfg(test)]
@@ -256,7 +261,18 @@ mod tests {
     #[test]
     fn every_step_has_a_picture_and_numbers() {
         let mut i = WoodBeamInput::default();
-        i.point_loads.push(ses_wood::beam::PointLoad { label: "Post".into(), x_ft: 4.0, dead: 800.0, live: 1200.0, ..Default::default() });
+        i.loads.push(ses_calc::loads::TypedLoad {
+            label: "Roof".into(),
+            width_ft: 12.0,
+            cases: vec![ses_calc::loads::CaseAmount::new("dead", 15.0, "psf"), ses_calc::loads::CaseAmount::new("snow", 30.0, "psf")],
+            ..Default::default()
+        });
+        i.loads.push(ses_calc::loads::TypedLoad {
+            label: "Post".into(),
+            x_ft: Some(4.0),
+            cases: vec![ses_calc::loads::CaseAmount::new("dead", 800.0, "lb"), ses_calc::loads::CaseAmount::new("live", 1200.0, "lb")],
+            ..Default::default()
+        });
         i.unbraced_ft = 4.0;
         let v = serde_json::to_value(&i).unwrap();
         let out = WoodBeamCalc.evaluate(ses_calc::Inputs::new(&v, &Default::default())).unwrap();

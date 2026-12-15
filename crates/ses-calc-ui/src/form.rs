@@ -216,6 +216,13 @@ pub fn CalcForm(
             .filter(|i| i.applies(&value) && (more() || !i.advanced))
             .cloned()
             .collect();
+        // Rarely changed inputs sit in a "More" pod inside their own pod,
+        // collapsed (aj, 2026-12-15).
+        let advanced: Vec<InputSpec> = if more() {
+            Vec::new()
+        } else {
+            schema.in_group(&g.id).filter(|i| i.applies(&value) && i.advanced).cloned().collect()
+        };
         let picture = g
             .view
             .as_ref()
@@ -223,7 +230,7 @@ pub fn CalcForm(
             .cloned();
         let mut extra_els: Vec<Element> = extra.into_iter().collect();
         extra_els.extend(extras.iter().filter(|(id, _)| *id == g.id).map(|(_, e)| e.clone()));
-        if rows.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() {
+        if rows.is_empty() && advanced.is_empty() && picture.is_none() && nested.is_empty() && extra_els.is_empty() {
             return rsx! {};
         }
         let chips: Vec<(Governing, bool)> = schema
@@ -285,6 +292,33 @@ pub fn CalcForm(
                     }
                 }
                 }
+                if !advanced.is_empty() {
+                    Pod {
+                        key: "{g.id}-more",
+                        collapsible: true,
+                        stack: true,
+                        closed: true,
+                        title: format!("More ({})", advanced.len()),
+                        Inputs {
+                        for spec in advanced {
+                            InputRow {
+                                key: "{spec.path}",
+                                spec: spec.clone(),
+                                value: value.pointer(&spec.path).cloned().unwrap_or(Value::Null),
+                                problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
+                                metric: metric_units(),
+                                locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
+                                uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
+                                lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                                usage: input_use(&schema, &spec, &steps, &governing, &views),
+                                on_hover: move |p: Option<String>| hovered.set(p),
+                                on_focus: move |p: String| focused.set(Some(p)),
+                                on_edit: move |e| on_edit.call(e),
+                            }
+                        }
+                        }
+                    }
+                }
                 for el in nested {
                     {el}
                 }
@@ -329,12 +363,12 @@ pub fn CalcForm(
             for el in rendered {
                 {el}
             }
-            if hidden_advanced > 0 {
+            if hidden_advanced > 0 && more() {
                 button {
                     class: "btn small cf-more",
                     r#type: "button",
-                    onclick: move |_| more.toggle(),
-                    if more() { "Fewer inputs" } else { "More inputs ({hidden_advanced})" }
+                    onclick: move |_| more.set(false),
+                    "Fold the rarely changed inputs back into More"
                 }
             }
         }

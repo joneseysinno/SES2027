@@ -1,4 +1,4 @@
-//! The right side of the review (ADR 0080): the properties the graph needs
+//! The right side of the review (ADR 0081): the properties the graph needs
 //! from what is selected on the drawing, each with where it came from, and
 //! a short list of what is left to check. Accepting and discarding happen
 //! on the drawing; the panel says what the find is.

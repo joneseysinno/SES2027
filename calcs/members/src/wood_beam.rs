@@ -1,6 +1,8 @@
-//! Wood beam and header: one simple span, NDS (ASD). Built-up 2x plies,
-//! glulam, or SCL; tributary floor and roof loads, a wall above, point and
-//! partial loads by case. Math is [`ses_wood::beam::check_beam`].
+//! Wood beam and header: one simple span, NDS (ASD). The engineer enters
+//! the opening, what each end bears on, and one list of loads (area, line,
+//! partial or point, by case); the sizing table checks every section of the
+//! families ticked and the sheet follows the lightest that passes until one
+//! is kept. Math is [`ses_wood::beam::check_beam`].
 //!
 //! A header in a wood wall is this check (building types: the `$header`
 //! role is `checked-by wood.beam`).
@@ -11,11 +13,14 @@ mod work;
 pub use describe::{GOVERNING, diagrams, elevation, free_body, schema, section, views};
 pub use work::{work_of, work_steps};
 use serde_json::{Value, json};
-use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
+use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_wood::beam::{
-    MemberKind, SectionPick, SizeOption, WoodBeamInput, WoodBeamResult, check_beam, size_options,
+    BearsOn, EndSupport, MemberKind, SectionPick, SizeOption, SizeTry, SpanRule, WoodBeamInput,
+    WoodBeamResult, check_beam, size_options, suggested,
 };
+
+mod migrate;
 
 pub const ID: &str = "wood.beam";
 
@@ -39,14 +44,6 @@ pub fn choice_of(input: &WoodBeamInput, pick: &SectionPick) -> Value {
     }
     Value::Object(out)
 }
-
-const LINKS: &[LinkField] = &[
-    LinkField::new("/floor_dead_psf", "Floor dead", "load.dead", "psf"),
-    LinkField::new("/floor_live_psf", "Floor live", "load.live", "psf"),
-    LinkField::new("/roof_dead_psf", "Roof dead", "load.dead", "psf").manual(),
-    LinkField::new("/roof_snow_psf", "Roof snow", "load.snow", "psf"),
-    LinkField::new("/roof_live_psf", "Roof live", "load.roof_live", "psf"),
-];
 
 pub struct WoodBeamCalc;
 
@@ -76,7 +73,14 @@ impl Method for WoodBeamCalc {
         // combination that governs bending), the loads step names what each
         // strip carries, each combination records its load factors, and the
         // detailed results draw every step (ADR 0078).
-        MethodVersion::new(4, 0, 0)
+        // 5.0.0 (2026-12-15): the engineer enters the clear opening and
+        // what each end bears on (jack studs by count or Auto, a post, a
+        // plate, a wall, a hanger); the span is centre to centre of the
+        // bearing provided. One load list replaces the floor, roof and wall
+        // fields, the strips, and the partial and point tables. `kept` says
+        // the engineer picked the section (old sheets: yes). Migrated sheets
+        // check to the same numbers (ADR 0080).
+        MethodVersion::new(5, 0, 0)
     }
 
     /// The larger end reaction by case, unfactored, for the post, trimmer
@@ -94,8 +98,8 @@ impl Method for WoodBeamCalc {
         PORTS
     }
 
-    fn links(&self) -> &'static [LinkField] {
-        LINKS
+    fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
+        Ok(if from.major < 5 { migrate::to_v5(input) } else { input })
     }
 
     fn blank(&self) -> Value {
@@ -164,65 +168,5 @@ fn refresh_beam_loads(input: &mut WoodBeamInput, inputs: &Inputs<'_>) {
         .bound
         .get("diaphragms")
         .or(inputs.bound.get("diaphragm"));
-    if let Some(strips) = input.strips.as_mut() {
-        ses_criteria::loads::refresh_loads(strips, &criteria, docs);
-    }
-    for load in &mut input.point_loads {
-        refresh_case_row(
-            &mut load.label,
-            &load.source,
-            &load.surface_id,
-            &load.diaphragm_id,
-            &load.line,
-            load.width_ft,
-            &mut load.cases,
-            &criteria,
-            docs,
-        );
-    }
-    for load in &mut input.line_loads {
-        refresh_case_row(
-            &mut load.label,
-            &load.source,
-            &load.surface_id,
-            &load.diaphragm_id,
-            &load.line,
-            load.width_ft,
-            &mut load.cases,
-            &criteria,
-            docs,
-        );
-    }
-}
-
-fn refresh_case_row(
-    label: &mut String,
-    source: &str,
-    surface_id: &str,
-    diaphragm_id: &str,
-    line: &str,
-    width_ft: f64,
-    cases: &mut Vec<ses_calc::loads::CaseAmount>,
-    criteria: &ses_criteria::DesignCriteria,
-    docs: Option<&Value>,
-) {
-    if source != ses_calc::loads::source_building() && source != ses_calc::loads::source_diaphragm()
-    {
-        return;
-    }
-    let mut typed = ses_calc::loads::TypedLoad {
-        label: label.clone(),
-        source: source.to_string(),
-        surface_id: surface_id.to_string(),
-        diaphragm_id: diaphragm_id.to_string(),
-        line: line.to_string(),
-        width_ft,
-        cases: cases.clone(),
-        ..ses_calc::loads::TypedLoad::default()
-    };
-    ses_criteria::loads::refresh_loads(std::slice::from_mut(&mut typed), criteria, docs);
-    if label.is_empty() {
-        *label = typed.label;
-    }
-    *cases = typed.cases;
+    ses_criteria::loads::refresh_loads(&mut input.loads, &criteria, docs);
 }

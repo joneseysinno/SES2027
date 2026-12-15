@@ -1,41 +1,94 @@
 {
   "method": "wood.beam",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "asce7": "asce-7-22",
-    "bearing_in": 3.0,
     "depth_in": 11.875,
-    "floor_dead_psf": 15.0,
-    "floor_live_psf": 40.0,
-    "floor_trib_ft": 7.0,
     "glulam": "24F-V4",
     "grade": "No2",
     "grading": "visual",
     "incised": false,
-    "line_loads": [],
+    "kept": true,
+    "left": {
+      "length_in": 3.5,
+      "on": "jack_studs",
+      "species": "Spf",
+      "studs": 2.0
+    },
     "live_limit": 360.0,
+    "loads": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "live",
+            "unit": "psf",
+            "value": 40.0
+          }
+        ],
+        "label": "Floor",
+        "width_ft": 7.0
+      },
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "snow",
+            "unit": "psf",
+            "value": 30.0
+          },
+          {
+            "load": "roof_live",
+            "unit": "psf",
+            "value": 20.0
+          }
+        ],
+        "label": "Roof",
+        "width_ft": 14.0
+      },
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "plf",
+            "value": 100.0
+          }
+        ],
+        "label": "Wall"
+      }
+    ],
+    "max_depth_in": 0.0,
     "max_width_in": 0.0,
     "member": "sawn",
     "msr": "2100f-1.8E",
     "nominal": "N2x10",
+    "opening_ft": 7.75,
     "plies": 3.0,
     "ply_width_in": 1.75,
-    "point_loads": [],
     "repetitive": false,
-    "roof_dead_psf": 15.0,
-    "roof_live_psf": 20.0,
-    "roof_snow_psf": 30.0,
-    "roof_trib_ft": 14.0,
+    "right": {
+      "length_in": 3.5,
+      "on": "jack_studs",
+      "species": "Spf",
+      "studs": 0.0
+    },
+    "same_ends": true,
     "scl": "wy-tj-9020-2024/Microllam-2.0E",
     "self_weight": true,
-    "span_ft": 8.0,
+    "span_rule": "center_of_bearing",
     "species": "SouthernPine",
-    "support": "spf_studs",
     "timber": "6x12",
     "total_basis": "dead_plus_live",
     "total_limit": 240.0,
     "unbraced_ft": 0.0,
-    "wall_plf": 100.0,
     "wet": false,
     "width_in": 3.5
   },
@@ -43,14 +96,43 @@
   "outcome": {
     "result": {
       "bearing": {
+        "combo": "D + 0.75L + 0.525S",
+        "end": "B",
         "fc_perp": 425.0,
         "fc_perp_beam": 565.0,
         "fc_perp_support": 425.0,
         "jacks": 2,
+        "on": "2 SPF jack stud(s)",
         "provided_in": 3.0,
         "reaction": 3422.46875,
         "required_in": 1.7895261437908496
       },
+      "bearings": [
+        {
+          "combo": "D + 0.75L + 0.525S",
+          "end": "A",
+          "fc_perp": 425.0,
+          "fc_perp_beam": 565.0,
+          "fc_perp_support": 425.0,
+          "jacks": 2,
+          "on": "2 SPF jack stud(s)",
+          "provided_in": 3.0,
+          "reaction": 3422.46875,
+          "required_in": 1.7895261437908496
+        },
+        {
+          "combo": "D + 0.75L + 0.525S",
+          "end": "B",
+          "fc_perp": 425.0,
+          "fc_perp_beam": 565.0,
+          "fc_perp_support": 425.0,
+          "jacks": 2,
+          "on": "2 SPF jack stud(s)",
+          "provided_in": 3.0,
+          "reaction": 3422.46875,
+          "required_in": 1.7895261437908496
+        }
+      ],
       "combos": [
         {
           "bending_ratio": 0.883288694099505,
@@ -489,6 +571,23 @@
         "kcr": 1.5,
         "le_in": 0.0,
         "rb": 0.0
+      },
+      "geometry": {
+        "beam_length_ft": 8.25,
+        "bearing_in": [
+          3.0,
+          3.0
+        ],
+        "face_in": [
+          1.5,
+          1.5
+        ],
+        "opening_ft": 7.75,
+        "span_ft": 8.0,
+        "studs": [
+          2,
+          2
+        ]
       },
       "governing_combo": "D + 0.75L + 0.525S",
       "items": [
@@ -1669,15 +1768,28 @@
       ],
       "steps": [
         {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.2.1",
+              "title": "Span of bending members"
+            }
+          ],
+          "formula": "L = opening + ℓb,A/2 + ℓb,B/2;  beam = opening + ℓb,A + ℓb,B",
+          "result": "L = 8.000 ft (centre to centre of bearing);  beam length = 8.250 ft (8' 3\")",
+          "subst": "opening = 7.75 ft;  ℓb,A = 2 × 1.5 = 3 in;  ℓb,B = 2 × 1.5 = 3 in",
+          "title": "Span and bearing"
+        },
+        {
           "formula": "A = b·d;  S = b·d²/6;  I = b·d³/12",
           "result": "A = 41.62 in², S = 64.2 in³, I = 296.8 in⁴, self-weight 10.1 plf",
           "subst": "b = 4.500 in, d = 9.250 in",
           "title": "Section"
         },
         {
-          "formula": "w = trib × psf (+ wall, self-weight for dead)",
+          "formula": "w = LW × psf, or plf as entered (+ self-weight for dead)",
           "result": "D 425 plf, L 280 plf, S 420 plf, Lr 280 plf",
-          "subst": "D = 7×15 + 14×15 + 100 wall + 10.1 self;  L = 7×40;  S = 14×30;  Lr = 14×20",
+          "subst": "Floor: D 7×15, L 7×40;  Roof: D 14×15, S 14×30, Lr 14×20;  Wall: D 100;  self-weight D 10.1",
           "title": "Uniform loads by case"
         },
         {
@@ -1777,8 +1889,8 @@
             }
           ],
           "formula": "ℓb,req = R / (Fc⊥′ · b);  Fc⊥′ = Fc⊥·CM·Ct·Cb, Cb = 1 at a member end",
-          "result": "ℓb,req = 1.79 in ≤ 3.00 in provided;  2 jack stud(s) of 1.5 in each end",
-          "subst": "R = 3,422 lb;  Fc⊥′ beam = 565 psi, SPF studs/plate = 425 psi",
+          "result": "A: R = 3,422 lb (D + 0.75L + 0.525S) → ℓb,req = 1.79 in ≤ 3.00 in provided, 2 jack stud(s) needed;  B: R = 3,422 lb (D + 0.75L + 0.525S) → ℓb,req = 1.79 in ≤ 3.00 in provided, 2 jack stud(s) needed",
+          "subst": "Fc⊥′ beam = 565 psi;  end A on 2 SPF jack stud(s) = 425 psi;  end B on 2 SPF jack stud(s) = 425 psi",
           "title": "Bearing"
         },
         {

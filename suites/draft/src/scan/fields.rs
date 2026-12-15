@@ -1,4 +1,4 @@
-//! The properties panel (ADR 0080): which values the graph needs from each
+//! The properties panel (ADR 0081): which values the graph needs from each
 //! kind of find, and where each value came from. A value a person typed is
 //! kept in the find's pick (`FindPick::set`) and wins; else what the
 //! drawings said; else the office default, marked assumed. Where two sheets
