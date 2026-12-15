@@ -329,6 +329,13 @@ impl Seg {
     }
 }
 
+/// A view title that names a plan: "MAIN FLOOR PLAN", or a structural
+/// set's "ROOF FRAMING" and "LOFT FRAMING" with no PLAN in them.
+fn is_plan_title(t: &str) -> bool {
+    let u = t.to_ascii_uppercase();
+    u.contains("PLAN") || (u.contains("FRAMING") && u.split_whitespace().count() <= 6)
+}
+
 /// Read every plan view on the sheet.
 pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
     let walls: Vec<Seg> = sheet.segments(|l| layers.is_wall(l)).map(|(a, b, _)| Seg { a, b }).filter(|s| s.len() > 0.5).collect();
@@ -349,7 +356,7 @@ pub fn plans(sheet: &Sheet, layers: &Layers) -> Vec<PlanView> {
             .find_map(|s| parse_scale(&s.text).map(|k| (s.text.clone(), k)))
     };
     let titles: Vec<(&crate::pdf::Text, Option<(String, f64)>)> =
-        sheet.texts.iter().filter(|t| t.text.to_ascii_uppercase().contains("PLAN") && t.size >= 12.0).map(|t| (t, scale_under(t))).collect();
+        sheet.texts.iter().filter(|t| is_plan_title(&t.text) && t.size >= 12.0).map(|t| (t, scale_under(t))).collect();
     let scaled = titles.iter().any(|(_, s)| s.is_some());
     let mut out = Vec::new();
     for g in groups {

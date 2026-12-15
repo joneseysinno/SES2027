@@ -760,6 +760,9 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                 ("what".into(), rwhat.clone()),
                 ("eave_ft".into(), num(eave)),
                 ("rake_ft".into(), num(rake)),
+                // Which way it climbs to the ridge: the first bay up toward
+                // its far side, the second toward its near side.
+                ("rise".into(), if i == 0 { "+".into() } else { "-".into() }),
             ],
             plan: "roof".into(),
         });

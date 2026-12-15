@@ -899,6 +899,60 @@ fn thinnest(half: &[Length; 3]) -> usize {
     (0..3).min_by_key(|k| half[*k].quanta()).unwrap_or(1)
 }
 
+/// A bay of joists, trusses or rafters drawn member by member (ADR 0065):
+/// one 1 3/4" wide member every `spacing_in` across the bay, each running
+/// the bay's `span` way, as deep as the bay. A roof bay with a `pitch` and
+/// the side it `rise`s to (`+`: toward its far edge) tilts each member up
+/// from the eave, so the roof shows its slope.
+fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<Vec<Piece>> {
+    let spacing = props.get("spacing_in")?.parse::<f64>().ok().filter(|s| *s >= 4.0)?;
+    let along_x = props.get("span")? == "x";
+    let q = half.map(|h| h.quanta() as f64 * 2.0);
+    let per_ft = ses_units::length::Q_PER_FT as f64;
+    let (lk, ak) = if along_x { (0, 1) } else { (1, 0) };
+    let w = 1.75 / 12.0 * per_ft;
+    if q[ak] < w || q[lk] <= 0.0 || q[2] <= 0.0 {
+        return None;
+    }
+    let step = spacing / 12.0 * per_ft;
+    let n = (((q[ak] - w) / step).floor() as usize + 1).min(400);
+    let pitch = props.get("pitch").and_then(|v| v.parse::<f64>().ok()).filter(|p| *p > 0.0);
+    let up = props.get("rise").map(String::as_str);
+    let theta = match (pitch, up) {
+        (Some(p), Some("+")) => (p / 12.0).atan(),
+        (Some(p), Some("-")) => -(p / 12.0).atan(),
+        _ => 0.0,
+    };
+    let rot = if theta == 0.0 {
+        DQuat::IDENTITY
+    } else if along_x {
+        DQuat::from_rotation_y(-theta)
+    } else {
+        DQuat::from_rotation_x(theta)
+    };
+    let rise = q[lk] / 2.0 * theta.abs().tan();
+    let mut out = Vec::with_capacity(n + 1);
+    let mut place = |c: f64| {
+        let mut h = [0.0; 3];
+        h[lk] = q[lk] / 2.0 / theta.cos();
+        h[ak] = w / 2.0;
+        h[2] = q[2] / 2.0;
+        let mut at = [0.0; 3];
+        at[lk] = q[lk] / 2.0;
+        at[ak] = c;
+        at[2] = q[2] / 2.0 + rise;
+        out.push(Piece::add(Prim::Box { half: h.map(|v| Length::from_quanta(v.round() as i64)) }, Frame::new(rot, LVec3::from_q(DVec3::new(at[0], at[1], at[2])))));
+    };
+    for i in 0..n {
+        place(w / 2.0 + i as f64 * step);
+    }
+    // The last member on the far edge, unless the spacing put one there.
+    if q[ak] - w / 2.0 - (w / 2.0 + (n - 1) as f64 * step) > w {
+        place(q[ak] - w / 2.0);
+    }
+    Some(out)
+}
+
 pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::ThingId, library: &ses_system::Library) -> Scene {
     let solved = ses_system::solve(model, library);
     let mut nodes = Vec::new();
@@ -947,6 +1001,8 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
             let mut h = half;
             h[k] = Length::from_quanta(PANE_Q);
             vec![Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
+        } else if let Some(members) = member_pieces(&t.props, half) {
+            members
         } else {
             vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
         };
@@ -988,7 +1044,7 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
             pieces,
         });
         let mut facts: Vec<(String, String)> = vec![("kind".into(), kind.to_string())];
-        for k in ["scan.key", "scan.sheet", "bearing", "shear", "line", "head_ft", "sill_ft", "elev_ft"] {
+        for k in ["scan.key", "scan.sheet", "bearing", "shear", "line", "head_ft", "sill_ft", "elev_ft", "pitch", "spacing_in", "depth_in", "what"] {
             if let Some(v) = t.props.get(k) {
                 facts.push((k.into(), v.clone()));
             }

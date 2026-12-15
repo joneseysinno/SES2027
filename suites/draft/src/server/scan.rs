@@ -729,7 +729,9 @@ impl DraftService {
                         kind: self.kind_of(f, kinds::IS, &paths)?,
                         shape: r.shape(),
                         host: self.others(f, kinds::IN, "find", "host")?.first().map(|(h, _)| *h),
-                        props: r.props.iter().map(|p| (p.key.clone(), p.value.clone())).collect(),
+                        // What a person set (pieces, pitches, overhangs)
+                        // after what was read, so it wins.
+                        props: r.props.iter().map(|p| (p.key.clone(), p.value.clone())).chain(r.set_values()).collect(),
                         made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).filter(|t| exists(t.as_str())),
                         roles: roles.get(&f).map(|r| r.0).or(r.roles.map(Roles::from_code)),
                     });
@@ -945,10 +947,22 @@ impl DraftService {
                 format!("{pre}{n}")
             }
             None => {
-                let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix("OP").and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
-                format!("OP{n}")
+                // A wall added by hand is WN1, WN2 (new walls); anything
+                // else OP1, OP2.
+                let pre = if add.kind == "wall" || add.kind == "support/stem-wall" { "WN" } else { "OP" };
+                let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix(pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
+                format!("{pre}{n}")
             }
         };
+        let mut props = vec![Prop { key: "added".into(), value: "true".into() }];
+        if let FindShape::Line { a, b, width } = &add.shape
+            && add.host.is_none()
+        {
+            let thk = (width * 12.0 * 100.0).round() / 100.0;
+            props.push(Prop { key: "thickness_in".into(), value: format!("{thk}") });
+            props.push(Prop { key: "length_ft".into(), value: format!("{:.2}", ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt()) });
+            props.push(Prop { key: "exterior".into(), value: "false".into() });
+        }
         let (shape, numbers) = shape_numbers(&add.shape);
         let fnode = self.graph.alloc_node(spaces::SCAN_FIND)?;
         let rec = FindRec {
@@ -957,7 +971,7 @@ impl DraftService {
             why: "Added by hand.".into(),
             shape,
             numbers,
-            props: vec![Prop { key: "added".into(), value: "true".into() }],
+            props,
             status: Status::Confirmed.code(),
             roles: None,
             moved: None,

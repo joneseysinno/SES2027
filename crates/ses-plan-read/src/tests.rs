@@ -159,3 +159,26 @@ fn wall_finds_name_their_layer_and_line_weight() {
     assert!(w.props.contains(&("layer".into(), "(none)".into())));
     assert!(w.props.contains(&("line_weight_pt".into(), "0.50".into())));
 }
+
+/// AutoCAD LT writes a page's drawing as several streams listed in an array
+/// the page points to (`/Contents 2 0 R`, `2 0 obj [3 0 R 4 0 R]`); the
+/// page reads the same as with one stream.
+#[test]
+fn a_page_drawn_in_several_streams_reads_whole() {
+    use lopdf::{Document, Object, Stream, dictionary};
+    let one = read_page(&sheet(), 1).unwrap();
+    let mut doc = Document::load_mem(&sheet()).unwrap();
+    let page = *doc.get_pages().get(&1).unwrap();
+    let content = doc.get_page_content(page).unwrap();
+    let cut = content.iter().position(|b| *b == b'\n').unwrap() + 1;
+    let (a, b) = content.split_at(cut);
+    let sa = doc.add_object(Stream::new(dictionary! {}, a.to_vec()));
+    let sb = doc.add_object(Stream::new(dictionary! {}, b.to_vec()));
+    let list = doc.add_object(Object::Array(vec![sa.into(), sb.into()]));
+    doc.get_object_mut(page).unwrap().as_dict_mut().unwrap().set("Contents", list);
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let two = read_page(&bytes, 1).unwrap();
+    assert_eq!(two.strokes.len(), one.strokes.len());
+    assert_eq!(two.texts.len(), one.texts.len());
+}
