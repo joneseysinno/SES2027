@@ -6,7 +6,7 @@ use ses_concrete::rebar::Bar;
 use ses_concrete::wall::{
     BarAt, Cantilever, ConcreteSlice, LintelStm, LintelStmInput, OpeningForces, PierForce,
     RectOpening, SectionStrength, ShearInput, demand_ratio, finite, lintel_stm, net_wall,
-    opening_forces, section_at, shear_report, solid_elevation,
+    opening_forces_with, section_at, shear_report, solid_elevation,
 };
 
 use super::{LoadKind, LoadSource, SpecialWallInput, count};
@@ -193,7 +193,8 @@ pub fn loads(input: &SpecialWallInput, diaphragm: Option<&Value>) -> Result<Load
             w_seis: cs_w_lb,
             y_cg: net.y_cg,
         };
-        let cut = opening_forces(lw, input.tw_in, hw, &rects, &diagram)?;
+        let coupled = input.lintel_role == super::LintelRole::Coupling;
+        let cut = opening_forces_with(lw, input.tw_in, hw, &rects, &diagram, coupled)?;
         let (vu_lb, mu_lb_in) = diagram.at(y_station);
         let name = if forces.is_empty() && cs_w_lb <= 0.0 {
             "No lateral load".to_string()
@@ -389,6 +390,8 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
                 "Taller than twice its length (h/ℓ = {hl:.2}) but ℓ/tw = {:.1} > 6, so it is a wall segment and follows the wall rules (two curtains, 18.10.2.2). Shear is shared by pier length; the end moment is the pier shear times half the band height.",
                 length / tw
             )
+        } else if input.lintel_role == super::LintelRole::Gravity {
+            "Lintels are not in the lateral system, so this pier, with the wall above it, is its own cantilever: shear and the whole moment at the foot of the band are shared by pier length, and there is no push-pull couple.".into()
         } else {
             "Shear is shared by pier length. The end moment is the pier shear times half the band height; the rest of the overturning is the axial couple.".into()
         };
@@ -491,9 +494,13 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
                 0.0
             }),
             vu: vu_lintel,
-            seismic: true,
+            seismic: lintel.coupling,
         });
-        let mut note = lintel_note(&stm);
+        let mut note = if lintel.coupling {
+            lintel_note(&stm)
+        } else {
+            "Not counted in the lateral system (input): a lintel for gravity only, so 18.10.7 does not apply and the strut-and-tie model uses the ordinary 0.85 f′c strut and fy ties. It still rides along as the wall drifts (18.14): it will crack at its ends in a large earthquake, which is the point of leaving it out. The piers beside it take the whole overturning.".to_string()
+        };
         if vg_alone > 1e-6 || vg > 1e-6 {
             note.push_str(&format!(
                 " Point loads over the opening add {:.1} kip end shear with the {} case ({:.1} kip-ft simple-span moment) and {:.1} kip alone ({:.1} kip-ft); the model uses Vu = {:.1} kip.",
@@ -513,7 +520,7 @@ fn case_segments(input: &SpecialWallInput, case: &LoadCase) -> Vec<CheckedSegmen
         segments.push(CheckedSegment {
             name,
             role: "lintel".into(),
-            shape: "coupling beam".into(),
+            shape: if lintel.coupling { "coupling beam" } else { "gravity lintel" }.into(),
             case: case.name.clone(),
             length_in: lintel.depth,
             vu_kips: vu_lintel / 1000.0,

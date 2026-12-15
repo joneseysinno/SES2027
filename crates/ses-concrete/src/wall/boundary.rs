@@ -169,12 +169,12 @@ pub fn ordinary_tie_spacing(fy: f64, db: f64, near: bool) -> f64 {
 
 pub fn boundary_report(i: BoundaryInput<'_>) -> BoundaryReport {
     let c_start = if i.section.from_start.equilibrated {
-        i.section.from_start.c
+        i.section.from_start.c_nominal
     } else {
         0.0
     };
     let c_end = if i.section.from_end.equilibrated {
-        i.section.from_end.c
+        i.section.from_end.c_nominal
     } else {
         0.0
     };

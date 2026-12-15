@@ -495,6 +495,8 @@ sec 18.10.7.3 | Other coupling beams ?
 sec 18.10.8 | Wall piers ?
   note a pier has hw/lw at least 2 and lw/b at most 6; shorter or stockier segments are walls. A vertical wall segment whose height over length is at least 2. This sheet names the shape. The column-like ties of a wall pier are not designed here
 
+sec 18.14 | Members not designated as part of the seismic-force-resisting system ?
+  note members not counted in the lateral system must still carry their gravity loads at the design displacement; 18.14.3 sets their detailing by the forces induced at that displacement
 ch 19 | Concrete: design and durability requirements
 sec 19.2 | Concrete design properties
 sec 19.2.1 | Specified compressive strength

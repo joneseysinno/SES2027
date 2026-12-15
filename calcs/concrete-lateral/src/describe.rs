@@ -131,6 +131,18 @@ pub fn schema() -> Schema {
         .help("Windows and doors. A wall with many openings is a set of piers and lintels; the sheet checks each.")
         .code(aci("18.10.7", "Coupling beams"))
         .code(aci("18.10.8", "Wall piers")),
+        choice(
+            "/lintel_role",
+            "Concrete over openings",
+            "wall",
+            &[
+                ("coupling", "Coupling beams (in the lateral system)"),
+                ("gravity", "Lintels for gravity only (piers uncoupled)"),
+            ],
+        )
+        .help("Coupling beams tie the piers into one wall: each pier bends over half its height and the rest of the overturning is a push-pull couple the lintels carry as shear (18.10.7). Gravity only: the lintels are not counted in the lateral system, each pier with the wall above it is its own cantilever and takes its share of the whole moment, and the lintels carry only gravity. Piers then need more steel; lintels need no 18.10.7 detailing but must still follow the wall as it drifts.")
+        .code(aci("18.10.7", "Coupling beams"))
+        .code(aci("18.14", "Members not designated as part of the seismic-force-resisting system")),
         InputSpec::new(
             "/include_self_weight",
             "Include seismic self-weight",

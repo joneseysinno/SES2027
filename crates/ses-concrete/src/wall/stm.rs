@@ -168,7 +168,7 @@ pub fn lintel_stm(i: LintelStmInput) -> LintelStm {
 
     let span_over_depth = if i.h > 1e-9 { ln / i.h } else { f64::INFINITY };
     let v_diagonal = 4.0 * i.lambda * i.fc.max(0.0).sqrt() * i.h.max(0.0) * i.t.max(0.0);
-    let diagonal_required = span_over_depth < 2.0 && vu > v_diagonal + 1e-6;
+    let diagonal_required = i.seismic && span_over_depth < 2.0 && vu > v_diagonal + 1e-6;
 
     let ratio = [
         strut_ratio,

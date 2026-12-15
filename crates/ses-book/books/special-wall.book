@@ -60,7 +60,7 @@ cite aci-318-19 @ 18.10.3 | Design forces: shear amplification for special walls
 idea
   The lateral forces applied up the wall give a shear and an overturning moment at each level; at the base they are largest. Openings cut the wall into piers beside them, which share the shear by stiffness, and lintels over them.
 derivation
-  Each pier takes a share of V; its axial load from overturning is the couple M / lever arm. Gravity on the wall is factored with the lateral case as most (1.2D + 0.5L + snow) and least (0.9D) compression, each checked.
+  Each pier takes a share of V. With coupling beams, each pier bends over half its band height and the rest of the overturning is a push-pull couple between the piers, which the lintels carry as shear. With lintels for gravity only (an input), nothing carries that couple: each pier, with the wall above it, is its own cantilever and takes its share of the whole moment at the foot of the band, M = (ℓi/Σℓ) M(y0), which is V h plus the moment of the forces above the band. Gravity on the wall is factored with the lateral case as most (1.2D + 0.5L + snow) and least (0.9D) compression, each checked.
 why
   Gravity factors come from the project's ASCE 7 edition (ADR 0070); 0.5L is the 2.3.1 exception for L₀ ≤ 100 psf.
 assumes
@@ -73,7 +73,7 @@ hand
 topic flexure | Flexure and axial strength
 steps Flexure; Axial
 eq Pn,max = 0.80 Po;  Po = 0.85 f′c (Ag − Ast) + fy Ast
-eq φMn from strain compatibility over the wall's length (all bars)
+eq find c where φ(εt) Pn(c) = Pu;  φMn = φ Mn(c), strain compatibility over the wall's length (all bars)
 cite aci-318-19 @ 22.2.2.4.1 | Rectangular stress block.
 cite aci-318-19 @ Eq. 22.4.2.2 | Po.
 cite aci-318-19 @ Table 22.4.2.1 | Maximum axial strength.
@@ -83,7 +83,7 @@ cite wight7 @ Ch. 11 ? | Interaction of axial load and moment.
 idea
   In its plane the wall is a very deep column: every vertical bar along its length helps resist the overturning moment, and the boundary bars at the ends do most of it.
 derivation
-  As for a column: choose the neutral-axis depth c, strains from 0.003 at the compression end, bar stresses, sum forces and moments. The depth c at the design load is also what the displacement method uses.
+  As for a column: choose the neutral-axis depth c, strains from 0.003 at the compression end, bar stresses, sum forces and moments. Move c until the design axial strength φPn equals Pu (the point on the φ-reduced interaction diagram, like the column sheet); φMn is the moment there. The displacement method (18.10.6.2) uses its own c, at the nominal Pn = Pu, as the code words it.
 why
   All the web bars are counted, not just the ends.
 assumes
@@ -183,6 +183,7 @@ why
   The class of the coupling beam (by ℓn/h and shear) decides which rules apply.
 assumes
   - Gravity on the lintel from point loads above is added.
+  - Lintels for gravity only (input) carry no lateral shear; 18.10.7 does not apply and the strut uses 0.85 f′c and the ties fy (no 23.11 factors). They still follow the wall's drift (18.14).
 limits
   - Diagonally reinforced beams are flagged, not detailed.
 hand

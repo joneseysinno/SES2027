@@ -30,7 +30,7 @@ pub const ID: &str = "concrete.special_shearwall";
 /// 7.0.0 (2026-12-15): point-load snow factors from the project's ASCE 7
 /// edition (7-22: 1.0S, 0.3S, 0.15S with E). Lr and S are factored each
 /// by its own row instead of the larger of the two at one factor.
-pub const VERSION: MethodVersion = MethodVersion::new(8, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(9, 0, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -284,6 +284,19 @@ fn bearing_len() -> f64 {
     3.5
 }
 
+/// Whether the concrete over the openings is part of the lateral system.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum LintelRole {
+    /// Coupling beams (18.10.7): they tie the piers into one wall and carry
+    /// the overturning couple as shear.
+    #[default]
+    Coupling,
+    /// Not counted in the lateral system: a drag link only. Each pier is its
+    /// own cantilever; the lintel carries gravity only.
+    Gravity,
+}
+
 /// How the wall is held at its top and bottom, for k in 11.5.3.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
@@ -392,6 +405,9 @@ pub struct SpecialWallInput {
     /// Concentrated gravity loads on the top of the wall.
     #[serde(default)]
     pub point_loads: Vec<PointLoadInput>,
+    /// Coupling beams over the openings, or lintels for gravity only.
+    #[serde(default)]
+    pub lintel_role: LintelRole,
     /// End conditions for the simplified axial check under a point load.
     #[serde(default)]
     pub wall_ends: WallEnds,
@@ -479,6 +495,7 @@ impl SpecialWallInput {
             unit_weight_pcf: 150.0,
             pu_kips: None,
             point_loads: Vec::new(),
+            lintel_role: LintelRole::Coupling,
             wall_ends: WallEnds::Pinned,
             asce7: String::new(),
         }
@@ -542,6 +559,7 @@ impl SpecialWallInput {
             unit_weight_pcf: 150.0,
             pu_kips: None,
             point_loads: Vec::new(),
+            lintel_role: LintelRole::Coupling,
             wall_ends: WallEnds::Pinned,
             asce7: String::new(),
         }
@@ -1128,19 +1146,24 @@ fn combo_steps(
             aci("22.2.2.4.1", "Whitney stress block"),
             aci("Table 21.2.2", "φ for moment and axial force"),
         ],
-        "φMn from strain compatibility at Pu",
+        "find c where φ(εt) · Pn(c) = Pu ;  φMn = φ · Mn(c)",
         &format!(
-            "Pu = {:.1} kip, Mu = {:.1} kip-ft, c = {:.2} in, εt = {:.5}, φ = {:.2}",
+            "Pu = {:.1} kip, c = {:.2} in, εt = {:.5}, φ = {:.2}, Pn = {:.1} kip, Mn = {:.1} kip-ft",
             c.pu_lb / 1000.0,
-            c.mu_lb_in / 12_000.0,
             w.c,
             w.eps_t,
-            w.phi
+            w.phi,
+            w.pn / 1000.0,
+            w.mn_lb_in / 12_000.0
         ),
-        &format!("φMn = {:.1} kip-ft", w.phi_mn_lb_in / 12_000.0),
+        &format!(
+            "φMn = {:.1} kip-ft against Mu = {:.1} kip-ft",
+            w.phi_mn_lb_in / 12_000.0,
+            c.mu_lb_in / 12_000.0
+        ),
         Some(chk(c.flexure_ratio <= 1.0, "Mu / φMn", c.flexure_ratio)),
         if w.equilibrated {
-            "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars."
+            "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu."
         } else {
             "No neutral axis equilibrates this axial force."
         },
@@ -1783,7 +1806,25 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
     } else {
         "No diagonal bars required (18.10.7.3)"
     };
-    let class = step(
+    let seismic = s.shape != "gravity lintel";
+    let class = if !seismic {
+        step(
+            n,
+            format!("{} — not in the lateral system", s.name),
+            vec![
+                aci("18.10.7", "Coupling beams"),
+                aci("18.14", "Members not designated as part of the seismic-force-resisting system"),
+            ],
+            "Lintel role = gravity only → no coupling force: Vu = gravity end shear",
+            &format!(
+                "ℓn = {ln:.1} in, h = {h:.1} in, ℓn/h = {:.2}; Vu = {:.2} kip (gravity)",
+                m.span_over_depth, s.vu_kips
+            ),
+            "A gravity lintel: 18.10.7 does not apply",
+            None,
+            "Chosen on the input (Concrete over openings). The piers carry the whole overturning as separate cantilevers, so nothing pulls this lintel up or down from the earthquake. It must still go along with the wall's drift (18.14); its ends will crack, which does not matter for gravity as long as the chord bars are anchored past the jambs.",
+        )
+    } else { step(
         n,
         format!("{} — coupling beam class", s.name),
         vec![
@@ -1815,8 +1856,8 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
                 s.vu_kips * 1000.0 / m.v_diagonal.max(1e-9)
             },
         )),
-        "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all (see note on the result page).",
-    );
+        "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all: choose \"Lintels for gravity only\" on the input.",
+    ) };
     let strut = step(
         &format!("{n}.1"),
         format!("{} — strut and nodes", s.name),
@@ -1829,7 +1870,11 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
             aci("23.11", "Earthquake-resistant strut-and-tie"),
             aci("Table 21.2.1", "φ = 0.75 for strut-and-tie"),
         ],
-        "C = Vu / sin θ; φFns = 0.75 × 0.8 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ",
+        if seismic {
+            "C = Vu / sin θ; φFns = 0.75 × 0.8 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ"
+        } else {
+            "C = Vu / sin θ; φFns = 0.75 × 0.85 min(βs, βn) f′c × ws × t; ws = wt cos θ + ℓb sin θ"
+        },
         &format!(
             "d′ = {:.2} in, z = h − 2d′ = {:.2} in, {} panel(s) of {:.1} in, θ = atan(z/a) = {:.1}°. βs = {:.2} ({}), βn = 0.80 (C-C-T), fce = {:.0} psi. ws = {:.2} in, t = {:.1} in",
             m.d_prime,
@@ -1890,8 +1935,9 @@ fn lintel_steps(n: &str, i: &SpecialWallInput, s: &CheckedSegment, m: &LintelStm
                 format!("One strut: no vertical tie is needed ({hook_label} hold the bars). ")
             },
             format!(
-                "Extend each chord {:.0} in past the jamb (straight ℓd at 1.25 fy)",
-                m.anchorage
+                "Extend each chord {:.0} in past the jamb (straight ℓd at {})",
+                m.anchorage,
+                if seismic { "1.25 fy" } else { "fy" }
             )
         ),
         &format!(
@@ -2384,6 +2430,39 @@ mod tests {
                 .iter()
                 .any(|s| s.refs.iter().any(|c| c.loc.contains("18.10.7")))
         );
+    }
+
+    #[test]
+    fn gravity_lintels_leave_the_piers_as_cantilevers() {
+        let mut i = SpecialWallInput::example();
+        i.include_self_weight = false;
+        i.loads[0].kips = 100.0;
+        i.fc_psi = 5000.0;
+        i.lintel_role = LintelRole::Gravity;
+        i.openings = vec![OpeningInput {
+            name: "A".into(),
+            x_ft: 8.0,
+            sill_ft: 3.0,
+            width_ft: 4.0,
+            height_ft: 6.0,
+            jamb_count: 2.0,
+            jamb_bar: Bar::N5,
+            lintel_count: 2.0,
+            lintel_bar: Bar::N5,
+            hook_bar: Bar::N4,
+            hook_spacing_in: 8.0,
+        }];
+        let r = evaluate(&i, None).unwrap();
+        let piers: Vec<_> = r.segments.iter().filter(|s| s.role == "pier").collect();
+        let lintel = r.segments.iter().find(|s| s.role == "lintel").unwrap();
+        // No couple: the two piers share the whole moment at the sill.
+        let total: f64 = piers.iter().map(|p| p.mu_kip_ft).sum();
+        let h_load = i.loads[0].height_ft.unwrap_or(i.hw_ft);
+        assert!((total - 100.0 * (h_load - 3.0)).abs() < 0.5, "{total}");
+        assert!(piers.iter().all(|p| p.pu_kips.abs() < 1e-6));
+        assert_eq!(lintel.shape, "gravity lintel");
+        assert!(lintel.vu_kips.abs() < 1e-6);
+        assert!(r.steps.iter().any(|s| s.title.contains("not in the lateral system")));
     }
 
     #[test]

@@ -530,6 +530,11 @@ fn cases(id: &str, blank: Value) -> Vec<Case> {
             };
             girder.point_loads = vec![point("Girder", 6.0, 5.5, 4.0, 6.0, 0.0), point("Post", 11.5, 3.5, 2.0, 0.0, 3.0)];
             out.push(Case::new("icf_point_loads", to(girder)));
+            // The same window wall with the lintel left out of the lateral
+            // system: piers are separate cantilevers, the lintel gravity only.
+            let mut uncoupled = SpecialWallInput::starter();
+            uncoupled.lintel_role = calc_concrete_lateral::LintelRole::Gravity;
+            out.push(Case::new("icf_gravity_lintel", to(uncoupled)));
         }
         "building_criteria" => {
             // SDC D, light-frame wood with flexible diaphragms: footnote g.

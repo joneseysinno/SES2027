@@ -60,7 +60,7 @@ pub fn equations_html(formula: &str, subst: &str, result: &str) -> String {
         (subst, From::Subst),
         (result, From::Result),
     ] {
-        for part in split_parts(text) {
+        for part in split_parts(text).into_iter().flat_map(split_assignments) {
             let segs: Vec<&str> = part.split(" = ").map(str::trim).collect();
             if segs.len() < 2 || segs[0].is_empty() {
                 eqs.push(Eq {
@@ -139,6 +139,33 @@ pub fn split_parts(s: &str) -> Vec<&str> {
             }
         }
     }
+    out
+}
+
+/// "f′c = 2500 psi, fy = 60000 psi" → ["f′c = 2500 psi", "fy = 60000 psi"].
+/// A ", " splits only when what follows it, up to the next " = ", is one
+/// short symbol (no space, no comma): "60,000" and "(3h, 18 in.)" stay whole,
+/// and "a = b = c" stays one chain.
+pub fn split_assignments(part: &str) -> Vec<&str> {
+    let mut out = vec![];
+    let mut start = 0;
+    let mut from = 0;
+    while let Some(k) = part[from..].find(", ") {
+        let at = from + k;
+        let after = &part[at + 2..];
+        let symbol = after
+            .find(" = ")
+            .map(|e| &after[..e])
+            .filter(|sym| !sym.is_empty() && sym.chars().count() <= 12 && !sym.contains(' ') && !sym.contains(','));
+        // Only split when the piece before the comma is itself an assignment.
+        if symbol.is_some() && part[start..at].contains(" = ") {
+            out.push(part[start..at].trim());
+            start = at + 2;
+        }
+        from = at + 2;
+    }
+    out.push(part[start..].trim());
+    out.retain(|p| !p.is_empty());
     out
 }
 
@@ -524,5 +551,26 @@ mod tests {
             "{h}"
         );
         assert_eq!(h.matches(r#"<div class="o">=</div>"#).count(), 3);
+    }
+
+    #[test]
+    fn a_list_of_values_is_one_line_each() {
+        let h = equations_html(
+            "3000 psi ≤ f′c ≤ 10000 psi",
+            "f′c = 2500 psi, fy = 60000 psi, fyt = 60000 psi, λ = 1.00",
+            "",
+        );
+        // Four separate left-hand sides, one "=" each.
+        assert_eq!(h.matches(r#"<div class="o">=</div>"#).count(), 4, "{h}");
+        assert_eq!(h.matches(r#"<div class="l"></div>"#).count(), 0, "{h}");
+        assert_eq!(
+            split_assignments("A = 60,000 lb, (3h, 18 in.) = s"),
+            vec!["A = 60,000 lb, (3h, 18 in.) = s"]
+        );
+        assert_eq!(split_assignments("Vn = a = b"), vec!["Vn = a = b"]);
+        assert_eq!(
+            split_assignments("hw = 10.0 ft, ℓw = 12.0 ft, tw = 6.00 in, hw/ℓw = 0.83"),
+            vec!["hw = 10.0 ft", "ℓw = 12.0 ft", "tw = 6.00 in", "hw/ℓw = 0.83"]
+        );
     }
 }

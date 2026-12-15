@@ -17,7 +17,7 @@ mod stm;
 
 pub use loads::{
     Cantilever, LintelForce, NetWall, OpeningForces, PierForce, RectOpening, check_openings,
-    net_wall, opening_forces, solid_elevation,
+    net_wall, opening_forces, opening_forces_with, solid_elevation,
 };
 
 pub use boundary::{
@@ -638,7 +638,12 @@ mod tests {
             c.section.from_end.mn_lb_in,
             1e-6,
         );
-        close(c.section.from_start.pn, 200_000.0, 1e-4);
+        // The neutral axis sits where φPn = Pu (the interaction diagram).
+        close(
+            c.section.from_start.phi * c.section.from_start.pn,
+            200_000.0,
+            1e-4,
+        );
         assert!(a.rho_l > 0.0025 && a.rho_t > 0.0025);
         assert!(c.flexure_ratio.is_finite() && c.shear.ratio.is_finite());
     }

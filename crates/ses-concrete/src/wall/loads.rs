@@ -175,13 +175,37 @@ pub fn solid_elevation(hw: f64, openings: &[RectOpening]) -> Option<f64> {
     }
 }
 
-/// Piers and lintels cut from `diagram`. `tw` is the wall thickness, inches.
+/// Piers and lintels cut from `diagram`, the lintels coupling the piers.
+/// `tw` is the wall thickness, inches.
 pub fn opening_forces(
     lw: f64,
     tw: f64,
     hw: f64,
     openings: &[RectOpening],
     diagram: &Cantilever,
+) -> Result<OpeningForces, String> {
+    opening_forces_with(lw, tw, hw, openings, diagram, true)
+}
+
+/// Piers and lintels cut from `diagram`.
+///
+/// `coupled`: the lintels are in the lateral system. Each pier's end moment
+/// is its shear times half the band height and the rest of the band's
+/// overturning is an axial couple, which the lintels carry as shear.
+///
+/// Not coupled: the lintels are not counted in the lateral system (a drag
+/// link only). Nothing carries vertical shear between piers, so there is no
+/// couple: each pier, with the wall above it, is its own cantilever and
+/// takes its share (by length, as the shear) of the whole moment at the foot
+/// of the band, `M = (ℓi/Σℓ)·M(y0)`. That is V·h for the band plus the
+/// moment of the forces above it. The lintels get no lateral force.
+pub fn opening_forces_with(
+    lw: f64,
+    tw: f64,
+    hw: f64,
+    openings: &[RectOpening],
+    diagram: &Cantilever,
+    coupled: bool,
 ) -> Result<OpeningForces, String> {
     check_openings(lw, hw, openings)?;
     if tw <= 0.0 {
@@ -260,6 +284,10 @@ pub fn opening_forces(
                 p.v = v_band;
                 p.m = m_band;
             }
+        } else if !coupled {
+            for p in &mut band {
+                p.m = if solid > 1e-9 { m_band * (p.x1 - p.x0) / solid } else { 0.0 };
+            }
         } else {
             let mut m_piers = 0.0;
             for p in &mut band {
@@ -309,7 +337,7 @@ pub fn opening_forces(
             if depth <= 1e-6 {
                 continue;
             }
-            let v = left.abs();
+            let v = if coupled { left.abs() } else { 0.0 };
             let m = v * o.width / 2.0;
             let (tau, hi, lo) = fiber(v, 0.0, m, depth, tw);
             let lintel = LintelForce {
@@ -322,7 +350,7 @@ pub fn opening_forces(
                 shear_stress: tau,
                 sigma: hi.abs().max(lo.abs()),
                 span_over_depth: o.width / depth,
-                coupling: true,
+                coupling: coupled,
             };
             if let Some(ix) = openings.iter().position(|p| std::ptr::eq(p, *o)) {
                 let slot = &mut lintel_best[ix];
@@ -385,6 +413,26 @@ mod tests {
         let (v_top, m_top) = d.at(480.0);
         close(v_top, 0.0);
         close(m_top, 0.0);
+    }
+
+    #[test]
+    fn uncoupled_piers_are_cantilevers_with_no_couple() {
+        // 20 ft wall, 4 ft opening in the middle from 0 to 7 ft, load at 10 ft.
+        let d = Cantilever::single(10_000.0, 120.0, 0.0, 60.0);
+        let o = RectOpening { x: 96.0, sill: 0.0, width: 48.0, height: 84.0 };
+        let cut = opening_forces_with(240.0, 6.0, 120.0, &[o], &d, false).unwrap();
+        assert_eq!(cut.piers.len(), 2);
+        let m: f64 = cut.piers.iter().map(|p| p.m).sum();
+        close(m, 10_000.0 * 120.0);
+        for p in &cut.piers {
+            close(p.axial, 0.0);
+            close(p.v, 5_000.0);
+            close(p.m, 5_000.0 * 120.0);
+        }
+        assert!(cut.lintels.iter().all(|l| l.v == 0.0 && !l.coupling));
+        let coupled = opening_forces(240.0, 6.0, 120.0, &[o], &d).unwrap();
+        close(coupled.piers[0].m, 5_000.0 * 42.0);
+        assert!(coupled.piers[0].axial.abs() > 1.0);
     }
 
     #[test]
