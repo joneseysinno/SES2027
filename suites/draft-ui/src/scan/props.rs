@@ -1,0 +1,173 @@
+//! The right side of the review (ADR 0080): the properties the graph needs
+//! from what is selected on the drawing, each with where it came from, and
+//! a short list of what is left to check. Accepting and discarding happen
+//! on the drawing; the panel says what the find is.
+
+use dioxus::prelude::*;
+use ses_ports::NodeRef;
+use ses_ui::{Badge, Button, Choice, Tone};
+use suite_draft::scan::fields::{self, Source};
+use suite_draft::scan::{FindDto, FindPick, KindChoice, Roles, Status};
+
+/// The source mark beside a value.
+fn mark(s: &Source) -> (String, Tone, String) {
+    match s {
+        Source::Typed => ("typed".into(), Tone::Info, "You typed this.".into()),
+        Source::Read => ("read".into(), Tone::Ok, "Read off the drawings.".into()),
+        Source::Conflict(o) => (
+            "conflict".into(),
+            Tone::Warn,
+            format!("The sheets disagree. The architect's value is used; the other said {o}. Type a value to settle it."),
+        ),
+        Source::Assumed => ("assumed".into(), Tone::Warn, "Nothing on the drawings said: the office default.".into()),
+        Source::Missing => ("missing".into(), Tone::Bad, "Nothing on the drawings said, and there is no default.".into()),
+    }
+}
+
+/// What is selected: its kind, roles and values.
+#[component]
+#[allow(clippy::too_many_arguments)]
+pub fn PropsPanel(
+    sel: Vec<(FindDto, FindPick)>,
+    kinds: Vec<KindChoice>,
+    can_edit: bool,
+    /// One wall selected: its roles as the proposal sees them, and why.
+    roles: Option<(Roles, String)>,
+    learned: Option<suite_draft::learn::LearnedFind>,
+    on_status: EventHandler<Status>,
+    on_kind: EventHandler<String>,
+    on_roles: EventHandler<Option<Roles>>,
+    on_value: EventHandler<(String, Option<f64>)>,
+) -> Element {
+    if sel.is_empty() {
+        return rsx! {
+            div { class: "sc-props muted",
+                p { "Click a wall, outline, opening or framing bay on the drawing to see what the graph needs from it." }
+                p { "Accept with ✓ or A, discard with ✕ or D. Shift+A accepts a wall with its doors and windows. Tab goes to the next one to check, least sure first. Drag a box on an empty part of the drawing to take in several." }
+            }
+        };
+    }
+    let (f0, p0) = sel[0].clone();
+    let many = sel.len() > 1;
+    // One kind for all, or the panel only offers accept and discard.
+    let same = sel.iter().all(|(_, p)| std::ptr::eq(fields::fields_for(&p.kind), fields::fields_for(&p0.kind)));
+    let st = if sel.iter().all(|(_, p)| p.status == p0.status) { Some(p0.status) } else { None };
+    let mut choices: Vec<Choice> = kinds.iter().map(|k| Choice::new(k.path.clone(), k.name.clone())).collect();
+    if !choices.iter().any(|c| c.id == p0.kind) {
+        choices.insert(0, Choice::new(p0.kind.clone(), p0.kind.clone()));
+    }
+    let title = if many {
+        format!("{} selected", sel.len())
+    } else {
+        format!("{}: {}", f0.key, p0.kind)
+    };
+    let sure = (f0.confidence * 100.0).round() as i64;
+    let is_wall = !many && matches!(p0.kind.as_str(), "wall" | "support/stem-wall") && p0.status != Status::Rejected;
+    let (now, roles_why) = roles.clone().unwrap_or_default();
+    let said = p0.roles.is_some();
+    let rows: Vec<(fields::Field, Option<f64>, Source)> = if same {
+        fields::fields_for(&p0.kind)
+            .iter()
+            .map(|fd| {
+                let vals: Vec<(Option<f64>, Source)> = sel.iter().map(|(f, p)| fields::value_of(fd, f, Some(p), None)).collect();
+                let v = fields::shared(&vals.iter().map(|x| x.0).collect::<Vec<_>>());
+                let src = if vals.iter().all(|x| x.1 == vals[0].1) { vals[0].1.clone() } else { Source::Read };
+                (*fd, v.or(if many { None } else { vals[0].0 }), src)
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let moved = !many && (p0.moved.is_some() || p0.value("pieces").is_some());
+    let changed = !many && p0.kind != f0.proposed;
+    rsx! {
+        div { class: "sc-props",
+            div { class: "sc-props-head",
+                b { "{title}" }
+                if !many { Badge { text: format!("{sure}% sure"), tone: if f0.confidence >= 0.8 { Tone::Ok } else if f0.confidence >= 0.6 { Tone::Info } else { Tone::Warn } } }
+                match st {
+                    Some(Status::Confirmed) => rsx! { Badge { text: "accepted".to_string(), tone: Tone::Ok } },
+                    Some(Status::Rejected) => rsx! { Badge { text: "discarded".to_string(), tone: Tone::Bad } },
+                    Some(Status::Unchecked) => rsx! { Badge { text: "to check".to_string(), tone: Tone::Info } },
+                    None => rsx! {},
+                }
+            }
+            if can_edit {
+                div { class: "sc-props-acts",
+                    if st != Some(Status::Confirmed) { Button { small: true, primary: true, onclick: move |_| on_status.call(Status::Confirmed), "✓ Accept" } }
+                    if st != Some(Status::Rejected) { Button { small: true, onclick: move |_| on_status.call(Status::Rejected), "✕ Discard" } }
+                    if st != Some(Status::Unchecked) { Button { small: true, onclick: move |_| on_status.call(Status::Unchecked), "Undo" } }
+                }
+            }
+            if same && can_edit {
+                ses_ui::EngineerInput { key: "{f0.id}-kind", label: "What it is".to_string(), choice: Some(p0.kind.clone()), choices,
+                    summary: "The library kind it is built as. Changing it accepts it.".to_string(),
+                    on_choice: move |k: String| on_kind.call(k) }
+            }
+            if is_wall {
+                div { class: "sc-roles",
+                    label { title: "Carries floors or roof down to the foundation",
+                        input { r#type: "checkbox", disabled: !can_edit, checked: now.bearing,
+                            onchange: move |e: FormEvent| on_roles.call(Some(Roles { bearing: e.checked(), shear: now.shear })) }
+                        "Bearing"
+                    }
+                    label { title: "Resists wind and earthquake along its length (a shear wall)",
+                        input { r#type: "checkbox", disabled: !can_edit, checked: now.shear,
+                            onchange: move |e: FormEvent| on_roles.call(Some(Roles { bearing: now.bearing, shear: e.checked() })) }
+                        "Shear"
+                    }
+                    label { title: "A partition: neither bearing nor shear. Unticking it goes back to the reader's guess.",
+                        input { r#type: "checkbox", disabled: !can_edit, checked: !now.structural(),
+                            onchange: move |e: FormEvent| on_roles.call(if e.checked() { Some(Roles::NONE) } else { None }) }
+                        "Non-structural"
+                    }
+                    span { class: "muted", if said { "Your choice." } else { "Guess: {roles_why}" } }
+                }
+            }
+            for (fd, v, src) in rows {
+                {
+                    let (word, _tone, why) = mark(&src);
+                    let key = fd.key;
+                    rsx! {
+                        div { key: "{key}", class: "sc-prop",
+                            ses_ui::EngineerInput { key: "{f0.id}-{key}-{sel.len()}", label: fd.label.to_string(), unit: fd.unit.to_string(), value: v, live: false,
+                                optional: true,
+                                summary: fd.about.to_string(),
+                                locked: if fd.from_shape { Some("Measured on the drawing: drag it to change.".to_string()) } else if !can_edit { Some("Read only.".to_string()) } else { None },
+                                on_value: move |v: Option<f64>| on_value.call((key.to_string(), v)) }
+                            span { class: "sc-src {word}", title: "{why}", "{word}" }
+                        }
+                    }
+                }
+            }
+            if !many {
+                p { class: "sc-why",
+                    if moved { b { "You moved it. " } }
+                    "{f0.why}"
+                    if changed { " Read as {f0.proposed}; you changed it." }
+                }
+                if let Some(l) = learned {
+                    crate::learn::LearnLine { find: l }
+                }
+            }
+        }
+    }
+}
+
+/// What is left to check on this plan, least sure first: a short list
+/// under the panel, for finding the ones too small to see.
+#[component]
+pub fn ToCheck(left: Vec<(NodeRef, String, String, f64)>, on_pick: EventHandler<NodeRef>) -> Element {
+    rsx! {
+        div { class: "sc-left-list",
+            div { class: "sc-only", if left.is_empty() { "Nothing left to check on this plan." } else { "{left.len()} left to check on this plan" } }
+            for (id, key, kind, sure) in left {
+                div { key: "{id}", class: "sc-mini", onclick: move |_| on_pick.call(id),
+                    span { class: "sc-key", "{key}" }
+                    span { "{kind}" }
+                    span { class: "muted", "{(sure * 100.0).round()}%" }
+                }
+            }
+        }
+    }
+}

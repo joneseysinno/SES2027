@@ -491,12 +491,23 @@ impl DraftService {
                             let (snode, srec) = &mut base[j];
                             let snode = *snode;
                             // What the other sheet knows that this one did not.
+                            // Where they disagree on a value the graph needs,
+                            // the base sheet (the architect's plan, which
+                            // sorts first) keeps its value and the other is
+                            // kept beside it (aj, 2026-12-15; ADR 0080).
+                            let also = view_words(ov);
                             for pr in &orec.props {
-                                if !srec.props.iter().any(|x| x.key == pr.key) {
-                                    srec.props.push(pr.clone());
+                                match srec.props.iter().find(|x| x.key == pr.key) {
+                                    None => srec.props.push(pr.clone()),
+                                    Some(x) if x.value != pr.value && combine::differs(&x.value, &pr.value) && crate::scan::fields::worth_a_conflict(&pr.key) => {
+                                        let key = format!("{}.other", pr.key);
+                                        if !srec.props.iter().any(|x| x.key == key) {
+                                            srec.props.push(Prop { key, value: format!("{} ({also})", pr.value) });
+                                        }
+                                    }
+                                    Some(_) => {}
                                 }
                             }
-                            let also = view_words(ov);
                             match srec.props.iter_mut().find(|x| x.key == "also_on") {
                                 Some(x) if !x.value.split("; ").any(|v| v == also) => x.value = format!("{}; {also}", x.value),
                                 Some(_) => {}
@@ -980,7 +991,12 @@ impl DraftService {
                         host: self.others(f, kinds::IN, "find", "host")?.first().map(|(h, _)| *h),
                         // What a person set (pieces, pitches, overhangs)
                         // after what was read, so it wins.
-                        props: r.props.iter().map(|p| (p.key.clone(), p.value.clone())).chain(r.set_values()).collect(),
+                        props: {
+                            let set = r.set_values();
+                            let mut v: Vec<(String, String)> = r.props.iter().filter(|p| !set.iter().any(|(k, _)| *k == p.key)).map(|p| (p.key.clone(), p.value.clone())).collect();
+                            v.extend(set);
+                            v
+                        },
                         made: self.others(f, kinds::MADE, "find", "thing")?.first().map(|(t, _)| ThingId::new(t.to_string())).filter(|t| exists(t.as_str())),
                         roles: roles.get(&f).map(|r| r.0).or(r.roles.map(Roles::from_code)),
                     });
