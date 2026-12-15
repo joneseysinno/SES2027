@@ -157,25 +157,78 @@ hand
 
 book snow_criteria | Roof snow (sloped, unbalanced, drift, sliding)
 intro
-  This book explains the Roof snow sheet. Starting from the flat-roof snow pf and minimum pm on the Site criteria sheet, it finds the snow on each real roof of the building: sloped roof snow, unbalanced snow on gables and hips, drifts at roof steps and parapets, sliding snow from a high roof onto a lower one, and ice dams at eaves. Every number is a formula of the adopted edition read from the code library; the sheet decides which case applies and draws the snow as a depth on the section.
+  This book explains the Roof snow sheet. Its first answer is the sloped roof snow ps of every roof, shown at the top of the sheet. From the ground snow pg on the Site criteria sheet, each roof gets its own exposure factor Ce, thermal factor Ct, flat roof snow pf and slope factor Cs, and so its own ps. Then come the cases that add to ps: unbalanced snow on gables and hips, drifts at roof steps and parapets, sliding snow from a high roof onto a lower one, and ice dams at eaves. Every number is a formula or table of the adopted edition read from the code library; the sheet decides which case applies and draws the snow as a depth on the section.
 
   Tick a box only after reading the cited source yourself.
 
+topic roofs | Which roofs are loaded, and where their numbers come from
+cite asce-7-22 @ 7.4 | Sloped roof snow loads apply roof by roof.
+idea
+  Snow load is a property of one roof, not of the building: a heated house roof, an unheated garage and a metal porch roof on the same site carry different snow. So the sheet works roof by roof.
+derivation
+  The roofs are the ones typed on the sheet, plus every roof drawn in Drafting that no typed roof follows. A typed roof may follow a drawn part. Each number the roof leaves blank (slope, shape, eave to ridge, overhang) is read from that part, so when the drawing improves the typed numbers can be cleared and the roof follows the drawing. What a drawing cannot show (the thermal condition and R-value, ventilation, exposure, surface) is always typed on the roof. A drawn roof nobody typed uses the sheet's Ce and Ct and a non-slippery surface.
+why
+  Graph-first: each typed roof is its own node, linked to its criteria and, by a roof.follows edge, to the building part it reads. Its ps and the factors behind it are shared values (roof/<id>/ps, ce, ct, cs, theta, w) that calculators and the where-used tree can link to.
+assumes
+  - A typed roof with no drawing is a 6 on 12 gable 15 ft eave to ridge until changed.
+hand
+  For each roof in the ps table, check its slope, Ce, Ct and surface against the drawings and the roof's construction.
+
+topic thermal | Exposure and thermal factors of each roof
+eq pf = 0.7 Ce Ct pg            (ASCE 7-22 Eq. 7.3-1, per roof)
+eq pf = 0.7 Ce Ct Is pg         (ASCE 7-16)
+cite asce-7-22 @ Table 7.3-1 | Exposure factor Ce by terrain and roof exposure.
+cite asce-7-22 @ Table 7.3-2 | Thermal factor Ct by thermal condition.
+cite asce-7-22 @ Table 7.3-3 ? | Ct of heated, unventilated roofs by roof R-value and pg.
+cite asce-7-16 @ Table 7.3-2 | Thermal factor Ct (7-16 values).
+idea
+  Wind scours snow off an exposed roof (smaller Ce); heat from below melts it (smaller Ct). A well insulated roof lets less heat through, stays colder and keeps more snow.
+derivation
+  Ce: the roof's exposure (fully, partially, sheltered) and the site's terrain (wind exposure B, C, D) pick a cell of Table 7.3-1; or the sheet's Ce; or a typed Ce.
+
+  Ct under ASCE 7-16: heated 1.0, cold ventilated or kept just above freezing 1.1, unheated or open 1.2, freezer 1.3, heated greenhouse 0.85.
+
+  Ct under ASCE 7-22: cold ventilated rises to 1.2; a heated, unventilated roof reads Ct from the roof R-value and pg, from 1.0 (R 20 or less, pg 50 or more) to 1.2 (pg 10 or less, or R over 50), with straight-line interpolation between rows and columns. Example: R-38 at pg 60 psf lies between R-30 (1.11) and R-40 (1.15): Ct = 1.11 + 0.8 × 0.04 = 1.142.
+why
+  pf is computed per roof because Ce and Ct are per roof. The building-wide pf shown on Site criteria (and used by Building loads) keeps the sheet's own Ce and Ct.
+
+  With no R-value, a 7-22 heated roof takes Ct = 1.2, the most insulated row: the larger load, until the R-value is known.
+assumes
+  - A typed flat roof snow (override) is used as pf on every roof; their own Ce and Ct are then not used.
+limits
+  - The 7-22 R-value table is encoded from published summaries (ICC, engineering firms) and marked verify; some summaries number it Table 7.3-2.
+hand
+  Read Ce and Ct for each roof from the tables, interpolate Ct for a 7-22 heated roof, then pf = 0.7 Ce Ct pg.
+
 topic sloped | Sloped roof snow
 eq ps = Cs pf
+eq Cs = 1 for θ up to the knee; Cs = (70° − θ) / (70° − knee) above it; 0 at 70°
 cite asce-7-22 @ 7.4 | Sloped roof snow loads.
 cite asce-7-22 @ Eq. 7.4-1 | ps = Cs pf.
 cite asce-7-22 @ Fig. 7.4-1 | Roof slope factor Cs by Ct and surface.
+cite asce-7-22 @ 7.4.1 | Slippery and unobstructed surfaces.
+cite asce-7-16 @ Fig. 7.4-1 | Roof slope factor Cs (7-16 curves).
+cite asce-7-16 @ 7.4.1 | Warm roofs: the slippery line needs R of at least 30, or 20 ventilated.
+cite asce-7-16 @ 7.4.2 | Cold roofs.
 idea
-  Snow slides off a steep roof. Cs falls from 1 at low slopes to 0 at 70°; warm and slippery roofs shed snow at lower slopes than cold rough ones.
+  Snow slides off a steep roof. Cs falls from 1 at low slopes to 0 at 70°. Slippery roofs (metal, slate, glass, smooth membranes) with nothing to stop the snow at the eaves shed it at lower slopes than rough or obstructed ones.
 derivation
-  Cs is read as a piecewise linear function of slope for the thermal condition (the curves of Fig. 7.4-1).
+  Each curve of Fig. 7.4-1 is flat at 1 up to a knee angle, then a straight line to 0 at 70°. The knee depends on Ct and the surface.
+
+  ASCE 7-16: Ct 1.0 or less: 30° (5° slippery, only with R of at least 30, or 20 ventilated); Ct 1.1: 37.5° (10° slippery); Ct 1.2 or more: 45° (15° slippery).
+
+  ASCE 7-22: Ct of 1.1 or less: 30° for every surface (no slippery reduction on warm roofs, because ice dams at the eave hold the snow); 1.1 < Ct < 1.2: 37.5° (10° slippery); Ct 1.2 or more: 45° (15° slippery).
+
+  Example: a 6 on 12 roof is 26.57°. Under 7-16, warm, slippery, R-38: Cs = (70 − 26.57) / (70 − 5) = 0.668. Under 7-22 at Ct 1.142, slippery: Cs = (70 − 26.57) / (70 − 10) = 0.724.
 why
-  pm is a separate uniform case under 15°; it is not added to ps or to drifts.
+  A roof marked slippery where the edition gives no slippery reduction (7-16 warm roof without the R-value, any 7-22 roof at Ct 1.1 or less) is loaded with the solid line, and the sheet says so. pm is a separate uniform case under 15°; it is not added to ps or to drifts.
 assumes
-  - Non-slippery surface unless the roof says otherwise.
+  - Not slippery unless the roof says so.
+limits
+  - Summaries differ on whether Ct of exactly 1.1 is 7-22 curve (a) or (b); SES reads the section's "1.1 or less" as (a), marked verify.
+  - Curved, sawtooth and multiple folded plate roofs are not covered.
 hand
-  Cs from the figure at the slope, times pf.
+  θ = atan(rise/12); pick the knee for Ct and surface; Cs from the line; ps = Cs pf.
 
 topic unbalanced | Unbalanced snow on gable and hip roofs
 cite asce-7-22 @ 7.6.1 | Unbalanced snow on hip and gable roofs.
@@ -218,15 +271,20 @@ topic sliding | Sliding snow and ice dams
 eq sliding = 0.4 pf W   (plf, spread over 15 ft)
 eq ice dam = 2 pf on overhangs
 cite asce-7-22 @ 7.9 | Sliding snow onto a lower roof.
-cite asce-7-22 @ 7.4.5 | Ice dams and icicles along eaves.
+cite asce-7-22 @ 7.4.5 | Ice dams and icicles along eaves (7-22: by Ct).
+cite asce-7-16 @ 7.4.5 | Ice dams (7-16: warm roofs by R-value and ventilation).
 idea
   Snow sliding off a steep upper roof lands on the roof below. Meltwater refreezing at a cold eave forms an ice dam.
 derivation
-  The sliding load is 40% of the balanced load on the upper roof's horizontal width W, spread over 15 ft of the lower roof (or its width, if less).
+  The sliding load is 40% of the upper roof's flat roof snow pf (its own Ce and Ct) on its horizontal width W, spread over 15 ft of the lower roof (or its width, if less).
+
+  Ice dam: 2 pf on the eave overhang. ASCE 7-16 applies it to warm roofs that drain over the eave: unventilated with R under 30, ventilated with R under 20. ASCE 7-22 states the trigger by Ct: roofs with Ct under 1.1.
 why
-  Sliding is considered only for upper roofs steeper than ¼ on 12 (slippery) or 2 on 12 (other); SES uses the 2 on 12 limit unless the roof is marked slippery.
+  Sliding is considered for upper roofs steeper than 1/4 on 12 when slippery, 2 on 12 otherwise. A 7-16 roof with no R-value entered counts as warm for ice dams (the load is applied), the safe side.
+limits
+  - The 7-22 ice dam trigger by Ct is from published summaries, marked verify.
 hand
-  0.4 × pf × W / 15 ft gives psf on the lower roof.
+  0.4 × pf × W / 15 ft gives psf on the lower roof; 2 pf on the overhang where the roof is warm.
 
 book wind_site_criteria | Wind site (legacy)
 intro

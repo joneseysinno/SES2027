@@ -1,4 +1,4 @@
-# 0073: The audit textbook beside a sheet's results
+# 0074: The audit textbook beside a sheet's results
 
 Status: Proposed 2026-12-15
 
