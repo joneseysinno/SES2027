@@ -21,8 +21,6 @@ const PENDING: &[&str] = &[
     "snow_criteria",
     "wind_building_criteria",
     "wind_site_criteria",
-    "wood_diaphragm",
-    "wood_shearwall",
 ];
 
 #[test]
