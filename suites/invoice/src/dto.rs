@@ -58,12 +58,8 @@ pub struct SetRate {
 
 /// Types of work a firm bills at different rates. Every card in a plan has
 /// one (by default its department), and every timed entry carries it.
-pub const STANDARD_RATE_CLASSES: &[&str] = &[
-    "Office",
-    "Engineering",
-    "Drafting",
-    "Construction Management",
-];
+pub const STANDARD_RATE_CLASSES: &[&str] =
+    &["Office", "Engineering", "Drafting", "Construction Support"];
 
 /// One type of work and its office rate.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -108,14 +104,15 @@ pub struct ProjectRates {
 }
 
 /// Rate a project's time from one place: its own class rate, then the
-/// office's, then its default. Pure so it is easy to test and reuse.
+/// office's, then its default. Pure so it is easy to test and reuse. Time
+/// tagged with a type of work's old name is priced at its new name's rate.
 pub fn resolve_rate(rates: &ProjectRates, class: &str) -> Option<Decimal> {
     let class = class.trim();
     if !class.is_empty()
         && let Some(line) = rates
             .classes
             .iter()
-            .find(|l| l.class.eq_ignore_ascii_case(class))
+            .find(|l| ses_ports::same_work(&l.class, class))
         && let Some(r) = line.project.or(line.office)
     {
         return Some(r);

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces};
+use ses_ports::{NodeRef, Op, Principal, SesError, SesResult, current_work_name, now_ms, spaces};
 
 use super::money::{from_cents, to_cents};
 use super::service::{ClassRec, InvoiceService, RateRec, ScheduleRec};
@@ -124,7 +124,21 @@ impl InvoiceService {
         let mut found = ScheduleRec::list(&*self.graph)?;
         found.sort_by_key(|(n, r)| (r.updated_at, *n));
         match found.pop() {
-            Some((n, r)) => Ok((Some(n), r)),
+            Some((n, mut r)) => {
+                // A renamed type of work (ADR 0063) reads as its new name and
+                // keeps its rate; a schedule naming both keeps the first.
+                let mut seen: Vec<String> = Vec::new();
+                r.classes.retain_mut(|c| {
+                    c.name = current_work_name(&c.name);
+                    let key = c.name.to_ascii_lowercase();
+                    if seen.contains(&key) {
+                        return false;
+                    }
+                    seen.push(key);
+                    true
+                });
+                Ok((Some(n), r))
+            }
             None => Ok((
                 None,
                 ScheduleRec {
@@ -254,13 +268,14 @@ impl InvoiceService {
             if let Some(rec) = RateRec::read(&*self.graph, node)?
                 && !rec.class.is_empty()
             {
-                let key = rec.class.to_ascii_lowercase();
+                let name = current_work_name(&rec.class);
+                let key = name.to_ascii_lowercase();
                 let newer = latest
                     .get(&key)
                     .map(|(at, n, _, _)| (rec.created_at, node) > (*at, *n))
                     .unwrap_or(true);
                 if newer {
-                    latest.insert(key, (rec.created_at, node, rec.cents, rec.class.clone()));
+                    latest.insert(key, (rec.created_at, node, rec.cents, name));
                 }
             }
         }

@@ -315,6 +315,7 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 note: String::new(),
                 billable: true,
                 rate_class: None,
+                why: None,
             }
         ),
         Err(SesError::Forbidden(_))
@@ -330,6 +331,7 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 note: "more".into(),
                 billable: true,
                 rate_class: None,
+                why: None,
             },
         )
         .unwrap();
@@ -347,6 +349,7 @@ fn time_goes_draft_submitted_approved_and_locks_when_billed() {
                 note: String::new(),
                 billable: true,
                 rate_class: None,
+                why: None,
             }
         ),
         Err(SesError::Conflict(_))

@@ -9,6 +9,7 @@ mod plan;
 mod task_editor;
 mod template;
 mod templates;
+mod time_log;
 mod timer;
 mod tree;
 mod widgets;

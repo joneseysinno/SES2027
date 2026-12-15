@@ -561,7 +561,7 @@ textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }
 .dept.d-office { background: #ece7fb; color: #5b3fb0; }
 .dept.d-eng { background: var(--info-bg); color: var(--info-text); }
 .dept.d-draft { background: #e0f4f1; color: #13665a; }
-.dept.d-cm { background: var(--warn-bg); color: var(--warn); }
+.dept.d-cs { background: var(--warn-bg); color: var(--warn); }
 .chip-x { border: none; background: none; color: var(--muted); cursor: pointer; padding: 0 0 0 6px; font-size: 13px; }
 .chip-x:hover { color: var(--bad); }
 .chip.done { color: var(--ok); }
@@ -604,7 +604,7 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .timeline-bar.d-office { background: #7c5fd6; }
 .timeline-bar.d-eng { background: var(--accent); }
 .timeline-bar.d-draft { background: #1f9a87; }
-.timeline-bar.d-cm { background: #d08a1a; }
+.timeline-bar.d-cs { background: #d08a1a; }
 .timeline-bar.done { opacity: .4; }
 .timeline-bar.late { outline: 2px solid var(--bad); }
 .timeline-today { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--bad); z-index: 1; }
@@ -673,9 +673,22 @@ tr.phase-row td { font-weight: 700; font-size: 12px; text-transform: uppercase; 
 .progress-bar.over { background: var(--bad); }
 .rate-pick { max-width: 210px; }
 .rate-pick.small { font-size: 12px; padding: 2px 4px; max-width: 170px; }
-.check-row { display: flex; align-items: center; gap: 8px; padding: 2px 0; }
-.check-row .inline-check { flex: 1; min-width: 0; }
-.check-time { font-size: 12px; min-width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+/* A step's timer and time sit right after its text; a dotted leader runs to
+   the rate on the far side, so on a wide screen each clock is plainly its
+   row's. The row being timed is tinted. */
+.check-row { display: flex; align-items: center; gap: 8px; padding: 3px 6px; margin: 0 -6px; border-radius: 6px; }
+.check-row:hover { background: var(--row-hover); }
+.check-row.timing { background: var(--ok-tint); box-shadow: inset 3px 0 0 var(--ok); }
+.check-row .inline-check { flex: 0 1 auto; min-width: 0; margin-bottom: 0; }
+.check-time { font-size: 12px; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.check-lead { flex: 1 1 24px; min-width: 24px; border-bottom: 1px dotted var(--line); align-self: center; }
+.time-log { display: flex; flex-direction: column; gap: 6px; }
+.time-log-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.time-log-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.time-log-table { width: 100%; background: var(--card); border-radius: 8px; }
+.time-log-table tr.editing td, .time-log-table tr.history td { background: var(--row-hover); }
+.time-log .link-btn { border: none; background: none; padding: 0; color: var(--accent-dark); text-decoration: underline dotted; cursor: pointer; font-size: inherit; }
+.time-history { margin: 0; padding-left: 20px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; }
 .small { font-size: 12px; }
 
 /* Code library verify screen (suite-analysis-ui codes.rs). */

@@ -8,6 +8,7 @@ mod legacy;
 
 pub use legacy::converters;
 mod templates;
+mod time;
 pub mod view;
 
 pub use routes::router;
