@@ -26,10 +26,8 @@ const PENDING: &[&str] = &[
     "seismic_criteria",
     "site_criteria",
     "snow_criteria",
-    "wall_stud",
     "wind_building_criteria",
     "wind_site_criteria",
-    "wood.column",
     "wood_diaphragm",
     "wood_shearwall",
 ];

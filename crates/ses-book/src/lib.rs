@@ -48,4 +48,6 @@ pub mod kinds {
 pub const SOURCES: &[(&str, &str)] = &[
     ("sources.book", include_str!("../books/sources.book")),
     ("wood-beam.book", include_str!("../books/wood-beam.book")),
+    ("wood-column.book", include_str!("../books/wood-column.book")),
+    ("wall-stud.book", include_str!("../books/wall-stud.book")),
 ];

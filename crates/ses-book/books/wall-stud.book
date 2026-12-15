@@ -1,0 +1,108 @@
+# Wall stud (method wall_stud, engine ses_wood::stud).
+# Written 2026-12-15 against wall_stud 2.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book wall_stud | Wall stud (NDS, ASD)
+intro
+  This book explains the wall stud sheet: one sawn stud in a bearing wall, carrying the wall's line load from above and wind pressure on its face. It is a column that also bends, so it uses the same theory as the wood column book, applied with the simplifications a stud wall allows: pinned ends, sheathing that braces the weak axis, and studs close enough to share load.
+
+  Tick a box only after reading the cited source yourself.
+
+topic share | What one stud carries
+steps Compression
+eq P = w × s / 12   (w in plf on the wall, s = stud spacing in in.)
+eq w_wind = p × s / 12   (plf on the stud from psf on the wall)
+cite asce-7-22 @ 2.4.1 | Loads kept by case so each ASD row can factor them.
+cite breyer7 @ Ch. 7 ? | Stud walls: axial load and wind on the face.
+idea
+  The top plate spreads the wall's line load over the studs, so each stud carries its spacing's share. Wind on the wall surface is carried by the sheathing to the studs, again by spacing.
+derivation
+  A wall line load w (plf) over a spacing s (in.) gives each stud P = w s / 12 pounds. A wind pressure p (psf) gives each stud a line load p s / 12 (plf) along its height.
+why
+  SES works with one typical stud; studs at openings (kings, trimmers, jacks) are other members.
+assumes
+  - The top plate is stiff enough to share the load evenly.
+limits
+  - Concentrated loads from a beam above need a post or trimmer, not a stud.
+hand
+  Multiply the printed plf by spacing / 12.
+
+topic combos | Load combinations and load duration
+steps Compression
+cite asce-7-22 @ 2.4.1 | ASD rows of the adopted edition, from the code library (7-22 snow: 0.7S and 0.525S; wind 0.6W and 0.45W).
+cite asce-7-16 @ 2.4.1 | The IBC 2021 rows (1.0S, 0.75S).
+cite nds-2024 @ Table 2.3.2 | CD of the shortest load in each row.
+idea
+  As for every wood member, each combination is checked with the load duration factor of its shortest load. With wind in a row, CD = 1.6, but the wind also bends the stud.
+derivation
+  The rows with only the loads this wall has are checked: D; D + L; D + Lr; D + 0.7S; D + 0.75L + 0.75Lr; D + 0.75L + 0.525S; D + 0.6W; D + 0.75L + 0.75Lr + 0.45W; D + 0.75L + 0.525S + 0.45W; 0.6D + 0.6W (ASCE 7-22).
+why
+  Seismic rows are left out: in-plane seismic is the shear wall's check, and out-of-plane seismic on a stud is far below wind in the office's region. The rows come from the code library for the project's edition (ADR 0070).
+assumes
+  - A typed snow load is the adopted edition's snow.
+limits
+  - Out-of-plane seismic is not checked.
+hand
+  Factor the cases for each row; the largest P / CD governs pure compression.
+
+topic stability | Slenderness, Euler stress and CP
+steps Slenderness; Compression
+eq ℓe / d ≤ 50
+eq FcE = 0.822 Emin′ / (ℓe / d)²
+eq CP from Eq. 3.7-1 with c = 0.8
+cite nds-2024 @ 3.7.1 | Column stability factor.
+cite nds-2024 @ Eq. 3.7-1 | The column stability equation.
+cite nds-2024 @ 3.7.1.4 | ℓe / d ≤ 50.
+cite nds-2024 @ Table G1 | Ke = 1.0 for pinned ends braced against sway.
+idea
+  The sheathing holds the stud's narrow face, so it can only buckle in the plane of the wall's thickness, about the strong axis, over its full height. Without sheathing it buckles about the weak axis, and a 2x stud is far more slender that way.
+derivation
+  ℓe = Ke ℓu = 1.0 × height. d is the stud depth (5.5 in. for a 2x6) when sheathed, the thickness (1.5 in.) when not. FcE and CP follow the wood column book: CP = (1 + α)/2c − √[((1 + α)/2c)² − α/c] with α = FcE / Fc*.
+why
+  Fc* = Fc × CD × CM × Ct × CF: dry service and normal temperature are assumed (CM = Ct = 1).
+assumes
+  - Pinned top and bottom; sheathing nailed to code.
+limits
+  - Studs taller than ℓe/d = 50 fail outright.
+hand
+  Height × 12 / d, then FcE, then CP; Fc′ = Fc* CP.
+
+topic bending | Compression with wind bending, and deflection
+steps Compression and wind bending; Wind deflection
+eq M = w h² / 8
+eq (fc / Fc′)² + fb / (Fb′ (1 − fc / FcE1)) ≤ 1.0
+eq Δ = 5 w h⁴ / (384 E I)
+eq Fb′ = Fb × CD × CM × Ct × CF × Cr
+cite nds-2024 @ Eq. 3.9-3 | Bending and axial compression interaction.
+cite nds-2024 @ 4.3.9 | Repetitive member factor Cr = 1.15 for three or more studs at 24 in. or less.
+cite ibc-2024 @ Table 1604.3 | Deflection limits for walls under wind; note f allows 0.42 of components-and-cladding wind.
+cite roark8 @ Ch. 8, Table 8.1 ? | Moment and deflection of a simply supported beam under uniform load.
+idea
+  Wind pushes the stud like a simply supported beam spanning floor to floor, while it also carries axial load. The axial load amplifies the bending (P-Δ). The finish on the wall limits how far the stud may deflect.
+derivation
+  Uniform load w on a simple span h: M = w h² / 8 at mid-height, Δ = 5 w h⁴ / (384 E I). The interaction uses the strong-axis Euler stress FcE1 in the amplifier, as in the wood column book.
+why
+  Deflection uses 0.42 of the wind pressure (IBC Table 1604.3 note f) because the limit is a serviceability one and the components-and-cladding pressure is a rare, strength-level gust. The limit is L/240 for brittle finishes and L/120 for flexible ones.
+assumes
+  - Studs share load (Cr) and the compression edge is braced by sheathing (CL = 1).
+limits
+  - Openings and the extra wind they put on the studs beside them are not considered here.
+hand
+  w h²/8 → fb = M/S; put fc, Fc′, fb, Fb′ and FcE1 into Eq. 3.9-3. For deflection use 0.42 p.
+
+topic bearing | Bearing on the plate
+steps Bearing on the plate
+eq fc⊥ = P / A ≤ Fc⊥′
+cite nds-2024 @ 3.10.2 | Bearing perpendicular to grain on the plate.
+idea
+  The stud stands on a plate of the same species, loaded across its grain. Wood is far weaker across the grain, so the plate crushes long before the stud's end does.
+derivation
+  The bearing stress is the largest stud load over the stud's area, compared with the plate's Fc⊥ (no load duration factor applies to Fc⊥).
+why
+  The plate is assumed to be the stud's species and grade, which is usual.
+assumes
+  - Full bearing of the stud end on the plate.
+limits
+  - A plate of a weaker species must be checked by hand.
+hand
+  P_max ÷ (b × d) against the printed Fc⊥.

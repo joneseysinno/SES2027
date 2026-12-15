@@ -1,0 +1,230 @@
+# Wood column and post (method wood.column, engine ses_wood::column).
+# Written 2026-12-15 against wood.column 3.0.0. Every topic says what the
+# code does today; where SES differs from the textbook way, "why" says so.
+# Textbook locations are chapters, never pages, and end in `?` until aj
+# has checked them against the office copy.
+
+book wood.column | Wood column and post (NDS, ASD)
+intro
+  This book explains every number on the wood column sheet: the loads that reach the post, how it is braced, how slenderness turns crushing into buckling, and how bending from an eccentric load or wind is added. Each topic gives the idea, the derivation, why SES does it this way, the assumptions and limits, and how to check it by hand. The printed copy puts the sheet's own numbers under each topic.
+
+  A column is checked by allowable stress design (ASD). Each ASCE 7 combination of the project's edition is checked with the NDS load duration factor of its shortest load, and the post passes when every ratio of actual to allowable stress is 1.0 or less.
+
+  Tick a box only after reading the cited source yourself. A tick records who and when, and the text it was made against.
+
+topic section | The member and its section
+steps Section
+views section
+eq A = b d
+eq I = b d³ / 12;  r = d / √12
+cite nds-2024 @ 3.6 | Compression members: what the column provisions cover.
+cite nds-2024 @ 15.3 | Built-up columns of nailed or bolted plies.
+cite roark8 @ Appendix A, Table A.1 ? | Area and moment of inertia of a rectangle.
+cite breyer7 @ Ch. 7 ? | Axial compression members: sawn, built-up and glulam columns.
+idea
+  A post is a solid sawn piece (4x lumber, 6x and 8x timbers), a built-up column of 2x plies nailed or bolted together, glulam, or structural composite lumber (PSL, LVL, LSL). What matters for a column is the area A, which sets the crushing stress, and the least dimension, which sets how slender the post is about each axis.
+derivation
+  For a rectangle b × d (dressed sizes):
+
+    A = b d,   I = b d³ / 12,   r = √(I / A) = d / √12 ≈ 0.289 d
+
+  The NDS writes slenderness for rectangles as ℓe / d instead of ℓe / r; the two differ only by the constant √12, which is folded into the 0.822 of the Euler term (next topics).
+why
+  Each axis is kept separate: the strong axis (depth d) and the weak axis (width b) have their own unbraced lengths, so a post braced by a wall in one direction can be slender in the other only. A built-up column's plies add their widths.
+assumes
+  - Dressed (net) sizes from the NDS Supplement.
+limits
+  - Spaced columns (NDS 15.2) and tapered columns are not covered.
+hand
+  b × d with the printed net sizes; the axis with the larger ℓe/d is the one that buckles.
+
+topic loads | Axial load by case
+steps Axial load by case
+views loads elevation
+eq P = Σ (tributary area × psf) + flow from above + typed loads + self-weight
+cite asce-7-22 @ 2.4.1 | Loads are kept by case so each ASD combination can factor them.
+cite breyer7 @ Ch. 2 ? | Tributary areas and the load path to a column.
+idea
+  A post carries what sits on it: the reaction of the beam or header above (passed down by case along the force flow), tributary floor and roof areas, and any load typed in. Each case (dead, floor live, snow, roof live, wind, seismic) stays separate until the combinations.
+derivation
+  A floor or roof area A_t (ft²) at q (psf) puts A_t × q pounds on the post. A beam above passes its end reaction by case. The post's own weight is A/144 × γ × height, added to the dead case.
+why
+  Keeping cases apart lets every combination use its own factors and load duration, and lets the post pass its base reaction to the footing by case.
+assumes
+  - Linked areas read their psf from the project's criteria and stay current with them.
+limits
+  - Live load is not reduced for large tributary areas (ASCE 7 4.7), which is conservative.
+hand
+  Add the printed loads of each case; they should match the case totals on the sheet.
+
+topic combos | Load combinations and load duration
+steps Compression; Allowable axial load
+cite asce-7-22 @ 2.4.1 | Basic ASD combinations, snow at 0.7S and 0.525S (strength-level snow).
+cite asce-7-16 @ 2.4.1 | The same rows under IBC 2021, with 1.0S and 0.75S.
+cite nds-2024 @ 2.3.2 | The load duration factor of the shortest load in the combination applies.
+cite nds-2024 @ Table 2.3.2 | CD: permanent 0.9, ten years 1.0, two months 1.15, seven days 1.25, ten minutes 1.6.
+cite breyer7 @ Ch. 4 ? | Load duration and the Madison curve.
+idea
+  Wood carries a short load better than a long one. Each combination is checked with the CD of its shortest load, so dead load alone (CD 0.9) can govern a lightly loaded post, and a combination with wind (CD 1.6) rarely governs unless the wind also bends the post.
+derivation
+  The rows come from the code library for the edition the project adopts. Under ASCE 7-22 the gravity rows are
+
+    D;  D + L;  D + Lr;  D + 0.7S;  D + 0.75L + 0.75Lr;  D + 0.75L + 0.525S
+
+  with wind and seismic rows (D + 0.6W, D + 0.75L + 0.525S + 0.45W, D + 0.7E, ...) and the uplift rows 0.6D + 0.6W and 0.6D + 0.7E. For each row P = Σ k_i P_i and CD is that of the shortest load present.
+why
+  The rows are read, not typed, so the post always uses the same edition as its snow load (ADR 0070). Rows whose loads are absent are skipped, and each distinct row is checked once.
+assumes
+  - A typed snow load is the adopted edition's snow (strength level under ASCE 7-22).
+limits
+  - Vertical seismic (Ev) is not added.
+hand
+  For each row, add the factored cases and divide by CD; the largest P/CD is the row that governs a post with no bending.
+
+topic slenderness | Effective length and slenderness
+steps Effective length and slenderness
+views elevation section
+eq ℓe = Ke ℓu
+eq ℓe / d ≤ 50
+cite nds-2024 @ Appendix G | Effective column length: how end conditions set ℓe.
+cite nds-2024 @ Table G1 | Buckling length coefficients Ke for six end conditions.
+cite nds-2024 @ 3.7.1.4 | The slenderness ratio of a solid column shall not exceed 50.
+cite breyer7 @ Ch. 7 ? | Effective length and slenderness of wood columns.
+idea
+  How far a post can bend sideways before it buckles depends on how its ends are held. A pinned-pinned post buckles in one half sine wave over its whole height; fixing an end shortens that wave. The effective length ℓe is the length of the equivalent pinned-pinned column.
+derivation
+  The buckled shape of a pinned column is y = a sin(πx/ℓ). A fixed-pinned column's shape contains a half wave of about 0.7ℓ; a fixed-fixed one about 0.5ℓ; a flagpole (fixed base, free top) 2ℓ. Table G1 gives these theoretical values raised to the recommended design values because real ends are never fully fixed:
+
+    pinned-pinned 1.0;  fixed-pinned 0.80;  fixed-fixed 0.65;  fixed-free 2.10
+
+  Slenderness is ℓe / d about each axis; the larger governs.
+why
+  Most posts in a house are pinned at both ends and braced against sway by the floors (Ke = 1.0). Sheathing on a stud or a built-up column braces the weak axis, so its buckling moves to the strong axis.
+assumes
+  - The bracing at each end and at any intermediate point holds the post against sway.
+limits
+  - ℓe/d over 50 is not allowed for a solid column; the sheet fails it.
+hand
+  Ke × unbraced length (in.) / least braced dimension; compare with 50.
+
+topic euler | Euler buckling stress FcE
+steps Euler buckling stress
+views capacity
+eq FcE = 0.822 Emin′ / (ℓe / d)²
+eq Pcr = π² E I / ℓe²
+cite nds-2024 @ 3.7.1 | Column stability factor and the critical buckling design value FcE.
+cite roark8 @ Ch. 15 ? | Elastic stability of columns: Euler's load.
+cite breyer7 @ Ch. 7 ? | The NDS Euler term and Emin.
+idea
+  A slender column fails by buckling before the wood crushes. Euler's load is the axial load at which a perfectly straight elastic column can stay in equilibrium bent: above it, any small sideways bow grows.
+derivation
+  For a pinned column, the bent shape satisfies E I y″ + P y = 0, whose first nonzero solution is y = a sin(πx/ℓe) at
+
+    Pcr = π² E I / ℓe²
+
+  Dividing by A and writing I/A = d²/12 for a rectangle:
+
+    Fcr = π² E / (12 (ℓe/d)²) = 0.822 E / (ℓe/d)²
+
+  The NDS uses Emin, a fifth-percentile modulus with a 1.66 factor of safety built in, so FcE = 0.822 Emin′ / (ℓe/d)².
+why
+  Emin′ = Emin × CM × Ct × Ci (no load duration: stiffness does not depend on how long a load acts in this sense).
+assumes
+  - The column is initially nearly straight and loaded near its axis.
+limits
+  - FcE is a stability limit, not a stress the wood reaches.
+hand
+  0.822 × the printed Emin′ ÷ (ℓe/d)² should match FcE.
+
+topic stability | Column stability factor CP
+steps Column stability factor
+views capacity
+eq CP = (1 + FcE/Fc*) / 2c − √[((1 + FcE/Fc*) / 2c)² − (FcE/Fc*) / c]
+eq Fc* = Fc × CD × CM × Ct × CF × Ci
+cite nds-2024 @ Eq. 3.7-1 | The column stability factor equation.
+cite nds-2024 @ 3.7.1 | c = 0.8 for sawn lumber, 0.9 for glulam and SCL.
+cite nds-2024 @ 15.3.2 | Built-up columns: CP times Kf (0.6 nailed, 0.75 bolted) about the weak axis of the plies.
+cite breyer7 @ Ch. 7 ? | Ylinen's column equation and the meaning of c.
+idea
+  A real column is neither a short block that crushes nor an ideal Euler column. Short posts crush at Fc*; very slender ones buckle at FcE; in between the two interact, and the post fails below both. CP is the fraction of Fc* a post can carry.
+derivation
+  The NDS curve is Ylinen's equation. With α = FcE / Fc* and x = Fc′ / Fc*, x is the smaller root of the quadratic
+
+    c x² − (1 + α) x + α = 0
+
+  By the quadratic formula,
+
+    x = CP = (1 + α)/2c − √[((1 + α)/2c)² − α/c]
+
+  With c = 1 the roots are exactly 1 and α (crush or buckle, whichever is lower); c below 1 rounds the corner between them, which is what tests on real, slightly crooked columns show.
+
+  At α → ∞ (stubby) CP → 1; at α → 0 (slender) CP → α, i.e. F → FcE. The constant c measures how straight and uniform the material is: 0.8 for sawn lumber, 0.9 for glulam and SCL (straighter, more uniform).
+why
+  CP is worked out per combination, because Fc* contains CD: a snow combination has a higher Fc* and a lower CP than D + L. For a nailed built-up column buckling about the weak axis of its plies, CP is multiplied by Kf = 0.6 because the plies slip on their nails and do not act fully as one.
+assumes
+  - Nailing of a built-up column meets NDS 15.3.3 (the spacing and edge rules); otherwise Kf does not apply and the plies are separate columns.
+limits
+  - Kf applies only about the weak axis of the plies; sheathing that braces that axis moves buckling to the strong axis, where Kf is 1.0.
+hand
+  α = FcE / Fc*; put α and c into Eq. 3.7-1; Fc′ = Fc* × CP (× Kf).
+
+topic compression | Compression and the allowable axial load
+steps Compression; Allowable axial load
+views capacity
+eq fc = P / A ≤ Fc′ = Fc* × CP
+eq P′ = Fc′ × A
+cite nds-2024 @ 3.6 | Compression parallel to grain: fc ≤ Fc′.
+cite nds-2024 @ Table 4.3.1 | The factors that apply to Fc for sawn lumber.
+cite breyer7 @ Ch. 7 ? | Column design examples.
+idea
+  The actual stress fc = P/A is compared with the allowable Fc′. The allowable load P′ = Fc′ A is the same check written as a force, and is the curve drawn against height on the capacity picture.
+derivation
+  fc / Fc′ ≤ 1.0 for each combination, each with its own CD and so its own CP.
+why
+  The sheet prints the allowable load of D + L (CD 1.0) as the post's headline capacity, because that is the number engineers compare between posts.
+assumes
+  - The load is applied over the full end of the post.
+limits
+  - Net-section reductions for holes are not taken.
+hand
+  P ÷ A against Fc′ for the governing row.
+
+topic bending | Compression and bending together
+steps Compression and bending
+views elevation
+eq (fc / Fc′)² + fb / (Fb′ (1 − fc / FcE1)) ≤ 1.0
+eq M = P e  (eccentric load);  M = w ℓ² / 8  (wind on the face)
+cite nds-2024 @ 3.9.2 | Bending and axial compression.
+cite nds-2024 @ Eq. 3.9-3 | The interaction equation with the amplification term.
+cite breyer7 @ Ch. 7 ? | Beam-columns and the P-Δ amplification.
+idea
+  A post that carries a load off-centre or wind on its face bends while it is compressed. The compression makes the bending worse: the post bows, the axial load now acts at a larger eccentricity (the P-Δ effect), and the bow grows.
+derivation
+  An initial deflection δ₀ under bending grows under axial load P to about δ₀ / (1 − P/Pcr). Writing P/Pcr as fc/FcE1 (strong-axis Euler stress) gives the amplifier 1 / (1 − fc/FcE1) on the bending stress. The axial term is squared because tests on wood beam-columns showed the straight-line interaction to be too conservative.
+why
+  SES applies the eccentric load's moment P e at the top and wind w ℓ²/8 at mid-height (simply supported), and uses Eq. 3.9-3 for both; when fc ≥ FcE1 the post is unstable and the ratio is infinite.
+assumes
+  - Bending is about the strong axis only.
+limits
+  - Biaxial bending is not checked.
+hand
+  Square the axial ratio, add fb/Fb′ divided by (1 − fc/FcE1), using the printed values of the wind row.
+
+topic bearing | Bearing at the base, and uplift
+steps Compression
+cite nds-2024 @ 3.10.1 | Bearing parallel to grain on the post's end.
+cite nds-2024 @ 3.10.2 | Bearing perpendicular to grain on a wood plate: Fc⊥′.
+cite nds-2024 @ 3.8 | Tension members: net uplift is checked as tension.
+cite asce-7-22 @ 2.4.1 | 0.6D + 0.6W and 0.6D + 0.7E: wind or seismic acting up against dead load.
+idea
+  At the base the post's load passes into what it stands on. On a wood plate, the plate is loaded across its grain and crushes first; on concrete or steel, the post's own end grain governs. When wind or seismic lifts more than 0.6 of the dead load, the post is in net tension and needs a hold-down.
+derivation
+  Bearing: f = P / A_bearing ≤ Fc⊥′ of the plate (or Fc* of the end grain). Uplift: T = k_W |W| + k_E |E| − 0.6 D, checked as T / A ≤ Ft′.
+why
+  The uplift is reported as a force for the connector, because the post itself rarely governs in tension.
+assumes
+  - Full bearing over the post's end.
+limits
+  - The hold-down and its anchor are not designed here.
+hand
+  P ÷ (b × d) against the plate's Fc⊥ (wet factor if wet); 0.6D minus the uplift loads for the net tension.
