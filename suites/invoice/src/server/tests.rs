@@ -1057,7 +1057,7 @@ fn each_line_is_priced_by_its_type_of_work() {
 
 #[test]
 fn a_renamed_type_of_work_keeps_its_rate() {
-    // "Construction Management" became "Construction Support" (ADR 0062).
+    // "Construction Management" became "Construction Support" (ADR 0063).
     // A schedule saved under the old name prices time tagged either way,
     // and shows the new name.
     let w = world();

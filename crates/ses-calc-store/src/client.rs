@@ -49,6 +49,12 @@ pub fn dependents(source: impl Display) -> String {
     format!("{BASE}/sources/{source}/dependents")
 }
 
+/// What reads `source` (a shared value, a pick, a calc), as trees read along
+/// graph links (ADR 0062).
+pub fn used_by(source: impl Display) -> String {
+    format!("{BASE}/sources/{source}/used-by")
+}
+
 pub async fn list_methods(api: &ApiClient) -> Result<Vec<MethodInfo>, ApiError> {
     api.get(&methods()).await
 }

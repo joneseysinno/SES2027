@@ -17,6 +17,7 @@ use ses_ports::{
 mod legacy;
 mod record;
 mod sheets;
+mod used_by;
 
 pub use sheets::{default_rule, rule_node};
 

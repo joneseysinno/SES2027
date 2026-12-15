@@ -163,6 +163,7 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
             CalcForm {
                 schema: schema.clone(),
                 locked: save.locked(),
+                uses: save.uses(),
                 value: draft_value.clone(),
                 governing: live_result.as_ref().map(calc_crane_pad::governing).unwrap_or_default(),
                 views: CranePad.views(&draft_value),

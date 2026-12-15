@@ -864,6 +864,52 @@ fn a_new_retaining_wall_reads_f_c_from_the_project_criteria() {
 }
 
 #[test]
+fn a_criteria_input_shows_the_calcs_that_read_what_it_moves() {
+    // ADR 0062: f'c is published as a value node; the retaining wall links
+    // to it. Asking where the f'c input goes finds the value, then the calc,
+    // along graph links. Ground snow moves values no calc reads.
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let run = w
+        .svc
+        .create_run(&eng, project, NewRun { calculator: calc_retaining_wall::ID.into(), title: "RW-1".into(), input: None })
+        .unwrap();
+    let q = |field: &str, choices: Option<&str>| crate::dto::UsedByQuery {
+        field: Some(field.into()),
+        choices: choices.map(str::to_string),
+        pick: None,
+    };
+    let tree = w.svc.criteria_used_by(&eng, project, q("/materials/concrete_fc_psi", None)).unwrap();
+    let fc = tree
+        .children
+        .iter()
+        .find(|v| v.title.contains("f′c") || v.title.to_lowercase().contains("concrete"))
+        .unwrap_or_else(|| panic!("f'c value under the input: {tree:#?}"));
+    assert_eq!(fc.via, "is published as");
+    let wall = fc.children.iter().find(|c| c.node == Some(run.id)).expect("the wall reads it");
+    assert!(wall.via.contains("/wall/fc"), "{}", wall.via);
+    assert_eq!(wall.title, "RW-1");
+
+    // The calc store answers the same from the value node itself.
+    let from_value = w.svc.calcs.used_by_tree(&eng, fc.node.unwrap()).unwrap();
+    assert_eq!(from_value.kind, "Shared value");
+    assert!(from_value.children.iter().any(|c| c.node == Some(run.id)));
+
+    // A dropdown is tried against its other options.
+    let risk = w
+        .svc
+        .criteria_used_by(&eng, project, q("/site/risk_category", Some("I,II,III,IV")))
+        .unwrap();
+    assert!(!risk.children.is_empty(), "risk category moves importance factors");
+    assert!(risk.children.iter().all(|v| v.via == "works out" || v.via == "is published as"));
+
+    // Someone off the project cannot ask.
+    let other = person(&w, &[Role::Engineer]);
+    assert!(w.svc.criteria_used_by(&other, project, q("/snow/ground_snow_psf", None)).is_err());
+}
+
+#[test]
 fn the_code_library_reads_for_everyone_and_only_engineers_check_it() {
     let w = world();
     ses_codes::seed_document(w.graph.as_ref()).unwrap();

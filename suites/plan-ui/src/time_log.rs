@@ -14,7 +14,7 @@ use ses_ports::{
     CorrectTime, LogTime, NodeRef, TaskTime, TimeRevision, TimeSource, WorkTag, now_ms,
 };
 use ses_ui::{
-    Action, Button, Commands, ConfirmButton, EngineerInput, hours_minutes, parse_duration,
+    Action, Button, Choice, Commands, ConfirmButton, EngineerInput, hours_minutes, parse_duration,
     person_name, use_api, use_directory, use_principal,
 };
 use suite_plan::client;
@@ -83,7 +83,13 @@ pub(crate) fn TimeLog(
 
     let today = local_date(now_ms(), local_offset_minutes());
     let log = task.time.log.clone();
-    let steps = task.checklist.clone();
+    // Which step time is for: the card as a whole, or one checklist step.
+    let step_choices: Vec<Choice> = std::iter::once(Choice {
+        about: "Time on the task in general, not one step.".into(),
+        ..Choice::new("", "Whole card")
+    })
+    .chain(task.checklist.iter().map(|s| Choice::new(s.key.clone(), s.text.clone())))
+    .collect();
 
     let open_add = {
         let today = today.clone();
@@ -135,13 +141,8 @@ pub(crate) fn TimeLog(
                     EngineerInput { compact: true, placeholder: "1:30 or 1.5h", text: dur(), autofocus: true,
                         on_text: move |t: String| dur.set(t), style: "width:110px" }
                     EngineerInput { compact: true, kind: "date", text: day(), on_text: move |t: String| day.set(t) }
-                    select { class: "rate-pick small", title: "Which step this time is for",
-                        onchange: move |e: FormEvent| step.set(e.value()),
-                        option { value: "", selected: step().is_empty(), "Whole card" }
-                        for s in steps.iter() {
-                            option { key: "{s.key}", value: "{s.key}", selected: s.key == step(), "{s.text}" }
-                        }
-                    }
+                    EngineerInput { compact: true, choice: step(), choices: step_choices.clone(),
+                        on_choice: move |k: String| step.set(k) }
                     Commands {
                         Button { small: true, primary: true, busy: action.busy(), onclick: save_add, "Save" }
                         Button { small: true, onclick: move |_| { adding.set(false); note.set(None); }, "Cancel" }
@@ -237,7 +238,7 @@ pub(crate) fn TimeLog(
                                         });
                                     }
                                 };
-                                let steps = steps.clone();
+                                let step_choices = step_choices.clone();
                                 rsx! {
                                     tr { key: "{entry}", class: if open_here { "editing" } else { "" },
                                         td { "{short_date(&e.date)}" }
@@ -268,13 +269,8 @@ pub(crate) fn TimeLog(
                                                     EngineerInput { compact: true, placeholder: "1:30 or 1.5h", text: dur(), autofocus: true,
                                                         on_text: move |t: String| dur.set(t), style: "width:110px" }
                                                     EngineerInput { compact: true, kind: "date", text: day(), on_text: move |t: String| day.set(t) }
-                                                    select { class: "rate-pick small", title: "Which step this time is for",
-                                                        onchange: move |ev: FormEvent| step.set(ev.value()),
-                                                        option { value: "", selected: step().is_empty(), "Whole card" }
-                                                        for s in steps.iter() {
-                                                            option { key: "{s.key}", value: "{s.key}", selected: s.key == step(), "{s.text}" }
-                                                        }
-                                                    }
+                                                    EngineerInput { compact: true, choice: step(), choices: step_choices.clone(),
+                                                        on_choice: move |k: String| step.set(k) }
                                                     EngineerInput { compact: true, placeholder: "Why (kept in the history)", text: why(),
                                                         on_text: move |t: String| why.set(t), style: "flex:1;min-width:160px" }
                                                     Commands {

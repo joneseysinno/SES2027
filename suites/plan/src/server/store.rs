@@ -182,7 +182,7 @@ impl ItemNode {
         ItemRec {
             task: Some(task),
             phase: self.phase,
-            // Renamed departments and rates read as their new names (ADR 0062);
+            // Renamed departments and rates read as their new names (ADR 0063);
             // the next save stores the new name.
             department: current_work_name(&self.department),
             stage: self.stage,

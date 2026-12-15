@@ -83,6 +83,9 @@ pub struct PageSave {
     /// Inputs that read a project value (calc links): JSON pointer and why
     /// they cannot be typed on this page. Filled by the calc status strip.
     pub linked: Signal<Vec<(String, String)>>,
+    /// Linked inputs and the address of their "used by" graph tree (the
+    /// project value they read, and every other sheet reading it).
+    pub uses: Signal<Vec<(String, String)>>,
     pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
@@ -210,6 +213,12 @@ impl PageSave {
     /// The linked inputs as [`ses_calc_ui::CalcForm`] wants them.
     pub fn locked(&self) -> Vec<(String, String)> {
         (self.linked)()
+    }
+
+    /// Linked inputs and where their graph tree is read, for
+    /// [`ses_calc_ui::CalcForm`]'s `uses` (ADR 0062).
+    pub fn uses(&self) -> Vec<(String, String)> {
+        (self.uses)()
     }
 
     /// Send now (the input page lost focus).
@@ -359,6 +368,7 @@ pub fn use_page_save(
     let picked = use_signal(String::new);
     let mut live = use_signal(|| None::<Value>);
     let linked = use_signal(Vec::<(String, String)>::new);
+    let uses = use_signal(Vec::<(String, String)>::new);
     let mut seeded_key = use_signal(|| None::<Option<String>>);
 
     let seed_id = seed.map(|r| r.id.to_string());
@@ -398,6 +408,7 @@ pub fn use_page_save(
         picked,
         live,
         linked,
+        uses,
         doc,
         calculator,
         api,

@@ -14,11 +14,11 @@ mod usage;
 
 pub use checkbox::Checkbox;
 pub use cite::Citation;
-pub use engineer_input::{EngineerInput, read_number};
+pub use engineer_input::{Choice, EngineerInput, read_number};
 pub use engineer_output::EngineerOutput;
 pub use field::Field;
 pub use number_field::NumberField;
 pub use project_select::ProjectSelect;
 pub use text_area::TextArea;
 pub use text_input::TextInput;
-pub use usage::{InputUse, UseCheck, UseStep, UsageButton, UsagePanel};
+pub use usage::{InputUse, UseCheck, UseNode, UseStep, UsageButton, UsagePanel, UsedByPanel};

@@ -12,7 +12,7 @@ use ses_framing::{
     Connection, Level, OFFICE, details_for, fasteners, framing_plan, library, lumber, template,
 };
 use ses_plan_read::PlanView;
-use ses_ui::{Banner, Button, Commands, EngineerInput, Inputs, Pod, Tone, Wide, bump_generation};
+use ses_ui::{Banner, Button, Choice, Commands, EngineerInput, Inputs, Pod, Tone, Wide, bump_generation};
 use ses_wood::joist::{IJOISTS, JoistSection};
 use ses_wood::section::Nominal;
 
@@ -105,28 +105,26 @@ pub fn FloorFramingPanel(
         style { {FRAMING_CSS} }
         Pod { collapsible: true, stack: true, title: format!("Framing: {} {}", if system.mark.is_empty() { t.mark } else { system.mark.as_str() }, t.name),
             Inputs {
-                label { class: "field",
-                    span { "Template" }
-                    select {
-                        value: "{system.template}",
-                        onchange: {
+                EngineerInput {
+                    label: "Template",
+                    choice: Some(system.template.clone()),
+                    choices: std::iter::once(Choice::new("", "No framing"))
+                        .chain(lib.iter().map(|x| Choice::new(x.key, format!("{}: {}", x.mark, x.name))))
+                        .collect::<Vec<_>>(),
+                    summary: "The office framing template this part follows: joist, spacing and the connection details.",
+                    on_choice: {
+                        let part = part.clone();
+                        move |v: String| {
                             let part = part.clone();
-                            move |e: FormEvent| {
-                                let (part, v) = (part.clone(), e.value());
-                                edit(save, generation, move |s| {
-                                    if v.is_empty() {
-                                        let _ = s.set_system(&part, None);
-                                    } else {
-                                        s.edit_system(&part, |x| x.template = v);
-                                    }
-                                });
-                            }
-                        },
-                        option { value: "", "No framing" }
-                        for x in lib.iter() {
-                            option { key: "{x.key}", value: "{x.key}", "{x.mark}: {x.name}" }
+                            edit(save, generation, move |s| {
+                                if v.is_empty() {
+                                    let _ = s.set_system(&part, None);
+                                } else {
+                                    s.edit_system(&part, |x| x.template = v);
+                                }
+                            });
                         }
-                    }
+                    },
                 }
                 EngineerInput {
                     label: "Mark",
@@ -141,39 +139,33 @@ pub fn FloorFramingPanel(
                         }
                     },
                 }
-                label { class: "field",
-                    span { "Joists span" }
-                    select {
-                        value: if span_y { "y" } else { "x" },
-                        onchange: {
-                            let part = part.clone();
-                            move |e: FormEvent| {
-                                let (part, y) = (part.clone(), e.value() == "y");
-                                edit(save, generation, move |s| {
-                                    s.edit_system(&part, |x| x.span = if y { ses_framing::Axis::Y } else { ses_framing::Axis::X });
-                                });
-                            }
-                        },
-                        option { value: "x", "Along the length (x)" }
-                        option { value: "y", "Across the width (y)" }
-                    }
-                }
-                label { class: "field",
-                    span { "Joist" }
-                    select {
-                        value: "{joist_now}",
-                        onchange: {
-                            let part = part.clone();
-                            move |e: FormEvent| {
-                                let (part, v) = (part.clone(), e.value());
-                                edit(save, generation, move |s| { s.edit_system(&part, |x| x.joist = parse_joist(&v)); });
-                            }
-                        },
-                        option { value: "", "Template's ({t.joist.label()})" }
-                        for (code, label) in joist_choices() {
-                            option { key: "{code}", value: "{code}", "{label}" }
+                EngineerInput {
+                    label: "Joists span",
+                    choice: Some(if span_y { "y" } else { "x" }.to_string()),
+                    choices: vec![Choice::new("x", "Along the length (x)"), Choice::new("y", "Across the width (y)")],
+                    on_choice: {
+                        let part = part.clone();
+                        move |v: String| {
+                            let (part, y) = (part.clone(), v == "y");
+                            edit(save, generation, move |s| {
+                                s.edit_system(&part, |x| x.span = if y { ses_framing::Axis::Y } else { ses_framing::Axis::X });
+                            });
                         }
-                    }
+                    },
+                }
+                EngineerInput {
+                    label: "Joist",
+                    choice: Some(joist_now.clone()),
+                    choices: std::iter::once(Choice::new("", format!("Template's ({})", t.joist.label())))
+                        .chain(joist_choices().into_iter().map(|(code, label)| Choice::new(code, label)))
+                        .collect::<Vec<_>>(),
+                    on_choice: {
+                        let part = part.clone();
+                        move |v: String| {
+                            let part = part.clone();
+                            edit(save, generation, move |s| { s.edit_system(&part, |x| x.joist = parse_joist(&v)); });
+                        }
+                    },
                 }
                 EngineerInput {
                     label: "Spacing", unit: "in", value: Some(spacing),
@@ -275,18 +267,17 @@ pub fn FloorFramingPanel(
                             rsx! {
                                 span { key: "{conn.id()}-l", "{conn.label()}" }
                                 span {
-                                    select {
-                                        value: "{used}",
-                                        onchange: move |e: FormEvent| {
-                                            let (part, v) = (part.clone(), e.value());
+                                    EngineerInput {
+                                        compact: true,
+                                        choice: Some(used.to_string()),
+                                        choices: details_for(conn).into_iter()
+                                            .map(|d| Choice::new(d.key, if d.key == template_key { format!("{} (template)", d.name) } else { d.name.to_string() }))
+                                            .collect::<Vec<_>>(),
+                                        on_choice: move |v: String| {
+                                            let part = part.clone();
                                             let v = if v == template_key { String::new() } else { v };
                                             edit(save, generation, move |s| { s.edit_system(&part, |x| x.swap_detail(conn.id(), &v)); });
                                         },
-                                        for d in details_for(conn) {
-                                            option { key: "{d.key}", value: "{d.key}",
-                                                if d.key == template_key { "{d.name} (template)" } else { "{d.name}" }
-                                            }
-                                        }
                                     }
                                     if let Some(u) = use_row {
                                         if let (Some(r), Some(dm)) = (u.ratio, u.demand_lb) {
@@ -502,15 +493,13 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
                 Banner { tone: Tone::Warn, message: e }
             }
             if let Some(r) = set() {
-                label { class: "field",
-                    span { "Plan ({r.file})" }
-                    select {
-                        value: "{pick}",
-                        onchange: move |e: FormEvent| pick.set(e.value().parse().unwrap_or(0)),
-                        for (i, (sheet, v)) in r.views.iter().enumerate() {
-                            option { key: "{i}", value: "{i}", "{sheet} {v.title} ({v.outline.width():.2} x {v.outline.height():.2} ft)" }
-                        }
-                    }
+                EngineerInput {
+                    label: format!("Plan ({})", r.file),
+                    choice: Some(pick().to_string()),
+                    choices: r.views.iter().enumerate()
+                        .map(|(i, (sheet, v))| Choice::new(i.to_string(), format!("{sheet} {} ({:.2} x {:.2} ft)", v.title, v.outline.width(), v.outline.height())))
+                        .collect::<Vec<_>>(),
+                    on_choice: move |v: String| pick.set(v.parse().unwrap_or(0)),
                 }
             }
             if let Some((_, v)) = chosen.clone() {

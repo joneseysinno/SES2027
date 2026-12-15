@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 use ses_calc_ui::SketchView;
 use ses_criteria::{SurfaceKind, WeightComponent, evaluate_seismic_building};
 use ses_ui::{
-    Banner, Button, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
+    Banner, Button, Choice, Citation, Commands, EmptyState, EngineerInput, Inputs, Page, Pod, Tone, Wide,
     bump_generation, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -70,6 +70,17 @@ pub fn SeismicBuildingWorkbench() -> Element {
     };
     let floors = of_kind(SurfaceKind::Floor);
     let walls = of_kind(SurfaceKind::Wall);
+    let with_first = |first: &str, list: &[(String, String)]| -> Vec<Choice> {
+        std::iter::once(Choice::new("", first))
+            .chain(list.iter().map(|(id, name)| Choice::new(id.clone(), name.clone())))
+            .collect()
+    };
+    let floor_choices = with_first("First floor surface", &floors);
+    let wall_choices = with_first("First wall surface", &walls);
+    let structure_choices: Vec<Choice> = structures
+        .iter()
+        .map(|s| Choice::new(s.clone(), s.replace('_', " ")))
+        .collect();
     let level_choices: Vec<f64> = sheet
         .as_ref()
         .map(|s| s.levels.iter().map(|l| l.elevation_ft).collect())
@@ -96,69 +107,63 @@ pub fn SeismicBuildingWorkbench() -> Element {
                     p { class: "muted",
                         "Seismic force-resisting system: {system_label}. Choose it on Building criteria."
                     }
-                    label { class: "field",
-                        span { "Structure type for the period (Table 12.8-2)" }
-                        select {
-                            value: "{sb.period_structure}",
-                            onchange: move |e| {
-                                let v = e.value();
-                                save.edit(|cr| cr.seismic_building.period_structure = v);
-                                bump_generation(generation);
-                            },
-                            for s in structures.iter() {
-                                option { key: "{s}", value: "{s}", "{s.replace('_', \" \")}" }
-                            }
-                        }
+                    EngineerInput {
+                        label: "Structure type for the period",
+                        choice: Some(sb.period_structure.clone()),
+                        choices: structure_choices.clone(),
+                        summary: "Picks Ct and x for the approximate period Ta = Ct·hn^x.",
+                        refs: vec![Citation::new("ASCE 7", "Table 12.8-2", "Values of approximate period parameters Ct and x")],
+                        uses: save.uses_choice("/seismic_building/period_structure", &structure_choices),
+                        on_choice: move |v: String| {
+                            save.edit(|cr| cr.seismic_building.period_structure = v);
+                            bump_generation(generation);
+                        },
                     }
                     EngineerInput {
                         label: "Redundancy factor ρ", value: sb.rho, optional: true, placeholder: "by SDC",
+                        summary: "Blank: 1.0 in SDC B and C, 1.3 in D to F unless 12.3.4.2 lets it be 1.0.",
+                        refs: vec![Citation::new("ASCE 7", "12.3.4", "Redundancy")],
+                        uses: save.uses("/seismic_building/rho"),
                         on_value: move |v: Option<f64>| {
                             save.edit(|cr| cr.seismic_building.rho = v);
                             bump_generation(generation);
                         },
                     }
-                    label { class: "field",
-                        span { "Design procedure" }
-                        select {
-                            value: if sb.use_simplified { "simplified" } else { "elf" },
-                            onchange: move |e| {
-                                let v = e.value() == "simplified";
-                                save.edit(|cr| cr.seismic_building.use_simplified = v);
-                                bump_generation(generation);
-                            },
-                            option { value: "elf", "Equivalent lateral force (12.8)" }
-                            option { value: "simplified", "Simplified alternative (12.14) where allowed" }
-                        }
+                    EngineerInput {
+                        label: "Design procedure",
+                        choice: Some(if sb.use_simplified { "simplified" } else { "elf" }.to_string()),
+                        choices: vec![
+                            Choice::new("elf", "Equivalent lateral force (12.8)")
+                                .about("Base shear V = Cs·W from the period, distributed up the height by Cvx."),
+                            Choice::new("simplified", "Simplified alternative (12.14) where allowed")
+                                .about("V = F·SDS·W/R for simple bearing-wall and frame buildings of three stories or fewer (12.14.1.1); the sheet falls back to ELF where it is not allowed."),
+                        ],
+                        uses: save.uses_choice("/seismic_building/use_simplified", &[]),
+                        on_choice: move |v: String| {
+                            let v = v == "simplified";
+                            save.edit(|cr| cr.seismic_building.use_simplified = v);
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "Floor dead load from" }
-                        select {
-                            value: sb.floor_surface.clone().unwrap_or_default(),
-                            onchange: move |e| {
-                                let v = e.value();
-                                save.edit(|cr| cr.seismic_building.floor_surface = (!v.is_empty()).then_some(v));
-                                bump_generation(generation);
-                            },
-                            option { value: "", "First floor surface" }
-                            for (id, name) in floors.iter() {
-                                option { key: "{id}", value: "{id}", "{name}" }
-                            }
-                        }
+                    EngineerInput {
+                        label: "Floor dead load from",
+                        choice: Some(sb.floor_surface.clone().unwrap_or_default()),
+                        choices: floor_choices.clone(),
+                        summary: "The Building loads surface whose dead load is the floor weight in W.",
+                        on_choice: move |v: String| {
+                            save.edit(|cr| cr.seismic_building.floor_surface = (!v.is_empty()).then_some(v));
+                            bump_generation(generation);
+                        },
                     }
-                    label { class: "field",
-                        span { "Wall dead load from" }
-                        select {
-                            value: sb.wall_surface.clone().unwrap_or_default(),
-                            onchange: move |e| {
-                                let v = e.value();
-                                save.edit(|cr| cr.seismic_building.wall_surface = (!v.is_empty()).then_some(v));
-                                bump_generation(generation);
-                            },
-                            option { value: "", "First wall surface" }
-                            for (id, name) in walls.iter() {
-                                option { key: "{id}", value: "{id}", "{name}" }
-                            }
-                        }
+                    EngineerInput {
+                        label: "Wall dead load from",
+                        choice: Some(sb.wall_surface.clone().unwrap_or_default()),
+                        choices: wall_choices.clone(),
+                        summary: "The Building loads surface whose dead load is the wall weight in W (half a story above and below each level).",
+                        on_choice: move |v: String| {
+                            save.edit(|cr| cr.seismic_building.wall_surface = (!v.is_empty()).then_some(v));
+                            bump_generation(generation);
+                        },
                     }
                 }
             }
@@ -260,10 +265,13 @@ pub fn SeismicBuildingWorkbench() -> Element {
                                             }
                                         }
                                         td {
-                                            select {
-                                                value: comp.elevation_ft.map(|e| format!("{e}")).unwrap_or_default(),
-                                                onchange: move |e| {
-                                                    let v = e.value();
+                                            EngineerInput {
+                                                compact: true,
+                                                choice: Some(comp.elevation_ft.map(|e| format!("{e}")).unwrap_or_default()),
+                                                choices: std::iter::once(Choice::new("", "—"))
+                                                    .chain(level_choices.iter().map(|e| Choice::new(format!("{e}"), format!("{} ft", fmt_num(*e)))))
+                                                    .collect::<Vec<_>>(),
+                                                on_choice: move |v: String| {
                                                     let elev = v.parse::<f64>().ok();
                                                     save.edit(|cr| {
                                                         if let Some(c) = cr.seismic_building.components.get_mut(i) {
@@ -273,10 +281,6 @@ pub fn SeismicBuildingWorkbench() -> Element {
                                                     bump_generation(generation);
                                                     save.save_now();
                                                 },
-                                                option { value: "", "—" }
-                                                for e in level_choices.iter() {
-                                                    option { key: "{e}", value: "{e}", "{fmt_num(*e)} ft" }
-                                                }
                                             }
                                         }
                                         td { class: "num",

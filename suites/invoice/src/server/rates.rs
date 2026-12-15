@@ -125,7 +125,7 @@ impl InvoiceService {
         found.sort_by_key(|(n, r)| (r.updated_at, *n));
         match found.pop() {
             Some((n, mut r)) => {
-                // A renamed type of work (ADR 0062) reads as its new name and
+                // A renamed type of work (ADR 0063) reads as its new name and
                 // keeps its rate; a schedule naming both keeps the first.
                 let mut seen: Vec<String> = Vec::new();
                 r.classes.retain_mut(|c| {

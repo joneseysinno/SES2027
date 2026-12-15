@@ -48,9 +48,16 @@ pub fn code_item(node: impl Display) -> String {
     format!("{BASE}/codes/items/{node}")
 }
 
-/// Edition ids have spaces (`ASCE 7-22`); nothing else in them needs escaping.
+/// Escape a query value (edition ids have spaces, JSON pointers slashes).
 fn encode(s: &str) -> String {
-    s.replace('%', "%25").replace(' ', "%20").replace('/', "%2F").replace('&', "%26")
+    s.replace('%', "%25")
+        .replace(' ', "%20")
+        .replace('/', "%2F")
+        .replace('&', "%26")
+        .replace('+', "%2B")
+        .replace('#', "%23")
+        .replace('?', "%3F")
+        .replace('=', "%3D")
 }
 
 pub async fn check_code_item(
@@ -62,6 +69,18 @@ pub async fn check_code_item(
 }
 
 /// The project's last site-data fill, for an exposure category.
+/// Where a criteria input goes (ADR 0062). `field` is its JSON pointer in
+/// the criteria record, `choices` its option ids when it is a dropdown,
+/// `pick` the building criterion it stores, if any.
+pub fn criteria_used_by(project: impl Display, field: &str, choices: &[String], pick: &str) -> String {
+    format!(
+        "{BASE}/projects/{project}/criteria/used-by?field={}&choices={}&pick={}",
+        encode(field),
+        encode(&choices.join(",")),
+        encode(pick)
+    )
+}
+
 pub fn site_data(project: impl Display, exposure: &str) -> String {
     format!("{BASE}/projects/{project}/site-data?exposure={}", encode(exposure))
 }

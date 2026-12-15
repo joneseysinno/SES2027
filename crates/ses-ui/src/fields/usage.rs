@@ -6,8 +6,15 @@
 //!
 //! The page computes the usage (a calculator form knows its method); this
 //! module only draws it, so it knows no domain.
+//!
+//! [`UsedByPanel`] is the other half: where the value goes *across the
+//! project*, read along graph links (shared value, the calcs linked to it,
+//! what those feed and check). Every input that sets a graph value shows
+//! it under the same button (ADR 0062).
 
 use dioxus::prelude::*;
+pub use ses_ports::describe::UseNode;
+use ses_ports::describe::Tone;
 
 /// Where one input goes.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -223,6 +230,93 @@ pub fn UsagePanel(usage: InputUse) -> Element {
                 }
                 if picked().is_some() {
                     button { class: "btn small", r#type: "button", onclick: move |_| picked.set(None), "Show every step" }
+                }
+            }
+        }
+    }
+}
+
+/// Where a value goes across the project, read along graph links (ADR
+/// 0062): fetched from `url`, which answers a [`UseNode`] tree. The page
+/// builds the address (it knows its suite); this only draws the tree.
+#[component]
+pub fn UsedByPanel(url: String) -> Element {
+    let at = use_signal(|| url.clone());
+    let mut at = at;
+    if *at.peek() != url {
+        at.set(url.clone());
+    }
+    let tree = crate::use_get::<UseNode>(move || at());
+    let body = match &*tree.read() {
+        None => rsx! { p { class: "use-empty", "Reading the graph…" } },
+        Some(Err(e)) => rsx! { p { class: "use-empty", "Could not read where it is used: {e}" } },
+        Some(Ok(root)) => {
+            let readers = root.count() - 1;
+            if root.children.is_empty() {
+                rsx! {
+                    p { class: "use-empty",
+                        "Nothing in the project reads this yet. A sheet whose input is linked to it shows here, with what that sheet feeds and checks."
+                    }
+                }
+            } else {
+                rsx! {
+                    p { class: "use-sum", "{readers} on the graph, read along its links:" }
+                    ul { class: "use-tree",
+                        for (k , n) in root.children.iter().enumerate() {
+                            UseBranch { key: "{k}", node: n.clone() }
+                        }
+                    }
+                }
+            }
+        }
+    };
+    rsx! {
+        div { class: "use-panel graph",
+            {body}
+        }
+    }
+}
+
+/// One node of the tree and, under it, what reads it.
+#[component]
+fn UseBranch(node: UseNode) -> Element {
+    let tone = match node.tone {
+        Tone::Good => " good",
+        Tone::Warn => " warn",
+        Tone::Bad => " bad",
+        _ => "",
+    };
+    rsx! {
+        li { class: "use-node{tone}",
+            if !node.via.is_empty() {
+                span { class: "via", "{node.via}" }
+            }
+            span { class: "what",
+                if let Some(path) = node.open.clone() {
+                    button {
+                        class: "title open",
+                        r#type: "button",
+                        title: "Open it",
+                        onclick: move |_| {
+                            navigator().push(path.clone());
+                        },
+                        "{node.title}"
+                    }
+                } else {
+                    span { class: "title", "{node.title}" }
+                }
+                if !node.kind.is_empty() {
+                    span { class: "kind", "{node.kind}" }
+                }
+                if !node.detail.is_empty() {
+                    span { class: "detail", "{node.detail}" }
+                }
+            }
+            if !node.children.is_empty() {
+                ul {
+                    for (k , c) in node.children.iter().enumerate() {
+                        UseBranch { key: "{k}", node: c.clone() }
+                    }
                 }
             }
         }

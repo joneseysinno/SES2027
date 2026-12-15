@@ -29,6 +29,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/nodes/{id}/links", get(get_links).put(set_links))
         .route("/nodes/{id}/links/auto", post(auto_link))
         .route("/sources/{id}/dependents", get(dependents))
+        .route("/sources/{id}/used-by", get(used_by))
         .route("/projects/{id}/checks", post(create_check))
         .route("/projects/{id}/slots", get(slots))
         .route("/projects/{id}/run", post(run_flows))
@@ -235,6 +236,14 @@ async fn dependents(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<Vec<DependentDto>>, SesError> {
     blocking(s, move |st| st.dependents_of(&p, id)).await
+}
+
+async fn used_by(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ses_ports::describe::UseNode>, SesError> {
+    blocking(s, move |st| st.used_by_tree(&p, id)).await
 }
 
 async fn get_links(

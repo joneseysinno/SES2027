@@ -23,12 +23,19 @@
 //!    `12ft*15psf` are read in the field's unit.
 //!
 //! Numbers: pass `value` + `on_value`. Text: pass `text` + `on_text`.
-//! Inside a table: `compact: true` (no label, no info button).
+//! A dropdown: pass `choice` + `choices` + `on_choice`; what each option
+//! means goes in the option's `about`, and shows in the info part, not
+//! beside the box. Inside a table: `compact: true` (no label, no info
+//! button).
+//!
+//! **Where is it used?** `usage` (what this sheet does with it) and `uses`
+//! (an address that answers the graph tree of what reads it across the
+//! project) share one graph button beside the info button (ADR 0062).
 
 use dioxus::prelude::*;
 
 use super::cite::{Citation, EngineerInfoBody};
-use super::usage::{InputUse, UsageButton, UsagePanel};
+use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate, format_number};
 
 /// Read `text` as a number in `unit`: units and arithmetic allowed.
@@ -46,6 +53,58 @@ pub fn read_number(text: &str, unit: &str, integer: bool) -> Result<f64, String>
         return Err("Whole numbers only".into());
     }
     Ok(if integer { v.round() } else { v })
+}
+
+/// One option of a dropdown [`EngineerInput`].
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Choice {
+    /// Stored id.
+    pub id: String,
+    /// What the dropdown shows.
+    pub label: String,
+    /// What choosing it means, for the info part.
+    pub about: String,
+    /// Options with the same group sit under one heading.
+    pub group: String,
+}
+
+impl Choice {
+    pub fn new(id: impl Into<String>, label: impl Into<String>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            ..Self::default()
+        }
+    }
+
+    /// The option's id is also its label (`B`, `C`, `D`).
+    pub fn plain(id: impl Into<String>) -> Self {
+        let id = id.into();
+        Self::new(id.clone(), id)
+    }
+
+    pub fn about(mut self, about: impl Into<String>) -> Self {
+        self.about = about.into();
+        self
+    }
+
+    pub fn group(mut self, group: impl Into<String>) -> Self {
+        self.group = group.into();
+        self
+    }
+}
+
+/// Options in runs of one group: (heading, options). One run with an empty
+/// heading when nothing is grouped.
+fn grouped(choices: &[Choice]) -> Vec<(String, Vec<Choice>)> {
+    let mut out: Vec<(String, Vec<Choice>)> = Vec::new();
+    for c in choices {
+        match out.last_mut() {
+            Some((g, list)) if *g == c.group => list.push(c.clone()),
+            _ => out.push((c.group.clone(), vec![c.clone()])),
+        }
+    }
+    out
 }
 
 /// What a number box shows when nobody is typing in it.
@@ -119,6 +178,12 @@ pub fn EngineerInput(
     #[props(default)]
     text: Option<String>,
     #[props(default)] on_text: Option<EventHandler<String>>,
+    /// Dropdown mode: the chosen option's id. Setting this makes the box a
+    /// dropdown of `choices`.
+    #[props(default)]
+    choice: Option<String>,
+    #[props(default)] choices: Vec<Choice>,
+    #[props(default)] on_choice: Option<EventHandler<String>>,
     #[props(default)] optional: bool,
     /// Whole numbers only (counts, days, hours that are counted whole).
     #[props(default)]
@@ -174,6 +239,11 @@ pub fn EngineerInput(
     /// given, a graph button beside the info button shows it.
     #[props(default)]
     usage: Option<InputUse>,
+    /// An address answering where this value goes across the project, as a
+    /// graph tree (`ses_ports::describe::UseNode`). When given, the graph
+    /// button shows it too.
+    #[props(default)]
+    uses: Option<String>,
 ) -> Element {
     let id = use_hook(next_id);
     let mut open = use_signal(|| false);
@@ -191,14 +261,17 @@ pub fn EngineerInput(
     // Enter added the item): put that into the box.
     let mut sent = use_signal(|| None::<String>);
 
-    let text_mode = text.is_some();
+    let choice_mode = choice.is_some();
+    let text_mode = text.is_some() || choice_mode;
     let focused = typing().is_some();
     let is_locked = locked.is_some();
     let read_only = disabled || is_locked;
 
     // What the box shows when idle.
     let shown_bad = bad().filter(|b| !text_mode && b.over == value);
-    let idle = if text_mode {
+    let idle = if choice_mode {
+        choice.clone().unwrap_or_default()
+    } else if text_mode {
         text.clone().unwrap_or_default()
     } else if let Some(b) = &shown_bad {
         b.typed.clone()
@@ -217,7 +290,7 @@ pub fn EngineerInput(
         }
     }
     first_render.set(false);
-    if text_mode && focused {
+    if text_mode && !choice_mode && focused {
         let given = text.clone().unwrap_or_default();
         if sent.peek().as_ref() != Some(&given) {
             sent.set(Some(given.clone()));
@@ -410,7 +483,73 @@ pub fn EngineerInput(
         "text".to_string()
     };
 
-    let control = if multiline {
+    let on_pick = move |e: FormEvent| {
+        let v = e.value();
+        sent.set(Some(v.clone()));
+        if let Some(h) = on_choice {
+            h.call(v);
+        }
+        if let Some(h) = on_commit {
+            h.call(());
+        }
+    };
+    let control = if choice_mode {
+        let now = choice.clone().unwrap_or_default();
+        // A stored id the list no longer offers still shows, so nothing
+        // changes silently.
+        let missing = !now.is_empty() && !choices.iter().any(|c| c.id == now);
+        let blank = now.is_empty() && !choices.iter().any(|c| c.id.is_empty());
+        let runs = grouped(&choices);
+        let mut select_class = box_class.replace(" text", "");
+        select_class.push_str(" choice");
+        rsx! {
+            select {
+                id: "{id}",
+                class: "{select_class}",
+                style: "{style}",
+                disabled: read_only,
+                title: "{title}",
+                onfocus: on_focus,
+                onblur: on_blur,
+                onchange: on_pick,
+                onkeydown: on_key,
+                if missing {
+                    option { value: "{now}", initial_selected: true, "{now} (not offered now)" }
+                }
+                // Nothing chosen: a blank first line, so the first real
+                // option is not shown as if it were chosen, and picking it
+                // is a change that reaches the page.
+                if blank {
+                    option { value: "", initial_selected: true, disabled: true,
+                        if placeholder.is_empty() { "Choose…" } else { "{placeholder}" }
+                    }
+                }
+                for (gi , (heading , list)) in runs.into_iter().enumerate() {
+                    if heading.is_empty() {
+                        for c in list {
+                            option {
+                                key: "{c.id}",
+                                value: "{c.id}",
+                                initial_selected: c.id == now,
+                                "{c.label}"
+                            }
+                        }
+                    } else {
+                        optgroup { key: "g{gi}", label: "{heading}",
+                            for c in list {
+                                option {
+                                    key: "{c.id}",
+                                    value: "{c.id}",
+                                    initial_selected: c.id == now,
+                                    "{c.label}"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else if multiline {
         rsx! {
             textarea {
                 id: "{id}",
@@ -454,9 +593,16 @@ pub fn EngineerInput(
     };
     let _ = read_only;
 
+    let slot_class = if choice_mode {
+        "eng-slot text choice"
+    } else if text_mode {
+        "eng-slot text"
+    } else {
+        "eng-slot"
+    };
     let slot = rsx! {
         div {
-            class: if text_mode { "eng-slot text" } else { "eng-slot" },
+            class: "{slot_class}",
             onmouseenter: move |_| hovered.set(true),
             onmouseleave: move |_| hovered.set(false),
             {control}
@@ -478,7 +624,19 @@ pub fn EngineerInput(
         };
     }
 
-    let has_info = !summary.is_empty() || !restrictions.is_empty() || !refs.is_empty() || is_locked;
+    let has_about = choices.iter().any(|c| !c.about.is_empty());
+    let has_info = !summary.is_empty()
+        || !restrictions.is_empty()
+        || !refs.is_empty()
+        || is_locked
+        || has_about;
+    let has_graph = usage.is_some() || uses.is_some();
+    let chosen = choice.clone().unwrap_or_default();
+    let about_list: Vec<Choice> = if has_about { choices.clone() } else { Vec::new() };
+    // A dropdown whose only information is what its options mean shows
+    // just that list (no "no additional information" line above it).
+    let only_choices =
+        has_about && summary.is_empty() && restrictions.is_empty() && refs.is_empty();
     rsx! {
         div { class: if multiline { "eng multiline" } else { "eng" },
             div { class: "eng-head",
@@ -495,7 +653,7 @@ pub fn EngineerInput(
                         "i"
                     }
                 }
-                if usage.is_some() {
+                if has_graph {
                     UsageButton { on: graph(), onclick: move |_| graph.toggle() }
                 }
             }
@@ -507,11 +665,37 @@ pub fn EngineerInput(
                     if let Some(l) = locked.clone() {
                         p { class: "eng-locked", "{l}" }
                     }
-                    EngineerInfoBody { summary, restrictions, refs }
+                    if !only_choices {
+                        EngineerInfoBody { summary, restrictions, refs }
+                    }
+                    if !about_list.is_empty() {
+                        div { class: "eng-block",
+                            h5 { "Choices" }
+                            dl { class: "eng-choices",
+                                for c in about_list {
+                                    div { key: "{c.id}", class: if c.id == chosen { "on" } else { "" },
+                                        dt {
+                                            "{c.label}"
+                                            if c.id == chosen { em { " (chosen)" } }
+                                        }
+                                        dd { if c.about.is_empty() { "—" } else { "{c.about}" } }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
-            if let Some(u) = usage.filter(|_| graph()) {
-                UsagePanel { usage: u }
+            if graph() {
+                if let Some(u) = usage {
+                    UsagePanel { usage: u }
+                }
+                if let Some(url) = uses {
+                    div { class: "use-across",
+                        h5 { "Across the project" }
+                        UsedByPanel { url }
+                    }
+                }
             }
         }
     }
@@ -539,6 +723,21 @@ mod tests {
     fn counts_refuse_fractions_instead_of_turning_them_into_zero() {
         assert_eq!(read_number("3", "", true).unwrap(), 3.0);
         assert!(read_number("2.5", "", true).is_err());
+    }
+
+    #[test]
+    fn dropdown_options_sit_in_runs_of_one_heading() {
+        let list = vec![
+            Choice::new("a", "A").group("Walls"),
+            Choice::new("b", "B").group("Walls"),
+            Choice::new("c", "C").group("Frames"),
+            Choice::new("d", "D"),
+        ];
+        let runs = grouped(&list);
+        let heads: Vec<&str> = runs.iter().map(|(h, _)| h.as_str()).collect();
+        assert_eq!(heads, vec!["Walls", "Frames", ""]);
+        assert_eq!(runs[0].1.len(), 2);
+        assert_eq!(Choice::plain("B"), Choice::new("B", "B"));
     }
 
     #[test]

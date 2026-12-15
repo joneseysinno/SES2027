@@ -296,6 +296,7 @@ impl Kind {
                 .map(|(v, l)| Choice {
                     value: Value::String(v.to_string()),
                     label: l.to_string(),
+                    about: String::new(),
                 })
                 .collect(),
         }
@@ -336,6 +337,17 @@ impl Kind {
 pub struct Choice {
     pub value: Value,
     pub label: String,
+    /// What choosing it means; the form shows it in the input's info part.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub about: String,
+}
+
+impl Choice {
+    /// Say what choosing this option means (shown in the info part).
+    pub fn about(mut self, about: impl Into<String>) -> Self {
+        self.about = about.into();
+        self
+    }
 }
 
 /// "Only relevant when the value at `path` is one of `any_of`"

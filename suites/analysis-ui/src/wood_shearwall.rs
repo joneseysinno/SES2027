@@ -9,6 +9,7 @@ use calc_wood_lateral::shearwall::{
 use dioxus::prelude::*;
 use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_ui::{
+    Choice,
     Banner, Button, Commands, EngineerInput, Inputs, KeyValue, Page, Pod, Tone, Wide,
     bump_generation, use_page_generation, use_principal, use_sheet,
 };
@@ -143,29 +144,30 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                 style { {CSS} }
                 Pod { collapsible: true, stack: true, title: "Method",
                     Inputs {
-                        div { class: "field",
-                            label { "Design method" }
-                            select {
-                                value: match i.method {
+                        EngineerInput {
+                            label: "Design method",
+                            choice: Some((match i.method {
                                     DesignMethod::Segmented => "segmented",
                                     DesignMethod::Perforated => "perforated",
                                     DesignMethod::ForceTransfer => "ftao",
-                                },
-                                onchange: move |e| {
-                                    inp.write().method = match e.value().as_str() {
+                                }).to_string()),
+                            choices: vec![
+                                Choice::new("segmented", "Segmented")
+                                    .about("Only full-height segments resist shear, each with its own hold-downs (SDPWS 4.3.5.1)."),
+                                Choice::new("perforated", "Perforated")
+                                    .about("The whole wall, openings and all, with the capacity reduced by Co for the openings; hold-downs at the wall ends only (SDPWS 4.3.5.3)."),
+                                Choice::new("ftao", "Force transfer around openings")
+                                    .about("Straps and blocking carry forces around each opening, so the piers and the sheathing above and below act together (SDPWS 4.3.5.2)."),
+                            ],
+                            summary: "Perforated and force-transfer require blocked wood structural panels. Gypsum, fiberboard, plaster, and lumber are segmented only.",
+                            on_choice: move |e: String| {
+                                    inp.write().method = match e.clone().as_str() {
                                         "perforated" => DesignMethod::Perforated,
                                         "ftao" => DesignMethod::ForceTransfer,
                                         _ => DesignMethod::Segmented,
                                     };
                                 },
-                                option { value: "segmented", "Segmented" }
-                                option { value: "perforated", "Perforated" }
-                                option { value: "ftao", "Force transfer around openings" }
-                            }
                         }
-                    }
-                    p { class: "muted",
-                        "Perforated and force-transfer require blocked wood structural panels. Gypsum, fiberboard, plaster, and lumber are segmented only."
                     }
                 }
 
@@ -281,33 +283,37 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
 
                 Pod { collapsible: true, stack: true, title: "End post",
                     Inputs {
-                        div { class: "field",
-                            label { "Species" }
-                            select {
-                                value: match i.framing_species { Species::DougFirLarch | Species::HemFir | Species::SouthernPine => "dfl", Species::Spf => "spf" },
-                                onchange: move |e| {
-                                    inp.write().framing_species = if e.value() == "spf" { Species::Spf } else { Species::DougFirLarch };
+                        EngineerInput {
+                            label: "Species",
+                            choice: Some((match i.framing_species { Species::DougFirLarch | Species::HemFir | Species::SouthernPine => "dfl", Species::Spf => "spf" }).to_string()),
+                            choices: vec![
+                                Choice::new("dfl", "Douglas Fir-Larch"),
+                                Choice::new("spf", "Spruce-Pine-Fir"),
+                            ],
+                            on_choice: move |e: String| {
+                                    inp.write().framing_species = if e.clone() == "spf" { Species::Spf } else { Species::DougFirLarch };
                                 },
-                                option { value: "dfl", "Douglas Fir-Larch" }
-                                option { value: "spf", "Spruce-Pine-Fir" }
-                            }
                         }
-                        div { class: "field",
-                            label { "Nominal size" }
-                            select {
-                                value: match i.end_post_nominal {
+                        EngineerInput {
+                            label: "Nominal size",
+                            choice: Some((match i.end_post_nominal {
                                     Nominal::N2x4 => "2x4", Nominal::N2x6 => "2x6", Nominal::N2x8 => "2x8",
                                     Nominal::N2x10 => "2x10", Nominal::N2x12 => "2x12", Nominal::N4x4 => "4x4",
-                                },
-                                onchange: move |e| {
-                                    inp.write().end_post_nominal = match e.value().as_str() {
+                                }).to_string()),
+                            choices: vec![
+                                Choice::new("2x4", "2x4"),
+                                Choice::new("2x6", "2x6"),
+                                Choice::new("2x8", "2x8"),
+                                Choice::new("2x10", "2x10"),
+                                Choice::new("2x12", "2x12"),
+                                Choice::new("4x4", "4x4"),
+                            ],
+                            on_choice: move |e: String| {
+                                    inp.write().end_post_nominal = match e.clone().as_str() {
                                         "2x4" => Nominal::N2x4, "2x6" => Nominal::N2x6, "2x8" => Nominal::N2x8,
                                         "2x10" => Nominal::N2x10, "2x12" => Nominal::N2x12, _ => Nominal::N4x4,
                                     };
                                 },
-                                option { value: "2x4", "2x4" } option { value: "2x6", "2x6" } option { value: "2x8", "2x8" }
-                                option { value: "2x10", "2x10" } option { value: "2x12", "2x12" } option { value: "4x4", "4x4" }
-                            }
                         }
                     }
                     Inputs {
@@ -442,14 +448,20 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
 
     rsx! {
         Inputs {
-            div { class: "field",
-                label { "Material" }
-                select {
-                    value: kind,
-                    onchange: {
+            EngineerInput {
+                label: "Material",
+                choice: Some((kind).to_string()),
+                choices: vec![
+                    Choice::new("wsp", "Wood structural panel"),
+                    Choice::new("gypsum", "Gypsum"),
+                    Choice::new("fiberboard", "Structural fiberboard"),
+                    Choice::new("plaster", "Portland cement plaster"),
+                    Choice::new("lumber", "Lumber sheathing"),
+                ],
+                on_choice: {
                         let on_change = on_change;
-                        move |e| {
-                            let next = match e.value().as_str() {
+                        move |e: String| {
+                            let next = match e.clone().as_str() {
                                 "gypsum" => SheathingFace::Gypsum {
                                     thickness: GypsumThickness::Half,
                                     fastener: GypsumFastener::Nail,
@@ -482,12 +494,6 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                             on_change.call(next);
                         }
                     },
-                    option { value: "wsp", "Wood structural panel" }
-                    option { value: "gypsum", "Gypsum" }
-                    option { value: "fiberboard", "Structural fiberboard" }
-                    option { value: "plaster", "Portland cement plaster" }
-                    option { value: "lumber", "Lumber sheathing" }
-                }
             }
         }
         match (*face).clone() {
@@ -495,55 +501,60 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                 grade, material, thickness, nail, spacing, face: framing, blocked, inside_face_holdown,
             } => rsx! {
                 Inputs {
-                    div { class: "field",
-                        label { "Panel grade" }
-                        select {
-                            value: match grade { PanelGrade::StructuralI => "si", PanelGrade::RatedSheathing => "rs" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Panel grade",
+                        choice: Some((match grade { PanelGrade::StructuralI => "si", PanelGrade::RatedSheathing => "rs" }).to_string()),
+                        choices: vec![
+                            Choice::new("si", "Structural I"),
+                            Choice::new("rs", "Rated Sheathing"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { grade, .. } = &mut f {
-                                        *grade = if e.value() == "si" { PanelGrade::StructuralI } else { PanelGrade::RatedSheathing };
+                                        *grade = if e.clone() == "si" { PanelGrade::StructuralI } else { PanelGrade::RatedSheathing };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "si", "Structural I" }
-                            option { value: "rs", "Rated Sheathing" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Panel material" }
-                        select {
-                            value: match material { PanelMaterial::Osb => "osb", PanelMaterial::Plywood => "ply" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Panel material",
+                        choice: Some((match material { PanelMaterial::Osb => "osb", PanelMaterial::Plywood => "ply" }).to_string()),
+                        choices: vec![
+                            Choice::new("osb", "OSB"),
+                            Choice::new("ply", "Plywood"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { material, .. } = &mut f {
-                                        *material = if e.value() == "osb" { PanelMaterial::Osb } else { PanelMaterial::Plywood };
+                                        *material = if e.clone() == "osb" { PanelMaterial::Osb } else { PanelMaterial::Plywood };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "osb", "OSB" }
-                            option { value: "ply", "Plywood" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Thickness" }
-                        select {
-                            value: match thickness {
+                    EngineerInput {
+                        label: "Thickness",
+                        choice: Some((match thickness {
                                 PanelThickness::T3_8 => "3_8", PanelThickness::T7_16 => "7_16",
                                 PanelThickness::T15_32 => "15_32", PanelThickness::T19_32 => "19_32",
-                            },
-                            onchange: {
+                            }).to_string()),
+                        choices: vec![
+                            Choice::new("3_8", "3/8"),
+                            Choice::new("7_16", "7/16"),
+                            Choice::new("15_32", "15/32"),
+                            Choice::new("19_32", "19/32"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { thickness, .. } = &mut f {
-                                        *thickness = match e.value().as_str() {
+                                        *thickness = match e.clone().as_str() {
                                             "3_8" => PanelThickness::T3_8,
                                             "7_16" => PanelThickness::T7_16,
                                             "19_32" => PanelThickness::T19_32,
@@ -553,46 +564,46 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "3_8", "3/8" }
-                            option { value: "7_16", "7/16" }
-                            option { value: "15_32", "15/32" }
-                            option { value: "19_32", "19/32" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Nail" }
-                        select {
-                            value: match nail { CommonNail::N6d => "6d", CommonNail::N8d => "8d", CommonNail::N10d => "10d" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Nail",
+                        choice: Some((match nail { CommonNail::N6d => "6d", CommonNail::N8d => "8d", CommonNail::N10d => "10d" }).to_string()),
+                        choices: vec![
+                            Choice::new("6d", "6d common"),
+                            Choice::new("8d", "8d common"),
+                            Choice::new("10d", "10d common"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { nail, .. } = &mut f {
-                                        *nail = match e.value().as_str() {
+                                        *nail = match e.clone().as_str() {
                                             "6d" => CommonNail::N6d, "8d" => CommonNail::N8d, _ => CommonNail::N10d,
                                         };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "6d", "6d common" }
-                            option { value: "8d", "8d common" }
-                            option { value: "10d", "10d common" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Edge spacing" }
-                        select {
-                            value: match spacing {
+                    EngineerInput {
+                        label: "Edge spacing",
+                        choice: Some((match spacing {
                                 EdgeSpacing::S6 => "6", EdgeSpacing::S4 => "4",
                                 EdgeSpacing::S3 => "3", EdgeSpacing::S2 => "2",
-                            },
-                            onchange: {
+                            }).to_string()),
+                        choices: vec![
+                            Choice::new("6", "6 in"),
+                            Choice::new("4", "4 in"),
+                            Choice::new("3", "3 in"),
+                            Choice::new("2", "2 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { spacing, .. } = &mut f {
-                                        *spacing = match e.value().as_str() {
+                                        *spacing = match e.clone().as_str() {
                                             "4" => EdgeSpacing::S4, "3" => EdgeSpacing::S3,
                                             "2" => EdgeSpacing::S2, _ => EdgeSpacing::S6,
                                         };
@@ -600,45 +611,42 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "6", "6 in" } option { value: "4", "4 in" }
-                            option { value: "3", "3 in" } option { value: "2", "2 in" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Framing face" }
-                        select {
-                            value: match framing { FramingFace::TwoInch => "2", FramingFace::ThreeInch => "3" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Framing face",
+                        choice: Some((match framing { FramingFace::TwoInch => "2", FramingFace::ThreeInch => "3" }).to_string()),
+                        choices: vec![
+                            Choice::new("2", "2 in nominal"),
+                            Choice::new("3", "3 in nominal"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { face: framing, .. } = &mut f {
-                                        *framing = if e.value() == "3" { FramingFace::ThreeInch } else { FramingFace::TwoInch };
+                                        *framing = if e.clone() == "3" { FramingFace::ThreeInch } else { FramingFace::TwoInch };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "2", "2 in nominal" }
-                            option { value: "3", "3 in nominal" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Blocking" }
-                        select {
-                            value: if blocked { "blocked" } else { "unblocked" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Blocking",
+                        choice: Some((if blocked { "blocked" } else { "unblocked" }).to_string()),
+                        choices: vec![
+                            Choice::new("blocked", "Blocked"),
+                            Choice::new("unblocked", "Unblocked"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::WoodStructuralPanel { blocked, .. } = &mut f {
-                                        *blocked = e.value() == "blocked";
+                                        *blocked = e.clone() == "blocked";
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "blocked", "Blocked" }
-                            option { value: "unblocked", "Unblocked" }
-                        }
                     }
                 }
                 label { class: "chk",
@@ -661,110 +669,113 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
             },
             SheathingFace::Gypsum { thickness, fastener, edge_spacing, blocked, orientation } => rsx! {
                 Inputs {
-                    div { class: "field",
-                        label { "Thickness" }
-                        select {
-                            value: match thickness { GypsumThickness::Half => "half", GypsumThickness::FiveEighths => "58" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Thickness",
+                        choice: Some((match thickness { GypsumThickness::Half => "half", GypsumThickness::FiveEighths => "58" }).to_string()),
+                        choices: vec![
+                            Choice::new("half", "1/2 in"),
+                            Choice::new("58", "5/8 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Gypsum { thickness, .. } = &mut f {
-                                        *thickness = if e.value() == "58" { GypsumThickness::FiveEighths } else { GypsumThickness::Half };
+                                        *thickness = if e.clone() == "58" { GypsumThickness::FiveEighths } else { GypsumThickness::Half };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "half", "1/2 in" }
-                            option { value: "58", "5/8 in" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Fastener" }
-                        select {
-                            value: match fastener { GypsumFastener::Nail => "nail", GypsumFastener::Screw => "screw" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Fastener",
+                        choice: Some((match fastener { GypsumFastener::Nail => "nail", GypsumFastener::Screw => "screw" }).to_string()),
+                        choices: vec![
+                            Choice::new("nail", "Nail"),
+                            Choice::new("screw", "Screw"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Gypsum { fastener, .. } = &mut f {
-                                        *fastener = if e.value() == "screw" { GypsumFastener::Screw } else { GypsumFastener::Nail };
+                                        *fastener = if e.clone() == "screw" { GypsumFastener::Screw } else { GypsumFastener::Nail };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "nail", "Nail" }
-                            option { value: "screw", "Screw" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Edge spacing" }
-                        select {
-                            value: match edge_spacing { GypsumEdgeSpacing::S7 => "7", GypsumEdgeSpacing::S4 => "4" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Edge spacing",
+                        choice: Some((match edge_spacing { GypsumEdgeSpacing::S7 => "7", GypsumEdgeSpacing::S4 => "4" }).to_string()),
+                        choices: vec![
+                            Choice::new("7", "7 in"),
+                            Choice::new("4", "4 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Gypsum { edge_spacing, .. } = &mut f {
-                                        *edge_spacing = if e.value() == "4" { GypsumEdgeSpacing::S4 } else { GypsumEdgeSpacing::S7 };
+                                        *edge_spacing = if e.clone() == "4" { GypsumEdgeSpacing::S4 } else { GypsumEdgeSpacing::S7 };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "7", "7 in" }
-                            option { value: "4", "4 in" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Blocking" }
-                        select {
-                            value: if blocked { "blocked" } else { "unblocked" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Blocking",
+                        choice: Some((if blocked { "blocked" } else { "unblocked" }).to_string()),
+                        choices: vec![
+                            Choice::new("blocked", "Blocked"),
+                            Choice::new("unblocked", "Unblocked"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Gypsum { blocked, .. } = &mut f {
-                                        *blocked = e.value() == "blocked";
+                                        *blocked = e.clone() == "blocked";
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "blocked", "Blocked" }
-                            option { value: "unblocked", "Unblocked" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Orientation" }
-                        select {
-                            value: match orientation { GypsumOrientation::Parallel => "par", GypsumOrientation::Perpendicular => "perp" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Orientation",
+                        choice: Some((match orientation { GypsumOrientation::Parallel => "par", GypsumOrientation::Perpendicular => "perp" }).to_string()),
+                        choices: vec![
+                            Choice::new("par", "Parallel to studs"),
+                            Choice::new("perp", "Perpendicular to studs"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Gypsum { orientation, .. } = &mut f {
-                                        *orientation = if e.value() == "par" { GypsumOrientation::Parallel } else { GypsumOrientation::Perpendicular };
+                                        *orientation = if e.clone() == "par" { GypsumOrientation::Parallel } else { GypsumOrientation::Perpendicular };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "par", "Parallel to studs" }
-                            option { value: "perp", "Perpendicular to studs" }
-                        }
                     }
                 }
             },
             SheathingFace::Fiberboard { thickness, spacing } => rsx! {
                 Inputs {
-                    div { class: "field",
-                        label { "Thickness" }
-                        select {
-                            value: match thickness { FiberboardThickness::Half => "half", FiberboardThickness::TwentyFiveThirtySeconds => "2532" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Thickness",
+                        choice: Some((match thickness { FiberboardThickness::Half => "half", FiberboardThickness::TwentyFiveThirtySeconds => "2532" }).to_string()),
+                        choices: vec![
+                            Choice::new("half", "1/2 in"),
+                            Choice::new("2532", "25/32 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Fiberboard { thickness, .. } = &mut f {
-                                        *thickness = if e.value() == "2532" {
+                                        *thickness = if e.clone() == "2532" {
                                             FiberboardThickness::TwentyFiveThirtySeconds
                                         } else {
                                             FiberboardThickness::Half
@@ -773,87 +784,90 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "half", "1/2 in" }
-                            option { value: "2532", "25/32 in" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Nail spacing" }
-                        select {
-                            value: match spacing { FiberboardSpacing::S4 => "4", FiberboardSpacing::S3 => "3", FiberboardSpacing::S2 => "2" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Nail spacing",
+                        choice: Some((match spacing { FiberboardSpacing::S4 => "4", FiberboardSpacing::S3 => "3", FiberboardSpacing::S2 => "2" }).to_string()),
+                        choices: vec![
+                            Choice::new("4", "4 in"),
+                            Choice::new("3", "3 in"),
+                            Choice::new("2", "2 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Fiberboard { spacing, .. } = &mut f {
-                                        *spacing = match e.value().as_str() {
+                                        *spacing = match e.clone().as_str() {
                                             "3" => FiberboardSpacing::S3, "2" => FiberboardSpacing::S2, _ => FiberboardSpacing::S4,
                                         };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "4", "4 in" } option { value: "3", "3 in" } option { value: "2", "2 in" }
-                        }
                     }
                 }
             },
             SheathingFace::Plaster { fastener, spacing } => rsx! {
                 Inputs {
-                    div { class: "field",
-                        label { "Fastener" }
-                        select {
-                            value: match fastener { PlasterFastener::NailNo11 => "11", PlasterFastener::NailNo12 => "12" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Fastener",
+                        choice: Some((match fastener { PlasterFastener::NailNo11 => "11", PlasterFastener::NailNo12 => "12" }).to_string()),
+                        choices: vec![
+                            Choice::new("11", "No.11 gage nail"),
+                            Choice::new("12", "No.12 gage nail"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Plaster { fastener, .. } = &mut f {
-                                        *fastener = if e.value() == "12" { PlasterFastener::NailNo12 } else { PlasterFastener::NailNo11 };
+                                        *fastener = if e.clone() == "12" { PlasterFastener::NailNo12 } else { PlasterFastener::NailNo11 };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "11", "No.11 gage nail" }
-                            option { value: "12", "No.12 gage nail" }
-                        }
                     }
-                    div { class: "field",
-                        label { "Spacing" }
-                        select {
-                            value: match spacing { PlasterSpacing::S6 => "6", PlasterSpacing::S4 => "4" },
-                            onchange: {
+                    EngineerInput {
+                        label: "Spacing",
+                        choice: Some((match spacing { PlasterSpacing::S6 => "6", PlasterSpacing::S4 => "4" }).to_string()),
+                        choices: vec![
+                            Choice::new("6", "6 in"),
+                            Choice::new("4", "4 in"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Plaster { spacing, .. } = &mut f {
-                                        *spacing = if e.value() == "4" { PlasterSpacing::S4 } else { PlasterSpacing::S6 };
+                                        *spacing = if e.clone() == "4" { PlasterSpacing::S4 } else { PlasterSpacing::S6 };
                                     }
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "6", "6 in" }
-                            option { value: "4", "4 in" }
-                        }
                     }
                 }
             },
             SheathingFace::Lumber { layout } => rsx! {
                 Inputs {
-                    div { class: "field",
-                        label { "Layout" }
-                        select {
-                            value: match layout {
+                    EngineerInput {
+                        label: "Layout",
+                        choice: Some((match layout {
                                 LumberLayout::Horizontal => "h",
                                 LumberLayout::SingleDiagonal => "sd",
                                 LumberLayout::DoubleDiagonal => "dd",
-                            },
-                            onchange: {
+                            }).to_string()),
+                        choices: vec![
+                            Choice::new("h", "Horizontal"),
+                            Choice::new("sd", "Single diagonal"),
+                            Choice::new("dd", "Double diagonal"),
+                        ],
+                        on_choice: {
                                 let face = face.clone();
-                                move |e| {
+                                move |e: String| {
                                     let mut f = (*face).clone();
                                     if let SheathingFace::Lumber { layout, .. } = &mut f {
-                                        *layout = match e.value().as_str() {
+                                        *layout = match e.clone().as_str() {
                                             "sd" => LumberLayout::SingleDiagonal,
                                             "dd" => LumberLayout::DoubleDiagonal,
                                             _ => LumberLayout::Horizontal,
@@ -862,10 +876,6 @@ fn SheathingEditor(face: SheathingFace, on_change: EventHandler<SheathingFace>) 
                                     on_change.call(f);
                                 }
                             },
-                            option { value: "h", "Horizontal" }
-                            option { value: "sd", "Single diagonal" }
-                            option { value: "dd", "Double diagonal" }
-                        }
                     }
                 }
             },
