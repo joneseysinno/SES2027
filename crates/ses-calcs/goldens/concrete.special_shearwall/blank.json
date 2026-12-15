@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "input": {
     "asce7": "",
     "confinement_ft": 10.0,
@@ -189,7 +189,7 @@
           "name": "Seismic",
           "phi": 0.9,
           "phi_mn_kip_ft": 829.5579575404413,
-          "phi_pn_max_kips": 1883.8944000000001,
+          "phi_pn_max_kips": 1224.5313600000002,
           "phi_vn_kips": 187.4772651790043,
           "pu_kips": 0.0,
           "reinforcement_ratio": 1.0,
@@ -727,7 +727,7 @@
             "ratio": 0.0,
             "text": "Pu / φPn"
           },
-          "formula": "φPn,max = 0.80 Po; tension uses 0.90 Σ fy As",
+          "formula": "φPn,max = 0.65 × 0.80 Po; tension uses 0.90 Σ fy As",
           "n": "8.2",
           "note": "Gravity axial is neglected. Out-of-plane flexure and gravity axial are another sheet. Overturning axial in the piers beside an opening is calculated with the openings.",
           "refs": [
@@ -741,11 +741,17 @@
               "confirm": false,
               "loc": "Table 22.4.2.1",
               "source": "Aci",
-              "title": "φPn,max = 0.80 Po for ties"
+              "title": "Pn,max = 0.80 Po for ties"
+            },
+            {
+              "confirm": false,
+              "loc": "Table 21.2.2",
+              "source": "Aci",
+              "title": "φ = 0.65 compression-controlled"
             }
           ],
-          "result": "Pu = 0.0 kip against 1883.9 kip",
-          "subst": "Po = 2354.9 kip, φPn,max = 1883.9 kip, φPn,tension = 142.6 kip",
+          "result": "Pu = 0.0 kip against 1224.5 kip",
+          "subst": "Po = 2354.9 kip, φPn,max = 1224.5 kip, φPn,tension = 142.6 kip",
           "title": "Axial — Seismic"
         },
         {
