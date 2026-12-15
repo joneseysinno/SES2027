@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 14 editions, 1171 provisions, 260 equations (each with golden cases), 1221 table rows.
+Library: 14 editions, 1175 provisions, 260 equations (each with golden cases), 1221 table rows.
 
 ## ASCE 7-16
 
@@ -36,10 +36,12 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **12.14.1.1** Simplified design procedure limitations: number or title
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
+- **26.2** Definitions (mean roof height, low-rise building): number or title
 - **Fig. 26.8-1** Topographic factor Kzt: speed-up over hills, ridges and escarpments: number or title
 - **27.1.5** Minimum design wind loads: number or title
 - **Fig. 27.3-1** External pressure coefficients Cp, walls and roofs: number or title
 - **27.3.3** Roof overhangs: number or title
+- **28.1** Scope (low-rise buildings): number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title
 - **Fig. 30.3-1** External pressure coefficients GCp, walls, h up to 60 ft: number or title
@@ -86,11 +88,13 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **12.14.8.1** Seismic base shear: number or title
 - **12.14.8.2** Vertical distribution: number or title
 - **Table 20.2-1** Site classification: number or title
+- **26.2** Definitions (mean roof height, low-rise building): number or title
 - **Fig. 26.8-1** Topographic factor Kzt: speed-up over hills, ridges and escarpments: number or title
 - **Table 26.11-1** Terrain exposure constants: number or title; row `B` → alpha, zg = 7.5, 3280; row `C` → alpha, zg = 9.8, 2460; row `D` → alpha, zg = 11.5, 1935
 - **27.1.5** Minimum design wind loads: number or title
 - **Fig. 27.3-1** External pressure coefficients Cp, walls and roofs: number or title
 - **27.3.3** Roof overhangs: number or title
+- **28.1** Scope (low-rise buildings): number or title
 - **Eq. 28.3-1** Design wind pressure, envelope procedure: number or title
 - **Fig. 28.3-1** External pressure coefficients GCpf, low-rise: number or title
 - **28.3.3** Roof overhangs: number or title

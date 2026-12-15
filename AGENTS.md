@@ -150,7 +150,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  number; mark an unconfirmed location `?`. See
  [ADR 0069](docs/decisions/0069-audit-textbook.md).
  **A new calculator ships with its book** (`ses-calcs/src/books.rs` fails
- without one; never add to its `PENDING` list). **Never type a load
+ without one; there is no exception list). **Never type a load
  factor:** take combinations from `ses_codes::combos` for the input's
  `asce7`, set from the linked criteria (`ses_criteria::bound_asce7`). If a
  calculator does not follow the code it cites, fix the calculator. See

@@ -46,9 +46,11 @@ Decision:
   1.4D, and the design aids try every row instead of 1.2D + 1.6L only.
 * Every registered calculator must have an audit textbook
   (`crates/ses-book/books/<method>.book`). `ses-calcs/src/books.rs` fails
-  for a method with none; its `PENDING` list holds the books still being
-  written and may only shrink (a method on it that has a book fails too).
-  A new calculator never goes on it.
+  for a method with none, and for a book whose method is not registered.
+  Every method has its book, so there is no exception list.
+* The criteria sheets cite ASCE 7 26.2 (mean roof height) and 28.1
+  (envelope scope), which were missing from the library and printed with no
+  cite; both are added to the 7-16 and 7-22 files, marked `?`.
 
 Consequences:
 

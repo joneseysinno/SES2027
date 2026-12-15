@@ -1,44 +1,25 @@
 //! Every calculator ships with its audit textbook (aj, 2026-12-15; ADR
 //! 0069, AGENTS.md rule 17). A method registered here with no book in
-//! `crates/ses-book/books` fails this test. `PENDING` lists the methods
-//! whose books are still being written: it may only shrink, and a method in
-//! it that has a book fails too, so the list stays honest.
+//! `crates/ses-book/books` fails this test. There is no exception list:
+//! a new calculator lands with its book.
 
 use crate::registry;
-
-/// Methods without a book yet. Remove a line when its book lands; never
-/// add one (a new calculator ships with its book).
-const PENDING: &[&str] = &[
-    "building_criteria",
-    "building_geometry",
-    "building_loads",
-    "design_criteria",
-    "seismic_building",
-    "seismic_criteria",
-    "site_criteria",
-    "snow_criteria",
-    "wind_building_criteria",
-    "wind_site_criteria",
-];
 
 #[test]
 fn every_calculator_has_its_audit_textbook() {
     let lib = ses_book::parse::release();
     let has = |id: &str| lib.books.iter().any(|b| b.method == id);
-    let mut missing = Vec::new();
-    let mut ids = Vec::new();
-    for m in registry().iter() {
-        ids.push(m.id());
-        if !has(m.id()) && !PENDING.contains(&m.id()) {
-            missing.push(m.id());
-        }
-    }
+    let missing: Vec<_> = registry().iter().map(|m| m.id()).filter(|id| !has(id)).collect();
     assert!(
         missing.is_empty(),
         "calculators with no audit textbook (write crates/ses-book/books/<method>.book): {missing:?}"
     );
-    let done: Vec<_> = PENDING.iter().filter(|id| has(id)).collect();
-    assert!(done.is_empty(), "these have books now; take them off PENDING: {done:?}");
-    let gone: Vec<_> = PENDING.iter().filter(|id| !ids.contains(id)).collect();
-    assert!(gone.is_empty(), "PENDING names methods that are not registered: {gone:?}");
+}
+
+#[test]
+fn every_book_is_for_a_registered_calculator() {
+    let lib = ses_book::parse::release();
+    let ids: Vec<_> = registry().iter().map(|m| m.id()).collect();
+    let orphans: Vec<_> = lib.books.iter().map(|b| b.method.as_str()).filter(|m| !ids.contains(m)).collect();
+    assert!(orphans.is_empty(), "books for methods that are not registered: {orphans:?}");
 }

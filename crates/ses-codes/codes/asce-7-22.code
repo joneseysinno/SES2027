@@ -671,6 +671,7 @@ ch 23 | Seismic design reference documents
 
 # --- Wind ----------------------------------------------------------------------------
 ch 26 | Wind loads: general requirements
+sec 26.2 | Definitions (mean roof height, low-rise building) ?
 sec 26.5 | Wind hazard map
   change wind speed maps updated; hazard tool is the reference
 fig 26.5-1A | Basic wind speeds for risk category II
@@ -781,6 +782,7 @@ sec 27.3.3 | Roof overhangs ?
   golden -> Cpoh=0.8
   note positive pressure on the bottom surface of windward roof overhangs, combined with the top-surface pressures
 ch 28 | Wind loads on buildings: main wind force resisting system (envelope procedure)
+sec 28.1 | Scope (low-rise buildings) ?
 eq 28.3-1 | Design wind pressure, envelope procedure ?
   expr p = qh*Kd*(GCpf - GCpi)
   golden qh=20 Kd=0.85 GCpf=0.4 GCpi=0.18 -> p=3.74
