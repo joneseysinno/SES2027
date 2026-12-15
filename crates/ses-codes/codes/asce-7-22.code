@@ -32,6 +32,9 @@ sym Ce Ce snow.ce
 sym Ct Ct snow.ct
 sym Cs Cs snow.cs
 sym theta θ building.roof_slope
+sym slip slip snow.slippery
+sym Rroof R[roof] snow.roof_r_value
+sym icedam ice snow.ice_dam_applies
 sym gamma γ snow.density
 sym hd hd snow.drift_height
 sym hdw hd[w] snow.drift_height_windward
@@ -159,6 +162,7 @@ sym KdT KdT wind.kd
 
 # --- withdrawn from 7-16 ---------------------------------------------------------------
 gone sec 7.3.3 | snow importance factor withdrawn: ground snow maps are risk-targeted by risk category
+gone sec 7.4.2 | warm and cold roof split withdrawn: the Cs curve is chosen by Ct (Fig. 7.4-1 a, b, c) ?
 gone tab 11.4-1 | Fa table withdrawn: multi-period spectra come from the ASCE hazard tool ?
 gone tab 11.4-2 | Fv table withdrawn: multi-period spectra come from the ASCE hazard tool ?
 gone eq 11.4-1 | SMS = Fa SS withdrawn: SMS comes from the hazard tool ?
@@ -327,33 +331,79 @@ tab 7.3-1 | Exposure factor Ce ?
   note values copied forward from 7-16; confirm unchanged
 sec 7.3.2 | Thermal factor
 tab 7.3-2 | Thermal factor Ct ?
-  change thermal categories revised (roof thermal resistance enters); values not encoded until checked
+  lookup condition -> Ct
+  row cold_ventilated_or_just_above_freezing | 1.2
+  row unheated_or_open | 1.2
+  row freezer | 1.3
+  row greenhouse_heated | 0.85
+  change heated structures with unventilated roofs read Ct from the roof R-value and pg (Table 7.3-3); kept just above freezing and cold ventilated roofs went from 1.1 to 1.2
+  note heated unventilated roofs: see Table 7.3-3 (not a row here)
+tab 7.3-3 | Thermal factor Ct for heated structures with unventilated roofs ?
+  lookup Rroof pg -> Ct
+  row 20 10 | 1.20
+  row 20 20 | 1.11
+  row 20 30 | 1.05
+  row 20 40 | 1.01
+  row 20 50 | 1.00
+  row 20 60 | 1.00
+  row 20 70 | 1.00
+  row 30 10 | 1.20
+  row 30 20 | 1.17
+  row 30 30 | 1.14
+  row 30 40 | 1.13
+  row 30 50 | 1.12
+  row 30 60 | 1.11
+  row 30 70 | 1.10
+  row 40 10 | 1.20
+  row 40 20 | 1.19
+  row 40 30 | 1.17
+  row 40 40 | 1.16
+  row 40 50 | 1.16
+  row 40 60 | 1.15
+  row 40 70 | 1.15
+  row 50 10 | 1.20
+  row 50 20 | 1.20
+  row 50 30 | 1.19
+  row 50 40 | 1.19
+  row 50 50 | 1.19
+  row 50 60 | 1.18
+  row 50 70 | 1.18
+  note rows are R of 20 or less, 30, 40, 50; columns pg of 10 psf or less up to 70 psf or more; straight-line interpolation is permitted; R over 50 takes Ct = 1.2. Values from published summaries (ICC and engineering firms), not yet checked against the printed table; some summaries number this Table 7.3-2
 sec 7.3.3 | Minimum snow loads for low-slope roofs ?
   was sec 7.3.4
   expr pm = min(pg, pmmax)
   golden pg=15 pmmax=30 -> pm=15
   golden pg=50 pmmax=30 -> pm=30
   lookup risk_category -> pmmax
-  row I | 25?
-  row II | 30?
-  row III | 35?
-  row IV | 40?
+  row I | 25
+  row II | 30
+  row III | 35
+  row IV | 40
   change pm,max tabulated by risk category replaces the 20 Is form; separate uniform load case
 sec 7.4 | Sloped roof snow loads
 eq 7.4-1 | Sloped roof snow load
   expr ps = Cs*pf
   golden Cs=0.8 pf=21 -> ps=16.8
 fig 7.4-1 | Roof slope factor Cs ?
-  expr Cs = max(0, min(1, (70 - theta)/(70 - if(Ct <= 1.1, 30, if(Ct < 1.2, 37.5, 45)))))
-  golden theta=20 Ct=1.0 -> Cs=1
-  golden theta=45 Ct=1.0 -> Cs=0.625
-  golden theta=50 Ct=1.2 -> Cs=0.8
-  note our encoding of the unobstructed non-slippery curves only: Cs = 1 up to a knee angle set by Ct, then straight to 0 at 70 deg; slippery curves not encoded
-  change slope factor curves revised
+  expr Cs = max(0, min(1, (70 - theta)/(70 - if(Ct <= 1.1, 30, if(Ct < 1.2, if(slip >= 0.5, 10, 37.5), if(slip >= 0.5, 15, 45))))))
+  golden theta=20 Ct=1.0 slip=0 -> Cs=1
+  golden theta=45 Ct=1.0 slip=0 -> Cs=0.625
+  golden theta=50 Ct=1.2 slip=0 -> Cs=0.8
+  golden theta=26.565 Ct=1.0 slip=1 -> Cs=1
+  golden theta=26.565 Ct=1.14 slip=1 -> Cs=0.723917
+  golden theta=26.565 Ct=1.2 slip=1 -> Cs=0.789727
+  note our encoding of the curves: Cs = 1 up to a knee angle, then straight to 0 at 70 deg. Fig. 7.4-1(a), Ct of 1.1 or less: one line at 30 deg for every surface (no slippery reduction); (b) 1.1 < Ct < 1.2: 37.5 deg, 10 deg if unobstructed slippery; (c) Ct of 1.2 or more: 45 deg, 15 deg if unobstructed slippery. Summaries differ on whether Ct exactly 1.1 is curve (a) or (b); we read 7.4.4's Ct of 1.1 or less as (a)
+  change curves chosen by Ct (not warm or cold); warm roofs lost the slippery line (ice dams at the eave)
+sec 7.4.1 | Roof slope factor ?
+  note slippery: metal, slate, glass, and bituminous, rubber and plastic membranes with a smooth surface; membranes with an embedded aggregate or mineral granule surface are not slippery, nor are asphalt shingles, wood shingles and shakes. Unobstructed: nothing on the roof stops the snow sliding off the eaves (snow guards, vents, a parapet or a lower roof's wall)
 sec 7.4.5 | Ice dams and icicles along eaves ?
   expr pice = 2*pf
   golden pf=30 -> pice=60
-  note warm roofs that drain over their eaves (unventilated with R under 30, ventilated with R under 20, ft2 h F/Btu) carry 2pf on all overhanging portions, pf being that of the heated roof upslope of the wall; no other load but dead with it
+  expr icedam = if(Ct < 1.1, 1, 0)
+  golden Ct=1.0 -> icedam=1
+  golden Ct=1.14 -> icedam=0
+  note roofs with Ct under 1.1 that drain over their eaves carry 2pf on all overhanging portions, pf being that of the roof upslope of the wall; no other load but dead with it. 7-22 states the trigger by Ct (published summaries; check the printed section)
+  change trigger by Ct instead of the roof R-value and ventilation
 sec 7.5 | Partial loading
 sec 7.6 | Unbalanced roof snow loads
 eq 7.6-1 | Drift height ?

@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1187 provisions, 260 equations (each with golden cases), 1317 table rows.
+Library: 15 editions, 1191 provisions, 262 equations (each with golden cases), 1349 table rows.
 
 ## ASCE 7-16
 
@@ -16,6 +16,8 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30 in depth; others outline only.
 - **2.3.1** Basic combinations: number or title
 - **Table 3.2-1** Design lateral soil load by soil classification: number or title; row `GW` → gamma_s = 35; row `GP` → gamma_s = 35; row `SW` → gamma_s = 35; row `SP` → gamma_s = 35; row `GM` → gamma_s = 35; row `SM` → gamma_s = 45; row `SC` → gamma_s = 85; row `ML` → gamma_s = 85; row `CL` → gamma_s = 100
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
+- **7.4.1** Warm roof slope factor: number or title
+- **7.4.2** Cold roof slope factor: number or title
 - **7.4.5** Ice dams and icicles along eaves: number or title
 - **Fig. 7.6-1** Ground snow loads for drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title
@@ -58,8 +60,10 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Fig. 7.2-1** Ground snow loads for the conterminous United States: number or title
 - **Table 7.3-1** Exposure factor Ce: number or title
 - **Table 7.3-2** Thermal factor Ct: number or title
-- **7.3.3** Minimum snow loads for low-slope roofs: number or title; row `I` → pmmax = 25; row `II` → pmmax = 30; row `III` → pmmax = 35; row `IV` → pmmax = 40
+- **Table 7.3-3** Thermal factor Ct for heated structures with unventilated roofs: number or title
+- **7.3.3** Minimum snow loads for low-slope roofs: number or title
 - **Fig. 7.4-1** Roof slope factor Cs: number or title
+- **7.4.1** Roof slope factor: number or title
 - **7.4.5** Ice dams and icicles along eaves: number or title
 - **Eq. 7.6-1** Drift height: number or title
 - **7.6.1** Unbalanced snow loads for hip and gable roofs: number or title; change: drift height includes winter wind parameter W2; lu taken as W
@@ -103,6 +107,7 @@ Scope: chapters 1-4, 7, 11, 12, 20, 26-30, 32 in depth; others outline only.
 - **Fig. 30.3-2A** External pressure coefficients GCp, roofs up to 7 deg, h up to 60 ft: number or title
 - **32.6** Tornado directionality: number or title
 - **Table 32.6-1** Tornado directionality factor KdT: number or title
+- withdrawn **7.4.2**: warm and cold roof split withdrawn: the Cs curve is chosen by Ct (Fig. 7.4-1 a, b, c)
 - withdrawn **Eq. 11.4-1**: SMS = Fa SS withdrawn: SMS comes from the hazard tool
 - withdrawn **Eq. 11.4-2**: SM1 = Fv S1 withdrawn: SM1 comes from the hazard tool
 - withdrawn **Table 11.4-1**: Fa table withdrawn: multi-period spectra come from the ASCE hazard tool
@@ -113,7 +118,8 @@ Computed differences from ASCE 7-16:
 
 - Eq. 7.3-1: no longer reads Is
 - 7.3.3: was 7.3.4; reads pmmax now; no longer reads Is
-- Fig. 7.4-1: Cs reshaped
+- Fig. 7.4-1: no longer reads Rroof, vent
+- 7.4.5: no longer reads Rroof, vent
 - Eq. 7.6-1: was Fig. 7.6-1; reads W2, gamma now
 - 7.6.1: no longer reads Is
 - 7.7.1: wdw reshaped

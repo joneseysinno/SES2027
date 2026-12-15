@@ -315,8 +315,14 @@ pub mod spaces {
     // offline (ADR 0071): the Utah Snow Load Study's ground snow loads,
     // downloaded once from USU. Found by its dataset key (tag 16). A site
     // observation read from it has an `observation.read` edge to it.
-    // Allocated. Next free id: 66.
+    // Allocated.
     pub const HAZARD_GRID: SpaceDecl = SpaceDecl::new(65, "hazard_grid");
+
+    // A roof typed on the roof snow sheet (ADR 0073): its slope, shape,
+    // thermal condition, exposure and surface. `criteria.roof` (criteria,
+    // roof), `roof.follows` (roof, building part it reads blanks from).
+    // Allocated. Next free id: 67.
+    pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
 }
 
 #[cfg(test)]

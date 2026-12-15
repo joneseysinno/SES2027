@@ -1,14 +1,20 @@
 //! Roof snow on the building (ASCE 7 Ch. 7 beyond the flat-roof value):
-//! sloped roof snow per block, unbalanced snow on gable and hip roofs,
-//! drifts and sliding snow at each roof step, and windward drifts at
-//! parapets. Every number comes from a formula of the adopted edition in
-//! the code library ([`Frame::eval`]); this module only decides which
-//! case applies and draws the snow at its depth on a section.
+//! sloped roof snow ps on every roof, unbalanced snow on gable and hip
+//! roofs, drifts and sliding snow at each roof step, and windward drifts at
+//! parapets. Every number comes from a formula or table of the adopted
+//! edition in the code library ([`Frame::eval`]); this module only decides
+//! which case applies and draws the snow at its depth on a section.
+//!
+//! The roofs (ADR 0073) are the engineer's [`SnowRoof`]s, typed on the
+//! sheet, plus every roof drawn in Drafting that no typed roof follows. A
+//! typed roof may follow a drawn building part: what it leaves blank
+//! (slope, shape, eave to ridge, overhang) is read from the drawing, so as
+//! the drawing gets better the typed numbers can be cleared one by one.
+//! What only the roof knows (thermal condition and R-value, exposure,
+//! surface) is typed. Each roof gets its own Ce, Ct, pf, Cs and ps.
 //!
 //! Drawings show snow as depth (load / γ) on the building section, so the
-//! picture is the snow profile the loads describe. The roofs are the
-//! building's roof systems, read through the block projection. This sheet
-//! does not declare a roof of its own.
+//! picture is the snow profile the loads describe.
 
 use serde::{Deserialize, Serialize};
 use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
@@ -30,10 +36,338 @@ const NARROW_W_FT: f64 = 20.0;
 const LOW_SLOPE_DEG: f64 = 15.0;
 /// Sliding snow: upper roof steeper than 2 on 12 (non-slippery), deg.
 const SLIDING_MIN_DEG: f64 = 9.46;
+/// Sliding snow off a slippery roof: steeper than 1/4 on 12 (7.9), deg.
+const SLIDING_MIN_SLIPPERY_DEG: f64 = 1.19;
 /// Sliding snow is spread over 15 ft from the upper eave (7.9).
 const SLIDING_WIDTH_FT: f64 = 15.0;
 /// Drifts need not be considered where hc/hb < 0.2 (7.7.1).
 const HC_HB_MIN: f64 = 0.2;
+/// A typed roof that names no size: eave to ridge, ft (drawing only).
+const TYPED_W_FT: f64 = 15.0;
+
+/// What keeps a roof warm or cold: the rows of ASCE 7 Table 7.3-2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Thermal {
+    /// The sheet's Ct (Roof factors), for every roof that names none.
+    #[default]
+    Building,
+    /// Heated structure. ASCE 7-22 reads Ct from the roof R-value and pg.
+    Heated,
+    /// Kept just above freezing, or a cold ventilated roof.
+    ColdVentilated,
+    /// Unheated or open-air structure.
+    Unheated,
+    Freezer,
+    /// Continuously heated greenhouse.
+    Greenhouse,
+}
+
+impl Thermal {
+    pub const ALL: [Thermal; 6] =
+        [Thermal::Building, Thermal::Heated, Thermal::ColdVentilated, Thermal::Unheated, Thermal::Freezer, Thermal::Greenhouse];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Thermal::Building => "building",
+            Thermal::Heated => "heated",
+            Thermal::ColdVentilated => "cold_ventilated",
+            Thermal::Unheated => "unheated",
+            Thermal::Freezer => "freezer",
+            Thermal::Greenhouse => "greenhouse",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        Self::ALL.into_iter().find(|t| t.id() == s).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Thermal::Building => "Same as the sheet's Ct",
+            Thermal::Heated => "Heated building",
+            Thermal::ColdVentilated => "Cold ventilated, or kept just above freezing",
+            Thermal::Unheated => "Unheated or open-air",
+            Thermal::Freezer => "Freezer building",
+            Thermal::Greenhouse => "Heated greenhouse",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Thermal::Building => "Use the thermal factor Ct typed under Roof factors.",
+            Thermal::Heated => "Heat from inside melts the snow from below. ASCE 7-16: Ct = 1.0. ASCE 7-22: Ct from the roof R-value and pg (1.0 to 1.2); better insulated roofs are colder and keep more snow.",
+            Thermal::ColdVentilated => "Ventilated attic or roof with the insulation below the vent space, or a building kept just above freezing. ASCE 7-16: Ct = 1.1 (R over 25 below the vent space). ASCE 7-22: 1.2.",
+            Thermal::Unheated => "Garages, barns, carports, porches and open structures: Ct = 1.2.",
+            Thermal::Freezer => "Freezer building: Ct = 1.3.",
+            Thermal::Greenhouse => "Continuously heated greenhouse with a roof R under 2.0: Ct = 0.85.",
+        }
+    }
+
+    /// Its row in Table 7.3-2.
+    fn row(self) -> Option<&'static str> {
+        match self {
+            Thermal::Building => None,
+            Thermal::Heated => Some("heated"),
+            Thermal::ColdVentilated => Some("cold_ventilated_or_just_above_freezing"),
+            Thermal::Unheated => Some("unheated_or_open"),
+            Thermal::Freezer => Some("freezer"),
+            Thermal::Greenhouse => Some("greenhouse_heated"),
+        }
+    }
+}
+
+/// How exposed the roof is to wind: the columns of ASCE 7 Table 7.3-1.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofExposure {
+    /// The sheet's Ce (Roof factors).
+    #[default]
+    Building,
+    Fully,
+    Partially,
+    Sheltered,
+}
+
+impl RoofExposure {
+    pub const ALL: [RoofExposure; 4] = [RoofExposure::Building, RoofExposure::Fully, RoofExposure::Partially, RoofExposure::Sheltered];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            RoofExposure::Building => "building",
+            RoofExposure::Fully => "fully",
+            RoofExposure::Partially => "partially",
+            RoofExposure::Sheltered => "sheltered",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        Self::ALL.into_iter().find(|t| t.id() == s).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RoofExposure::Building => "Same as the sheet's Ce",
+            RoofExposure::Fully => "Fully exposed",
+            RoofExposure::Partially => "Partially exposed",
+            RoofExposure::Sheltered => "Sheltered",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            RoofExposure::Building => "Use the exposure factor Ce typed under Roof factors.",
+            RoofExposure::Fully => "Nothing higher than the roof shelters it: wind scours the snow off. Ce read from Table 7.3-1 for the site's terrain (wind exposure B, C or D).",
+            RoofExposure::Partially => "The usual case: some shelter from terrain, trees or buildings, but neither fully exposed nor sheltered.",
+            RoofExposure::Sheltered => "Tight among conifers or taller buildings: wind cannot move the snow. Largest Ce.",
+        }
+    }
+}
+
+/// Roof surface for the slope factor (ASCE 7 7.4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoofSurface {
+    /// Shingles, shakes, granular membranes, or anything that stops the
+    /// snow sliding off (snow guards, vents, a wall below the eave).
+    #[default]
+    NonSlippery,
+    /// Metal, slate, glass, smooth membranes, with nothing to stop the
+    /// snow sliding off the eaves.
+    Slippery,
+}
+
+impl RoofSurface {
+    pub const ALL: [RoofSurface; 2] = [RoofSurface::NonSlippery, RoofSurface::Slippery];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            RoofSurface::NonSlippery => "non_slippery",
+            RoofSurface::Slippery => "slippery",
+        }
+    }
+
+    pub fn from_id(s: &str) -> Self {
+        Self::ALL.into_iter().find(|t| t.id() == s).unwrap_or_default()
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            RoofSurface::NonSlippery => "Not slippery, or obstructed",
+            RoofSurface::Slippery => "Slippery and unobstructed",
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            RoofSurface::NonSlippery => "Asphalt or wood shingles, shakes, membranes with aggregate or mineral granules; or any roof with snow guards, vents or other things that stop the snow sliding off the eaves. Solid line of Fig. 7.4-1.",
+            RoofSurface::Slippery => "Metal, slate, glass, and smooth bituminous, rubber or plastic membranes, with room below the eaves for the snow to slide off. Dashed line of Fig. 7.4-1: Cs drops from a lower slope. ASCE 7-16 warm roofs need R of at least 30 (20 if ventilated); ASCE 7-22 gives no reduction at Ct of 1.1 or less.",
+        }
+    }
+}
+
+/// One roof as the engineer typed it (ADR 0073). Blank numbers are read
+/// from the building part it follows, or take a plain default.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SnowRoof {
+    /// Stable id (`r1`); the roof's values are `roof/{id}/...`.
+    pub id: String,
+    pub name: String,
+    /// The building part (a block id) this roof follows in Drafting.
+    #[serde(default)]
+    pub part: Option<String>,
+    #[serde(default)]
+    pub shape: Option<RoofForm>,
+    /// Rise in 12.
+    #[serde(default)]
+    pub pitch: Option<f64>,
+    /// Horizontal eave to ridge (W in 7.6.1), ft.
+    #[serde(default)]
+    pub eave_to_ridge_ft: Option<f64>,
+    /// Eave overhang past the wall, horizontal, ft.
+    #[serde(default)]
+    pub overhang_ft: Option<f64>,
+    #[serde(default)]
+    pub thermal: Thermal,
+    /// Thermal resistance of the roof, ft² h °F/Btu.
+    #[serde(default)]
+    pub r_value: Option<f64>,
+    #[serde(default)]
+    pub ventilated: bool,
+    #[serde(default)]
+    pub exposure: RoofExposure,
+    #[serde(default)]
+    pub surface: RoofSurface,
+    /// Typed thermal factor; wins over `thermal`.
+    #[serde(default)]
+    pub ct: Option<f64>,
+    /// Typed exposure factor; wins over `exposure`.
+    #[serde(default)]
+    pub ce: Option<f64>,
+}
+
+impl SnowRoof {
+    /// A new typed roof: a 6 on 12 gable, 15 ft eave to ridge.
+    pub fn new(id: &str, name: &str) -> Self {
+        Self {
+            id: id.into(),
+            name: name.into(),
+            part: None,
+            shape: Some(RoofForm::Gable),
+            pitch: Some(6.0),
+            eave_to_ridge_ft: Some(TYPED_W_FT),
+            overhang_ft: None,
+            thermal: Thermal::Building,
+            r_value: None,
+            ventilated: false,
+            exposure: RoofExposure::Building,
+            surface: RoofSurface::NonSlippery,
+            ct: None,
+            ce: None,
+        }
+    }
+
+    /// A roof that follows building part `b`, every number from the drawing.
+    pub fn following(b: &Block) -> Self {
+        Self {
+            part: Some(b.id.clone()),
+            shape: None,
+            pitch: None,
+            eave_to_ridge_ft: None,
+            ..Self::new(&b.id, &b.name)
+        }
+    }
+
+    /// The next free id `r{n}` among `roofs`.
+    pub fn next_id(roofs: &[SnowRoof]) -> String {
+        (1..).map(|n| format!("r{n}")).find(|id| roofs.iter().all(|r| &r.id != id)).unwrap_or_default()
+    }
+}
+
+/// The roofs the sheet loads: the typed roofs, then each drawn roof no
+/// typed roof follows. A drawn roof's block is the drawing; a typed roof's
+/// is made from its numbers (and its part's, where blank).
+pub fn roofs_of(c: &DesignCriteria) -> Vec<(SnowRoof, Block)> {
+    let blocks = &c.building.blocks;
+    let mut out: Vec<(SnowRoof, Block)> = c
+        .roofs
+        .iter()
+        .map(|r| {
+            let part = r.part.as_deref().and_then(|p| blocks.iter().find(|b| b.id == p));
+            (r.clone(), block_of(r, part))
+        })
+        .collect();
+    for b in blocks {
+        if !c.roofs.iter().any(|r| r.part.as_deref() == Some(b.id.as_str())) && !c.roofs.iter().any(|r| r.id == b.id) {
+            out.push((SnowRoof::following(b), b.clone()));
+        }
+    }
+    out
+}
+
+/// The block a roof is drawn and loaded as: its part, with the roof's
+/// typed numbers over it, or a block made from the numbers alone.
+fn block_of(r: &SnowRoof, part: Option<&Block>) -> Block {
+    let mut b = match part {
+        Some(p) => Block { id: r.id.clone(), name: r.name.clone(), ..p.clone() },
+        None => Block {
+            roof: RoofForm::Gable,
+            pitch: 6.0,
+            ridge: Axis::X,
+            length: 40.0,
+            width: 2.0 * TYPED_W_FT,
+            eave_ft: 10.0,
+            ..Block::new(&r.id, &r.name)
+        },
+    };
+    if let Some(s) = r.shape {
+        b.roof = s;
+    }
+    if let Some(p) = r.pitch {
+        b.pitch = p.max(0.0);
+    }
+    if let Some(w) = r.eave_to_ridge_ft.filter(|w| *w > 0.0) {
+        let across = match b.roof {
+            RoofForm::Gable | RoofForm::Hip => 2.0 * w,
+            RoofForm::Mono | RoofForm::Flat => w,
+        };
+        match b.ridge {
+            Axis::X => b.width = across,
+            Axis::Y => b.length = across,
+        }
+    }
+    if let Some(o) = r.overhang_ft {
+        b.overhang = crate::parts::Overhangs::eave_rake(b.ridge, o.max(0.0), 0.0);
+    }
+    b
+}
+
+/// The sloped roof snow of one roof, as the sheet's headline shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RoofPs {
+    /// The roof's id; its values are `roof/{id}/...`.
+    pub id: String,
+    pub name: String,
+    /// `typed`, `Drafting: Main`, or `typed, follows Main`.
+    pub from: String,
+    pub shape: RoofForm,
+    /// Rise in 12.
+    pub pitch: f64,
+    pub slope_deg: f64,
+    pub ce: f64,
+    pub ct: f64,
+    pub slippery: bool,
+    pub cs: f64,
+    /// Flat roof snow of this roof (its own Ce and Ct), psf.
+    pub pf: f64,
+    /// Sloped roof snow ps = Cs pf, psf.
+    pub ps: f64,
+    /// Minimum snow (separate uniform case) where the slope is under 15°.
+    #[serde(default)]
+    pub pm: Option<f64>,
+    /// The larger uniform load: ps, or pm where it applies, psf.
+    pub uniform: f64,
+}
 
 /// One drift (leeward, windward or at a parapet).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -75,17 +409,21 @@ impl StepSnow {
     }
 }
 
-/// Roof snow of one block.
+/// Roof snow of one roof.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BlockSnow {
     pub id: String,
     pub cs: f64,
+    /// Flat roof snow of this roof, psf.
+    pub pf: f64,
     /// Balanced (sloped) roof snow ps, psf.
     pub ps: f64,
     /// Low-slope minimum when it applies (a separate uniform case), psf.
     pub pm: Option<f64>,
     pub unbalanced: Option<Unbalanced>,
     pub parapet: Option<Drift>,
+    /// Slippery and unobstructed, and the edition gives it a curve.
+    pub slippery: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -103,20 +441,46 @@ pub struct Unbalanced {
 /// What the roof snow sheet adds to the flat-roof lines.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct RoofSnow {
+    /// ps of every roof, in the order of [`roofs_of`].
+    pub roofs: Vec<RoofPs>,
     pub pods: Vec<SheetPod>,
     pub views: Vec<View>,
     pub notes: Vec<String>,
 }
 
+/// Building-wide numbers every roof starts from.
 struct Ctx<'a> {
+    c: &'a DesignCriteria,
     frame: &'a Frame<'a>,
     pg: f64,
-    ct: f64,
     is: f64,
     w2: Option<f64>,
     gamma: Cited,
-    pf: f64,
+    /// The sheet's Ce and Ct (Roof factors).
+    ce: f64,
+    ct: f64,
+    /// Typed flat roof snow for every roof.
+    pf_entered: Option<f64>,
     pm: Option<f64>,
+    pm_max: Option<f64>,
+}
+
+/// A number with where it came from.
+#[derive(Debug, Clone)]
+struct Got {
+    value: f64,
+    source: String,
+    cite: Option<Cite>,
+}
+
+/// One roof's own factors.
+struct RoofFactors {
+    ce: Got,
+    ct: Got,
+    pf: Got,
+    /// Slippery is used for Cs (the edition has a slippery line here).
+    slippery: bool,
+    notes: Vec<String>,
 }
 
 impl Ctx<'_> {
@@ -126,6 +490,102 @@ impl Ctx<'_> {
 
     fn cite(&self, loc: &str) -> Option<Cite> {
         self.frame.cite(F, loc)
+    }
+
+    /// Ct of `r`: typed, the sheet's, Table 7.3-2, or (ASCE 7-22 heated
+    /// roofs) Table 7.3-3 by R-value and pg.
+    fn ct(&self, r: &SnowRoof, notes: &mut Vec<String>) -> Got {
+        if let Some(v) = r.ct.filter(|v| *v > 0.0) {
+            return Got { value: v, source: "typed".into(), cite: self.cite("Table 7.3-2") };
+        }
+        let Some(row) = r.thermal.row() else {
+            return Got { value: self.ct, source: "sheet's Ct".into(), cite: self.cite("Table 7.3-2") };
+        };
+        if r.thermal == Thermal::Heated
+            && let Some((cite, table)) = self.frame.table(F, "Table 7.3-3")
+        {
+            let (v, how) = match r.r_value {
+                Some(rv) => (interpolate_ct(table, rv, self.pg), format!("heated, R-{} at pg {} psf", fmt(rv), fmt(self.pg))),
+                None => {
+                    notes.push(format!("{}: enter the roof R-value; without it Ct is taken as 1.2 (the most insulated row).", r.name));
+                    (1.2, "heated, R not entered: 1.2".into())
+                }
+            };
+            return Got { value: v, source: how, cite: Some(cite) };
+        }
+        match self.frame.lookup(F, "Ct", &[row]) {
+            Ok(c) => Got { value: c.value, source: r.thermal.label().to_lowercase(), cite: Some(c.cite) },
+            Err(_) => Got { value: self.ct, source: "sheet's Ct (no table row)".into(), cite: self.cite("Table 7.3-2") },
+        }
+    }
+
+    /// Ce of `r`: typed, the sheet's, or Table 7.3-1 for the site's
+    /// terrain and the roof's exposure.
+    fn ce(&self, r: &SnowRoof) -> Got {
+        if let Some(v) = r.ce.filter(|v| *v > 0.0) {
+            return Got { value: v, source: "typed".into(), cite: self.cite("Table 7.3-1") };
+        }
+        if r.exposure == RoofExposure::Building {
+            return Got { value: self.ce, source: "sheet's Ce".into(), cite: self.cite("Table 7.3-1") };
+        }
+        let terrain = self.c.wind_site.wind_exposure.id();
+        match self.frame.lookup(F, "Ce", &[terrain, r.exposure.id()]) {
+            Ok(c) => Got {
+                value: c.value,
+                source: format!("exposure {terrain}, {}", r.exposure.label().to_lowercase()),
+                cite: Some(c.cite),
+            },
+            Err(_) => Got { value: self.ce, source: "sheet's Ce (no table row)".into(), cite: self.cite("Table 7.3-1") },
+        }
+    }
+
+    fn factors(&self, r: &SnowRoof) -> RoofFactors {
+        let mut notes = Vec::new();
+        let ce = self.ce(r);
+        let ct = self.ct(r, &mut notes);
+        let pf = match self.pf_entered {
+            Some(v) => Got { value: v, source: "typed for every roof".into(), cite: self.cite("Eq. 7.3-1") },
+            None => {
+                let mut vars = vec![("Ce", ce.value), ("Ct", ct.value), ("Is", self.is), ("pg", self.pg)];
+                if let Some(m) = self.pm_max {
+                    vars.push(("pmmax", m));
+                }
+                match self.eval("pf", &vars) {
+                    Some(c) => Got { value: c.value, source: format!("0.7 Ce Ct{} pg", if self.frame.inputs_of(F, "pf").iter().any(|v| v == "Is") { " Is" } else { "" }), cite: Some(c.cite) },
+                    None => Got { value: 0.7 * ce.value * ct.value * self.is * self.pg, source: "0.7 Ce Ct pg".into(), cite: self.cite("7.3") },
+                }
+            }
+        };
+        let mut slippery = r.surface == RoofSurface::Slippery;
+        if slippery {
+            // Does the edition's curve give a slippery reduction here?
+            let probe = |slip: f64| self.cs_at(45.0, ct.value, slip, r).map(|c| c.value);
+            if probe(1.0) == probe(0.0) {
+                slippery = false;
+                notes.push(format!(
+                    "{}: slippery gives no reduction here ({}, Ct {}{}), so the solid line is used.",
+                    r.name,
+                    self.frame.edition_id(F),
+                    fmt(ct.value),
+                    if self.frame.inputs_of(F, "Cs").iter().any(|v| v == "Rroof") { ", needs R of at least 30, or 20 ventilated" } else { "" }
+                ));
+            }
+        }
+        RoofFactors { ce, ct, pf, slippery, notes }
+    }
+
+    fn cs_at(&self, theta: f64, ct: f64, slip: f64, r: &SnowRoof) -> Option<Cited> {
+        self.eval(
+            "Cs",
+            &[("theta", theta), ("Ct", ct), ("slip", slip), ("Rroof", r.r_value.unwrap_or(0.0)), ("vent", if r.ventilated { 1.0 } else { 0.0 })],
+        )
+    }
+
+    /// Does the ice dam load apply to `r` (warm roof by the edition's
+    /// rule)? Unknown R counts as warm.
+    fn ice_dam_applies(&self, r: &SnowRoof, ct: f64) -> bool {
+        self.eval("icedam", &[("Ct", ct), ("Rroof", r.r_value.unwrap_or(0.0)), ("vent", if r.ventilated { 1.0 } else { 0.0 })])
+            .is_none_or(|c| c.value >= 0.5)
     }
 
     /// Drift height for fetch `lu`, or None when the edition needs W2 and
@@ -155,11 +615,12 @@ impl Ctx<'_> {
         Some((Drift { lu, hd, height, width: w, pd }, hd0.cite))
     }
 
-    fn block(&self, b: &Block) -> (BlockSnow, Option<Cite>, Option<Cite>) {
+    fn block(&self, b: &Block, f: &RoofFactors, r: &SnowRoof) -> (BlockSnow, Option<Cite>, Option<Cite>) {
         let theta = b.slope_deg();
-        let cs = self.eval("Cs", &[("theta", theta), ("Ct", self.ct)]);
+        let cs = self.cs_at(theta, f.ct.value, if f.slippery { 1.0 } else { 0.0 }, r);
         let cs_v = cs.as_ref().map_or(1.0, |c| c.value);
-        let ps = self.eval("ps", &[("Cs", cs_v), ("pf", self.pf)]).map_or(cs_v * self.pf, |c| c.value);
+        let pf = f.pf.value;
+        let ps = self.eval("ps", &[("Cs", cs_v), ("pf", pf)]).map_or(cs_v * pf, |c| c.value);
         let pm = if theta < LOW_SLOPE_DEG { self.pm } else { None };
         let mut hd_cite = None;
         let unbalanced = (matches!(b.roof, RoofForm::Gable | RoofForm::Hip)
@@ -197,19 +658,21 @@ impl Ctx<'_> {
                 })
             })
             .flatten();
-        (BlockSnow { id: b.id.clone(), cs: cs_v, ps, pm, unbalanced, parapet }, cs.map(|c| c.cite), hd_cite)
+        (BlockSnow { id: b.id.clone(), cs: cs_v, pf, ps, pm, unbalanced, parapet, slippery: f.slippery }, cs.map(|c| c.cite), hd_cite)
     }
 
-    fn step(&self, s: &Step, upper: &Block, lower: &BlockSnow) -> StepSnow {
+    fn step(&self, s: &Step, upper: &Block, upper_snow: Option<&BlockSnow>, lower: &BlockSnow) -> StepSnow {
         let hb = self.eval("hb", &[("ps", lower.ps), ("gamma", self.gamma.value)]).map_or(0.0, |c| c.value);
         let hc = (s.height - hb).max(0.0);
         let needed = hb <= 0.0 || hc / hb >= HC_HB_MIN;
         let leeward = needed.then(|| self.drift(s.lu_upper, hc, false).map(|d| d.0)).flatten();
         let windward = needed.then(|| self.drift(s.lu_lower, hc, true).map(|d| d.0)).flatten();
-        let slides = slides_onto(upper, s.side) && upper.slope_deg() > SLIDING_MIN_DEG;
+        let min_deg = if upper_snow.is_some_and(|u| u.slippery) { SLIDING_MIN_SLIPPERY_DEG } else { SLIDING_MIN_DEG };
+        let slides = slides_onto(upper, s.side) && upper.slope_deg() > min_deg;
         let width = SLIDING_WIDTH_FT.min(s.lu_lower);
+        let pf = upper_snow.map_or(lower.pf, |u| u.pf);
         let sliding_plf = slides
-            .then(|| self.eval("psl", &[("pf", self.pf), ("Wr", upper.run_ft())]).map(|c| c.value))
+            .then(|| self.eval("psl", &[("pf", pf), ("Wr", upper.run_ft())]).map(|c| c.value))
             .flatten();
         StepSnow {
             step: s.clone(),
@@ -222,6 +685,47 @@ impl Ctx<'_> {
             sliding_width: width,
         }
     }
+}
+
+/// Ct from Table 7.3-3 (rows `R pg`): straight-line between the rows and
+/// columns, R and pg held to the table's ends; R over the last row is 1.2.
+fn interpolate_ct(t: &ses_codes::outline::LookupDef, r: f64, pg: f64) -> f64 {
+    let i = t.outputs.iter().position(|o| o == "Ct").unwrap_or(0);
+    let pts: Vec<(f64, f64, f64)> = t
+        .rows
+        .iter()
+        .filter_map(|row| {
+            let r = row.keys.first()?.parse().ok()?;
+            let p = row.keys.get(1)?.parse().ok()?;
+            Some((r, p, row.values.get(i).copied().flatten()?))
+        })
+        .collect();
+    let axis = |k: usize| {
+        let mut v: Vec<f64> = pts.iter().map(|p| if k == 0 { p.0 } else { p.1 }).collect();
+        v.sort_by(f64::total_cmp);
+        v.dedup();
+        v
+    };
+    let (rs, ps) = (axis(0), axis(1));
+    let (Some(&r_hi), Some(&r_lo)) = (rs.last(), rs.first()) else { return 1.2 };
+    if r > r_hi {
+        return 1.2;
+    }
+    let at = |r: f64, p: f64| pts.iter().find(|q| q.0 == r && q.1 == p).map_or(1.2, |q| q.2);
+    let bracket = |xs: &[f64], x: f64| -> (f64, f64, f64) {
+        let x = x.clamp(xs[0], xs[xs.len() - 1]);
+        for w in xs.windows(2) {
+            if x <= w[1] {
+                return (w[0], w[1], (x - w[0]) / (w[1] - w[0]));
+            }
+        }
+        (xs[0], xs[0], 0.0)
+    };
+    let _ = r_lo;
+    let (r0, r1, tr) = bracket(&rs, r);
+    let (p0, p1, tp) = bracket(&ps, pg);
+    let lerp = |a: f64, b: f64, t: f64| a + (b - a) * t;
+    lerp(lerp(at(r0, p0), at(r0, p1), tp), lerp(at(r1, p0), at(r1, p1), tp), tr)
 }
 
 /// Does `b`'s roof shed snow over its `side` edge (an eave, not a gable
@@ -241,12 +745,27 @@ fn fmt(v: f64) -> String {
     if (v - v.round()).abs() < 1e-9 { format!("{v:.0}") } else { format!("{v:.1}") }
 }
 
+fn fmt2(v: f64) -> String {
+    let s = format!("{v:.2}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn shape_label(s: RoofForm) -> &'static str {
+    match s {
+        RoofForm::Flat => "flat",
+        RoofForm::Gable => "gable",
+        RoofForm::Hip => "hip",
+        RoofForm::Mono => "mono-slope",
+    }
+}
+
 /// Roof snow of the building in `frame`.
 pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
     let g = &c.building;
     let mut notes = Vec::new();
-    if g.blocks.is_empty() {
-        notes.push("Draw the building in Drafting (Building parts) to get sloped, unbalanced, drift and sliding snow.".into());
+    let roofs = roofs_of(c);
+    if roofs.is_empty() {
+        notes.push("Add a roof (or draw the building in Drafting) to get the sloped roof snow ps.".into());
         return RoofSnow { notes, ..Default::default() };
     }
     let f = crate::sheet::flat_roof(c, frame);
@@ -256,36 +775,78 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         cite: Cite { edition: frame.edition_id(F), key: String::new(), loc: "7.7-1".into(), verify: true },
     });
     let cx = Ctx {
+        c,
         frame,
         pg,
-        ct: if c.snow.snow_ct > 0.0 { c.snow.snow_ct } else { 1.0 },
         is: f.is.unwrap_or(1.0),
         w2: c.snow.winter_wind_w2,
         gamma: gamma.clone(),
+        ce: if c.snow.snow_ce > 0.0 { c.snow.snow_ce } else { 1.0 },
+        ct: if c.snow.snow_ct > 0.0 { c.snow.snow_ct } else { 1.0 },
         // Balanced snow starts from pf (or the engineer's override), never
         // from the minimum pm, which is its own uniform case.
-        pf: if f.entered { f.governing } else { f.pf.value },
+        pf_entered: f.entered.then_some(f.governing),
         pm: f.pm.as_ref().map(|m| m.value),
+        pm_max: f.pm_max.as_ref().map(|m| m.value),
     };
-    if frame.inputs_of(F, "hd").iter().any(|v| v == "W2") && cx.w2.is_none() {
+    if frame.inputs_of(F, "hd").iter().any(|v| v == "W2") && cx.w2.is_none() && (!g.blocks.is_empty() || roofs.iter().any(|(_, b)| b.run_ft() > NARROW_W_FT)) {
         notes.push(format!("{}: enter the winter wind parameter W2 on Site criteria to get drift heights.", frame.edition_id(F)));
     }
     let mut pods = Vec::new();
     let mut views = Vec::new();
-    let mut by_id = std::collections::HashMap::new();
+    let mut summary = Vec::new();
+    // Snow of each drawn block (by block id), for the steps.
+    let mut by_block = std::collections::HashMap::new();
     let mut gamma_line = Some(
         SheetLine::num("snow/gamma", "γ", "Snow density", gamma.value, "pcf", format!("from pg {} psf", fmt(pg)))
             .cite(Some(gamma.cite.clone()))
             .value_of("snow.density"),
     );
-    for b in &g.blocks {
-        let (bs, cs_cite, hd_cite) = cx.block(b);
-        let k = |f: &str| format!("roof/{}/{f}", b.id);
+    for (r, b) in &roofs {
+        let rf = cx.factors(r);
+        notes.extend(rf.notes.iter().cloned());
+        let (bs, cs_cite, hd_cite) = cx.block(b, &rf, r);
+        let drawn = r.part.as_deref().and_then(|p| g.blocks.iter().find(|x| x.id == p));
+        let from = match (c.roofs.iter().any(|t| t.id == r.id), drawn) {
+            (true, Some(d)) => format!("typed, follows {}", d.name),
+            (true, None) => "typed".to_string(),
+            (false, Some(d)) => format!("Drafting: {}", d.name),
+            (false, None) => "Drafting".to_string(),
+        };
+        let from_part = |typed: bool| if typed { "typed" } else if drawn.is_some() { "Drafting" } else { "default" };
+        let k = |f: &str| format!("roof/{}/{f}", r.id);
         let mut lines: Vec<SheetLine> = gamma_line.take().into_iter().collect();
-        lines.push(SheetLine::num(&k("theta"), "θ", "Roof slope", b.slope_deg(), "deg", "Drafting"));
-        lines.push(SheetLine::num(&k("cs"), "Cs", "Slope factor", bs.cs, "", format!("θ, Ct {}", fmt(cx.ct))).cite(cs_cite));
         lines.push(
-            SheetLine::num(&k("ps"), "ps", "Balanced roof snow", bs.ps, "psf", "Cs pf")
+            SheetLine::num(&k("theta"), "θ", "Roof slope", b.slope_deg(), "deg", format!("{} on 12, {} ({})", fmt2(b.pitch), shape_label(b.roof), from_part(r.pitch.is_some())))
+                .value_of("building.roof_slope"),
+        );
+        if matches!(b.roof, RoofForm::Gable | RoofForm::Hip | RoofForm::Mono) {
+            lines.push(
+                SheetLine::num(&k("w"), "W", "Eave to ridge, horizontal", b.run_ft(), "ft", from_part(r.eave_to_ridge_ft.is_some()))
+                    .cite(cx.cite("7.6.1"))
+                    .value_of("snow.eave_to_ridge"),
+            );
+        }
+        lines.push(SheetLine::num(&k("ce"), "Ce", "Exposure factor", rf.ce.value, "", rf.ce.source.clone()).cite(rf.ce.cite.clone()).value_of("snow.ce"));
+        if let Some(rv) = r.r_value {
+            lines.push(
+                SheetLine::num(&k("r"), "R", "Roof thermal resistance", rv, "ft² h °F/Btu", if r.ventilated { "typed, ventilated" } else { "typed, unventilated" })
+                    .value_of("snow.roof_r_value"),
+            );
+        }
+        lines.push(SheetLine::num(&k("ct"), "Ct", "Thermal factor", rf.ct.value, "", rf.ct.source.clone()).cite(rf.ct.cite.clone()).value_of("snow.ct"));
+        lines.push(SheetLine::num(&k("pf"), "pf", "Flat roof snow on this roof", rf.pf.value, "psf", rf.pf.source.clone()).cite(rf.pf.cite.clone()));
+        lines.push(
+            SheetLine::num(&k("slippery"), "", "Slippery, unobstructed surface", if bs.slippery { 1.0 } else { 0.0 }, "", if bs.slippery { "dashed line of Fig. 7.4-1" } else { "solid line of Fig. 7.4-1" })
+                .value_of("snow.slippery"),
+        );
+        lines.push(
+            SheetLine::num(&k("cs"), "Cs", "Slope factor", bs.cs, "", format!("θ {}°, Ct {}{}", fmt(b.slope_deg()), fmt2(rf.ct.value), if bs.slippery { ", slippery" } else { "" }))
+                .cite(cs_cite)
+                .value_of("snow.cs"),
+        );
+        lines.push(
+            SheetLine::num(&k("ps"), "ps", "Sloped roof snow", bs.ps, "psf", format!("Cs pf = {} × {}", fmt2(bs.cs), fmt(rf.pf.value)))
                 .cite(cx.cite("Eq. 7.4-1").or(cx.cite("7.4")))
                 .value_of("snow.sloped_roof"),
         );
@@ -298,16 +859,24 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         let mut pod_notes = Vec::new();
         let oh = b.eave_overhang();
         if oh > 0.0 {
-            let ice = frame.eval(F, "pice", &[("pf", cx.pf)]).unwrap_or_else(|_| Cited {
-                value: 2.0 * cx.pf,
-                cite: Cite { edition: frame.edition_id(F), key: String::new(), loc: "7.4.5".into(), verify: true },
-            });
-            lines.push(
-                SheetLine::num(&k("ice"), "p", "Ice dam load on the eave overhangs", ice.value, "psf", format!("2 pf, overhang {} ft", fmt(oh)))
-                    .cite(Some(ice.cite))
-                    .value_of("snow.ice_dam"),
-            );
-            pod_notes.push("Ice dam load applies to warm roofs that drain over the eave (unventilated below R-30, ventilated below R-20), with dead load only.".into());
+            if cx.ice_dam_applies(r, rf.ct.value) {
+                let ice = frame.eval(F, "pice", &[("pf", rf.pf.value)]).unwrap_or_else(|_| Cited {
+                    value: 2.0 * rf.pf.value,
+                    cite: Cite { edition: frame.edition_id(F), key: String::new(), loc: "7.4.5".into(), verify: true },
+                });
+                lines.push(
+                    SheetLine::num(&k("ice"), "p", "Ice dam load on the eave overhangs", ice.value, "psf", format!("2 pf, overhang {} ft", fmt(oh)))
+                        .cite(Some(ice.cite))
+                        .value_of("snow.ice_dam"),
+                );
+                pod_notes.push(if r.r_value.is_none() && cx.frame.inputs_of(F, "icedam").iter().any(|v| v == "Rroof") {
+                    "Ice dam load applies to warm roofs that drain over the eave (unventilated below R-30, ventilated below R-20); the roof R-value is not entered, so it is applied. Dead load only with it.".to_string()
+                } else {
+                    "Ice dam load on the overhangs, with dead load only.".to_string()
+                });
+            } else {
+                pod_notes.push(format!("No ice dam load: the roof is cold enough ({}).", cx.cite("7.4.5").map_or("7.4.5".into(), |c| c.label())));
+            }
         }
         match &bs.unbalanced {
             Some(u) if u.narrow => {
@@ -332,13 +901,31 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         if let Some(v) = section_view(b, &bs, cx.gamma.value) {
             views.push(v);
         }
-        pods.push(SheetPod { id: format!("roof-{}", b.id), title: format!("{} roof", b.name), lines, notes: pod_notes });
-        by_id.insert(b.id.clone(), bs);
+        summary.push(RoofPs {
+            id: r.id.clone(),
+            name: r.name.clone(),
+            from,
+            shape: b.roof,
+            pitch: if b.roof == RoofForm::Flat { 0.0 } else { b.pitch },
+            slope_deg: b.slope_deg(),
+            ce: rf.ce.value,
+            ct: rf.ct.value,
+            slippery: bs.slippery,
+            cs: bs.cs,
+            pf: bs.pf,
+            ps: bs.ps,
+            pm: bs.pm,
+            uniform: bs.pm.map_or(bs.ps, |m| m.max(bs.ps)),
+        });
+        pods.push(SheetPod { id: format!("roof-{}", r.id), title: format!("{} roof", r.name), lines, notes: pod_notes });
+        if let Some(p) = drawn.map(|d| d.id.clone()).or_else(|| g.blocks.iter().any(|x| x.id == r.id).then(|| r.id.clone())) {
+            by_block.entry(p).or_insert(bs);
+        }
     }
     let blocks = |id: &str| g.blocks.iter().find(|b| b.id == id);
     for s in steps(g) {
-        let (Some(u), Some(l), Some(lower)) = (blocks(&s.upper), blocks(&s.lower), by_id.get(&s.lower)) else { continue };
-        let ss = cx.step(&s, u, lower);
+        let (Some(u), Some(l), Some(lower)) = (blocks(&s.upper), blocks(&s.lower), by_block.get(&s.lower)) else { continue };
+        let ss = cx.step(&s, u, by_block.get(&s.upper), lower);
         let k = |f: &str| format!("step/{}/{f}", s.id);
         let mut lines = vec![
             SheetLine::num(&k("hb"), "hb", "Balanced snow depth on the lower roof", ss.hb, "ft", "ps / γ").cite(cx.cite("7.7.1")),
@@ -362,7 +949,8 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
             notes.push("hc/hb is under 0.2: no drift needs to be considered.".into());
         }
         if let (Some(plf), Some(psf)) = (ss.sliding_plf, ss.sliding_psf) {
-            lines.push(SheetLine::num(&k("sliding"), "", "Sliding snow onto the lower roof", plf, "plf", format!("0.4 pf W, W = {} ft", fmt(u.run_ft()))).cite(cx.cite("7.9")).value_of("snow.sliding"));
+            let pf_up = by_block.get(&s.upper).map_or(lower.pf, |x| x.pf);
+            lines.push(SheetLine::num(&k("sliding"), "", "Sliding snow onto the lower roof", plf, "plf", format!("0.4 pf W, pf {} psf, W = {} ft", fmt(pf_up), fmt(u.run_ft()))).cite(cx.cite("7.9")).value_of("snow.sliding"));
             lines.push(SheetLine::num(&k("sliding_psf"), "", "Sliding snow, spread", psf, "psf", format!("over {} ft from the step", fmt(ss.sliding_width))).cite(cx.cite("7.9")));
         }
         if let Some(v) = drift_view(&s, u, l, &ss, cx.gamma.value) {
@@ -371,7 +959,7 @@ pub fn roof_snow(c: &DesignCriteria, frame: &Frame) -> RoofSnow {
         pods.push(SheetPod { id: format!("step-{}", s.id), title: format!("{} over {}", u.name, l.name), lines, notes });
     }
     notes.push("Drawings show snow at its depth (load ÷ γ) on a section of the building.".into());
-    RoofSnow { pods, views, notes }
+    RoofSnow { roofs: summary, pods, views, notes }
 }
 
 /// A section across a block's ridge (gable or hip) with balanced snow and,
@@ -592,6 +1180,139 @@ mod tests {
         assert!((sur - hd * 17.9 / 2.0).abs() < 1e-6);
         assert!((step_pod(&r, "roof/b1/pu_w").value.unwrap() - 8.0 * 2.0 * hd / 3.0).abs() < 1e-6);
         assert!(r.views.iter().any(|v| v.id == "snow-b1" && v.title.contains("unbalanced")));
+    }
+
+    fn line<'a>(r: &'a RoofSnow, key: &str) -> Option<f64> {
+        r.pods.iter().flat_map(|p| p.lines.iter()).find(|l| l.key == key).and_then(|l| l.value)
+    }
+
+    fn typed(adoption: Adoption, roof: SnowRoof) -> DesignCriteria {
+        let mut c = criteria(adoption, vec![]);
+        c.roofs = vec![roof];
+        c
+    }
+
+    #[test]
+    fn a_typed_roof_gets_its_ps_without_a_drawing() {
+        // 7-16, pg 30, Ce = Ct = Is = 1: pf 21; 10 on 12 is 39.8°, so
+        // Cs = (70 - 39.8) / 40 and ps = Cs 21.
+        let r = SnowRoof { pitch: Some(10.0), ..SnowRoof::new("r1", "Main") };
+        let c = typed(Adoption::Ibc2021, r);
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(out.roofs.len(), 1);
+        let theta = (10.0f64 / 12.0).atan().to_degrees();
+        let cs = (70.0 - theta) / 40.0;
+        assert!((out.roofs[0].ps - cs * 21.0).abs() < 1e-9);
+        assert_eq!(line(&out, "roof/r1/ps"), Some(out.roofs[0].ps));
+        assert_eq!(out.roofs[0].from, "typed");
+        // Steeper than 7 on 12: no unbalanced case.
+        assert_eq!(line(&out, "roof/r1/pu_lee"), None);
+        // The default 6 on 12, W = 15 ft: a narrow roof, leeward Is pg.
+        let c = typed(Adoption::Ibc2021, SnowRoof::new("r1", "Main"));
+        assert_eq!(line(&roof_snow(&c, &c.frame()), "roof/r1/pu_lee"), Some(30.0));
+    }
+
+    #[test]
+    fn each_roof_has_its_own_ce_and_ct() {
+        // An unheated garage (Ct 1.2) next to the house (sheet's Ct 1.0).
+        let mut c = criteria(Adoption::Ibc2021, vec![]);
+        c.wind_site.wind_exposure = crate::site::WindExposure::C;
+        c.roofs = vec![
+            SnowRoof { pitch: Some(4.0), ..SnowRoof::new("r1", "House") },
+            SnowRoof { pitch: Some(4.0), thermal: Thermal::Unheated, exposure: RoofExposure::Sheltered, ..SnowRoof::new("r2", "Garage") },
+        ];
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(line(&out, "roof/r1/ct"), Some(1.0));
+        assert_eq!(line(&out, "roof/r2/ct"), Some(1.2));
+        assert_eq!(line(&out, "roof/r2/ce"), Some(1.1));
+        // pf = 0.7 x 1.1 x 1.2 x 1.0 x 30.
+        assert!((out.roofs[1].pf - 0.7 * 1.1 * 1.2 * 30.0).abs() < 1e-9);
+        assert!((out.roofs[0].pf - 21.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn under_7_16_a_warm_slippery_roof_needs_its_insulation() {
+        // 6 on 12 metal roof on a heated house.
+        let mut r = SnowRoof { surface: RoofSurface::Slippery, thermal: Thermal::Heated, ..SnowRoof::new("r1", "Main") };
+        let c = typed(Adoption::Ibc2021, r.clone());
+        let out = roof_snow(&c, &c.frame());
+        // No R-value: the solid line (Cs = 1 up to 30°).
+        assert_eq!(out.roofs[0].cs, 1.0);
+        assert!(!out.roofs[0].slippery);
+        assert!(out.notes.iter().any(|n| n.contains("slippery gives no reduction")));
+        r.r_value = Some(38.0);
+        let c = typed(Adoption::Ibc2021, r);
+        let out = roof_snow(&c, &c.frame());
+        let theta = 0.5f64.atan().to_degrees();
+        assert!((out.roofs[0].cs - (70.0 - theta) / 65.0).abs() < 1e-9);
+        assert!(out.roofs[0].slippery);
+    }
+
+    #[test]
+    fn under_7_22_a_heated_roof_reads_ct_from_its_r_value() {
+        let mut c = typed(
+            Adoption::Ibc2024,
+            SnowRoof { thermal: Thermal::Heated, r_value: Some(38.0), surface: RoofSurface::Slippery, ..SnowRoof::new("r1", "Main") },
+        );
+        c.snow.ground_snow_psf = 60.0;
+        let out = roof_snow(&c, &c.frame());
+        // R-30 1.11, R-40 1.15 at pg 60: R-38 is 1.142.
+        let ct = line(&out, "roof/r1/ct").unwrap();
+        assert!((ct - 1.142).abs() < 1e-9, "{ct}");
+        // 1.1 < Ct < 1.2, slippery: knee at 10°.
+        let theta = 0.5f64.atan().to_degrees();
+        assert!((out.roofs[0].cs - (70.0 - theta) / 60.0).abs() < 1e-9);
+        // Over R-50, 1.2; no R entered, 1.2 with a note.
+        c.roofs[0].r_value = Some(60.0);
+        assert_eq!(line(&roof_snow(&c, &c.frame()), "roof/r1/ct"), Some(1.2));
+        c.roofs[0].r_value = None;
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(line(&out, "roof/r1/ct"), Some(1.2));
+        assert!(out.notes.iter().any(|n| n.contains("R-value")));
+    }
+
+    #[test]
+    fn under_7_22_a_warm_slippery_roof_gets_no_reduction() {
+        let c = typed(Adoption::Ibc2024, SnowRoof { surface: RoofSurface::Slippery, ..SnowRoof::new("r1", "Main") });
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(out.roofs[0].cs, 1.0);
+        assert!(!out.roofs[0].slippery);
+    }
+
+    #[test]
+    fn a_typed_roof_follows_its_drawn_part_where_left_blank() {
+        let b = Block { length: 80.0, width: 60.0, eave_ft: 12.0, pitch: 3.0, ridge: Axis::X, roof: RoofForm::Gable, ..Block::new("b1", "Main") };
+        let mut c = criteria(Adoption::Ibc2021, vec![b.clone()]);
+        // Drawn only: one roof, from Drafting.
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(out.roofs.len(), 1);
+        assert_eq!(out.roofs[0].from, "Drafting: Main");
+        assert_eq!(line(&out, "roof/b1/w"), Some(30.0));
+        // A typed roof follows it with its own Ct; the slope stays drawn.
+        c.roofs = vec![SnowRoof { thermal: Thermal::ColdVentilated, ..SnowRoof::following(&b) }];
+        c.roofs[0].id = "r1".into();
+        let out = roof_snow(&c, &c.frame());
+        assert_eq!(out.roofs.len(), 1);
+        assert_eq!(out.roofs[0].from, "typed, follows Main");
+        assert_eq!(out.roofs[0].pitch, 3.0);
+        assert_eq!(line(&out, "roof/r1/w"), Some(30.0));
+        assert_eq!(line(&out, "roof/r1/ct"), Some(1.1));
+        // Typing the slope overrides the drawing.
+        c.roofs[0].pitch = Some(5.0);
+        assert_eq!(roof_snow(&c, &c.frame()).roofs[0].pitch, 5.0);
+    }
+
+    #[test]
+    fn a_cold_roof_carries_no_ice_dam() {
+        let warm = SnowRoof { overhang_ft: Some(2.0), ..SnowRoof::new("r1", "Main") };
+        let c = typed(Adoption::Ibc2021, warm.clone());
+        assert!(line(&roof_snow(&c, &c.frame()), "roof/r1/ice").is_some());
+        // 7-16: a heated roof with R-38 unventilated is not warm enough to dam.
+        let c = typed(Adoption::Ibc2021, SnowRoof { thermal: Thermal::Heated, r_value: Some(38.0), ..warm.clone() });
+        assert!(line(&roof_snow(&c, &c.frame()), "roof/r1/ice").is_none());
+        // 7-22: by Ct; unheated (1.2) carries none.
+        let c = typed(Adoption::Ibc2024, SnowRoof { thermal: Thermal::Unheated, ..warm });
+        assert!(line(&roof_snow(&c, &c.frame()), "roof/r1/ice").is_none());
     }
 
     #[test]
