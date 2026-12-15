@@ -29,9 +29,9 @@ Decision:
   partition load is entered, 25% of live `pwl` on rows marked storage.
   Levels at or below the base, and rows without a component, area or level
   height, are listed and left out of W.
-* Graph first. A level is a node in space 66 `story_level`
-  (`story.level` to the project, attr order); a row a node in space 67
-  `story_item` (`story.at` to its level, `story.uses` to the Building loads
+* Graph first. A level is a node in space 67 `story_level`
+  (`story.level` to the project, attr order); a row a node in space 68
+  (space 68) `story_item` (`story.at` to its level, `story.uses` to the Building loads
   surface node). Records hold only what was typed. Both are
   content-addressed by (project, id), so a row keeps one node for life and a
   later Drafting measurement can link to it. They belong to the project,
