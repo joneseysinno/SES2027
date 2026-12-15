@@ -1,0 +1,190 @@
+# Concrete column (method concrete.column, engine ses_concrete::column).
+# Written 2026-12-15 against concrete.column 2.0.0. Textbook locations are
+# chapters, never pages, and end in `?` until aj has checked them.
+
+book concrete.column | Reinforced concrete column (ACI 318-19)
+intro
+  This book explains the concrete column sheet: tied or spiral, rectangular or round, under axial load and end moments. It covers the factored loads, the strength of the section found by strain compatibility (the P–M interaction diagram), slenderness and moment magnification, shear, and the detailing limits.
+
+  Tick a box only after reading the cited source yourself.
+
+topic section | Section and steel
+steps Section and steel
+views section
+eq ρg = Ast / Ag,  0.01 ≤ ρg ≤ 0.08
+cite aci-318-19 @ 10.6.1.1 | Longitudinal steel between 1% and 8% of the gross area.
+cite aci-318-19 @ 10.7.3.1 | At least four bars in a tied rectangle, six in a spiral column.
+cite wight7 @ Ch. 11 ? | Columns: tied and spiral, reinforcement limits.
+cite mccormac @ Ch. 9 ? | Axially loaded columns.
+idea
+  The bars carry compression with the concrete and all of the tension when the column bends. Too little steel and creep sheds load into bars that then yield under service load; too much and the bars cannot be placed and concreted.
+derivation
+  Ag = b h (or πD²/4); Ast = number of bars × bar area; ρg = Ast/Ag.
+why
+  Bars are placed evenly around the perimeter at cover + tie + half a bar from the face.
+assumes
+  - One ring of bars.
+limits
+  - Bundled bars and irregular sections are not modelled.
+hand
+  Count bars × area, divide by Ag.
+
+topic loads | Service loads and the factored rows
+steps Service loads by case
+views elevation
+cite asce-7-22 @ 2.3.1 | Strength rows of the adopted edition (7-22 snow: 1.0S with L, 0.3S with 1.6L or with W).
+cite asce-7-22 @ 2.3.6 | Strength rows with seismic: 1.2D + E + L + 0.15S; 0.9D + E.
+cite asce-7-16 @ 2.3.1 | IBC 2021 rows (1.6S, 0.5S, 0.2S with E).
+cite aci-318-19 @ 5.3.1 | ACI's table repeats ASCE 7-16; IBC 1605.1 sends strength design to ASCE 7.
+idea
+  The column's axial loads and end moments arrive by case and are factored by every strength row of the project's ASCE 7 edition. Wind and seismic are tried in both directions, because the worst moment may come with the most or with the least axial load.
+derivation
+  For each row: Pu = Σ γ_i P_i, M_top = Σ γ_i M_top,i, M_bot = Σ γ_i M_bot,i. A case that does not act is dropped from the row, and each distinct row is checked once.
+why
+  The rows come from the code library, never typed (ADR 0070). The previous version used ACI Table 5.3.1 directly, which repeats the ASCE 7-16 snow factors.
+assumes
+  - A typed snow load is the adopted edition's snow.
+limits
+  - Vertical seismic Ev is not added.
+hand
+  Factor the printed case loads by the row named on each later step.
+
+topic axial | Pure compression and the axial cap
+steps Pure compression and the axial cap
+eq Po = 0.85 f′c (Ag − Ast) + fy Ast
+eq φPn,max = φ × 0.80 Po (tied) or φ × 0.85 Po (spiral)
+cite aci-318-19 @ Eq. 22.4.2.2 | Nominal axial strength at zero eccentricity.
+cite aci-318-19 @ Table 22.4.2.1 | Maximum axial strength: the 0.80 and 0.85 caps.
+cite aci-318-19 @ Table 21.2.2 | φ = 0.65 tied, 0.75 spiral when compression-controlled.
+cite wight7 @ Ch. 11 ? | Axial strength and the accidental-eccentricity cap.
+idea
+  Under pure axial load the concrete reaches about 0.85 f′c (the in-place strength is lower than the cylinder's) and the steel yields. No real column is loaded exactly on its axis, so the code caps the axial strength at 80% (tied) or 85% (spiral, which holds the core together after the shell spalls) of Po.
+derivation
+  Po adds the two materials' capacities: concrete over its net area plus steel at yield.
+why
+  The cap stands in for an accidental eccentricity; with it, no separate minimum eccentricity is needed for a short column.
+assumes
+  - fy ≤ 80,000 psi.
+limits
+  - None beyond the cap.
+hand
+  Po and φ(0.80 or 0.85)Po with the printed numbers.
+
+topic interaction | The P–M interaction diagram
+steps Interaction diagram; Axial and bending
+views interaction section
+eq ε_s,i = 0.003 (c − d_i) / c;  f_s,i = E_s ε_s,i, |f_s,i| ≤ fy
+eq Pn = 0.85 f′c A_c + Σ f_s,i A_s,i
+eq Mn = 0.85 f′c A_c (h/2 − ȳ_c) + Σ f_s,i A_s,i (h/2 − d_i)
+cite aci-318-19 @ 22.2.1 | Design assumptions for flexure and axial strength.
+cite aci-318-19 @ 22.2.2.1 | Maximum concrete strain 0.003.
+cite aci-318-19 @ 22.2.2.4.1 | The rectangular stress block.
+cite aci-318-19 @ Table 22.2.2.4.3 | β1.
+cite aci-318-19 @ Table 21.2.2 | φ from the strain in the extreme tension bar.
+cite wight7 @ Ch. 11 ? | Interaction diagrams by strain compatibility.
+cite mccormac @ Ch. 10 ? | Columns with axial load and bending.
+idea
+  A column can carry a large axial load with little moment, or a large moment with little axial load, but not both at their maximum. Each point on the interaction curve is one position of the neutral axis: the strains are known from plane sections, so the stresses, and hence P and M, follow.
+derivation
+  Pick a neutral-axis depth c. The strain is 0.003 at the compression face and varies linearly. Each bar's stress is E_s ε capped at ±fy; the concrete is a stress block 0.85 f′c over a = β1 c. Summing forces gives Pn; summing their moments about mid-depth gives Mn. Sweeping c from very large (pure compression) to small (near pure bending) traces the curve. φ moves from 0.65 (0.75 spiral) to 0.90 as the extreme bar's strain goes from yield to yield + 0.003.
+
+  The demand ratio is measured along the ray from the origin through (Mu, Pu): the load is scaled at constant eccentricity until it meets the φ curve.
+why
+  Strain compatibility works for any bar layout and round sections (the block is then a circular segment), instead of chart look-ups.
+assumes
+  - Plane sections remain plane; concrete tension ignored.
+limits
+  - Biaxial bending is not checked; each axis is checked alone.
+hand
+  At the balanced point (ε_t = ε_y) compute Pn and Mn by hand and compare with the printed curve.
+
+topic slenderness | Slenderness
+steps Slenderness
+views elevation
+eq k ℓu / r ≤ 34 + 12 M1/M2 ≤ 40   (nonsway)
+eq k ℓu / r ≤ 22   (sway)
+eq r = 0.3 h (rectangle), 0.25 D (round)
+cite aci-318-19 @ 6.2.5.1 | When slenderness may be neglected.
+cite aci-318-19 @ 6.2.5.2 | The radius of gyration r.
+cite wight7 @ Ch. 12 ? | Slender columns.
+idea
+  A slender column bends sideways under its own axial load, adding moment (P-δ). Short columns can ignore it; the limit depends on how the end moments bend the column (double curvature is less severe).
+derivation
+  M1/M2 is negative in single curvature, which lowers the nonsway limit; r = 0.3h is the code's approximation of √(I/A) for a cracked rectangle.
+why
+  The user states whether the story is braced (nonsway) or not.
+assumes
+  - k as entered.
+limits
+  - kℓu/r over 100 needs a second-order analysis and is not given a strength here.
+hand
+  k × ℓu / r against the printed limit.
+
+topic magnification | Moment magnification
+steps Moment magnification
+views elevation
+eq EIeff = 0.4 Ec Ig / (1 + βdns)
+eq Pc = π² EIeff / (k ℓu)²
+eq δ = Cm / (1 − Pu / 0.75Pc) ≥ 1;  Cm = 0.6 − 0.4 M1/M2
+eq M2,min = Pu (0.6 + 0.03h)
+cite aci-318-19 @ 6.6.4.4.2 | Critical buckling load Pc.
+cite aci-318-19 @ 6.6.4.4.4 | Effective stiffness EI.
+cite aci-318-19 @ 6.6.4.5.2 | Magnifier δ for nonsway frames.
+cite aci-318-19 @ 6.6.4.5.3 | Cm.
+cite aci-318-19 @ 6.6.4.5.4 | Minimum moment M2,min.
+cite aci-318-19 @ 19.2.2.1 | Ec = 57,000√f′c.
+cite wight7 @ Ch. 12 ? | Moment magnifier method.
+idea
+  The axial load acting through the column's sideways bow adds moment; the magnifier δ approximates the amplified moment of an elastic column, using a reduced stiffness for cracking and creep.
+derivation
+  An elastic beam-column with end moments has its maximum moment amplified by roughly 1/(1 − P/Pcr). ACI replaces Pcr by 0.75 Pc (a stiffness reduction factor), uses EIeff reduced for cracking (0.4 EcIg) and creep (1 + βdns, βdns = 1.2D / Pu), and Cm for unequal end moments. A minimum moment covers construction tolerances.
+why
+  βdns is the sustained (factored dead) share of the factored axial load. A sway column uses δs = 1/(1 − Pu/0.75Pc) with this column standing for its story.
+assumes
+  - No transverse load between the ends unless entered (then Cm = 1.0).
+limits
+  - Story-level sway magnification with ΣPu/ΣPc is approximated by the one column.
+hand
+  EIeff, Pc, Cm, δ; Mc = δ M2 ≥ δ M2,min.
+
+topic shear | Shear
+steps Shear
+eq Vc = (2√f′c + Nu / 6Ag) bw d
+eq Vs = Av fyt d / s;  φVn = 0.75 (Vc + Vs)
+cite aci-318-19 @ Table 22.5.5.1 | Vc with axial compression.
+cite aci-318-19 @ Table 21.2.1 | φ = 0.75 for shear.
+cite wight7 @ Ch. 6 ? | Shear with axial load.
+idea
+  Axial compression keeps diagonal cracks closed and raises the concrete's shear strength; ties act as stirrups.
+derivation
+  End moments alone give V = (M1 ± M2)/ℓu. d = 0.8 of the depth for a round section.
+why
+  Wind on the face, when entered, adds its own shear.
+assumes
+  - Two tie legs in the direction of shear.
+limits
+  - Seismic shear demands (capacity design) are not covered.
+hand
+  (2√f′c + Nu/6Ag) bw d plus Av fyt d/s, × 0.75.
+
+topic ties | Ties and spirals
+steps Ties; Spiral
+views section
+eq s ≤ min(16 d_b, 48 d_tie, least dimension)
+eq ρs ≥ 0.45 (Ag/Ach − 1) f′c / fyt
+cite aci-318-19 @ 25.7.2.3 | Tie arrangement: every corner bar and alternate bars supported.
+cite aci-318-19 @ 25.7.3.3 | Spiral ratio and pitch.
+cite aci-318-19 @ 10.7.3.1 | Minimum bar count.
+cite wight7 @ Ch. 11 ? | Ties and spirals: what they do.
+idea
+  Ties stop the longitudinal bars from buckling outward and hold the cage; a spiral also confines the core so the column keeps its strength after the shell spalls, which is why spiral columns get a higher φ and cap.
+derivation
+  The spiral ratio is set so the confined core's strength gain makes up for the shell lost at spalling.
+why
+  SES picks the smallest spiral bar and pitch that meet ρs and the 1 to 3 in. clear pitch.
+assumes
+  - Nonseismic detailing.
+limits
+  - Seismic hoops (Chapter 18) are not checked.
+hand
+  16 d_b, 48 d_tie and the least side; for a spiral, 4 A_sp / (D_c s) against the formula.

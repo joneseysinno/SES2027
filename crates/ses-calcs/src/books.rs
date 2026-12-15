@@ -14,8 +14,6 @@ const PENDING: &[&str] = &[
     "building_geometry",
     "building_loads",
     "column",
-    "concrete.beam",
-    "concrete.column",
     "concrete.special_shearwall",
     "crane_pad_bearing",
     "design_criteria",
