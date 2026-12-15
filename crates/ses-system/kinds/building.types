@@ -3,7 +3,7 @@
 # method that checks it; a role with no method is drawn and scheduled only.
 # `wall_stud` checks sawn studs and reads the stud's height. `wood.beam`
 # checks wood headers, ridges and beams (NDS) and is fed the drawn span
-# as its clear opening (its bearing adds to that, ADR 0080); `beam` stays for rafters
+# as its clear opening (its bearing adds to that, ADR 0081); `beam` stays for rafters
 # and CFS headers. Wood kings, trimmers and posts are `wood.column` (NDS),
 # a concrete column `concrete.column` (ACI); CFS kings and trimmers stay on
 # the multi-material `column` aid. `cfs_stud` is

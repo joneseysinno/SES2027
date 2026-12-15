@@ -1906,4 +1906,68 @@ fn arch_and_structural_sets_make_one_drawing() {
         println!("{} | {} | {walls} walls, {doors} doors, {windows} windows; {both} on both, {only} only on the other", v.sheet, v.title);
         println!("   {}", v.notes.first().cloned().unwrap_or_default());
     }
+    // What the notes say (ADR 0082), and what they cover, once the
+    // structure is proposed (framing labels go to the framing).
+    w.draft.frame_scan(&dft, id, None).unwrap();
+    let two = w.draft.get_scan(&dft, id).unwrap();
+    println!("{} general notes read; {} notes and labels say what something is built of", two.notes_read, two.notes.len());
+    for n in &two.notes {
+        let covers = two.views.iter().flat_map(|v| &v.finds).filter(|f| f.props.iter().any(|(k, v)| k.ends_with(".from") && v.contains(&n.text.chars().take(40).collect::<String>()))).count();
+        println!("  {} {} [{}] {:?} -> {covers} finds | {}", n.sheet, n.number, n.scope, n.values, n.text.chars().take(80).collect::<String>());
+    }
+}
+
+/// The set's general notes become note nodes; a note about exterior walls
+/// gives their studs, one about interior walls theirs, and Build carries
+/// them onto the things (ADR 0082). A discarded note covers nothing.
+#[test]
+fn general_notes_say_what_walls_are_built_of() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let set = w.draft.create_scan_from(&dft, project, "Set", "plan.pdf", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let id = set.summary.id;
+    assert_eq!(set.notes_read, 2, "{:?}", set.notes);
+    assert_eq!(set.notes.len(), 2, "{:?}", set.notes);
+    let ext = set.notes.iter().find(|n| n.scope == "exterior wall").unwrap();
+    assert_eq!(ext.number, "1");
+    assert!(ext.values.contains(&("stud_depth_in".to_string(), "5.5".to_string())));
+    assert!(ext.values.contains(&("sheathing".to_string(), "7/16\" OSB".to_string())));
+    let walls: Vec<&crate::scan::FindDto> = set.views[0].finds.iter().filter(|f| f.proposed == "wall").collect();
+    let outside = walls.iter().find(|f| f.prop("exterior") == Some("true")).unwrap();
+    let inside = walls.iter().find(|f| f.prop("exterior") == Some("false")).unwrap();
+    assert_eq!(outside.prop("stud_depth_in"), Some("5.5"));
+    assert!(outside.prop("stud_depth_in.from").unwrap().contains("wood framing note 1"), "{:?}", outside.prop("stud_depth_in.from"));
+    assert_eq!(inside.prop("stud_depth_in"), Some("3.5"));
+
+    // Discard the interior note: the partition no longer has studs from it.
+    let mut r = w.draft.get_review(&dft, id).unwrap();
+    let int_note = set.notes.iter().find(|n| n.scope == "interior wall").unwrap().id;
+    r.review.notes.iter_mut().find(|n| n.id == int_note).unwrap().status = crate::scan::Status::Rejected;
+    // Accept the exterior one: Build makes it a type (step 4).
+    r.review.notes.iter_mut().find(|n| n.id == ext.id).unwrap().status = crate::scan::Status::Confirmed;
+    for f in r.review.finds.iter_mut() {
+        f.status = crate::scan::Status::Confirmed;
+    }
+    let r = w.draft.save_review(&dft, id, Some(r.revision), r.review).unwrap();
+    assert_eq!(r.review.notes.iter().find(|n| n.id == int_note).unwrap().status, crate::scan::Status::Rejected);
+    let again = w.draft.get_scan(&dft, id).unwrap();
+    let inside = again.views[0].finds.iter().find(|f| f.id == inside.id).unwrap();
+    assert_eq!(inside.prop("stud_depth_in"), None);
+
+    // Build carries the exterior wall's studs onto its thing.
+    let (_, built_notes) = w.draft.build_scan(&dft, id, None).unwrap();
+    assert!(built_notes.iter().any(|n| n.contains("accepted assemblies")), "{built_notes:?}");
+    let saved = things_of(&w, &dft, project);
+    let t = saved.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(outside.key.as_str())).unwrap();
+    assert_eq!(t.props.get("stud_depth_in").map(String::as_str), Some("5.5"));
+    assert!(t.props.contains_key("stud_depth_in.from"));
+    // It plays the wall role of the exterior wall assembly, a type that
+    // starts unchecked; the partition (its note discarded) plays nothing.
+    assert_eq!(t.plays.as_deref(), Some("wall"));
+    let tid = crate::scan::notes::assembly_type(ext).id;
+    let (ty, _) = ses_system_store::types::load_type(w.draft.graph.as_ref(), &tid).unwrap().unwrap();
+    assert!(!ty.checked);
+    assert!(ty.roles.iter().any(|r| r.name == "wall" && r.makes.contains("stud_depth_in=5.5")));
+    let part = saved.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(inside.key.as_str())).unwrap();
+    assert_eq!(part.plays, None);
 }

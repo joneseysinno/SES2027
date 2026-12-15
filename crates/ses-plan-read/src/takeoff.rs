@@ -103,6 +103,9 @@ pub struct ViewTakeoff {
     /// The PDF it came from, when a set is read from several
     /// ([`read_sets`]); empty for one.
     pub file: String,
+    /// Words on the plan that say what something is built of ("2x12 DF #2
+    /// @ 16"OC", "ICF WALL"), where they sit, ft (ADR 0082).
+    pub labels: Vec<crate::notes::Label>,
 }
 
 /// A whole set: its plan views, lined up, and what the elevations,
@@ -111,6 +114,8 @@ pub struct ViewTakeoff {
 pub struct SetTakeoff {
     pub views: Vec<ViewTakeoff>,
     pub facts: crate::facts::SetFacts,
+    /// Every numbered general note of every sheet (ADR 0082).
+    pub notes: Vec<crate::notes::Note>,
 }
 
 impl ViewTakeoff {
@@ -253,7 +258,8 @@ fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<Set
     floors.dedup_by(|a, b| (*a - *b).abs() < 0.1);
     facts.north_deg = heads_from_elevations(&mut views, &elevs, &floors).unwrap_or(0);
     facts.roofs = crate::facts::roofs_seen(&elevs);
-    Ok(SetTakeoff { views, facts })
+    let notes = sheets.iter().flat_map(crate::notes::general_notes).collect();
+    Ok(SetTakeoff { views, facts, notes })
 }
 
 /// Is a door swing drawn at the opening from `p0` to `p1`, `w` ft wide? A
@@ -847,7 +853,19 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
         notes.push("Only the 12,000 longest lines are shown.".into());
     }
 
-    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0], file: String::new() }
+    // Labels on the plan: words near it that say what something is built
+    // of, at their middle, ft.
+    let labels = sheet
+        .texts
+        .iter()
+        .filter_map(|t| {
+            let at = to_ft([t.at[0] + 0.3 * t.size * t.text.chars().count() as f64, t.at[1] + 0.3 * t.size]);
+            // A label worth reading gives a number or a material, not just
+            // "JOIST".
+            (near(at) && t.size < 16.0).then(|| crate::notes::label(&t.text).filter(|a| a.values.iter().any(|(k, _)| k != "framing")).map(|a| crate::notes::Label { text: t.text.trim().to_string(), at, assembly: a }))?
+        })
+        .collect();
+    ViewTakeoff { sheet: label.to_string(), page: sheet.page, title: if titled { v.title.clone() } else { String::new() }, scale_text: v.scale_text.clone(), source, size: [w, h], finds, lines, notes, offset: [0.0, 0.0], file: String::new(), labels }
 }
 
 fn side(w: &PlanWall) -> &'static str {
@@ -1062,6 +1080,7 @@ mod tests {
             notes: vec![],
             offset: [0.0, 0.0],
             file: String::new(),
+            labels: vec![],
         };
         let mut v = vec![view("SECOND FLOOR PLAN", 4.5), view("MAIN FLOOR PLAN", 0.0)];
         line_up(&mut v);

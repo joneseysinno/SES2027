@@ -66,6 +66,10 @@ fn plan_pdf(flat: bool) -> Vec<u8> {
     }
     c.push_str("BT /F1 18 Tf 300 100 Td (MAIN FLOOR PLAN) Tj ET\n");
     c.push_str("BT /F1 13 Tf 300 80 Td (SCALE: 1/4\" = 1'-0\") Tj ET\n");
+    // General notes off to the right (ADR 0082).
+    for (x, y, t) in [(760.0, 700.0, "WOOD FRAMING"), (775.0, 685.0, "1."), (795.0, 685.0, "EXTERIOR WALLS SHALL BE 2x6 STUDS @ 16\" O.C."), (795.0, 674.0, "WITH 7/16\" OSB SHEATHING."), (775.0, 663.0, "2."), (795.0, 663.0, "INTERIOR WALLS SHALL BE 2x4 STUDS @ 16\" O.C.")] {
+        c.push_str(&format!("BT /F1 9 Tf {x} {y} Td ({t}) Tj ET\n"));
+    }
 
     let mut doc = Document::with_version("1.5");
     let pages_id = doc.new_object_id();

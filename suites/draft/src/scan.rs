@@ -21,7 +21,10 @@
 //! A find keeps the thing it made (`scan.made`), so building again keeps
 //! each thing's id and the links other suites hold to it.
 
+pub mod chips;
 pub mod combine;
+pub mod fields;
+pub mod notes;
 pub mod frame;
 pub mod pieces;
 pub mod sheets;
@@ -275,6 +278,9 @@ pub fn is_layout(title: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ScanReview {
     pub finds: Vec<FindPick>,
+    /// What a person said of each note read as an assembly (ADR 0082).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<notes::NotePick>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -363,6 +369,12 @@ pub struct ScanDto {
     /// The PDFs the set was read from, in order (ADR 0064).
     #[serde(default)]
     pub files: Vec<ScanFileDto>,
+    /// Notes and plan labels read as assemblies (ADR 0082).
+    #[serde(default)]
+    pub notes: Vec<notes::NoteDto>,
+    /// How many numbered general notes the set has in all.
+    #[serde(default)]
+    pub notes_read: usize,
 }
 
 /// One PDF a set was read from.
@@ -456,6 +468,7 @@ pub const USUAL_KINDS: &[&str] = &[
     "floor",
     "roof",
     "foundation",
+    "floor/deck",
     "wall",
     "support/stem-wall",
     "support/footing",
@@ -567,6 +580,11 @@ fn level_of(kind: &str) -> Level {
 
 fn family(kind: &str) -> &str {
     kind.split('/').next().unwrap_or(kind)
+}
+
+/// A number prop of a find (what a person set comes last, so it wins).
+fn prop_ft(f: &BuildFind, key: &str) -> Option<f64> {
+    f.props.iter().rev().find(|(k, _)| k == key).and_then(|(_, v)| v.trim().parse::<f64>().ok())
 }
 
 fn is_diaphragm(kind: &str) -> bool {
@@ -714,9 +732,12 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
         for (v, f) in all.iter().filter(|(_, f)| f.kind == "support/footing") {
             let b = f.shape.bounds();
             let spread = matches!(f.shape, FindShape::Rect { .. }) || f.props.iter().any(|(k, v)| k == "form" && v == "spread");
-            let depth = if spread { PAD_DEPTH } else { FOOTING_DEPTH };
+            let typed = prop_ft(f, "depth_in").map(|d| d / 12.0).filter(|d| *d > 0.1);
+            let depth = typed.unwrap_or(if spread { PAD_DEPTH } else { FOOTING_DEPTH });
             let mut p = read_props(f, v);
-            p.insert("depth.assumed".into(), "true".into());
+            if typed.is_none() {
+                p.insert("depth.assumed".into(), "true".into());
+            }
             p.entry("form".into()).or_insert_with(|| if spread { "spread".into() } else { "continuous".into() });
             let id = id_for(f);
             made.push((f.id, id.clone()));
@@ -740,11 +761,14 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             let b = f.shape.bounds();
             let (l, t) = if runs_x { (b[2] - b[0], b[3] - b[1]) } else { (b[3] - b[1], b[2] - b[0]) };
             let stem = f.kind == "support/stem-wall";
-            let h = read_height.unwrap_or(if stem { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
+            // A plate height a person typed (or a note gave) wins over the
+            // levels; then the levels; then the office default (ADR 0081).
+            let plate = prop_ft(f, "plate_ft").filter(|h| *h > 1.0);
+            let h = plate.or(read_height).unwrap_or(if stem { STEM_WALL_HEIGHT } else { WALL_HEIGHT });
             storey_height = storey_height.max(h);
             let size = if runs_x { [l, t, h] } else { [t, l, h] };
             let mut p = read_props(f, v);
-            if read_height.is_none() {
+            if plate.is_none() && read_height.is_none() {
                 p.insert("height.assumed".into(), "true".into());
             }
             p.insert("run".into(), if runs_x { "x".into() } else { "y".into() });
@@ -779,7 +803,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 _ => (DOOR_HEIGHT, DOOR_HEIGHT),
             };
             // The elevations' head and height where they were read.
-            let read = |k: &str| f.props.iter().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| *v > 0.5);
+            let read = |k: &str| f.props.iter().rev().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| *v > 0.5);
             let (head, height, read_ok) = match (read("head_ft"), read("height_ft")) {
                 (Some(h), Some(t)) => (h, t.min(h), true),
                 (Some(h), None) => (h, height.min(h), true),
@@ -814,7 +838,23 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             made.push((f.id, id.clone()));
             things.push(thing(id, &f.kind, format!("{} {}", kind_word(&f.kind), f.key), &did, [b[2] - b[0], b[3] - b[1], WALL_HEIGHT], Some(place(&did, "top", [b[0], b[1]], 0.0, false)), p));
         }
-        for (_, f) in all.iter().filter(|(_, f)| !(is_diaphragm(&f.kind) || is_wall(&f.kind) || is_opening(&f.kind) || f.kind == "support/footing" || f.kind.starts_with("member/"))) {
+        // Decks (ADR 0081): an outline beside this storey's floor, carrying
+        // its elevation and framing as values; set level with the floor.
+        for (v, f) in all.iter().filter(|(_, f)| f.kind == "floor/deck") {
+            let b = f.shape.bounds();
+            let typed = prop_ft(f, "depth_in").map(|d| d / 12.0).filter(|d| *d > 0.1);
+            let mut p = read_props(f, v);
+            if typed.is_none() {
+                p.insert("depth.assumed".into(), "true".into());
+            }
+            if prop_ft(f, "elev_ft").is_none() {
+                p.insert("elev.assumed".into(), "true".into());
+            }
+            let id = id_for(f);
+            made.push((f.id, id.clone()));
+            things.push(thing(id, &f.kind, format!("Deck {}", f.key), &did, [b[2] - b[0], b[3] - b[1], typed.unwrap_or(FLOOR_DEPTH)], Some(place(&did, "top", [b[0], b[1]], 0.0, false)), p));
+        }
+        for (_, f) in all.iter().filter(|(_, f)| !(is_diaphragm(&f.kind) || is_wall(&f.kind) || is_opening(&f.kind) || f.kind == "support/footing" || f.kind == "floor/deck" || f.kind.starts_with("member/"))) {
             notes.push(format!("{} ({}) is not built yet: SES places floors, walls, openings, footings and posts from a scan.", f.key, f.kind));
         }
         if lowest.is_none() {
@@ -1032,6 +1072,42 @@ mod tests {
 
     fn line(a: [f64; 2], b: [f64; 2], w: f64) -> FindShape {
         FindShape::Line { a, b, width: w }
+    }
+
+    /// Values from the properties panel reach the things (ADR 0081): a
+    /// typed plate height stands the wall that tall, a typed footing depth
+    /// makes the footing that deep, and a deck is built with its values.
+    #[test]
+    fn typed_values_set_heights_and_a_deck_is_built() {
+        let mut wall = f(2, "W1", "wall", line([0.0, 0.25], [30.0, 0.25], 0.5), None);
+        // Read first, typed after: the typed one wins.
+        wall.props = vec![("plate_ft".into(), "9".into()), ("plate_ft".into(), "10.5".into())];
+        let plain = f(3, "W2", "wall", line([29.75, 0.0], [29.75, 20.0], 0.5), None);
+        let mut ftg = f(4, "F1", "support/footing", line([0.0, 0.25], [30.0, 0.25], 2.0), None);
+        ftg.props = vec![("depth_in".into(), "12".into())];
+        let mut deck = f(5, "K1", "floor/deck", FindShape::Rect { x0: 30.0, y0: 0.0, x1: 40.0, y1: 12.0 }, None);
+        deck.props = vec![("elev_ft".into(), "99.5".into())];
+        let v = BuildView {
+            title: "MAIN FLOOR PLAN".into(),
+            sheet: "A-1".into(),
+            size: [40.0, 20.0],
+            finds: vec![f(1, "D", "floor", FindShape::Rect { x0: 0.0, y0: 0.0, x1: 30.0, y1: 20.0 }, None), wall, plain, ftg, deck],
+            offset: [0.0, 0.0],
+        };
+        let built = build("Set", ThingId::new("new:takeoff"), &ThingId::new("root"), &[v], &Default::default());
+        assert!(built.notes.is_empty(), "{:?}", built.notes);
+        let by = |key: &str| built.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(key)).unwrap();
+        let h = |key: &str| by(key).body.sizes()[2].quanta() as f64 / ses_units::length::Q_PER_FT as f64;
+        assert!((h("W1") - 10.5).abs() < 0.01, "{}", h("W1"));
+        assert!(!by("W1").props.contains_key("height.assumed"));
+        assert!((h("W2") - WALL_HEIGHT).abs() < 0.01);
+        assert!(by("W2").props.contains_key("height.assumed"));
+        assert!((h("F1") - 1.0).abs() < 0.01, "{}", h("F1"));
+        assert!(!by("F1").props.contains_key("depth.assumed"));
+        let k = by("K1");
+        assert_eq!(k.kind.as_str(), "floor/deck");
+        assert_eq!(k.props.get("elev_ft").map(String::as_str), Some("99.5"));
+        assert!(k.props.contains_key("depth.assumed"));
     }
 
     /// A 30 x 20 basement on footings, a main floor with a door and a

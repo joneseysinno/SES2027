@@ -215,6 +215,16 @@ kind floor
   face front
   face back
 
+# An outdoor floor (ADR 0081): read off a plan as an outline of its own.
+# It carries its elevation and framing; ledger and lateral come later.
+kind floor/deck
+  name Deck
+  level system
+  is floor
+  prop framing joists|trusses
+  face top
+  face bottom
+
 kind wall
   name Wall
   level system

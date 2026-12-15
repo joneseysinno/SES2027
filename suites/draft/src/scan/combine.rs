@@ -150,6 +150,15 @@ pub fn match_finds(base: &[Piece], other: &[Piece]) -> Vec<Fate> {
     fate
 }
 
+/// Two values for one prop really differ: numbers by more than a
+/// sixteenth, words when they are not the same words.
+pub fn differs(a: &str, b: &str) -> bool {
+    match (a.trim().parse::<f64>(), b.trim().parse::<f64>()) {
+        (Ok(x), Ok(y)) => (x - y).abs() > 1.0 / 16.0 / 12.0,
+        _ => !a.trim().eq_ignore_ascii_case(b.trim()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -200,5 +209,14 @@ mod tests {
         ];
         let f = match_finds(&base, &other);
         assert_eq!(f, vec![Fate::Same(0), Fate::Same(1), Fate::Same(2), Fate::New, Fate::New, Fate::New, Fate::New]);
+    }
+
+    #[test]
+    fn values_differ_by_more_than_a_sixteenth_or_by_words() {
+        assert!(!differs("9", "9.0"));
+        assert!(!differs("9", "9.004"));
+        assert!(differs("9", "10"));
+        assert!(!differs("2x6 @ 16", "2X6 @ 16 "));
+        assert!(differs("2x6", "2x4"));
     }
 }

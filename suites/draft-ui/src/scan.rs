@@ -10,7 +10,7 @@
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Banner, Button, Commands, DocSpec, Pod, Stored, Tone, resume_here, use_action, use_api,
+    Banner, Button, Commands, DocSpec, Pod, Stored, Tone, resume_here, use_action, use_api,
     use_doc, use_get,
 };
 use suite_draft::client;
@@ -18,7 +18,9 @@ use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
     ScanViewDto, SheetSvg, Status, is_layout,
 };
-use suite_draft::scan::{frame, pieces};
+use suite_draft::scan::{chips, frame, notes, pieces};
+
+mod props;
 
 const CSS: &str = r#"
 .sc-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 4px; font-size: 12px; }
@@ -57,6 +59,37 @@ const CSS: &str = r#"
 .sc-roles label { display: inline-flex; gap: 3px; align-items: center; cursor: pointer; }
 .sc-vals { grid-column: 2 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; font-size: 11px; }
 .sc-handle { cursor: grab; }
+.sc-draw { position: relative; outline: none; }
+.sc-draw:focus-visible { box-shadow: 0 0 0 2px var(--info-tint, #bcd4f5); }
+.sc-left-count { position: absolute; top: 6px; right: 8px; font-size: 11px; color: var(--muted, #667); background: rgba(255,255,255,.85); padding: 1px 6px; border-radius: 8px; pointer-events: none; }
+.sc-chip { cursor: pointer; }
+.sc-chip .ok:hover rect, .sc-chip .no:hover rect { stroke-width: 0.25; }
+.sc-chip.done { opacity: 0.8; }
+.sc-props { padding: 6px 8px; display: flex; flex-direction: column; gap: 6px; border-bottom: 1px solid var(--line, #e6e9ee); }
+.sc-props p { margin: 0; }
+.sc-props-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.sc-props-acts { display: flex; gap: 6px; }
+.sc-prop { display: grid; grid-template-columns: minmax(0, 1fr) 62px; gap: 4px; align-items: center; }
+.sc-src { font-size: 10px; text-align: center; border-radius: 8px; padding: 1px 4px; background: #eef1f5; color: #4a5361; }
+.sc-src.typed { background: #e8f1fb; color: #1a56db; }
+.sc-src.read { background: #e6f4ea; color: #2f855a; }
+.sc-src.conflict, .sc-src.assumed { background: #fff4e0; color: #8a5a00; }
+.sc-src.missing { background: #fdecea; color: #c53030; }
+.sc-left-list { font-size: 12px; }
+.sc-click { cursor: pointer; }
+.sc-pad { padding: 4px 6px; margin: 0; }
+.sc-note { padding: 4px 6px; border-bottom: 1px solid var(--line, #f0f2f5); }
+.sc-note.rejected { opacity: 0.5; }
+.sc-note-head { display: flex; gap: 4px; align-items: center; }
+.sc-note-head .dw-chip { font-size: 11px; padding: 0 6px; }
+.sc-note-head .dw-chip.ok { color: #2f855a; }
+.sc-note-head .dw-chip.no { color: #c53030; }
+.sc-note-vals { font-size: 11px; }
+.sc-note-text { font-size: 11px; max-height: 3.2em; overflow: hidden; }
+.sc-noteval { font-size: 12px; }
+.sc-src.note { background: #f1e8fb; color: #6b3fa0; }
+.sc-mini { display: grid; grid-template-columns: 56px minmax(0, 1fr) 36px; gap: 4px; padding: 2px 6px; cursor: pointer; border-bottom: 1px solid var(--line, #f0f2f5); }
+.sc-mini:hover { background: var(--info-tint, #e8f1fb); }
 .sc-handle.move { cursor: move; }
 .sc-legend i { display: inline-block; width: 14px; height: 4px; margin-right: 4px; vertical-align: middle; }
 .sc-add { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
@@ -66,6 +99,7 @@ const CSS: &str = r#"
 /// Colour of a find by what it is.
 fn colour(kind: &str) -> &'static str {
     match kind {
+        "floor/deck" => "#0f766e",
         "floor" | "roof" | "foundation" => "#2b6cb0",
         "support/stem-wall" => "#8b5a2b",
         "support/footing" => "#7b3fa0",
@@ -226,7 +260,8 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut view_at = use_signal(|| 0usize);
     let mut picked = use_signal(|| None::<NodeRef>);
     let mut piece = use_signal(|| 0usize);
-    let mut only_unchecked = use_signal(|| false);
+    // Finds taken in by a dragged box, or picked with Shift (ADR 0081).
+    let mut many = use_signal(Vec::<NodeRef>::new);
     let mut notes = use_signal(Vec::<String>::new);
     let mut sheets_on = use_signal(|| false);
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
@@ -239,10 +274,35 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             _ => rsx! { p { class: "muted", "Loading the drawings..." } },
         };
     };
-    let scan = scan.clone();
+    let mut scan = scan.clone();
     let Some(doc) = doc else { return rsx! {} };
     let Some(review) = doc.get() else {
         return rsx! { p { class: "muted", "Loading the review..." } };
+    };
+    // What the notes say each find is built of (ADR 0082), with the notes
+    // as accepted or discarded now: the server's answer is redone here so a
+    // discard shows at once.
+    for n in scan.notes.iter_mut() {
+        if let Some(p) = review.notes.iter().find(|x| x.id == n.id) {
+            n.status = p.status;
+        }
+    }
+    let note_cover = {
+        let storeys = frame::storeys(&scan.views, &review, &scan.facts);
+        let kinds_now: std::collections::BTreeMap<NodeRef, String> = review.finds.iter().map(|p| (p.id, p.kind.clone())).collect();
+        let shear: std::collections::BTreeMap<NodeRef, bool> = frame::wall_roles(&scan.views, &review, &scan.facts).into_iter().map(|(k, (r, _))| (k, r.shear)).collect();
+        for f in scan.views.iter_mut().flat_map(|v| v.finds.iter_mut()) {
+            let from: Vec<String> = f.props.iter().filter_map(|(k, _)| k.strip_suffix(".from").map(str::to_string)).collect();
+            f.props.retain(|(k, _)| !k.ends_with(".from") && !from.contains(k));
+        }
+        let cover = notes::applies(&scan.views, &scan.notes, &kinds_now, &shear, &storeys);
+        let vals = notes::values(&scan.views, &scan.notes, &cover);
+        for f in scan.views.iter_mut().flat_map(|v| v.finds.iter_mut()) {
+            if let Some(v) = vals.get(&f.id) {
+                f.props.extend(v.iter().cloned());
+            }
+        }
+        cover
     };
     let kinds: Vec<KindChoice> = match &*kinds.read() {
         Some(Ok(k)) => k.clone(),
@@ -305,6 +365,15 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         doc.edit(move |r: &mut ScanReview| {
             if let Some(p) = r.finds.iter_mut().find(|p| p.id == f) {
                 change(p);
+            }
+        });
+    };
+    // Accept, discard or undo several at once, from the chips, the keys or
+    // the panel (ADR 0081).
+    let set_status = move |ids: Vec<NodeRef>, s: Status| {
+        doc.edit(move |r: &mut ScanReview| {
+            for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                p.status = s;
             }
         });
     };
@@ -488,13 +557,82 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         .iter()
         .map(|v| v.finds.iter().map(|f| f.id).collect())
         .collect();
-    let shown: Vec<(FindDto, FindPick)> = finds
-        .iter()
-        .filter(|(_, p)| !only_unchecked() || p.status == Status::Unchecked)
-        .cloned()
-        .collect();
     let sel: Option<(FindDto, FindPick)> =
         picked().and_then(|id| finds.iter().find(|(f, _)| f.id == id).cloned());
+    // What the panel shows: the box's finds, else the one picked.
+    let chosen: Vec<NodeRef> = if many().is_empty() { picked().into_iter().collect() } else { many() };
+    let sel_all: Vec<(FindDto, FindPick)> = chosen.iter().filter_map(|id| finds.iter().find(|(f, _)| f.id == *id).cloned()).collect();
+    // Tab's order: the learner's least sure first, then by how sure the
+    // reader was.
+    let order = chips::check_order(&view.finds, learned.read().as_ref().map(|l| l.order.as_slice()).unwrap_or(&[]));
+    let picks_now = review.finds.clone();
+    let left_list: Vec<(NodeRef, String, String, f64)> = order
+        .iter()
+        .filter_map(|id| finds.iter().find(|(f, p)| f.id == *id && p.status == Status::Unchecked))
+        .map(|(f, p)| (f.id, f.key.clone(), p.kind.clone(), f.confidence))
+        .collect();
+    let view_finds = view.finds.clone();
+    // Each note, as it stands, and how many finds it covers.
+    let mut covered: std::collections::BTreeMap<NodeRef, Vec<NodeRef>> = std::collections::BTreeMap::new();
+    for (f, list) in &note_cover {
+        for (n, _) in list {
+            covered.entry(*n).or_default().push(*f);
+        }
+    }
+    let notes_rows: Vec<(notes::NoteDto, Status, usize)> = scan.notes.iter().map(|n| (n.clone(), n.status, covered.get(&n.id).map(Vec::len).unwrap_or(0))).collect();
+    let view_ids_all: Vec<NodeRef> = view.finds.iter().map(|f| f.id).collect();
+    let chosen_k = chosen.clone();
+    let on_key = move |e: KeyboardEvent| {
+        if !can_edit {
+            return;
+        }
+        let key = e.key();
+        let shift = e.modifiers().shift();
+        let ids = chosen_k.clone();
+        match key {
+            Key::Tab => {
+                e.prevent_default();
+                let now = *picked.peek();
+                if let Some(n) = chips::next_to_check(&order, &picks_now, now) {
+                    many.set(Vec::new());
+                    piece.set(0);
+                    picked.set(Some(n));
+                }
+            }
+            Key::Escape => {
+                many.set(Vec::new());
+                picked.set(None);
+            }
+            Key::Character(c) if !ids.is_empty() => {
+                let s = match c.to_ascii_lowercase().as_str() {
+                    "a" => Status::Confirmed,
+                    "d" => Status::Rejected,
+                    "u" => Status::Unchecked,
+                    _ => return,
+                };
+                e.prevent_default();
+                // Shift+A: a wall's doors and windows with it (aj).
+                let ids: Vec<NodeRef> = if shift && s == Status::Confirmed {
+                    ids.iter().flat_map(|w| chips::with_openings(*w, &view_finds)).collect()
+                } else {
+                    ids
+                };
+                set_status(ids, s);
+                // On to the next one to check.
+                let mut after = picks_now.clone();
+                for p in after.iter_mut().filter(|p| chosen_k.contains(&p.id)) {
+                    p.status = s;
+                }
+                let now = *picked.peek();
+                if s != Status::Unchecked && let Some(n) = chips::next_to_check(&order, &after, now) {
+                    many.set(Vec::new());
+                    piece.set(0);
+                    picked.set(Some(n));
+                }
+            }
+            _ => {}
+        }
+    };
     let notes_now = notes();
     let note_count = notes_now.len()
         + view.notes.len()
@@ -525,7 +663,6 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     view_at.set(i);
                 }
                 sheets_on.set(false);
-                only_unchecked.set(false);
                 picked.set(Some(f));
             },
         }
@@ -604,9 +741,13 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                         on_reset: move |f: NodeRef| set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = None; p.set.retain(|(k, _)| k != "pieces" && k != "pitches"); })),
                         on_delete: move |f: NodeRef| { set_pick(f, Box::new(move |p: &mut FindPick| p.status = Status::Rejected)); picked.set(None); },
                     }
-                    div { class: "sc-draw",
+                    div { class: "sc-draw", tabindex: "0", onkeydown: on_key,
+                        span { class: "sc-left-count", "{left_list.len()} left to check here" }
                         PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
-                            on_pick: move |f: NodeRef| { if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
+                            many: many(),
+                            on_pick: move |f: NodeRef| { many.set(Vec::new()); if *picked.peek() != Some(f) { piece.set(0); } picked.set(Some(f)); },
+                            on_status: move |(ids, st): (Vec<NodeRef>, Status)| set_status(ids, st),
+                            on_box: move |ids: Vec<NodeRef>| { picked.set(ids.first().copied()); many.set(if ids.len() > 1 { ids } else { Vec::new() }); },
                             on_piece: move |i: usize| piece.set(i),
                             on_move: move |(f, shape): (NodeRef, FindShape)| {
                                 picked.set(Some(f));
@@ -619,31 +760,70 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                         for (label, kind) in [("Outline", "floor"), ("Wall", "wall"), ("Foundation wall", "support/stem-wall"), ("Footing", "support/footing"), ("Opening", "void/opening"), ("Framing", "member/beam")] {
                             span { key: "{kind}", i { style: "background: {colour(kind)}" } "{label}" }
                         }
-                        span { "Dashed: not checked. Faint: rejected." }
-                        if can_edit { span { "Click anything, then drag its blue handles: ends, sides, middle to move. It snaps to the drawing's lines and to other pieces." } }
+                        span { "Dashed: to check. Solid: accepted. Faint: discarded." }
+                        if can_edit { span { "✓ or A accepts, ✕ or D discards, Shift+A takes a wall's doors and windows too, Tab goes to the next to check. Drag a box on an empty part to take in several. Drag a selected find's blue handles to move it; it snaps to the drawing." } }
                     }
                 }
                 div { class: "sc-list",
-                    label { class: "sc-only", input { r#type: "checkbox", checked: only_unchecked(), onchange: move |e: FormEvent| only_unchecked.set(e.checked()) } " Only what is left to check" }
-                    for (f, p) in shown {
-                        FindRow { key: "{f.id}", find: f.clone(), pick: p.clone(), kinds: kinds.clone(), on: picked() == Some(f.id), can_edit,
-                            roles: roles_of.get(&f.id).cloned(),
-                            learned: learned.read().as_ref().and_then(|l| l.find(f.id).cloned()),
-                            on_pick: move |id: NodeRef| { if *picked.peek() != Some(id) { piece.set(0); } picked.set(Some(id)); },
-                            on_status: move |s: Status| set_pick(f.id, Box::new(move |p: &mut FindPick| p.status = s)),
-                            on_kind: move |k: String| set_pick(f.id, Box::new(move |p: &mut FindPick| { p.kind = k; p.status = Status::Confirmed; })),
-                            on_roles: move |r: Option<Roles>| set_pick(f.id, Box::new(move |p: &mut FindPick| p.roles = r)),
-                            on_value: move |(k, v): (String, Option<f64>)| {
-                                set_pick(f.id, Box::new(move |p: &mut FindPick| {
-                                    p.set.retain(|(x, _)| *x != k);
-                                    if let Some(v) = v {
-                                        p.set.push((k, format!("{v}")));
+                    props::PropsPanel { key: "{chosen.len()}-{chosen.first().map(|c| c.to_string()).unwrap_or_default()}", sel: sel_all.clone(), kinds: kinds.clone(), can_edit,
+                        roles: chosen.first().and_then(|c| roles_of.get(c).cloned()),
+                        learned: chosen.first().and_then(|c| learned.read().as_ref().and_then(|l| l.find(*c).cloned())),
+                        on_status: {
+                            let ids = chosen.clone();
+                            move |st: Status| set_status(ids.clone(), st)
+                        },
+                        on_kind: {
+                            let ids = chosen.clone();
+                            move |k: String| {
+                                let ids = ids.clone();
+                                doc.edit(move |r: &mut ScanReview| {
+                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                                        p.kind = k.clone();
+                                        p.status = Status::Confirmed;
                                     }
-                                }));
+                                });
+                            }
+                        },
+                        on_roles: {
+                            let f = chosen.first().copied();
+                            move |r: Option<Roles>| if let Some(f) = f { set_pick(f, Box::new(move |p: &mut FindPick| p.roles = r)) }
+                        },
+                        on_value: {
+                            let ids = chosen.clone();
+                            move |(k, v): (String, Option<f64>)| {
+                                let ids = ids.clone();
+                                let redraw = k == "eave_ft" || k == "rake_ft";
+                                doc.edit(move |r: &mut ScanReview| {
+                                    for p in r.finds.iter_mut().filter(|p| ids.contains(&p.id)) {
+                                        p.set.retain(|(x, _)| *x != k);
+                                        if let Some(v) = v {
+                                            p.set.push((k.clone(), format!("{v}")));
+                                        }
+                                    }
+                                });
                                 // The roof is redrawn with the new overhang.
-                                repropose();
-                            },
-                        }
+                                if redraw {
+                                    repropose();
+                                }
+                            }
+                        },
+                    }
+                    props::ToCheck { left: left_list.clone(),
+                        on_pick: move |id: NodeRef| { many.set(Vec::new()); piece.set(0); picked.set(Some(id)); },
+                    }
+                    props::NotesList { notes: notes_rows.clone(), read: scan.notes_read, can_edit,
+                        on_status: move |(n, st): (NodeRef, Status)| {
+                            doc.edit(move |r: &mut ScanReview| {
+                                if let Some(p) = r.notes.iter_mut().find(|p| p.id == n) {
+                                    p.status = st;
+                                }
+                            });
+                        },
+                        on_show: move |n: NodeRef| {
+                            let here: Vec<NodeRef> = covered.get(&n).map(|v| v.iter().copied().filter(|f| view_ids_all.contains(f)).collect()).unwrap_or_default();
+                            picked.set(here.first().copied());
+                            many.set(if here.len() > 1 { here } else { Vec::new() });
+                        },
                     }
                 }
             }
@@ -951,128 +1131,6 @@ fn sel_key(f: &FindDto) -> String {
     format!("{}: {}", f.key, f.proposed)
 }
 
-#[component]
-#[allow(clippy::too_many_arguments)]
-fn FindRow(
-    find: FindDto,
-    pick: FindPick,
-    kinds: Vec<KindChoice>,
-    on: bool,
-    can_edit: bool,
-    roles: Option<(Roles, String)>,
-    learned: Option<suite_draft::learn::LearnedFind>,
-    on_pick: EventHandler<NodeRef>,
-    on_status: EventHandler<Status>,
-    on_kind: EventHandler<String>,
-    on_roles: EventHandler<Option<Roles>>,
-    on_value: EventHandler<(String, Option<f64>)>,
-) -> Element {
-    let cls = match (on, pick.status) {
-        (true, _) => "sc-row on",
-        (false, Status::Rejected) => "sc-row rejected",
-        _ => "sc-row",
-    };
-    let sure = (find.confidence * 100.0).round() as i64;
-    let tone = if find.confidence >= 0.8 {
-        Tone::Ok
-    } else if find.confidence >= 0.6 {
-        Tone::Info
-    } else {
-        Tone::Warn
-    };
-    let id = find.id;
-    let mut options = kinds.clone();
-    if !options.iter().any(|k| k.path == pick.kind) {
-        options.insert(
-            0,
-            KindChoice {
-                path: pick.kind.clone(),
-                name: pick.kind.clone(),
-            },
-        );
-    }
-    let changed = pick.kind != find.proposed;
-    let is_wall = (pick.kind == "wall" || pick.kind == "support/stem-wall")
-        && pick.status != Status::Rejected;
-    let (now, roles_why) = roles.clone().unwrap_or_default();
-    let said = pick.roles.is_some();
-    let typed: Vec<(&'static str, &'static str, Option<f64>)> = ["eave_ft", "rake_ft"]
-        .iter()
-        .zip(["Eave overhang", "Rake overhang"])
-        .filter(|(k, _)| find.prop(k).is_some())
-        .map(|(k, l)| {
-            (
-                *k,
-                l,
-                pick.value(k).or(find.prop(k)).and_then(|v| v.parse().ok()),
-            )
-        })
-        .collect();
-    let moved = pick.moved.is_some() || pick.value("pieces").is_some();
-    rsx! {
-        div { class: cls, onclick: move |_| on_pick.call(id),
-            input { r#type: "checkbox", title: "The reader got this right", disabled: !can_edit,
-                checked: pick.status == Status::Confirmed,
-                onclick: move |e: MouseEvent| e.stop_propagation(),
-                onchange: move |e: FormEvent| on_status.call(if e.checked() { Status::Confirmed } else { Status::Unchecked }),
-            }
-            span { class: "sc-key", title: "{find.why}", "{find.key}" }
-            select { disabled: !can_edit,
-                onclick: move |e: MouseEvent| e.stop_propagation(),
-                onchange: move |e: FormEvent| {
-                    let v = e.value();
-                    if v == "-" { on_status.call(Status::Rejected) } else { on_kind.call(v) }
-                },
-                for k in options {
-                    option { key: "{k.path}", value: "{k.path}", selected: k.path == pick.kind && pick.status != Status::Rejected, "{k.name}" }
-                }
-                option { value: "-", selected: pick.status == Status::Rejected, "Not there (reject)" }
-            }
-            Badge { text: format!("{sure}%"), tone }
-            if is_wall {
-                div { class: "sc-roles", onclick: move |e: MouseEvent| e.stop_propagation(),
-                    label { title: "Carries floors or roof down to the foundation",
-                        input { r#type: "checkbox", disabled: !can_edit, checked: now.bearing,
-                            onchange: move |e: FormEvent| on_roles.call(Some(Roles { bearing: e.checked(), shear: now.shear })) }
-                        "Bearing"
-                    }
-                    label { title: "Resists wind and earthquake along its length (a shear wall)",
-                        input { r#type: "checkbox", disabled: !can_edit, checked: now.shear,
-                            onchange: move |e: FormEvent| on_roles.call(Some(Roles { bearing: now.bearing, shear: e.checked() })) }
-                        "Shear"
-                    }
-                    label { title: "A partition: neither bearing nor shear. Unticking it goes back to the reader's guess.",
-                        input { r#type: "checkbox", disabled: !can_edit, checked: !now.structural(),
-                            onchange: move |e: FormEvent| on_roles.call(if e.checked() { Some(Roles::NONE) } else { None }) }
-                        "Non-str."
-                    }
-                    if on { span { class: "muted", if said { "Your choice." } else { "Guess: {roles_why}" } } }
-                }
-            }
-            if on && !typed.is_empty() {
-                div { class: "sc-vals", onclick: move |e: MouseEvent| e.stop_propagation(),
-                    for (k, l, v) in typed {
-                        ses_ui::EngineerInput { key: "{k}", label: l.to_string(), unit: "ft".to_string(), value: v, live: false, disabled: !can_edit,
-                            on_value: move |v: Option<f64>| on_value.call((k.to_string(), v)) }
-                    }
-                }
-            }
-            if on {
-                div { class: "sc-why",
-                    if moved { b { "You moved it. " } }
-                    "{find.why}"
-                    if changed { " Read as {find.proposed}; you changed it." }
-                }
-            }
-            // The learner (ADR 0059): always when it disagrees, else on the
-            // open row.
-            if let Some(l) = learned.filter(|l| !l.agrees || on) {
-                crate::learn::LearnLine { find: l }
-            }
-        }
-    }
-}
-
 /// Which handle is being dragged (ADR 0058).
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Grip {
@@ -1311,8 +1369,18 @@ fn PlanPicture(
     on_piece: EventHandler<usize>,
     on_move: EventHandler<(NodeRef, FindShape)>,
     on_pieces: EventHandler<(NodeRef, Vec<[f64; 4]>)>,
+    /// Finds taken in by a dragged box (ADR 0081).
+    many: Vec<NodeRef>,
+    /// Accept, discard or undo from a chip.
+    on_status: EventHandler<(Vec<NodeRef>, Status)>,
+    /// What a box dragged on an empty part took in.
+    on_box: EventHandler<Vec<NodeRef>>,
 ) -> Element {
     let mut drag = use_signal(|| None::<Drag>);
+    // A wall under the pointer shows its openings' chips.
+    let mut hover = use_signal(|| None::<NodeRef>);
+    // A box being dragged on an empty part: its corners, plan ft.
+    let mut boxing = use_signal(|| None::<[f64; 4]>);
     // Into the plan's frame (by -off) for lifted finds, and back.
     let lift = move |id: NodeRef, g: Geom, sign: f64| -> Geom {
         if !lifted.contains(&id) {
@@ -1394,7 +1462,7 @@ fn PlanPicture(
     // Outlines under walls, walls under openings.
     let mut order: Vec<&FindDto> = view.finds.iter().collect();
     let rank = |f: &FindDto| match status(f.id).1.as_str() {
-        "floor" | "roof" | "foundation" => 0,
+        k if chips::sort_of(k) == chips::Sort::Outline => 0,
         "support/footing" => 1,
         k if k.starts_with("void") || k.starts_with("filler") => 3,
         _ => 2,
@@ -1427,6 +1495,7 @@ fn PlanPicture(
                 let js = format!(
                     r#"const svg = document.getElementById('sc-plan');
 if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
+const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
 const m = svg.getScreenCTM().inverse();
 const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
 dioxus.send([2].concat(pt({cx}, {cy})));
@@ -1496,19 +1565,132 @@ await fin;"#,
         format!("{what}{}", if dr.snapped { " (snapped)" } else { "" })
     });
     let handle_fill = "#fff";
+    // Accept and discard chips beside each find (ADR 0081): walls off
+    // their middle outside the building, outlines in their top-left
+    // corner, openings only with their wall. Chips too close together fold
+    // into a badge that selects them all.
+    let bounds_of = |g: &Geom| match g {
+        Geom::Line(a, b, w) => [a[0].min(b[0]) - w / 2.0, a[1].min(b[1]) - w / 2.0, a[0].max(b[0]) + w / 2.0, a[1].max(b[1]) + w / 2.0],
+        Geom::Pieces(ps) => pieces::bounds(ps),
+    };
+    let shape_of = |g: &Geom| match g {
+        Geom::Line(a, b, w) => FindShape::Line { a: *a, b: *b, width: *w },
+        Geom::Pieces(ps) => {
+            let b = pieces::bounds(ps);
+            FindShape::Rect { x0: b[0], y0: b[1], x1: b[2], y1: b[3] }
+        }
+    };
+    let inside = {
+        let outs: Vec<[f64; 4]> = view.finds.iter().filter(|f| rank(f) == 0).map(|f| bounds_of(&geom_of(f))).collect();
+        if outs.is_empty() {
+            [w / 2.0, h / 2.0]
+        } else {
+            let b = pieces::bounds(&outs);
+            [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]
+        }
+    };
+    let hovered = hover();
+    let host_on = |f: &FindDto| f.host.is_some_and(|h| picked == Some(h) || hovered == Some(h) || many.contains(&h));
+    let mut chip_list: Vec<(NodeRef, Status, String, [f64; 2])> = Vec::new();
+    for f in &view.finds {
+        let (st, kind) = status(f.id);
+        let sort = chips::sort_of(&kind);
+        if sort == chips::Sort::Opening && !(host_on(f) || picked == Some(f.id) || many.contains(&f.id)) {
+            continue;
+        }
+        let at = chips::chip_at(&kind, &shape_of(&geom_of(f)), inside, font * 1.4);
+        chip_list.push((f.id, st, kind, at));
+    }
+    // The picked and boxed ones always show their own chips.
+    let (alone, rest): (Vec<_>, Vec<_>) = chip_list.into_iter().partition(|c| picked == Some(c.0) || many.contains(&c.0));
+    let folded = chips::fold(&rest.iter().map(|c| c.3).collect::<Vec<_>>(), font * 2.4);
+    let mut singles: Vec<(NodeRef, Status, String, [f64; 2])> = alone;
+    let mut badges: Vec<(Vec<NodeRef>, usize, [f64; 2])> = Vec::new();
+    for (g, at) in folded {
+        if g.len() == 1 {
+            singles.push(rest[g[0]].clone());
+        } else {
+            let open = g.iter().filter(|i| rest[**i].1 == Status::Unchecked).count();
+            badges.push((g.iter().map(|i| rest[*i].0).collect(), open, at));
+        }
+    }
+    let s = font;
+    let finds_all = view.finds.clone();
+    let boxed = boxing();
+    // Drag a box on an empty part of the drawing: what lies wholly inside
+    // is taken in. A click without a drag clears the selection.
+    let all_b: Vec<(NodeRef, [f64; 4])> = all.iter().map(|(id, g)| (*id, bounds_of(g))).collect();
+    let start_box = use_callback(move |client: (f64, f64)| {
+        let all_b = all_b.clone();
+        spawn(async move {
+            let js = format!(
+                r#"const svg = document.getElementById('sc-plan');
+if (!svg) {{ dioxus.send([9, 0, 0]); return; }}
+const host = svg.closest('.sc-draw'); if (host) host.focus({{ preventScroll: true }});
+const m = svg.getScreenCTM().inverse();
+const pt = (x, y) => {{ const p = svg.createSVGPoint(); p.x = x; p.y = y; const q = p.matrixTransform(m); return [q.x, q.y]; }};
+dioxus.send([2].concat(pt({cx}, {cy})));
+const mv = (e) => {{ e.preventDefault(); dioxus.send([0].concat(pt(e.clientX, e.clientY))); }};
+let done;
+const fin = new Promise((r) => {{ done = r; }});
+const up = (e) => {{ window.removeEventListener('mousemove', mv, true); window.removeEventListener('mouseup', up, true); dioxus.send([1].concat(pt(e.clientX, e.clientY))); setTimeout(done, 2000); }};
+window.addEventListener('mousemove', mv, true);
+window.addEventListener('mouseup', up, true);
+await fin;"#,
+                cx = client.0,
+                cy = client.1
+            );
+            let mut ev = document::eval(&js);
+            let mut from = None::<[f64; 2]>;
+            while let Ok(msg) = ev.recv::<Vec<f64>>().await {
+                let kind = msg.first().copied().unwrap_or(9.0) as i64;
+                let p = [msg.get(1).copied().unwrap_or(0.0), bb[3] + bb[1] - msg.get(2).copied().unwrap_or(0.0)];
+                match kind {
+                    2 => from = Some(p),
+                    0 => {
+                        if let Some(a) = from {
+                            boxing.set(Some([a[0], a[1], p[0], p[1]]));
+                        }
+                    }
+                    1 => {
+                        boxing.set(None);
+                        let Some(a) = from else { break };
+                        let bx = [a[0], a[1], p[0], p[1]];
+                        let tiny = (bx[2] - bx[0]).abs() < 0.3 && (bx[3] - bx[1]).abs() < 0.3;
+                        let ids: Vec<NodeRef> = if tiny { Vec::new() } else { all_b.iter().filter(|(_, b)| chips::inside(bx, *b)).map(|(id, _)| *id).collect() };
+                        on_box.call(ids);
+                        break;
+                    }
+                    _ => {
+                        boxing.set(None);
+                        break;
+                    }
+                }
+            }
+        });
+    });
     rsx! {
         svg { id: "sc-plan", view_box: "{bb[0]} {bb[1]} {vw} {vh}", xmlns: "http://www.w3.org/2000/svg", preserve_aspect_ratio: "xMidYMid meet",
-            rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff" }
+            rect { x: "{bb[0]}", y: "{bb[1]}", width: "{vw}", height: "{vh}", fill: "#fff",
+                onmousedown: move |e: MouseEvent| {
+                    if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Primary) {
+                        e.prevent_default();
+                        let c = e.client_coordinates();
+                        start_box.call((c.x, c.y));
+                    }
+                },
+            }
             path { d: "{d}", stroke: "#9aa3ad", stroke_width: "0.06", fill: "none" }
             for f in order {
                 {
                     let (st, kind) = status(f.id);
                     let c = colour(&kind);
                     let id = f.id;
-                    let on = picked == Some(id);
+                    let on = picked == Some(id) || many.contains(&id);
                     let opacity = match st { Status::Rejected => "0.15", Status::Confirmed => "0.85", Status::Unchecked => "0.6" };
                     let dash = if st == Status::Unchecked { "0.5 0.35" } else { "none" };
-                    let handles = can_edit && on && st != Status::Rejected;
+                    let handles = can_edit && picked == Some(id) && st != Status::Rejected;
+                    let is_wall = chips::sort_of(&kind) == chips::Sort::Wall;
                     let g = geom_of(f);
                     match g.clone() {
                         Geom::Line(a, b, width) => {
@@ -1518,6 +1700,8 @@ await fin;"#,
                             let g_mid = g.clone();
                             rsx! {
                                 g { key: "{id}", class: "sc-find", onclick: move |_| on_pick.call(id),
+                                    onmouseenter: move |_| if is_wall { hover.set(Some(id)) },
+                                    onmouseleave: move |_| if is_wall && *hover.peek() == Some(id) { hover.set(None) },
                                     oncontextmenu: move |e: MouseEvent| { e.prevent_default(); on_pick.call(id); },
                                     line { x1: "{a[0]}", y1: "{y(a[1])}", x2: "{b[0]}", y2: "{y(b[1])}", stroke: c, stroke_width: "{sw}", stroke_opacity: opacity, stroke_dasharray: dash }
                                     if on { text { x: "{mx}", y: "{y(my) - sw}", font_size: "{font}", fill: c, "{f.key}" } }
@@ -1566,7 +1750,8 @@ await fin;"#,
                                     }
                                 }
                             }
-                            let body = if outline { "0" } else if spacing.is_some() { "0.05" } else { "0.25" };
+                            // Transparent fills (aj): the drawing shows through.
+                            let body = if outline { "0" } else if spacing.is_some() { "0.03" } else { "0.08" };
                             rsx! {
                                 g { key: "{id}", class: "sc-find",
                                     if !members.is_empty() {
@@ -1623,6 +1808,77 @@ await fin;"#,
                         }
                     }
                 }
+            }
+            if can_edit {
+                for (id, st, kind, at) in singles {
+                    {
+                        let wall = chips::sort_of(&kind) == chips::Sort::Wall;
+                        let finds_c = finds_all.clone();
+                        let (cx, cy) = (at[0], y(at[1]));
+                        match st {
+                            Status::Unchecked => rsx! {
+                                g { key: "c{id}", class: "sc-chip",
+                                    g { class: "ok",
+                                        onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                        onclick: move |e: MouseEvent| {
+                                            e.stop_propagation();
+                                            let ids = if wall && e.modifiers().shift() { chips::with_openings(id, &finds_c) } else { vec![id] };
+                                            on_status.call((ids, Status::Confirmed));
+                                        },
+                                        rect { x: "{cx - 1.35 * s}", y: "{cy - 0.6 * s}", width: "{1.2 * s}", height: "{1.2 * s}", rx: "{0.25 * s}", fill: "#e6f4ea", stroke: "#2f855a", stroke_width: "{0.08 * s}" }
+                                        text { x: "{cx - 0.75 * s}", y: "{cy}", font_size: "{0.95 * s}", fill: "#2f855a", text_anchor: "middle", dominant_baseline: "central", "✓" }
+                                        title { if wall { "Accept (A). Shift: with its doors and windows." } else { "Accept (A)" } }
+                                    }
+                                    g { class: "no",
+                                        onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                        onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Rejected)); },
+                                        rect { x: "{cx + 0.15 * s}", y: "{cy - 0.6 * s}", width: "{1.2 * s}", height: "{1.2 * s}", rx: "{0.25 * s}", fill: "#fdecea", stroke: "#c53030", stroke_width: "{0.08 * s}" }
+                                        text { x: "{cx + 0.75 * s}", y: "{cy}", font_size: "{0.95 * s}", fill: "#c53030", text_anchor: "middle", dominant_baseline: "central", "✕" }
+                                        title { "Discard (D): not there, or not structural" }
+                                    }
+                                }
+                            },
+                            Status::Confirmed => rsx! {
+                                g { key: "c{id}", class: "sc-chip done",
+                                    onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                    onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
+                                    circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#2f855a" }
+                                    text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "✓" }
+                                    title { "Accepted. Click to undo." }
+                                }
+                            },
+                            Status::Rejected => rsx! {
+                                g { key: "c{id}", class: "sc-chip done",
+                                    onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                    onclick: move |e: MouseEvent| { e.stop_propagation(); on_status.call((vec![id], Status::Unchecked)); },
+                                    circle { cx: "{cx}", cy: "{cy}", r: "{0.5 * s}", fill: "#fff", stroke: "#8a94a3", stroke_width: "{0.08 * s}" }
+                                    text { x: "{cx}", y: "{cy}", font_size: "{0.7 * s}", fill: "#8a94a3", text_anchor: "middle", dominant_baseline: "central", "↶" }
+                                    title { "Discarded. Click to bring it back." }
+                                }
+                            },
+                        }
+                    }
+                }
+                for (ids, open, at) in badges {
+                    {
+                        let n = ids.len();
+                        let first = ids.first().copied();
+                        let (cx, cy) = (at[0], y(at[1]));
+                        let label = if open > 0 { format!("{open}") } else { "✓".to_string() };
+                        rsx! {
+                            g { key: "b{first:?}", class: "sc-chip badge",
+                                onmousedown: move |e: MouseEvent| e.stop_propagation(),
+                                onclick: move |e: MouseEvent| { e.stop_propagation(); on_box.call(ids.clone()); },
+                                circle { cx: "{cx}", cy: "{cy}", r: "{0.75 * s}", fill: if open > 0 { "#1a56db" } else { "#2f855a" }, stroke: "#fff", stroke_width: "{0.1 * s}" }
+                                text { x: "{cx}", y: "{cy}", font_size: "{0.8 * s}", fill: "#fff", text_anchor: "middle", dominant_baseline: "central", "{label}" }
+                                title { "{n} here, {open} to check. Click to select them all." }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(b) = boxed {
+                rect { x: "{b[0].min(b[2])}", y: "{y(b[1].max(b[3]))}", width: "{(b[2] - b[0]).abs()}", height: "{(b[3] - b[1]).abs()}", fill: "#1a56db", fill_opacity: "0.06", stroke: "#1a56db", stroke_width: "{0.06 * s}", stroke_dasharray: "{0.3 * s} {0.2 * s}", pointer_events: "none" }
             }
             if let Some(t) = drag_note {
                 text { x: "{bb[0] + 1.0}", y: "{bb[1] + font * 1.6}", font_size: "{font * 1.3}", fill: "#1a56db", "{t}" }
