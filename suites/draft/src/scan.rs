@@ -354,7 +354,7 @@ pub struct ScanDto {
     /// The takeoff thing, once built.
     pub built: Option<String>,
     pub can_edit: bool,
-    /// The PDFs the set was read from, in order (ADR 0063).
+    /// The PDFs the set was read from, in order (ADR 0064).
     #[serde(default)]
     pub files: Vec<ScanFileDto>,
 }

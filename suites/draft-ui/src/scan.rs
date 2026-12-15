@@ -102,7 +102,7 @@ pub fn ScanDrawings(project: String) -> Element {
     let action = use_action();
     let mut name = use_signal(String::new);
 
-    // One PDF or several (ADR 0063): the first starts the set, the rest
+    // One PDF or several (ADR 0064): the first starts the set, the rest
     // are read into it, so plans, elevations and a structural set in
     // separate files inform each other. Each is kept in the project's
     // files, tagged "drawing set" and the project's code.
@@ -249,7 +249,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     };
     let view_ids: Vec<NodeRef> = view.finds.iter().map(|f| f.id).collect();
     let sure: Vec<(NodeRef, f64)> = view.finds.iter().map(|f| (f.id, f.confidence)).collect();
-    // One more PDF into this set (ADR 0063), as a command on the review so
+    // One more PDF into this set (ADR 0064), as a command on the review so
     // its revision moves with the set's.
     let mut add_pdfs = move |files: Vec<dioxus::html::FileData>| {
         if files.is_empty() {

@@ -149,7 +149,7 @@ impl InvoiceService {
                     let name = if entry.rate_class.trim().is_empty() {
                         "time with no type of work".to_string()
                     } else {
-                        entry.rate_class.trim().to_string()
+                        ses_ports::current_work_name(&entry.rate_class)
                     };
                     if !missing.contains(&name) {
                         missing.push(name);
@@ -178,7 +178,9 @@ impl InvoiceService {
             } else {
                 "Professional services".to_string()
             };
-            let class = entry.rate_class.trim();
+            // Printed under the name the type of work goes by now.
+            let class = ses_ports::current_work_name(&entry.rate_class);
+            let class = class.as_str();
             line_recs.push(LineRec {
                 entry: entry.entry,
                 date: entry.date.clone(),

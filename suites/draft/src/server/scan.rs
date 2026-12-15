@@ -60,7 +60,7 @@ struct ScanRec {
     /// Levels, pitches and framing notes read off the set (ADR 0052).
     #[n(4)]
     facts: Option<FactsRec>,
-    /// The PDFs read, in order: (file name, pages) (ADR 0063).
+    /// The PDFs read, in order: (file name, pages) (ADR 0064).
     #[n(5)]
     files: Option<Vec<(String, u32)>>,
 }
@@ -136,7 +136,7 @@ struct ViewRec {
     /// The view's corner in the set's frame, ft.
     #[n(8)]
     offset: Option<[f64; 2]>,
-    /// The PDF the view is on, when the set has several (ADR 0063).
+    /// The PDF the view is on, when the set has several (ADR 0064).
     #[n(9)]
     file: Option<String>,
 }
@@ -276,7 +276,7 @@ impl DraftService {
 
     /// Read the PDF `file` and keep what it shows as a new set of finds. The
     /// PDF is kept in the project's files too, tagged "drawing set" and the
-    /// project's code (ADR 0063).
+    /// project's code (ADR 0064).
     pub fn create_scan_from(&self, p: &Principal, project: NodeRef, name: &str, file: &str, bytes: &[u8]) -> SesResult<ScanDto> {
         self.edit_access(p, project)?;
         let pages = Self::check_pdf(bytes)?;
@@ -310,7 +310,7 @@ impl DraftService {
         self.get_scan(p, scan)
     }
 
-    /// Read one more PDF into a set (ADR 0063): its pages are read with the
+    /// Read one more PDF into a set (ADR 0064): its pages are read with the
     /// set's earlier PDFs as one set, so its plans line up with the others
     /// and its elevations, sections and notes add levels, pitches, roofs
     /// and opening heads. Its plan views join the set; the earlier views

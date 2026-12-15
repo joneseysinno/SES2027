@@ -6,8 +6,9 @@ use super::store::Stored;
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics, ProjectSummary,
-    ProjectWork, SesError, SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
+    CorrectTime, LogTime, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, ProjectBasics,
+    ProjectSummary, ProjectWork, SesError, SesResult, TaskTime, TimeRevision, TimerDto, WorkTask,
+    now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -266,16 +267,48 @@ impl ProjectWork for ProjectService {
         Ok(self
             .entries_of_project(project)?
             .into_iter()
-            .map(|(entry, r)| TaskTime {
-                entry,
-                task: r.task,
-                person: r.person,
-                date: r.date,
-                minutes: r.minutes,
-                billable: r.billable,
-                tag: r.tag,
-            })
+            .map(|(entry, r)| self.task_time(entry, r))
             .collect())
+    }
+
+    fn log_time(&self, p: &Principal, task: NodeRef, new: LogTime) -> SesResult<TaskTime> {
+        let dto = self.create_time(
+            p,
+            NewTimeEntry {
+                task,
+                date: new.date,
+                minutes: new.minutes,
+                note: new.note,
+                billable: new.billable,
+                tag: new.tag,
+            },
+        )?;
+        let rec = self.load_entry(dto.id)?;
+        Ok(self.task_time(dto.id, rec))
+    }
+
+    fn correct_time(&self, p: &Principal, entry: NodeRef, fix: CorrectTime) -> SesResult<TaskTime> {
+        let (id, rec) = self.correct_entry(p, entry, fix)?;
+        Ok(self.task_time(id, rec))
+    }
+
+    fn remove_time(&self, p: &Principal, entry: NodeRef) -> SesResult<NodeRef> {
+        let rec = self.load_entry(entry)?;
+        self.delete_time(p, entry)?;
+        self.note(
+            rec.project,
+            p.person,
+            &format!(
+                "removed {} of time ({})",
+                format_minutes(rec.minutes),
+                rec.date
+            ),
+        );
+        Ok(rec.task)
+    }
+
+    fn time_history(&self, p: &Principal, entry: NodeRef) -> SesResult<Vec<TimeRevision>> {
+        self.entry_history(p, entry)
     }
 
     fn timers_on(&self, project: NodeRef) -> SesResult<Vec<TimerDto>> {

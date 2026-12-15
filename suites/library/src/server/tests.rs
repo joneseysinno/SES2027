@@ -425,7 +425,7 @@ impl UploadMeta {
     }
 }
 
-/// Another suite keeps a file through the `ProjectFiles` port (ADR 0063):
+/// Another suite keeps a file through the `ProjectFiles` port (ADR 0064):
 /// it shows in the project's files with its tags, the same bytes twice are
 /// one document, and the bytes come back.
 #[test]

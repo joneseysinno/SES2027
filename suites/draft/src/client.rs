@@ -263,7 +263,7 @@ pub async fn create_scan_from(api: &ApiClient, project: NodeRef, name: &str, fil
     api.post_bytes(&format!("{}?name={}&file={}", scans(project), query_text(name), query_text(file)), "application/pdf", pdf).await
 }
 
-/// Read one more PDF into a set (ADR 0063).
+/// Read one more PDF into a set (ADR 0064).
 pub async fn add_pdf(api: &ApiClient, id: NodeRef, version: Option<u64>, file: &str, pdf: Vec<u8>) -> Result<crate::scan::ScanDto, ApiError> {
     let v = version.map(|v| format!("&version={v}")).unwrap_or_default();
     api.post_bytes(&format!("{}/pdfs?file={}{v}", scan(id), query_text(file)), "application/pdf", pdf).await

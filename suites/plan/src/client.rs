@@ -113,3 +113,29 @@ pub async fn edit_task(api: &ApiClient, task: NodeRef, body: &EditPlanTask) -> R
 pub async fn remove_task(api: &ApiClient, task: NodeRef) -> Result<PlanDto, ApiError> {
     api.delete_json(&format!("{BASE}/tasks/{task}")).await
 }
+
+/// Time typed in by hand on a card; answers the whole plan.
+pub async fn log_time(
+    api: &ApiClient,
+    task: NodeRef,
+    body: &ses_ports::LogTime,
+) -> Result<PlanDto, ApiError> {
+    api.post(&format!("{BASE}/tasks/{task}/time"), body).await
+}
+
+/// Correct one of your own time entries; answers the whole plan.
+pub async fn correct_time(
+    api: &ApiClient,
+    entry: NodeRef,
+    body: &ses_ports::CorrectTime,
+) -> Result<PlanDto, ApiError> {
+    api.put(&format!("{BASE}/time/{entry}"), body).await
+}
+
+pub async fn remove_time(api: &ApiClient, entry: NodeRef) -> Result<PlanDto, ApiError> {
+    api.delete_json(&format!("{BASE}/time/{entry}")).await
+}
+
+pub fn time_history(entry: impl Display) -> String {
+    format!("{BASE}/time/{entry}/history")
+}

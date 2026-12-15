@@ -49,8 +49,9 @@ pub use shared::{ExpectVersion, ProjectSummary};
 pub use suite::{NavItem, ProjectSection, SuiteMeta};
 pub use things::{FlowEdge, Slot, SlotFeed, ThingAbout, ThingRead, ThingReader};
 pub use work::{
-    EditTimer, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork, SavedTime, Segment,
-    StartTimer, StopTimer, TaskTime, TimerDto, TimerOutcome, WorkTag, WorkTask, segments_elapsed,
+    CorrectTime, EditTimer, LogTime, NewWorkTask, ProjectAccess, ProjectBasics, ProjectWork,
+    RENAMED_WORK, SavedTime, Segment, StartTimer, StopTimer, TaskTime, TimeRevision, TimeSource,
+    TimerDto, TimerOutcome, WorkTag, WorkTask, current_work_name, same_work, segments_elapsed,
 };
 
 /// Milliseconds since the Unix epoch, used for every stored timestamp.

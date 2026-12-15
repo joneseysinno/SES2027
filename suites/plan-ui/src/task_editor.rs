@@ -12,6 +12,7 @@ use suite_plan::client;
 use suite_plan::dto::{CheckItem, DEPARTMENTS, EditPlanTask, PlanDto, PlanTaskDto, Stage};
 use suite_plan::schedule::{parse_date, workdays_between};
 
+use crate::time_log::TimeLog;
 use crate::timer::{
     RATE_CLASSES, TimerButtons, local_offset_minutes, use_timer, use_timer_controls,
 };
@@ -63,6 +64,7 @@ pub(crate) fn TaskEditor(
         .collect();
     let checked = task.checklist.iter().filter(|c| c.done).count();
     let classes = rate_classes(&task.rate_class);
+    let timer = use_timer();
 
     let s1 = send.clone();
     let s2 = send.clone();
@@ -207,8 +209,12 @@ pub(crate) fn TaskEditor(
                             let spent = task.time.step(&item.key).map(|t| t.minutes).unwrap_or(0);
                             let rate = if item.rate_class.is_empty() { task.rate_class.clone() } else { item.rate_class.clone() };
                             let tag = WorkTag { item: item.key.clone(), item_label: item.text.clone(), rate_class: rate.clone() };
+                            // The step's timer sits right after its text, and a
+                            // dotted leader runs to the rate on the far side, so
+                            // on a wide screen each clock is plainly its row's.
+                            let timing = timer().on(id, Some(&item.key)).is_some();
                             rsx! {
-                                div { key: "{item.key}", class: "check-row",
+                                div { key: "{item.key}", class: if timing { "check-row timing" } else { "check-row" },
                                     label { class: "inline-check",
                                         input { r#type: "checkbox", checked: item.done, disabled: !can_work,
                                             onchange: move |e: FormEvent| {
@@ -218,16 +224,17 @@ pub(crate) fn TaskEditor(
                                             } }
                                         span { class: if item.done { "muted struck" } else { "" }, "{item.text}" }
                                     }
-                                    span { class: "check-time muted", if spent > 0 { "{hours_minutes(spent)}" } }
+                                    if can_work {
+                                        TimerButtons { task: id, tag, billable: task.billable, compact: true }
+                                    }
+                                    span { class: "check-time muted", title: "Logged on this step", if spent > 0 { "{hours_minutes(spent)}" } }
+                                    span { class: "check-lead" }
                                     RatePicker { value: item.rate_class.clone(), inherit: Some(task.rate_class.clone()), classes: classes.clone(), disabled: !can_work, small: true,
                                         on_pick: move |v: String| {
                                             let mut all = all_r.clone();
                                             all[i].rate_class = v;
                                             s_rate(EditPlanTask { checklist: Some(all), ..Default::default() })
                                         } }
-                                    if can_work {
-                                        TimerButtons { task: id, tag, billable: task.billable, compact: true }
-                                    }
                                 }
                             }
                         }
@@ -479,6 +486,7 @@ fn CardTimePanel(
                     }
                 }
             }
+            TimeLog { plan: plan.clone(), task: task.clone(), action, on_plan }
         }
     }
 }

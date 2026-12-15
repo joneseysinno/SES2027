@@ -10,7 +10,10 @@ use crate::dto::{Phase, TemplateBody, TemplateTask};
 const OFFICE: &str = "Office";
 const ENG: &str = "Engineering";
 const DRAFT: &str = "Drafting";
-const CM: &str = "Construction Management";
+/// Questions that come up while others build: RFIs, submittals, site
+/// questions, observations when asked. The office does not run construction
+/// (was "Construction Management" until ADR 0063).
+const CS: &str = "Construction Support";
 
 /// Starter tasks whose time is not billed by default.
 const NON_BILLABLE: &[&str] = &["open-job", "closeout"];
@@ -161,6 +164,45 @@ fn review_and_stamp(b: &mut Builder, drawings: &[&str]) {
         );
 }
 
+/// The contractor's questions while the job is built: RFIs, submittals and
+/// site questions. All three wait only on the permit set going out; they stay
+/// open while construction runs and are ticked off as each question is
+/// answered. `submittals` is the checklist for what usually gets submitted.
+fn construction_questions(b: &mut Builder, submittals: &[&str]) {
+    b.phase("field", "Construction questions")
+        .task(
+            "rfis",
+            "Answer contractor RFIs",
+            CS,
+            5,
+            3,
+            &["issue"],
+            &[
+                "Log the question, who asked and when",
+                "Check it against the stamped set",
+                "Written answer sent (sketch if needed)",
+                "Revision issued if the answer changes the design",
+            ],
+        )
+        .about("Requests for information from the contractor, framer or supplier. Each answer goes out in writing.")
+        .task("submittals", "Review submittals and shop drawings", CS, 5, 3, &["issue"], submittals)
+        .about("Mark each one reviewed, or revise and resubmit, and keep a copy with the job.")
+        .task(
+            "site-questions",
+            "Site questions and field fixes",
+            CS,
+            5,
+            2,
+            &["issue"],
+            &[
+                "Photos and measurements from the site",
+                "Fix detail or sketch sent",
+                "Owner and building department told when they need to be",
+            ],
+        )
+        .about("Something built differently, a conflict found on site, a call from the owner or inspector.");
+}
+
 fn closeout(b: &mut Builder, after: &[&str]) {
     b.task(
         "closeout",
@@ -178,7 +220,7 @@ pub fn residential_wood() -> TemplateBody {
         "Residential Wood",
         "house",
         "Wood-framed house or addition: criteria, gravity and lateral design, \
-         foundation, construction documents, permit, field observations.",
+         foundation, construction documents, permit, construction questions.",
     );
     intake(
         &mut b,
@@ -265,41 +307,39 @@ pub fn residential_wood() -> TemplateBody {
         )
         .task("plan-review", "Answer plan review comments", ENG, 3, 2, &["issue"], &[])
         .about("Only if the jurisdiction returns comments; mark done otherwise.");
-    b.phase("field", "Construction")
-        .task("precon", "Pre-construction meeting", CM, 1, 1, &["issue"], &[])
-        .task(
-            "footing-obs",
-            "Footing / foundation observation",
-            CM,
-            1,
-            2,
-            &["precon"],
-            &["Rebar size and spacing", "Anchor bolts and holdowns placed", "Photos"],
-        )
-        .task(
-            "framing-obs",
-            "Framing and shear wall observation",
-            CM,
-            1,
-            3,
-            &["footing-obs"],
-            &[
-                "Nailing per schedule",
-                "Holdowns and straps installed",
-                "Beams and headers per plan",
-                "Photos and punch list",
-            ],
-        )
-        .task("rfis", "RFIs and field changes", CM, 5, 2, &["precon"], &[])
-        .task(
-            "final-letter",
-            "Final observation letter",
-            ENG,
-            1,
-            1,
-            &["framing-obs"],
-            &[],
-        );
+    construction_questions(
+        &mut b,
+        &[
+            "Truss / I-joist layout and reactions",
+            "Beam and LVL substitutions",
+            "Holdown and connector substitutions",
+            "Returned: reviewed, or revise and resubmit",
+        ],
+    );
+    b.task(
+        "footing-obs",
+        "Footing / foundation observation (when asked)",
+        CS,
+        1,
+        2,
+        &["issue"],
+        &["Rebar size and spacing", "Anchor bolts and holdowns placed", "Photos"],
+    )
+    .task(
+        "framing-obs",
+        "Framing and shear wall observation (when asked)",
+        CS,
+        1,
+        3,
+        &["footing-obs"],
+        &[
+            "Nailing per schedule",
+            "Holdowns and straps installed",
+            "Beams and headers per plan",
+            "Photos and punch list",
+        ],
+    )
+    .task("final-letter", "Final observation letter", ENG, 1, 1, &["framing-obs"], &[]);
     closeout(&mut b, &["final-letter", "rfis"]);
     b.build()
 }
@@ -309,7 +349,7 @@ pub fn residential_icf() -> TemplateBody {
         "Residential ICF",
         "ICF",
         "Insulated concrete form house or basement: ICF walls, lintels, \
-         below-grade walls, wood framing above, rebar and pour observations.",
+         below-grade walls, wood framing above, construction questions and pour observations.",
     );
     intake(
         &mut b,
@@ -399,51 +439,49 @@ pub fn residential_icf() -> TemplateBody {
             &["Stamped PDFs sent to client", "Transmittal logged", "Design-phase invoice sent"],
         )
         .task("plan-review", "Answer plan review comments", ENG, 3, 2, &["issue"], &[]);
-    b.phase("field", "Construction")
-        .task("precon", "Pre-construction meeting", CM, 1, 1, &["issue"], &[])
-        .task(
-            "footing-obs",
-            "Footing rebar observation",
-            CM,
-            1,
-            2,
-            &["precon"],
-            &["Dowels at the right spacing", "Footing size", "Photos"],
-        )
-        .task(
-            "wall-obs",
-            "ICF wall rebar and bracing check (before pour)",
-            CM,
-            1,
-            3,
-            &["footing-obs"],
-            &[
-                "Vertical bar spacing and laps",
-                "Lintel reinforcement",
-                "Bracing and alignment",
-                "Embeds, ledgers and sleeves",
-            ],
-        )
-        .task(
-            "pour-obs",
-            "Pour observation",
-            CM,
-            1,
-            3,
-            &["wall-obs"],
-            &["Lift heights and consolidation", "Blowouts repaired", "Cylinders taken if required"],
-        )
-        .task(
-            "framing-obs",
-            "Framing observation",
-            CM,
-            1,
-            2,
-            &["pour-obs"],
-            &[],
-        )
-        .task("rfis", "RFIs and field changes", CM, 5, 2, &["precon"], &[])
-        .task("final-letter", "Final observation letter", ENG, 1, 1, &["framing-obs"], &[]);
+    construction_questions(
+        &mut b,
+        &[
+            "ICF block and bracing system",
+            "Rebar shop drawings",
+            "Concrete mix",
+            "Returned: reviewed, or revise and resubmit",
+        ],
+    );
+    b.task(
+        "footing-obs",
+        "Footing rebar observation (when asked)",
+        CS,
+        1,
+        2,
+        &["issue"],
+        &["Dowels at the right spacing", "Footing size", "Photos"],
+    )
+    .task(
+        "wall-obs",
+        "ICF wall rebar and bracing check before the pour (when asked)",
+        CS,
+        1,
+        3,
+        &["footing-obs"],
+        &[
+            "Vertical bar spacing and laps",
+            "Lintel reinforcement",
+            "Bracing and alignment",
+            "Embeds, ledgers and sleeves",
+        ],
+    )
+    .task(
+        "pour-obs",
+        "Pour observation (when asked)",
+        CS,
+        1,
+        3,
+        &["wall-obs"],
+        &["Lift heights and consolidation", "Blowouts repaired", "Cylinders taken if required"],
+    )
+    .task("framing-obs", "Framing observation (when asked)", CS, 1, 2, &["pour-obs"], &[])
+    .task("final-letter", "Final observation letter", ENG, 1, 1, &["framing-obs"], &[]);
     closeout(&mut b, &["final-letter", "rfis"]);
     b.build()
 }
@@ -577,17 +615,22 @@ pub fn bth() -> TemplateBody {
     b.phase("fab", "Fabrication & testing")
         .task(
             "shop-review",
-            "Fabricator submittal and shop QA review",
-            CM,
+            "Answer fabricator questions and review shop submittals",
+            CS,
             2,
             2,
             &["stamp"],
-            &["Mill certs", "Welder qualifications", "NDT reports"],
+            &[
+                "Fabricator questions answered in writing",
+                "Mill certs",
+                "Welder qualifications",
+                "NDT reports",
+            ],
         )
         .task(
             "proof-test",
             "Witness proof load test (125% of rated load)",
-            CM,
+            CS,
             1,
             3,
             &["shop-review"],
@@ -617,7 +660,7 @@ pub fn lift_plan() -> TemplateBody {
         "Lift Plans",
         "lift plan",
         "Engineered crane lift plan: load and site data, crane capacity, \
-         rigging, ground bearing, drawings, and lift-day observation.",
+         rigging, ground bearing, drawings, and the contractor's questions.",
     );
     b.phase("intake", "Intake & setup")
         .task(
@@ -650,7 +693,7 @@ pub fn lift_plan() -> TemplateBody {
         .task(
             "site-visit",
             "Site visit: photos and ground conditions",
-            CM,
+            ENG,
             1,
             3,
             &["open-job"],
@@ -729,20 +772,25 @@ pub fn lift_plan() -> TemplateBody {
             &[],
         )
         .task("stamp", "Stamp and issue lift plan", ENG, 0, 1, &["eng-review"], &[]);
-    b.phase("field", "Lift day")
+    b.phase("field", "Contractor questions and lift day")
         .task(
             "pre-lift",
-            "Pre-lift meeting / job hazard analysis",
-            CM,
+            "Answer crane and rigging contractor questions",
+            CS,
             1,
             1,
             &["stamp"],
-            &[],
+            &[
+                "Crane or configuration changes checked against the plan",
+                "Mat and outrigger changes checked",
+                "Written answer sent; plan revised if needed",
+            ],
         )
+        .about("The crane company or rigger runs the lift; we answer their questions about the plan.")
         .task(
             "lift-obs",
-            "Lift-day observation",
-            CM,
+            "Lift-day observation (when asked)",
+            CS,
             1,
             4,
             &["pre-lift"],
@@ -753,7 +801,7 @@ pub fn lift_plan() -> TemplateBody {
                 "Tag lines and exclusion zone",
             ],
         )
-        .task("report", "Post-lift report", CM, 1, 1, &["lift-obs"], &[]);
+        .task("report", "Post-lift report", CS, 1, 1, &["lift-obs"], &[]);
     b.phase("close", "Close");
     closeout(&mut b, &["report"]);
     b.build()
@@ -778,7 +826,7 @@ mod tests {
     fn starters_cross_departments() {
         for (key, t) in all() {
             let d = t.departments();
-            for want in [OFFICE, ENG, DRAFT, CM] {
+            for want in [OFFICE, ENG, DRAFT, CS] {
                 assert!(d.iter().any(|x| x == want), "{key} has no {want} task");
             }
         }

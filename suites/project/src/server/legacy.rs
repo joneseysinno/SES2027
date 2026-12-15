@@ -187,6 +187,8 @@ fn time(node: NodeRef, bytes: &[u8]) -> Result<Converted, String> {
             reject_reason: j.reject_reason,
             updated_at: j.updated_at,
             tag: j.tag,
+            source: None,
+            why: None,
         },
         |b| TimeJson {
             project: old.project,

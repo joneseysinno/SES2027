@@ -25,8 +25,8 @@
 //! time links the approver, and so on).
 
 use ses_ports::{
-    Graph, GraphExt, NodeRef, Op, Record, Segment, SesError, SesResult, SpaceDecl, Tag, WorkTag,
-    spaces,
+    Graph, GraphExt, NodeRef, Op, Record, Segment, SesError, SesResult, SpaceDecl, Tag,
+    TimeRevision, TimeSource, WorkTag, spaces,
 };
 
 use crate::contacts::{self, ContactFields};
@@ -92,6 +92,10 @@ pub(super) struct TimeRec {
     pub(super) updated_at: i64,
     /// The step and rate it is for (empty on older entries).
     pub(super) tag: WorkTag,
+    /// How it got its current figure, and why it was last changed. Every
+    /// earlier figure is still in the graph's history of the entry's node.
+    pub(super) source: TimeSource,
+    pub(super) why: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -213,6 +217,11 @@ pub(super) struct TimeBody {
     pub(super) updated_at: i64,
     #[n(7)]
     pub(super) tag: WorkTag,
+    /// Absent on entries saved before 2026-12-15.
+    #[n(8)]
+    pub(super) source: Option<TimeSource>,
+    #[n(9)]
+    pub(super) why: Option<String>,
 }
 
 impl Record for TimeBody {
@@ -390,6 +399,8 @@ impl Stored for TimeRec {
                 reject_reason: self.reject_reason.clone(),
                 updated_at: self.updated_at,
                 tag: self.tag.clone(),
+                source: Some(self.source),
+                why: (!self.why.is_empty()).then(|| self.why.clone()),
             },
         )?)
     }
@@ -419,8 +430,24 @@ impl Stored for TimeRec {
             drawn: graph.follow(&id, refs::DRAWN, "line")?,
             updated_at: b.updated_at,
             tag: b.tag,
+            source: b.source.unwrap_or_default(),
+            why: b.why.unwrap_or_default(),
         })
     }
+}
+
+/// One stored figure of a time entry, read from the graph's history of its
+/// node (no edges needed: a history payload is just the body).
+pub(super) fn time_revision(id: NodeRef, body: &[u8]) -> SesResult<TimeRevision> {
+    let b: TimeBody = decode(id, body)?;
+    Ok(TimeRevision {
+        at: b.updated_at,
+        date: b.date,
+        minutes: b.minutes,
+        item_label: b.tag.item_label,
+        source: b.source.unwrap_or_default(),
+        why: b.why.unwrap_or_default(),
+    })
 }
 
 impl Stored for ActivityRec {

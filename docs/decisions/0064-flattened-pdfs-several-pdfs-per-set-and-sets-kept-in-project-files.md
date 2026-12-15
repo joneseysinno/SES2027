@@ -1,4 +1,4 @@
-# 0063 Flattened PDFs read by line weight, several PDFs read as one set, and every PDF read is kept in the project's files
+# 0064 Flattened PDFs read by line weight, several PDFs read as one set, and every PDF read is kept in the project's files
 
 Status: Proposed 2026-12-15
 Context: aj, on the desktop app: "our pdf reader is not reading the pdf.
