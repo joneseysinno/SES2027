@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "asce7": "",
     "confinement_ft": 10.0,
@@ -30,6 +30,7 @@
     "legs_along_length": 2.0,
     "legs_through_thickness": 2.0,
     "line_label": "",
+    "lintel_role": "coupling",
     "load_source": "point",
     "loads": [
       {
@@ -159,7 +160,7 @@
           "case": "Seismic",
           "curtain_ratio": 0.0,
           "edge_ratio": 0.1638744212962963,
-          "flexure_ratio": 0.14943133478397055,
+          "flexure_ratio": 0.15187835199271738,
           "gravity_kips": 0.0,
           "length_in": 48.0,
           "mu_kip_ft": 27.34,
@@ -184,7 +185,7 @@
           "case": "Seismic",
           "curtain_ratio": 0.0,
           "edge_ratio": 0.1638744212962963,
-          "flexure_ratio": 0.14943133478397055,
+          "flexure_ratio": 0.15187835199271738,
           "gravity_kips": 0.0,
           "length_in": 48.0,
           "mu_kip_ft": 27.34,
@@ -441,7 +442,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.14943133478397055,
+            "ratio": 0.15187835199271738,
             "text": "Section of this segment"
           },
           "formula": "τ = V/(tw·L); σ = P/A ± Mc/I",
@@ -462,7 +463,7 @@
         {
           "check": {
             "ok": true,
-            "ratio": 0.14943133478397055,
+            "ratio": 0.15187835199271738,
             "text": "Section of this segment"
           },
           "formula": "τ = V/(tw·L); σ = P/A ± Mc/I",
@@ -488,7 +489,7 @@
           },
           "formula": "ℓn/h < 2 and Vu > 4 λ √f′c Acw → diagonal bars; otherwise diagonal or conventional",
           "n": "7.3",
-          "note": "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all (see note on the result page).",
+          "note": "Vu is the lintel shear from the wall couple (the left piers' overturning axial). The 18.10.7.2 exception: diagonals may be omitted if losing this beam's stiffness and strength does not impair vertical load carrying, egress, or the nonstructural parts. Strictly, 18.10.7.3 conventional beams also take the 18.6 beam hoops; a single-curtain 6 in wall cannot make a closed hoop, so the C-hooks here are an engineering judgment for a lintel that is a minor part of the system. A lintel not counted in the lateral system is not a coupling beam at all: choose \"Lintels for gravity only\" on the input.",
           "refs": [
             {
               "confirm": true,
@@ -615,9 +616,9 @@
             "ratio": 0.20673579454765056,
             "text": "Mu / φMn"
           },
-          "formula": "φMn from strain compatibility at Pu",
+          "formula": "find c where φ(εt) · Pn(c) = Pu ;  φMn = φ · Mn(c)",
           "n": "8.1",
-          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars.",
+          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu.",
           "refs": [
             {
               "confirm": true,
@@ -639,7 +640,7 @@
             }
           ],
           "result": "φMn = 1265.9 kip-ft",
-          "subst": "Pu = 0.0 kip, Mu = 261.7 kip-ft, c = 6.52 in, εt = 0.06260, φ = 0.90",
+          "subst": "Mu = 261.7 kip-ft, Pu = 0.0 kip, c = 6.52 in, εt = 0.06260, φ = 0.90, Pn = 0.0 kip, Mn = 1406.5 kip-ft",
           "title": "Flexure — Seismic"
         },
         {

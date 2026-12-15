@@ -1,6 +1,6 @@
 {
   "method": "concrete.special_shearwall",
-  "version": "8.0.0",
+  "version": "9.0.0",
   "input": {
     "asce7": "",
     "confinement_ft": 20.0,
@@ -30,6 +30,7 @@
     "legs_along_length": 4.0,
     "legs_through_thickness": 2.0,
     "line_label": "",
+    "lintel_role": "coupling",
     "load_source": "point",
     "loads": [
       {
@@ -329,9 +330,9 @@
             "ratio": 0.322933799629529,
             "text": "Mu / φMn"
           },
-          "formula": "φMn from strain compatibility at Pu",
+          "formula": "find c where φ(εt) · Pn(c) = Pu ;  φMn = φ · Mn(c)",
           "n": "8.1",
-          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars.",
+          "note": "The weaker direction governs. Plane sections, εcu = 0.003, elastic-plastic bars. The point sits on the design (φ-reduced) interaction diagram at φPn = Pu, as a column is checked; the boundary check (18.10.6.2) uses its own c at Pn = Pu.",
           "refs": [
             {
               "confirm": true,
@@ -353,7 +354,7 @@
             }
           ],
           "result": "φMn = 10652.3 kip-ft",
-          "subst": "Pu = 0.0 kip, Mu = 3440.0 kip-ft, c = 24.62 in, εt = 0.02603, φ = 0.90",
+          "subst": "Mu = 3440.0 kip-ft, Pu = 0.0 kip, c = 24.62 in, εt = 0.02603, φ = 0.90, Pn = -0.0 kip, Mn = 11835.9 kip-ft",
           "title": "Flexure — Seismic"
         },
         {

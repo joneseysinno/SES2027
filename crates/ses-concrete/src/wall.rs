@@ -17,7 +17,7 @@ mod stm;
 
 pub use loads::{
     Cantilever, LintelForce, NetWall, OpeningForces, PierForce, RectOpening, check_openings,
-    net_wall, opening_forces, solid_elevation,
+    net_wall, opening_forces, opening_forces_with, solid_elevation,
 };
 
 pub use boundary::{
@@ -32,7 +32,11 @@ pub use checks::{ReinforcementReport, development_length, reinforcement_report, 
 pub use point::{
     Bearing, PHI_BEARING, PHI_WALL_AXIAL, WallAxial, bearing, effective_length, simplified_axial,
 };
-pub use section::{BarAt, ConcreteSlice, DirectionStrength, SectionStrength, gross, section_at};
+pub use section::{
+    BarAt, BarState, ConcreteSlice, DirectionStrength, SectionStrength, bar_states, beta1, gross,
+    interaction,
+    section_at,
+};
 pub use shear::{ShearInput, ShearReport, alpha_c, shear_report};
 pub use stm::{
     LintelStm, LintelStmInput, MIN_ANGLE_DEG, PHI_STM, SEISMIC_FCE, SEISMIC_TIE, lintel_stm,
@@ -638,7 +642,20 @@ mod tests {
             c.section.from_end.mn_lb_in,
             1e-6,
         );
-        close(c.section.from_start.pn, 200_000.0, 1e-4);
+        // The neutral axis sits where φPn = Pu (the interaction diagram).
+        close(
+            c.section.from_start.phi * c.section.from_start.pn,
+            200_000.0,
+            1e-4,
+        );
+        // The drawn interaction diagram passes through that point.
+        let curve = interaction(p.fc_psi, &a.slices, &a.bars);
+        let m_at = curve
+            .windows(2)
+            .find(|w| (w[0].1 - 200_000.0) * (w[1].1 - 200_000.0) <= 0.0 && w[0].1 != w[1].1)
+            .map(|w| w[0].0 + (w[1].0 - w[0].0) * (200_000.0 - w[0].1) / (w[1].1 - w[0].1))
+            .unwrap();
+        close(m_at, c.section.from_start.phi_mn_lb_in, 0.03);
         assert!(a.rho_l > 0.0025 && a.rho_t > 0.0025);
         assert!(c.flexure_ratio.is_finite() && c.shear.ratio.is_finite());
     }

@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1193 provisions, 266 equations (each with golden cases), 1349 table rows.
+Library: 15 editions, 1194 provisions, 266 equations (each with golden cases), 1349 table rows.
 
 ## ASCE 7-16
 
@@ -183,6 +183,7 @@ Scope: every chapter outlined; chapters 5-7, 9, 11, 13, 18 (special structural w
 - **18.10.7.2** Diagonal reinforcement for short, highly stressed coupling beams: number or title
 - **18.10.7.3** Other coupling beams: number or title
 - **18.10.8** Wall piers: number or title
+- **18.14** Members not designated as part of the seismic-force-resisting system: number or title
 - **Table 19.2.4.1a** Lambda by density: number or title
 - **20.5.1.3.1** Specified cover for nonprestressed cast-in-place members: note: an ICF wall has no row of its own. ACI 318 is silent on forms left in place and ACI 332 is not in the library. This sheet reads the core as an interior wall (0.75 in for bars up to #11) and the exposed condition as weather or ground
 - **21.2.4** Shear strength reduction factor for earthquake effects: number or title

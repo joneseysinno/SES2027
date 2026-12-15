@@ -108,6 +108,14 @@ pub trait Method: Send + Sync {
         Vec::new()
     }
 
+    /// The worked steps, their pictures and the key results of one run, for
+    /// the three result levels (summary, intermediate, detailed; ADR 0078).
+    /// The default reads the steps a result stores under `steps` and has no
+    /// pictures: a method overrides it to draw each step.
+    fn work(&self, _input: &Value, outcome: &Outcome) -> crate::work::Work {
+        crate::work::Work::from_result(&outcome.result)
+    }
+
     /// Apply one field edit from a generated form. The default writes the
     /// value at `path`; a method overrides it when an edit implies others
     /// (switching wall type changes the usual earth pressure; editing a soil
