@@ -117,6 +117,10 @@ fn links(&self) -> &'static [LinkField] {
   frame (`project.adopts` → IBC 2021 or 2024 bundle; ADR 0008). The values
   are the criteria sheets' lines that carry a concept, so sheet and values
   are one list. Only changed values (or changed citations) are rewritten.
+* A value that loads part of the building (a wind pressure on a wall, an
+  uplift on a roof) also has one `value.on` hyperedge to every part thing
+  it acts on (ADR 0073). `ses_codes::values_on(part)` answers what acts on
+  a part, for a member check that links to the loads on its own part.
 * A `calc.link` edge (consumer calc, source value, attr `field`) is the
   link. Evaluation copies the value into the input, converted to the
   field's unit, and records binding `field:<pointer>` at the value's

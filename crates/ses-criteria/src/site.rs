@@ -21,6 +21,9 @@ pub const SEISMIC_ID: &str = "seismic_criteria";
 pub const SNOW_ID: &str = "snow_criteria";
 pub const WIND_SITE_ID: &str = "wind_site_criteria";
 pub const WIND_BUILDING_ID: &str = "wind_building_criteria";
+/// Wind on components and cladding (Ch. 30), its own sheet beside the
+/// MWFRS one.
+pub const WIND_CC_ID: &str = "wind_cc_criteria";
 pub const BUILDING_LOADS_ID: &str = "building_loads";
 /// Building geometry (blocks and roofs) the building sheets draw from.
 pub const GEOMETRY_ID: &str = "building_geometry";
@@ -38,6 +41,7 @@ pub const CRITERIA_SHEET_IDS: &[&str] = &[
     SNOW_ID,
     WIND_SITE_ID,
     WIND_BUILDING_ID,
+    WIND_CC_ID,
     BUILDING_LOADS_ID,
     GEOMETRY_ID,
     BUILDING_CRITERIA_ID,
