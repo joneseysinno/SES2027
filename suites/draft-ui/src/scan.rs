@@ -18,7 +18,7 @@ use suite_draft::scan::{
     AddFind, FindDto, FindPick, FindShape, KindChoice, Roles, ScanDto, ScanReview, ScanSummary,
     ScanViewDto, SheetSvg, Status, is_layout,
 };
-use suite_draft::scan::{chips, frame, pieces};
+use suite_draft::scan::{chips, frame, notes, pieces};
 
 mod props;
 
@@ -76,6 +76,18 @@ const CSS: &str = r#"
 .sc-src.conflict, .sc-src.assumed { background: #fff4e0; color: #8a5a00; }
 .sc-src.missing { background: #fdecea; color: #c53030; }
 .sc-left-list { font-size: 12px; }
+.sc-click { cursor: pointer; }
+.sc-pad { padding: 4px 6px; margin: 0; }
+.sc-note { padding: 4px 6px; border-bottom: 1px solid var(--line, #f0f2f5); }
+.sc-note.rejected { opacity: 0.5; }
+.sc-note-head { display: flex; gap: 4px; align-items: center; }
+.sc-note-head .dw-chip { font-size: 11px; padding: 0 6px; }
+.sc-note-head .dw-chip.ok { color: #2f855a; }
+.sc-note-head .dw-chip.no { color: #c53030; }
+.sc-note-vals { font-size: 11px; }
+.sc-note-text { font-size: 11px; max-height: 3.2em; overflow: hidden; }
+.sc-noteval { font-size: 12px; }
+.sc-src.note { background: #f1e8fb; color: #6b3fa0; }
 .sc-mini { display: grid; grid-template-columns: 56px minmax(0, 1fr) 36px; gap: 4px; padding: 2px 6px; cursor: pointer; border-bottom: 1px solid var(--line, #f0f2f5); }
 .sc-mini:hover { background: var(--info-tint, #e8f1fb); }
 .sc-handle.move { cursor: move; }
@@ -262,10 +274,35 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             _ => rsx! { p { class: "muted", "Loading the drawings..." } },
         };
     };
-    let scan = scan.clone();
+    let mut scan = scan.clone();
     let Some(doc) = doc else { return rsx! {} };
     let Some(review) = doc.get() else {
         return rsx! { p { class: "muted", "Loading the review..." } };
+    };
+    // What the notes say each find is built of (ADR 0082), with the notes
+    // as accepted or discarded now: the server's answer is redone here so a
+    // discard shows at once.
+    for n in scan.notes.iter_mut() {
+        if let Some(p) = review.notes.iter().find(|x| x.id == n.id) {
+            n.status = p.status;
+        }
+    }
+    let note_cover = {
+        let storeys = frame::storeys(&scan.views, &review, &scan.facts);
+        let kinds_now: std::collections::BTreeMap<NodeRef, String> = review.finds.iter().map(|p| (p.id, p.kind.clone())).collect();
+        let shear: std::collections::BTreeMap<NodeRef, bool> = frame::wall_roles(&scan.views, &review, &scan.facts).into_iter().map(|(k, (r, _))| (k, r.shear)).collect();
+        for f in scan.views.iter_mut().flat_map(|v| v.finds.iter_mut()) {
+            let from: Vec<String> = f.props.iter().filter_map(|(k, _)| k.strip_suffix(".from").map(str::to_string)).collect();
+            f.props.retain(|(k, _)| !k.ends_with(".from") && !from.contains(k));
+        }
+        let cover = notes::applies(&scan.views, &scan.notes, &kinds_now, &shear, &storeys);
+        let vals = notes::values(&scan.views, &scan.notes, &cover);
+        for f in scan.views.iter_mut().flat_map(|v| v.finds.iter_mut()) {
+            if let Some(v) = vals.get(&f.id) {
+                f.props.extend(v.iter().cloned());
+            }
+        }
+        cover
     };
     let kinds: Vec<KindChoice> = match &*kinds.read() {
         Some(Ok(k)) => k.clone(),
@@ -535,6 +572,15 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         .map(|(f, p)| (f.id, f.key.clone(), p.kind.clone(), f.confidence))
         .collect();
     let view_finds = view.finds.clone();
+    // Each note, as it stands, and how many finds it covers.
+    let mut covered: std::collections::BTreeMap<NodeRef, Vec<NodeRef>> = std::collections::BTreeMap::new();
+    for (f, list) in &note_cover {
+        for (n, _) in list {
+            covered.entry(*n).or_default().push(*f);
+        }
+    }
+    let notes_rows: Vec<(notes::NoteDto, Status, usize)> = scan.notes.iter().map(|n| (n.clone(), n.status, covered.get(&n.id).map(Vec::len).unwrap_or(0))).collect();
+    let view_ids_all: Vec<NodeRef> = view.finds.iter().map(|f| f.id).collect();
     let chosen_k = chosen.clone();
     let on_key = move |e: KeyboardEvent| {
         if !can_edit {
@@ -764,6 +810,20 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     }
                     props::ToCheck { left: left_list.clone(),
                         on_pick: move |id: NodeRef| { many.set(Vec::new()); piece.set(0); picked.set(Some(id)); },
+                    }
+                    props::NotesList { notes: notes_rows.clone(), read: scan.notes_read, can_edit,
+                        on_status: move |(n, st): (NodeRef, Status)| {
+                            doc.edit(move |r: &mut ScanReview| {
+                                if let Some(p) = r.notes.iter_mut().find(|p| p.id == n) {
+                                    p.status = st;
+                                }
+                            });
+                        },
+                        on_show: move |n: NodeRef| {
+                            let here: Vec<NodeRef> = covered.get(&n).map(|v| v.iter().copied().filter(|f| view_ids_all.contains(f)).collect()).unwrap_or_default();
+                            picked.set(here.first().copied());
+                            many.set(if here.len() > 1 { here } else { Vec::new() });
+                        },
                     }
                 }
             }

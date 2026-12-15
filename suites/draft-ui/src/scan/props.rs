@@ -9,19 +9,17 @@ use ses_ui::{Badge, Button, Choice, Tone};
 use suite_draft::scan::fields::{self, Source};
 use suite_draft::scan::{FindDto, FindPick, KindChoice, Roles, Status};
 
-/// The source mark beside a value.
-fn mark(s: &Source) -> (String, Tone, String) {
-    match s {
-        Source::Typed => ("typed".into(), Tone::Info, "You typed this.".into()),
-        Source::Read => ("read".into(), Tone::Ok, "Read off the drawings.".into()),
-        Source::Conflict(o) => (
-            "conflict".into(),
-            Tone::Warn,
-            format!("The sheets disagree. The architect's value is used; the other said {o}. Type a value to settle it."),
-        ),
-        Source::Assumed => ("assumed".into(), Tone::Warn, "Nothing on the drawings said: the office default.".into()),
-        Source::Missing => ("missing".into(), Tone::Bad, "Nothing on the drawings said, and there is no default.".into()),
-    }
+/// The source mark beside a value, and what it means.
+fn mark(s: &Source) -> (&'static str, String) {
+    let why = match s {
+        Source::Typed => "You typed this.".to_string(),
+        Source::Read => "Read off the drawings.".to_string(),
+        Source::Note(n) => format!("From {n}"),
+        Source::Conflict(o) => format!("The sheets disagree. The architect's value is used; the other said {o}. Type a value to settle it."),
+        Source::Assumed => "Nothing on the drawings said: the office default.".to_string(),
+        Source::Missing => "Nothing on the drawings said, and there is no default.".to_string(),
+    };
+    (s.word(), why)
 }
 
 /// What is selected: its kind, roles and values.
@@ -126,7 +124,7 @@ pub fn PropsPanel(
             }
             for (fd, v, src) in rows {
                 {
-                    let (word, _tone, why) = mark(&src);
+                    let (word, why) = mark(&src);
                     let key = fd.key;
                     rsx! {
                         div { key: "{key}", class: "sc-prop",
@@ -140,6 +138,16 @@ pub fn PropsPanel(
                     }
                 }
             }
+            // What the notes say that is not a number (framing, sheathing,
+            // material, a header size), with which note.
+            if !many {
+                for (k, v, from) in f0.props.iter().filter(|(k, _)| !k.ends_with(".from") && !fields::fields_for(&p0.kind).iter().any(|fd| fd.key == k.as_str())).filter_map(|(k, v)| f0.prop(&format!("{k}.from")).map(|fr| (k.clone(), v.clone(), fr.to_string()))) {
+                    div { key: "w{k}", class: "sc-prop",
+                        span { class: "sc-noteval", b { "{word_of(&k)}: " } "{v}" }
+                        span { class: "sc-src note", title: "From {from}", "note" }
+                    }
+                }
+            }
             if !many {
                 p { class: "sc-why",
                     if moved { b { "You moved it. " } }
@@ -148,6 +156,74 @@ pub fn PropsPanel(
                 }
                 if let Some(l) = learned {
                     crate::learn::LearnLine { find: l }
+                }
+            }
+        }
+    }
+}
+
+fn word_of(key: &str) -> &str {
+    match key {
+        "framing" => "Framing",
+        "sheathing" => "Sheathing",
+        "material" => "Material",
+        "header" => "Header",
+        k => k,
+    }
+}
+
+/// What the set's notes and the labels on its plans say things are built
+/// of (ADR 0082): accept or discard each, and see what it covers.
+#[component]
+pub fn NotesList(
+    notes: Vec<(suite_draft::scan::notes::NoteDto, Status, usize)>,
+    read: usize,
+    can_edit: bool,
+    on_status: EventHandler<(NodeRef, Status)>,
+    on_show: EventHandler<NodeRef>,
+) -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        div { class: "sc-left-list",
+            div { class: "sc-only sc-click", onclick: move |_| open.toggle(),
+                if open() { "▾ " } else { "▸ " }
+                "What the notes say ({notes.len()}, from {read} general notes and the plans' labels)"
+            }
+            if open() {
+                if notes.is_empty() {
+                    p { class: "muted sc-pad", "No note or label says what a wall, floor or roof is built of." }
+                }
+                for (n, st, covers) in notes {
+                    {
+                        let id = n.id;
+                        let head = if n.number.is_empty() { format!("{} label", n.sheet) } else { format!("{} note {}", n.sheet, n.number) };
+                        let vals = n.values.iter().map(|(k, v)| format!("{} {v}", word_of(k).replace('_', " "))).collect::<Vec<_>>().join(", ");
+                        rsx! {
+                            div { key: "{id}", class: if st == Status::Rejected { "sc-note rejected" } else { "sc-note" },
+                                div { class: "sc-note-head",
+                                    b { "{head}" }
+                                    span { class: "muted", " {n.scope}" }
+                                    span { class: "sc-grow" }
+                                    if covers > 0 {
+                                        button { class: "dw-chip", title: "Select what it covers on this plan", onclick: move |_| on_show.call(id), "covers {covers}" }
+                                    } else {
+                                        span { class: "muted", "covers none" }
+                                    }
+                                    if can_edit {
+                                        match st {
+                                            Status::Unchecked => rsx! {
+                                                button { class: "dw-chip ok", title: "Accept", onclick: move |_| on_status.call((id, Status::Confirmed)), "✓" }
+                                                button { class: "dw-chip no", title: "Discard: it covers nothing", onclick: move |_| on_status.call((id, Status::Rejected)), "✕" }
+                                            },
+                                            _ => rsx! { button { class: "dw-chip", title: "Undo", onclick: move |_| on_status.call((id, Status::Unchecked)), "↶" } },
+                                        }
+                                    }
+                                }
+                                div { class: "sc-note-vals", "{vals}" }
+                                div { class: "muted sc-note-text", "{n.text}" }
+                            }
+                        }
+                    }
                 }
             }
         }

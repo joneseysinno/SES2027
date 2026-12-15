@@ -6,6 +6,7 @@
 
 pub mod elevation;
 pub mod facts;
+pub mod notes;
 pub mod pdf;
 pub mod plan;
 pub mod raster;

@@ -24,6 +24,7 @@
 pub mod chips;
 pub mod combine;
 pub mod fields;
+pub mod notes;
 pub mod frame;
 pub mod pieces;
 pub mod sheets;
@@ -277,6 +278,9 @@ pub fn is_layout(title: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ScanReview {
     pub finds: Vec<FindPick>,
+    /// What a person said of each note read as an assembly (ADR 0082).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<notes::NotePick>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -365,6 +369,12 @@ pub struct ScanDto {
     /// The PDFs the set was read from, in order (ADR 0064).
     #[serde(default)]
     pub files: Vec<ScanFileDto>,
+    /// Notes and plan labels read as assemblies (ADR 0082).
+    #[serde(default)]
+    pub notes: Vec<notes::NoteDto>,
+    /// How many numbered general notes the set has in all.
+    #[serde(default)]
+    pub notes_read: usize,
 }
 
 /// One PDF a set was read from.
@@ -793,7 +803,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 _ => (DOOR_HEIGHT, DOOR_HEIGHT),
             };
             // The elevations' head and height where they were read.
-            let read = |k: &str| f.props.iter().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| *v > 0.5);
+            let read = |k: &str| f.props.iter().rev().find(|(x, _)| x == k).and_then(|(_, v)| v.parse::<f64>().ok()).filter(|v| *v > 0.5);
             let (head, height, read_ok) = match (read("head_ft"), read("height_ft")) {
                 (Some(h), Some(t)) => (h, t.min(h), true),
                 (Some(h), None) => (h, height.min(h), true),

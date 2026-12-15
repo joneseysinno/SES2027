@@ -39,6 +39,49 @@ pub mod kinds {
     /// A PDF the set (role `scan`) was read from, kept in the project's
     /// files as a library document (role `doc`); attrs `order`, `name`.
     pub const FROM: &str = "scan.from";
+    /// A note read as an assembly (role `note`) in a set (role `scan`),
+    /// attr `order` (ADR 0082).
+    pub const NOTE: &str = "scan.note";
+    /// A label (role `note`) drawn on a plan view (role `view`).
+    pub const ON: &str = "note.on";
+}
+
+/// A general note or a plan label read as an assembly (ADR 0082).
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct NoteRec {
+    #[n(0)]
+    sheet: String,
+    #[n(1)]
+    heading: String,
+    #[n(2)]
+    number: String,
+    #[n(3)]
+    text: String,
+    /// `ses_plan_read::notes::Scope::word`.
+    #[n(4)]
+    scope: String,
+    #[n(5)]
+    values: Vec<Prop>,
+    #[n(6)]
+    status: u8,
+    /// A label: where it sits on its view, ft.
+    #[n(7)]
+    at: Option<[f64; 2]>,
+}
+
+impl NoteRec {
+    fn of(sheet: &str, heading: &str, number: &str, a: &ses_plan_read::notes::Assembly, at: Option<[f64; 2]>) -> Self {
+        NoteRec {
+            sheet: sheet.to_string(),
+            heading: heading.to_string(),
+            number: number.to_string(),
+            text: a.text.clone(),
+            scope: a.scope.word().to_string(),
+            values: a.values.iter().map(|(k, v)| Prop { key: k.clone(), value: v.clone() }).collect(),
+            status: Status::Unchecked.code(),
+            at,
+        }
+    }
 }
 
 /// The largest PDF accepted, bytes.
@@ -63,6 +106,9 @@ struct ScanRec {
     /// The PDFs read, in order: (file name, pages) (ADR 0064).
     #[n(5)]
     files: Option<Vec<(String, u32)>>,
+    /// Numbered general notes read in all (ADR 0082).
+    #[n(6)]
+    notes_read: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, minicbor::Encode, minicbor::Decode)]
@@ -238,7 +284,7 @@ fn now() -> i64 {
 
 impl DraftService {
     fn declare_scan(&self) -> SesResult<()> {
-        self.graph.declare(&[spaces::SCAN, spaces::SCAN_VIEW, spaces::SCAN_FIND, spaces::KIND_LIBRARY])?;
+        self.graph.declare(&[spaces::SCAN, spaces::SCAN_VIEW, spaces::SCAN_FIND, spaces::SCAN_NOTE, spaces::KIND_LIBRARY])?;
         Ok(())
     }
 
@@ -301,9 +347,11 @@ impl DraftService {
             edits: 0,
             facts: Some(FactsRec::of(&SetFactsDto::from(&set.facts))),
             files: Some(vec![(file.clone(), pages)]),
+            notes_read: Some(set.notes.len() as u32),
         };
         let mut ops = vec![Op::put_cbor(scan, &rec)?, Op::Link(edge(kinds::OF, ("scan", scan), ("project", project)))];
         self.view_ops(views, 0, scan, &mut ops)?;
+        self.note_ops(&set.notes, scan, &[], &mut ops)?;
         self.graph.apply(ops)?;
         // What the set looks like, and which office it most likely came
         // from (ADR 0059). A failure here does not lose the read.
@@ -348,7 +396,7 @@ impl DraftService {
         }
         let mut all: Vec<(&str, &[u8])> = earlier.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
         all.push((file.as_str(), bytes));
-        let set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default() }) } else { Err(e) }).map_err(bad)?;
+        let set = ses_plan_read::read_sets(&all).or_else(|e| if e.starts_with("No plan views") { Ok(ses_plan_read::SetTakeoff { views: Vec::new(), facts: Default::default(), notes: Vec::new() }) } else { Err(e) }).map_err(bad)?;
         // A PDF with no plans still has elevations and notes: read its
         // facts alone when the whole read found no plans at all.
         let facts_new = if set.views.is_empty() {
@@ -388,11 +436,15 @@ impl DraftService {
             }
         }
         self.view_ops(&new_views, tree.len(), id, &mut ops)?;
+        // The new PDF's general notes (the earlier ones are read again too;
+        // a note the set has already is not added twice).
+        let had: Vec<NoteRec> = self.scan_notes(id)?.into_iter().map(|(_, r, _)| r).collect();
+        self.note_ops(&set.notes, id, &had, &mut ops)?;
         files.push((file.clone(), pages));
         let old_facts = rec.facts.as_ref().map(|f| f.dto()).unwrap_or_default();
         let facts = old_facts.merged(&facts_new);
         let added = new_views.len();
-        ops.push(Op::put_cbor(id, &ScanRec { pages: rec.pages + pages, edits: rec.edits + 1, facts: Some(FactsRec::of(&facts)), files: Some(files.clone()), ..rec })?);
+        ops.push(Op::put_cbor(id, &ScanRec { pages: rec.pages + pages, edits: rec.edits + 1, facts: Some(FactsRec::of(&facts)), files: Some(files.clone()), notes_read: Some(set.notes.len() as u32), ..rec })?);
         self.graph.apply(ops)?;
         drop(_lock);
         self.keep_pdf(p, project, id, files.len() - 1, &file, bytes);
@@ -627,6 +679,14 @@ impl DraftService {
                     (None, b) => b.clone(),
                     (a, _) => a.clone(),
                 };
+                // Its labels go with it, moved into this view's frame.
+                for (ln, _) in self.others(*ovn, kinds::ON, "view", "note")? {
+                    if let Some(mut lr) = self.graph.get_cbor::<NoteRec>(&ln)? {
+                        lr.at = lr.at.map(|a| [a[0] + d[0], a[1] + d[1]]);
+                        ops.push(Op::put_cbor(ln, &lr)?);
+                        ops.push(Op::Link(edge(kinds::ON, ("note", ln), ("view", *bvn))));
+                    }
+                }
                 for e in self.graph.edges_at(ovn, None)? {
                     if gone_edges.insert(e.id) {
                         ops.push(Op::Unlink(e.id));
@@ -740,8 +800,66 @@ impl DraftService {
                     ops.push(Op::Link(edge(kinds::IN, ("find", *fnode), ("host", *h))));
                 }
             }
+            // Labels on the plan that say what something is built of.
+            for (li, l) in v.labels.iter().enumerate() {
+                let n = self.graph.alloc_node(spaces::SCAN_NOTE)?;
+                // Framing on a roof framing plan is the roof's.
+                let mut asm = l.assembly.clone();
+                if asm.scope == ses_plan_read::notes::Scope::Floor && v.title.to_ascii_uppercase().contains("ROOF") {
+                    asm.scope = ses_plan_read::notes::Scope::Roof;
+                }
+                ops.push(Op::put_cbor(n, &NoteRec::of(&v.sheet, "", "", &asm, Some(l.at)))?);
+                ops.push(Op::Link(edge(kinds::NOTE, ("note", n), ("scan", scan)).attr("order", format!("L{vi:04}{li:04}"))));
+                ops.push(Op::Link(edge(kinds::ON, ("note", n), ("view", vn))));
+            }
         }
         Ok(())
+    }
+
+    /// The set's general notes that say what something is built of, as
+    /// note nodes (ADR 0082); one the set has already is skipped.
+    fn note_ops(&self, notes: &[ses_plan_read::notes::Note], scan: NodeRef, had: &[NoteRec], ops: &mut Vec<Op>) -> SesResult<()> {
+        for (i, a) in ses_plan_read::notes::assemblies(notes) {
+            let n = &notes[i];
+            if had.iter().any(|h| h.at.is_none() && h.sheet == n.sheet && h.text == a.text) {
+                continue;
+            }
+            let node = self.graph.alloc_node(spaces::SCAN_NOTE)?;
+            ops.push(Op::put_cbor(node, &NoteRec::of(&n.sheet, &n.heading, &n.number, &a, None))?);
+            ops.push(Op::Link(edge(kinds::NOTE, ("note", node), ("scan", scan)).attr("order", format!("G{:06}{:04}", n.page, i))));
+        }
+        Ok(())
+    }
+
+    /// The set's notes in order: (node, record, the view a label is on).
+    fn scan_notes(&self, id: NodeRef) -> SesResult<Vec<(NodeRef, NoteRec, Option<NodeRef>)>> {
+        let mut list: Vec<(String, NodeRef)> = self.others(id, kinds::NOTE, "scan", "note")?.into_iter().map(|(n, e)| (e.attr("order").unwrap_or("").to_string(), n)).collect();
+        list.sort();
+        let mut out = Vec::new();
+        for (_, n) in list {
+            let Some(r) = self.graph.get_cbor::<NoteRec>(&n)? else { continue };
+            let on = self.others(n, kinds::ON, "note", "view")?.first().map(|(v, _)| *v);
+            out.push((n, r, on));
+        }
+        Ok(out)
+    }
+
+    fn note_dtos(&self, id: NodeRef) -> SesResult<Vec<crate::scan::notes::NoteDto>> {
+        Ok(self
+            .scan_notes(id)?
+            .into_iter()
+            .map(|(n, r, on)| crate::scan::notes::NoteDto {
+                id: n,
+                sheet: r.sheet,
+                heading: r.heading,
+                number: r.number,
+                text: r.text,
+                scope: r.scope,
+                values: r.values.into_iter().map(|p| (p.key, p.value)).collect(),
+                status: Status::from_code(r.status),
+                on: on.zip(r.at),
+            })
+            .collect())
     }
 
     pub fn list_scans(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<ScanSummary>> {
@@ -844,7 +962,22 @@ impl DraftService {
         let facts = self.scan_rec(id)?.facts.map(|f| f.dto()).unwrap_or_default();
         let docs = self.pdf_docs(id)?;
         let files = self.scan_rec(id)?.files.unwrap_or_default().into_iter().map(|(name, pages)| crate::scan::ScanFileDto { doc: docs.get(&name).copied(), name, pages }).collect();
-        Ok(ScanDto { summary: self.summary(id)?, views, facts, built, can_edit, files })
+        // What the notes say each find is built of (ADR 0082): worked out
+        // now, so a find added, moved or combined is covered the same way.
+        let notes = self.note_dtos(id)?;
+        let notes_read = self.scan_rec(id)?.notes_read.unwrap_or(0) as usize;
+        let review = self.review_of(id)?.review;
+        let kinds_now: BTreeMap<NodeRef, String> = review.finds.iter().map(|p| (p.id, p.kind.clone())).collect();
+        let shear: BTreeMap<NodeRef, bool> = frame::wall_roles(&views, &review, &facts).into_iter().map(|(k, (r, _))| (k, r.shear)).collect();
+        let storeys = frame::storeys(&views, &review, &facts);
+        let cover = crate::scan::notes::applies(&views, &notes, &kinds_now, &shear, &storeys);
+        let vals = crate::scan::notes::values(&views, &notes, &cover);
+        for f in views.iter_mut().flat_map(|v| v.finds.iter_mut()) {
+            if let Some(v) = vals.get(&f.id) {
+                f.props.extend(v.iter().cloned());
+            }
+        }
+        Ok(ScanDto { summary: self.summary(id)?, views, facts, built, can_edit, files, notes, notes_read })
     }
 
     pub fn get_review(&self, p: &Principal, id: NodeRef) -> SesResult<ReviewDto> {
@@ -865,7 +998,8 @@ impl DraftService {
                 finds.push(pick);
             }
         }
-        Ok(ReviewDto { revision: self.graph.version(&id)?, review: ScanReview { finds } })
+        let notes = self.scan_notes(id)?.into_iter().map(|(n, r, _)| crate::scan::notes::NotePick { id: n, status: Status::from_code(r.status) }).collect();
+        Ok(ReviewDto { revision: self.graph.version(&id)?, review: ScanReview { finds, notes } })
     }
 
     /// Store what a person decided. Only finds that changed are written.
@@ -930,6 +1064,20 @@ impl DraftService {
                 ops.push(Op::Link(edge(kinds::CHECKED_BY, ("find", pick.id), ("person", p.person))));
             }
         }
+        // Notes accepted or discarded (ADR 0082).
+        let notes_was: BTreeMap<NodeRef, Status> = current.notes.iter().map(|n| (n.id, n.status)).collect();
+        for np in &body.notes {
+            let Some(old) = notes_was.get(&np.id) else {
+                return Err(bad("That note is not in this set."));
+            };
+            if *old == np.status {
+                continue;
+            }
+            let mut r = self.graph.get_cbor::<NoteRec>(&np.id)?.ok_or_else(|| SesError::NotFound("Note not found".into()))?;
+            r.status = np.status.code();
+            ops.push(Op::put_cbor(np.id, &r)?);
+            changed += 1;
+        }
         if changed == 0 {
             return self.review_of(id);
         }
@@ -957,10 +1105,17 @@ impl DraftService {
         let paths = self.kind_paths();
         // Each wall's roles as the proposal sees them (a person's ticks,
         // else the reader's guess).
-        let roles = {
-            let dto = self.get_scan(p, id)?;
-            frame::wall_roles(&dto.views, &self.review_of(id)?.review, &dto.facts)
-        };
+        let dto = self.get_scan(p, id)?;
+        let roles = frame::wall_roles(&dto.views, &self.review_of(id)?.review, &dto.facts);
+        // What the notes give each find (ADR 0082), under what was read on
+        // it and what a person typed.
+        let from_notes: BTreeMap<NodeRef, Vec<(String, String)>> = dto
+            .views
+            .iter()
+            .flat_map(|v| &v.finds)
+            .map(|f| (f.id, f.props.iter().filter(|(k, _)| k.ends_with(".from") || f.props.iter().any(|(x, _)| *x == format!("{k}.from"))).cloned().collect::<Vec<_>>()))
+            .filter(|(_, v)| !v.is_empty())
+            .collect();
         let mut tries = 0;
         loop {
             tries += 1;
@@ -993,7 +1148,9 @@ impl DraftService {
                         // after what was read, so it wins.
                         props: {
                             let set = r.set_values();
-                            let mut v: Vec<(String, String)> = r.props.iter().filter(|p| !set.iter().any(|(k, _)| *k == p.key)).map(|p| (p.key.clone(), p.value.clone())).collect();
+                            let mut v: Vec<(String, String)> = from_notes.get(&f).cloned().unwrap_or_default();
+                            v.extend(r.props.iter().map(|p| (p.key.clone(), p.value.clone())));
+                            v.retain(|(k, _)| !set.iter().any(|(x, _)| x == k));
                             v.extend(set);
                             v
                         },
@@ -1365,6 +1522,7 @@ impl DraftService {
             nodes.push(v);
         }
         nodes.extend(self.learn_nodes(id)?);
+        nodes.extend(self.scan_notes(id)?.into_iter().map(|(n, _, _)| n));
         nodes.push(id);
         // The things it built stay: they are the project's now.
         let mut ops = Vec::new();

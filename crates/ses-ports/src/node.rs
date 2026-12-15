@@ -356,8 +356,14 @@ pub mod spaces {
     // One family a sizing table can try (built-up 2x of a stock, a glulam
     // combination, a maker's product), content-addressed by method and
     // value, shared by every sheet that tries it. Do not `alloc_node`.
-    // Next free id: 73.
     pub const SIZE_FAMILY: SpaceDecl = SpaceDecl::new(72, "size_family");
+
+    // What a drawing set's words say something is built of (ADR 0082): one
+    // node per general note or plan label read as an assembly, `scan.note`
+    // from the set; a plan label also `note.on` its view. Which finds a note
+    // applies to is worked out from its scope words and where a label sits.
+    // Next free id: 74.
+    pub const SCAN_NOTE: SpaceDecl = SpaceDecl::new(73, "scan_note");
 }
 
 #[cfg(test)]

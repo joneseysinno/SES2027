@@ -14,6 +14,8 @@ pub enum Source {
     Typed,
     /// Read off the drawings.
     Read,
+    /// What a note or a label on the plans says (ADR 0082), with which.
+    Note(String),
     /// Two sheets said different things: the architect's is used, the
     /// other is kept here with the sheet that said it.
     Conflict(String),
@@ -28,6 +30,7 @@ impl Source {
         match self {
             Source::Typed => "typed",
             Source::Read => "read",
+            Source::Note(_) => "note",
             Source::Conflict(_) => "conflict",
             Source::Assumed => "assumed",
             Source::Missing => "missing",
@@ -137,6 +140,9 @@ pub fn value_of(field: &Field, find: &FindDto, pick: Option<&FindPick>, known: O
         return (Some(v), Source::Typed);
     }
     if let Some(v) = find.prop(field.key).and_then(num) {
+        if let Some(from) = find.prop(&format!("{}.from", field.key)) {
+            return (Some(v), Source::Note(from.to_string()));
+        }
         let other = format!("{}.other", field.key);
         return match find.prop(&other) {
             Some(o) => (Some(v), Source::Conflict(o.to_string())),
@@ -208,6 +214,13 @@ mod tests {
         assert!(worth_a_conflict("plate_ft"));
         assert!(!worth_a_conflict("line_weight_pt"));
         assert!(!worth_a_conflict("thickness_in"));
+    }
+
+    #[test]
+    fn a_value_from_the_notes_says_which_note() {
+        let studs = fields_for("wall")[2];
+        let w = wall(vec![("stud_depth_in", "3.5"), ("stud_depth_in.from", "S-1 note 4: ...")]);
+        assert_eq!(value_of(&studs, &w, None, None), (Some(3.5), Source::Note("S-1 note 4: ...".into())));
     }
 
     #[test]
