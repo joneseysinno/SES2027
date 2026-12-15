@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 14 editions, 1180 provisions, 260 equations (each with golden cases), 1259 table rows.
+Library: 15 editions, 1187 provisions, 260 equations (each with golden cases), 1317 table rows.
 
 ## ASCE 7-16
 
@@ -298,8 +298,10 @@ Computed differences from IBC 2021:
 
 ## Utah IBC 2021
 
-Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
+Scope: sections 1608.2.1 Utah ground snow loads and 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
 
+- **1608.2.1** Utah ground snow loads: number or title; note: ASCE 7 7.2 as amended for Utah: the jurisdictions of Table 7.2-9 use that table; other Utah locations use the Utah Snow Load Study (Bean, Maguire and Sun 2018), read from its USU map; struck by H.B. 65 (2026)
+- **Table 7.2-9** Ground snow loads for selected locations in Utah: number or title; note: a tabulated load applies at and below the tabulated elevation zt, with a 100 ft tolerance; statutory requirements of the authority having jurisdiction are not included
 - **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 30 psf, snow in W is (0.20 + 0.025(A-5)) pf, at least 0.20 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding
 
 ## Utah IBC 2024
@@ -307,6 +309,19 @@ Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments out
 Scope: section 1613.1.1 effective seismic weight snow; other Utah amendments outline later.
 
 - **1613.1.1** Effective seismic weight: number or title; note: where pf exceeds 45 psf, snow in W is (0.15 + 0.016(A-5)) pf, at least 0.15 pf; A is site elevation in thousands of feet; uniform on the plan, no drift or sliding; Risk Category II may be used for pf in this formula
+- withdrawn **1608.2.1**: Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool)
+- withdrawn **Table 7.2-9**: Utah table of selected jurisdictions struck from the IBC by H.B. 65 (2026); the same table stays in the IRC (Table R301.2(3))
+
+Computed differences from Utah IBC 2021:
+
+- 1613.1.1: pws reshaped
+
+## Utah IRC 2024
+
+Scope: section R301.6 and Table R301.2(3) Utah snow loads; other Utah amendments outline later.
+
+- **R301.6** Utah snow loads: number or title; note: the jurisdictions of Table R301.2(3) use that table; other Utah locations use the Utah Snow Load Study (Bean, Maguire and Sun 2018), read from its USU map
+- **Table R301.2(3)** Ground snow loads for selected locations in Utah: number or title; note: a tabulated load applies at and below the tabulated elevation zt, with a 100 ft tolerance; statutory requirements of the authority having jurisdiction are not included
 
 ## Weyerhaeuser TJ-9020 2024
 

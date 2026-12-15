@@ -86,6 +86,9 @@ pub mod kinds {
     /// survey (role `survey`) - everything it found (role `item`, many):
     /// site observations and terrain grids. One hyperedge per fill.
     pub const SURVEY_FOUND: &str = "survey.found";
+    /// site observation (role `observation`) - hazard grid (role `grid`):
+    /// the library grid a fetched number was read from (ADR 0071).
+    pub const OBSERVATION_READ: &str = "observation.read";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

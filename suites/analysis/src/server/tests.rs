@@ -1243,6 +1243,28 @@ struct FakeUsgs;
 
 const SITE: (f64, f64) = (40.5, -111.5);
 
+static USU_DOWNLOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A piece of the USU grid around the site, in the published layout:
+/// 7 x 7 points 0.01° apart, 40 psf rising 4 psf per row south and 1 psf
+/// per column east; elevations 1350 m.
+fn fake_usu(elev: bool) -> String {
+    let mut rows = Vec::new();
+    for i in 0..7 {
+        let lat = SITE.0 + 0.03 - 0.01 * i as f64;
+        let cols: Vec<String> = (0..7)
+            .map(|j| {
+                let lon = SITE.1 - 0.03 + 0.01 * j as f64;
+                let v = if elev { 1350.0 } else { 40.0 + 4.0 * i as f64 + j as f64 };
+                format!("\"{lon}\": {v}")
+            })
+            .collect();
+        rows.push(format!("\"{lat}\": {{{}}}", cols.join(", ")));
+    }
+    let name = if elev { "elevationMatrix" } else { "snowloadMatrix" };
+    format!("{{\"{name}\": {{{}}}}}", rows.join(", "))
+}
+
 impl super::HttpGet for FakeUsgs {
     fn get(&self, url: &str) -> SesResult<String> {
         if url.contains("geocoding.geo.census.gov") {
@@ -1258,6 +1280,10 @@ impl super::HttpGet for FakeUsgs {
     }
 
     fn get_bytes(&self, url: &str) -> SesResult<Vec<u8>> {
+        if url.contains("utahsnowload") {
+            USU_DOWNLOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            return Ok(fake_usu(url.contains("elevMat")).into_bytes());
+        }
         // Tiles are down: the coarse grid falls back to the 3DEP image.
         if url.contains("elevation-tiles-prod") {
             return Err(SesError::Internal("Lookup returned HTTP 503".into()));
@@ -1311,6 +1337,18 @@ fn site_data_is_proposed_from_the_address_and_accepted_values_link_to_it() {
     assert!(kzt.value > 1.3 && !kzt.accepted, "{kzt:?}");
     assert_eq!(sheet.views.len(), 8);
 
+    // Utah: the ground snow load from the study's grid (ADR 0071). The
+    // site is a grid point (row 3, column 3): 40 + 12 + 3 = 55 psf. The
+    // project is IBC 2024, so the value is for reference only.
+    let pg = sheet.proposals.iter().find(|p| p.key == "snow/pg").unwrap();
+    assert_eq!(pg.value, 55.0);
+    assert!(pg.reference_only && pg.notes[0].starts_with("For reference only"), "{pg:?}");
+    assert_eq!(USU_DOWNLOADS.load(std::sync::atomic::Ordering::SeqCst), 2, "two files, once");
+    let grids = w.graph.list(spaces::HAZARD_GRID).unwrap();
+    assert_eq!(grids.len(), 1);
+    let obs = w.graph.edges_at(&grids[0].0, Some(crate::kinds::OBSERVATION_READ)).unwrap();
+    assert!(!obs.is_empty(), "snow observations link to the library grid");
+
     // Exposure B needs a 60 ft hill: this one is 100 ft, so still a speed-up,
     // but with B's smaller K1.
     let b = svc.site_data(&eng, project, SiteDataQuery { exposure: Some("B".into()) }).unwrap().sheet.unwrap();
@@ -1351,6 +1389,25 @@ fn site_data_is_proposed_from_the_address_and_accepted_values_link_to_it() {
     svc.fill_site_data(&eng, project, body, q).unwrap();
     let surveys = w.graph.edges_at(&project, Some(crate::kinds::SITE_SURVEY)).unwrap();
     assert_eq!(surveys.len(), 1);
+    // The snow grid stays in the library and is read offline.
+    assert_eq!(USU_DOWNLOADS.load(std::sync::atomic::Ordering::SeqCst), 2);
+    assert_eq!(w.graph.list(spaces::HAZARD_GRID).unwrap().len(), 1);
+
+    // An IRC home on the same site: the study's value is the code value
+    // (Utah R301.6) and an accepted value links to the observation.
+    let mut c = svc.get_criteria(&eng, project).unwrap().criteria;
+    c.code = ses_criteria::BuildingCode::Irc;
+    c.snow.ground_snow_psf = 55.0;
+    svc.save_criteria(&eng, project, SaveCriteria { expected_revision: c.revision, criteria: c }).unwrap();
+    let sheet = svc.site_data(&eng, project, SiteDataQuery::default()).unwrap().sheet.unwrap();
+    let pg = sheet.proposals.iter().find(|p| p.key == "snow/pg").unwrap();
+    assert!(!pg.reference_only && pg.accepted, "{pg:?}");
+    assert!(pg.notes[0].contains("Utah IRC 2024 R301.6"), "{:?}", pg.notes);
+    let values = ses_codes::values_of(w.graph.as_ref(), &project).unwrap();
+    let pg_v = values.iter().find(|v| v.key == "snow/pg").unwrap();
+    let from = ses_codes::from_of(w.graph.as_ref(), &pg_v.node).unwrap();
+    assert_eq!(from.len(), 1, "{:?}", pg_v.source);
+    assert_eq!(from[0].space, spaces::SITE_OBSERVATION.id);
 
     // Only engineers fetch.
     let viewer = person(&w, &[]);

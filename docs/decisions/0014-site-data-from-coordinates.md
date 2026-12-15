@@ -53,6 +53,7 @@ Consequences:
   a minute; it runs before the write lock.
 * The 3DEP image is read by a small GeoTIFF reader (uncompressed 32-bit
   float, strips or tiles). A compressed answer is reported, not guessed.
+* Utah ground snow load: read from the Utah Snow Load Study grid (ADR 0071).
 * Next: exposure category from land cover (USGS NLCD) per 45° sector, and
   the ASCE Hazard Tool (pg, V, W2, ice, rain) if the office gets a key.
 * Fig. 26.8-1 rows are marked `?`: aj to check against the printed tables.

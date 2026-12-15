@@ -264,6 +264,26 @@ impl<'a> Frame<'a> {
         }
     }
 
+    /// A provision of a named edition (`Utah IRC 2024`), whether or not the
+    /// adoption bundle holds it. For state amendments that apply by the
+    /// kind of building, not by the IBC year.
+    pub fn cite_in(&self, edition: &str, loc: &str) -> Option<Cite> {
+        let ed = self.cat.edition(edition)?;
+        let p = ed.provision(loc)?;
+        Some(Self::cite_of(ed, p, false))
+    }
+
+    /// The first table of a named edition that gives `output`, with its cite.
+    pub fn table_in(&self, edition: &str, output: &str) -> Option<(Cite, &'a LookupDef)> {
+        let ed = self.cat.edition(edition)?;
+        ed.provisions.iter().find_map(|p| {
+            p.lookups
+                .iter()
+                .find(|l| l.outputs.iter().any(|o| o == output))
+                .map(|l| (Self::cite_of(ed, p, false), l))
+        })
+    }
+
     /// A citation to a provision by locator (`Sec. 26.7` is `26.7`).
     pub fn cite(&self, family: &str, loc: &str) -> Option<Cite> {
         let ed = self.edition(family)?;
