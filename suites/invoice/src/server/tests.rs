@@ -990,7 +990,7 @@ fn each_line_is_priced_by_its_type_of_work() {
     // Everyone can read the names; only billing sees or sets money.
     assert_eq!(
         w.svc.rate_class_names().unwrap(),
-        ["Office", "Engineering", "Drafting", "Construction Management"]
+        ["Office", "Engineering", "Drafting", "Construction Support"]
     );
     assert!(matches!(
         w.svc.rate_schedule(&drafter),
@@ -1053,4 +1053,50 @@ fn each_line_is_priced_by_its_type_of_work() {
     // Clearing the project's override goes back to the office rate.
     let rates = w.svc.clear_class_rate(&billing, w.project, "Engineering").unwrap();
     assert_eq!(resolve_rate(&rates, "Engineering"), Some(dec!(150)));
+}
+
+#[test]
+fn a_renamed_type_of_work_keeps_its_rate() {
+    // "Construction Management" became "Construction Support" (ADR 0062).
+    // A schedule saved under the old name prices time tagged either way,
+    // and shows the new name.
+    let w = world();
+    let billing = who(&w, &[Role::Billing]);
+    w.svc
+        .set_rate_schedule(
+            &billing,
+            RateSchedule {
+                classes: vec![RateClass {
+                    name: "Construction Management".into(),
+                    hourly_rate: Some(dec!(120)),
+                }],
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(w.svc.rate_class_names().unwrap(), ["Construction Support"]);
+    let rates = w.svc.project_rates(&billing, w.project).unwrap();
+    assert_eq!(
+        resolve_rate(&rates, "Construction Support"),
+        Some(dec!(120))
+    );
+    assert_eq!(
+        resolve_rate(&rates, "construction management"),
+        Some(dec!(120))
+    );
+
+    let e = add_entry(&w, w.project, "2027-01-04", 60);
+    {
+        let mut entries = w.time.entries.lock().unwrap();
+        let line = &mut entries.iter_mut().find(|(l, _)| l.entry == e).unwrap().0;
+        line.rate_class = "Construction Management".into();
+        line.item_label = "RFI 3".into();
+        line.note = String::new();
+    }
+    let inv = w
+        .svc
+        .create_draft(&billing, new_invoice(w.project))
+        .unwrap();
+    assert_eq!(inv.lines[0].rate, dec!(120));
+    assert_eq!(inv.lines[0].description, "Construction Support: RFI 3");
 }

@@ -82,17 +82,32 @@ impl PlanService {
         }
     }
 
-    /// Store the starter templates that are not stored yet. Run at start-up;
-    /// a starter someone edited, archived or renamed is left alone.
+    /// Store the starter templates that are not stored yet, and bring
+    /// stored starters nobody has touched up to the shipped version. Run at
+    /// start-up; a starter someone edited, archived or renamed is left alone
+    /// (its old department names still read as the new ones).
     pub fn seed_starters(&self) -> SesResult<usize> {
         let _lock = self.graph.command();
         let mut ops = Vec::new();
         for (key, body) in starters::all() {
-            if !self
+            let stored = self
                 .graph
-                .find_tag(spaces::PLAN_TEMPLATE, Tag::text(store::tag::STARTER, key))?
-                .is_empty()
-            {
+                .find_tag(spaces::PLAN_TEMPLATE, Tag::text(store::tag::STARTER, key))?;
+            if !stored.is_empty() {
+                for id in stored {
+                    let Some(mut rec) = TemplateRec::read(self.graph.as_ref(), id)? else {
+                        continue;
+                    };
+                    // Untouched: seeded by the app (no author) and never saved
+                    // since. Plans made from it keep their own copy.
+                    let untouched = rec.created_by.is_none()
+                        && rec.updated_at == rec.created_at
+                        && !rec.archived;
+                    if untouched && rec.body != body {
+                        rec.body = body.clone();
+                        ops.extend(store::template_ops(id, &rec)?);
+                    }
+                }
                 continue;
             }
             let id = self.graph.alloc_node(spaces::PLAN_TEMPLATE)?;

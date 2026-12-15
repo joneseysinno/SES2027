@@ -99,6 +99,96 @@ pub trait ProjectWork: Send + Sync {
     fn time_on_tasks(&self, project: NodeRef) -> SesResult<Vec<TaskTime>>;
     /// Timers (running or paused) on the project's tasks.
     fn timers_on(&self, project: NodeRef) -> SesResult<Vec<TimerDto>>;
+    /// Record time typed in by hand (no timer) as the caller's draft entry.
+    fn log_time(&self, p: &Principal, task: NodeRef, new: LogTime) -> SesResult<TaskTime>;
+    /// Change one of the caller's own unsubmitted entries. The entry keeps
+    /// its node, so the graph's history of it shows every earlier figure.
+    fn correct_time(&self, p: &Principal, entry: NodeRef, fix: CorrectTime) -> SesResult<TaskTime>;
+    /// Remove one of the caller's own unsubmitted entries; answers its task.
+    fn remove_time(&self, p: &Principal, entry: NodeRef) -> SesResult<NodeRef>;
+    /// Every figure the entry has had, oldest first (from the graph's
+    /// history of the entry's node).
+    fn time_history(&self, p: &Principal, entry: NodeRef) -> SesResult<Vec<TimeRevision>>;
+}
+
+/// How a time entry got its current figure.
+#[derive(
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    minicbor::Encode,
+    minicbor::Decode,
+)]
+#[cbor(index_only)]
+#[serde(rename_all = "snake_case")]
+pub enum TimeSource {
+    /// Saved before entries said how they were made.
+    #[default]
+    #[n(0)]
+    Unknown,
+    /// Saved by stopping (or switching) a timer.
+    #[n(1)]
+    Timer,
+    /// Typed in by hand.
+    #[n(2)]
+    Typed,
+    /// Changed by hand after it was saved.
+    #[n(3)]
+    Corrected,
+}
+
+impl TimeSource {
+    pub fn label(self) -> &'static str {
+        match self {
+            TimeSource::Unknown => "saved",
+            TimeSource::Timer => "timer",
+            TimeSource::Typed => "typed in",
+            TimeSource::Corrected => "corrected",
+        }
+    }
+}
+
+/// Time typed in by hand against a task (and maybe one of its steps).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LogTime {
+    /// Work date, `YYYY-MM-DD`.
+    pub date: String,
+    pub minutes: u32,
+    pub billable: bool,
+    pub note: String,
+    #[serde(flatten)]
+    pub tag: WorkTag,
+}
+
+/// A hand correction of a saved entry. Absent fields stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CorrectTime {
+    pub minutes: Option<u32>,
+    pub date: Option<String>,
+    /// Move the time to another step (and its rate).
+    pub tag: Option<WorkTag>,
+    /// Why it changed ("left the timer running over lunch"). Kept with this
+    /// figure in the entry's history.
+    pub why: String,
+}
+
+/// One figure an entry has had.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimeRevision {
+    /// When this figure was saved (ms since the Unix epoch).
+    pub at: i64,
+    pub date: String,
+    pub minutes: u32,
+    pub item_label: String,
+    pub source: TimeSource,
+    pub why: String,
 }
 
 /// What a stretch of time was for, beyond its task: the step inside the task
@@ -138,6 +228,33 @@ impl WorkTag {
     }
 }
 
+/// Departments and types of work the office has renamed, `(old, new)`.
+/// Stored plans, templates, time entries and rate schedules may still carry
+/// an old name; everything that compares or shows one goes through
+/// [`current_work_name`] or [`same_work`], so an old name keeps its rate and
+/// its colour and nothing has to be rewritten in place.
+///
+/// "Construction Management" became "Construction Support" (ADR 0062): the
+/// office answers questions that come up while others build (RFIs,
+/// submittals, site questions); it does not run construction.
+pub const RENAMED_WORK: &[(&str, &str)] = &[("Construction Management", "Construction Support")];
+
+/// The name a department or type of work goes by now (trimmed).
+pub fn current_work_name(name: &str) -> String {
+    let name = name.trim();
+    RENAMED_WORK
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(name))
+        .map(|(_, new)| (*new).to_string())
+        .unwrap_or_else(|| name.to_string())
+}
+
+/// Two department or type-of-work names mean the same thing (case and old
+/// names ignored).
+pub fn same_work(a: &str, b: &str) -> bool {
+    current_work_name(a).eq_ignore_ascii_case(&current_work_name(b))
+}
+
 /// One time entry as the planning suite sees it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskTime {
@@ -150,6 +267,17 @@ pub struct TaskTime {
     pub billable: bool,
     #[serde(flatten)]
     pub tag: WorkTag,
+    #[serde(default)]
+    pub note: String,
+    /// How it got its current figure.
+    #[serde(default)]
+    pub source: TimeSource,
+    /// How many times it was changed after it was first saved.
+    #[serde(default)]
+    pub changes: u32,
+    /// Still a draft (or sent back) and not billed: its owner may change it.
+    #[serde(default)]
+    pub open: bool,
 }
 
 /// One run of a timer, in milliseconds since the Unix epoch. `end` is empty
@@ -266,4 +394,20 @@ pub struct TimerOutcome {
 
 fn yes() -> bool {
     true
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+
+    #[test]
+    fn old_work_names_read_as_the_new_ones() {
+        assert_eq!(
+            current_work_name(" construction management "),
+            "Construction Support"
+        );
+        assert_eq!(current_work_name("Engineering"), "Engineering");
+        assert!(same_work("Construction Management", "construction support"));
+        assert!(!same_work("Drafting", "Engineering"));
+    }
 }

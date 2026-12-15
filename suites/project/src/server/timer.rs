@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 use ses_ports::fmt::{local_date, next_local_midnight};
 use ses_ports::{
     EditTimer, Endpoint, NewEdge, NodeRef, Op, Principal, SavedTime, Segment, SesError,
-    SesResult, StartTimer, StopTimer, TimerDto, TimerOutcome, now_ms, segments_elapsed,
+    SesResult, StartTimer, StopTimer, TimeSource, TimerDto, TimerOutcome, now_ms, segments_elapsed,
     spaces,
 };
 
@@ -200,6 +200,8 @@ impl ProjectService {
                 drawn: None,
                 updated_at: now,
                 tag: rec.tag.clone(),
+                source: TimeSource::Timer,
+                why: String::new(),
             };
             let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
             ops.push(entry.body_op(id)?);

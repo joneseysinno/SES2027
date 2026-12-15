@@ -1,16 +1,13 @@
 //! Wire types for the planning suite. The server and the desktop UI share them.
 
 use serde::{Deserialize, Deserializer, Serialize};
-use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary, TimerDto};
+use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary, TaskTime, TimerDto};
 
 /// Departments offered for a task. A template may use others (typed in);
-/// these are the ones the pickers suggest, in this order.
-pub const DEPARTMENTS: &[&str] = &[
-    "Office",
-    "Engineering",
-    "Drafting",
-    "Construction Management",
-];
+/// these are the ones the pickers suggest, in this order. "Construction
+/// Support" was "Construction Management" until 2026-12-15 (ADR 0062); the
+/// old name still reads as the new one (`ses_ports::current_work_name`).
+pub const DEPARTMENTS: &[&str] = &["Office", "Engineering", "Drafting", "Construction Support"];
 
 /// One stage of a job (Intake, Design, Drafting, Field ...). `key` is stable
 /// inside one template or plan; `name` is what people read.
@@ -134,7 +131,7 @@ impl TemplateBody {
 pub fn department_rank(d: &str) -> (usize, String) {
     let i = DEPARTMENTS
         .iter()
-        .position(|x| x.eq_ignore_ascii_case(d))
+        .position(|x| ses_ports::same_work(x, d))
         .unwrap_or(DEPARTMENTS.len());
     (i, d.to_ascii_lowercase())
 }
@@ -270,6 +267,11 @@ pub struct CardTime {
     /// First and last day with time on it, `YYYY-MM-DD`.
     pub first_day: Option<String>,
     pub last_day: Option<String>,
+    /// Every entry, newest day first: who, when, which step, how much, and
+    /// whether it came from a timer, was typed in, or was corrected. Open
+    /// entries can be corrected by the person who logged them.
+    #[serde(default)]
+    pub log: Vec<TaskTime>,
 }
 
 impl CardTime {

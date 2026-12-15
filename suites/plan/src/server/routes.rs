@@ -6,7 +6,7 @@ use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
 use serde::Deserialize;
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{NodeRef, Principal, SesError};
+use ses_ports::{CorrectTime, LogTime, NodeRef, Principal, SesError, TimeRevision};
 
 use super::PlanService;
 use crate::dto::*;
@@ -37,6 +37,12 @@ pub fn router(service: Arc<PlanService>) -> Router {
             "/tasks/{id}",
             axum::routing::patch(edit_task).delete(remove_task),
         )
+        .route("/tasks/{id}/time", post(log_time))
+        .route(
+            "/time/{id}",
+            axum::routing::put(correct_time).delete(remove_time),
+        )
+        .route("/time/{id}/history", get(time_history))
         .route("/my-work", get(my_work))
         .with_state(service)
 }
@@ -196,4 +202,39 @@ async fn remove_task(
 
 async fn my_work(State(s): S, Extension(p): Who) -> Result<Json<Vec<MyWorkItem>>, SesError> {
     blocking(s, move |svc| svc.my_work(&p)).await
+}
+
+async fn log_time(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<LogTime>,
+) -> Result<(StatusCode, Json<PlanDto>), SesError> {
+    let out = blocking_raw(s, move |svc| svc.log_time(&p, id, body)).await?;
+    Ok((StatusCode::CREATED, Json(out)))
+}
+
+async fn correct_time(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Json(body): Json<CorrectTime>,
+) -> Result<Json<PlanDto>, SesError> {
+    blocking(s, move |svc| svc.correct_time(&p, id, body)).await
+}
+
+async fn remove_time(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<PlanDto>, SesError> {
+    blocking(s, move |svc| svc.remove_time(&p, id)).await
+}
+
+async fn time_history(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Vec<TimeRevision>>, SesError> {
+    blocking(s, move |svc| svc.time_history(&p, id)).await
 }

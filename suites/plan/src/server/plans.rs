@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{
     Endpoint, NewEdge, NewWorkTask, NodeRef, Op, Principal, ProjectAccess, SesError,
-    SesResult, TaskTime, TimerDto, WorkTask, now_ms, spaces,
+    SesResult, TaskTime, TimerDto, WorkTask, current_work_name, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -327,7 +327,10 @@ impl PlanService {
         let mut leads: BTreeMap<String, NodeRef> = BTreeMap::new();
         for lead in &req.leads {
             self.work.ensure_member(p, project, lead.person)?;
-            leads.insert(lead.department.trim().to_ascii_lowercase(), lead.person);
+            leads.insert(
+                current_work_name(&lead.department).to_ascii_lowercase(),
+                lead.person,
+            );
         }
 
         // Phases: reuse one with the same name, else add it.
@@ -360,7 +363,9 @@ impl PlanService {
             .map(|t| NewWorkTask {
                 name: t.name.clone(),
                 description: t.description.clone(),
-                assignee: leads.get(&t.department.to_ascii_lowercase()).copied(),
+                assignee: leads
+                    .get(&current_work_name(&t.department).to_ascii_lowercase())
+                    .copied(),
             })
             .collect();
         let made = self.work.create_tasks(p, project, new_tasks)?;
@@ -886,7 +891,10 @@ pub(super) fn card_time(checklist: &[CheckItem], entries: &[&TaskTime]) -> CardT
             s.billable_minutes += e.minutes;
         }
         *people.entry(e.person).or_default() += e.minutes;
-        *rates.entry(e.tag.rate_class.clone()).or_default() += e.minutes;
+        // An old name for a type of work counts with its new one.
+        *rates
+            .entry(current_work_name(&e.tag.rate_class))
+            .or_default() += e.minutes;
         if out.first_day.as_deref().is_none_or(|d| e.date.as_str() < d) {
             out.first_day = Some(e.date.clone());
         }
@@ -910,5 +918,7 @@ pub(super) fn card_time(checklist: &[CheckItem], entries: &[&TaskTime]) -> CardT
     out.by_person.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     out.by_rate = rates.into_iter().collect();
     out.by_rate.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    out.log = entries.iter().map(|e| (*e).clone()).collect();
+    out.log.sort_by(|a, b| b.date.cmp(&a.date).then(b.entry.cmp(&a.entry)));
     out
 }

@@ -153,7 +153,7 @@ fn duplicates_are_independent() {
 
     let mut body = copy.body.clone();
     body.name = "Wood - big custom home".into();
-    body.tasks.retain(|t| t.department != "Construction Management");
+    body.tasks.retain(|t| t.department != "Construction Support");
     // Drop dependencies on the removed tasks, as the editor does.
     let keys: Vec<String> = body.tasks.iter().map(|t| t.key.clone()).collect();
     for t in body.tasks.iter_mut() {
@@ -211,7 +211,8 @@ fn a_template_becomes_a_scheduled_staffed_project() {
     for t in &plan.tasks {
         let want = match t.department.as_str() {
             "Drafting" => Some(drafter.person),
-            "Construction Management" => Some(field.person),
+            // The lead was picked under the old name; it still counts.
+            "Construction Support" => Some(field.person),
             "Engineering" => Some(eng.person),
             _ => None,
         };
@@ -658,4 +659,210 @@ fn a_member_wires_a_task_to_what_it_is_about_and_a_stranger_cannot() {
     let now = w.plan.plan(&eng, project).unwrap();
     assert!(now.tasks.iter().find(|t| t.id == after).unwrap().depends_on.contains(&before));
     let _ = second;
+}
+
+#[test]
+fn time_is_typed_in_corrected_and_its_history_kept() {
+    use ses_ports::{CorrectTime, LogTime, StartTimer, StopTimer, TimeSource, WorkTag};
+    let w = world();
+    let (eng, drafter, _, plan) = wood_job(&w);
+    let card = find(&plan, "Lateral design: shear walls, holdowns, diaphragms").clone();
+    let step = card.checklist[0].clone();
+
+    // A timer left running is saved, then corrected by hand.
+    w.project
+        .start_timer(
+            &eng,
+            StartTimer {
+                task: card.id,
+                tag: WorkTag {
+                    item: step.key.clone(),
+                    item_label: step.text.clone(),
+                    rate_class: "Engineering".into(),
+                },
+                billable: true,
+                note: String::new(),
+                offset_minutes: 0,
+            },
+        )
+        .unwrap();
+    w.project
+        .stop_timer(
+            &eng,
+            StopTimer {
+                minutes: Some(95),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let plan = w.plan.plan(&eng, plan.project.id).unwrap();
+    let c = plan.task(card.id).unwrap();
+    assert_eq!(c.time.log.len(), 1);
+    let saved = c.time.log[0].clone();
+    assert_eq!(
+        (saved.minutes, saved.source, saved.changes, saved.open),
+        (95, TimeSource::Timer, 0, true)
+    );
+
+    let plan = w
+        .plan
+        .correct_time(
+            &eng,
+            saved.entry,
+            CorrectTime {
+                minutes: Some(60),
+                why: "Left it running over lunch".into(),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let c = plan.task(card.id).unwrap();
+    assert_eq!(c.time.minutes, 60, "the totals follow the correction");
+    let fixed = &c.time.log[0];
+    assert_eq!(fixed.entry, saved.entry, "the same entry, not a new one");
+    assert_eq!(
+        (fixed.minutes, fixed.source, fixed.changes),
+        (60, TimeSource::Corrected, 1)
+    );
+
+    // The graph's history of the entry holds every figure, oldest first.
+    let history = w.plan.time_history(&eng, saved.entry).unwrap();
+    assert_eq!(
+        history.iter().map(|r| r.minutes).collect::<Vec<_>>(),
+        [95, 60]
+    );
+    assert_eq!(history[0].source, TimeSource::Timer);
+    assert_eq!(history[1].why, "Left it running over lunch");
+
+    // Someone else's time is not theirs to change.
+    assert!(matches!(
+        w.plan.correct_time(
+            &drafter,
+            saved.entry,
+            CorrectTime {
+                minutes: Some(5),
+                ..Default::default()
+            }
+        ),
+        Err(SesError::Forbidden(_))
+    ));
+    // Nonsense is refused.
+    assert!(
+        w.plan
+            .correct_time(
+                &eng,
+                saved.entry,
+                CorrectTime {
+                    minutes: Some(0),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+    );
+
+    // Time typed in by hand on the card as a whole.
+    let plan = w
+        .plan
+        .log_time(
+            &eng,
+            card.id,
+            LogTime {
+                date: "2026-12-01".into(),
+                minutes: 45,
+                billable: true,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let c = plan.task(card.id).unwrap();
+    assert_eq!(c.time.minutes, 105);
+    let typed = c.time.log.iter().find(|e| e.minutes == 45).unwrap().clone();
+    assert_eq!(typed.source, TimeSource::Typed);
+    assert_eq!(c.time.step("").map(|s| s.minutes), Some(45));
+
+    // ... moved onto a step, then removed.
+    let plan = w
+        .plan
+        .correct_time(
+            &eng,
+            typed.entry,
+            CorrectTime {
+                tag: Some(WorkTag {
+                    item: step.key.clone(),
+                    item_label: step.text.clone(),
+                    rate_class: "Engineering".into(),
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        plan.task(card.id)
+            .unwrap()
+            .time
+            .step(&step.key)
+            .map(|s| s.minutes),
+        Some(105)
+    );
+    let plan = w.plan.remove_time(&eng, typed.entry).unwrap();
+    assert_eq!(plan.task(card.id).unwrap().time.minutes, 60);
+}
+
+#[test]
+fn untouched_starters_follow_the_shipped_version_and_edited_ones_stay() {
+    use super::service::TemplateRec;
+    use super::store::{self, Persist};
+    let w = world();
+    let eng = person(&w, "Erin", &[Role::Engineer]);
+    // Make two stored starters look like an older release: the old
+    // department name and an old task, saved by the app and never touched.
+    let mut ids = Vec::new();
+    for key in ["residential-wood", "lift-plan"] {
+        let id = starter(&w, &eng, key).id;
+        let mut rec = TemplateRec::read(w.graph.as_ref(), id).unwrap().unwrap();
+        for t in rec.body.tasks.iter_mut() {
+            if t.department == "Construction Support" {
+                t.department = "Construction Management".into();
+            }
+        }
+        rec.body.tasks[0].name = "An older wording".into();
+        w.graph
+            .apply(store::template_ops(id, &rec).unwrap())
+            .unwrap();
+        ids.push(id);
+    }
+    // Someone edits the lift plan starter: from then on it is theirs.
+    let mut lift = starter(&w, &eng, "lift-plan");
+    lift.body.description = "Our own lift plan".into();
+    w.plan
+        .update_template(&eng, ids[1], lift.body.clone())
+        .unwrap();
+
+    assert!(w.plan.seed_starters().unwrap() > 0);
+    let wood = starter(&w, &eng, "residential-wood");
+    assert_eq!(
+        wood.body,
+        crate::starters::residential_wood(),
+        "untouched: brought up to date"
+    );
+    let lift = starter(&w, &eng, "lift-plan");
+    assert_eq!(
+        lift.body.description, "Our own lift plan",
+        "edited: left alone"
+    );
+    assert_eq!(lift.body.tasks[0].name, "An older wording");
+    // ... but its old department name reads as the new one.
+    assert!(
+        lift.body
+            .tasks
+            .iter()
+            .any(|t| t.department == "Construction Support")
+    );
+    assert!(
+        lift.body
+            .tasks
+            .iter()
+            .all(|t| t.department != "Construction Management")
+    );
+    assert_eq!(w.plan.seed_starters().unwrap(), 0, "nothing left to do");
 }

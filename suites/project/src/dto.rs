@@ -274,6 +274,9 @@ pub struct UpdateTimeEntry {
     /// A new rate for the entry; absent keeps the one it has.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rate_class: Option<String>,
+    /// Why it changed; kept with the new figure in the entry's history.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
 }
 
 fn yes() -> bool {

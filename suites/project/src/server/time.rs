@@ -2,7 +2,8 @@ use super::store::{Stored, refs};
 use std::collections::BTreeSet;
 
 use ses_ports::{
-    Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    CorrectTime, Endpoint, NewEdge, NodeRef, Op, Principal, SesError, SesResult, TaskTime,
+    TimeRevision, TimeSource, now_ms, spaces,
 };
 
 use crate::dto::*;
@@ -98,6 +99,8 @@ impl ProjectService {
             drawn: None,
             updated_at: now_ms(),
             tag: new.tag.cleaned(),
+            source: TimeSource::Typed,
+            why: String::new(),
         };
         let id = self.graph.alloc_node(spaces::TIME_ENTRY)?;
         self.graph.apply(vec![
@@ -177,6 +180,15 @@ impl ProjectService {
         if let Some(class) = &upd.rate_class {
             rec.tag.rate_class = class.trim().chars().take(60).collect();
         }
+        rec.source = TimeSource::Corrected;
+        rec.why = upd
+            .why
+            .as_deref()
+            .unwrap_or("")
+            .trim()
+            .chars()
+            .take(300)
+            .collect();
         rec.status = TimeStatus::Draft;
         rec.reject_reason = None;
         rec.updated_at = now_ms();
@@ -279,6 +291,92 @@ impl ProjectService {
             ),
         );
         self.time_dto(entry, &rec)
+    }
+
+    /// Correct one of the caller's own open entries from the plan page: the
+    /// figure, the day, or the step it is for. The entry keeps its node, so
+    /// the figure it had stays in the graph's history, and the project's
+    /// activity says what changed.
+    pub(super) fn correct_entry(
+        &self,
+        p: &Principal,
+        entry: NodeRef,
+        fix: CorrectTime,
+    ) -> SesResult<(NodeRef, TimeRec)> {
+        let _lock = self.graph.command();
+        let mut rec = self.load_entry(entry)?;
+        self.require_owner_and_editable(p, &rec)?;
+        let before = (rec.minutes, rec.date.clone());
+        if let Some(date) = fix.date {
+            validate_date(&date)?;
+            rec.date = date;
+        }
+        if let Some(m) = fix.minutes {
+            validate_minutes(m)?;
+            rec.minutes = m;
+        }
+        if let Some(tag) = fix.tag {
+            rec.tag = tag.cleaned();
+        }
+        self.check_day_total(rec.person, &rec.date, rec.minutes, Some(entry))?;
+        rec.source = TimeSource::Corrected;
+        rec.why = fix.why.trim().chars().take(300).collect();
+        rec.status = TimeStatus::Draft;
+        rec.reject_reason = None;
+        rec.updated_at = now_ms();
+        self.graph.apply(vec![rec.body_op(entry)?])?;
+        if before != (rec.minutes, rec.date.clone()) {
+            let why = if rec.why.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", rec.why)
+            };
+            self.note(
+                rec.project,
+                p.person,
+                &format!(
+                    "corrected time from {} ({}) to {} ({}){why}",
+                    format_minutes(before.0),
+                    before.1,
+                    format_minutes(rec.minutes),
+                    rec.date
+                ),
+            );
+        }
+        Ok((entry, rec))
+    }
+
+    /// Every figure the entry has had, oldest first. Anyone who can read
+    /// the project sees its history.
+    pub fn entry_history(&self, p: &Principal, entry: NodeRef) -> SesResult<Vec<TimeRevision>> {
+        let rec = self.load_entry(entry)?;
+        self.read_access(p, rec.project)?;
+        self.graph
+            .history(&entry)?
+            .iter()
+            .map(|b| super::store::time_revision(entry, b))
+            .collect()
+    }
+
+    pub(super) fn task_time(&self, entry: NodeRef, r: TimeRec) -> TaskTime {
+        let changes = self
+            .graph
+            .history(&entry)
+            .map(|h| h.len().saturating_sub(1) as u32)
+            .unwrap_or(0);
+        TaskTime {
+            entry,
+            task: r.task,
+            person: r.person,
+            date: r.date,
+            minutes: r.minutes,
+            billable: r.billable,
+            open: r.drawn.is_none() && matches!(r.status, TimeStatus::Draft | TimeStatus::Rejected),
+            tag: r.tag,
+            note: r.note,
+            source: r.source,
+            changes,
+        }
     }
 
     pub fn my_time(&self, p: &Principal) -> SesResult<Vec<TimeEntryDto>> {

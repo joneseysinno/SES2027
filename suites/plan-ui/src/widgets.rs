@@ -40,13 +40,17 @@ pub(crate) fn short_date(s: &str) -> String {
     }
 }
 
-/// A CSS modifier for a department's colour (`dept eng`).
+/// A CSS modifier for a department's colour (`dept eng`). An old name reads
+/// as its new one, so "Construction Management" cards keep their colour.
 pub(crate) fn dept_class(department: &str) -> &'static str {
-    match department.to_ascii_lowercase().as_str() {
+    match ses_ports::current_work_name(department)
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "office" => "d-office",
         "engineering" => "d-eng",
         "drafting" => "d-draft",
-        "construction management" => "d-cm",
+        "construction support" => "d-cs",
         _ => "d-other",
     }
 }

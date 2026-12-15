@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::{
     Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Record, SesError, SesResult, SpaceDecl,
-    Tag, spaces,
+    Tag, current_work_name, spaces,
 };
 
 use super::service::{ItemRec, PlanRec, TemplateRec};
@@ -182,14 +182,16 @@ impl ItemNode {
         ItemRec {
             task: Some(task),
             phase: self.phase,
-            department: self.department,
+            // Renamed departments and rates read as their new names (ADR 0062);
+            // the next save stores the new name.
+            department: current_work_name(&self.department),
             stage: self.stage,
             start: self.start,
             due: self.due,
             hours: self.hours,
             depends_on,
             checklist: self.checklist,
-            rate_class: self.rate_class,
+            rate_class: current_work_name(&self.rate_class),
             billable: self.billable,
             started_at: self.started_at,
             done_at: self.done_at,
@@ -255,7 +257,11 @@ pub(super) trait Persist: Sized {
 impl Persist for TemplateRec {
     const SPACE: SpaceDecl = spaces::PLAN_TEMPLATE;
     fn from_body(graph: &dyn Graph, id: NodeRef, body: &[u8]) -> SesResult<Self> {
-        let b: TemplateNode = decode(id, body)?;
+        let mut b: TemplateNode = decode(id, body)?;
+        for t in &mut b.body.tasks {
+            t.department = current_work_name(&t.department);
+            t.rate_class = current_work_name(&t.rate_class);
+        }
         Ok(TemplateRec {
             body: b.body,
             starter: b.starter,
