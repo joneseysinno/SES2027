@@ -1,50 +1,84 @@
 {
   "method": "wood.beam",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "input": {
     "asce7": "asce-7-22",
-    "bearing_in": 4.5,
     "depth_in": 16.0,
-    "floor_dead_psf": 15.0,
-    "floor_live_psf": 40.0,
-    "floor_trib_ft": 14.0,
     "glulam": "24F-V4",
     "grade": "No2",
     "grading": "visual",
     "incised": false,
-    "line_loads": [],
+    "kept": true,
+    "left": {
+      "length_in": 3.5,
+      "on": "jack_studs",
+      "species": "DougFirLarch",
+      "studs": 3.0
+    },
     "live_limit": 360.0,
+    "loads": [
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "psf",
+            "value": 15.0
+          },
+          {
+            "load": "live",
+            "unit": "psf",
+            "value": 40.0
+          }
+        ],
+        "label": "Floor",
+        "width_ft": 14.0
+      },
+      {
+        "cases": [
+          {
+            "load": "dead",
+            "unit": "lb",
+            "value": 1200.0
+          },
+          {
+            "load": "live",
+            "unit": "lb",
+            "value": 1600.0
+          },
+          {
+            "load": "snow",
+            "unit": "lb",
+            "value": 2000.0
+          }
+        ],
+        "label": "P1",
+        "x_ft": 8.0
+      }
+    ],
+    "max_depth_in": 0.0,
     "max_width_in": 0.0,
     "member": "scl",
     "msr": "2100f-1.8E",
     "nominal": "N2x12",
+    "opening_ft": 15.625,
     "plies": 3.0,
     "ply_width_in": 1.75,
-    "point_loads": [
-      {
-        "dead": 1200.0,
-        "label": "P1",
-        "live": 1600.0,
-        "roof_live": 0.0,
-        "snow": 2000.0,
-        "x_ft": 8.0
-      }
-    ],
     "repetitive": false,
-    "roof_dead_psf": 15.0,
-    "roof_live_psf": 20.0,
-    "roof_snow_psf": 30.0,
-    "roof_trib_ft": 0.0,
+    "right": {
+      "length_in": 3.5,
+      "on": "jack_studs",
+      "species": "Spf",
+      "studs": 0.0
+    },
+    "same_ends": true,
     "scl": "lvl-2.0e-2600",
     "self_weight": true,
-    "span_ft": 16.0,
+    "span_rule": "center_of_bearing",
     "species": "DougFirLarch",
-    "support": "df_studs",
     "timber": "6x12",
     "total_basis": "creep",
     "total_limit": 240.0,
     "unbraced_ft": 8.0,
-    "wall_plf": 0.0,
     "wet": false,
     "width_in": 3.5
   },
@@ -52,14 +86,43 @@
   "outcome": {
     "result": {
       "bearing": {
+        "combo": "D + L",
+        "end": "B",
         "fc_perp": 625.0,
         "fc_perp_beam": 750.0,
         "fc_perp_support": 625.0,
         "jacks": 2,
+        "on": "3 DF-L jack stud(s)",
         "provided_in": 4.5,
         "reaction": 7756.0,
         "required_in": 2.3637333333333332
       },
+      "bearings": [
+        {
+          "combo": "D + L",
+          "end": "A",
+          "fc_perp": 625.0,
+          "fc_perp_beam": 750.0,
+          "fc_perp_support": 625.0,
+          "jacks": 2,
+          "on": "3 DF-L jack stud(s)",
+          "provided_in": 4.5,
+          "reaction": 7756.0,
+          "required_in": 2.3637333333333332
+        },
+        {
+          "combo": "D + L",
+          "end": "B",
+          "fc_perp": 625.0,
+          "fc_perp_beam": 750.0,
+          "fc_perp_support": 625.0,
+          "jacks": 2,
+          "on": "3 DF-L jack stud(s)",
+          "provided_in": 4.5,
+          "reaction": 7756.0,
+          "required_in": 2.3637333333333332
+        }
+      ],
       "combos": [
         {
           "bending_ratio": 0.2929242731391498,
@@ -485,6 +548,23 @@
         "kcr": 1.5,
         "le_in": 197.76,
         "rb": 10.71445079237909
+      },
+      "geometry": {
+        "beam_length_ft": 16.375,
+        "bearing_in": [
+          4.5,
+          4.5
+        ],
+        "face_in": [
+          2.25,
+          2.25
+        ],
+        "opening_ft": 15.625,
+        "span_ft": 16.0,
+        "studs": [
+          3,
+          3
+        ]
       },
       "governing_combo": "D + L",
       "items": [
@@ -1653,15 +1733,28 @@
       ],
       "steps": [
         {
+          "cites": [
+            {
+              "code": "nds-2024",
+              "loc": "3.2.1",
+              "title": "Span of bending members"
+            }
+          ],
+          "formula": "L = opening + ℓb,A/2 + ℓb,B/2;  beam = opening + ℓb,A + ℓb,B",
+          "result": "L = 16.000 ft (centre to centre of bearing);  beam length = 16.375 ft (16' 4-1/2\")",
+          "subst": "opening = 15.62 ft;  ℓb,A = 3 × 1.5 = 4.50 in;  ℓb,B = 3 × 1.5 = 4.50 in",
+          "title": "Span and bearing"
+        },
+        {
           "formula": "A = b·d;  S = b·d²/6;  I = b·d³/12",
           "result": "A = 84.00 in², S = 224.0 in³, I = 1792.0 in⁴, self-weight 24.5 plf",
           "subst": "b = 5.250 in, d = 16.000 in",
           "title": "Section"
         },
         {
-          "formula": "w = trib × psf (+ wall, self-weight for dead)",
+          "formula": "w = LW × psf, or plf as entered (+ self-weight for dead)",
           "result": "D 235 plf, L 560 plf, S 0 plf, Lr 0 plf plus 0 partial and 1 point load(s), drawn on the elevation",
-          "subst": "D = 14×15 + 0×15 + 0 wall + 24.5 self;  L = 14×40;  S = 0×30;  Lr = 0×20",
+          "subst": "Floor: D 14×15, L 14×40;  self-weight D 24.5",
           "title": "Uniform loads by case"
         },
         {
@@ -1786,8 +1879,8 @@
             }
           ],
           "formula": "ℓb,req = R / (Fc⊥′ · b);  Fc⊥′ = Fc⊥·CM·Ct·Cb, Cb = 1 at a member end",
-          "result": "ℓb,req = 2.36 in ≤ 4.50 in provided;  2 jack stud(s) of 1.5 in each end",
-          "subst": "R = 7,756 lb;  Fc⊥′ beam = 750 psi, DF-L studs/plate = 625 psi",
+          "result": "A: R = 7,756 lb (D + L) → ℓb,req = 2.36 in ≤ 4.50 in provided, 2 jack stud(s) needed;  B: R = 7,756 lb (D + L) → ℓb,req = 2.36 in ≤ 4.50 in provided, 2 jack stud(s) needed",
+          "subst": "Fc⊥′ beam = 750 psi;  end A on 3 DF-L jack stud(s) = 625 psi;  end B on 3 DF-L jack stud(s) = 625 psi",
           "title": "Bearing"
         },
         {

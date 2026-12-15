@@ -459,6 +459,23 @@ pub struct SetAlternates {
     pub alternates: Vec<Value>,
 }
 
+/// The families a sheet's sizing table tries (ADR 0080), in order, each a
+/// value the method defines, with its revision. `set` is false while the
+/// sheet has never been given any (the screen then uses its defaults).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct TriesState {
+    pub tries: Vec<Value>,
+    #[serde(default)]
+    pub set: bool,
+    pub revision: u64,
+}
+
+/// Replace a sheet's tries, in order.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SetTries {
+    pub tries: Vec<Value>,
+}
+
 /// One sheet on a schedule.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ScheduleRowDto {

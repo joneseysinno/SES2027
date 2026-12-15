@@ -187,6 +187,17 @@ pub fn alternates(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/alternates")
 }
 
+/// The families a sheet's sizing table tries (GET), or replace them (PUT).
+pub fn tries(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/tries")
+}
+
+/// Replace a sheet's tries; refused (409) unless still at `revision`.
+pub async fn set_tries(api: &ApiClient, id: impl Display + Send, revision: u64, body: &SetTries) -> Result<TriesState, ApiError> {
+    let path = format!("{}?{}", tries(id), ses_ports::ExpectVersion::query(revision));
+    api.put(&path, body).await
+}
+
 /// A project's schedules: each sheet's choice and its alternates.
 pub fn schedule(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/schedule")

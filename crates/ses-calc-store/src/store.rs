@@ -15,6 +15,7 @@ use ses_ports::{
 };
 
 mod alternates;
+mod tries;
 mod legacy;
 mod record;
 mod sheets;
@@ -25,6 +26,11 @@ pub use sheets::{default_rule, rule_node};
 #[cfg(test)]
 pub(crate) fn offer_node_for_tests(calc: NodeRef) -> NodeRef {
     alternates::offer_node(calc)
+}
+
+#[cfg(test)]
+pub(crate) fn tries_node_for_tests(calc: NodeRef) -> NodeRef {
+    tries::tries_node(calc)
 }
 
 pub use legacy::converters;
@@ -479,6 +485,7 @@ impl CalcStore {
             }
         }
         self.offer_ops(id, &mut ops)?;
+        self.tries_ops(id, &mut ops)?;
         for edge in self.graph.edges_at(&id, None)? {
             ops.push(Op::Unlink(edge.id));
         }

@@ -139,92 +139,102 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             ));
         }
         "wood.beam" => {
-            use ses_wood::beam::{MemberKind, PointLoad, Support, TotalBasis, WoodBeamInput};
+            use ses_calc::loads::{CaseAmount, TypedLoad};
+            use ses_wood::beam::{BearsOn, EndSupport, MemberKind, TotalBasis, WoodBeamInput};
+            let rows = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
+                label: label.into(),
+                width_ft: width,
+                cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, unit)).collect(),
+                ..TypedLoad::default()
+            };
+            let studs = |n: f64, species| EndSupport { on: BearsOn::JackStuds, studs: n, species, ..EndSupport::default() };
+            let hard = |len: f64| EndSupport { on: BearsOn::Hard, length_in: len, ..EndSupport::default() };
+            // The 2026-12-12 default header: 7 ft floor, 14 ft roof, a wall.
+            let header_loads = || {
+                vec![
+                    rows("Floor", 7.0, "psf", &[("dead", 15.0), ("live", 40.0)]),
+                    rows("Roof", 14.0, "psf", &[("dead", 15.0), ("snow", 30.0), ("roof_live", 20.0)]),
+                    rows("Wall", 0.0, "plf", &[("dead", 100.0)]),
+                ]
+            };
+            let spf2 = studs(2.0, ses_wood::Species::Spf);
             // A 16 ft LVL floor girder with a post from the floor above,
-            // top edge braced only at the post (aj, 2026-12-12).
-            out.push(Case::new(
-                "lvl_girder_with_post",
-                to(WoodBeamInput {
-                    span_ft: 16.0,
-                    bearing_in: 4.5,
-                    support: Support::DfStuds,
-                    member: MemberKind::Scl,
-                    plies: 3.0,
-                    scl: "lvl-2.0e-2600".into(),
-                    ply_width_in: 1.75,
-                    depth_in: 16.0,
-                    unbraced_ft: 8.0,
-                    floor_trib_ft: 14.0,
-                    floor_dead_psf: 15.0,
-                    floor_live_psf: 40.0,
-                    roof_trib_ft: 0.0,
-                    wall_plf: 0.0,
-                    point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0, ..Default::default() }],
-                    total_basis: TotalBasis::Creep,
-                    ..WoodBeamInput::default()
-                }),
-            ));
+            // top edge braced only at the post (aj, 2026-12-12): 15'-7 1/2"
+            // opening on three DF-L jack studs each end.
+            let girder = |scl: &str| WoodBeamInput {
+                opening_ft: 16.0 - 4.5 / 12.0,
+                left: studs(3.0, ses_wood::Species::DougFirLarch),
+                member: MemberKind::Scl,
+                kept: true,
+                plies: 3.0,
+                scl: scl.into(),
+                ply_width_in: 1.75,
+                depth_in: 16.0,
+                unbraced_ft: 8.0,
+                loads: vec![
+                    rows("Floor", 14.0, "psf", &[("dead", 15.0), ("live", 40.0)]),
+                    TypedLoad { x_ft: Some(8.0), ..rows("P1", 0.0, "lb", &[("dead", 1200.0), ("live", 1600.0), ("snow", 2000.0)]) },
+                ],
+                total_basis: TotalBasis::Creep,
+                ..WoodBeamInput::default()
+            };
+            out.push(Case::new("lvl_girder_with_post", to(girder("lvl-2.0e-2600"))));
             // The same girder in each maker's LVL from the code library
             // (true E plus shear deflection), 2026-12-14.
             for (name, key) in [("microllam_girder_with_post", "wy-tj-9020-2024/Microllam-2.0E"), ("versalam_girder_with_post", "boise-esr-1040-2023/VL-2.0-3100")] {
-                out.push(Case::new(
-                    name,
-                    to(WoodBeamInput {
-                        span_ft: 16.0,
-                        bearing_in: 4.5,
-                        support: Support::DfStuds,
-                        member: MemberKind::Scl,
-                        plies: 3.0,
-                        scl: key.into(),
-                        ply_width_in: 1.75,
-                        depth_in: 16.0,
-                        unbraced_ft: 8.0,
-                        floor_trib_ft: 14.0,
-                        floor_dead_psf: 15.0,
-                        floor_live_psf: 40.0,
-                        roof_trib_ft: 0.0,
-                        wall_plf: 0.0,
-                        point_loads: vec![PointLoad { label: "P1".into(), x_ft: 8.0, dead: 1200.0, live: 1600.0, snow: 2000.0, roof_live: 0.0, ..Default::default() }],
-                        total_basis: TotalBasis::Creep,
-                        ..WoodBeamInput::default()
-                    }),
-                ));
+                out.push(Case::new(name, to(girder(key))));
             }
+            let header = |opening: f64| WoodBeamInput { opening_ft: opening, left: spf2.clone(), kept: true, loads: header_loads(), ..WoodBeamInput::default() };
             // A (3) 2x10 Southern Pine No.2 header (Table 4B, values by width).
             out.push(Case::new(
                 "southern_pine_header",
-                to(WoodBeamInput { species: ses_wood::Species::SouthernPine, nominal: ses_wood::Nominal::N2x10, plies: 3.0, span_ft: 8.0, ..WoodBeamInput::default() }),
+                to(WoodBeamInput { species: ses_wood::Species::SouthernPine, nominal: ses_wood::Nominal::N2x10, plies: 3.0, ..header(7.75) }),
             ));
             // A (2) 2x12 MSR 2400f-2.0E header (Table 4C).
             out.push(Case::new(
                 "msr_header",
-                to(WoodBeamInput { grading: ses_wood::lumber::Grading::Msr, msr: "2400f-2.0E".into(), span_ft: 9.0, ..WoodBeamInput::default() }),
+                to(WoodBeamInput { grading: ses_wood::lumber::Grading::Msr, msr: "2400f-2.0E".into(), ..header(8.75) }),
             ));
-            // A 6x12 DF-L No.1 beam (Table 4D beams and stringers), 12 ft.
+            // A 6x12 DF-L No.1 beam (Table 4D beams and stringers), 12 ft
+            // centre to centre on 3 in of steel or concrete.
             out.push(Case::new(
                 "timber_6x12_beam",
-                to(WoodBeamInput { member: MemberKind::Timber, timber: "6x12".into(), grade: ses_wood::Grade::No1, span_ft: 12.0, support: Support::Beam, ..WoodBeamInput::default() }),
+                to(WoodBeamInput { member: MemberKind::Timber, timber: "6x12".into(), grade: ses_wood::Grade::No1, left: hard(3.0), ..header(11.75) }),
             ));
             // A 20 ft glulam ridge under snow, wet service.
             out.push(Case::new(
                 "glulam_ridge_snow_wet",
                 to(WoodBeamInput {
-                    span_ft: 20.0,
-                    bearing_in: 5.5,
-                    support: Support::Beam,
+                    opening_ft: 20.0 - 5.5 / 12.0,
+                    left: hard(5.5),
                     member: MemberKind::Glulam,
+                    kept: true,
                     glulam: "24F-V4".into(),
                     width_in: 5.5,
                     depth_in: 16.5,
                     wet: true,
-                    floor_trib_ft: 0.0,
-                    roof_trib_ft: 16.0,
-                    roof_dead_psf: 15.0,
-                    roof_snow_psf: 35.0,
-                    roof_live_psf: 20.0,
-                    wall_plf: 0.0,
+                    loads: vec![rows("Roof", 16.0, "psf", &[("dead", 15.0), ("snow", 35.0), ("roof_live", 20.0)])],
                     live_limit: 240.0,
                     total_limit: 180.0,
+                    ..WoodBeamInput::default()
+                }),
+            ));
+            // A 6 ft door header beside a 4x6 post, and a hanger at the other
+            // end: the opening, the bearing and the length (2026-12-15).
+            out.push(Case::new(
+                "header_on_studs_and_hanger",
+                to(WoodBeamInput {
+                    opening_ft: 6.0,
+                    same_ends: false,
+                    left: EndSupport { on: BearsOn::JackStuds, studs: 0.0, ..EndSupport::default() },
+                    right: EndSupport { on: BearsOn::Hanger, length_in: 3.0, ..EndSupport::default() },
+                    kept: true,
+                    loads: {
+                        let mut l = header_loads();
+                        l.push(TypedLoad { from_ft: Some(1.0), to_ft: Some(3.0), ..rows("Deck ledger", 0.0, "plf", &[("dead", 60.0), ("live", 160.0)]) });
+                        l.push(rows("Wind", 0.0, "plf", &[("wind", 80.0)]));
+                        l
+                    },
                     ..WoodBeamInput::default()
                 }),
             ));

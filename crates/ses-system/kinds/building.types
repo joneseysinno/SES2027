@@ -2,7 +2,8 @@
 # an engineer checks it. A role names the kind that may play it and the
 # method that checks it; a role with no method is drawn and scheduled only.
 # `wall_stud` checks sawn studs and reads the stud's height. `wood.beam`
-# checks wood headers, ridges and beams (NDS); `beam` stays for rafters
+# checks wood headers, ridges and beams (NDS) and is fed the drawn span
+# as its clear opening (its bearing adds to that, ADR 0080); `beam` stays for rafters
 # and CFS headers. Wood kings, trimmers and posts are `wood.column` (NDS),
 # a concrete column `concrete.column` (ACI); CFS kings and trimmers stay on
 # the multi-material `column` aid. `cfs_stud` is
@@ -24,7 +25,7 @@ type roof/rafters
     feed /span_ft span
   role $ridge member/beam
     checked-by wood.beam
-    feed /span_ft span
+    feed /opening_ft span
   role $roof roof
     checked-by wood_diaphragm
 
@@ -35,7 +36,7 @@ type roof/porch
     feed /span_ft span
   role $beam member/beam
     checked-by wood.beam
-    feed /span_ft span
+    feed /opening_ft span
 
 type wall/wood-2x6-16
   name Wall, 2x6 @ 16
@@ -45,7 +46,7 @@ type wall/wood-2x6-16
     feed /height_ft size.z
   role $header member/beam/header
     checked-by wood.beam
-    feed /span_ft span
+    feed /opening_ft span
   role $king member/column/king
     checked-by wood.column
     feed /loads flow.force
@@ -89,7 +90,7 @@ type beam/engineered
   name Beam (GLB, LVL)
   role $beam member/beam
     checked-by wood.beam
-    feed /span_ft span
+    feed /opening_ft span
 
 type post-line
   name Post line
