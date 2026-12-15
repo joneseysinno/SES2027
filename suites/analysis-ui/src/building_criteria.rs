@@ -250,7 +250,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                 }
             }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::BUILDING_CRITERIA_ID.to_string(), title: "Sheet",
             if let Some(s) = sheet {
                 if !s.problems.is_empty() {
                     Banner { tone: Tone::Bad, message: s.problems.join(" ") }
