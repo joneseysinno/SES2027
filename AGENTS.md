@@ -144,7 +144,8 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  re-evaluate to their printed result (`ses-report` golden test). See
  [ADR 0046](docs/decisions/0046-one-report-audit-and-input-pictures.md).
  The audit print is a textbook (ADR 0069): a calculator's commentary is a
- `.book` file in `crates/ses-book/books/`; every step a sheet prints must be
+ `.book` file in `crates/ses-book/books/`; a sheet's results page is a
+ `ResultsPage` so the book shows beside it (ADR 0073); every step a sheet prints must be
  explained by a topic (`ses-report/tests/textbook.rs`). Cite only code
  provisions the library has and textbook chapters, never an unseen page
  number; mark an unconfirmed location `?`. See

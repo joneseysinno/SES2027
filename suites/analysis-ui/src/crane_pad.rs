@@ -17,7 +17,7 @@ use super::print::print_html;
 use super::ratios::crane_pad_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
 };
 
 /// The crane pad inputs as typed: each blank until entered. Same field
@@ -177,7 +177,9 @@ pub fn CranePadWorkbench(seed: Option<RunDto>) -> Element {
                 },
             }
         }
-        Page {
+        ResultsPage {
+            method: doc.method.clone(),
+            steps: doc.steps.clone(),
             title: "Results",
             commands: rsx! {
                 PrintCommand {

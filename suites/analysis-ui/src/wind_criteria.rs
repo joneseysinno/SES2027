@@ -91,7 +91,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                 }
             }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::WIND_BUILDING_ID.to_string(), title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Enter the building to see wind pressures." } },
                 Some(s) => rsx! {

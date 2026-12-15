@@ -22,7 +22,7 @@ use super::print::print_html;
 use super::ratios::wood_shearwall_ratios;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
 };
 
 const CSS: &str = r#"
@@ -388,7 +388,9 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                 }
             }
         }
-        Page {
+        ResultsPage {
+            method: doc.method.clone(),
+            steps: doc.steps.clone(),
             title: "Results",
             commands: rsx! {
                 PrintCommand {

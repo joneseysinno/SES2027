@@ -98,6 +98,59 @@ pub fn AnalysisCommands(
     }
 }
 
+/// The results page of a sheet, with a switch in its header between the
+/// sheet's results and its audit textbook (ADR 0073). The textbook shows
+/// each topic with this sheet's own steps worked under it, so the code and
+/// the math behind a number are one click away while working. It is the
+/// same page, not a third page beside inputs and results (rule 12).
+#[component]
+pub fn ResultsPage(
+    /// The method's id: the textbook's key.
+    method: String,
+    /// The sheet's worked steps, shown under the topic that explains each.
+    #[props(default)]
+    steps: Vec<WorkStep>,
+    #[props(default)] title: Option<String>,
+    #[props(default)] subtitle: Option<String>,
+    #[props(default)] center: Option<Element>,
+    #[props(default)] status: Option<Element>,
+    #[props(default)] commands: Option<Element>,
+    #[props(default)] notices: Option<Element>,
+    children: Element,
+) -> Element {
+    let mut book = use_signal(|| false);
+    let switch = rsx! {
+        div { class: "view-tabs",
+            button { class: if !book() { "on" } else { "" }, onclick: move |_| book.set(false), "Results" }
+            button {
+                class: if book() { "on" } else { "" },
+                title: "The code, theory and math behind this sheet, with this sheet's numbers",
+                onclick: move |_| book.set(true),
+                "Textbook"
+            }
+        }
+    };
+    let center = match center {
+        Some(c) => rsx! { {switch} {c} },
+        None => switch,
+    };
+    rsx! {
+        ses_ui::Page {
+            title: Some(title.unwrap_or_else(|| "Results".to_string())),
+            subtitle,
+            center,
+            status,
+            commands,
+            notices,
+            if book() {
+                super::textbook::SheetTextbook { method, steps }
+            } else {
+                {children}
+            }
+        }
+    }
+}
+
 /// Three view buttons for the results header center.
 #[component]
 pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
@@ -229,7 +282,7 @@ pub fn StepList(steps: Vec<WorkStep>) -> Element {
 }
 
 #[component]
-fn StepCard(index: usize, step: WorkStep, head: Option<String>) -> Element {
+pub(crate) fn StepCard(index: usize, step: WorkStep, head: Option<String>) -> Element {
     let s = step;
     let eq = equations_html(&s.formula, &s.subst, &s.result);
     let rc = recheck(&s.subst, &s.result);

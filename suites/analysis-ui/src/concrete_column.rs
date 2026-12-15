@@ -27,7 +27,7 @@ use super::print::print_html;
 use super::ratios::chips;
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, StepList, Verdict,
 };
 use super::wood_column::{area_and_point_tables, flow_text};
 
@@ -165,7 +165,9 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                 Banner { tone: Tone::Bad, message: e }
             }
         }
-        Page {
+        ResultsPage {
+            method: doc.method.clone(),
+            steps: doc.steps.clone(),
             title: "Results",
             commands: rsx! {
                 PrintCommand {
