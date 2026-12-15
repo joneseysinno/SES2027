@@ -3,13 +3,50 @@
 edition Utah IBC 2021
 key utah-ibc-2021
 title Utah amendments to the International Building Code, 2021
-scope section 1613.1.1 effective seismic weight snow; other Utah amendments outline later
+scope sections 1608.2.1 Utah ground snow loads and 1613.1.1 effective seismic weight snow; other Utah amendments outline later
 
 sym pf pf snow.flat_roof
 sym A A seismic.site_elevation_kft
 sym pws p[sE] seismic.snow_psf
+sym pg pg snow.ground
+sym zt z[t] snow.table_elevation
 
 ch 16 | Structural design
+sec 1608 | Snow loads
+sec 1608.2.1 | Utah ground snow loads ?
+  note ASCE 7 7.2 as amended for Utah: the jurisdictions of Table 7.2-9 use that table; other Utah locations use the Utah Snow Load Study (Bean, Maguire and Sun 2018), read from its USU map; struck by H.B. 65 (2026) ?
+tab 7.2-9 | Ground snow loads for selected locations in Utah ?
+  lookup city -> pg zt
+  row beaver | 35 5886
+  row brigham_city | 42 4423
+  row castle_dale | 32 5669
+  row coalville | 57 5581
+  row duchesne | 39 5508
+  row farmington | 35 4318
+  row fillmore | 30 5138
+  row heber_city | 60 5604
+  row junction | 27 6030
+  row kanab | 25 4964
+  row loa | 37 7060
+  row logan | 43 4531
+  row manila | 26 6368
+  row manti | 37 5620
+  row moab | 21 4029
+  row monticello | 67 7064
+  row morgan | 52 5062
+  row nephi | 39 5131
+  row ogden | 37 4334
+  row panguitch | 41 6630
+  row parowan | 32 6007
+  row price | 31 5558
+  row provo | 31 4541
+  row randolph | 50 6286
+  row richfield | 27 5338
+  row st_george | 21 2585
+  row salt_lake_city | 28 4239
+  row tooele | 35 5029
+  row vernal | 39 5384
+  note a tabulated load applies at and below the tabulated elevation zt, with a 100 ft tolerance; statutory requirements of the authority having jurisdiction are not included ?
 sec 1613 | Earthquake loads
 sec 1613.1.1 | Effective seismic weight ?
   expr pws = if(pf > 30, max(0.20 + 0.025*(A - 5), 0.20)*pf, 0)

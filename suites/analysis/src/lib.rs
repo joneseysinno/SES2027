@@ -86,8 +86,11 @@ pub mod kinds {
     /// survey (role `survey`) - everything it found (role `item`, many):
     /// site observations and terrain grids. One hyperedge per fill.
     pub const SURVEY_FOUND: &str = "survey.found";
+    /// site observation (role `observation`) - hazard grid (role `grid`):
+    /// the library grid a fetched number was read from (ADR 0071).
+    pub const OBSERVATION_READ: &str = "observation.read";
     /// story level (role `level`) - project (role `project`), attr
-    /// `order`: a level of the seismic sheet's story table (ADR 0072).
+    /// `order`: a level of the seismic sheet's story table (ADR 0074).
     pub const STORY_LEVEL: &str = "story.level";
     /// story item (role `item`) - story level (role `level`), attr `order`:
     /// the row's weight goes to that level.

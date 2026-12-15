@@ -83,6 +83,7 @@ const UNITS: &[(&str, Dim, f64)] = &[
     ("kip-in²", Dim::Rigidity, 4.448_221_615_260_5 * 0.000_645_16),
     ("kN·m²", Dim::Rigidity, 1.0),
     ("s", Dim::Time, 1.0),
+    ("h", Dim::Time, 3600.0),
     ("kips/in", Dim::LineLoad, 4.448_221_615_260_5 / 0.0254),
     ("lb/in", Dim::LineLoad, 0.004_448_221_615_260_5 / 0.0254),
     ("m/s", Dim::Speed, 1.0),

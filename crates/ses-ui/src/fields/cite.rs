@@ -40,6 +40,65 @@ impl Citation {
     }
 }
 
+/// A code table printed in an input's info part (IBC Table 601 beside the
+/// construction-type pick): text cells, the picked row or column marked.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct InfoTable {
+    /// `IBC 2024 Table 601`.
+    pub cite: String,
+    pub title: String,
+    /// Still carries aj's `?`: printed with a "verify" mark.
+    pub verify: bool,
+    pub head: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub mark_rows: Vec<usize>,
+    pub mark_col: Option<usize>,
+    /// Footnotes.
+    pub note: String,
+}
+
+#[component]
+pub(crate) fn InfoTables(tables: Vec<InfoTable>) -> Element {
+    rsx! {
+        for (n, t) in tables.into_iter().enumerate() {
+            div { key: "{n}", class: "eng-block eng-table",
+                h5 {
+                    "{t.cite}"
+                    if t.verify { em { class: "eng-verify", " verify ?" } }
+                }
+                p { class: "eng-table-title", "{t.title}" }
+                div { class: "eng-table-scroll",
+                    table {
+                        thead {
+                            tr {
+                                for (j, h) in t.head.iter().enumerate() {
+                                    th { key: "{j}", class: if t.mark_col == Some(j) { "on" } else { "" }, "{h}" }
+                                }
+                            }
+                        }
+                        tbody {
+                            for (i, r) in t.rows.iter().enumerate() {
+                                tr { key: "{i}", class: if t.mark_rows.contains(&i) { "on" } else { "" },
+                                    for (j, c) in r.iter().enumerate() {
+                                        if j == 0 {
+                                            th { key: "{j}", scope: "row", "{c}" }
+                                        } else {
+                                            td { key: "{j}", class: if t.mark_col == Some(j) { "on" } else { "" }, "{c}" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if !t.note.is_empty() {
+                    p { class: "eng-table-note", "{t.note}" }
+                }
+            }
+        }
+    }
+}
+
 /// Shared info body: summary, restrictions, and citations. Empty blocks are omitted.
 #[component]
 pub(crate) fn EngineerInfoBody(

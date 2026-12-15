@@ -1,4 +1,4 @@
-//! The seismic sheet's story table on the graph (ADR 0072).
+//! The seismic sheet's story table on the graph (ADR 0074).
 //!
 //! A level is a node of its project (`story.level`), a row is a node of its
 //! level (`story.at`), and the component a row weighs is a link to the

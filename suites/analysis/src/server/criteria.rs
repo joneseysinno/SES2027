@@ -1136,7 +1136,7 @@ pub(crate) fn value_ops(
             let topo = ses_criteria::site_data::topo(criteria, &survey, frame);
             let proposals = ses_criteria::site_data::proposals(criteria, &survey, topo.as_ref());
             for w in &mut wanted {
-                if let Some(p) = proposals.iter().find(|p| p.key == w.key && p.accepted) {
+                if let Some(p) = proposals.iter().find(|p| p.key == w.key && p.accepted && !p.reference_only) {
                     w.from = super::site_data::evidence(&p.key, &nodes);
                     w.source = p.source.clone();
                 }

@@ -1,4 +1,4 @@
-# 0072 The seismic sheet takes W from a story table of components × areas
+# 0074 The seismic sheet takes W from a story table of components × areas
 
 Status: Proposed 2026-12-15
 

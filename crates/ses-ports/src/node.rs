@@ -311,9 +311,16 @@ pub mod spaces {
     // not. `book.verifies` (mark, topic, by). Allocated.
     pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
 
-    // (65 is hazard_grid, PR 86; 66 is snow_roof, PR 88.)
+    // A published hazard grid kept in the library so a site can be read
+    // offline (ADR 0071): the Utah Snow Load Study's ground snow loads,
+    // downloaded once from USU. Found by its dataset key (tag 16). A site
+    // observation read from it has an `observation.read` edge to it.
+    // Allocated.
+    pub const HAZARD_GRID: SpaceDecl = SpaceDecl::new(65, "hazard_grid");
 
-    // The seismic sheet's story table (ADR 0072): one node per level of a
+    // (66 is snow_roof, PR 88.)
+
+    // The seismic sheet's story table (ADR 0074): one node per level of a
     // project (name, height above the base), content-addressed by
     // (project, level id). `story.level` (level, project), attr `order`.
     pub const STORY_LEVEL: SpaceDecl = SpaceDecl::new(67, "story_level");

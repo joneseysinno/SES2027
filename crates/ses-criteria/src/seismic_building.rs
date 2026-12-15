@@ -7,7 +7,7 @@
 //! criteria surface loads. This sheet does not declare a wall or a floor
 //! of its own.
 //!
-//! Or, with `weight_from: stories` (ADR 0072), from the story table: levels
+//! Or, with `weight_from: stories` (ADR 0074), from the story table: levels
 //! with their height above the base, and under each, Building loads
 //! components times the area typed for that level, each component's psf
 //! being its dead load plus the 12.7.2 shares for its kind.
