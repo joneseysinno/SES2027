@@ -1,4 +1,4 @@
-# 0073 Wind C&C on its own sheet; every wind pressure acts on its parts
+# 0074 Wind C&C on its own sheet; every wind pressure acts on its parts
 
 Status: Proposed 2026-12-15
 Context: aj, 2026-12-15: "C&C needs its separate sheet as it is quite
