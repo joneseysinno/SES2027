@@ -18,7 +18,8 @@ use minicbor::{Decode, Encode};
 use serde::Deserialize;
 use ses_criteria::site_data::{self, Observation, Survey};
 use ses_criteria::topo::{FT_PER_M, TerrainGrid};
-use ses_ports::{Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, spaces};
+use ses_criteria::utah_snow::{self, SnowGrid};
+use ses_ports::{Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Record, SesError, SesResult, Tag, spaces};
 
 use super::seismic::{HttpGet, geocode};
 use crate::kinds;
@@ -547,6 +548,101 @@ impl From<GridRec> for TerrainGrid {
     }
 }
 
+/// The Utah Snow Load Study grid as kept in the library (space
+/// `hazard_grid`): coordinates as f64 and values as f32, little-endian.
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub(crate) struct SnowGridRec {
+    /// Dataset key (`usu-utah-snow-2018`), also the tag it is found by.
+    #[n(0)]
+    key: String,
+    /// Where it was downloaded from.
+    #[n(1)]
+    source_url: String,
+    /// The publisher's "last updated" date.
+    #[n(2)]
+    dataset_date: String,
+    #[n(3)]
+    fetched_at_ms: i64,
+    #[n(4)]
+    #[cbor(with = "minicbor::bytes")]
+    lats: Vec<u8>,
+    #[n(5)]
+    #[cbor(with = "minicbor::bytes")]
+    lons: Vec<u8>,
+    /// Ground snow load, psf.
+    #[n(6)]
+    #[cbor(with = "minicbor::bytes")]
+    psf: Vec<u8>,
+    /// Grid cell elevation, m.
+    #[n(7)]
+    #[cbor(with = "minicbor::bytes")]
+    elev_m: Vec<u8>,
+}
+
+/// Tag numbers of `hazard_grid` (forever, like CBOR fields).
+const TAG_DATASET: u32 = Tag::FIRST_KEY;
+
+impl Record for SnowGridRec {
+    fn tags(&self) -> Vec<Tag> {
+        vec![Tag::text(TAG_DATASET, &self.key)]
+    }
+}
+
+impl SnowGridRec {
+    fn new(g: &SnowGrid, now_ms: i64) -> Self {
+        Self {
+            key: utah_snow::DATASET_KEY.into(),
+            source_url: utah_snow::SNOW_URL.into(),
+            dataset_date: utah_snow::DATASET_DATE.into(),
+            fetched_at_ms: now_ms,
+            lats: g.lats.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            lons: g.lons.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            psf: g.psf.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            elev_m: g.elev_m.iter().flat_map(|v| v.to_le_bytes()).collect(),
+        }
+    }
+
+    fn grid(&self) -> Result<SnowGrid, String> {
+        let f64s = |b: &[u8]| b.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect::<Vec<_>>();
+        let f32s = |b: &[u8]| b.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect::<Vec<_>>();
+        let g = SnowGrid { lats: f64s(&self.lats), lons: f64s(&self.lons), psf: f32s(&self.psf), elev_m: f32s(&self.elev_m) };
+        let n = g.lats.len() * g.lons.len();
+        if g.lats.len() < 2 || g.lons.len() < 2 || g.psf.len() != n || !(g.elev_m.is_empty() || g.elev_m.len() == n) {
+            return Err("the stored snow grid is damaged".into());
+        }
+        Ok(g)
+    }
+}
+
+/// The stored Utah snow grid, if this install has downloaded it.
+pub(crate) fn stored_snow_grid(graph: &dyn Graph) -> SesResult<Option<(SnowGrid, NodeRef)>> {
+    for node in graph.find_tag(spaces::HAZARD_GRID, Tag::text(TAG_DATASET, utah_snow::DATASET_KEY))? {
+        if let Some(rec) = graph.get_record::<SnowGridRec>(&node)?
+            && rec.key == utah_snow::DATASET_KEY
+        {
+            return rec.grid().map(|g| Some((g, node))).map_err(SesError::Internal);
+        }
+    }
+    Ok(None)
+}
+
+/// Download the published grid (two files, about 26 MB together).
+pub(crate) fn download_snow_grid(http: &dyn HttpGet) -> Result<SnowGrid, String> {
+    let text = |url: &str| -> Result<String, String> {
+        let b = http.get_bytes(url).map_err(|e| format!("{url}: {e}"))?;
+        String::from_utf8(b).map_err(|_| format!("{url}: not text"))
+    };
+    let snow = text(utah_snow::SNOW_URL)?;
+    let elev = text(utah_snow::ELEV_URL)?;
+    SnowGrid::from_usu_json(&snow, Some(&elev))
+}
+
+/// Ops that keep a downloaded grid in the library.
+pub(crate) fn snow_grid_ops(graph: &dyn Graph, g: &SnowGrid, now_ms: i64) -> SesResult<(Vec<Op>, NodeRef)> {
+    let node = graph.alloc_node(spaces::HAZARD_GRID)?;
+    Ok((vec![Op::put_record(node, &SnowGridRec::new(g, now_ms))?], node))
+}
+
 /// The project's current survey node.
 pub(crate) fn survey_node(graph: &dyn Graph, project: &NodeRef) -> SesResult<Option<NodeRef>> {
     Ok(graph.follow(project, kinds::SITE_SURVEY, "survey")?)
@@ -594,7 +690,8 @@ pub(crate) fn load(graph: &dyn Graph, project: &NodeRef) -> SesResult<Option<(Su
 }
 
 /// Ops that make `survey` the project's current one, removing the last.
-pub(crate) fn save_ops(graph: &dyn Graph, project: NodeRef, survey: &Survey) -> SesResult<Vec<Op>> {
+/// `grid` is the library grid the snow observations were read from.
+pub(crate) fn save_ops(graph: &dyn Graph, project: NodeRef, survey: &Survey, grid: Option<NodeRef>) -> SesResult<Vec<Op>> {
     let mut ops = Vec::new();
     if let Some(old) = survey_node(graph, &project)? {
         let mut gone = vec![old];
@@ -633,6 +730,14 @@ pub(crate) fn save_ops(graph: &dyn Graph, project: NodeRef, survey: &Survey) -> 
             n,
             &ObservationRec { key: o.key.clone(), value: o.value, unit: o.unit.clone(), service: o.service.clone(), url: o.url.clone() },
         )?);
+        if let Some(g) = grid
+            && o.key.starts_with(site_data::SNOW_PG)
+        {
+            ops.push(Op::Link(NewEdge::new(
+                kinds::OBSERVATION_READ,
+                vec![Endpoint::new("observation", n), Endpoint::new("grid", g)],
+            )));
+        }
         found.push(Endpoint::new("item", n));
     }
     for g in &survey.grids {
@@ -725,10 +830,26 @@ impl super::AnalysisService {
         let at = Where { address: req.address, latitude: req.latitude, longitude: req.longitude };
         // The services are slow (terrain images take seconds): fetch
         // before taking the write lock.
-        let survey = fetch(self.http.as_ref(), &at, ses_ports::now_ms())?;
+        let now = ses_ports::now_ms();
+        let mut survey = fetch(self.http.as_ref(), &at, now)?;
+        // Utah ground snow load (ADR 0071): read offline from the study's
+        // grid, downloaded into the library the first time it is needed.
+        let mut snow_grid = None;
+        if utah_snow::in_utah(survey.lat, survey.lon) {
+            match self.utah_snow_grid(now) {
+                Ok((g, node)) => match g.read(survey.lat, survey.lon) {
+                    Some(r) => {
+                        survey.observations.extend(utah_snow::observations(&r));
+                        snow_grid = Some(node);
+                    }
+                    None => survey.problems.push("Ground snow load (Utah Snow Load Study): the site is outside the grid.".into()),
+                },
+                Err(e) => survey.problems.push(format!("Ground snow load (Utah Snow Load Study): {e}")),
+            }
+        }
         {
             let _lock = self.graph.command();
-            let ops = save_ops(self.graph.as_ref(), project, &survey)?;
+            let ops = save_ops(self.graph.as_ref(), project, &survey, snow_grid)?;
             self.graph.apply(ops)?;
         }
         let version = survey_node(self.graph.as_ref(), &project)?
@@ -737,5 +858,22 @@ impl super::AnalysisService {
             .unwrap_or(0);
         self.changes.changed(&crate::keys::site_data(project), version);
         self.site_data(p, project, q)
+    }
+
+    /// The library's Utah snow grid, downloaded and kept on first use.
+    fn utah_snow_grid(&self, now_ms: i64) -> Result<(SnowGrid, NodeRef), String> {
+        if let Some(found) = stored_snow_grid(self.graph.as_ref()).map_err(|e| e.to_string())? {
+            return Ok(found);
+        }
+        // Slow (two large files): fetch before the write lock.
+        let g = download_snow_grid(self.http.as_ref())?;
+        let _lock = self.graph.command();
+        // Another fill may have stored it while this one downloaded.
+        if let Some(found) = stored_snow_grid(self.graph.as_ref()).map_err(|e| e.to_string())? {
+            return Ok(found);
+        }
+        let (ops, node) = snow_grid_ops(self.graph.as_ref(), &g, now_ms).map_err(|e| e.to_string())?;
+        self.graph.apply(ops).map_err(|e| e.to_string())?;
+        Ok((g, node))
     }
 }

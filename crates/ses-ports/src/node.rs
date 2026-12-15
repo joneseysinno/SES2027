@@ -309,8 +309,14 @@ pub mod spaces {
     // A person's verification mark on one point of a topic (a cited
     // source, the derivation, the worked example): who, when, agree or
     // not. `book.verifies` (mark, topic, by). Allocated.
-    // Next free id: 65.
     pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
+
+    // A published hazard grid kept in the library so a site can be read
+    // offline (ADR 0071): the Utah Snow Load Study's ground snow loads,
+    // downloaded once from USU. Found by its dataset key (tag 16). A site
+    // observation read from it has an `observation.read` edge to it.
+    // Allocated. Next free id: 66.
+    pub const HAZARD_GRID: SpaceDecl = SpaceDecl::new(65, "hazard_grid");
 }
 
 #[cfg(test)]

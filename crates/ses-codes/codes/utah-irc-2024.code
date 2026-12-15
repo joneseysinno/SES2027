@@ -1,0 +1,46 @@
+# Utah amendments to the IRC 2024 (Utah Code 15A-3-202 as amended by
+# H.B. 65, 2026, effective 2026-07-01). Numbers and paraphrased titles only;
+# `?` until checked against the statute.
+edition Utah IRC 2024
+key utah-irc-2024
+title Utah amendments to the International Residential Code, 2024
+scope section R301.6 and Table R301.2(3) Utah snow loads; other Utah amendments outline later
+
+sym pg pg snow.ground
+sym zt z[t] snow.table_elevation
+
+ch 3 | Building planning
+sec R301.6 | Utah snow loads ?
+  note the jurisdictions of Table R301.2(3) use that table; other Utah locations use the Utah Snow Load Study (Bean, Maguire and Sun 2018), read from its USU map ?
+tab R301.2(3) | Ground snow loads for selected locations in Utah ?
+  lookup city -> pg zt
+  row beaver | 35 5886
+  row brigham_city | 42 4423
+  row castle_dale | 32 5669
+  row coalville | 57 5581
+  row duchesne | 39 5508
+  row farmington | 35 4318
+  row fillmore | 30 5138
+  row heber_city | 60 5604
+  row junction | 27 6030
+  row kanab | 25 4964
+  row loa | 37 7060
+  row logan | 43 4531
+  row manila | 26 6368
+  row manti | 37 5620
+  row moab | 21 4029
+  row monticello | 67 7064
+  row morgan | 52 5062
+  row nephi | 39 5131
+  row ogden | 37 4334
+  row panguitch | 41 6630
+  row parowan | 32 6007
+  row price | 31 5558
+  row provo | 31 4541
+  row randolph | 50 6286
+  row richfield | 27 5338
+  row st_george | 21 2585
+  row salt_lake_city | 28 4239
+  row tooele | 35 5029
+  row vernal | 39 5384
+  note a tabulated load applies at and below the tabulated elevation zt, with a 100 ft tolerance; statutory requirements of the authority having jurisdiction are not included ?
