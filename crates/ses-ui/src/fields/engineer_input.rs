@@ -34,7 +34,7 @@
 
 use dioxus::prelude::*;
 
-use super::cite::{Citation, EngineerInfoBody};
+use super::cite::{Citation, EngineerInfoBody, InfoTable, InfoTables};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
 use crate::expr::{evaluate, format_number};
 
@@ -235,6 +235,9 @@ pub fn EngineerInput(
     #[props(default)] summary: String,
     #[props(default)] restrictions: String,
     #[props(default)] refs: Vec<Citation>,
+    /// Code tables printed in the info part, after the citations.
+    #[props(default)]
+    tables: Vec<InfoTable>,
     /// Where the value is used (steps, checks, clauses, pictures). When
     /// given, a graph button beside the info button shows it.
     #[props(default)]
@@ -628,6 +631,7 @@ pub fn EngineerInput(
     let has_info = !summary.is_empty()
         || !restrictions.is_empty()
         || !refs.is_empty()
+        || !tables.is_empty()
         || is_locked
         || has_about;
     let has_graph = usage.is_some() || uses.is_some();
@@ -639,8 +643,11 @@ pub fn EngineerInput(
     };
     // A dropdown whose only information is what its options mean shows
     // just that list (no "no additional information" line above it).
-    let only_choices =
-        has_about && summary.is_empty() && restrictions.is_empty() && refs.is_empty();
+    let only_choices = has_about
+        && summary.is_empty()
+        && restrictions.is_empty()
+        && refs.is_empty()
+        && tables.is_empty();
     rsx! {
         div { class: if multiline { "eng multiline" } else { "eng" },
             div { class: "eng-head",
@@ -671,6 +678,9 @@ pub fn EngineerInput(
                     }
                     if !only_choices {
                         EngineerInfoBody { summary, restrictions, refs }
+                    }
+                    if !tables.is_empty() {
+                        InfoTables { tables }
                     }
                     if !about_list.is_empty() {
                         div { class: "eng-block",

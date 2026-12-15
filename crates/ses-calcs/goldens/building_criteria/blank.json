@@ -1,6 +1,6 @@
 {
   "method": "building_criteria",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {
@@ -179,14 +179,14 @@
                 "edition": "IBC 2024",
                 "key": "ibc-2024",
                 "loc": "Table 601",
-                "verify": false
+                "verify": true
               },
               "concept": null,
               "key": "building/construction_type",
-              "label": "Construction type",
+              "label": "Fire-resistance construction type (IBC Ch. 6)",
               "source": "default",
               "symbol": "",
-              "text": "V-B",
+              "text": "V-B (unprotected, no rating)",
               "unit": "",
               "value": null
             },

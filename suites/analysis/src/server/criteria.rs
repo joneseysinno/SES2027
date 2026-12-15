@@ -1034,7 +1034,7 @@ fn save_building(
                 (None, None) => {}
             }
         }
-        // Typed roofs follow their parts (ADR 0072).
+        // Typed roofs follow their parts (ADR 0073).
         for (roof, mark) in roof_follows {
             if let Some(part) = node_of(mark) {
                 ops.push(Op::Link(NewEdge::new(
@@ -1222,7 +1222,7 @@ pub(crate) fn value_ops(
             let topo = ses_criteria::site_data::topo(criteria, &survey, frame);
             let proposals = ses_criteria::site_data::proposals(criteria, &survey, topo.as_ref());
             for w in &mut wanted {
-                if let Some(p) = proposals.iter().find(|p| p.key == w.key && p.accepted) {
+                if let Some(p) = proposals.iter().find(|p| p.key == w.key && p.accepted && !p.reference_only) {
                     w.from = super::site_data::evidence(&p.key, &nodes);
                     w.source = p.source.clone();
                 }

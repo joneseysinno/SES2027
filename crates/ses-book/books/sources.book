@@ -14,3 +14,6 @@ source breyer7 | Design of Wood Structures, ASD/LRFD, 7th edition | Donald E. Br
 
 source mccormac | Design of Reinforced Concrete | Jack C. McCormac (with Russell H. Brown in later editions)
   Edition not recorded yet: write it here when the office copy is checked.
+
+source usu2018 | The Utah Snow Load Study (USU CEE Faculty Publications, Paper 3589, 2018) | Brennan Bean, Marc Maguire, Yan Sun
+  The study behind Utah's ground snow loads: station data, PRISM-based mapping of the 50-year load on a 3,350 ft grid, and the USU / SEAU map (usu.edu/utahsnowload, dataset of 2018-04-03) that reads it. Cited by the Utah IRC amendment R301.6 and, until 2026-07-01, the Utah IBC amendment 1608.2.1.

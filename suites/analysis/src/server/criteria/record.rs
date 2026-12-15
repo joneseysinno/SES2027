@@ -167,7 +167,7 @@ impl SurfaceBody {
     }
 }
 
-/// A roof of the roof snow sheet (ADR 0072): numbered fields, no names of
+/// A roof of the roof snow sheet (ADR 0073): numbered fields, no names of
 /// relationships. Its criteria is the `criteria.roof` edge; the building
 /// part it follows is the `roof.follows` edge.
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]

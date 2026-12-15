@@ -2,6 +2,7 @@
 # paraphrased titles only; `?` until checked against the statute.
 edition Utah IBC 2024
 key utah-ibc-2024
+supersedes Utah IBC 2021
 title Utah amendments to the International Building Code, 2024
 scope section 1613.1.1 effective seismic weight snow; other Utah amendments outline later
 
@@ -9,7 +10,11 @@ sym pf pf snow.flat_roof
 sym A A seismic.site_elevation_kft
 sym pws p[sE] seismic.snow_psf
 
+gone sec 1608.2.1 | Utah ground snow loads struck by H.B. 65 (2026): pg is the risk-targeted ASCE 7-22 value (ASCE Hazard Tool) ?
+gone tab 7.2-9 | Utah table of selected jurisdictions struck from the IBC by H.B. 65 (2026); the same table stays in the IRC (Table R301.2(3)) ?
+
 ch 16 | Structural design
+sec 1608 | Snow loads
 sec 1613 | Earthquake loads
 sec 1613.1.1 | Effective seismic weight ?
   expr pws = if(pf > 45, max(0.15 + 0.016*(A - 5), 0.15)*pf, 0)

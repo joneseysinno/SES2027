@@ -51,7 +51,7 @@ pub mod kinds {
     /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
     /// criteria (role `criteria`) - roof (role `roof`), attr `order`: a
-    /// roof typed on the roof snow sheet (ADR 0072).
+    /// roof typed on the roof snow sheet (ADR 0073).
     pub const ROOF: &str = "criteria.roof";
     /// roof (role `roof`) - building part (role `part`): the drawn part a
     /// typed roof follows; what the roof leaves blank is read from it.
@@ -92,6 +92,9 @@ pub mod kinds {
     /// survey (role `survey`) - everything it found (role `item`, many):
     /// site observations and terrain grids. One hyperedge per fill.
     pub const SURVEY_FOUND: &str = "survey.found";
+    /// site observation (role `observation`) - hazard grid (role `grid`):
+    /// the library grid a fetched number was read from (ADR 0071).
+    pub const OBSERVATION_READ: &str = "observation.read";
     /// Runs (calc nodes) and what they read: see `ses_calc_store::kinds`.
     pub use ses_calc_store::kinds::{ABOUT, HISTORY, INPUT, LEGACY_USED as USED};
 }

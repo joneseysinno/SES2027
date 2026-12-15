@@ -5,7 +5,7 @@
 //! edition in the code library ([`Frame::eval`]); this module only decides
 //! which case applies and draws the snow at its depth on a section.
 //!
-//! The roofs (ADR 0072) are the engineer's [`SnowRoof`]s, typed on the
+//! The roofs (ADR 0073) are the engineer's [`SnowRoof`]s, typed on the
 //! sheet, plus every roof drawn in Drafting that no typed roof follows. A
 //! typed roof may follow a drawn building part: what it leaves blank
 //! (slope, shape, eave to ridge, overhang) is read from the drawing, so as
@@ -206,7 +206,7 @@ impl RoofSurface {
     }
 }
 
-/// One roof as the engineer typed it (ADR 0072). Blank numbers are read
+/// One roof as the engineer typed it (ADR 0073). Blank numbers are read
 /// from the building part it follows, or take a plain default.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SnowRoof {

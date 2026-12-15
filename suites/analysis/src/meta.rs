@@ -22,6 +22,7 @@ const SPACES: &[SpaceDecl] = &[
     spaces::SITE_SURVEY,
     spaces::SITE_OBSERVATION,
     spaces::TERRAIN_GRID,
+    spaces::HAZARD_GRID,
     spaces::FRAMING_SYSTEM,
 ];
 

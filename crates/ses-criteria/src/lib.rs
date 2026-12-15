@@ -17,6 +17,7 @@ pub mod soil;
 pub mod topo;
 pub mod values;
 pub mod uses;
+pub mod utah_snow;
 
 pub use combinations::{
     CombinedEffects, Combination, CombinationSet, ComboOptions, TransientCase, apply_all,

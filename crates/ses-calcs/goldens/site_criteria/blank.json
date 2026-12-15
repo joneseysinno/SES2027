@@ -1,6 +1,6 @@
 {
   "method": "site_criteria",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "input": {
     "adoption": "ibc2024",
     "building": {

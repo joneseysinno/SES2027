@@ -11,7 +11,10 @@ pub const ID: &str = "design_criteria";
 /// 4 (2026-12-05): seismic weight table as psf × area per part, with engineer-added components.
 /// 5 (2026-12-14): Building criteria (ADR 0047); Ω0 takes Table 12.2-1
 /// footnote g when every diaphragm is flexible (wood default: 3 -> 2.5).
-pub const VERSION: u32 = 5;
+/// 6 (2026-12-15): "Construction type" reads "Fire-resistance construction
+/// type (IBC Ch. 6)" and is a row of IBC Table 601 in the code library
+/// (ADR 0072); labels and verify marks change, no numbers.
+pub const VERSION: u32 = 6;
 
 pub const SITE_ID: &str = "site_criteria";
 pub const SEISMIC_ID: &str = "seismic_criteria";
@@ -541,7 +544,7 @@ pub struct DesignCriteria {
     pub snow: SnowCriteria,
     #[serde(default)]
     pub surfaces: Vec<BuildingSurface>,
-    /// Roofs typed on the roof snow sheet (ADR 0072), each its own node.
+    /// Roofs typed on the roof snow sheet (ADR 0073), each its own node.
     #[serde(default)]
     pub roofs: Vec<crate::roof_snow::SnowRoof>,
     /// Office material defaults every calculator can link to.

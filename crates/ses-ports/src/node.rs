@@ -311,10 +311,17 @@ pub mod spaces {
     // not. `book.verifies` (mark, topic, by). Allocated.
     pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
 
-    // A roof typed on the roof snow sheet (ADR 0072): its slope, shape,
+    // A published hazard grid kept in the library so a site can be read
+    // offline (ADR 0071): the Utah Snow Load Study's ground snow loads,
+    // downloaded once from USU. Found by its dataset key (tag 16). A site
+    // observation read from it has an `observation.read` edge to it.
+    // Allocated.
+    pub const HAZARD_GRID: SpaceDecl = SpaceDecl::new(65, "hazard_grid");
+
+    // A roof typed on the roof snow sheet (ADR 0073): its slope, shape,
     // thermal condition, exposure and surface. `criteria.roof` (criteria,
     // roof), `roof.follows` (roof, building part it reads blanks from).
-    // Allocated. 65 is taken by HAZARD_GRID (PR 86). Next free id: 67.
+    // Allocated. Next free id: 67.
     pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
 }
 

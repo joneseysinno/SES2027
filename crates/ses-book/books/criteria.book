@@ -57,6 +57,38 @@ limits
 hand
   0.7 × Ce × Ct × pg (× Is under 7-16); compare with pm for slopes under 15°.
 
+topic utah_snow | Utah ground snow load from the coordinates
+eq pg = max(page value, grid value), rounded to the psf, at least 21 psf
+eq grid value = bilinear interpolation between the four study grid points around the site
+cite utah-irc-2024 @ R301.6 ? | Utah IRC: tabulated jurisdictions use Table R301.2(3); other Utah sites use the Utah Snow Load Study.
+cite utah-irc-2024 @ Table R301.2(3) ? | Ground snow loads for 29 Utah jurisdictions, each up to a stated elevation (+100 ft).
+cite utah-ibc-2021 @ 1608.2.1 ? | Utah IBC 2021: the same rule for buildings, struck by H.B. 65 (2026).
+cite utah-ibc-2021 @ Table 7.2-9 ? | The IBC copy of the jurisdiction table (IBC 2021 projects).
+cite asce-7-22 @ 7.2 | ASCE 7-22 ground snow: risk-targeted values from the ASCE Hazard Tool (IBC 2024 projects).
+cite usu2018 @ Ch. 1 ? | The study's 50-year ground snow loads and how the grid was made.
+idea
+  Utah measured its own snow. The Utah Snow Load Study fitted the 50-year ground snow load at every station and spread it over the state on a 3,350 ft grid, using elevation and the PRISM climate model. The USU map is only a viewer for that grid: it downloads the grid and interpolates between four grid points. SES keeps a copy of the same grid in its library and reads it offline.
+derivation
+  For each site "Fill from coordinates" finds the four grid points around the site and interpolates (bilinear). It also repeats the USU page's own arithmetic step for step, because that is the number on the printout a reviewer compares against. In longitude the page pairs the nearest grid column with the column beyond it instead of the column on the other side of the site, so it extrapolates east-west. On flat ground the two agree. In the mountains they can differ by tens of psf (checked 2026-12-15 on 4,000 random Utah sites: the page is at least 1 psf lower than the grid at one site in five).
+
+  SES proposes the larger of the two. The number is then never below what the USU page prints and never below what the study's grid says at the site. Both values and the four grid points are kept with the survey.
+
+  Like the page, values are rounded to the psf and not taken below 21 psf. The page warns when a grid point it used reached 429 psf (the highest station value, where the grid is capped) or the site is above 9,000 ft. SES repeats both warnings.
+
+  If the site address names a jurisdiction in the Utah table, the table's value governs at and below the tabulated elevation plus 100 ft. Above that elevation the study's value is used.
+why
+  The code basis depends on the building. Under the Utah IRC amendment (R301.6) the study is the code value for homes. Under IBC 2021 in Utah (1608.2.1) it was the code value for buildings. On 2026-07-01 Utah adopted IBC 2024 and H.B. 65 struck 1608.2.1, so an IBC 2024 building takes the risk-targeted ASCE 7-22 pg (and W2) from the ASCE Hazard Tool. SES then shows the study's value for reference only and does not offer to accept it.
+assumes
+  - The coordinates are the building's location. The grid is 3,350 ft square, so a site near a ridge or a canyon floor can differ from its cell.
+  - The site is in Utah by the USU map's outline of the state.
+  - A jurisdiction is matched from the city in the site address. A site outside city limits that has a city in its mailing address is matched too, so check the address.
+limits
+  - Statutory snow loads set by a local authority are not included, as the table notes say.
+  - The study is less reliable above 9,000 ft and where the grid reaches its cap. The USU map recommends a site-specific study there.
+  - ASCE 7-22 pg and W2 are not looked up. The ASCE Hazard Tool's data service needs a paid key, so type them from the tool.
+hand
+  Open the USU map at the site's coordinates (the link is kept with the survey) and compare its printed value with the proposal. If the grid value is higher, the proposal is the grid value. For a tabulated city, read Table R301.2(3) and compare the site elevation with the tabulated elevation plus 100 ft.
+
 topic wind | Basic wind speed, exposure and ground elevation
 eq Ke = e^(−0.0000362 zg)
 cite asce-7-22 @ 26.5 | Basic wind speed V by risk category.
@@ -417,9 +449,9 @@ idea
 hand
   0.7 × V; 0.2 × SDS × D.
 
-book building_criteria | Building criteria (occupancy, system, diaphragms)
+book building_criteria | Building criteria (occupancy, fire-resistance type, system, diaphragms)
 intro
-  This book explains the Building criteria sheet: project-wide picks that every lateral sheet reads, chiefly the seismic force-resisting system with its R, Ω0, Cd and height limit from Table 12.2-1, and the roof and floor diaphragm flexibility.
+  This book explains the Building criteria sheet: project-wide picks that every lateral sheet reads, the IBC fire-resistance construction type, and chiefly the seismic force-resisting system with its R, Ω0, Cd and height limit from Table 12.2-1, and the roof and floor diaphragm flexibility.
 
   Tick a box only after reading the cited source yourself.
 
@@ -452,6 +484,25 @@ idea
   Occupancy and risk category are picks carried to the site sheet and the seismic and wind sheets.
 hand
   Confirm the pick against IBC Table 1604.5.
+
+topic construction_type | Fire-resistance construction type (IBC Type of Construction)
+cite ibc-2024 @ 602 | Construction classification: Types I through V.
+cite ibc-2024 @ Table 601 | Fire-resistance rating requirements for building elements (hours).
+cite ibc-2024 @ Table 705.5 | Exterior wall ratings by fire separation distance (IBC 2021 Table 602).
+idea
+  The IBC "Type of Construction" is a fire classification, not a structural system. It sorts buildings by what their elements are made of and how long they must hold up in a fire: I and II noncombustible, III noncombustible exterior walls with any interior, IV mass or heavy timber, V any material. A means protected (rated), B unprotected. Together with the occupancy it sets how tall and how large the building may be (IBC Tables 504.3, 504.4, 506.2), which is why the architect usually chooses it.
+derivation
+  Nothing is computed. The pick is a row of Table 601 (stored one row per type, printed across as the code prints it): hours for the primary structural frame, exterior and interior bearing walls, interior nonbearing walls, floors and roof. HT means heavy-timber minimum sizes (2304.11) in place of an hourly rating. Exterior walls also take the rating for their fire separation distance from Table 705.5 (602 in IBC 2021), whichever is greater.
+why
+  It used to read "Construction type", which reads like the framing or material choice; it is renamed so it is not confused with the seismic system or framing picks. The structural engineer needs it to know which members must be in listed rated assemblies, protected, or sized as heavy timber, and that a listed assembly's framing and fastening then govern. The table numbers come from the code library and print a verify mark until checked against the printed code.
+assumes
+  - The type is the architect's or code analyst's decision; SES records it and shows its consequences.
+limits
+  - Footnote reductions (roof-only support, roofs 20 ft or more above the floor, heavy timber in place of 1 hour) are listed as notes, not applied.
+  - Fire separation distance is not measured from the drawings yet.
+  - Allowable height and area (Chapter 5) are not checked.
+hand
+  Find the picked type's column in Table 601 and read each element's hours; for exterior walls also read Table 705.5 (602) at the wall's fire separation distance.
 
 book building_geometry | Building parts (blocks; legacy)
 intro

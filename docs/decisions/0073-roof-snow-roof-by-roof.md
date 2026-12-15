@@ -1,4 +1,4 @@
-# 0072 Roof snow is worked out roof by roof: typed roofs are nodes that may follow a drawn part, and ps of every roof leads the sheet
+# 0073 Roof snow is worked out roof by roof: typed roofs are nodes that may follow a drawn part, and ps of every roof leads the sheet
 
 Status: Proposed 2026-12-15
 

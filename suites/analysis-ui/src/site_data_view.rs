@@ -65,7 +65,7 @@ pub fn SiteDataPanel(
 ) -> Element {
     let pending: Vec<(String, f64)> = proposals
         .iter()
-        .filter(|p| !p.accepted)
+        .filter(|p| !p.accepted && !p.reference_only)
         .map(|p| (p.key.clone(), p.value))
         .collect();
     let where_ = if sheet.matched_address.is_empty() {
@@ -110,7 +110,9 @@ pub fn SiteDataPanel(
                                 }
                             }
                             td {
-                                if prop.accepted {
+                                if prop.reference_only {
+                                    span { class: "muted", "reference" }
+                                } else if prop.accepted {
                                     span { class: "muted", "in use" }
                                 } else {
                                     Button { small: true, onclick: move |_| on_accept.call(vec![(prop.key.clone(), prop.value)]), "Accept" }
@@ -118,6 +120,14 @@ pub fn SiteDataPanel(
                             }
                         }
                     }
+                }
+            }
+        }
+        for prop in proposals.iter().filter(|p| !p.notes.is_empty()) {
+            h4 { key: "{prop.key}-notes", "{prop.label}" }
+            ul { class: "notes",
+                for n in prop.notes.iter() {
+                    li { "{n}" }
                 }
             }
         }
