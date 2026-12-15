@@ -1414,12 +1414,73 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
     assert_eq!(f.kind.as_str(), "support/footing");
     assert_eq!(f.place.as_ref().unwrap().face, "bottom");
 
-    // The sheets: foundation, roof framing, the stair, schedules.
+    // The sheets are made from the drawing (ADR 0066): foundation, roof
+    // framing, schedules; the stair was not checked, so not built, so it
+    // has no sheet; R2 was not built, so the roof sheet does not show it.
     let sheets = w.draft.scan_sheets(&eng, id).unwrap();
     let names: Vec<&str> = sheets.iter().map(|s| s.title.as_str()).collect();
-    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "STAIR FRAMING", "SCHEDULES & NOTES"]);
-    assert!(sheets[2].svg.contains("STAIR STR1 SECTION") && sheets[2].svg.contains("RISERS"));
-    assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a checked footing carries no ?");
+    assert_eq!(names, vec!["FOUNDATION PLAN", "ROOF FRAMING", "SCHEDULES & NOTES"]);
+    assert!(sheets[0].svg.contains("FTG1<") || sheets[0].svg.contains(">FTG1"), "a built footing carries no ?");
+    assert!(sheets[1].svg.contains(">R1<"), "the built truss bay is drawn");
+    assert!(!sheets[1].svg.contains(">R2"), "R2 is not in the drawing, so not on the sheet");
+    assert!(sheets[0].svg.contains("DRAWN FROM THE BUILT TAKEOFF"));
+}
+
+/// aj 2026-12-15: the sheets are made from the drawing, and a person draws
+/// the joists, rafters, trusses and the beams that hold them up.
+#[test]
+fn framing_is_drawn_by_hand_and_the_sheets_follow_the_drawing() {
+    use crate::scan::{AddFind, FindShape, LAYOUT_TITLE, Status};
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &pdf).unwrap();
+    let id = scan.summary.id;
+    let plan = &scan.views[0];
+    // Nothing built yet: no sheets, and it says why.
+    let err = w.draft.scan_sheets(&eng, id).unwrap_err();
+    assert!(format!("{err:?}").contains("Build first"), "{err:?}");
+    let r = w.draft.get_review(&dft, id).unwrap();
+    // Framing before a proposal is refused with what to do.
+    let bay = AddFind { view: plan.id, kind: "member/beam/rafter".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 9.0, y1: 21.0 }, plan: Some("roof".into()) };
+    assert!(w.draft.add_find(&dft, id, Some(r.revision), bay.clone()).is_err());
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    // Rafters and a beam drawn on the plan go to the structural layout.
+    let r = w.draft.add_find(&dft, id, Some(r.revision), bay).unwrap();
+    let beam = AddFind { view: plan.id, kind: "member/beam".into(), host: None, shape: FindShape::Line { a: [1.0, 11.0], b: [9.0, 11.0], width: 5.25 / 12.0 }, plan: Some(format!("walls:{}", plan.title)) };
+    let r = w.draft.add_find(&dft, id, Some(r.revision), beam).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    let rn = layout.finds.iter().find(|f| f.key == "RN1").expect("the rafters drawn by hand");
+    assert_eq!(rn.prop("span"), Some("x"), "rafters span the short way");
+    assert!(rn.prop("pitch").is_some() && rn.prop("spacing_in") == Some("24"));
+    let off = plan.offset;
+    assert!((rn.shape.bounds()[0] - (1.0 + off[0])).abs() < 1e-9, "moved into the layout's frame");
+    assert!(layout.finds.iter().any(|f| f.key == "BN1" && f.prop("plan").is_some_and(|p| p.starts_with("walls:"))));
+    // Proposing again keeps what was drawn by hand.
+    let (r, _) = w.draft.frame_scan(&dft, id, Some(r.revision)).unwrap();
+    let dto = w.draft.get_scan(&eng, id).unwrap();
+    let layout = dto.views.iter().find(|v| v.title == LAYOUT_TITLE).unwrap();
+    assert!(layout.finds.iter().any(|f| f.key == "RN1") && layout.finds.iter().any(|f| f.key == "BN1"));
+    // Check the plan and the hand-drawn framing only; build; the sheets
+    // show those and none of the unchecked proposal.
+    let mut review = r.review.clone();
+    let mine: Vec<_> = plan.finds.iter().map(|f| f.id).chain(layout.finds.iter().filter(|f| f.key == "RN1" || f.key == "BN1").map(|f| f.id)).collect();
+    for p in review.finds.iter_mut() {
+        p.status = if mine.contains(&p.id) { Status::Confirmed } else { Status::Unchecked };
+    }
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(saved.revision)).unwrap();
+    let sys = things_of(&w, &eng, project);
+    assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("RN1") && t.kind.as_str() == "member/beam/rafter"));
+    assert!(sys.model.things.iter().any(|t| t.props.get("scan.key").map(String::as_str) == Some("BN1") && t.kind.as_str() == "member/beam"));
+    let sheets = w.draft.scan_sheets(&eng, id).unwrap();
+    let all: String = sheets.iter().map(|s| s.svg.as_str()).collect();
+    assert!(all.contains(">RN1<") && all.contains(">BN1<"), "what was drawn is on the sheets");
+    assert!(!all.contains(">R1<") && !all.contains("FTG1"), "unchecked proposals are not in the drawing, so not on the sheets");
+    // The scene draws the rafters one by one.
+    let scene = w.draft.scan_scene(&eng, id).unwrap();
+    assert!(scene.nodes.iter().any(|n| n.pieces.len() > 3), "members at their spacing");
 }
 
 /// aj 2026-12-14: walls marked bearing, shear or not structural; a wall end
@@ -1621,6 +1682,14 @@ fn the_learner_remembers_an_office() {
 
     // Sheets are drawn in the office's pens.
     let pen = format!("stroke-width: {:.4}", style.pens_in[2]);
+    // (Sheets are made from the drawing: build it first.)
+    let r = w.draft.get_review(&dft, two.summary.id).unwrap();
+    let mut review = r.review.clone();
+    for p in review.finds.iter_mut() {
+        p.status = Status::Confirmed;
+    }
+    let saved = w.draft.save_review(&dft, two.summary.id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, two.summary.id, Some(saved.revision)).unwrap();
     let sheets = w.draft.scan_sheets(&dft, two.summary.id).unwrap();
     assert!(!sheets.is_empty() && sheets[0].svg.contains(&pen), "{pen}");
     let pr = w.draft.edit_profile(&dft, office, None, EditProfile { name: Some("Anderson".into()), ours: Some(true) }).unwrap();
@@ -1655,14 +1724,14 @@ fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
     let runs_x = (a[1] - b[1]).abs() < 1e-6;
     let (p0, p1) = if runs_x { ([m[0] - 1.5, m[1]], [m[0] + 1.5, m[1]]) } else { ([m[0], m[1] - 1.5], [m[0], m[1] + 1.5]) };
     let r = w.draft.get_review(&dft, id).unwrap();
-    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "filler/window".into(), host: Some(wall.id), shape: FindShape::Line { a: p0, b: p1, width } }).unwrap();
+    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "filler/window".into(), host: Some(wall.id), shape: FindShape::Line { a: p0, b: p1, width }, plan: None }).unwrap();
     let dto = w.draft.get_scan(&eng, id).unwrap();
     let added = dto.views[0].finds.iter().find(|f| f.prop("added") == Some("true")).expect("the added window");
     assert!(added.key.starts_with(&format!("{}.O", wall.key)), "{}", added.key);
     assert_eq!(added.host, Some(wall.id));
     assert_eq!(r.review.finds.iter().find(|p| p.id == added.id).unwrap().status, Status::Confirmed);
     // A stale revision is refused.
-    assert!(w.draft.add_find(&dft, id, Some(r.revision - 1), AddFind { view: plan.id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 3.0, y1: 3.0 } }).is_err());
+    assert!(w.draft.add_find(&dft, id, Some(r.revision - 1), AddFind { view: plan.id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: 1.0, y0: 1.0, x1: 3.0, y1: 3.0 }, plan: None }).is_err());
 
     // Propose: the new window gets its header, carried by this plan.
     let mut review = r.review.clone();
@@ -1679,7 +1748,14 @@ fn an_added_opening_gets_a_header_and_plans_carry_their_framing() {
     assert_eq!(frame::carried_by(&st, hdr.prop("plan").unwrap()), Some(0), "the plan whose wall holds it shows it");
     assert_eq!(frame::carried_by(&st, "roof"), Some(st.len() - 1));
     assert_eq!(frame::carried_by(&st, "foundation"), None);
-    // Every rafter drawn on the roof framing sheet.
+    // Every rafter drawn on the roof framing sheet, once built.
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let mut review = r.review.clone();
+    for p in review.finds.iter_mut() {
+        p.status = Status::Confirmed;
+    }
+    let saved = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(saved.revision)).unwrap();
     let sheets = w.draft.scan_sheets(&eng, id).unwrap();
     let roof = sheets.iter().find(|s| s.title == "ROOF FRAMING").unwrap();
     assert!(roof.svg.matches("class=\"rafter\"").count() + roof.svg.matches("class=\"truss\"").count() > 10, "members drawn one by one");
@@ -1781,7 +1857,7 @@ fn walls_are_added_and_deleted_by_hand() {
     let id = scan.summary.id;
     let plan = &scan.views[0];
     let r = w.draft.get_review(&dft, id).unwrap();
-    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [5.0, 10.0], b: [15.0, 10.0], width: 5.5 / 12.0 } }).unwrap();
+    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [5.0, 10.0], b: [15.0, 10.0], width: 5.5 / 12.0 }, plan: None }).unwrap();
     let dto = w.draft.get_scan(&dft, id).unwrap();
     let new = dto.views[0].finds.iter().find(|f| f.key == "WN1").expect("the new wall");
     assert_eq!(new.prop("thickness_in"), Some("5.5"));

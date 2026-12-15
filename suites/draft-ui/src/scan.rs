@@ -277,6 +277,17 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         }
         _ => Vec::new(),
     };
+    // Framing a person draws on this plan (ADR 0066): what its walls carry
+    // (the floor above, or the roof on the top plan), and beams on its walls.
+    let framing: Option<(String, String, bool)> = here.map(|k| {
+        let top = k + 1 == storeys.len();
+        let bay = if top {
+            "roof".to_string()
+        } else {
+            format!("floor:{}", frame::floor_name(&storeys, k + 1))
+        };
+        (bay, format!("walls:{}", storeys[k].title), top)
+    });
     let total = review.finds.len();
     let checked = review
         .finds
@@ -525,7 +536,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
         } else {
             div { class: "sc-grid",
                 div { class: "sc-left",
-                    SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id,
+                    SelTools { sel: sel.clone(), piece: piece(), can_edit, facts_pitch: scan.facts.main_pitch(), view_id: view.id, framing: framing.clone(),
                         on_add: move |add: AddFind| {
                             doc.flush();
                             let done = resume_here(move |new_id: Option<NodeRef>| {
@@ -668,7 +679,7 @@ fn facts_line(scan: &ScanDto) -> String {
     )
 }
 
-/// The structural sheets drawn from the set as checked (ADR 0052).
+/// The structural sheets, made from the built drawing (ADR 0052, 0066).
 #[component]
 fn SheetsPanel(id: NodeRef) -> Element {
     let sheets = use_get::<Vec<SheetSvg>>(move || format!("{}/sheets", client::scan(id)));
@@ -679,7 +690,7 @@ fn SheetsPanel(id: NodeRef) -> Element {
         None => return rsx! { p { class: "muted", "Drawing the sheets..." } },
     };
     if list.is_empty() {
-        return rsx! { p { class: "muted", "Nothing to draw yet: check at least one plan's walls." } };
+        return rsx! { p { class: "muted", "Nothing built to draw yet: check the walls and framing, then Build." } };
     }
     let i = at().min(list.len() - 1);
     let svg = list[i].svg.clone();
@@ -688,7 +699,7 @@ fn SheetsPanel(id: NodeRef) -> Element {
             for (k, s) in list.iter().enumerate() {
                 button { key: "{s.number}", class: if k == i { "dw-chip on" } else { "dw-chip" }, onclick: move |_| at.set(k), "{s.number} {s.title}" }
             }
-            span { class: "sc-count", "{list.len()} sheets, drawn from the plans as checked and the proposed structure (? = not checked yet). Propose structure again after changing walls." }
+            span { class: "sc-count", "{list.len()} sheets, made from the drawing: what was built, as the drafting window shows it. Build again to bring changes onto the sheets." }
         }
         div { class: "sc-sheet", dangerous_inner_html: "{svg}" }
     }
@@ -747,6 +758,10 @@ fn SelTools(
     on_add: EventHandler<AddFind>,
     /// Take the selected find off the plan (it is marked "not there").
     on_delete: EventHandler<NodeRef>,
+    /// On a plan: the plan its walls carry (`roof` on the top one, else
+    /// `floor:<above>`), the plan for beams on its walls, and whether it
+    /// is the top plan (rafters) or not (joists).
+    framing: Option<(String, String, bool)>,
 ) -> Element {
     let Some((find, pick)) = sel else {
         return rsx! { div { class: "sc-tools muted", "Click a wall, opening, outline or framing bay to select it." } };
@@ -806,6 +821,7 @@ fn SelTools(
                     b: [m[0] + ux * half, m[1] + uy * half],
                     width,
                 },
+                plan: None,
             });
         }
     };
@@ -852,17 +868,36 @@ fn SelTools(
                 Button { small: true, onclick: move |_| add_in_wall("filler/door"), "Add door" }
             }
             if can_edit && let Some(c) = floor_at {
-                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 } }), "Add floor opening" }
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 }, plan: None }), "Add floor opening" }
                 // A new wall across the middle of this piece, 2x6, to drag
                 // to where it goes (its ends snap like any wall's).
-                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [c[0] - 5.0, c[1]], b: [c[0] + 5.0, c[1]], width: 5.5 / 12.0 } }), "Add wall" }
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [c[0] - 5.0, c[1]], b: [c[0] + 5.0, c[1]], width: 5.5 / 12.0 }, plan: None }), "Add wall" }
+            }
+            // Framing over this piece of the plan, and a beam across it, to
+            // drag into place (they go with the proposed structure).
+            if can_edit && let Some(r) = floor_at.and(ps.get(at).copied()) && let Some((bay_plan, beam_plan, top)) = framing.clone() {
+                for (kind, label) in if top { [("member/beam/rafter", "Add rafters"), ("member/truss", "Add roof trusses")] } else { [("member/beam/joist", "Add joists"), ("member/truss", "Add floor trusses")] } {
+                    Button { small: true, onclick: {
+                        let plan = bay_plan.clone();
+                        move |_| on_add.call(AddFind { view: view_id, kind: kind.into(), host: None, shape: FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] }, plan: Some(plan.clone()) })
+                    }, "{label}" }
+                }
+                Button { small: true, onclick: {
+                    let plan = beam_plan.clone();
+                    move |_| {
+                        // Across the middle, the long way.
+                        let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+                        let (a, b) = if r[2] - r[0] >= r[3] - r[1] { ([r[0], cy], [r[2], cy]) } else { ([cx, r[1]], [cx, r[3]]) };
+                        on_add.call(AddFind { view: view_id, kind: "member/beam".into(), host: None, shape: FindShape::Line { a, b, width: frame::BEAM_WIDTH_FT }, plan: Some(plan.clone()) })
+                    }
+                }, "Add beam" }
             }
             if can_edit && let Some((a, b, width)) = wall_line {
                 // A copy of this wall 4 ft over, to drag into place.
                 Button { small: true, onclick: move |_| {
                     let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
                     let (nx, ny) = (-(b[1] - a[1]) / len * 4.0, (b[0] - a[0]) / len * 4.0);
-                    on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [a[0] + nx, a[1] + ny], b: [b[0] + nx, b[1] + ny], width } });
+                    on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [a[0] + nx, a[1] + ny], b: [b[0] + nx, b[1] + ny], width }, plan: None });
                 }, "Add wall beside" }
             }
             if can_edit && pick.status != Status::Rejected {

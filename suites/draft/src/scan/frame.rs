@@ -547,7 +547,9 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         }
         let (r0, r1) = if along_x { (region[0], region[2]) } else { (region[1], region[3]) };
         // Bays: between consecutive supports, merged across strips.
-        let mut bays: Vec<(f64, f64, f64, f64, bool)> = Vec::new();
+        // (from, to, across from, across to, a wall under the from end,
+        // a wall under the to end)
+        let mut bays: Vec<(f64, f64, f64, f64, bool, bool)> = Vec::new();
         for (c0, c1, sup) in &strips {
             let mut stations: Vec<(f64, bool)> = Vec::new();
             if sup.first().is_none_or(|f| f - r0 > 0.5) {
@@ -562,15 +564,15 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                 if b - a < 1.0 {
                     continue;
                 }
-                let supported = w[0].1 && w[1].1;
                 match bays.iter_mut().find(|x| (x.0 - a).abs() < 0.05 && (x.1 - b).abs() < 0.05 && (x.3 - c0).abs() < 0.3) {
                     Some(x) => x.3 = *c1,
-                    None => bays.push((a, b, *c0, *c1, supported)),
+                    None => bays.push((a, b, *c0, *c1, w[0].1, w[1].1)),
                 }
             }
         }
         bays.retain(|b| b.3 - b.2 >= 1.0);
-        for (i, (a, b, c0, c1, supported)) in bays.iter().enumerate() {
+        for (i, (a, b, c0, c1, sa, sb)) in bays.iter().enumerate() {
+            let supported = &(*sa && *sb);
             let rect = if along_x { [*a, *c0, *b, *c1] } else { [*c0, *a, *c1, *b] };
             let len = b - a;
             let why = if *supported {
@@ -595,6 +597,26 @@ pub fn propose(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
                 ],
                 plan: format!("floor:{floor_name}"),
             });
+            // The beams that hold it up (ADR 0066): where an end of the bay
+            // has no bearing wall under it, a beam on posts takes the
+            // joists there (or they cantilever, the engineer's call).
+            for (end, walled) in [(*a, *sa), (*b, *sb)] {
+                if walled || c1 - c0 < 2.0 {
+                    continue;
+                }
+                let (pa, pb) = if along_x { ([end, *c0], [end, *c1]) } else { ([*c0, end], [*c1, end]) };
+                let n = props.iter().filter(|p| p.key.starts_with(&format!("B{}.", k + 1))).count() + 1;
+                props.push(Proposal {
+                    key: format!("B{}.{n}", k + 1),
+                    kind: "member/beam".into(),
+                    confidence: 0.4,
+                    why: format!("The {} of J{}.{} end here with no bearing wall under them: a beam on posts carries them along this {} line, unless they cantilever past the wall before it; the engineer decides and sizes it.", plural(&what), k + 1, i + 1, ft(c1 - c0)),
+                    shape: FindShape::Line { a: pa, b: pb, width: BEAM_WIDTH_FT },
+                    host: None,
+                    props: vec![("length_ft".into(), ft(c1 - c0)), ("what".into(), "beam".into()), ("carries".into(), format!("J{}.{}", k + 1, i + 1))],
+                    plan: format!("walls:{}", st[k - 1].title),
+                });
+            }
         }
         if cant > 0.5 {
             notes.push(format!("{floor_name}: the floor runs {} past the bearing walls below; a cantilever or beam is needed there.", ft(cant)));
@@ -964,6 +986,46 @@ pub fn carried_by(st: &[FrameStorey], plan: &str) -> Option<usize> {
         return (1..st.len()).find(|&k| floor_name(st, k) == t).map(|k| k - 1);
     }
     None
+}
+
+/// A beam's width on plan, ft (a 5 1/4" glulam or 3-ply).
+pub const BEAM_WIDTH_FT: f64 = 5.25 / 12.0;
+
+/// The starting props of framing a person draws on a plan (ADR 0066):
+/// members span the short way of the bay, at typical spacing and depth
+/// for their kind, rafters and roof trusses at the set's pitch. `plan` is
+/// last, so it is the one read.
+pub fn drawn_framing(kind: &str, plan: &str, shape: &FindShape, pitch: f64) -> Vec<(String, String)> {
+    let roof = plan == "roof";
+    let mut p: Vec<(String, String)> = Vec::new();
+    match shape {
+        FindShape::Rect { x0, y0, x1, y1 } => {
+            let (dx, dy) = ((x1 - x0).abs(), (y1 - y0).abs());
+            let along_x = dx <= dy;
+            let (what, spacing, depth) = if kind.contains("truss") {
+                if roof { ("truss", 24.0, 3.5) } else { ("floor truss", 19.2, 18.0) }
+            } else if kind.contains("rafter") {
+                ("joist", 24.0, 9.25)
+            } else {
+                ("joist", 16.0, 11.875)
+            };
+            p.push(("span".into(), if along_x { "x".into() } else { "y".into() }));
+            p.push(("span_ft".into(), ft(if along_x { dx } else { dy })));
+            p.push(("depth_in".into(), num(depth)));
+            p.push(("spacing_in".into(), num(spacing)));
+            p.push(("what".into(), what.into()));
+            if roof || kind.contains("rafter") {
+                p.push(("pitch".into(), num(pitch)));
+                p.push(("rise".into(), "+".into()));
+            }
+        }
+        FindShape::Line { a, b, .. } => {
+            p.push(("length_ft".into(), ft(((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt())));
+            p.push(("what".into(), "beam".into()));
+        }
+    }
+    p.push(("plan".into(), plan.into()));
+    p
 }
 
 pub fn floor_name(st: &[FrameStorey], k: usize) -> String {
