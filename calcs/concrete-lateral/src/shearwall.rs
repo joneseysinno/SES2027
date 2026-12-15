@@ -30,7 +30,7 @@ pub const ID: &str = "concrete.special_shearwall";
 /// 7.0.0 (2026-12-15): point-load snow factors from the project's ASCE 7
 /// edition (7-22: 1.0S, 0.3S, 0.15S with E). Lr and S are factored each
 /// by its own row instead of the larger of the two at one factor.
-pub const VERSION: MethodVersion = MethodVersion::new(7, 0, 0);
+pub const VERSION: MethodVersion = MethodVersion::new(8, 0, 0);
 
 const PORTS: &[Port] = &[
     Port::CRITERIA,
@@ -1155,9 +1155,10 @@ fn combo_steps(
         format!("Axial — {}", c.name),
         vec![
             aci("Eq. 22.4.2.2", "Po"),
-            aci("Table 22.4.2.1", "φPn,max = 0.80 Po for ties"),
+            aci("Table 22.4.2.1", "Pn,max = 0.80 Po for ties"),
+            aci("Table 21.2.2", "φ = 0.65 compression-controlled"),
         ],
-        "φPn,max = 0.80 Po; tension uses 0.90 Σ fy As",
+        "φPn,max = 0.65 × 0.80 Po; tension uses 0.90 Σ fy As",
         &format!(
             "Po = {:.1} kip, φPn,max = {:.1} kip, φPn,tension = {:.1} kip",
             c.section.po / 1000.0,

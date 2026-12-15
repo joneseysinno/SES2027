@@ -6,6 +6,8 @@
 use crate::ES;
 
 const ECU: f64 = 0.003;
+/// φ for a compression-controlled section with ties (Table 21.2.2).
+pub const PHI_COMPRESSION: f64 = 0.65;
 
 /// A rectangular concrete piece, x along the wall from the left end, inches.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -273,7 +275,9 @@ pub fn section_at(
         xg,
         ast,
         po,
-        phi_pn_max: 0.80 * po,
+        // Table 22.4.2.1 gives Pn,max = 0.80 Po; φ for a compression-controlled
+        // tied section is 0.65 (Table 21.2.2).
+        phi_pn_max: PHI_COMPRESSION * 0.80 * po,
         phi_pn_tension: 0.90 * steel,
         from_start: direction(lw, fc, slices, bars, pu),
         from_end: direction(
