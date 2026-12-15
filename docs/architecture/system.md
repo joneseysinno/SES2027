@@ -298,7 +298,12 @@ draws joists, trusses and rafters one by one (`frame::member_lines`), and
 lets a person add openings (`POST /scans/{id}/finds`). ADR 0064 reads PDFs with no layers by pen weight, reads several PDFs as
 one set (`read_sets`, `POST /scans/{id}/pdfs`), and keeps every PDF read in
 the project's files through the `ProjectFiles` port (tagged "drawing set"
-and the project code).
+and the project code). ADR 0065 reads
+pages drawn as stream arrays (AutoCAD LT), takes a framing plan's walls as
+the storey under it, tells doors from windows by their swings and the
+elevations, builds checked joist, truss and rafter bays (a split roof one
+thing per piece at its own pitch; the drafting window draws them member by
+member), and lets walls be added and deleted by hand.
 
 ## What a suite does
 

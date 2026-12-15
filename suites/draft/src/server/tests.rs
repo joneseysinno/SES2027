@@ -1406,8 +1406,10 @@ fn a_read_set_proposes_its_structure_and_draws_sheets() {
 
     // Build: the checked footing is a thing under the floor.
     let (_, notes) = w.draft.build_scan(&dft, id, Some(again.revision)).unwrap();
-    assert!(notes.iter().any(|n| n.contains("structural sheets")), "{notes:?}");
+    // The checked truss bay is built too, on the walls that carry it (ADR 0065).
+    assert!(notes.iter().any(|n| n.contains("bays are built on the walls that carry them")), "{notes:?}");
     let sys = things_of(&w, &eng, project);
+    assert!(sys.model.things.iter().any(|t| t.kind.as_str() == "member/truss" && t.props.get("scan.key").map(String::as_str) == Some("R1")));
     let f = sys.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some("FTG1")).unwrap();
     assert_eq!(f.kind.as_str(), "support/footing");
     assert_eq!(f.place.as_ref().unwrap().face, "bottom");
@@ -1758,4 +1760,42 @@ fn several_pdfs_read_into_one_set_and_are_kept_in_the_project_files() {
     let alone = w.draft.create_scan(&dft, project, "No store", &cad).unwrap();
     assert_eq!(alone.files.len(), 1);
     assert!(alone.files[0].doc.is_none());
+}
+
+/// The review's storey rule and the reader's agree (ADR 0065).
+#[test]
+fn storey_rules_agree() {
+    for t in ["FOUNDATION PLAN", "MAIN FLOOR PLAN", "SECOND FLOOR PLAN", "ROOF PLAN", "MAIN FLOOR FRAMING PLAN", "SECOND FLOOR FRAMING PLAN", "ROOF FRAMING", "LOFT FRAMING", "FOOTING & FOUNDATION PLAN", "UPPER LEVEL", "PLAN"] {
+        assert_eq!(crate::scan::storey_of(t), ses_plan_read::takeoff::storey_of(t), "{t}");
+    }
+}
+
+/// A wall added by hand is WN1, checked, with its thickness and length, and
+/// is built like any wall; a wall marked not there is not built (ADR 0065).
+#[test]
+fn walls_are_added_and_deleted_by_hand() {
+    use crate::scan::{AddFind, FindShape, Status};
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let id = scan.summary.id;
+    let plan = &scan.views[0];
+    let r = w.draft.get_review(&dft, id).unwrap();
+    let r = w.draft.add_find(&dft, id, Some(r.revision), AddFind { view: plan.id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [5.0, 10.0], b: [15.0, 10.0], width: 5.5 / 12.0 } }).unwrap();
+    let dto = w.draft.get_scan(&dft, id).unwrap();
+    let new = dto.views[0].finds.iter().find(|f| f.key == "WN1").expect("the new wall");
+    assert_eq!(new.prop("thickness_in"), Some("5.5"));
+    assert_eq!(new.prop("length_ft"), Some("10.00"));
+    // Check the outline and the new wall; delete (not there) one read wall.
+    let gone = dto.views[0].finds.iter().find(|f| f.proposed == "wall" && f.key != "WN1").unwrap().id;
+    let mut review = r.review.clone();
+    for p in review.finds.iter_mut() {
+        p.status = if p.id == gone { Status::Rejected } else if p.kind == "floor" || p.id == new.id { Status::Confirmed } else { p.status };
+    }
+    let r = w.draft.save_review(&dft, id, Some(r.revision), review).unwrap();
+    w.draft.build_scan(&dft, id, Some(r.revision)).unwrap();
+    let dto = w.draft.get_scan(&dft, id).unwrap();
+    let made = |fid| dto.views[0].finds.iter().find(|f| f.id == fid).and_then(|f| f.made.clone());
+    assert!(made(new.id).is_some(), "the added wall is built");
+    assert!(made(gone).is_none(), "the deleted wall is not");
 }

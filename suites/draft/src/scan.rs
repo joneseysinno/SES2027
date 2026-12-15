@@ -461,15 +461,30 @@ pub const USUAL_KINDS: &[&str] = &[
     "system/beam",
 ];
 
+/// Which storey a view's walls are, from its title; the same rule as
+/// `ses_plan_read::takeoff::storey_of` (kept in step by a test there): a
+/// structural framing plan's walls are the storey under the framing.
 pub fn storey_of(title: &str) -> Option<u8> {
     let t = title.to_ascii_uppercase();
+    let has = |w: &[&str]| w.iter().any(|x| t.contains(x));
+    if t.contains("FRAMING") && !t.contains("FOUNDATION") {
+        return if has(&["ROOF", "LOFT", "CEILING"]) {
+            Some(2)
+        } else if has(&["SECOND", "UPPER", "2ND"]) {
+            Some(1)
+        } else if has(&["MAIN", "FIRST", "1ST", "GROUND", "FLOOR"]) {
+            Some(0)
+        } else {
+            None
+        };
+    }
     if t.contains("ROOF") {
         Some(3)
-    } else if t.contains("FOUNDATION") || t.contains("BASEMENT") || t.contains("LOWER") {
+    } else if has(&["FOUNDATION", "BASEMENT", "LOWER"]) {
         Some(0)
-    } else if t.contains("SECOND") || t.contains("UPPER") || t.contains("2ND") {
+    } else if has(&["SECOND", "UPPER", "2ND"]) {
         Some(2)
-    } else if t.contains("MAIN") || t.contains("FIRST") || t.contains("1ST") || t.contains("GROUND") {
+    } else if has(&["MAIN", "FIRST", "1ST", "GROUND"]) {
         Some(1)
     } else {
         None
@@ -631,6 +646,9 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     // Each built opening: (its wall, the face, along it, head, width, the
     // wall's thickness), so a header or lintel can sit over it.
     let mut opening_at: BTreeMap<NodeRef, (ThingId, &'static str, f64, f64, f64, f64)> = BTreeMap::new();
+    // Each built storey: (its views' titles, its floor, its walls' height,
+    // its offset), lowest first, so framing finds the walls it sits on.
+    let mut built_storeys: Vec<(Vec<String>, ThingId, f64, [f64; 2])> = Vec::new();
     for (s, list) in &storeys {
         if list.iter().all(|i| views[*i].finds.is_empty()) {
             continue;
@@ -805,6 +823,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
             bracing = Some(shear);
         }
         top_outline = Some((did.clone(), storey_height, dsize, off));
+        built_storeys.push((list.iter().map(|i| views[*i].title.clone()).collect(), did.clone(), storey_height, off));
         below = Some((did, storey_height, off));
     }
     // The top storey's shear walls brace the roof: a roof diaphragm over
@@ -825,6 +844,7 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     // storey; framing members are drawn on the sheets for now.
     let mut framing = 0;
     let mut framing_built = 0;
+    let mut members_built = 0;
     for v in views.iter().filter(|v| is_layout(&v.title)) {
         for f in &v.finds {
             if f.kind == "support/footing" {
@@ -859,6 +879,51 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
                 made.push((f.id, id.clone()));
                 things.push(thing(id, &f.kind, format!("{} {}", kind_word(&f.kind), f.key), &wid, [width + 2.0 * bearing, depth, core], Some(place(&wid, face, [along - bearing, head + depth], -(thk - core) / 2.0, true)), p));
                 framing_built += 1;
+            } else if f.kind.starts_with("member/") || f.kind == "system/beam" {
+                // Joists, trusses, rafters and beams sit on the walls that
+                // carry them (ADR 0060): on top of that storey's walls.
+                let plan = f.props.iter().rev().find(|(k, _)| k == "plan").map(|(_, v)| v.as_str()).unwrap_or("");
+                let Some((sid, sh, soff)) = carrier(&built_storeys, plan) else {
+                    framing += 1;
+                    continue;
+                };
+                let prop = |k: &str| f.props.iter().rev().find(|(x, _)| x == k).map(|(_, v)| v.clone());
+                let depth = prop("depth_in").and_then(|v| v.parse::<f64>().ok()).map(|d| d / 12.0).unwrap_or(FLOOR_DEPTH);
+                let rects: Vec<[f64; 4]> = match prop("pieces") {
+                    Some(v) => v.split(';').filter_map(|p| {
+                        let n: Vec<f64> = p.split_whitespace().filter_map(|x| x.parse().ok()).collect();
+                        (n.len() == 4).then(|| [n[0].min(n[2]), n[1].min(n[3]), n[0].max(n[2]), n[1].max(n[3])])
+                    }).collect(),
+                    None => vec![f.shape.bounds()],
+                };
+                let pitches: Vec<Option<f64>> = prop("pitches").map(|v| v.split(';').map(|x| x.trim().parse().ok()).collect()).unwrap_or_default();
+                let many = rects.len() > 1;
+                for (k, r) in rects.iter().enumerate() {
+                    let mut p = read_props(f, v);
+                    p.remove("pieces");
+                    p.remove("pitches");
+                    if let Some(Some(pt)) = pitches.get(k) {
+                        p.insert("pitch".into(), format!("{pt}"));
+                    }
+                    let b = if matches!(f.shape, FindShape::Line { .. }) && !many {
+                        // A beam: a line as wide as it is drawn.
+                        let w = match &f.shape { FindShape::Line { width, .. } => width.max(0.25), _ => 0.25 };
+                        let lb = f.shape.bounds();
+                        if f.shape.runs_x().unwrap_or(true) { [lb[0], (lb[1] + lb[3] - w) / 2.0, lb[2], (lb[1] + lb[3] + w) / 2.0] } else { [(lb[0] + lb[2] - w) / 2.0, lb[1], (lb[0] + lb[2] + w) / 2.0, lb[3]] }
+                    } else {
+                        *r
+                    };
+                    let b = [b[0] - soff[0], b[1] - soff[1], b[2] - soff[0], b[3] - soff[1]];
+                    // A split bay's first piece keeps the find's thing; the
+                    // rest are new things of their own.
+                    let id = if k == 0 { id_for(f) } else { ThingId::new(format!("{}#{}", id_for(f).as_str(), k + 1)) };
+                    if k == 0 {
+                        made.push((f.id, id.clone()));
+                    }
+                    let name = if many { format!("{} {}{}", kind_word(&f.kind), f.key, (b'a' + k as u8) as char) } else { format!("{} {}", kind_word(&f.kind), f.key) };
+                    things.push(thing(id, &f.kind, name, &sid, [b[2] - b[0], b[3] - b[1], depth], Some(place(&sid, "top", [b[0], b[1]], sh, false)), p));
+                    members_built += 1;
+                }
             } else {
                 framing += 1;
             }
@@ -867,10 +932,30 @@ pub fn build(name: &str, takeoff: ThingId, root: &ThingId, views: &[BuildView], 
     if framing_built > 0 {
         notes.push(format!("{framing_built} checked headers and lintels are built inside their walls, over their openings."));
     }
+    if members_built > 0 {
+        notes.push(format!("{members_built} checked joist, truss, rafter and beam bays are built on the walls that carry them; a split roof is one roof per piece, at its own pitch."));
+    }
     if framing > 0 {
-        notes.push(format!("{framing} checked framing members (joists, beams, rafters) are on the structural sheets; making them things comes next."));
+        notes.push(format!("{framing} checked framing finds have no storey to sit on (check the plan under them first); they are on the structural sheets."));
     }
     Built { things, made, notes }
+}
+
+/// The storey whose walls carry a proposal, by its `plan` (ADR 0060):
+/// `roof` the top one, `walls:<title>` the one with that plan, and
+/// `floor:<title>` the one under the storey with that plan.
+fn carrier(st: &[(Vec<String>, ThingId, f64, [f64; 2])], plan: &str) -> Option<(ThingId, f64, [f64; 2])> {
+    let at = |k: usize| st.get(k).map(|s| (s.1.clone(), s.2, s.3));
+    if plan == "roof" {
+        return st.len().checked_sub(1).and_then(at);
+    }
+    if let Some(t) = plan.strip_prefix("walls:") {
+        return st.iter().position(|s| s.0.iter().any(|x| x == t)).and_then(at);
+    }
+    if let Some(t) = plan.strip_prefix("floor:") {
+        return st.iter().position(|s| s.0.iter().any(|x| x == t)).and_then(|k| k.checked_sub(1)).and_then(at);
+    }
+    None
 }
 
 /// Shear walls on one line (within 2 ft of each other, the usual
@@ -1030,14 +1115,64 @@ mod tests {
     }
 
     #[test]
+    // The second floor framing plan draws the main floor's walls (ADR 0065).
     fn a_wall_drawn_on_two_sheets_is_built_once() {
         let a = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [10.0, 10.0], finds: vec![f(1, "W1", "wall", line([0.0, 0.25], [10.0, 0.25], 0.5), None)], offset: [0.0, 0.0] };
-        let b = BuildView { title: "MAIN FLOOR FRAMING PLAN".into(), sheet: "S-1".into(), size: [10.0, 10.0], finds: vec![f(2, "W4", "wall", line([0.02, 0.27], [10.0, 0.27], 0.5), None)], offset: [0.0, 0.0] };
+        let b = BuildView { title: "SECOND FLOOR FRAMING PLAN".into(), sheet: "S-2".into(), size: [10.0, 10.0], finds: vec![f(2, "W4", "wall", line([0.02, 0.27], [10.0, 0.27], 0.5), None)], offset: [0.0, 0.0] };
         let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[a, b], &Default::default());
         assert_eq!(built.things.iter().filter(|t| t.kind.as_str() == "wall").count(), 1);
         let walls: Vec<&ThingId> = built.made.iter().filter(|(f, _)| *f == n(1) || *f == n(2)).map(|(_, t)| t).collect();
         assert_eq!(walls.len(), 2, "{:?}", built.made);
         assert_eq!(walls[0], walls[1]);
+    }
+
+    /// ADR 0065: checked joist and rafter bays are built on the walls that
+    /// carry them, and a rafter bay split in two is two roofs, each at its
+    /// own pitch; the drafting window draws each bay member by member,
+    /// the rafters tilted up to the ridge.
+    #[test]
+    fn framing_bays_are_built_and_a_split_roof_is_two_roofs() {
+        let rect = |r: [f64; 4]| FindShape::Rect { x0: r[0], y0: r[1], x1: r[2], y1: r[3] };
+        let main = BuildView { title: "MAIN FLOOR PLAN".into(), sheet: "A-1".into(), size: [30.0, 20.0], finds: vec![f(1, "D1", "floor", rect([0.0, 0.0, 30.0, 20.0]), None), f(2, "W1", "wall", line([0.0, 0.25], [30.0, 0.25], 0.5), None)], offset: [0.0, 0.0] };
+        let second = BuildView { title: "SECOND FLOOR PLAN".into(), sheet: "A-2".into(), size: [30.0, 20.0], finds: vec![f(3, "D2", "floor", rect([0.0, 0.0, 30.0, 20.0]), None), f(4, "W2", "wall", line([0.0, 0.25], [30.0, 0.25], 0.5), None)], offset: [0.0, 0.0] };
+        let mut joists = f(5, "J1.1", "member/truss", rect([0.0, 0.0, 30.0, 20.0]), None);
+        joists.props = vec![("plan".into(), "floor:SECOND FLOOR PLAN".into()), ("span".into(), "y".into()), ("spacing_in".into(), "19.2".into()), ("depth_in".into(), "18".into())];
+        let mut rafters = f(6, "R1", "member/beam/rafter", rect([0.0, -1.5, 30.0, 10.0]), None);
+        rafters.props = vec![
+            ("plan".into(), "roof".into()),
+            ("span".into(), "y".into()),
+            ("spacing_in".into(), "24".into()),
+            ("depth_in".into(), "11.875".into()),
+            ("pitch".into(), "10".into()),
+            ("rise".into(), "+".into()),
+            ("pieces".into(), "0 -1.5 12 10; 12 -1.5 30 10".into()),
+            ("pitches".into(), "6;10".into()),
+        ];
+        let layout = BuildView { title: LAYOUT_TITLE.into(), sheet: "Proposed".into(), size: [30.0, 20.0], finds: vec![joists, rafters], offset: [0.0, 0.0] };
+        let built = build("x", ThingId::new("t"), &ThingId::new("r"), &[main, second, layout], &Default::default());
+        let of = |k: &str| built.things.iter().filter(|t| t.kind.as_str() == k).collect::<Vec<_>>();
+        let trusses = of("member/truss");
+        assert_eq!(trusses.len(), 1);
+        let floors = of("floor");
+        assert_eq!(trusses[0].parent.as_ref(), Some(&floors[0].id), "the floor trusses sit on the main floor's walls");
+        let roofs = of("member/beam/rafter");
+        assert_eq!(roofs.len(), 2, "a split rafter bay is two roofs");
+        assert_eq!(roofs[0].props.get("pitch").map(String::as_str), Some("6"));
+        assert_eq!(roofs[1].props.get("pitch").map(String::as_str), Some("10"));
+        assert!(roofs.iter().all(|r| r.parent.as_ref() == Some(&floors[1].id)), "the roof sits on the top storey's walls");
+        assert!(!built.notes.iter().any(|n| n.contains("comes next")), "{:?}", built.notes);
+        // The drafting window: one piece per member, rafters tilted.
+        let mut model = ses_system::Model::default();
+        let mut top = Thing::new("r", "project", Level::System);
+        top.body = ses_system::Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO);
+        model.things.push(top);
+        model.things.extend(built.things.iter().cloned());
+        let scene = crate::scene::from_things("x", &model, &ThingId::new("r"), &ses_system::builtin().unwrap());
+        let node = |name: &str| scene.nodes.iter().find(|n| n.label == name).unwrap_or_else(|| panic!("{name}: {:?}", scene.nodes.iter().map(|n| &n.label).collect::<Vec<_>>()));
+        assert_eq!(node("Truss J1.1").pieces.len(), 20, "30 ft at 19.2 in: 19 spaces and the last on the edge");
+        let r1a = node("Rafter R1a");
+        assert_eq!(r1a.pieces.len(), 7);
+        assert!(r1a.pieces.iter().all(|p| p.at.rot != glam::DQuat::IDENTITY), "rafters climb to the ridge");
     }
 
     #[test]

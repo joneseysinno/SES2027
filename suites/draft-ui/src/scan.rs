@@ -446,6 +446,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                             }));
                         },
                         on_reset: move |f: NodeRef| set_pick(f, Box::new(move |p: &mut FindPick| { p.moved = None; p.set.retain(|(k, _)| k != "pieces" && k != "pitches"); })),
+                        on_delete: move |f: NodeRef| { set_pick(f, Box::new(move |p: &mut FindPick| p.status = Status::Rejected)); picked.set(None); },
                     }
                     div { class: "sc-draw",
                         PlanPicture { view: view.clone(), review: review.clone(), picked: picked(), piece: piece(), can_edit, lifted: lifted.clone(), off: view.offset,
@@ -593,6 +594,8 @@ fn SelTools(
     /// The plan view the selection is on (openings are added there).
     view_id: NodeRef,
     on_add: EventHandler<AddFind>,
+    /// Take the selected find off the plan (it is marked "not there").
+    on_delete: EventHandler<NodeRef>,
 ) -> Element {
     let Some((find, pick)) = sel else {
         return rsx! { div { class: "sc-tools muted", "Click a wall, opening, outline or framing bay to select it." } };
@@ -672,6 +675,20 @@ fn SelTools(
             }
             if can_edit && let Some(c) = floor_at {
                 Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "void/opening".into(), host: None, shape: FindShape::Rect { x0: c[0] - 2.0, y0: c[1] - 2.0, x1: c[0] + 2.0, y1: c[1] + 2.0 } }), "Add floor opening" }
+                // A new wall across the middle of this piece, 2x6, to drag
+                // to where it goes (its ends snap like any wall's).
+                Button { small: true, onclick: move |_| on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [c[0] - 5.0, c[1]], b: [c[0] + 5.0, c[1]], width: 5.5 / 12.0 } }), "Add wall" }
+            }
+            if can_edit && let Some((a, b, width)) = wall_line {
+                // A copy of this wall 4 ft over, to drag into place.
+                Button { small: true, onclick: move |_| {
+                    let len = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt().max(1e-9);
+                    let (nx, ny) = (-(b[1] - a[1]) / len * 4.0, (b[0] - a[0]) / len * 4.0);
+                    on_add.call(AddFind { view: view_id, kind: "wall".into(), host: None, shape: FindShape::Line { a: [a[0] + nx, a[1] + ny], b: [b[0] + nx, b[1] + ny], width } });
+                }, "Add wall beside" }
+            }
+            if can_edit && pick.status != Status::Rejected {
+                Button { small: true, onclick: move |_| on_delete.call(id), "Delete" }
             }
             if changed && can_edit {
                 Button { small: true, onclick: move |_| on_reset.call(id), "Back to as read" }

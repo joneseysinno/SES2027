@@ -124,6 +124,21 @@ impl ViewTakeoff {
 
 pub fn storey_of(title: &str) -> Option<u8> {
     let t = title.to_ascii_uppercase();
+    // A structural framing plan draws the framing of a floor (or the roof)
+    // over the walls it bears on, so its walls are the storey below: the
+    // second floor framing plan shows the main floor's walls, the roof (or
+    // loft) framing plan the top storey's (taken as the second).
+    if t.contains("FRAMING") && !t.contains("FOUNDATION") {
+        return if t.contains("ROOF") || t.contains("LOFT") || t.contains("CEILING") {
+            Some(2)
+        } else if t.contains("SECOND") || t.contains("UPPER") || t.contains("2ND") {
+            Some(1)
+        } else if t.contains("MAIN") || t.contains("FIRST") || t.contains("1ST") || t.contains("GROUND") || t.contains("FLOOR") {
+            Some(0)
+        } else {
+            None
+        };
+    }
     if t.contains("ROOF") {
         Some(3)
     } else if t.contains("FOUNDATION") || t.contains("BASEMENT") || t.contains("LOWER") {
@@ -140,7 +155,9 @@ pub fn storey_of(title: &str) -> Option<u8> {
 /// Views that are drawn for trades, not structure.
 fn skipped(title: &str) -> bool {
     let t = title.to_ascii_uppercase();
-    ["ELECTRICAL", "PLUMBING", "MECHANICAL", "LIGHTING", "FURNITURE", "SITE"].iter().any(|w| t.contains(w))
+    // Details and sections drawn in plan ("TYPICAL CORNER REINFORCING (PLAN
+    // VIEW)") are not plans of the building either.
+    ["ELECTRICAL", "PLUMBING", "MECHANICAL", "LIGHTING", "FURNITURE", "SITE", "DETAIL", "TYPICAL", "PLAN VIEW", "SECTION"].iter().any(|w| t.contains(w))
 }
 
 const FOOTING_LAYERS: &[&str] = &["FOOTING", "FOOTINGS", "FTG", "S-FTNG", "S-FOOT", "S-FNDN-FTG"];
@@ -239,6 +256,26 @@ fn set_of(pages: Vec<(Sheet, Option<ScanInfo>)>, files: &[String]) -> Result<Set
     Ok(SetTakeoff { views, facts })
 }
 
+/// Is a door swing drawn at the opening from `p0` to `p1`, `w` ft wide? A
+/// swing is a curve, about a quarter circle: one end at a jamb (or at the
+/// middle, for a pair of doors), its chord about the leaf's width times
+/// the square root of two, and bulging away from the hinge.
+fn has_swing(arcs: &[[[f64; 2]; 4]], p0: [f64; 2], p1: [f64; 2], w: f64) -> bool {
+    if w < 1.5 {
+        return false;
+    }
+    let mid = [(p0[0] + p1[0]) / 2.0, (p0[1] + p1[1]) / 2.0];
+    let dist = |a: [f64; 2], b: [f64; 2]| ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt();
+    arcs.iter().any(|c| {
+        let chord = dist(c[0], c[3]);
+        [(w, [p0, p1]), (w / 2.0, [mid, mid])].iter().any(|(leaf, jambs)| {
+            let want = leaf * std::f64::consts::SQRT_2;
+            let tol = 0.15 * leaf + 0.25;
+            (chord - want).abs() <= 0.3 * want && [c[0], c[3]].iter().any(|e| jambs.iter().any(|j| dist(*e, *j) <= tol))
+        })
+    })
+}
+
 /// Why no plan was found, page by page, in words.
 fn no_plans_why(pages: &[(Sheet, Option<ScanInfo>)]) -> String {
     let mut lines = 0;
@@ -312,7 +349,13 @@ pub fn heads_from_elevations(views: &mut [ViewTakeoff], elevs: &[crate::elevatio
             f.props.push(("height_ft".into(), format!("{:.2}", o.top - o.bottom)));
             f.props.push(("sill_ft".into(), format!("{:.2}", sill.max(0.0))));
             f.props.push(("elevation".into(), format!("{} ({})", e.title, e.sheet)));
-            if sill >= 1.0 && f.kind == "filler/door" {
+            let tall = o.top - o.bottom;
+            if sill < 0.5 && tall >= 6.0 && f.kind == "filler/window" {
+                // Down to the floor and full height: a door (a slider or a
+                // patio door has no swing drawn on the plan).
+                f.kind = "filler/door".into();
+                f.why.push_str(&format!(" The {} shows it from the floor up, {} tall: a door.", e.title.to_lowercase(), ft(tall)));
+            } else if sill >= 1.0 && f.kind == "filler/door" {
                 f.kind = "filler/window".into();
                 f.why.push_str(&format!(" The {} shows a window here: sill {} and head {} above the floor.", e.title.to_lowercase(), ft(sill), ft(head)));
             } else {
@@ -633,6 +676,15 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
     };
     let source = if scan.is_some() { Source::Scan } else { Source::Cad };
     let titled = !v.title.is_empty() && v.title != "Plan";
+    // The curves near the view, ft: door swings among them.
+    let arcs: Vec<[[f64; 2]; 4]> = sheet.arcs.iter().map(|c| [to_ft(c.a), to_ft(c.c1), to_ft(c.c2), to_ft(c.b)]).filter(|c| near(c[0]) && near(c[3])).collect();
+    let swings_drawn = v.walls.iter().flat_map(|w| {
+        let d = unit(w.a, w.b);
+        w.openings.iter().map(move |o| {
+            let p0 = [w.a[0] + d[0] * o.at_ft, w.a[1] + d[1] * o.at_ft];
+            (p0, [p0[0] + d[0] * o.width_ft, p0[1] + d[1] * o.width_ft], o.width_ft)
+        })
+    }).filter(|(p0, p1, w)| has_swing(&arcs, *p0, *p1, *w)).count() >= 2;
     let storey = storey_of(&v.title);
     let mut finds = Vec::new();
     let mut notes = v.notes.clone();
@@ -705,14 +757,20 @@ fn view_takeoff(sheet: &Sheet, v: &PlanView, label: &str, scan: Option<&ScanInfo
         }
         finds.push(Find { key: wall.id.clone(), kind: kind.into(), confidence: conf, why: format!("{why}, {} ft long.", ft(wall.length())), shape: Shape::Line { a: wall.a, b: wall.b, width: thk / 12.0 }, host: None, props });
         for (i, o) in wall.openings.iter().enumerate() {
+            let d = unit(wall.a, wall.b);
+            let p0 = [wall.a[0] + d[0] * o.at_ft, wall.a[1] + d[1] * o.at_ft];
+            let p1 = [p0[0] + d[0] * o.width_ft, p0[1] + d[1] * o.width_ft];
+            // A door swings: a quarter circle the door's width across, from
+            // a jamb. Where the plan draws swings, an opening with none is
+            // a window, whatever layer it was drawn on.
+            let swing = swings_drawn && has_swing(&arcs, p0, p1, o.width_ft);
             let (ok, oc, ow) = match o.kind {
+                _ if swing => ("filler/door", 0.9, "A door swing drawn in the gap"),
+                OpeningKind::Door if swings_drawn => ("filler/window", 0.75, "Drawn in the gap with no door swing (this plan draws its doors' swings)"),
                 OpeningKind::Door => ("filler/door", 0.85, "A door drawn in the gap"),
                 OpeningKind::Window => ("filler/window", if scan.is_some() { 0.65 } else { 0.85 }, "A window (glazing) drawn in the gap"),
                 OpeningKind::Gap => ("void/opening", 0.55, "A gap in the wall line; the scan does not say door or window"),
             };
-            let d = unit(wall.a, wall.b);
-            let p0 = [wall.a[0] + d[0] * o.at_ft, wall.a[1] + d[1] * o.at_ft];
-            let p1 = [p0[0] + d[0] * o.width_ft, p0[1] + d[1] * o.width_ft];
             finds.push(Find {
                 key: format!("{}.O{}", wall.id, i + 1),
                 kind: ok.into(),
@@ -932,12 +990,36 @@ mod tests {
         assert_eq!(ft(0.5), "0'-6\"");
     }
 
+    /// A quarter-circle swing from a jamb, as wide as the opening, makes a
+    /// door; a curve of another size, or one off at the side, does not.
+    #[test]
+    fn a_door_swing_is_a_quarter_circle_from_a_jamb() {
+        // A 3 ft gap from (10, 0) to (13, 0), hinged at (10, 0): the leaf
+        // open to (10, 3), the swing from there round to (13, 0).
+        let k = 0.5523 * 3.0;
+        let swing = [[10.0, 3.0], [10.0 + k, 3.0], [13.0, k], [13.0, 0.0]];
+        assert!(has_swing(&[swing], [10.0, 0.0], [13.0, 0.0], 3.0));
+        // A pair of 2 ft 6 in doors in a 5 ft gap, hinged at each jamb.
+        let half = [[15.0, 2.5], [15.0 + 0.5523 * 2.5, 2.5], [17.5, 0.5523 * 2.5], [17.5, 0.0]];
+        assert!(has_swing(&[half], [15.0, 0.0], [20.0, 0.0], 5.0));
+        // A small curve (a toilet, a sink) in the gap is not a swing.
+        let small = [[11.0, 0.5], [11.2, 0.7], [11.5, 0.7], [11.7, 0.5]];
+        assert!(!has_swing(&[small], [10.0, 0.0], [13.0, 0.0], 3.0));
+        // A swing at another opening is not this one's.
+        assert!(!has_swing(&[swing], [30.0, 0.0], [33.0, 0.0], 3.0));
+    }
+
     #[test]
     fn storeys_from_titles() {
         assert_eq!(storey_of("FOUNDATION PLAN"), Some(0));
-        assert_eq!(storey_of("MAIN FLOOR FRAMING PLAN"), Some(1));
         assert_eq!(storey_of("SECOND FLOOR PLAN"), Some(2));
-        assert_eq!(storey_of("ROOF FRAMING PLAN"), Some(3));
+        assert_eq!(storey_of("ROOF PLAN"), Some(3));
+        // A framing plan's walls are the storey under the framing.
+        assert_eq!(storey_of("MAIN FLOOR FRAMING PLAN"), Some(0));
+        assert_eq!(storey_of("SECOND FLOOR FRAMING PLAN"), Some(1));
+        assert_eq!(storey_of("ROOF FRAMING PLAN"), Some(2));
+        assert_eq!(storey_of("LOFT FRAMING"), Some(2));
+        assert_eq!(storey_of("FOOTING & FOUNDATION PLAN"), Some(0));
         assert_eq!(storey_of("PLAN"), None);
     }
 

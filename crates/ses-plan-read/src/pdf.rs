@@ -42,6 +42,19 @@ pub struct Sheet {
     /// Notes a reviewer typed onto the PDF (free-text and callout
     /// annotations), not part of the drawing.
     pub markups: Vec<Markup>,
+    /// Every curve drawn (a Bezier piece), pt: a door's swing is a quarter
+    /// circle, which a plan of windows never has.
+    pub arcs: Vec<Curve>,
+}
+
+/// One Bezier piece as drawn: its ends and control points, pt.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Curve {
+    pub layer: String,
+    pub a: [f64; 2],
+    pub c1: [f64; 2],
+    pub c2: [f64; 2],
+    pub b: [f64; 2],
 }
 
 /// A typed note on the PDF: its text, the middle of its box, and where its
@@ -143,7 +156,7 @@ pub(crate) fn read_doc_page(doc: &Document, page: u32) -> Result<Sheet, String> 
     let mb = inherited(doc, dict, b"MediaBox").and_then(|o| o.as_array().ok().cloned()).unwrap_or_default();
     let num = |i: usize| mb.get(i).and_then(|o| float(doc, o)).unwrap_or(0.0);
     let mut sheet = Sheet { page, width: num(2) - num(0), height: num(3) - num(1), ..Default::default() };
-    let content = doc.get_page_content(id).map_err(|e| e.to_string())?;
+    let content = page_content(doc, dict);
     let resources = inherited(doc, dict, b"Resources").and_then(|o| deref(doc, o).as_dict().ok().cloned()).unwrap_or_default();
     let mut st = State { ctm: IDENTITY, ..Default::default() };
     run(doc, &content, &resources, &mut st, &mut sheet, 0)?;
@@ -198,6 +211,32 @@ fn inherited<'a>(doc: &'a Document, mut dict: &'a Dictionary, key: &[u8]) -> Opt
         dict = doc.get_dictionary(parent).ok()?;
     }
     None
+}
+
+/// A page's drawing: its content stream, or its streams joined. The
+/// streams may be listed in an array the page points to (`/Contents 2 0 R`
+/// with `2 0 obj [3 0 R 4 0 R]`, as AutoCAD LT writes them), which
+/// `lopdf`'s own page reader takes for an empty page.
+fn page_content(doc: &Document, page: &Dictionary) -> Vec<u8> {
+    let Ok(c) = page.get(b"Contents") else { return Vec::new() };
+    let one = |o: &Object| -> Vec<u8> {
+        match deref(doc, o) {
+            Object::Stream(s) => s.decompressed_content().unwrap_or_else(|_| s.content.clone()),
+            _ => Vec::new(),
+        }
+    };
+    match deref(doc, c) {
+        Object::Array(parts) => {
+            let mut out = Vec::new();
+            for part in parts {
+                out.extend(one(part));
+                // Streams split anywhere between tokens; keep them apart.
+                out.push(b'\n');
+            }
+            out
+        }
+        _ => one(c),
+    }
 }
 
 fn deref<'a>(doc: &'a Document, o: &'a Object) -> &'a Object {
@@ -309,6 +348,15 @@ fn run(doc: &Document, content: &[u8], res: &Dictionary, st: &mut State, sheet: 
             "c" | "v" | "y" => {
                 let k = op.operands.len();
                 let p = apply(st.ctm, n(k.saturating_sub(2)), n(k.saturating_sub(1)));
+                let from = st.path.last().and_then(|sp| sp.last().copied());
+                if let Some(a) = from {
+                    let (c1, c2) = match op.operator.as_str() {
+                        "c" => (apply(st.ctm, n(0), n(1)), apply(st.ctm, n(2), n(3))),
+                        "v" => (a, apply(st.ctm, n(0), n(1))),
+                        _ => (apply(st.ctm, n(0), n(1)), p),
+                    };
+                    sheet.arcs.push(Curve { layer: st.layer(), a, c1, c2, b: p });
+                }
                 if let Some(sp) = st.path.last_mut() {
                     sp.push(p);
                 }
