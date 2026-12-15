@@ -69,6 +69,10 @@ pub struct BeamDemand {
     pub loads_plf: CaseLoads,
     /// Unbraced length for lateral-torsional buckling, ft. Zero means fully braced.
     pub unbraced_ft: f64,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -87,6 +91,10 @@ pub struct WallDemand {
     pub width_ft: f64,
     /// Unfactored loads on the strip (axial, out-of-plane shear, moment) by case.
     pub loads: CaseLoads,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -100,6 +108,10 @@ pub struct ColumnDemand {
     pub length_ft: f64,
     /// Unfactored axial, shear, and moment at the top from framing members.
     pub loads: CaseLoads,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

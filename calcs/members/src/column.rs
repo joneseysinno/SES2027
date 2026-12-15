@@ -13,7 +13,9 @@ use ses_wood::Wood;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
 pub const ID: &str = "column";
-pub const VERSION: u32 = 1;
+/// 2 (2026-12-15): load combinations from the code library in the
+/// project's ASCE 7 edition, every row (was 1.2D + 1.6L only).
+pub const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ColumnInput {
@@ -25,6 +27,10 @@ pub struct ColumnInput {
     /// Optional extra dead load from the column's own tributary, lb.
     #[serde(default)]
     pub extra_dead_lb: f64,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 impl Default for ColumnInput {
@@ -36,6 +42,7 @@ impl Default for ColumnInput {
                 CaseLoad::new(LoadCase::Live, 8_000.0, 0.0, 0.0),
             ]),
             extra_dead_lb: 0.0,
+            asce7: String::new(),
         }
     }
 }
@@ -65,6 +72,7 @@ pub fn evaluate_column(input: &ColumnInput) -> Result<ColumnResult, CalcError> {
     let demand = ColumnDemand {
         length_ft: input.length_ft,
         loads,
+        asce7: input.asce7.clone(),
     };
 
     let mut options = Vec::new();
@@ -99,6 +107,13 @@ impl Method for ColumnCalc {
         "Column from unfactored linked loads, with concrete, wood, and steel options."
     }
 
+    /// The project's design criteria pick the ASCE 7 edition of the load
+    /// combinations.
+    fn ports(&self) -> &'static [ses_calc::Port] {
+        const PORTS: &[ses_calc::Port] = &[ses_calc::Port::CRITERIA];
+        PORTS
+    }
+
     fn version(&self) -> MethodVersion {
         MethodVersion::legacy(VERSION)
     }
@@ -114,7 +129,10 @@ impl Method for ColumnCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: ColumnInput = inputs.parse()?;
+        let mut parsed: ColumnInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            parsed.asce7 = k;
+        }
         let result = evaluate_column(&parsed)?;
         // One ratio per material option.
         let gov = result
@@ -143,12 +161,14 @@ mod tests {
             roof_live: 0.0,
             unbraced_ft: 0.0,
             line_loads: true,
+            asce7: String::new(),
         })
         .unwrap();
         let col = evaluate_column(&ColumnInput {
             length_ft: 10.0,
             loads: beam.link,
             extra_dead_lb: 0.0,
+            asce7: String::new(),
         })
         .unwrap();
         assert!(col.options.iter().any(|o| o.option.material == MaterialId::Wood));

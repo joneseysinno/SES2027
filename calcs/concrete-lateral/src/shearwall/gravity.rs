@@ -9,6 +9,7 @@ use ses_concrete::wall::{
 };
 
 use super::{LoadKind, PointLoadInput, SpecialWallInput};
+use ses_codes::combos::SnowFactors;
 
 /// A point load factored for one use. `max` and `min` go with a lateral
 /// case (most and least compression); `alone` is the gravity combination.
@@ -18,18 +19,21 @@ pub struct Factored {
     pub min_lb: f64,
 }
 
-/// ASCE 7 strength combinations. The 0.5 on L (2.3.6 exception, L₀ ≤ 100
-/// psf, not a garage or assembly) is used everywhere. Ev is not added.
-pub fn with_lateral(p: &PointLoadInput, kind: LoadKind) -> Factored {
+/// ASCE 7 strength combinations of the wall's edition (snow factors from
+/// the code library: ASCE 7-22 snow is strength level, so 0.3S with W where
+/// 7-16 had 0.5S, 0.15S with E where it had 0.2S). The 0.5 on L (2.3.1
+/// exception, L₀ ≤ 100 psf, not a garage or assembly) is used with W and E.
+/// Ev is not added.
+pub fn with_lateral(p: &PointLoadInput, kind: LoadKind, sn: &SnowFactors) -> Factored {
     let (d, l) = (p.dead_kips * 1000.0, p.live_kips * 1000.0);
     let (lr, s) = (p.roof_live_kips * 1000.0, p.snow_kips * 1000.0);
     let max = match kind {
-        // 1.2D + 1.0E + 0.5L + 0.2S
-        LoadKind::Seismic => 1.2 * d + 0.5 * l + 0.2 * s,
-        // 1.2D + 1.0W + 0.5L + 0.5(Lr or S)
-        LoadKind::Wind => 1.2 * d + 0.5 * l + 0.5 * lr.max(s),
-        // 1.2D + 1.6L + 0.5(Lr or S) + 1.6H
-        LoadKind::Earth => 1.2 * d + 1.6 * l + 0.5 * lr.max(s),
+        // 1.2D + 1.0E + 0.5L + 0.15S (7-22)
+        LoadKind::Seismic => 1.2 * d + 0.5 * l + sn.seismic * s,
+        // 1.2D + 1.0W + 0.5L + 0.5Lr or 0.3S (7-22)
+        LoadKind::Wind => 1.2 * d + 0.5 * l + (0.5 * lr).max(sn.with_wind * s),
+        // 1.2D + 1.6L + 0.5Lr or 0.3S (7-22) + 1.6H
+        LoadKind::Earth => 1.2 * d + 1.6 * l + (0.5 * lr).max(sn.with_live * s),
     };
     Factored {
         max_lb: max,
@@ -38,27 +42,39 @@ pub fn with_lateral(p: &PointLoadInput, kind: LoadKind) -> Factored {
     }
 }
 
-pub fn label_with(kind: LoadKind) -> &'static str {
+fn f(x: f64) -> String {
+    let mut n = format!("{x:.2}");
+    if n.ends_with('0') {
+        n.pop();
+    }
+    n
+}
+
+pub fn label_with(kind: LoadKind, sn: &SnowFactors) -> String {
     match kind {
-        LoadKind::Seismic => "1.2D + 0.5L + 0.2S with E; 0.9D with E",
-        LoadKind::Wind => "1.2D + 0.5L + 0.5(Lr or S) with W; 0.9D with W",
-        LoadKind::Earth => "1.2D + 1.6L + 0.5(Lr or S) with 1.6H; 0.9D with 1.6H",
+        LoadKind::Seismic => format!("1.2D + 0.5L + {}S with E; 0.9D with E ({} 2.3.6)", f(sn.seismic), sn.edition),
+        LoadKind::Wind => format!("1.2D + 0.5L + (0.5Lr or {}S) with W; 0.9D with W ({} 2.3.1)", f(sn.with_wind), sn.edition),
+        LoadKind::Earth => format!("1.2D + 1.6L + (0.5Lr or {}S) with 1.6H; 0.9D with 1.6H ({} 2.3.1)", f(sn.with_live), sn.edition),
     }
 }
 
-/// Gravity alone: the largest of 1.4D, 1.2D + 1.6L + 0.5(Lr or S) and
-/// 1.2D + 1.6(Lr or S) + 0.5L. Returns the force, lb, and which one.
-pub fn alone(p: &PointLoadInput) -> (f64, &'static str) {
+/// Gravity alone: the largest of 1.4D, 1.2D + 1.6L + (0.5Lr or 0.3S) and
+/// 1.2D + (1.6Lr or 1.0S) + 0.5L (ASCE 7-22 factors; the edition's from the
+/// code library; 0.5L by the 2.3.1 exception, as with W and E). Returns the
+/// force, lb, and which one.
+pub fn alone(p: &PointLoadInput, sn: &SnowFactors) -> (f64, String) {
     let (d, l) = (p.dead_kips * 1000.0, p.live_kips * 1000.0);
-    let r = (p.roof_live_kips * 1000.0).max(p.snow_kips * 1000.0);
+    let (lr, s) = (p.roof_live_kips * 1000.0, p.snow_kips * 1000.0);
     let options = [
-        (1.4 * d, "1.4D"),
-        (1.2 * d + 1.6 * l + 0.5 * r, "1.2D + 1.6L + 0.5(Lr or S)"),
-        (1.2 * d + 1.6 * r + 0.5 * l, "1.2D + 1.6(Lr or S) + 0.5L"),
+        (1.4 * d, "1.4D".to_string()),
+        (1.2 * d + 1.6 * l + 0.5 * lr, "1.2D + 1.6L + 0.5Lr".to_string()),
+        (1.2 * d + 1.6 * l + sn.with_live * s, format!("1.2D + 1.6L + {}S", f(sn.with_live))),
+        (1.2 * d + 1.6 * lr + 0.5 * l, "1.2D + 1.6Lr + 0.5L".to_string()),
+        (1.2 * d + sn.primary * s + 0.5 * l, format!("1.2D + {}S + 0.5L", f(sn.primary))),
     ];
     options
         .into_iter()
-        .fold((f64::MIN, ""), |a, b| if b.0 > a.0 { b } else { a })
+        .fold((f64::MIN, String::new()), |a, b| if b.0 > a.0 + 1e-9 { b } else { a })
 }
 
 fn overlaps(a: &PierForce, b: &PierForce) -> bool {
@@ -156,7 +172,7 @@ pub struct LocalCheck {
     pub name: String,
     pub x_in: f64,
     /// Gravity combination that governs, and its force, lb.
-    pub combo: &'static str,
+    pub combo: String,
     pub pu_lb: f64,
     /// The share of the entered axial Pu inside the effective length, lb.
     pub pu_wall_lb: f64,
@@ -171,6 +187,7 @@ pub struct LocalCheck {
 }
 
 pub fn local_checks(input: &SpecialWallInput, rects: &[RectOpening]) -> Vec<LocalCheck> {
+    let sn = super::snow(input);
     let lw = input.lw_ft * 12.0;
     let tw = input.tw_in;
     let lc = if input.hu_ft > 0.0 {
@@ -195,7 +212,7 @@ pub fn local_checks(input: &SpecialWallInput, rects: &[RectOpening]) -> Vec<Loca
                 .fold(None, |a: Option<f64>, d| Some(a.map_or(d, |a| a.min(d))));
             let len = p.bearing_in.max(0.0);
             let be = effective_length(len, tw, spacing, x, lw - x);
-            let (pu, combo) = alone(p);
+            let (pu, combo) = alone(p, &sn);
             let pu_wall = input.pu_kips.unwrap_or(0.0).max(0.0) * 1000.0 * be / lw.max(1e-9);
             let axial = simplified_axial(input.fc_psi, be, tw, k, lc, pu + pu_wall);
             let depth = p.bearing_depth_in.filter(|d| *d > 0.0).unwrap_or(tw).min(tw);
@@ -277,12 +294,16 @@ mod tests {
             roof_live_kips: 0.0,
             snow_kips: 1.0,
         };
-        let (f, which) = alone(&p);
-        // 1.2·2 + 1.6·3 + 0.5·1 = 7.7 kip
-        assert!((f - 7700.0).abs() < 1e-9);
-        assert_eq!(which, "1.2D + 1.6L + 0.5(Lr or S)");
-        let s = with_lateral(&p, LoadKind::Seismic);
-        assert!((s.max_lb - 4100.0).abs() < 1e-9);
+        let sn = ses_codes::combos::snow_factors("asce-7-22").unwrap();
+        let (f, which) = alone(&p, &sn);
+        // 1.2·2 + 1.6·3 + 0.3·1 = 7.5 kip (ASCE 7-22: snow is strength level)
+        assert!((f - 7500.0).abs() < 1e-9);
+        assert_eq!(which, "1.2D + 1.6L + 0.3S");
+        let s = with_lateral(&p, LoadKind::Seismic, &sn);
+        // 1.2·2 + 0.5·3 + 0.15·1 = 4.05 kip
+        assert!((s.max_lb - 4050.0).abs() < 1e-9);
+        let old = ses_codes::combos::snow_factors("asce-7-16").unwrap();
+        assert!((alone(&p, &old).0 - 7700.0).abs() < 1e-9);
         assert!((s.min_lb - 1800.0).abs() < 1e-9);
     }
 }

@@ -10,6 +10,7 @@ description = "Beam, column, wall, diaphragm and foundation member methods over 
 [dependencies]
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
+ses-codes = { workspace = true }
 ses-criteria = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

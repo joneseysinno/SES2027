@@ -58,3 +58,14 @@ pub use building_criteria::{
     BuildingCriteria, BuildingCriteriaSheet, SystemFactors, building_criteria, evaluate_building_criteria,
     system_factors,
 };
+
+/// The project's ASCE 7 edition key when design criteria are linked to a
+/// calculation (`criteria` port bound), else `None` and the calculation
+/// keeps its own (the SES default). Calculators that take `asce7` call this
+/// so the project's edition, never a typed one, picks the combinations.
+pub fn bound_asce7(inputs: &ses_calc::Inputs<'_>) -> Option<String> {
+    match inputs.bound.get("criteria") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(_) => inputs.port::<DesignCriteria>("criteria").ok().map(|c| c.asce7_key()),
+    }
+}

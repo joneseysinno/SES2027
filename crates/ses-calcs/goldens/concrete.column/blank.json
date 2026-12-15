@@ -1,6 +1,6 @@
 {
   "method": "concrete.column",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
     "areas": [
       {
@@ -22,6 +22,7 @@
         "width_ft": 20.0
       }
     ],
+    "asce7": "",
     "axial": [],
     "b_in": 12.0,
     "bar": "N6",
@@ -417,8 +418,21 @@
           "check": null,
           "formula": "P = flow from above + tributary area × psf + typed loads (+ own weight)",
           "n": "2",
-          "note": "Factored by each row of ACI Table 5.3.1; W and E both ways.",
-          "refs": [],
+          "note": "Factored by each strength row of the project's ASCE 7 (2.3.1, 2.3.6), which ACI 5.3.1 defers to under IBC 1605.1; W and E both ways.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength load combinations of the adopted edition"
+            },
+            {
+              "confirm": false,
+              "loc": "2.3.6",
+              "source": "Asce",
+              "title": "Strength combinations with seismic load effects"
+            }
+          ],
           "result": "top M: D 4,000 L 3,000 ft·lb;  bottom M: D 2,000 L 1,500 ft·lb",
           "subst": "Dead 53,500 lb;  Live 32,000 lb",
           "title": "Service loads by case"

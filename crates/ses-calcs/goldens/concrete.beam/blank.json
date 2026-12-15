@@ -1,7 +1,8 @@
 {
   "method": "concrete.beam",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "input": {
+    "asce7": "asce-7-22",
     "b_in": 12.0,
     "bar": "N8",
     "bar_count": 3.0,
@@ -121,7 +122,7 @@
       "mu_kip_ft": 108.0,
       "notes": [
         "Simply supported. Shear is taken at d from the inside face of the bearing.",
-        "Strength uses 1.2D + 1.6L. Normalweight concrete, λ = 1.",
+        "Strength uses 1.2D + 1.6L + 0.5Lr (ASCE 7-22 2.3.1 (2 Lr)); deflection the service row D + L. Normalweight concrete, λ = 1.",
         "Vc is 2λ√f′c bw d. Stirrups meet Av,min, so λs is not in Vc.",
         "Ie is the ACI 318-19 form. A load that is not uniform is turned into an equivalent uniform load with the same simple-span moment before 5wL⁴/384. Long-term deflection adds ξ times the immediate dead-load deflection, with ξ = 2 and ρ′ = 0.",
         "Deflection is compared with L/240. L/480 applies when the supported element is likely to be damaged."
@@ -153,19 +154,31 @@
         },
         {
           "check": null,
-          "formula": "M_u = (1.2 w_D + 1.6 w_L) L²/8",
+          "formula": "M_u = (γ_D w_D + Σ γ_i w_i) L²/8, governing row of ASCE 7 2.3.1",
           "n": "2",
           "note": "",
           "refs": [
             {
               "confirm": false,
+              "loc": "2.3.1",
+              "source": "Asce",
+              "title": "Strength load combinations of the adopted edition"
+            },
+            {
+              "confirm": false,
+              "loc": "2.4.1",
+              "source": "Asce",
+              "title": "Service (allowable stress) combinations for deflection"
+            },
+            {
+              "confirm": false,
               "loc": "5.3.1",
               "source": "Aci",
-              "title": "Load combinations, 1.2D + 1.6L"
+              "title": "Load combinations"
             }
           ],
           "result": "M_u = 108 kip-ft ;  w_u = 2,160 plf (equivalent uniform)",
-          "subst": "L = 20.00 ft = 240 in; w_D = 0.000 self + 0.000 wall + 1,000 superimposed = 1,000 plf; w_L = 600 plf; M_u = (1.2 × 1,000 + 1.6 × 600) × 240²/96 / 12,000",
+          "subst": "L = 20.00 ft = 240 in; w_D = 0.000 self + 0.000 wall + 1,000 superimposed = 1,000 plf; service w_L+Lr+S = 600 plf; 1.2D + 1.6L + 0.5Lr (ASCE 7-22 2.3.1 (2 Lr)); service D + L (ASCE 7-22 2.4.1 (2)); factored w_L+Lr+S = 960 plf; M_u = (1.200 × 1,000 + 960) × 240²/96 / 12,000",
           "title": "Loads and factored moment"
         },
         {

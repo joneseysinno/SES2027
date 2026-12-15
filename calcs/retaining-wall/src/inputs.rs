@@ -960,6 +960,10 @@ pub struct Inputs {
     /// Designer options. Defaults so designs saved before it existed load unchanged.
     #[serde(default)]
     pub design: DesignBrief,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 impl Default for Inputs {
@@ -1034,6 +1038,7 @@ impl Default for Inputs {
                 top_cover: default_top_cover(),
             },
             design: DesignBrief::default(),
+            asce7: String::new(),
         }
     }
 }

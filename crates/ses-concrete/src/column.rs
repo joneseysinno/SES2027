@@ -4,8 +4,8 @@
 //! How a concrete column is checked, and so what this file does:
 //!
 //! 1. **Loads to factored demands.** Axial loads and end moments arrive by
-//!    case (D, L, S, Lr, W, E). Every combination of ACI Table 5.3.1 (read
-//!    from the code library) gives Pu and the two end moments; wind and
+//!    case (D, L, S, Lr, W, E). Every strength combination of the project's
+//!    ASCE 7 edition (2.3.1 and 2.3.6, read from the code library) gives Pu and the two end moments; wind and
 //!    seismic are tried in both directions.
 //! 2. **Slenderness** (6.2.5). r = 0.3h (rectangle) or 0.25D (round). A
 //!    braced (nonsway) column may ignore slenderness when kℓu/r ≤ 34 +
@@ -32,12 +32,10 @@
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::TypedLoad;
-use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, aci};
+use ses_check::{CaseLoad, CaseLoads, Check, LoadCase, Step, aci, asce};
 
 use crate::ES;
 use crate::rebar::Bar;
-
-const ACI: &str = "ACI 318-19";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,6 +106,9 @@ pub struct ConcreteColumnInput {
     /// Optimizer limits: widest b (a wall's thickness), smallest side.
     pub max_width_in: f64,
     pub min_size_in: f64,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    pub asce7: String,
 }
 
 impl Default for ConcreteColumnInput {
@@ -159,6 +160,7 @@ impl Default for ConcreteColumnInput {
             transverse_load: false,
             max_width_in: 0.0,
             min_size_in: 10.0,
+            asce7: String::new(),
         }
     }
 }
@@ -341,37 +343,19 @@ const IDS: [&str; 6] = ["dead", "live", "snow", "roof_live", "wind", "seismic"];
 const LOAD_CASES: [LoadCase; 6] =
     [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive, LoadCase::Wind, LoadCase::Seismic];
 
-/// Rows of ACI Table 5.3.1 used (rain rows left out: no rain case here).
-const ROWS: &[(&str, &str, &str)] = &[
-    ("5.3.1a", "-", "1.4D"),
-    ("5.3.1b", "Lr", "1.2D + 1.6L + 0.5Lr"),
-    ("5.3.1b", "S", "1.2D + 1.6L + 0.5S"),
-    ("5.3.1c", "Lr+L", "1.2D + 1.6Lr + 1.0L"),
-    ("5.3.1c", "Lr+W", "1.2D + 1.6Lr + 0.5W"),
-    ("5.3.1c", "S+L", "1.2D + 1.6S + 1.0L"),
-    ("5.3.1c", "S+W", "1.2D + 1.6S + 0.5W"),
-    ("5.3.1d", "Lr", "1.2D + 1.0W + 1.0L + 0.5Lr"),
-    ("5.3.1d", "S", "1.2D + 1.0W + 1.0L + 0.5S"),
-    ("5.3.1e", "-", "1.2D + 1.0E + 1.0L + 0.2S"),
-    ("5.3.1f", "-", "0.9D + 1.0W"),
-    ("5.3.1g", "-", "0.9D + 1.0E"),
-];
-
-/// Factors (D, L, S, Lr, W, E) of each row, from the code library.
-fn combos() -> Result<Vec<(String, [f64; 6])>, String> {
-    let ed = ses_codes::catalog().edition(ACI).ok_or_else(|| format!("{ACI} is not in the code library"))?;
-    let p = ed.provision("Table 5.3.1").ok_or_else(|| format!("{ACI} has no Table 5.3.1"))?;
-    let mut out = Vec::new();
-    for (eq, alt, name) in ROWS {
-        let f = |o: &str| -> Result<f64, String> {
-            p.lookups
-                .iter()
-                .find_map(|l| l.value(&[eq, alt], o))
-                .ok_or_else(|| format!("{ACI} Table 5.3.1 has no {o} for {eq} {alt}"))
-        };
-        out.push((name.to_string(), [f("fD")?, f("fL")?, f("fS")?, f("fLr")?, f("fW")?, f("fE")?]));
-    }
-    Ok(out)
+/// Factors (D, L, S, Lr, W, E) of each strength row (2.3.1, then the
+/// seismic rows of 2.3.6) of the project's ASCE 7 edition, from the code
+/// library. IBC 1605.1 sends strength design to ASCE 7; ACI Table 5.3.1
+/// repeats the ASCE 7-16 rows, so under ASCE 7-22 (strength-level snow:
+/// 1.0S and 0.3S, not 1.6S and 0.5S) the ASCE 7 rows govern. Rain rows are
+/// left out: no rain case here.
+fn combos(asce7: &str) -> Result<Vec<(String, [f64; 6])>, String> {
+    let key = if asce7.trim().is_empty() { ses_codes::combos::DEFAULT_ASCE7 } else { asce7 };
+    Ok(ses_codes::combos::combos(key, ses_codes::combos::Set::Strength)?
+        .into_iter()
+        .filter(|c| c.r == 0.0)
+        .map(|c| (c.cite.clone(), [c.d, c.l, c.s, c.lr, c.w, c.e]))
+        .collect())
 }
 
 /// "1.2D + 1.6L + 0.5S" from the factors that act.
@@ -675,7 +659,7 @@ pub fn check_column(i: &ConcreteColumnInput) -> Result<ConcreteColumnResult, Str
     let mut phi_vn_min = f64::INFINITY;
     let present = |k: usize| c.p[k] != 0.0 || c.top[k] != 0.0 || c.bot[k] != 0.0 || c.v[k] != 0.0;
     let mut seen: Vec<[f64; 6]> = Vec::new();
-    for (_, raw) in combos()? {
+    for (_, raw) in combos(&i.asce7)? {
         // Drop the factor of a case that does not act, name the row by what
         // is left, and run each distinct row once.
         let mut f = raw;
@@ -946,7 +930,7 @@ fn steps(
     );
     step(
         "Service loads by case",
-        vec![],
+        vec![asce("2.3.1", "Strength load combinations of the adopted edition"), asce("2.3.6", "Strength combinations with seismic load effects")],
         "P = flow from above + tributary area × psf + typed loads (+ own weight)",
         CASES.iter().zip(c.p.iter()).filter(|(_, v)| **v != 0.0).map(|(n, v)| format!("{n} {} lb", n0(*v))).collect::<Vec<_>>().join(";  "),
         format!(
@@ -954,7 +938,7 @@ fn steps(
             n0(c.top[0]), n0(c.top[1]), n0(c.bot[0]), n0(c.bot[1])
         ),
         None,
-        "Factored by each row of ACI Table 5.3.1; W and E both ways.",
+        "Factored by each strength row of the project's ASCE 7 (2.3.1, 2.3.6), which ACI 5.3.1 defers to under IBC 1605.1; W and E both ways.",
     );
     step(
         "Pure compression and the axial cap",

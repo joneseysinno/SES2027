@@ -87,13 +87,14 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
-    let preview = use_sheet(generation, move || check_and_optimize(&inp()));
+    let asce7 = super::criteria_save::use_project_asce7();
+    let preview = use_sheet(generation, move || check_and_optimize(&WoodColumnInput { asce7: asce7(), ..inp() }));
     let i = inp();
     let live: Option<WoodColumnResult> = preview().ok();
     let preview_error = preview().err();
     let gov = live.as_ref().map(governing).unwrap_or_default();
     let ratio_chips = chips(gov.clone());
-    let options = use_memo(move || size_options(&inp()));
+    let options = use_memo(move || size_options(&WoodColumnInput { asce7: asce7(), ..inp() }));
     let work = live.as_ref().map(|r| work_steps(&r.steps)).unwrap_or_default();
     let engineer = use_principal().name;
     let doc = {
@@ -108,7 +109,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
     let optimized: Option<(ColumnOption, WoodColumnResult)> = live
         .as_ref()
         .and_then(|r| r.optimized.clone())
-        .and_then(|o| check_column(&i.with_pick(&o.pick)).ok().map(|r| (o, r)));
+        .and_then(|o| check_column(&WoodColumnInput { asce7: asce7(), ..i.with_pick(&o.pick) }).ok().map(|r| (o, r)));
 
     let on_commit = {
         let save = save.clone();

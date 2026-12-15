@@ -87,8 +87,9 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
         });
     }
 
+    let asce7 = super::criteria_save::use_project_asce7();
     let preview = use_sheet(generation, move || {
-        check_beam(&inp()).map_err(|e| e.to_string())
+        check_beam(&ConcreteBeamInput { asce7: asce7(), ..inp() }).map_err(|e| e.to_string())
     });
     let i = inp();
     let live_result: Option<ConcreteBeamResult> = preview().ok();

@@ -2,6 +2,7 @@
 
 pub mod beam;
 pub mod column;
+pub mod combos;
 pub mod diaphragm;
 pub mod joist;
 pub mod lumber;
@@ -57,7 +58,11 @@ impl ColumnMaterial for Wood {
         let nom = Nominal::N4x4;
         let v = values(species, grade);
         let sec = SawnSection::from_nominal(nom);
-        let cd = governing_cd(&demand.loads);
+        let k = |c| demand.loads.axial(c);
+        let loads = [k(LoadCase::Dead), k(LoadCase::Live), k(LoadCase::Snow), k(LoadCase::RoofLive), k(LoadCase::Wind), k(LoadCase::Seismic)];
+        let (combo, p, cd) = combos::governing(&demand.asce7, loads)
+            .map(|(c, p, cd)| (c.name, p, cd))
+            .unwrap_or_else(|e| (e, f64::INFINITY, 1.0));
         let fc_star = v.fc * cd * v.cm * v.ct;
         // Column stability factor Cp for visually graded, le/d based.
         let le = demand.length_ft * 12.0;
@@ -72,25 +77,8 @@ impl ColumnMaterial for Wood {
         .clamp(0.0, 1.0);
         let fc_prime = fc_star * cp;
         let pn = fc_prime * sec.area; // lb ASD
-        let p_asd: f64 = demand
-            .loads
-            .loads
-            .iter()
-            .map(|l| match l.case {
-                LoadCase::Dead => l.axial,
-                LoadCase::Live | LoadCase::RoofLive | LoadCase::Snow => l.axial,
-                _ => l.axial,
-            })
-            .sum();
-        // Service combination D+L for ASD
-        let p = demand.loads.axial(LoadCase::Dead)
-            + demand.loads.axial(LoadCase::Live)
-            + demand
-                .loads
-                .axial(LoadCase::Snow)
-                .max(demand.loads.axial(LoadCase::RoofLive));
         let ratio = if pn > 0.0 { p / pn } else { f64::INFINITY };
-        let _ = (p_asd, fc_e);
+        let _ = fc_e;
         vec![ColumnOption {
             option: MemberOption {
                 material: MaterialId::Wood,
@@ -109,7 +97,7 @@ impl ColumnMaterial for Wood {
                     title: "Column stability factor Cp".into(),
                     refs: vec![awc("3.7.1", "Column stability factor Cp")],
                     formula: "Fc' = Fc CD CM Ct Cp".into(),
-                    subst: format!("CD={cd:.2}; le/d={le_d:.1}; Cp={cp:.3}"),
+                    subst: format!("{combo}: P = {p:.0} lb; CD={cd:.2}; le/d={le_d:.1}; Cp={cp:.3}"),
                     result: format!("Fc' = {:.0} psi; P' = {:.0} lb", fc_prime, pn),
                     check: Some(Check {
                         ok: ratio <= 1.0,
@@ -136,16 +124,6 @@ impl DiaphragmMaterial for Wood {
     }
 }
 
-fn governing_cd(loads: &CaseLoads) -> f64 {
-    let mut cd = 0.9_f64;
-    for load in &loads.loads {
-        if load.is_present() {
-            cd = cd.max(load.case.wood_cd());
-        }
-    }
-    cd
-}
-
 fn check_beam(
     demand: &BeamDemand,
     species: Species,
@@ -157,20 +135,14 @@ fn check_beam(
     let l = demand.span_ft;
     let wd = demand.loads_plf.axial(LoadCase::Dead);
     let wl = demand.loads_plf.axial(LoadCase::Live);
-    let ws = demand
-        .loads_plf
-        .axial(LoadCase::Snow)
-        .max(demand.loads_plf.axial(LoadCase::RoofLive));
-    // ASD: D+L and D+S separately; take governing
-    let w_live = wd + wl;
-    let w_snow = wd + ws;
-    let (w, cd) = if (w_snow * l * l / 8.0) > (w_live * l * l / 8.0) && ws > 0.0 {
-        (w_snow, 1.15)
-    } else if wl > 0.0 {
-        (w_live, 1.0)
-    } else {
-        (wd, 0.9)
-    };
+    let ws = demand.loads_plf.axial(LoadCase::Snow).max(demand.loads_plf.axial(LoadCase::RoofLive));
+    // The governing ASD row of the project's ASCE 7 2.4.1 (code library),
+    // each row with the NDS load duration factor of its shortest load.
+    let k = |c| demand.loads_plf.axial(c);
+    let loads = [k(LoadCase::Dead), k(LoadCase::Live), k(LoadCase::Snow), k(LoadCase::RoofLive), k(LoadCase::Wind), k(LoadCase::Seismic)];
+    let (combo, w, cd) = combos::governing(&demand.asce7, loads)
+        .map(|(c, w, cd)| (c.name, w, cd))
+        .unwrap_or_else(|e| (e, f64::INFINITY, 1.0));
     let m = w * l * l / 8.0 * 12.0; // lb-in
     let shear = w * l / 2.0; // lb
     let cf = size_factor(nom);
@@ -224,7 +196,7 @@ fn check_beam(
                     refs: vec![awc("3.3", "Bending members"), awc("4.3", "Adjustment factors")],
                     formula: "Fb' = Fb CD CM Ct CL CF Cr".into(),
                     subst: format!(
-                        "Fb={:.0}; CD={cd}; CF={cf:.2}; CL={cl}; Cr={cr}",
+                        "{combo}: w = {w:.0} plf; Fb={:.0}; CD={cd}; CF={cf:.2}; CL={cl}; Cr={cr}",
                         v.fb
                     ),
                     result: format!("{:.0} psi", fb_prime),

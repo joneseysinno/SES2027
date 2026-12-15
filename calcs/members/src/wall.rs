@@ -37,6 +37,7 @@ pub fn empty_demand(height_ft: f64) -> WallDemand {
         height_ft,
         width_ft: 1.0,
         loads: CaseLoads::default(),
+        asce7: String::new(),
     }
 }
 

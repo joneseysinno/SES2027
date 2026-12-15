@@ -226,6 +226,14 @@ pub struct WoodBeamInput {
     pub total_limit: f64,
     #[serde(default)]
     pub total_basis: TotalBasis,
+    /// ASCE 7 edition of the load combinations (`asce-7-22`): the
+    /// project's, set by the sheet from its criteria.
+    #[serde(default = "default_asce7")]
+    pub asce7: String,
+}
+
+fn default_asce7() -> String {
+    crate::combos::DEFAULT_ASCE7.into()
 }
 
 fn yes() -> bool {
@@ -290,6 +298,7 @@ impl Default for WoodBeamInput {
             live_limit: 360.0,
             total_limit: 240.0,
             total_basis: TotalBasis::DeadPlusLive,
+            asce7: default_asce7(),
         }
     }
 }
@@ -513,17 +522,6 @@ pub struct WoodBeamResult {
 }
 
 pub const CASES: [&str; 4] = ["Dead", "Live", "Snow", "Roof live"];
-
-/// The ASD combinations with gravity loads (ASCE 7 2.4.1, 1 to 4), with
-/// the load duration of the shortest load in each (NDS Table 2.3.2 keys).
-const COMBOS: &[(&str, [f64; 4], &str)] = &[
-    ("D", [1.0, 0.0, 0.0, 0.0], "permanent"),
-    ("D + L", [1.0, 1.0, 0.0, 0.0], "ten_years"),
-    ("D + S", [1.0, 0.0, 1.0, 0.0], "two_months"),
-    ("D + Lr", [1.0, 0.0, 0.0, 1.0], "seven_days"),
-    ("D + 0.75L + 0.75S", [1.0, 0.75, 0.75, 0.0], "two_months"),
-    ("D + 0.75L + 0.75Lr", [1.0, 0.75, 0.0, 0.75], "seven_days"),
-];
 
 /// A value from the code library: the first lookup of `loc` with output `out`.
 fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
@@ -846,9 +844,15 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     let mut gov_stations = Vec::new();
     let mut gov_bend = -1.0;
     let mut gov_name = String::new();
-    for (name, k, dur) in COMBOS {
+    // ASCE 7 2.4.1 in the project's edition, gravity rows only, each with
+    // the load duration of its shortest load (NDS 2.3.2).
+    let table: Vec<(String, [f64; 4], &str)> = crate::combos::asd(&i.asce7, false)?
+        .into_iter()
+        .map(|c| (c.name, [c.k[0], c.k[1], c.k[2], c.k[3]], c.duration))
+        .collect();
+    for (name, k, dur) in &table {
         let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
-        if *name != "D" && transient == 0.0 {
+        if name != "D" && transient == 0.0 {
             continue;
         }
         let combo: statics::Combo<'_> = cases.iter().zip(k).map(|(c, f)| (c, *f)).collect();
@@ -926,7 +930,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     let mut live_in = 0.0;
     let mut live_combo = "none".to_string();
     let mut live_k = [0.0; 4];
-    for (name, k, _) in COMBOS.iter().skip(1) {
+    for (name, k, _) in table.iter().skip(1) {
         let kt = [0.0, k[1], k[2], k[3]];
         let d = peak(kt);
         if d > live_in {
@@ -1084,7 +1088,10 @@ fn steps(
             "Fb = {} psi, Fv = {} psi, Fc⊥ = {} psi, E = {} psi;  CM = {:.2}/{:.2}/{:.2}/{:.2} (Fb/Fv/Fc⊥/E), Ct = {:.2}, Ci = {:.2}, Cr = {:.2}, {size}",
             n0(f.fb), n0(f.fv), n0(f.fc_perp), n0(f.e), f.cm_fb, f.cm_fv, f.cm_fc_perp, f.cm_e, f.ct, f.ci_fb, f.cr
         ),
-        format!("CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live"),
+        format!(
+            "CD is per combination: 0.9 D, 1.0 D+L, 1.15 snow, 1.25 roof live; combinations from {} 2.4.1",
+            ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone())
+        ),
         fac,
     ));
     if f.le_in > 0.0 {
@@ -1336,13 +1343,19 @@ mod tests {
         i.roof_snow_psf = 40.0;
         i.roof_live_psf = 20.0;
         let r = check_beam(&i).unwrap();
-        let ds = r.combos.iter().find(|c| c.name == "D + S").unwrap();
+        // ASCE 7-22 (the default): strength-level snow enters ASD as 0.7S.
+        let ds = r.combos.iter().find(|c| c.name == "D + 0.7S").unwrap();
         assert_eq!(ds.cd, 1.15);
         let dlr = r.combos.iter().find(|c| c.name == "D + Lr").unwrap();
         assert_eq!(dlr.cd, 1.25);
-        assert_eq!(r.items[0].combo, "D + S");
+        assert_eq!(r.items[0].combo, "D + 0.7S");
         // No floor live: no D + L combination.
         assert!(r.combos.iter().all(|c| c.name != "D + L"));
+        // ASCE 7-16: service-level snow at 1.0S, so the moment is larger.
+        i.asce7 = "asce-7-16".into();
+        let r16 = check_beam(&i).unwrap();
+        let ds16 = r16.combos.iter().find(|c| c.name == "D + S").unwrap();
+        assert!(ds16.m > ds.m * 1.2, "{} vs {}", ds16.m, ds.m);
     }
 
     #[test]

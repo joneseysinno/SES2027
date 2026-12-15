@@ -109,8 +109,9 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
         }
     });
 
+    let asce7 = super::criteria_save::use_project_asce7();
     let preview = use_sheet(generation, move || {
-        let input = inp();
+        let input = SpecialWallInput { asce7: asce7(), ..inp() };
         let bound = diaphragms
             .read()
             .as_ref()

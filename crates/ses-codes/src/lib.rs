@@ -37,6 +37,7 @@
 
 pub mod browse;
 pub mod checks;
+pub mod combos;
 pub mod diff;
 pub mod document;
 pub mod export;

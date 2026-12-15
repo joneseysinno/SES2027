@@ -1,8 +1,9 @@
 {
   "method": "wood.column",
-  "version": "2.0.0",
+  "version": "3.0.0",
   "input": {
     "areas": [],
+    "asce7": "asce-7-22",
     "axial": [],
     "base": "spf_plate",
     "depth_in": 3.5,
@@ -96,26 +97,26 @@
           "cp": 0.5715424732212866,
           "fb": 0.0,
           "fb_adj": 1345.5,
-          "fc": 224.40972222222223,
+          "fc": 186.83396464646464,
           "fc_adj": 976.0516586436522,
           "fc_star": 1707.75,
           "m": 0.0,
-          "name": "D + S",
-          "p": 5554.140625,
-          "ratio": 0.22991582487966677
+          "name": "D + 0.7S",
+          "p": 4624.140625,
+          "ratio": 0.19141811090828345
         },
         {
           "cd": 1.15,
           "cp": 0.5715424732212866,
           "fb": 0.0,
           "fb_adj": 1345.5,
-          "fc": 277.94507575757575,
+          "fc": 249.76325757575756,
           "fc_adj": 976.0516586436522,
           "fc_star": 1707.75,
           "m": 0.0,
-          "name": "D + 0.75L + 0.75S",
-          "p": 6879.140625,
-          "ratio": 0.28476471844104617
+          "name": "D + 0.75L + 0.525S",
+          "p": 6181.640625,
+          "ratio": 0.2558914329625087
         }
       ],
       "factors": {
@@ -155,10 +156,10 @@
         },
         {
           "capacity": 976.0516586436522,
-          "combo": "D + 0.75L + 0.75S",
-          "demand": 277.94507575757575,
+          "combo": "D + 0.75L + 0.525S",
+          "demand": 249.76325757575756,
           "name": "Compression",
-          "ratio": 0.28476471844104617,
+          "ratio": 0.2558914329625087,
           "unit": "psi"
         },
         {
@@ -171,10 +172,10 @@
         },
         {
           "capacity": 425.0,
-          "combo": "D + 0.75L + 0.75S, plate Fc⊥",
-          "demand": 277.94507575757575,
+          "combo": "D + 0.75L + 0.525S, plate Fc⊥",
+          "demand": 249.76325757575756,
           "name": "Bearing",
-          "ratio": 0.653988413547237,
+          "ratio": 0.5876782531194296,
           "unit": "psi"
         }
       ],
@@ -200,16 +201,16 @@
           }
         ]
       },
-      "max_height_ft": 18.53125,
+      "max_height_ft": 19.572916666666668,
       "notes": [
         "Built-up column: plies nailed per NDS 15.3.3 (or 15.3.4 for bolts) so Kf = 0.6 applies across the plies. Every ply bears fully at both ends.",
         "Ct = 1.0: sustained temperatures up to 100 °F."
       ],
       "optimized": {
-        "area": 16.5,
+        "area": 15.75,
         "family": "Built-up",
         "governs": "Bearing",
-        "label": "(2) 2x6 DF-L No.2",
+        "label": "(3) 2x4 DF-L No.2",
         "passes": true,
         "pick": {
           "depth_in": 3.5,
@@ -218,18 +219,18 @@
           "grading": "visual",
           "kind": "built_up",
           "msr": "2100f-1.8E",
-          "plies": 2.0,
-          "ply": "P2x6",
+          "plies": 3.0,
+          "ply": "P2x4",
           "post": "P4x4",
           "scl": "wy-tj-9020-2024/Parallam-1.8E",
           "species": "DougFirLarch",
           "width_in": 3.5
         },
-        "ratio": 0.9784090909090909
+        "ratio": 0.9205532212885154
       },
       "p_allow_lb": 22959.42858245821,
       "passes": true,
-      "ratio": 0.653988413547237,
+      "ratio": 0.5876782531194296,
       "section": {
         "area": 24.75,
         "b": 4.5,
@@ -342,13 +343,13 @@
           ],
           "result": "Fc* = 1,708 psi, CP = 0.572, Fc′ = Fc*·CP = 976 psi",
           "subst": "Fc* = 1,350 psi × 1.15 × 1.00 × 1.00 × 1.10 × 1.00;  FcE/Fc* = 0.724;  c = 0.8;  Kf = 1",
-          "title": "Column stability factor, D + 0.75L + 0.75S"
+          "title": "Column stability factor, D + 0.75L + 0.525S"
         },
         {
           "check": {
             "ok": true,
-            "ratio": 0.28476471844104617,
-            "text": "fc/Fc′ = 0.28"
+            "ratio": 0.2558914329625087,
+            "text": "fc/Fc′ = 0.26"
           },
           "formula": "fc = P/A ≤ Fc′",
           "n": "6",
@@ -367,9 +368,9 @@
               "title": "Column stability factor"
             }
           ],
-          "result": "fc = 278 psi ≤ Fc′ = 976 psi → 28%",
-          "subst": "P = 6,879 lb;  fc = 6,879 lb / 24.75 in²",
-          "title": "Compression, D + 0.75L + 0.75S"
+          "result": "fc = 250 psi ≤ Fc′ = 976 psi → 26%",
+          "subst": "P = 6,182 lb;  fc = 6,182 lb / 24.75 in²",
+          "title": "Compression, D + 0.75L + 0.525S"
         },
         {
           "check": null,
@@ -399,7 +400,7 @@
       },
       {
         "label": "Compression",
-        "ratio": 0.28476471844104617,
+        "ratio": 0.2558914329625087,
         "ok": true
       },
       {
@@ -409,7 +410,7 @@
       },
       {
         "label": "Bearing",
-        "ratio": 0.653988413547237,
+        "ratio": 0.5876782531194296,
         "ok": true
       },
       {

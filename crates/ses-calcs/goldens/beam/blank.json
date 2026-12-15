@@ -1,7 +1,8 @@
 {
   "method": "beam",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
+    "asce7": "",
     "dead": 15.0,
     "line_loads": false,
     "live": 40.0,
@@ -95,6 +96,7 @@
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
       "demand": {
+        "asce7": "asce-7-22",
         "loads_plf": {
           "loads": [
             {
@@ -287,7 +289,7 @@
                   }
                 ],
                 "result": "900 psi",
-                "subst": "Fb=900; CD=1; CF=1.00; CL=1; Cr=1",
+                "subst": "D + L: w = 220 plf; Fb=900; CD=1; CF=1.00; CL=1; Cr=1",
                 "title": "Adjusted allowable bending Fb'"
               },
               {
@@ -367,7 +369,7 @@
                   }
                 ],
                 "result": "875 psi",
-                "subst": "Fb=875; CD=1; CF=1.00; CL=1; Cr=1",
+                "subst": "D + L: w = 220 plf; Fb=875; CD=1; CF=1.00; CL=1; Cr=1",
                 "title": "Adjusted allowable bending Fb'"
               },
               {
@@ -447,7 +449,7 @@
                   }
                 ],
                 "result": "990 psi",
-                "subst": "Fb=900; CD=1; CF=1.10; CL=1; Cr=1",
+                "subst": "D + L: w = 220 plf; Fb=900; CD=1; CF=1.10; CL=1; Cr=1",
                 "title": "Adjusted allowable bending Fb'"
               },
               {
@@ -527,7 +529,7 @@
                   }
                 ],
                 "result": "963 psi",
-                "subst": "Fb=875; CD=1; CF=1.10; CL=1; Cr=1",
+                "subst": "D + L: w = 220 plf; Fb=875; CD=1; CF=1.10; CL=1; Cr=1",
                 "title": "Adjusted allowable bending Fb'"
               },
               {

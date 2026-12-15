@@ -99,6 +99,15 @@ pub struct DesignOption {
 /// `criteria` supplies the project Seismic Design Category (when a USGS
 /// snapshot is present) so category D/E/F can require a seismic earth-pressure method.
 pub fn evaluate_retaining_wall(input: &Inputs, criteria: &DesignCriteria) -> RetainingWallResult {
+    // The project's ASCE 7 edition picks the load combinations' factors.
+    let key = criteria.asce7_key();
+    let owned;
+    let input = if input.asce7 == key {
+        input
+    } else {
+        owned = Inputs { asce7: key, ..input.clone() };
+        &owned
+    };
     let sdc = criteria.seismic.as_ref().map(|s| s.sdc.as_str());
     let sheet_for = |w: &Inputs| {
         let mut sheet = analyze_for(w, sdc);
@@ -210,7 +219,9 @@ impl Method for RetainingWall {
     }
 
     fn version(&self) -> MethodVersion {
-        MethodVersion::new(9, 1, 0)
+        // 10.0.0 (2026-12-15): snow factors of the strength rows come from the
+        // project's ASCE 7 edition (7-22: 1.0S, 0.3S, 0.15S with E).
+        MethodVersion::new(10, 0, 0)
     }
 
     fn ports(&self) -> &'static [Port] {

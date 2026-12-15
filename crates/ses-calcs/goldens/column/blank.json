@@ -1,7 +1,8 @@
 {
   "method": "column",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "input": {
+    "asce7": "",
     "extra_dead_lb": 0.0,
     "length_ft": 10.0,
     "loads": {
@@ -104,6 +105,7 @@
         "Design aid only. A licensed engineer must review before relying on these values."
       ],
       "demand": {
+        "asce7": "asce-7-22",
         "length_ft": 10.0,
         "loads": {
           "loads": [
@@ -169,7 +171,7 @@
                   }
                 ],
                 "result": "Fc' = 376 psi; P' = 4612 lb",
-                "subst": "CD=1.00; le/d=34.3; Cp=0.279",
+                "subst": "D + L: P = 13000 lb; CD=1.00; le/d=34.3; Cp=0.279",
                 "title": "Column stability factor Cp"
               }
             ]

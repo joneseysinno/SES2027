@@ -13,7 +13,9 @@ use ses_wood::Wood;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
 pub const ID: &str = "beam";
-pub const VERSION: u32 = 1;
+/// 2 (2026-12-15): load combinations from the code library in the
+/// project's ASCE 7 edition, every row (was 1.2D + 1.6L only).
+pub const VERSION: u32 = 2;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BeamInput {
@@ -35,6 +37,10 @@ pub struct BeamInput {
     /// When true, `dead`/`live`/… are already plf line loads.
     #[serde(default)]
     pub line_loads: bool,
+    /// ASCE 7 edition key of the load combinations (`asce-7-22`): the
+    /// project's. Empty means the SES default.
+    #[serde(default)]
+    pub asce7: String,
 }
 
 fn one() -> f64 {
@@ -52,6 +58,7 @@ impl Default for BeamInput {
             roof_live: 0.0,
             unbraced_ft: 0.0,
             line_loads: false,
+            asce7: String::new(),
         }
     }
 }
@@ -94,6 +101,7 @@ pub fn evaluate_beam(input: &BeamInput) -> Result<BeamResult, CalcError> {
         span_ft: input.span_ft,
         loads_plf: loads.clone(),
         unbraced_ft: input.unbraced_ft,
+        asce7: input.asce7.clone(),
     };
 
     // Unfactored reactions from statics (simple span): R = wL/2 per case.
@@ -163,6 +171,13 @@ impl Method for BeamCalc {
         "Simply supported beam with concrete, wood, and steel options from one demand."
     }
 
+    /// The project's design criteria pick the ASCE 7 edition of the load
+    /// combinations.
+    fn ports(&self) -> &'static [ses_calc::Port] {
+        const PORTS: &[ses_calc::Port] = &[ses_calc::Port::CRITERIA];
+        PORTS
+    }
+
     fn version(&self) -> MethodVersion {
         MethodVersion::legacy(VERSION)
     }
@@ -189,7 +204,10 @@ impl Method for BeamCalc {
     }
 
     fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
-        let parsed: BeamInput = inputs.parse()?;
+        let mut parsed: BeamInput = inputs.parse()?;
+        if let Some(k) = ses_criteria::bound_asce7(&inputs) {
+            parsed.asce7 = k;
+        }
         let result = evaluate_beam(&parsed)?;
         // One ratio per material option.
         let gov = result
@@ -227,6 +245,7 @@ mod tests {
             roof_live: 0.0,
             unbraced_ft: 0.0,
             line_loads: true,
+            asce7: String::new(),
         })
         .unwrap();
         // 100 plf × 10 / 2 = 500 lb, not 1.2×500

@@ -23,6 +23,7 @@ use crate::calc::{
     Bearing, Builder, Check, Combo, ES, Group, MIN_FOOTING_PROJECTION, MIN_FOOTING_THICKNESS,
     Results, beta1, check_bool, check_le, f0, f1, f2, f3, f4, factored_terms, icr_elastic,
     ie_table, long_steel, min_footing_width, proportions_ok, soil_properties_step, strength_combos,
+    fac, roof_factors, snow,
 };
 use crate::inputs::{
     Curtain, Factors, Inputs, LateralMode, LoadKind, LoadPlace, SeismicMethod, WallType,
@@ -566,7 +567,8 @@ impl Model {
 /// the combination's seismic factor is non-zero.
 pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
     let ld = &inp.loads;
-    let mut v = strength_combos(ld, true);
+    let sn = snow(inp);
+    let mut v = strength_combos(ld, &sn, true);
     let has_delta = inp.soil.seismic.computes() && inp.soil.kh > 0.0;
     let (w, e) = (
         inp.cant.wind_top > 0.0,
@@ -621,10 +623,11 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
     };
     if w {
         for &k in &roofs {
+            let r = roof_factors(k, &sn).1;
             add(
-                format!("1.2D + 1.6{} + 0.5W + 1.6H", k.symbol()),
+                format!("1.2D + {}{} + 0.5W + 1.6H", fac(r), k.symbol()),
                 "Eq. (5.3.1c), 5.3.8",
-                roof(f(1.2, 0.0, 0.0, 0.0), k, 1.6),
+                roof(f(1.2, 0.0, 0.0, 0.0), k, r),
                 0.5,
                 0.0,
                 false,
@@ -641,10 +644,11 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
             );
         }
         for &k in &roofs {
+            let r = roof_factors(k, &sn).2;
             add(
-                format!("1.2D + 1.0W + 1.0L + 0.5{} + 1.6H", k.symbol()),
+                format!("1.2D + 1.0W + 1.0L + {}{} + 1.6H", fac(r), k.symbol()),
                 "Eq. (5.3.1d), 5.3.8",
-                roof(f(1.2, 1.0, 0.0, 0.0), k, 0.5),
+                roof(f(1.2, 1.0, 0.0, 0.0), k, r),
                 1.0,
                 0.0,
                 false,
@@ -668,12 +672,12 @@ pub(crate) fn cant_combos(inp: &Inputs) -> Vec<Combo> {
         );
     }
     if e {
-        let s = if ld.has(LoadKind::Snow) { 0.2 } else { 0.0 };
+        let s = if ld.has(LoadKind::Snow) { sn.seismic } else { 0.0 };
         for &(ae, ir, tag) in e_cases {
             add_e(
                 format!(
                     "1.2D + 1.0E + 1.0L{} + 1.6H{tag}",
-                    if s > 0.0 { " + 0.2S" } else { "" }
+                    if s > 0.0 { format!(" + {}S", fac(s)) } else { String::new() }
                 ),
                 "Eq. (5.3.1e), 5.3.8",
                 f(1.2, 1.0, 0.0, s),
@@ -2302,7 +2306,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
             ],
             "P_t = W or E at ℓ above the top of footing ;  strength: 1.0 P_t (0.5W with roof live or snow) ;  service: 0.6W, 0.7E ;  both directions",
             format!("W = {} plf ;  E = {} plf ;  ℓ = {} ft", f0(m.w_top), f0(m.e_top), f2(m.l)),
-            format!("service P_t = {} plf (wind), {} plf (seismic) ;  strength {} combinations added", f0(0.6 * m.w_top), f0(0.7 * m.e_top), cant_combos(inp).len() - strength_combos(ld, true).len()),
+            format!("service P_t = {} plf (wind), {} plf (seismic) ;  strength {} combinations added", f0(0.6 * m.w_top), f0(0.7 * m.e_top), cant_combos(inp).len() - strength_combos(ld, &snow(inp), true).len()),
             None,
             "The out-of-plane reaction of the wall above, entered at strength level as ASCE 7 gives it, acts as a point load at the top of the stem. It reverses, so it is checked both ways. Toward the exposed face it adds to the soil; toward the backfill it works against the soil, which is then taken at 0.9H with no surcharge (5.3.8(b), (c)), and it can put the exposed face of the stem in tension.",
         );
