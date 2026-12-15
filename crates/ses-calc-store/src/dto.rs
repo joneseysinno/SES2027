@@ -424,3 +424,66 @@ pub struct SheetRuleState {
     pub rule: SheetRuleDto,
     pub revision: u64,
 }
+
+/// One alternate a sheet offers (ADR 0079), checked with the sheet's own
+/// inputs when read.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AlternateDto {
+    /// The shared option node (None on a row not saved yet).
+    #[serde(default)]
+    pub option: Option<NodeRef>,
+    /// The method's choice fields, by name.
+    pub choice: Value,
+    /// As a schedule names it.
+    pub label: String,
+    /// Worst governing ratio (NaN when it cannot be checked).
+    pub ratio: f64,
+    pub passes: bool,
+    #[serde(default)]
+    pub governing: Vec<Governing>,
+    /// Why it could not be checked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+/// A sheet's offer, with its revision (send it back as `?version=`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct AlternatesState {
+    pub alternates: Vec<AlternateDto>,
+    pub revision: u64,
+}
+
+/// The whole offer, in order: each an object of the method's choice fields.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SetAlternates {
+    pub alternates: Vec<Value>,
+}
+
+/// One sheet on a schedule.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScheduleRowDto {
+    pub calc: NodeRef,
+    pub title: String,
+    /// The members it covers (`check.of`), by mark or name.
+    pub marks: Vec<String>,
+    /// The sheet's own choice.
+    pub chosen: String,
+    pub ratio: f64,
+    pub passes: Option<bool>,
+    pub stale: bool,
+    pub alternates: Vec<AlternateDto>,
+}
+
+/// The sheets of one method.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ScheduleGroupDto {
+    pub method: String,
+    pub name: String,
+    pub rows: Vec<ScheduleRowDto>,
+}
+
+/// A project's schedules: every method that names a choice.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ScheduleDto {
+    pub groups: Vec<ScheduleGroupDto>,
+}

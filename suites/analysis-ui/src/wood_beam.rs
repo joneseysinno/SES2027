@@ -5,9 +5,11 @@
 //! on the sheet.
 
 use calc_members::wood_beam::{
-    ID, SizeOption, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, diagrams, governing,
-    schema, size_options, views,
+    ID, SizeOption, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
+    governing, schema, size_options, views, work_steps,
 };
+use ses_calc_store::dto::AlternatesState;
+use ses_ui::Doc;
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc::loads::{CaseAmount, TypedLoad};
@@ -103,15 +105,28 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
     let options = use_memo(move || size_options(&WoodBeamInput { asce7: asce7(), ..inp() }));
     let work: Vec<WorkStep> = live_result.as_ref().map(work_steps).unwrap_or_default();
     let engineer = use_principal().name;
+    let alts = super::alternates::use_alternates((save.run_id)());
+    let own_choice = choice_of(&i, &i.pick());
+    let offer: Vec<(String, bool, f64)> = alts
+        .as_ref()
+        .and_then(|d| d.get())
+        .map(|s| s.alternates.iter().filter(|a| a.choice != own_choice).map(|a| (a.label.clone(), a.passes, a.ratio)).collect())
+        .unwrap_or_default();
     let doc = {
         let input = serde_json::to_value(&i).unwrap_or_default();
         let g = live_result.as_ref().map(governing).unwrap_or_default();
-        SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
+        let mut d = SheetDoc::new(&WoodBeamCalc, &(save.title)(), input)
             .governing(g, live_result.as_ref().map(|r| r.passes))
             .steps(work.clone())
+            .work_from(&WoodBeamCalc, &live_result.as_ref().map(|r| serde_json::to_value(r).unwrap_or_default()).unwrap_or_default())
             .warnings(live_result.as_ref().map(|r| r.notes.clone()).unwrap_or_default())
             .linked(save.locked())
-            .engineer(&engineer)
+            .engineer(&engineer);
+        for (k, (label, passes, ratio)) in offer.iter().enumerate() {
+            let flag = if *passes { String::new() } else { ", no longer works".into() };
+            d.work.key.insert((k + 1).min(d.work.key.len()), (format!("or (alternate {})", k + 1), format!("{label} ({}{flag})", pct(*ratio))));
+        }
+        d
     };
 
     let on_commit = {
@@ -175,7 +190,8 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                         let i = i.clone();
                         move |_| {
                             if let Some(result) = live.clone() {
-                                print_html(&doc.report(|r| report_body(r, &i, &result)));
+                                let offer = offer.clone();
+                                print_html(&doc.report(|r| report_body(r, &i, &result, &offer)));
                             }
                         }
                     },
@@ -189,6 +205,15 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 Pod { collapsible: true, stack: true, title: "Result",
                     Wide {
                         BeamVerdict { result: result.clone(), chips: ratio_chips.clone() }
+                    }
+                }
+                Pod { collapsible: true, stack: true, title: "Contractor options",
+                    note: "Other sections the contractor may use instead of this one. Each is checked again with this sheet's loads whenever it is read, and all of them show on the project's Schedules page under this mark.".to_string(),
+                    Wide {
+                        match alts.clone() {
+                            Some(d) => rsx! { super::alternates::AlternatesList { doc: d, own: own_choice.clone() } },
+                            None => rsx! { p { class: "muted", "Save the sheet in a project to offer alternates." } },
+                        }
                     }
                 }
                 Pod { collapsible: true, stack: true, title: "Shear, moment, and deflection",
@@ -209,15 +234,30 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
             Pod { collapsible: true, stack: true, title: "Sizing table",
                 Wide {
                     p { class: "muted",
-                        "Common sections for the same span, loads, and conditions: the lightest that pass in each family, or the strongest if none passes. Set a maximum width on the Member pod to keep only sections that fit the wall. Use puts the section on the sheet."
+                        "Common sections for the same span, loads, and conditions: the lightest that pass in each family, or the strongest if none passes. Set a maximum width on the Member pod to keep only sections that fit the wall. Use puts the section on the sheet; Offer gives a passing section to the contractor as an alternate (tick several)."
                     }
                     SizingTable {
                         options: options(),
-                        current: i.pick(),
-                        on_use: move |o: SizeOption| {
-                            let next = inp.peek().with_pick(&o.pick);
-                            inp.set(next);
-                            bump_generation(generation);
+                        input: i.clone(),
+                        alts: alts.clone(),
+                        on_use: {
+                            let alts = alts.clone();
+                            move |o: SizeOption| {
+                                let before = inp.peek().clone();
+                                let next = before.with_pick(&o.pick);
+                                // Using an offered section swaps it with the sheet's own,
+                                // so the contractor keeps the same set of options.
+                                if let Some(d) = &alts {
+                                    let chosen = choice_of(&before, &o.pick);
+                                    if super::alternates::offered(Some(d), &chosen) {
+                                        super::alternates::toggle(d, chosen, String::new(), false);
+                                        let old = choice_of(&before, &before.pick());
+                                        super::alternates::toggle(d, old, String::new(), true);
+                                    }
+                                }
+                                inp.set(next);
+                                bump_generation(generation);
+                            }
                         },
                     }
                 }
@@ -291,30 +331,17 @@ fn ReactionTable(result: WoodBeamResult) -> Element {
     }
 }
 
-/// The method's steps in the shape every sheet shows.
-fn work_steps(r: &WoodBeamResult) -> Vec<WorkStep> {
-    r.steps
-        .iter()
-        .map(|s| WorkStep {
-            title: s.title.clone(),
-            formula: s.formula.clone(),
-            subst: s.subst.clone(),
-            result: s.result.clone(),
-            refs: s.cites.iter().map(|c| format!("NDS 2024 {} — {}", c.loc, c.title)).collect(),
-            ..Default::default()
-        })
-        .collect()
-}
-
 #[component]
 fn SizingTable(
     options: Vec<SizeOption>,
-    current: calc_members::wood_beam::SectionPick,
+    input: WoodBeamInput,
+    alts: Option<Doc<AlternatesState>>,
     on_use: EventHandler<SizeOption>,
 ) -> Element {
+    let current = input.pick();
     rsx! {
         table { class: "rs-table",
-            thead { tr { th { "Family" } th { class: "l", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } } }
+            thead { tr { th { "Family" } th { class: "l", "Section" } th { "Ratio" } th { "Governs" } th { "Weight, plf" } th { "" } th { "Offer" } } }
             tbody {
                 for (k, o) in options.iter().enumerate() {
                     tr { key: "{k}",
@@ -335,6 +362,37 @@ fn SizingTable(
                                         move |_| on_use.call(o.clone())
                                     },
                                     "Use"
+                                }
+                            }
+                        }
+                        td {
+                            if o.pick != current {
+                                {
+                                    let choice = choice_of(&input, &o.pick);
+                                    let on = super::alternates::offered(alts.as_ref(), &choice);
+                                    let usable = alts.is_some() && (o.passes || on);
+                                    let why = if alts.is_none() {
+                                        "Save the sheet in a project to offer alternates"
+                                    } else if !o.passes {
+                                        "Only a passing section can be offered"
+                                    } else {
+                                        "Offer this section to the contractor as an alternate"
+                                    };
+                                    let alts = alts.clone();
+                                    let label = o.label.clone();
+                                    rsx! {
+                                        input {
+                                            r#type: "checkbox",
+                                            title: why,
+                                            checked: on,
+                                            disabled: !usable,
+                                            onchange: move |e: Event<FormData>| {
+                                                if let Some(d) = &alts {
+                                                    super::alternates::toggle(d, choice.clone(), label.clone(), e.checked());
+                                                }
+                                            },
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -402,9 +460,16 @@ fn summary_rows(r: &WoodBeamResult) -> Vec<(String, String)> {
 
 /// The sheet's own part of the report: the summary, the diagrams, every
 /// combination and the reactions. Inputs and steps are added by `SheetDoc`.
-fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult) {
+fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResult, offer: &[(String, bool, f64)]) {
     rep.h2("Summary");
     rep.kv(&summary_rows(r));
+    if !offer.is_empty() {
+        rep.h2("Contractor options (alternates)");
+        let rows: Vec<Vec<String>> = std::iter::once(vec![r.section.label.clone(), pct(r.ratio), "on sheet".into()])
+            .chain(offer.iter().map(|(l, ok, ratio)| vec![format!("or {l}"), pct(*ratio), if *ok { "works".into() } else { "no longer works".into() }]))
+            .collect();
+        rep.table(&["Section", "Ratio", ""], &rows, Some(0));
+    }
     rep.h2("Shear, moment, and deflection");
     rep.raw(&format!(r#"<div class="fig">{}</div>"#, sketch_html(&diagrams(i, Some(r)))));
     rep.h2("Load combinations (ASD)");

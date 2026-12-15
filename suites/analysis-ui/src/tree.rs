@@ -58,6 +58,7 @@ pub fn EngineeringTree(project: ReadSignal<String>, current: ReadSignal<String>)
     rsx! {
         TreeLeaf { to: base.clone(), label: "Engineering home", current: here.clone() }
         TreeLeaf { to: format!("{base}/{}", crate::member_sheets::ID), label: "Member sheets", current: here.clone() }
+        TreeLeaf { to: format!("{base}/{}", crate::alternates::ID), label: "Schedules", current: here.clone() }
         TreeGroup { label: SheetGroup::DesignCriteria.label().to_string() }
         for (id, label) in criteria_leaves {
             TreeLeaf {

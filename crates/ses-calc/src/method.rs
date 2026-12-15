@@ -108,6 +108,20 @@ pub trait Method: Send + Sync {
         Vec::new()
     }
 
+    /// The inputs that together say what a sheet chose: a section, a
+    /// product, a size (ADR 0079). An *alternate* is another value for
+    /// exactly these, offered beside the sheet's own choice (a contractor
+    /// option on the schedule). Empty: the method offers no alternates and
+    /// has no schedule.
+    fn choice_fields(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// How a schedule names what `outcome` chose ("3-1/2 x 11-7/8 LVL").
+    fn chosen_label(&self, _input: &Value, _outcome: &Outcome) -> Option<String> {
+        None
+    }
+
     /// The worked steps, their pictures and the key results of one run, for
     /// the three result levels (summary, intermediate, detailed; ADR 0078).
     /// The default reads the steps a result stores under `steps` and has no

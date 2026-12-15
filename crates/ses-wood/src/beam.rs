@@ -417,6 +417,9 @@ pub struct Factors {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ComboCheck {
     pub name: String,
+    /// Load factors on D, L, S, Lr (ASCE 7 2.4.1 in the project's edition).
+    #[serde(default)]
+    pub k: [f64; 4],
     pub cd: f64,
     /// Largest moment, ft·lb, and where, ft.
     pub m: f64,
@@ -729,11 +732,90 @@ fn typed(cases: &[CaseAmount], id: &str, unit: &str, width_ft: f64, span_ft: f64
 /// Loads by case, and the uniform part (plf) that came from the surfaces.
 fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64; 4]), String> {
     let l = i.span_ft;
+    let entered = entered_loads(i);
+    let mut uniform = entered.uniform;
+    if i.self_weight {
+        uniform[0] += sec.weight_plf;
+    }
+    let mut cases: [SpanLoads; 4] = Default::default();
+    for (k, w) in uniform.iter().enumerate() {
+        if *w != 0.0 {
+            cases[k].pieces.push(Piece { x0: 0.0, x1: l, w: *w });
+        }
+    }
+    for (n, ll) in entered.lines.iter().enumerate() {
+        let (a, b) = (ll.from_ft, ll.to_ft.min(l));
+        if a < 0.0 || a >= l {
+            return Err(format!("Line load {} starts off the span (0 to {l} ft)", n + 1));
+        }
+        for (k, w) in ll.w.into_iter().enumerate() {
+            if w != 0.0 && b > a {
+                cases[k].pieces.push(Piece { x0: a, x1: b, w });
+            }
+        }
+    }
+    for (n, p) in entered.points.iter().enumerate() {
+        if !(p.x_ft >= 0.0 && p.x_ft <= l) {
+            return Err(format!("Point load {} is off the span (0 to {l} ft)", n + 1));
+        }
+        for (k, v) in p.p.into_iter().enumerate() {
+            if v != 0.0 {
+                cases[k].points.push(Point { x: p.x_ft, p: v });
+            }
+        }
+    }
+    Ok((cases, uniform))
+}
+
+/// One partial line load as entered, plf by case (D, L, S, Lr).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnteredLine {
+    pub label: String,
+    pub from_ft: f64,
+    pub to_ft: f64,
+    pub w: [f64; 4],
+}
+
+/// One point load as entered, lb by case (D, L, S, Lr).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EnteredPoint {
+    pub label: String,
+    pub x_ft: f64,
+    pub p: [f64; 4],
+}
+
+/// The loads as the engineer entered them, by case, read the same way the
+/// check reads them (typed cases first, the four legacy numbers when a row
+/// has none). Pictures draw from this so they follow every edit, even
+/// while the check itself cannot run (a load off the span).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct EnteredLoads {
+    /// Full-span line loads by case, plf, without the beam's own weight.
+    pub uniform: [f64; 4],
+    pub lines: Vec<EnteredLine>,
+    pub points: Vec<EnteredPoint>,
+}
+
+impl EnteredLoads {
+    /// The tag a load carries on the drawing: its label, or W1 / P1.
+    pub fn line_tag(&self, n: usize) -> String {
+        tag(&self.lines[n].label, 'W', n)
+    }
+
+    pub fn point_tag(&self, n: usize) -> String {
+        tag(&self.points[n].label, 'P', n)
+    }
+}
+
+fn tag(label: &str, letter: char, n: usize) -> String {
+    if label.trim().is_empty() { format!("{letter}{}", n + 1) } else { label.trim().to_string() }
+}
+
+/// What the engineer entered, by case (see [`EnteredLoads`]).
+pub fn entered_loads(i: &WoodBeamInput) -> EnteredLoads {
+    let l = i.span_ft;
     let uniform = if let Some(strips) = &i.strips {
         let mut u = [0.0; 4];
-        if i.self_weight {
-            u[0] += sec.weight_plf;
-        }
         for s in strips {
             u[0] += s.in_unit("dead", "plf", l);
             u[1] += s.in_unit("live", "plf", l);
@@ -742,57 +824,54 @@ fn case_loads(i: &WoodBeamInput, sec: &Section) -> Result<([SpanLoads; 4], [f64;
         }
         u
     } else {
-        let dead = i.floor_trib_ft * i.floor_dead_psf
-            + i.roof_trib_ft * i.roof_dead_psf
-            + i.wall_plf
-            + if i.self_weight { sec.weight_plf } else { 0.0 };
         [
-            dead,
+            i.floor_trib_ft * i.floor_dead_psf + i.roof_trib_ft * i.roof_dead_psf + i.wall_plf,
             i.floor_trib_ft * i.floor_live_psf,
             i.roof_trib_ft * i.roof_snow_psf,
             i.roof_trib_ft * i.roof_live_psf,
         ]
     };
-    let mut cases: [SpanLoads; 4] = Default::default();
-    for (k, w) in uniform.iter().enumerate() {
-        if *w != 0.0 {
-            cases[k].pieces.push(Piece { x0: 0.0, x1: l, w: *w });
-        }
-    }
-    for (n, ll) in i.line_loads.iter().enumerate() {
-        let (a, b) = (ll.from_ft.min(ll.to_ft), ll.from_ft.max(ll.to_ft).min(l));
-        if a < 0.0 || a >= l {
-            return Err(format!("Line load {} starts off the span (0 to {l} ft)", n + 1));
-        }
-        let weights = if ll.cases.is_empty() {
-            [ll.dead, ll.live, ll.snow, ll.roof_live]
-        } else {
-            ["dead", "live", "snow", "roof_live"]
-                .map(|id| typed(&ll.cases, id, "plf", ll.width_ft, l))
-        };
-        for (k, w) in weights.into_iter().enumerate() {
-            if w != 0.0 && b > a {
-                cases[k].pieces.push(Piece { x0: a, x1: b, w });
-            }
-        }
-    }
-    for (n, p) in i.point_loads.iter().enumerate() {
-        if !(p.x_ft >= 0.0 && p.x_ft <= l) {
-            return Err(format!("Point load {} is off the span (0 to {l} ft)", n + 1));
-        }
-        let weights = if p.cases.is_empty() {
-            [p.dead, p.live, p.snow, p.roof_live]
-        } else {
-            ["dead", "live", "snow", "roof_live"]
-                .map(|id| typed(&p.cases, id, "lb", p.width_ft, l))
-        };
-        for (k, v) in weights.into_iter().enumerate() {
-            if v != 0.0 {
-                cases[k].points.push(Point { x: p.x_ft, p: v });
-            }
-        }
-    }
-    Ok((cases, uniform))
+    let lines = i
+        .line_loads
+        .iter()
+        .map(|ll| EnteredLine {
+            label: ll.label.clone(),
+            from_ft: ll.from_ft.min(ll.to_ft),
+            to_ft: ll.from_ft.max(ll.to_ft),
+            w: if ll.cases.is_empty() {
+                [ll.dead, ll.live, ll.snow, ll.roof_live]
+            } else {
+                ["dead", "live", "snow", "roof_live"].map(|id| typed(&ll.cases, id, "plf", ll.width_ft, l))
+            },
+        })
+        .collect();
+    let points = i
+        .point_loads
+        .iter()
+        .map(|p| EnteredPoint {
+            label: p.label.clone(),
+            x_ft: p.x_ft,
+            p: if p.cases.is_empty() {
+                [p.dead, p.live, p.snow, p.roof_live]
+            } else {
+                ["dead", "live", "snow", "roof_live"].map(|id| typed(&p.cases, id, "lb", p.width_ft, l))
+            },
+        })
+        .collect();
+    EnteredLoads { uniform, lines, points }
+}
+
+/// Shear and moment along the span under factors `k` on D, L, S, Lr, with
+/// the loads within `d` of the support face left out when `near_ends` is
+/// false (the shear check's own load). For the detailed results' diagrams.
+pub fn combo_stations(i: &WoodBeamInput, k: [f64; 4], near_ends: bool) -> Result<Vec<Station>, String> {
+    let (sec, _) = section_of(i)?;
+    let (cases, _) = case_loads(i, &sec)?;
+    let l = i.span_ft;
+    let a = (i.bearing_in / 2.0 + sec.d) / 12.0;
+    let used: Vec<SpanLoads> = if near_ends { cases.to_vec() } else { cases.iter().map(|c| c.without_ends(l, a)).collect() };
+    let combo: statics::Combo<'_> = used.iter().zip(k.iter()).map(|(c, f)| (c, *f)).collect();
+    Ok(statics::stations(l, &combo))
 }
 
 fn support_fc_perp(s: Support) -> Option<(f64, &'static str)> {
@@ -803,6 +882,10 @@ fn support_fc_perp(s: Support) -> Option<(f64, &'static str)> {
         Support::HemFirStuds => Some((fc(Species::HemFir), "Hem-Fir")),
         Support::DfStuds => Some((fc(Species::DougFirLarch), "DF-L")),
     }
+}
+
+fn trim2(x: f64) -> String {
+    if (x - x.round()).abs() < 1e-9 { format!("{x:.0}") } else { format!("{x:.2}") }
 }
 
 fn n0(x: f64) -> String {
@@ -885,7 +968,7 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
             gov_name = name.to_string();
         }
         combos.push(ComboCheck {
-            name: name.to_string(), cd, m, x_m, v_design, r_left: rl, r_right: rr,
+            name: name.to_string(), k: *k, cd, m, x_m, v_design, r_left: rl, r_right: rr,
             fb_star, cl, fb_adj, fv_adj, fb_actual, fv_actual, bending_ratio, shear_ratio,
         });
     }
@@ -1014,7 +1097,8 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
         notes.push("Point loads need a post or blocking below the beam's support to carry them; check the post and its bearing too.".into());
     }
 
-    let steps = steps(i, &sec, &f, &uniform, &cb, &cv_, &bearing, &deflection, support.map(|s| s.1), dead_factor);
+    let mut steps = steps(i, &sec, &f, &uniform, &cb, &cv_, &bearing, &deflection, support.map(|s| s.1), dead_factor);
+    steps.insert(2, reaction_step(l, &reactions, &cb));
 
     Ok(WoodBeamResult {
         section: sec,
@@ -1035,6 +1119,33 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
         passes: ratio <= 1.0,
         notes,
     })
+}
+
+/// Reactions of the combination that governs bending, from the reactions
+/// of each case (superposition), so the free body can be checked by hand.
+fn reaction_step(l: f64, reactions: &[CaseReaction], c: &ComboCheck) -> Step {
+    let names = ["D", "L", "S", "Lr"];
+    let mut left = Vec::new();
+    let mut right = Vec::new();
+    let mut total = 0.0;
+    for (k, r) in reactions.iter().enumerate() {
+        let f = c.k[k];
+        if f == 0.0 || (r.left == 0.0 && r.right == 0.0) {
+            continue;
+        }
+        total += f * (r.left + r.right);
+        let fk = if f == 1.0 { String::new() } else { format!("{}×", trim2(f)) };
+        left.push(format!("{fk}{} ({})", n0(r.left), names[k]));
+        right.push(format!("{fk}{} ({})", n0(r.right), names[k]));
+    }
+    let join = |v: &[String]| if v.is_empty() { "0".to_string() } else { v.join(" + ") };
+    Step {
+        title: format!("Reactions, {}", c.name),
+        formula: "R_A = Σ P_i (L − a_i) / L;  R_B = Σ P_i − R_A".into(),
+        subst: format!("R_A = {};  R_B = {}", join(&left), join(&right)),
+        result: format!("R_A = {} lb;  R_B = {} lb;  R_A + R_B = {} lb, the whole factored load", n0(c.r_left), n0(c.r_right), n0(total)),
+        cites: vec![],
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1061,16 +1172,51 @@ fn steps(
         format!("A = {:.2} in², S = {:.1} in³, I = {:.1} in⁴, self-weight {:.1} plf", sec.area, sec.s, sec.i, sec.weight_plf),
         vec![],
     ));
+    let entered = entered_loads(i);
+    let self_wt = if i.self_weight { format!(" + {:.1} self", sec.weight_plf) } else { String::new() };
+    let subst = match &i.strips {
+        Some(strips) if !strips.is_empty() => {
+            let mut parts: Vec<String> = strips
+                .iter()
+                .map(|s| {
+                    let name = if s.label.is_empty() { "strip".to_string() } else { s.label.clone() };
+                    let cases: Vec<String> = ["dead", "live", "snow", "roof_live"]
+                        .iter()
+                        .zip(["D", "L", "S", "Lr"])
+                        .filter_map(|(id, c)| {
+                            let a = s.amount(id)?;
+                            (a.value != 0.0).then(|| {
+                                if a.unit == "psf" {
+                                    format!("{c} {}×{}", trim2(s.width_ft), trim2(a.value))
+                                } else {
+                                    format!("{c} {}", trim2(s.in_unit(id, "plf", i.span_ft)))
+                                }
+                            })
+                        })
+                        .collect();
+                    format!("{name}: {}", if cases.is_empty() { "0".into() } else { cases.join(", ") })
+                })
+                .collect();
+            if i.self_weight {
+                parts.push(format!("self-weight D {:.1}", sec.weight_plf));
+            }
+            parts.join(";  ")
+        }
+        _ => format!(
+            "D = {}×{} + {}×{} + {} wall{self_wt};  L = {}×{};  S = {}×{};  Lr = {}×{}",
+            i.floor_trib_ft, i.floor_dead_psf, i.roof_trib_ft, i.roof_dead_psf, i.wall_plf,
+            i.floor_trib_ft, i.floor_live_psf, i.roof_trib_ft, i.roof_snow_psf, i.roof_trib_ft, i.roof_live_psf
+        ),
+    };
+    let extra = match (entered.lines.len(), entered.points.len()) {
+        (0, 0) => String::new(),
+        (a, b) => format!(" plus {a} partial and {b} point load(s), drawn on the elevation"),
+    };
     out.push(step(
         "Uniform loads by case",
         "w = trib × psf (+ wall, self-weight for dead)",
-        format!(
-            "D = {}×{} + {}×{} + {} wall{};  L = {}×{};  S = {}×{};  Lr = {}×{}",
-            i.floor_trib_ft, i.floor_dead_psf, i.roof_trib_ft, i.roof_dead_psf, i.wall_plf,
-            if i.self_weight { format!(" + {:.1} self", sec.weight_plf) } else { String::new() },
-            i.floor_trib_ft, i.floor_live_psf, i.roof_trib_ft, i.roof_snow_psf, i.roof_trib_ft, i.roof_live_psf
-        ),
-        format!("D {} plf, L {} plf, S {} plf, Lr {} plf (plus any partial and point loads)", n0(uniform[0]), n0(uniform[1]), n0(uniform[2]), n0(uniform[3])),
+        subst,
+        format!("D {} plf, L {} plf, S {} plf, Lr {} plf{extra}", n0(uniform[0]), n0(uniform[1]), n0(uniform[2]), n0(uniform[3])),
         vec![],
     ));
     let mut fac = vec![nds("Table 2.3.2", "Load duration factor"), nds("4.3", "Adjustment of reference design values")];
