@@ -23,6 +23,8 @@ pub struct CriteriaValue {
     /// The provision the value comes from or is bounded by, in the
     /// project's adopted frame. The server draws a `value.cites` edge to it.
     pub cite: Option<Cite>,
+    /// Building part ids the value acts on (`value.on`).
+    pub on: Vec<String>,
 }
 
 fn v(key: impl Into<String>, label: impl Into<String>, concept: &str, value: f64, unit: &str, source: impl Into<String>) -> CriteriaValue {
@@ -34,6 +36,7 @@ fn v(key: impl Into<String>, label: impl Into<String>, concept: &str, value: f64
         unit: unit.into(),
         source: source.into(),
         cite: None,
+        on: Vec::new(),
     }
 }
 
@@ -53,6 +56,7 @@ fn from_line(l: &SheetLine) -> Option<CriteriaValue> {
             None => l.source.clone(),
         },
         cite: l.cite.clone(),
+        on: l.on.clone(),
     })
 }
 
@@ -74,6 +78,13 @@ pub fn criteria_values_in(c: &DesignCriteria, frame: &Frame) -> Vec<CriteriaValu
     out.extend(roof_snow_lines(c, frame).iter().filter_map(from_line));
     out.extend(
         crate::wind_building::wind_building(c, frame)
+            .pods
+            .iter()
+            .flat_map(|p| &p.lines)
+            .filter_map(from_line),
+    );
+    out.extend(
+        crate::wind_cc::wind_cc(c, frame)
             .pods
             .iter()
             .flat_map(|p| &p.lines)

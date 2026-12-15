@@ -35,6 +35,14 @@ pub struct SheetLine {
     /// Quantity concept: set when the line is a shared value node.
     #[serde(default)]
     pub concept: Option<String>,
+    /// Building parts (part ids) the value acts on: a wall's pressure on
+    /// the wall parts, a roof uplift on the roof. Saved as one `value.on`
+    /// hyperedge from the value node to those parts' things.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
+    /// The same parts in words, for the sheet ("north and south walls").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub on_label: String,
 }
 
 impl SheetLine {
@@ -49,6 +57,8 @@ impl SheetLine {
             source: source.into(),
             cite: None,
             concept: None,
+            on: Vec::new(),
+            on_label: String::new(),
         }
     }
 
@@ -63,11 +73,22 @@ impl SheetLine {
             source: source.into(),
             cite: None,
             concept: None,
+            on: Vec::new(),
+            on_label: String::new(),
         }
     }
 
     pub(crate) fn cite(mut self, cite: Option<Cite>) -> Self {
         self.cite = cite;
+        self
+    }
+
+    /// The value acts on building parts `parts` (ids), read as `label`.
+    pub(crate) fn on(mut self, parts: Vec<String>, label: impl Into<String>) -> Self {
+        if !parts.is_empty() {
+            self.on = parts;
+            self.on_label = label.into();
+        }
         self
     }
 

@@ -21,6 +21,7 @@ pub fn registry() -> Registry {
         .with(SnowCriteriaCalc)
         .with(WindSiteCriteriaCalc)
         .with(WindBuildingCriteriaCalc)
+        .with(WindCcCriteriaCalc)
         .with(BuildingLoadsCalc)
         .with(DesignCriteriaCalc)
         .with(calc_crane_pad::CranePad)

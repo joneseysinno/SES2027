@@ -1,0 +1,339 @@
+//! Wind on components and cladding (ASCE 7 Ch. 30, low-rise h ≤ 60 ft):
+//! its own sheet, because it answers a different question from the main
+//! wind force resisting system. MWFRS pressures are averages over a whole
+//! face, used for the building's shear and overturning. C&C pressures are
+//! local gust peaks on a small area (one stud, one sheathing panel, one
+//! fastener), highest at corners and edges, and they fall as the area a
+//! piece collects from (its effective wind area) grows.
+//!
+//! Each element group (wall framing, wall cladding, roof framing, roof
+//! cladding) gets its own effective wind area: framing from the parts
+//! (span × span/3, 26.2), cladding as entered. Every pressure names the
+//! building parts it acts on, saved as `value.on` edges, so a stud or truss
+//! check can find the pressure on its wall or roof.
+
+use serde::{Deserialize, Serialize};
+use ses_calc::sketch::{Fill, Item, Sketch, View};
+
+use crate::frame::Frame;
+use crate::geometry::{Axis, Block, RoofForm};
+use crate::sheet::{SheetLine, SheetPod};
+use crate::site::DesignCriteria;
+use crate::wind_building::{F, fmt, setup, structure, wind_height};
+
+/// Stud spacing assumed for the wall-framing effective width, ft (16 in).
+const STUD_SPACING_FT: f64 = 16.0 / 12.0;
+/// Truss or rafter spacing assumed for the roof-framing width, ft (24 in).
+const ROOF_SPACING_FT: f64 = 2.0;
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct WindCcSheet {
+    pub pods: Vec<SheetPod>,
+    pub views: Vec<View>,
+    pub notes: Vec<String>,
+}
+
+/// One group of elements that share an effective wind area.
+struct Group {
+    key: &'static str,
+    label: &'static str,
+    area: f64,
+    source: String,
+}
+
+/// Effective wind area of a span `l` ft with members `s` ft apart: the
+/// width need not be taken less than a third of the span (26.2).
+fn framing_area(l: f64, s: f64) -> f64 {
+    l * s.max(l / 3.0)
+}
+
+/// The horizontal run a roof member spans for block `b`, and what it is.
+fn roof_span(b: &Block, framing: Option<&str>) -> (f64, &'static str) {
+    let across = match (b.roof, b.ridge) {
+        (RoofForm::Flat, _) => b.length.min(b.width),
+        (_, Axis::X) => b.width,
+        (_, Axis::Y) => b.length,
+    };
+    let cos = b.slope_deg().to_radians().cos().max(0.1);
+    match framing {
+        Some("wood_rafters") => {
+            let run = if matches!(b.roof, RoofForm::Gable | RoofForm::Hip) { across / 2.0 } else { across };
+            (run / cos, "rafter, eave to ridge along the slope")
+        }
+        _ => (across, "truss or joist, wall to wall"),
+    }
+}
+
+/// The components and cladding sheet in `frame`.
+pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
+    let mut out = WindCcSheet::default();
+    let (cx, common) = match setup(c, frame) {
+        Ok(s) => s,
+        Err(note) => {
+            out.notes.push(note);
+            return out;
+        }
+    };
+    let wb = &c.wind_building;
+    let cite = |loc: &str| frame.cite(F, loc);
+    // The site values again, for reading; the value nodes are the MWFRS
+    // sheet's (one number, one node).
+    let common: Vec<SheetLine> = common
+        .into_iter()
+        .filter(|l| !l.key.ends_with("/kd") && !l.key.ends_with("/g"))
+        .map(|mut l| {
+            l.key = l.key.replace("wind_building/", "wind_cc/");
+            l.concept = None;
+            l
+        })
+        .collect();
+    out.pods.push(SheetPod {
+        id: "common".into(),
+        title: "Wind on components and cladding".into(),
+        lines: common,
+        notes: vec![
+            "Pressures are the worst sign of internal pressure: + pushes on the surface, − pulls it off.".into(),
+            "The whole building (shear, overturning, the roof diaphragm) is on Wind (MWFRS).".into(),
+        ],
+    });
+    let parts = structure(c);
+    let framing = c.building_criteria.pick(crate::definitions::library(), "roof_framing").map(str::to_string);
+    let mut view_items = crate::geometry::plan_view(&c.building).sketch.items;
+    let mut key_rows = Vec::new();
+    for b in &c.building.blocks {
+        let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
+        let h = wind_height(b);
+        let Some((qh, _, qc)) = cx.qz(h, cx.kd_cc) else { continue };
+        if b.porch {
+            out.notes.push(format!(
+                "{}: an attached porch roof is loaded as a roof overhang on Wind (MWFRS); attached-canopy C&C (30.11) is for flat canopies only.",
+                b.name
+            ));
+            continue;
+        }
+        let faces = parts.faces(&b.id);
+        let walls = faces.all();
+        let walls_label = format!("all walls ({})", walls.len());
+        let roof = vec![b.id.clone()];
+        let roof_label = format!("roof ({})", b.name);
+        let lmin = b.length.min(b.width);
+        let a = frame.eval(F, "a", &[("Lmin", lmin), ("h", h)]).map_or(3.0, |x| x.value);
+        let theta = b.slope_deg();
+        let mut lines = vec![
+            SheetLine::num(&k("h"), "h", "Mean roof height for wind", h, "ft", "Wind (MWFRS)").cite(cite("26.2")),
+            SheetLine::num(&k("qh"), "qh", "Velocity pressure at h", qh, "psf", "0.00256 Kh Kzt Ke V²").cite(Some(qc.cite.clone())),
+            SheetLine::num(&k("a"), "a", "Edge and corner zone width", a, "ft", "10% of least width or 0.4h, not under 4% or 3 ft").cite(cite("Fig. 28.3-1")).value_of("wind.edge_distance"),
+        ];
+        let story = if faces.story_ft > 0.0 { faces.story_ft } else { b.eave_ft / f64::from(b.stories.max(1)) };
+        let wall_framing = match wb.wall_framing_ft2 {
+            Some(v) => Group { key: "wall_framing", label: "Wall framing (studs)", area: v.max(1.0), source: "entered".into() },
+            None => Group {
+                key: "wall_framing",
+                label: "Wall framing (studs)",
+                area: framing_area(story, STUD_SPACING_FT),
+                source: format!("stud span {} ft × max(16 in, span/3)", fmt(story)),
+            },
+        };
+        let (span, what) = roof_span(b, framing.as_deref());
+        let roof_framing = match wb.roof_framing_ft2 {
+            Some(v) => Group { key: "roof_framing", label: "Roof framing", area: v.max(1.0), source: "entered".into() },
+            None => Group {
+                key: "roof_framing",
+                label: "Roof framing",
+                area: framing_area(span, ROOF_SPACING_FT),
+                source: format!("{what}: span {} ft × max(24 in, span/3)", fmt(span)),
+            },
+        };
+        let cladding = |key: &'static str, label: &'static str| Group { key, label, area: wb.cc_area_ft2.max(1.0), source: "entered".into() };
+        let wall_groups = [wall_framing, cladding("wall_cladding", "Wall cladding (sheathing, siding, fasteners)")];
+        let roof_groups = [roof_framing, cladding("roof_cladding", "Roof cladding (sheathing, roofing, fasteners)")];
+        for g in wall_groups.iter().chain(roof_groups.iter()) {
+            lines.push(
+                SheetLine::num(&k(&format!("{}/ae", g.key)), "Ae", &format!("{}: effective wind area", g.label), g.area, "ft²", g.source.clone())
+                    .cite(cite("26.2"))
+                    .value_of("wind.effective_area"),
+            );
+        }
+        let mut notes = Vec::new();
+        let pressure = |g: &Group, zone: &str, label: &str, sym: &str, loc: &str, on: &[String], on_label: &str, lines: &mut Vec<SheetLine>| {
+            let Some(gcp) = frame.eval(F, sym, &[("Ae", g.area)]).ok().map(|x| x.value) else { return None };
+            let p = cx.p_cc(qh, gcp)?;
+            lines.push(
+                SheetLine::num(&k(&format!("{}/{zone}", g.key)), "p", &format!("{}: {label}", g.label), p, "psf", format!("GCp {} at Ae {} ft², GCpi ±{}", fmt(gcp), fmt(g.area), fmt(cx.gcpi)))
+                    .cite(cite(loc))
+                    .value_of("wind.cc_pressure")
+                    .on(on.to_vec(), on_label),
+            );
+            Some(p)
+        };
+        if h <= 60.0 {
+            for g in &wall_groups {
+                for (zone, label, sym) in [("4p", "zones 4 and 5, inward", "GCp4p"), ("4n", "zone 4 (field), outward", "GCp4n"), ("5n", "zone 5 (corners, width a), outward", "GCp5n")] {
+                    let p = pressure(g, zone, label, sym, "Fig. 30.3-1", &walls, &walls_label, &mut lines);
+                    if g.key == "wall_cladding" {
+                        if let Some(p) = p {
+                            key_rows.push(vec![b.name.clone(), format!("wall {label}"), format!("{} psf", fmt(p))]);
+                        }
+                    }
+                }
+            }
+            if theta <= 7.0 {
+                for g in &roof_groups {
+                    for (zone, label, sym) in [
+                        ("rp", "inward", "GCprp"),
+                        ("1p", "zone 1′ (interior), uplift", "GCp1pn"),
+                        ("1", "zone 1, uplift", "GCp1n"),
+                        ("2", "zone 2 (edges), uplift", "GCp2n"),
+                        ("3", "zone 3 (corners), uplift", "GCp3n"),
+                    ] {
+                        let p = pressure(g, zone, label, sym, "Fig. 30.3-2A", &roof, &roof_label, &mut lines);
+                        if g.key == "roof_cladding" {
+                            if let Some(p) = p {
+                                key_rows.push(vec![b.name.clone(), format!("roof {label}"), format!("{} psf", fmt(p))]);
+                            }
+                        }
+                    }
+                }
+            } else {
+                notes.push(format!(
+                    "Roof slope {}° is over 7°: the C&C figures for sloped roofs (Fig. 30.3-2B and on) are not in the library yet, so the roof has no C&C pressures here.",
+                    fmt(theta)
+                ));
+            }
+            if theta <= 10.0 {
+                notes.push("Wall GCp may be reduced 10% where the roof slope is 10° or less (Fig. 30.3-1 note); not taken (conservative).".into());
+            }
+            if b.eave_overhang() > 0.0 {
+                notes.push("Roof overhang C&C (the overhang zones of Fig. 30.3-2A) is not in the library yet.".into());
+            }
+        } else {
+            notes.push("h is over 60 ft: the low-rise C&C figures do not apply, and Ch. 30 Part 3 (h > 60 ft) is not in the library yet.".into());
+        }
+        if walls.is_empty() {
+            notes.push("No walls are under this roof in Building parts, so wall pressures link to nothing.".into());
+        }
+        out.pods.push(SheetPod { id: format!("cc-{}", b.id), title: format!("{}: components and cladding", b.name), lines, notes });
+        corner_zones(&mut view_items, b, a);
+    }
+    if !key_rows.is_empty() || out.pods.len() > 1 {
+        view_items.push(Item::Key { id: "cc-key".into(), head: vec!["Block".into(), "Cladding zone".into(), "p".into()], rows: key_rows });
+        out.views.push(View {
+            id: "cc-zones".into(),
+            title: "Wall corner zones (zone 5, width a), plan".into(),
+            sketch: Sketch { items: view_items, warnings: vec![] },
+        });
+    }
+    out
+}
+
+/// Zone 5 strips at each corner of block `b`, `a` ft along each wall,
+/// drawn just outside the wall line.
+fn corner_zones(items: &mut Vec<Item>, b: &Block, a: f64) {
+    let t = (a * 0.3).clamp(0.5, 2.0);
+    let a_x = a.min(b.length / 2.0);
+    let a_y = a.min(b.width / 2.0);
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    let strips = [
+        rect(b.x, b.y - t, b.x + a_x, b.y),
+        rect(b.x1() - a_x, b.y - t, b.x1(), b.y),
+        rect(b.x, b.y1(), b.x + a_x, b.y1() + t),
+        rect(b.x1() - a_x, b.y1(), b.x1(), b.y1() + t),
+        rect(b.x - t, b.y, b.x, b.y + a_y),
+        rect(b.x - t, b.y1() - a_y, b.x, b.y1()),
+        rect(b.x1(), b.y, b.x1() + t, b.y + a_y),
+        rect(b.x1(), b.y1() - a_y, b.x1() + t, b.y1()),
+    ];
+    for (i, points) in strips.into_iter().enumerate() {
+        items.push(Item::Region { id: format!("z5-{}-{i}", b.id), points, fill: Fill::Diagram });
+    }
+    items.push(Item::Label { id: format!("z5-{}", b.id), at: [b.x + a_x / 2.0, b.y - t - 1.0], text: format!("5: a = {} ft", fmt(a)), input: None });
+}
+
+/// The components and cladding sheet in the project's adopted frame.
+pub fn evaluate_wind_cc(c: &DesignCriteria) -> Result<WindCcSheet, ses_check::CalcError> {
+    Ok(wind_cc(c, &c.frame()))
+}
+
+pub fn line<'a>(s: &'a WindCcSheet, key: &str) -> Option<&'a SheetLine> {
+    s.pods.iter().flat_map(|p| &p.lines).find(|l| l.key == key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::frame::Adoption;
+    use crate::geometry::BuildingGeometry;
+    use crate::site::WindExposure;
+
+    fn box_building(adoption: Adoption, eave: f64) -> DesignCriteria {
+        let mut c = DesignCriteria::default();
+        c.adoption = adoption;
+        c.wind_site.wind_speed_mph = 115.0;
+        c.wind_site.wind_exposure = WindExposure::C;
+        c.building = BuildingGeometry::from_parts(crate::parts::Structure::from_blocks(&[Block {
+            length: 60.0,
+            width: 40.0,
+            eave_ft: eave,
+            roof: RoofForm::Flat,
+            pitch: 0.0,
+            ..Block::new("b1", "Main")
+        }]));
+        c
+    }
+
+    #[test]
+    fn cladding_takes_the_worst_internal_pressure() {
+        let c = box_building(Adoption::Ibc2024, 12.0);
+        let s = wind_cc(&c, &c.frame());
+        let qh = line(&s, "wind_cc/b1/qh").unwrap().value.unwrap();
+        let r3 = line(&s, "wind_cc/b1/roof_cladding/3").unwrap().value.unwrap();
+        assert!((r3 - qh * 0.85 * (-3.2 - 0.18)).abs() < 1e-9);
+        let wp = line(&s, "wind_cc/b1/wall_cladding/4p").unwrap().value.unwrap();
+        assert!((wp - qh * 0.85 * (1.0 + 0.18)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn framing_uses_its_own_effective_area() {
+        let c = box_building(Adoption::Ibc2024, 12.0);
+        let s = wind_cc(&c, &c.frame());
+        // One 12 ft story: 12 × 4 = 48 ft² for a stud.
+        let ae = line(&s, "wind_cc/b1/wall_framing/ae").unwrap().value.unwrap();
+        assert!((ae - 48.0).abs() < 1e-9, "{ae}");
+        let qh = line(&s, "wind_cc/b1/qh").unwrap().value.unwrap();
+        let g = -(1.4 - 0.6 * (48.0f64 / 10.0).ln() / 50.0f64.ln());
+        let p = line(&s, "wind_cc/b1/wall_framing/5n").unwrap().value.unwrap();
+        assert!((p - qh * 0.85 * (g - 0.18)).abs() < 1e-9, "{p}");
+        // A flat roof's trusses span the 40 ft width: 40 × 40/3 ft².
+        let roof = line(&s, "wind_cc/b1/roof_framing/ae").unwrap().value.unwrap();
+        assert!((roof - 40.0 * 40.0 / 3.0).abs() < 1e-9);
+        // Framing sees less than cladding.
+        let clad = line(&s, "wind_cc/b1/wall_cladding/5n").unwrap().value.unwrap();
+        assert!(p > clad, "framing {p} vs cladding {clad}");
+    }
+
+    #[test]
+    fn pressures_name_the_parts_they_act_on() {
+        let c = box_building(Adoption::Ibc2024, 12.0);
+        let s = wind_cc(&c, &c.frame());
+        let wall = line(&s, "wind_cc/b1/wall_cladding/5n").unwrap();
+        assert_eq!(wall.on.len(), 4, "{:?}", wall.on);
+        assert!(wall.on.iter().all(|id| id.starts_with("b1/w1")));
+        let roof = line(&s, "wind_cc/b1/roof_cladding/2").unwrap();
+        assert_eq!(roof.on, vec!["b1".to_string()]);
+    }
+
+    #[test]
+    fn a_sloped_roof_has_wall_pressures_and_says_why_not_roof() {
+        let mut c = box_building(Adoption::Ibc2021, 10.0);
+        c.building = BuildingGeometry::from_parts(crate::parts::starters::two_story_with_porches());
+        let s = wind_cc(&c, &c.frame());
+        let main = c.building.blocks.iter().find(|b| !b.porch).unwrap();
+        assert!(line(&s, &format!("wind_cc/{}/wall_framing/4n", main.id)).is_some());
+        assert!(line(&s, &format!("wind_cc/{}/roof_cladding/2", main.id)).is_none());
+        let pod = s.pods.iter().find(|p| p.id == format!("cc-{}", main.id)).unwrap();
+        assert!(pod.notes.iter().any(|n| n.contains("over 7°")));
+        // Two stories: every wall of both stories is loaded.
+        let on = &line(&s, &format!("wind_cc/{}/wall_framing/4n", main.id)).unwrap().on;
+        assert!(on.len() >= 8, "{on:?}");
+    }
+}

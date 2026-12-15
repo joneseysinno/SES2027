@@ -375,6 +375,27 @@ pub struct Placed {
     pub stories: u32,
 }
 
+/// The walls under one roof, by the side of the plan they face.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Faces {
+    /// (side, wall part id), top story first.
+    pub walls: Vec<(Side, String)>,
+    /// Tallest story of wall (floor top to plate), ft.
+    pub story_ft: f64,
+}
+
+impl Faces {
+    /// Walls whose face is normal to `axis` (north and south walls face
+    /// along y).
+    pub fn facing(&self, axis: Axis) -> Vec<String> {
+        self.walls.iter().filter(|(s, _)| s.axis() == axis).map(|(_, id)| id.clone()).collect()
+    }
+
+    pub fn all(&self) -> Vec<String> {
+        self.walls.iter().map(|(_, id)| id.clone()).collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Resolved {
     pub placed: BTreeMap<String, Placed>,
@@ -678,6 +699,39 @@ impl Structure {
             },
             _ => None,
         })
+    }
+
+    /// The walls under roof `roof`, every story down to the foundation,
+    /// found by walking the `on` relationships (roof on walls, walls on a
+    /// floor, the floor on the walls below...). The wind sheets link the
+    /// pressures on a face to these parts.
+    pub fn faces(&self, roof: &str) -> Faces {
+        let mut out = Faces::default();
+        let mut seen = std::collections::HashSet::new();
+        let mut next = vec![roof.to_string()];
+        while let Some(id) = next.pop() {
+            for l in &self.links {
+                let Link::On { upper, lower } = l else { continue };
+                if *upper != id {
+                    continue;
+                }
+                for low in lower {
+                    if !seen.insert(low.clone()) {
+                        continue;
+                    }
+                    match self.part(low).map(|p| &p.kind) {
+                        Some(PartKind::Wall { side, height_ft, .. }) => {
+                            out.walls.push((*side, low.clone()));
+                            out.story_ft = out.story_ft.max(*height_ft);
+                            next.push(low.clone());
+                        }
+                        Some(PartKind::Floor { .. }) => next.push(low.clone()),
+                        _ => {}
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// One block per placed roof, in part order, and the flags.
