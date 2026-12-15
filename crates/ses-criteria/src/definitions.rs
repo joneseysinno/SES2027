@@ -67,6 +67,39 @@ pub struct CriterionDef {
     pub headings: Vec<(String, String)>,
     /// (row key, label) for table rows.
     pub labels: Vec<(String, String)>,
+    /// Code tables printed in the info part, as the code prints them. A
+    /// table the adopted edition lacks is skipped, so an edition that
+    /// renumbers one (IBC 2021 Table 602 is IBC 2024 Table 705.5) lists both.
+    pub show_tables: Vec<ShowTable>,
+    /// (table output, column label): how a table's outputs read.
+    pub columns: Vec<(String, String)>,
+    /// What a `-` cell means in this criterion's tables.
+    pub blank: Option<String>,
+}
+
+/// A code table to show with a criterion.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShowTable {
+    pub table: Ref,
+    /// Print the stored rows as columns (the code prints the other way).
+    pub across: bool,
+}
+
+/// A code table laid out for reading: text cells, with the picked option's
+/// column (printed across) or rows marked.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ShownTable {
+    /// `IBC 2024 Table 601`.
+    pub cite: String,
+    pub title: String,
+    /// The table or a row still carries aj's `?`.
+    pub verify: bool,
+    pub head: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub mark_rows: Vec<usize>,
+    pub mark_col: Option<usize>,
+    /// The provision's note (footnotes).
+    pub note: String,
 }
 
 impl CriterionDef {
@@ -123,6 +156,105 @@ impl CriterionDef {
             .map(|(_, h)| h.clone())
     }
 
+    /// The label the file gives a table output, or the output's name.
+    pub fn column_of(&self, var: &str) -> String {
+        self.columns
+            .iter()
+            .find(|(k, _)| k == var)
+            .map(|(_, l)| l.clone())
+            .unwrap_or_else(|| var.replace('_', " "))
+    }
+
+    fn cell(&self, v: Option<f64>) -> String {
+        match v {
+            Some(x) => format_hours(x),
+            None => self.blank.clone().unwrap_or_else(|| "-".into()),
+        }
+    }
+
+    /// A row key as it reads: each part labelled.
+    fn key_text(&self, keys: &[String]) -> Vec<String> {
+        keys.iter()
+            .map(|k| {
+                self.labels
+                    .iter()
+                    .find(|(id, _)| id == k)
+                    .map(|(_, l)| l.clone())
+                    .unwrap_or_else(|| k.replace('_', " "))
+            })
+            .collect()
+    }
+
+    /// What picking `option` means, read from its table row: `Primary
+    /// structural frame 3; Floors 2; ...`. Empty unless the options come
+    /// from a table and the file names its columns.
+    pub fn row_summary(&self, option: &str, frame: &Frame) -> String {
+        let (Some(t), false) = (&self.from_table, self.columns.is_empty()) else {
+            return String::new();
+        };
+        let Some((_, l)) = frame.table(&t.family, &t.loc) else {
+            return String::new();
+        };
+        let Some(row) = l.rows.iter().find(|r| r.keys.join(" ") == option) else {
+            return String::new();
+        };
+        l.outputs
+            .iter()
+            .zip(&row.values)
+            .map(|(o, v)| format!("{} {}", self.column_of(o), self.cell(*v)))
+            .collect::<Vec<_>>()
+            .join("; ")
+    }
+
+    /// The criterion's tables in `frame`, with `chosen` marked.
+    pub fn tables_in(&self, frame: &Frame, chosen: &str) -> Vec<ShownTable> {
+        self.show_tables
+            .iter()
+            .filter_map(|s| {
+                let ed = frame.edition(&s.table.family)?;
+                let p = ed.provision(&s.table.loc)?;
+                let l = p.lookups.first()?;
+                let mut t = ShownTable {
+                    cite: format!("{} {}", ed.id, p.loc),
+                    title: p.title.clone(),
+                    verify: p.verify || l.rows.iter().any(|r| r.verify),
+                    note: p.note.clone().unwrap_or_default(),
+                    ..Default::default()
+                };
+                if s.across {
+                    // One column per stored row, one row per output.
+                    t.head.push(String::new());
+                    for r in &l.rows {
+                        t.head.push(self.key_text(&r.keys).join(" "));
+                    }
+                    for (i, o) in l.outputs.iter().enumerate() {
+                        let mut line = vec![self.column_of(o)];
+                        line.extend(l.rows.iter().map(|r| self.cell(r.values[i])));
+                        t.rows.push(line);
+                    }
+                    t.mark_col = l.rows.iter().position(|r| r.keys.join(" ") == chosen).map(|i| i + 1);
+                } else {
+                    t.head.extend(l.axes.iter().map(|a| self.column_of(a)));
+                    t.head.extend(l.outputs.iter().map(|o| self.column_of(o)));
+                    for r in &l.rows {
+                        let mut line = self.key_text(&r.keys);
+                        line.extend(r.values.iter().map(|v| self.cell(*v)));
+                        t.rows.push(line);
+                    }
+                    // Rows naming the pick (`II-B_V-B` names `V-B`).
+                    t.mark_rows = l
+                        .rows
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, r)| r.keys.iter().any(|k| k.split('_').any(|p| p == chosen)))
+                        .map(|(i, _)| i)
+                        .collect();
+                }
+                Some(t)
+            })
+            .collect()
+    }
+
     /// The option's own cite, else the criterion's.
     pub fn cite_of(&self, option: &str) -> Option<&Ref> {
         self.options
@@ -155,6 +287,19 @@ impl Library {
 pub fn library() -> &'static Library {
     static LIB: std::sync::OnceLock<Library> = std::sync::OnceLock::new();
     LIB.get_or_init(|| parse(BUILDING).expect("criteria/building.criteria parses"))
+}
+
+/// `1.5` -> `1-1/2`, `2` -> `2`: hours as the code prints them.
+fn format_hours(x: f64) -> String {
+    let whole = x.trunc();
+    let frac = x - whole;
+    if frac.abs() < 1e-9 {
+        format!("{whole}")
+    } else if (frac - 0.5).abs() < 1e-9 {
+        if whole == 0.0 { "1/2".into() } else { format!("{whole}-1/2") }
+    } else {
+        format!("{x}")
+    }
 }
 
 /// `A.19_x` -> ("A", 19): a row key's printed position.
@@ -205,6 +350,9 @@ pub fn parse(src: &str) -> Result<Library, String> {
                     from_table: None,
                     headings: Vec::new(),
                     labels: Vec::new(),
+                    show_tables: Vec::new(),
+                    columns: Vec::new(),
+                    blank: None,
                 }),
                 w => return Err(err(format!("unknown `{w}`"))),
             }
@@ -237,6 +385,23 @@ pub fn parse(src: &str) -> Result<Library, String> {
             "from-table" => c.from_table = Some(reference(rest).map_err(err)?),
             "heading" => c.headings.push(pair(rest).map_err(err)?),
             "label" => c.labels.push(pair(rest).map_err(err)?),
+            "show-table" => {
+                let mut parts = rest.split('|').map(str::trim);
+                let (Some(family), Some(loc)) = (parts.next(), parts.next()) else {
+                    return Err(err(format!("`{rest}` needs `family | loc [| across]`")));
+                };
+                let across = match parts.next() {
+                    None => false,
+                    Some("across") => true,
+                    Some(w) => return Err(err(format!("unknown table layout `{w}`"))),
+                };
+                c.show_tables.push(ShowTable {
+                    table: Ref { family: family.into(), loc: loc.into() },
+                    across,
+                });
+            }
+            "column" => c.columns.push(pair(rest).map_err(err)?),
+            "blank" => c.blank = Some(rest.into()),
             w => return Err(err(format!("unknown attribute `{w}`"))),
         }
     }

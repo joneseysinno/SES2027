@@ -9,6 +9,15 @@ sym qa qa soil.bearing_allowable
 sym qlat lateral soil.lateral_bearing
 sym mu μ soil.friction
 sym SF SF stability.sf
+sym frame frame fire.rating
+sym ext_bearing ext.bearing fire.rating
+sym int_bearing int.bearing fire.rating
+sym int_nonbearing int.nonbearing fire.rating
+sym floor floor fire.rating
+sym roof roof fire.rating
+sym rH rating(H) fire.rating
+sym rFMS rating(F-1,M,S-1) fire.rating
+sym rOther rating(other) fire.rating
 
 ch 2 | Definitions
 sec 202 | Definitions
@@ -16,7 +25,42 @@ sec 202 | Definitions
 ch 3 | Occupancy classification and use
 sec 302.1 | Occupancy classification
 ch 6 | Types of construction
-tab 601 | Fire-resistance rating requirements for building elements
+sec 602 | Construction classification
+tab 601 | Fire-resistance rating requirements for building elements (hours) ?
+  # Printed with building elements as rows and construction types as columns; stored one row per type
+  # so each type is a node the criteria picks point at. `-` = no hourly rating in this table: HT
+  # (heavy timber sizes, 2304.11) for IV-HT frame, floors, roof and interior nonbearing walls.
+  # IV-HT interior bearing walls print "1/HT" (stored 1). Exterior nonbearing walls are not a column:
+  # every type reads "see Table 705.5" (fire separation distance). Footnotes paraphrased in the note.
+  lookup type -> frame ext_bearing int_bearing int_nonbearing floor roof
+  row I-A | 3? 3? 3? 0? 2? 1.5?
+  row I-B | 2? 2? 2? 0? 2? 1?
+  row II-A | 1? 1? 1? 0? 1? 1?
+  row II-B | 0? 0? 0? 0? 0? 0?
+  row III-A | 1? 2? 1? 0? 1? 1?
+  row III-B | 0? 2? 0? 0? 0? 0?
+  row IV-A | 3? 3? 3? 0? 2? 1.5?
+  row IV-B | 2? 2? 2? 0? 2? 1?
+  row IV-C | 2? 2? 2? 0? 2? 1?
+  row IV-HT | - 2? 1? - - -
+  row V-A | 1? 1? 1? 0? 1? 1?
+  row V-B | 0? 0? 0? 0? 0? 0?
+  note footnotes (paraphrase, verify): a frame and bearing walls may drop 1 h where they carry a roof only; b roof framing in most groups (not F-1, H, M, S-1) need not be protected where every part is 20 ft or more above the floor below; c heavy timber may be used where 1 h or less is required; d interior nonbearing walls per 703 and the separation provisions of ch. 7; e and f exterior bearing walls also at least the rating from Table 705.5 for fire separation distance; g IV-HT interior bearing walls 1 h, or heavy timber per 2304.11 ?
+ch 7 | Fire and smoke protection features
+tab 705.5 | Fire-resistance rating requirements for exterior walls based on fire separation distance (hours) ?
+  was tab 602
+  # X = fire separation distance (ft) to the lot line, street centerline or imaginary line between
+  # buildings. Columns by occupancy group: H; F-1, M, S-1; and A, B, E, F-2, I, R, S-2, U.
+  # Type keys: all, I-A, others (every other type), I-A_I-B, II-B_V-B (that pair).
+  lookup fsd type -> rH rFMS rOther
+  row X_lt_5 all | 3? 2? 1?
+  row 5_le_X_lt_10 I-A | 3? 2? 1?
+  row 5_le_X_lt_10 others | 2? 1? 1?
+  row 10_le_X_lt_30 I-A_I-B | 2? 1? 1?
+  row 10_le_X_lt_30 II-B_V-B | 1? 0? 0?
+  row 10_le_X_lt_30 others | 1? 1? 1?
+  row X_ge_30 all | 0? 0? 0?
+  note load-bearing exterior walls also meet Table 601; group R-3 and U under 10 ft to 30 ft and some group B and R rows have footnote reductions; open-parking and fire-wall cases excluded ?
 ch 16 | Structural design
 sec 1604.3 | Serviceability
 tab 1604.3 | Deflection limits
