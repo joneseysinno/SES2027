@@ -664,7 +664,7 @@ pub fn SiteCriteriaWorkbench() -> Element {
                 }
             }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::SITE_ID.to_string(), title: "Sheet",
             notices: rsx! {
                 if let Some(e) = err.clone() {
                     Banner { tone: Tone::Bad, message: e }
@@ -824,7 +824,7 @@ pub fn SnowCriteriaWorkbench() -> Element {
                 }
             }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::SNOW_ID.to_string(), title: "Sheet",
             notices: rsx! {
                 if let Some(e) = err.clone() {
                     Banner { tone: Tone::Bad, message: e }
@@ -1284,7 +1284,7 @@ pub fn BuildingLoadsWorkbench() -> Element {
                 }
             }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::BUILDING_LOADS_ID.to_string(), title: "Sheet",
             Pod { collapsible: true, stack: true, title: "Building loads",
                 match sheet {
                     None => rsx! { EmptyState { message: "Add surfaces to see live loads." } },

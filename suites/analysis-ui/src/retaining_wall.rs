@@ -30,7 +30,7 @@ use super::print::print_html;
 use super::ratios::retaining_wall_ratios;
 use super::report::SheetDoc;
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, ResultView, ResultViewTabs,
+    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, ResultTable, ResultView, ResultViewTabs,
     StepList,
 };
 
@@ -301,7 +301,9 @@ pub fn RetainingWallWorkbench(seed: Option<RunDto>) -> Element {
                 }
             }
         }
-        Page {
+        ResultsPage {
+            method: doc.method.clone(),
+            steps: doc.steps.clone(),
             title: "Results",
             center: rsx! { ResultViewTabs { view } },
             commands: rsx! {

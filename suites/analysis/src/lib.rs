@@ -96,7 +96,7 @@ pub mod kinds {
     /// the library grid a fetched number was read from (ADR 0071).
     pub const OBSERVATION_READ: &str = "observation.read";
     /// story level (role `level`) - project (role `project`), attr
-    /// `order`: a level of the seismic sheet's story table (ADR 0075).
+    /// `order`: a level of the seismic sheet's story table (ADR 0076).
     pub const STORY_LEVEL: &str = "story.level";
     /// story item (role `item`) - story level (role `level`), attr `order`:
     /// the row's weight goes to that level.

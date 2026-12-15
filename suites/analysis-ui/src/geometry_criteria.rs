@@ -267,7 +267,7 @@ pub fn GeometryCriteriaWorkbench() -> Element {
                 }
             } } }
         }
-        Page { title: "Sheet",
+        super::result_views::ResultsPage { method: ses_criteria::GEOMETRY_ID.to_string(), title: "Sheet",
             match sheet {
                 None => rsx! { EmptyState { message: "Add blocks to see the building." } },
                 Some(s) => rsx! {

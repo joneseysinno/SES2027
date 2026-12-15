@@ -17,7 +17,11 @@ use ses_ui::{
     use_principal,
 };
 use suite_analysis::client;
+use ses_calc::work::WorkStep;
+use ses_report::textbook::step_matches;
 use suite_analysis::dto::{BookCheck, BookSummary, BookView, MarkInput, TopicView};
+
+use super::result_views::StepCard;
 
 const BASE: &str = "/analysis/textbook";
 
@@ -162,6 +166,14 @@ fn TopicPod(
     can_mark: bool,
     busy: bool,
     on_mark: EventHandler<(TopicView, String, &'static str)>,
+    /// The open sheet's own steps this topic explains, with their place in
+    /// the sheet's step list. Empty on the textbook page.
+    #[props(default)]
+    on_sheet: Vec<(usize, WorkStep)>,
+    /// Beside a sheet: tick and untick only ("Does not agree" needs a note,
+    /// made on the textbook page).
+    #[props(default)]
+    beside: bool,
 ) -> Element {
     let done = topic.checks.iter().filter(|c| c.last.as_ref().is_some_and(|m| m.agrees())).count();
     let title = format!("{n}. {} ({done}/{})", topic.title, topic.checks.len());
@@ -179,12 +191,19 @@ fn TopicPod(
                 h4 { class: "bookh", {ses_book::parse::heading(&p.kind)} }
                 div { class: "bookp", dangerous_inner_html: prose_html(&p.text) }
             }
-            if !topic.steps.is_empty() {
+            if !on_sheet.is_empty() {
+                h4 { class: "bookh", "On this sheet" }
+                div { class: "rs-steps",
+                    for (k , st) in on_sheet.iter() {
+                        StepCard { key: "{k}", index: *k, step: st.clone(), head: None }
+                    }
+                }
+            } else if !topic.steps.is_empty() {
                 p { class: "muted", "{example}" }
             }
             h4 { class: "bookh", "Verify" }
             for c in topic.checks.iter() {
-                CheckRow { key: "{c.point}", check: c.clone(), topic: topic.clone(), can_mark, busy, on_mark }
+                CheckRow { key: "{c.point}", check: c.clone(), topic: topic.clone(), can_mark, busy, on_mark, beside }
             }
         }
     }
@@ -197,6 +216,7 @@ fn CheckRow(
     can_mark: bool,
     busy: bool,
     on_mark: EventHandler<(TopicView, String, &'static str)>,
+    #[props(default)] beside: bool,
 ) -> Element {
     let agrees = check.last.as_ref().is_some_and(|m| m.agrees());
     let status = match &check.last {
@@ -235,8 +255,77 @@ fn CheckRow(
                 div { class: "muted", "{check.claim}" }
                 if !status.is_empty() { div { class: "vstat", "{status}" } }
             }
-            if can_mark {
+            if can_mark && !beside {
                 Button { small: true, busy, onclick: move |_| on_mark.call((topic2.clone(), point2.clone(), "disagrees")), "Does not agree" }
+            }
+        }
+    }
+}
+
+/// The textbook beside a sheet's results: the same book as Analysis ›
+/// Textbook, with the sheet's own steps worked under the topic that
+/// explains them, and the same boxes to tick. Offline it shows the built-in
+/// text without marks.
+#[component]
+pub fn SheetTextbook(method: String, #[props(default)] steps: Vec<WorkStep>) -> Element {
+    let me = use_principal();
+    let api = use_api();
+    let action = use_action();
+    // A sheet keeps its method, but follow it anyway (rule 15).
+    let mut current = use_signal(|| method.clone());
+    if *current.peek() != method {
+        current.set(method.clone());
+    }
+    let mut book = use_signal(|| None::<BookView>);
+    let fetch_api = api.clone();
+    use_effect(use_reactive!(|method| {
+        let api = fetch_api.clone();
+        spawn(async move {
+            // From the graph, with everyone's marks; offline, the built-in text.
+            let b = match api.get::<BookView>(&client::book(&method)).await {
+                Ok(b) => Some(b),
+                Err(_) => ses_book::preview(&method),
+            };
+            book.set(b);
+        });
+    }));
+    let can_mark = me.can_run_analysis();
+    let send = move |(topic, point, state): (TopicView, String, &'static str)| {
+        let api = api.clone();
+        let method = current.peek().clone();
+        let Some(node) = topic.node else { return };
+        action.run(async move {
+            let body = MarkInput { topic: node, point, state: state.into(), note: String::new() };
+            let b = client::mark_book(&api, &method, &body).await?;
+            book.set(Some(b));
+            Ok(())
+        });
+    };
+    let Some(b) = book() else {
+        return rsx! { p { class: "muted", "Loading the textbook…" } };
+    };
+    let progress = format!("{} of {} points verified", b.verified, b.points);
+    rsx! {
+        style { {MATH_CSS} {BOOK_PAGE_CSS} }
+        {action.error()}
+        Pod { collapsible: true, stack: true, title: format!("About this book ({progress})"),
+            div { class: "bookp", dangerous_inner_html: prose_html(&b.intro) }
+            p { class: "muted",
+                "Each topic below explains part of this sheet. Under \u{201c}On this sheet\u{201d} are the sheet's own steps with the numbers you have now. Tick a source only after reading it yourself; a \u{201c}Does not agree\u{201d} with a note is made on "
+                Link { to: format!("{BASE}/{}", b.method), "the full textbook page" }
+                "."
+            }
+        }
+        for (n , t) in b.topics.iter().enumerate() {
+            TopicPod {
+                key: "{t.key}",
+                n: n + 1,
+                topic: t.clone(),
+                can_mark,
+                busy: action.busy(),
+                on_mark: send.clone(),
+                beside: true,
+                on_sheet: steps.iter().enumerate().filter(|(_, s)| step_matches(s, &t.steps)).map(|(k, s)| (k, s.clone())).collect::<Vec<_>>(),
             }
         }
     }

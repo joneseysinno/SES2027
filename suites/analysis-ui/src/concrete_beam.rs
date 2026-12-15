@@ -22,7 +22,7 @@ use super::print::print_html;
 use super::ratios::{RatioChip, chips};
 use super::report::{SheetDoc, work_steps};
 use super::result_views::{
-    AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
+    ResultsPage, AnalysisCommands, AnalysisTitle, PrintCommand, RatioChips, StepList, Verdict,
 };
 
 const REVIEW_NOTICE: &str = "Chapter 9 provisions on this sheet are flagged until they are checked against a printed ACI 318-19. The equations are our own; they are not the code text.";
@@ -167,7 +167,9 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                 Banner { tone: Tone::Bad, message: e }
             }
         }
-        Page {
+        ResultsPage {
+            method: doc.method.clone(),
+            steps: doc.steps.clone(),
             title: "Results",
             commands: rsx! {
                 PrintCommand {
