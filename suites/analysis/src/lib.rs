@@ -50,6 +50,12 @@ pub mod kinds {
     pub const SUPERSEDES: &str = "criteria.supersedes";
     /// criteria (role `criteria`) - surface (role `surface`). Current design criteria.
     pub const SURFACE: &str = "criteria.surface";
+    /// criteria (role `criteria`) - roof (role `roof`), attr `order`: a
+    /// roof typed on the roof snow sheet (ADR 0072).
+    pub const ROOF: &str = "criteria.roof";
+    /// roof (role `roof`) - building part (role `part`): the drawn part a
+    /// typed roof follows; what the roof leaves blank is read from it.
+    pub const ROOF_FOLLOWS: &str = "roof.follows";
     /// criteria (role `criteria`) - building part (role `part`): a block of
     /// the building geometry, as saved before parts (ADR 0013). Read only.
     pub const BLOCK: &str = "criteria.block";

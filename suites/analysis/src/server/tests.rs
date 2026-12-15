@@ -1470,3 +1470,40 @@ fn a_new_wood_diaphragm_follows_the_roof_diaphragm_pick() {
     let cd = calc.links.iter().find(|l| l.field == "/cd").unwrap();
     assert_eq!(cd.value_now, Some(4.0));
 }
+
+#[test]
+fn typed_roofs_are_nodes_that_follow_their_drawn_part() {
+    use ses_criteria::{Block, RoofForm, RoofSurface, SnowRoof, Thermal};
+    let w = world();
+    ses_codes::seed_document(w.graph.as_ref()).unwrap();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    let main = Block { length: 40.0, width: 30.0, eave_ft: 10.0, roof: RoofForm::Gable, pitch: 6.0, ..Block::new("b1", "Main") };
+    save_with(&w, &eng, project, |c| {
+        c.snow.ground_snow_psf = 40.0;
+        c.building.blocks = vec![main.clone()];
+        c.roofs = vec![
+            SnowRoof { id: "r1".into(), thermal: Thermal::ColdVentilated, surface: RoofSurface::Slippery, ..SnowRoof::following(&main) },
+            SnowRoof { pitch: Some(3.0), r_value: Some(38.0), ventilated: true, ..SnowRoof::new("r2", "Porch") },
+        ];
+    });
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(read.roofs.len(), 2);
+    assert_eq!(read.roofs[0].part.as_deref(), Some("b1"), "the part is an edge, read back as its mark");
+    assert_eq!(read.roofs[0].thermal, Thermal::ColdVentilated);
+    assert_eq!(read.roofs[0].pitch, None, "blank stays blank: read from the drawing");
+    assert_eq!(read.roofs[1].name, "Porch");
+    assert_eq!(read.roofs[1].r_value, Some(38.0));
+    assert!(read.roofs[1].ventilated);
+    // ps of each roof is a shared value.
+    let vs = w.svc.criteria_values(&eng, project).unwrap();
+    assert!(vs.iter().any(|v| v.key == "roof/r1/ps"));
+    assert!(vs.iter().any(|v| v.key == "roof/r2/ps"));
+    assert!(!vs.iter().any(|v| v.key == "roof/b1/ps"), "the drawn roof is the typed one now");
+    // Auto-save in place replaces the roof nodes, no strays.
+    save_with(&w, &eng, project, |c| c.roofs.truncate(1));
+    let read = w.svc.get_criteria(&eng, project).unwrap().criteria;
+    assert_eq!(read.roofs.len(), 1);
+    assert_eq!(read.roofs[0].part.as_deref(), Some("b1"));
+    assert_eq!(w.graph.list(ses_ports::spaces::SNOW_ROOF).unwrap().len(), 1);
+}

@@ -30,6 +30,7 @@
         "rain_intensity_in_hr": null
       },
       "revision": 0,
+      "roofs": [],
       "seismic": null,
       "seismic_building": {
         "components": [],

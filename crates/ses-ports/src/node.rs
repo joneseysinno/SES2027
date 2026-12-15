@@ -309,8 +309,13 @@ pub mod spaces {
     // A person's verification mark on one point of a topic (a cited
     // source, the derivation, the worked example): who, when, agree or
     // not. `book.verifies` (mark, topic, by). Allocated.
-    // Next free id: 65.
     pub const BOOK_MARK: SpaceDecl = SpaceDecl::new(64, "book_mark");
+
+    // A roof typed on the roof snow sheet (ADR 0072): its slope, shape,
+    // thermal condition, exposure and surface. `criteria.roof` (criteria,
+    // roof), `roof.follows` (roof, building part it reads blanks from).
+    // Allocated. 65 is taken by HAZARD_GRID (PR 86). Next free id: 67.
+    pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
 }
 
 #[cfg(test)]
