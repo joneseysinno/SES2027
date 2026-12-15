@@ -213,6 +213,11 @@ impl FindRec {
     }
 }
 
+/// The sheet a view is on, for a note: "S-2 SECOND FLOOR FRAMING PLAN".
+fn view_words(v: &ViewRec) -> String {
+    format!("{} {}", v.sheet, v.title).trim().to_string()
+}
+
 fn edge(kind: &str, a: (&str, NodeRef), b: (&str, NodeRef)) -> NewEdge {
     NewEdge::new(kind, vec![Endpoint::new(a.0, a.1), Endpoint::new(b.0, b.1)])
 }
@@ -304,6 +309,8 @@ impl DraftService {
         // from (ADR 0059). A failure here does not lose the read.
         self.after_read(scan, bytes);
         self.keep_pdf(p, project, scan, 0, &file, bytes);
+        // Plans of one storey on several sheets: one drawing (ADR 0068).
+        self.combine_views(p, scan, None)?;
         let version = self.graph.version(&scan)?;
         self.changes.changed(&crate::keys::scan(scan), version);
         self.note(project, p, &format!("Read drawing set \"{name}\": {} plan views", views.len()));
@@ -389,10 +396,252 @@ impl DraftService {
         self.graph.apply(ops)?;
         drop(_lock);
         self.keep_pdf(p, project, id, files.len() - 1, &file, bytes);
+        // Its plans join the set's plans of the same storeys (ADR 0068).
+        self.combine_views(p, id, None)?;
         let version = self.graph.version(&id)?;
         self.changes.changed(&crate::keys::scan(id), version);
         self.note(project, p, &format!("Added {file} to a drawing set: {added} more plan views"));
         self.get_scan(p, id)
+    }
+
+    /// One drawing from several sheets (ADR 0068): plans of the same
+    /// storey of the same building, whichever PDF they came from, become
+    /// one view. The floor plan stays and the others join it: a find both
+    /// show is one find (the surer reading of its kind wins while it is
+    /// unchecked; a check on either counts), a find only one shows joins
+    /// the plan, moved into its frame, under a new mark. Headers and the
+    /// like that pointed at a find that went now point at the one it is.
+    /// Answers what it did, in words; nothing when there was nothing to do.
+    pub fn combine_views(&self, p: &Principal, id: NodeRef, version: Option<u64>) -> SesResult<Vec<String>> {
+        use crate::scan::combine::{self, Fate, Piece, ViewKey};
+        let project = self.scan_project(id)?;
+        self.edit_access(p, project)?;
+        let _lock = self.graph.command();
+        let now_v = self.graph.version(&id)?;
+        if let Some(v) = version
+            && v != now_v
+        {
+            return Err(SesError::Conflict(format!("Someone changed this set since you opened it (revision {now_v}, yours {v}).")));
+        }
+        let tree = self.scan_tree(id)?;
+        let paths = self.kind_paths();
+        let plans: Vec<usize> = (0..tree.len()).filter(|&i| !is_layout(&tree[i].1.title)).collect();
+        let mut kinds_of: BTreeMap<NodeRef, String> = BTreeMap::new();
+        for &i in &plans {
+            for (f, _) in &tree[i].2 {
+                kinds_of.insert(*f, self.kind_of(*f, kinds::IS, &paths)?);
+            }
+        }
+        let keys: Vec<ViewKey> = plans
+            .iter()
+            .map(|&i| {
+                let (_, v, finds) = &tree[i];
+                let off = v.offset.unwrap_or_default();
+                let b = finds.iter().find(|(f, _)| combine::family(kinds_of.get(f).map(String::as_str).unwrap_or("")) == "outline").map(|(_, r)| r.shape().bounds()).unwrap_or([0.0, 0.0, v.size[0], v.size[1]]);
+                ViewKey { storey: crate::scan::storey_of(&v.title), outline: [b[0] + off[0], b[1] + off[1], b[2] + off[0], b[3] + off[1]], framing: v.title.to_ascii_uppercase().contains("FRAMING") }
+            })
+            .collect();
+        let groups = combine::groups(&keys);
+        if groups.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut ops = vec![Op::Expect { node: id, version: now_v }];
+        let mut gone_edges = std::collections::BTreeSet::new();
+        let mut words = Vec::new();
+        for g in groups {
+            let (bvn, brec, bfinds) = &tree[plans[g[0]]];
+            let boff = brec.offset.unwrap_or_default();
+            let mut bview = brec.clone();
+            // The base plan's finds as they stand, with what changes.
+            let mut base: Vec<(NodeRef, FindRec)> = bfinds.clone();
+            let host_of = |f: NodeRef| -> SesResult<Option<NodeRef>> { Ok(self.others(f, kinds::IN, "find", "host")?.first().map(|(h, _)| *h)) };
+            let mut base_host: Vec<Option<NodeRef>> = Vec::new();
+            for (f, _) in &base {
+                base_host.push(host_of(*f)?);
+            }
+            let mut dirty: std::collections::BTreeSet<NodeRef> = std::collections::BTreeSet::new();
+            let mut order = base.len();
+            let mut joined = Vec::new();
+            let (mut same_n, mut new_n) = (0, 0);
+            for &oi in &g[1..] {
+                let (ovn, ov, ofinds) = &tree[plans[oi]];
+                let ooff = ov.offset.unwrap_or_default();
+                let d = [ooff[0] - boff[0], ooff[1] - boff[1]];
+                let pieces = |list: &[(NodeRef, FindRec)], hosts: &[Option<NodeRef>], d: [f64; 2]| -> Vec<Piece> {
+                    list.iter()
+                        .zip(hosts)
+                        .map(|((f, r), h)| Piece { kind: kinds_of.get(f).cloned().unwrap_or_default(), shape: combine::shifted(&r.shape(), d), host: h.and_then(|h| list.iter().position(|(x, _)| *x == h)) })
+                        .collect()
+                };
+                let mut ohost = Vec::new();
+                for (f, _) in ofinds {
+                    ohost.push(host_of(*f)?);
+                }
+                let fates = combine::match_finds(&pieces(&base, &base_host, [0.0, 0.0]), &pieces(ofinds, &ohost, d));
+                let going: std::collections::BTreeSet<NodeRef> = ofinds.iter().zip(&fates).filter(|(_, f)| matches!(f, Fate::Same(_))).map(|((n, _), _)| *n).collect();
+                // Hosts first, so an opening's new mark follows its wall's.
+                let mut idx: Vec<usize> = (0..ofinds.len()).collect();
+                idx.sort_by_key(|&i| ohost[i].is_some());
+                let mut new_key: BTreeMap<NodeRef, String> = BTreeMap::new();
+                for i in idx {
+                    let (onode, orec) = &ofinds[i];
+                    match fates[i] {
+                        Fate::Same(j) => {
+                            same_n += 1;
+                            let (snode, srec) = &mut base[j];
+                            let snode = *snode;
+                            // What the other sheet knows that this one did not.
+                            for pr in &orec.props {
+                                if !srec.props.iter().any(|x| x.key == pr.key) {
+                                    srec.props.push(pr.clone());
+                                }
+                            }
+                            let also = view_words(ov);
+                            match srec.props.iter_mut().find(|x| x.key == "also_on") {
+                                Some(x) if !x.value.split("; ").any(|v| v == also) => x.value = format!("{}; {also}", x.value),
+                                Some(_) => {}
+                                None => srec.props.push(Prop { key: "also_on".into(), value: also.clone() }),
+                            }
+                            let unchecked = Status::from_code(srec.status) == Status::Unchecked;
+                            if unchecked && orec.confidence > srec.confidence {
+                                // The surer reading: its kind and why.
+                                if let (Some((ok, _)), true) = (self.others(*onode, kinds::IS, "find", "kind")?.first().cloned(), kinds_of.get(onode) != kinds_of.get(&snode)) {
+                                    for e in self.graph.edges_at(&snode, Some(kinds::IS))?.into_iter().chain(self.graph.edges_at(&snode, Some(kinds::PROPOSED))?) {
+                                        if gone_edges.insert(e.id) {
+                                            ops.push(Op::Unlink(e.id));
+                                        }
+                                    }
+                                    ops.push(Op::Link(edge(kinds::IS, ("find", snode), ("kind", ok))));
+                                    ops.push(Op::Link(edge(kinds::PROPOSED, ("find", snode), ("kind", ok))));
+                                    kinds_of.insert(snode, kinds_of.get(onode).cloned().unwrap_or_default());
+                                }
+                                srec.confidence = orec.confidence;
+                                srec.why = format!("{} (On {also}.)", orec.why);
+                            } else if !srec.why.contains(&format!("On {also}")) {
+                                srec.why = format!("{} (Also on {also}.)", srec.why);
+                            }
+                            if Status::from_code(orec.status) == Status::Confirmed && unchecked {
+                                srec.status = orec.status;
+                            }
+                            srec.roles = srec.roles.or(orec.roles);
+                            if srec.set.is_none() {
+                                srec.set = orec.set.clone();
+                            }
+                            dirty.insert(snode);
+                            // The other find goes; what pointed at it as a
+                            // host points at this one.
+                            for e in self.graph.edges_at(onode, None)? {
+                                if !gone_edges.insert(e.id) {
+                                    continue;
+                                }
+                                ops.push(Op::Unlink(e.id));
+                                if e.kind == kinds::IN
+                                    && e.role("host") == Some(*onode)
+                                    && let Some(child) = e.role("find")
+                                    && !going.contains(&child)
+                                {
+                                    ops.push(Op::Link(edge(kinds::IN, ("find", child), ("host", snode))));
+                                }
+                            }
+                            ops.push(Op::Delete { node: *onode });
+                        }
+                        Fate::New => {
+                            new_n += 1;
+                            let mut r = orec.clone();
+                            let kind = kinds_of.get(onode).cloned().unwrap_or_default();
+                            // Its host in the base plan: the one it went to.
+                            let host = ohost[i].map(|h| match fates.get(ofinds.iter().position(|(x, _)| *x == h).unwrap_or(usize::MAX)) {
+                                Some(Fate::Same(j)) => base[*j].0,
+                                _ => h,
+                            });
+                            r.key = if let Some(h) = host {
+                                let hk = new_key.get(&h).cloned().or_else(|| base.iter().find(|(n, _)| *n == h).map(|(_, x)| x.key.clone())).unwrap_or_else(|| "W".into());
+                                let pre = format!("{hk}.O");
+                                let n = base.iter().filter_map(|(_, x)| x.key.strip_prefix(&pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
+                                format!("{pre}{n}")
+                            } else {
+                                let pre: String = if combine::family(&kind) == "wall" { "W".into() } else { orec.key.chars().take_while(|c| c.is_ascii_alphabetic()).collect() };
+                                let n = base.iter().filter_map(|(_, x)| x.key.strip_prefix(&pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
+                                format!("{pre}{n}")
+                            };
+                            new_key.insert(*onode, r.key.clone());
+                            let (sh, nums) = shape_numbers(&combine::shifted(&r.read_shape(), d));
+                            r.shape = sh;
+                            r.numbers = nums;
+                            if let Some(m) = r.moved.as_mut()
+                                && m.len() >= 5
+                            {
+                                for k in 1..5 {
+                                    m[k] += d[(k - 1) % 2];
+                                }
+                            }
+                            let also = view_words(ov);
+                            r.props.push(Prop { key: "from_sheet".into(), value: also.clone() });
+                            r.why = format!("{} (Only on {also}.)", r.why);
+                            for e in self.graph.edges_at(onode, Some(kinds::FIND))? {
+                                if gone_edges.insert(e.id) {
+                                    ops.push(Op::Unlink(e.id));
+                                }
+                            }
+                            ops.push(Op::Link(edge(kinds::FIND, ("find", *onode), ("view", *bvn)).attr("order", format!("{order:04}"))));
+                            order += 1;
+                            if let (Some(h), Some(old)) = (host, ohost[i])
+                                && h != old
+                            {
+                                for e in self.graph.edges_at(onode, Some(kinds::IN))? {
+                                    if gone_edges.insert(e.id) {
+                                        ops.push(Op::Unlink(e.id));
+                                    }
+                                }
+                                ops.push(Op::Link(edge(kinds::IN, ("find", *onode), ("host", h))));
+                            }
+                            base.push((*onode, r));
+                            base_host.push(host);
+                            dirty.insert(*onode);
+                        }
+                    }
+                }
+                // Its picture joins this one's, and its words.
+                let e8 = |v: f64| (v * 96.0).round() as i32;
+                for c in ov.lines.chunks(4) {
+                    if let [ax, ay, bx, by] = c {
+                        bview.lines.extend([ax + e8(d[0]), ay + e8(d[1]), bx + e8(d[0]), by + e8(d[1])]);
+                    }
+                }
+                bview.notes.extend(ov.notes.iter().map(|n| format!("{}: {n}", ov.sheet)));
+                joined.push(format!("{} {}", ov.sheet, ov.title).trim().to_string());
+                bview.sheet = format!("{} + {}", bview.sheet, ov.sheet);
+                bview.file = match (&bview.file, &ov.file) {
+                    (Some(a), Some(b)) if !a.split(" + ").any(|x| x == b) => Some(format!("{a} + {b}")),
+                    (None, b) => b.clone(),
+                    (a, _) => a.clone(),
+                };
+                for e in self.graph.edges_at(ovn, None)? {
+                    if gone_edges.insert(e.id) {
+                        ops.push(Op::Unlink(e.id));
+                    }
+                }
+                ops.push(Op::Delete { node: *ovn });
+            }
+            for (n, r) in &base {
+                if dirty.contains(n) {
+                    ops.push(Op::put_cbor(*n, r)?);
+                }
+            }
+            let line = format!("{} now holds {}: {same_n} finds both show are one, {new_n} only on the other sheets joined it.", if brec.title.is_empty() { &brec.sheet } else { &brec.title }, joined.join(" and "));
+            bview.notes.insert(0, format!("One drawing from several sheets (ADR 0068): {line}"));
+            ops.push(Op::put_cbor(*bvn, &bview)?);
+            words.push(line);
+        }
+        let mut rec = self.scan_rec(id)?;
+        rec.edits += 1;
+        ops.push(Op::put_cbor(id, &rec)?);
+        self.graph.apply(ops)?;
+        drop(_lock);
+        let version = self.graph.version(&id)?;
+        self.changes.changed(&crate::keys::scan(id), version);
+        self.note(project, p, &format!("Combined plans in drawing set \"{}\"", rec.name));
+        Ok(words)
     }
 
     fn check_pdf(bytes: &[u8]) -> SesResult<u32> {
@@ -896,7 +1145,9 @@ impl DraftService {
             }
         }
         let mut gone_edges = std::collections::BTreeSet::new();
-        for (n, _) in had.values().filter(|(n, _)| !keep.contains(n)) {
+        // Framing a person drew stays (ADR 0066).
+        let by_hand = |r: &FindRec| r.props.iter().any(|p| p.key == "added" && p.value == "true");
+        for (n, _) in had.values().filter(|(n, r)| !keep.contains(n) && !by_hand(r)) {
             for e in self.graph.edges_at(n, None)? {
                 if gone_edges.insert(e.id) {
                     ops.push(Op::Unlink(e.id));
@@ -934,8 +1185,25 @@ impl DraftService {
             return Err(bad(format!("The kind library has no kind {}.", add.kind)));
         }
         let tree = self.scan_tree(id)?;
-        let Some((vn, _, finds)) = tree.iter().find(|(v, _, _)| *v == add.view) else {
+        let Some((from_vn, from_v, _)) = tree.iter().find(|(v, _, _)| *v == add.view) else {
             return Err(SesError::NotFound("That view is not in this drawing set.".into()));
+        };
+        // Framing drawn on a plan goes in the structural layout, in its frame.
+        let mut add = add;
+        let framing = add.plan.clone().filter(|_| add.host.is_none());
+        let (vn, finds) = if framing.is_some() && !is_layout(&from_v.title) {
+            let Some((lv, _, lf)) = tree.iter().find(|(_, v, _)| is_layout(&v.title)) else {
+                return Err(bad("Propose the structure first (Propose structure): framing a person draws goes with it."));
+            };
+            let off = from_v.offset.unwrap_or_default();
+            add.shape = match add.shape {
+                FindShape::Rect { x0, y0, x1, y1 } => FindShape::Rect { x0: x0 + off[0], y0: y0 + off[1], x1: x1 + off[0], y1: y1 + off[1] },
+                FindShape::Line { a, b, width } => FindShape::Line { a: [a[0] + off[0], a[1] + off[1]], b: [b[0] + off[0], b[1] + off[1]], width },
+            };
+            (lv, lf)
+        } else {
+            let (_, _, f) = tree.iter().find(|(v, _, _)| v == from_vn).expect("found above");
+            (from_vn, f)
         };
         let key = match add.host {
             Some(h) => {
@@ -949,13 +1217,23 @@ impl DraftService {
             None => {
                 // A wall added by hand is WN1, WN2 (new walls); anything
                 // else OP1, OP2.
-                let pre = if add.kind == "wall" || add.kind == "support/stem-wall" { "WN" } else { "OP" };
+                let pre = match add.kind.as_str() {
+                    "wall" | "support/stem-wall" => "WN",
+                    k if framing.is_some() && k.contains("truss") => "TN",
+                    k if framing.is_some() && k.contains("rafter") => "RN",
+                    k if framing.is_some() && k.contains("joist") => "JN",
+                    _ if framing.is_some() => "BN",
+                    _ => "OP",
+                };
                 let n = finds.iter().filter_map(|(_, f)| f.key.strip_prefix(pre).and_then(|k| k.parse::<u32>().ok())).max().unwrap_or(0) + 1;
                 format!("{pre}{n}")
             }
         };
         let mut props = vec![Prop { key: "added".into(), value: "true".into() }];
-        if let FindShape::Line { a, b, width } = &add.shape
+        if let Some(plan) = &framing {
+            let pitch = self.scan_rec(id)?.facts.map(|f| f.dto()).and_then(|f| frame::heights(&f, 1).pitch).unwrap_or(6.0);
+            props.extend(crate::scan::frame::drawn_framing(&add.kind, plan, &add.shape, pitch).into_iter().map(|(key, value)| Prop { key, value }));
+        } else if let FindShape::Line { a, b, width } = &add.shape
             && add.host.is_none()
         {
             let thk = (width * 12.0 * 100.0).round() / 100.0;
@@ -1002,7 +1280,8 @@ impl DraftService {
         // Drawn in the style a profile learnt, when there is one (ADR 0059).
         let style = self.sheet_style(id)?;
         let pens = style.as_ref().map(crate::learn::pen_css).unwrap_or_default();
-        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts)
+        let drawn = self.drawn(p, id)?;
+        Ok(crate::scan::sheets::structural_sheets(&name, &dto.views, &review, &dto.facts, Some(&drawn))
             .into_iter()
             .map(|mut pg| {
                 if let Some(s) = &style {
@@ -1015,6 +1294,33 @@ impl DraftService {
                 crate::scan::SheetSvg { number: pg.number.clone(), title: pg.title.clone(), svg }
             })
             .collect())
+    }
+
+    /// What the takeoff built, by the find that made it (ADR 0066): the
+    /// structural sheets are drawn from this, so they show what the
+    /// drawing shows. A split bay's other pieces are the things with the
+    /// same mark from the same sheet.
+    fn drawn(&self, p: &Principal, id: NodeRef) -> SesResult<crate::scan::sheets::Drawn> {
+        let project = self.scan_project(id)?;
+        let rec = self.scan_rec(id)?;
+        let Some((built, _)) = self.others(id, kinds::BUILT, "scan", "thing")?.into_iter().next() else {
+            return Err(SesError::NotFound(format!("\"{}\" has not been built yet: the structural sheets are drawn from the drawing, so check its finds and press Build first.", rec.name)));
+        };
+        let saved = self.system().load(p, project)?;
+        let root = ThingId::new(built.to_string());
+        let mut drawn = crate::scan::sheets::Drawn::default();
+        for (_, _, finds) in self.scan_tree(id)? {
+            for (f, _) in finds {
+                let Some((t, _)) = self.others(f, kinds::MADE, "find", "thing")?.into_iter().next() else { continue };
+                let tid = ThingId::new(t.to_string());
+                let Some(first) = saved.model.get(&tid).filter(|x| saved.model.within(&x.id, &root)) else { continue };
+                let same = |x: &Thing| x.id != first.id && saved.model.within(&x.id, &root) && x.props.get("scan.key") == first.props.get("scan.key") && x.props.get("scan.sheet") == first.props.get("scan.sheet") && x.kind == first.kind;
+                let mut all = vec![first.props.clone()];
+                all.extend(saved.model.things.iter().filter(|x| same(x)).map(|x| x.props.clone()));
+                drawn.made.insert(f, all);
+            }
+        }
+        Ok(drawn)
     }
 
     /// The takeoff this set built, as nested nodes for the drafting window.

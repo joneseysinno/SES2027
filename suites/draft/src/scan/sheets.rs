@@ -8,6 +8,16 @@
 //! view) with the kind a person settled on. Rejected finds are not drawn;
 //! unchecked ones are drawn with a `?` after their mark, and the sheets say
 //! how many are still unchecked.
+//!
+//! The sheets a person gets are made from the drawing (ADR 0066): with a
+//! [`Drawn`], only what the takeoff built is drawn (the walls, openings,
+//! footings, joists, trusses, rafters and beams in the drafting window), at
+//! the sizes, spacing and pitch the built things carry. Without one (a
+//! preview, the tests) they show the whole proposal.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use ses_ports::NodeRef;
 
 use crate::tree::sheet::{Group, Page, Path, Text, View, page};
 
@@ -23,6 +33,56 @@ const LABEL: f64 = 0.11;
 pub struct Member {
     pub p: Proposal,
     pub status: Status,
+    /// The find it came from (none for a fresh proposal).
+    pub find: Option<NodeRef>,
+}
+
+/// What the takeoff built: for each find that made things, the props of
+/// each thing it made, in piece order (a split roof makes one per piece).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Drawn {
+    pub made: BTreeMap<NodeRef, Vec<BTreeMap<String, String>>>,
+}
+
+/// What a built thing says about its framing wins over the find's own
+/// read values: the sheet shows the drawing.
+const DRAWN_KEYS: [&str; 7] = ["pitch", "spacing_in", "depth_in", "what", "span", "material", "rise"];
+
+/// Keep only what was built, with the built things' sizes.
+fn only_drawn(ms: Vec<Member>, drawn: &Drawn) -> Vec<Member> {
+    let mut piece: BTreeMap<NodeRef, usize> = BTreeMap::new();
+    ms.into_iter()
+        .filter_map(|mut m| {
+            let f = m.find?;
+            let things = drawn.made.get(&f)?;
+            let k = piece.entry(f).or_insert(0);
+            if let Some(t) = things.get(*k).or(things.first()) {
+                for key in DRAWN_KEYS {
+                    if let Some(v) = t.get(key) {
+                        m.p.props.retain(|(x, _)| x != key);
+                        m.p.props.push((key.to_string(), v.clone()));
+                    }
+                }
+            }
+            *k += 1;
+            m.status = Status::Confirmed;
+            Some(m)
+        })
+        .collect()
+}
+
+/// Walls, openings, posts and stairs the takeoff did not build are left
+/// off the storeys (their outlines stay: the floor is there).
+fn only_drawn_storeys(st: &mut [FrameStorey], drawn: &Drawn) {
+    let built: BTreeSet<NodeRef> = drawn.made.keys().copied().collect();
+    for s in st.iter_mut() {
+        s.walls.retain(|w| built.contains(&w.id));
+        for w in s.walls.iter_mut() {
+            w.openings.retain(|o| built.contains(&o.0));
+        }
+        s.posts.retain(|p| built.contains(&p.0));
+        s.stairs.retain(|p| built.contains(&p.0));
+    }
 }
 
 impl Member {
@@ -46,7 +106,7 @@ pub fn members(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
             let plan = f.prop("plan").unwrap_or("").to_string();
             let shape = pk.and_then(|p| p.moved.clone()).unwrap_or_else(|| f.shape.clone());
             let kind = pk.map(|p| p.kind.clone()).unwrap_or_else(|| f.proposed.clone());
-            let m = Member { p: Proposal { key: f.key.clone(), kind, confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan }, status };
+            let m = Member { p: Proposal { key: f.key.clone(), kind, confidence: f.confidence, why: f.why.clone(), shape, host: f.host, props: f.props.clone(), plan }, status, find: Some(f.id) };
             // A bay split into pieces: one member each (R1a, R1b), with
             // its own pitch where a person set one.
             match super::pieces::pieces_of(pk) {
@@ -75,7 +135,7 @@ pub fn members(views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) 
         (out, true)
     } else {
         let fr = frame::propose(views, review, facts);
-        (fr.proposals.into_iter().map(|p| Member { p, status: Status::Unchecked }).collect(), false)
+        (fr.proposals.into_iter().map(|p| Member { p, status: Status::Unchecked, find: None }).collect(), false)
     }
 }
 
@@ -374,13 +434,19 @@ fn notes_view(title: &str, rows: &[(bool, String)], cols: &[f64]) -> View {
 }
 
 /// The sheets.
-pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto) -> Vec<Page> {
+pub fn structural_sheets(project: &str, views: &[ScanViewDto], review: &ScanReview, facts: &SetFactsDto, drawn: Option<&Drawn>) -> Vec<Page> {
     let mut st = frame::storeys(views, review, facts);
     frame::mark_bearing(&mut st);
     let h = frame::heights(facts, st.iter().filter(|s| !s.foundation).count());
-    let (ms, from_layout) = members(views, review, facts);
+    let (mut ms, from_layout) = members(views, review, facts);
+    if let Some(d) = drawn {
+        only_drawn_storeys(&mut st, d);
+        ms = only_drawn(ms, d);
+    }
     let unchecked = ms.iter().filter(|m| m.status != Status::Confirmed).count();
-    let status_line = if !from_layout {
+    let status_line = if drawn.is_some() {
+        format!("DRAWN FROM THE BUILT TAKEOFF: {} STRUCTURAL MEMBERS, AS IN THE DRAWING; SIZES BY THE ENGINEER OF RECORD", ms.len())
+    } else if !from_layout {
         "PRELIMINARY: THE STRUCTURE IS PROPOSED AND NOT CHECKED YET (PROPOSE IT ON THE REVIEW SCREEN TO CHECK EACH PIECE)".to_string()
     } else if unchecked > 0 {
         format!("PRELIMINARY: {unchecked} OF {} MEMBERS NOT CHECKED YET (MARKED ?)", ms.len())
@@ -605,7 +671,7 @@ mod tests {
     #[test]
     fn a_set_gets_foundation_framing_roof_and_schedule_sheets() {
         let (views, facts) = super::super::frame::tests_support::set();
-        let pages = structural_sheets("Test", &views, &ScanReview::default(), &facts);
+        let pages = structural_sheets("Test", &views, &ScanReview::default(), &facts, None);
         let titles: Vec<String> = pages.iter().map(|p| format!("{} {}", p.number, p.title)).collect();
         assert_eq!(titles, vec!["S-1 FOUNDATION PLAN", "S-2 FLOOR FRAMING", "S-3 ROOF FRAMING", "S-4 SCHEDULES & NOTES"]);
         let svg = crate::tree::svg::page_svg(&pages[0], None);

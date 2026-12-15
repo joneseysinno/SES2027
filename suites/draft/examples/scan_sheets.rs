@@ -56,7 +56,7 @@ fn main() {
     }
     let out = std::path::Path::new(&a[2]);
     std::fs::create_dir_all(out).unwrap();
-    for p in sheets::structural_sheets("Anderson residence", &views, &ScanReview::default(), &facts) {
+    for p in sheets::structural_sheets("Anderson residence", &views, &ScanReview::default(), &facts, None) {
         std::fs::write(out.join(format!("{}.svg", p.number)), suite_draft::tree::svg::page_svg(&p, None)).unwrap();
     }
 }

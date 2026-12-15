@@ -48,7 +48,7 @@ pub fn code_item(node: impl Display) -> String {
     format!("{BASE}/codes/items/{node}")
 }
 
-/// The audit textbooks (ADR 0066).
+/// The audit textbooks (ADR 0069).
 pub fn books() -> String {
     format!("{BASE}/books")
 }

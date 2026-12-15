@@ -1,4 +1,4 @@
-//! The audit textbook (ADR 0066): the most detailed print of a calculation.
+//! The audit textbook (ADR 0069): the most detailed print of a calculation.
 //!
 //! It is not a sign-off form. It is the full commentary behind the method,
 //! from the method's book (`ses-book`): for each topic the idea, the

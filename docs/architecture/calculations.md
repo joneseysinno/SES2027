@@ -295,7 +295,7 @@ was removed in ADR 0035; the generated form is the only input screen.
   (limits, missing required values). It does not replace the method's own
   checks in `evaluate`.
 
-## Reports, the audit textbook and the re-check (ADR 0046, ADR 0066)
+## Reports, the audit textbook and the re-check (ADR 0046, ADR 0069)
 
 Every analysis sheet prints the same two documents through `ses-report`:
 
@@ -312,7 +312,7 @@ Every analysis sheet prints the same two documents through `ses-report`:
   textbook. `PrintCommand { on_print, audit: Some(doc.clone()) }` offers
   "Print report" and "Audit textbook" (which fetches the method's book with
   its marks, or the built-in text offline).
-* **Audit textbook** (`ses-book`, ADR 0066): a method's commentary is a
+* **Audit textbook** (`ses-book`, ADR 0069): a method's commentary is a
   `.book` file in `crates/ses-book/books/` (add it to `ses_book::SOURCES`),
   imported into the graph at start. Each topic names the sheet steps it
   explains (`steps`, title prefixes) and the pictures it draws (`views`);

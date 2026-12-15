@@ -118,7 +118,7 @@ pub fn ResultViewTabs(view: Signal<ResultView>) -> Element {
 
 /// Print commands for the results header. "Audit textbook" fetches the
 /// method's book (with everyone's verification marks) and prints it around
-/// this sheet's own steps (ADR 0066).
+/// this sheet's own steps (ADR 0069).
 #[component]
 pub fn PrintCommand(
     on_print: EventHandler<()>,

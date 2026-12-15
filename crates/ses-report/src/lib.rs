@@ -3,7 +3,7 @@
 //! * [`doc`]: the calculation report builder every sheet prints through.
 //! * [`textbook`]: the audit textbook: the commentary, derivations and
 //!   sources behind the method, the sheet's numbers as worked examples,
-//!   and a box for each point a reader verifies (ADR 0066).
+//!   and a box for each point a reader verifies (ADR 0069).
 //! * [`verify`]: an independent re-evaluation of each step's printed
 //!   arithmetic, shown in the audit textbook.
 //! * [`math`]: worked steps typeset like a hand calculation.

@@ -1,33 +1,34 @@
-//! The analysis suite frame: a ribbon of sheet commands, and a stage that
-//! shows the selected sheet beside its result when there is room, or with
-//! the result on a tab at the right when there is not.
+//! The analysis suite frame: a ribbon of category menus (each opens its
+//! sheets), and a stage that shows the selected sheet beside its result
+//! when there is room, or with the result on a tab at the right when there
+//! is not.
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Banner, EmptyState, Page, ProjectSelect, RequireRole, Ribbon, RibbonButton, RibbonGroup,
-    RibbonLink, Stage, Suite, Tone, show, use_action, use_api, use_get, use_get_when, use_principal,
-    use_project_scope,
+    Banner, EmptyState, Page, ProjectSelect, RequireRole, Ribbon, RibbonGroup, RibbonLink,
+    RibbonMenu, RibbonMenuItem, Stage, Suite, Tone, show, use_action, use_api, use_get,
+    use_get_when, use_principal, use_project_scope,
 };
 
+use crate::groups::SheetGroup;
 use suite_analysis::client;
 use suite_analysis::dto::*;
-use crate::groups::SheetGroup;
 
+use super::building_criteria::BuildingCriteriaWorkbench;
 use super::concrete_beam::ConcreteBeamWorkbench;
-use super::wood_beam::WoodBeamWorkbench;
-use super::wood_column::WoodColumnWorkbench;
 use super::concrete_column::ConcreteColumnWorkbench;
 use super::crane_pad::CranePadWorkbench;
 use super::design_criteria::{
     BuildingLoadsWorkbench, SiteCriteriaWorkbench, SnowCriteriaWorkbench,
 };
-use super::building_criteria::BuildingCriteriaWorkbench;
 use super::geometry_criteria::GeometryCriteriaWorkbench;
 use super::retaining_wall::RetainingWallWorkbench;
 use super::seismic_criteria::SeismicBuildingWorkbench;
 use super::special_shearwall::SpecialShearwallWorkbench;
 use super::wind_criteria::WindBuildingCriteriaWorkbench;
+use super::wood_beam::WoodBeamWorkbench;
+use super::wood_column::WoodColumnWorkbench;
 use super::wood_diaphragm::WoodDiaphragmWorkbench;
 use super::wood_shearwall::WoodShearwallWorkbench;
 use super::{calculator_path, run_path};
@@ -173,7 +174,9 @@ fn AnalysisSuite(selection: Selection) -> Element {
                     }
                     if me.can_run_analysis() {
                         {show(calculators, move |list| {
+                            let nav = navigator();
                             let sheets: Vec<_> = list.iter().filter(|c| crate::groups::has_screen(&c.id)).cloned().collect();
+                            let open_id = active_calculator.clone();
                             rsx! {
                                 for group in SheetGroup::ALL {
                                     {
@@ -185,34 +188,35 @@ fn AnalysisSuite(selection: Selection) -> Element {
                                         if in_group.is_empty() {
                                             rsx! {}
                                         } else {
+                                            let group_open = open_id.as_deref().and_then(crate::groups::group_of) == Some(group);
                                             rsx! {
-                                                RibbonGroup { label: group.label().to_string(),
+                                                RibbonMenu {
+                                                    key: "{group:?}",
+                                                    label: group.label().to_string(),
+                                                    icon: group.icon().to_string(),
+                                                    active: group_open,
                                                     for c in in_group.iter() {
                                                         {
                                                             let id = c.id.clone();
                                                             let open = open_sheet.clone();
-                                                            let is_criteria =
-                                                                ses_criteria::is_criteria_sheet(&c.id);
-                                                            if is_criteria {
-                                                                let active = match active_calculator.as_deref() {
-                                                                    Some(ses_criteria::ID) => c.id == ses_criteria::SITE_ID,
-                                                                    Some(other) => other == c.id,
-                                                                    None => false,
-                                                                };
+                                                            let item_open = sheet_is_open(&c.id, open_id.as_deref());
+                                                            if ses_criteria::is_criteria_sheet(&c.id) {
+                                                                let dest = calculator_path(scope, &c.id);
+                                                                let nav = nav.clone();
                                                                 rsx! {
-                                                                    RibbonLink {
+                                                                    RibbonMenuItem {
                                                                         key: "{c.id}",
-                                                                        to: calculator_path(scope, &c.id),
                                                                         label: c.name.clone(),
-                                                                        active,
+                                                                        active: item_open,
+                                                                        onclick: move |_| { nav.push(dest.clone()); },
                                                                     }
                                                                 }
                                                             } else {
                                                                 rsx! {
-                                                                    RibbonButton {
+                                                                    RibbonMenuItem {
                                                                         key: "{c.id}",
                                                                         label: c.name.clone(),
-                                                                        active: active_calculator.as_deref() == Some(c.id.as_str()),
+                                                                        active: item_open,
                                                                         disabled: action.busy(),
                                                                         onclick: move |_| open(id.clone()),
                                                                     }
@@ -297,7 +301,19 @@ fn PodProjectPicker(picked: Signal<String>) -> Element {
 /// workbench: its effects and save handle were made for the first run, so
 /// edits and renames on the new page were saved into the old run.
 fn run_key(seeded: Option<&RunDto>) -> String {
-    seeded.map(|r| r.id.to_string()).unwrap_or_else(|| "new".into())
+    seeded
+        .map(|r| r.id.to_string())
+        .unwrap_or_else(|| "new".into())
+}
+
+/// Whether the open sheet is this method. The legacy combined criteria id
+/// opens Site criteria, so that row is the one marked.
+fn sheet_is_open(method: &str, open: Option<&str>) -> bool {
+    match open {
+        Some(ses_criteria::ID) => method == ses_criteria::SITE_ID,
+        Some(other) => other == method,
+        None => false,
+    }
 }
 
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {

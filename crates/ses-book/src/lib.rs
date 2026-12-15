@@ -1,4 +1,4 @@
-//! The audit textbook (ADR 0066).
+//! The audit textbook (ADR 0069).
 //!
 //! Every calculator gets a book: for each thing it computes, the idea, the
 //! derivation, why SES does it this way, its assumptions and limits, and

@@ -299,7 +299,7 @@ pub mod spaces {
     // (style, scan). Kept because the PDF is not.
     pub const READ_STYLE: SpaceDecl = SpaceDecl::new(62, "read_style");
 
-    // The audit textbook (ADR 0066): the commentary behind each
+    // The audit textbook (ADR 0069): the commentary behind each
     // calculator, one node per book, topic and textbook source.
     // Content-addressed by key (`ses_book::ids`). Do not `alloc_node`.
     // `book.has` (book, topic), `book.cites` (topic, source: a textbook

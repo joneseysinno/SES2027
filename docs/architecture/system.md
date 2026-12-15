@@ -303,7 +303,11 @@ pages drawn as stream arrays (AutoCAD LT), takes a framing plan's walls as
 the storey under it, tells doors from windows by their swings and the
 elevations, builds checked joist, truss and rafter bays (a split roof one
 thing per piece at its own pitch; the drafting window draws them member by
-member), and lets walls be added and deleted by hand.
+member), and lets walls be added and deleted by hand. ADR 0066 makes the
+structural sheets from what the takeoff built (the drawing), proposes beams
+where joists end with no wall under them, and lets a person draw joists,
+trusses, rafters and beams on a plan. ADR 0068 combines plans of one storey of
+one building, from one PDF or several, into one view (`scan::combine`).
 
 ## What a suite does
 

@@ -1,5 +1,5 @@
 //! The audit textbook: each calculator's commentary, read from the graph,
-//! and the verification marks engineers record on it (ADR 0066).
+//! and the verification marks engineers record on it (ADR 0069).
 
 use ses_ports::{Principal, SesError, SesResult};
 

@@ -1,4 +1,4 @@
-# 0066 The audit sheet is a textbook of the theory behind each calculator
+# 0069 The audit sheet is a textbook of the theory behind each calculator
 
 Status: Proposed 2026-12-15 (pilot: wood beam)
 
