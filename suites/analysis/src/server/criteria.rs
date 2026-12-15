@@ -192,6 +192,7 @@ fn criteria_from_rec(rec: CriteriaRec, surfaces: Vec<BuildingSurface>) -> Design
         wind_building: rec.wind_building,
         snow,
         surfaces,
+        roofs: Vec::new(),
         materials: rec.materials,
         adoption: rec.adoption.base(),
         soil: rec.soil,
@@ -267,6 +268,91 @@ fn load_surfaces(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<BuildingSur
     }
     surfaces.sort_by(|a, b| a.id.cmp(&b.id));
     Ok(surfaces)
+}
+
+/// The roofs typed on the roof snow sheet of criteria node `node`, in the
+/// order entered, each with the mark of the part it follows.
+fn load_roofs(graph: &dyn Graph, node: &NodeRef) -> SesResult<Vec<ses_criteria::SnowRoof>> {
+    let edges = graph.edges_at(node, Some(kinds::ROOF))?;
+    if edges.is_empty() {
+        return Ok(Vec::new());
+    }
+    let marks = part_marks(graph, node)?;
+    let mut roofs = Vec::new();
+    for edge in edges {
+        let Some(rn) = edge.role("roof") else { continue };
+        let Some(bytes) = graph.get(&rn)? else { continue };
+        let body = ses_ports::cbor::decode::<record::RoofBody>(&bytes)
+            .map_err(|e| SesError::Internal(format!("roof {rn} could not be read: {e}")))?;
+        let part = graph
+            .follow(&rn, kinds::ROOF_FOLLOWS, "part")?
+            .and_then(|p| marks.get(&p).cloned());
+        roofs.push((edge.attr("order").unwrap_or("").to_string(), body.view(part)));
+    }
+    roofs.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(roofs.into_iter().map(|(_, r)| r).collect())
+}
+
+/// Node -> mark (block id) of every building part criteria node `node`
+/// reads: the building thing's parts, or its own part nodes.
+fn part_marks(graph: &dyn Graph, node: &NodeRef) -> SesResult<std::collections::HashMap<NodeRef, String>> {
+    let mut out = std::collections::HashMap::new();
+    if let Some(building) = graph.follow(node, kinds::BUILDING, "building")? {
+        let project = project_of_thing(graph, building)?;
+        let saved = Store::trusted(graph).load(&service(), project)?;
+        let root = ThingId::new(building.to_string());
+        for (mark, id) in building_things::marks(&root, &saved.model) {
+            out.insert(thing_node(&id)?, mark);
+        }
+        return Ok(out);
+    }
+    for edge in graph.edges_at(node, Some(kinds::PART))? {
+        let Some(n) = edge.role("part") else { continue };
+        if let Some(rec) = graph.get_cbor::<PartRec>(&n)? {
+            out.insert(n, ses_criteria::Part::from(rec).id);
+        }
+    }
+    Ok(out)
+}
+
+/// Ops that store each roof and link it to criteria node `node`; answers
+/// the roofs that follow a part, for `roof.follows` once parts have nodes.
+fn roof_ops(
+    graph: &dyn Graph,
+    node: NodeRef,
+    roofs: &[ses_criteria::SnowRoof],
+    ops: &mut Vec<Op>,
+) -> SesResult<Vec<(NodeRef, String)>> {
+    let mut follows = Vec::new();
+    for (i, roof) in roofs.iter().enumerate() {
+        let rn = graph.alloc_node(spaces::SNOW_ROOF)?;
+        ops.push(Op::put_record(rn, &record::RoofBody::of(roof))?);
+        ops.push(Op::Link(
+            NewEdge::new(
+                kinds::ROOF,
+                vec![Endpoint::new("criteria", node), Endpoint::new("roof", rn)],
+            )
+            .attr("order", format!("{i:04}")),
+        ));
+        if let Some(part) = &roof.part {
+            follows.push((rn, part.clone()));
+        }
+    }
+    Ok(follows)
+}
+
+/// Ops that remove the roofs of criteria node `node` and their edges.
+fn drop_roof_ops(graph: &dyn Graph, node: &NodeRef, ops: &mut Vec<Op>) -> SesResult<()> {
+    for edge in graph.edges_at(node, Some(kinds::ROOF))? {
+        ops.push(Op::Unlink(edge.id));
+        if let Some(rn) = edge.role("roof") {
+            for e in graph.edges_at(&rn, Some(kinds::ROOF_FOLLOWS))? {
+                ops.push(Op::Unlink(e.id));
+            }
+            ops.push(Op::Delete { node: rn });
+        }
+    }
+    Ok(())
 }
 
 /// Stored payload of a building part (one block): compact CBOR, no names
@@ -824,6 +910,7 @@ fn save_building(
     criteria: NodeRef,
     building: &ses_criteria::BuildingGeometry,
     ops: Vec<Op>,
+    roof_follows: &[(NodeRef, String)],
 ) -> SesResult<()> {
     let store = Store::trusted(graph);
     let who = service();
@@ -951,6 +1038,15 @@ fn save_building(
                 (None, None) => {}
             }
         }
+        // Typed roofs follow their parts (ADR 0073).
+        for (roof, mark) in roof_follows {
+            if let Some(part) = node_of(mark) {
+                ops.push(Op::Link(NewEdge::new(
+                    kinds::ROOF_FOLLOWS,
+                    vec![Endpoint::new("roof", *roof), Endpoint::new("part", part)],
+                )));
+            }
+        }
         // Roof steps, derived on every save: only the changed ones move.
         let mut want = std::collections::BTreeSet::new();
         for st in ses_criteria::building_steps(building) {
@@ -1012,7 +1108,7 @@ pub fn move_buildings(graph: &dyn Graph) -> SesResult<usize> {
         if building.parts.is_empty() {
             continue;
         }
-        save_building(graph, project, node, &building, Vec::new())?;
+        save_building(graph, project, node, &building, Vec::new(), &[])?;
         moved += 1;
     }
     Ok(moved)
@@ -1028,6 +1124,7 @@ pub(crate) fn load_criteria(graph: &dyn Graph, project: NodeRef) -> SesResult<De
     let surfaces = load_surfaces(graph, &node)?;
     let mut criteria = criteria_from_rec(rec, surfaces);
     criteria.building = load_blocks(graph, &node)?;
+    criteria.roofs = load_roofs(graph, &node)?;
     let surface_id = |n: &NodeRef| -> Option<String> {
         let bytes = graph.get(n).ok()??;
         Some(ses_ports::cbor::decode::<record::SurfaceBody>(&bytes).ok()?.view().id)
@@ -1484,6 +1581,23 @@ impl AnalysisService {
             }
         }
 
+        for roof in &body.criteria.roofs {
+            for (label, v) in [
+                ("slope", roof.pitch),
+                ("eave to ridge", roof.eave_to_ridge_ft),
+                ("overhang", roof.overhang_ft),
+                ("R-value", roof.r_value),
+                ("Ct", roof.ct),
+                ("Ce", roof.ce),
+            ] {
+                if v.is_some_and(|v| !v.is_finite() || v < 0.0) {
+                    return Err(SesError::Invalid(format!(
+                        "{} {label} must be zero or more",
+                        roof.name
+                    )));
+                }
+            }
+        }
         check_building_criteria(self.graph.as_ref(), &body.criteria)?;
 
         let previous = self.graph.follow(&project, kinds::CRITERIA, "criteria")?;
@@ -1527,6 +1641,9 @@ impl AnalysisService {
                         }
                     }
                     let surface_nodes = self.surface_ops(old, &body.criteria.surfaces, &mut ops)?;
+                    drop_roof_ops(self.graph.as_ref(), &old, &mut ops)?;
+                    let follows =
+                        roof_ops(self.graph.as_ref(), old, &body.criteria.roofs, &mut ops)?;
                     ops.extend(stories::sync_ops(self.graph.as_ref(), project, &body.criteria.seismic_building, &surface_nodes)?);
                     drop_block_ops(self.graph.as_ref(), &old, &mut ops)?;
                     ops.extend(self.value_ops(project, &body.criteria)?);
@@ -1536,6 +1653,7 @@ impl AnalysisService {
                         old,
                         &body.criteria.building,
                         ops,
+                        &follows,
                     )?;
                     self.changes
                         .changed(&crate::keys::criteria(project), revision as u64);
@@ -1585,6 +1703,7 @@ impl AnalysisService {
         )));
 
         let surface_nodes = self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
+        let follows = roof_ops(self.graph.as_ref(), node, &body.criteria.roofs, &mut ops)?;
         ops.extend(stories::sync_ops(self.graph.as_ref(), project, &body.criteria.seismic_building, &surface_nodes)?);
         ops.extend(self.value_ops(project, &body.criteria)?);
         save_building(
@@ -1593,6 +1712,7 @@ impl AnalysisService {
             node,
             &body.criteria.building,
             ops,
+            &follows,
         )?;
         if let Err(e) = self.activity.record(
             project,

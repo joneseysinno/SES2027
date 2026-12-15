@@ -318,7 +318,11 @@ pub mod spaces {
     // Allocated.
     pub const HAZARD_GRID: SpaceDecl = SpaceDecl::new(65, "hazard_grid");
 
-    // (66 is snow_roof, PR 88.)
+    // A roof typed on the roof snow sheet (ADR 0073): its slope, shape,
+    // thermal condition, exposure and surface. `criteria.roof` (criteria,
+    // roof), `roof.follows` (roof, building part it reads blanks from).
+    // Allocated.
+    pub const SNOW_ROOF: SpaceDecl = SpaceDecl::new(66, "snow_roof");
 
     // The seismic sheet's story table (ADR 0074): one node per level of a
     // project (name, height above the base), content-addressed by

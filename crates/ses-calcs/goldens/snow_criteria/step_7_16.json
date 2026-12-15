@@ -53,6 +53,7 @@
       "rain_intensity_in_hr": null
     },
     "revision": 0,
+    "roofs": [],
     "seismic": null,
     "seismic_building": {
       "components": [],
@@ -115,7 +116,8 @@
       "assumptions": [
         "Design aid only. A licensed engineer must review before relying on these values.",
         "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.",
-        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.",
+        "Each roof has its own Ce, Ct and so its own pf; Cs from the curves of Fig. 7.4-1 for its Ct and surface (slippery only where unobstructed and the edition allows it).",
+        "Roofs are typed on this sheet or drawn in Drafting; a typed roof that follows a drawn part reads the numbers it leaves blank from the drawing.",
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
         "Drawings show snow at its depth (load ÷ γ) on a section of the building.",
         "ASCE 7-16: Is from Table 1.5-2 for the Risk Category unless changed."
@@ -243,10 +245,10 @@
             },
             {
               "cite": null,
-              "concept": null,
+              "concept": "building.roof_slope",
               "key": "roof/b1/theta",
               "label": "Roof slope",
-              "source": "Drafting",
+              "source": "4 on 12, gable (Drafting)",
               "symbol": "θ",
               "text": null,
               "unit": "deg",
@@ -256,13 +258,88 @@
               "cite": {
                 "edition": "ASCE 7-16",
                 "key": "asce-7-16",
+                "loc": "7.6.1",
+                "verify": true
+              },
+              "concept": "snow.eave_to_ridge",
+              "key": "roof/b1/w",
+              "label": "Eave to ridge, horizontal",
+              "source": "Drafting",
+              "symbol": "W",
+              "text": null,
+              "unit": "ft",
+              "value": 20.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Table 7.3-1",
+                "verify": false
+              },
+              "concept": "snow.ce",
+              "key": "roof/b1/ce",
+              "label": "Exposure factor",
+              "source": "sheet's Ce",
+              "symbol": "Ce",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Table 7.3-2",
+                "verify": false
+              },
+              "concept": "snow.ct",
+              "key": "roof/b1/ct",
+              "label": "Thermal factor",
+              "source": "sheet's Ct",
+              "symbol": "Ct",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Eq. 7.3-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "roof/b1/pf",
+              "label": "Flat roof snow on this roof",
+              "source": "0.7 Ce Ct Is pg",
+              "symbol": "pf",
+              "text": null,
+              "unit": "psf",
+              "value": 28.0
+            },
+            {
+              "cite": null,
+              "concept": "snow.slippery",
+              "key": "roof/b1/slippery",
+              "label": "Slippery, unobstructed surface",
+              "source": "solid line of Fig. 7.4-1",
+              "symbol": "",
+              "text": null,
+              "unit": "",
+              "value": 0.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
                 "loc": "Fig. 7.4-1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.cs",
               "key": "roof/b1/cs",
               "label": "Slope factor",
-              "source": "θ, Ct 1",
+              "source": "θ 18.4°, Ct 1",
               "symbol": "Cs",
               "text": null,
               "unit": "",
@@ -277,8 +354,8 @@
               },
               "concept": "snow.sloped_roof",
               "key": "roof/b1/ps",
-              "label": "Balanced roof snow",
-              "source": "Cs pf",
+              "label": "Sloped roof snow",
+              "source": "Cs pf = 1 × 28",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
@@ -325,10 +402,10 @@
           "lines": [
             {
               "cite": null,
-              "concept": null,
+              "concept": "building.roof_slope",
               "key": "roof/b2/theta",
               "label": "Roof slope",
-              "source": "Drafting",
+              "source": "0 on 12, flat (Drafting)",
               "symbol": "θ",
               "text": null,
               "unit": "deg",
@@ -338,13 +415,72 @@
               "cite": {
                 "edition": "ASCE 7-16",
                 "key": "asce-7-16",
+                "loc": "Table 7.3-1",
+                "verify": false
+              },
+              "concept": "snow.ce",
+              "key": "roof/b2/ce",
+              "label": "Exposure factor",
+              "source": "sheet's Ce",
+              "symbol": "Ce",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Table 7.3-2",
+                "verify": false
+              },
+              "concept": "snow.ct",
+              "key": "roof/b2/ct",
+              "label": "Thermal factor",
+              "source": "sheet's Ct",
+              "symbol": "Ct",
+              "text": null,
+              "unit": "",
+              "value": 1.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
+                "loc": "Eq. 7.3-1",
+                "verify": false
+              },
+              "concept": null,
+              "key": "roof/b2/pf",
+              "label": "Flat roof snow on this roof",
+              "source": "0.7 Ce Ct Is pg",
+              "symbol": "pf",
+              "text": null,
+              "unit": "psf",
+              "value": 28.0
+            },
+            {
+              "cite": null,
+              "concept": "snow.slippery",
+              "key": "roof/b2/slippery",
+              "label": "Slippery, unobstructed surface",
+              "source": "solid line of Fig. 7.4-1",
+              "symbol": "",
+              "text": null,
+              "unit": "",
+              "value": 0.0
+            },
+            {
+              "cite": {
+                "edition": "ASCE 7-16",
+                "key": "asce-7-16",
                 "loc": "Fig. 7.4-1",
                 "verify": true
               },
-              "concept": null,
+              "concept": "snow.cs",
               "key": "roof/b2/cs",
               "label": "Slope factor",
-              "source": "θ, Ct 1",
+              "source": "θ 0°, Ct 1",
               "symbol": "Cs",
               "text": null,
               "unit": "",
@@ -359,8 +495,8 @@
               },
               "concept": "snow.sloped_roof",
               "key": "roof/b2/ps",
-              "label": "Balanced roof snow",
-              "source": "Cs pf",
+              "label": "Sloped roof snow",
+              "source": "Cs pf = 1 × 28",
               "symbol": "ps",
               "text": null,
               "unit": "psf",
@@ -559,7 +695,7 @@
               "concept": "snow.sliding",
               "key": "step/b1-b2/sliding",
               "label": "Sliding snow onto the lower roof",
-              "source": "0.4 pf W, W = 20 ft",
+              "source": "0.4 pf W, pf 28 psf, W = 20 ft",
               "symbol": "",
               "text": null,
               "unit": "plf",
@@ -584,6 +720,40 @@
           ],
           "notes": [],
           "title": "Main over Wing"
+        }
+      ],
+      "roofs": [
+        {
+          "ce": 1.0,
+          "cs": 1.0,
+          "ct": 1.0,
+          "from": "Drafting: Main",
+          "id": "b1",
+          "name": "Main",
+          "pf": 28.0,
+          "pitch": 4.0,
+          "pm": null,
+          "ps": 28.0,
+          "shape": "gable",
+          "slippery": false,
+          "slope_deg": 18.43494882292201,
+          "uniform": 28.0
+        },
+        {
+          "ce": 1.0,
+          "cs": 1.0,
+          "ct": 1.0,
+          "from": "Drafting: Wing",
+          "id": "b2",
+          "name": "Wing",
+          "pf": 28.0,
+          "pitch": 0.0,
+          "pm": 20.0,
+          "ps": 28.0,
+          "shape": "flat",
+          "slippery": false,
+          "slope_deg": 0.0,
+          "uniform": 28.0
         }
       ],
       "snow_ce": 1.0,

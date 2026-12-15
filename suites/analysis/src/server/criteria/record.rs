@@ -172,3 +172,97 @@ impl SurfaceBody {
         }
     }
 }
+
+/// A roof of the roof snow sheet (ADR 0073): numbered fields, no names of
+/// relationships. Its criteria is the `criteria.roof` edge; the building
+/// part it follows is the `roof.follows` edge.
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+pub(super) struct RoofBody {
+    #[n(0)]
+    pub id: String,
+    #[n(1)]
+    pub name: String,
+    /// 0 flat, 1 gable, 2 hip, 3 mono; none: from the part.
+    #[n(2)]
+    pub shape: Option<u8>,
+    #[n(3)]
+    pub pitch: Option<f64>,
+    #[n(4)]
+    pub eave_to_ridge_ft: Option<f64>,
+    #[n(5)]
+    pub overhang_ft: Option<f64>,
+    #[n(6)]
+    pub thermal: Keyed<ses_criteria::Thermal>,
+    #[n(7)]
+    pub r_value: Option<f64>,
+    #[n(8)]
+    pub ventilated: bool,
+    #[n(9)]
+    pub exposure: Keyed<ses_criteria::RoofExposure>,
+    #[n(10)]
+    pub surface: Keyed<ses_criteria::RoofSurface>,
+    #[n(11)]
+    pub ct: Option<f64>,
+    #[n(12)]
+    pub ce: Option<f64>,
+}
+
+impl Record for RoofBody {}
+
+fn shape_ix(s: ses_criteria::RoofForm) -> u8 {
+    match s {
+        ses_criteria::RoofForm::Flat => 0,
+        ses_criteria::RoofForm::Gable => 1,
+        ses_criteria::RoofForm::Hip => 2,
+        ses_criteria::RoofForm::Mono => 3,
+    }
+}
+
+fn shape_of(i: u8) -> ses_criteria::RoofForm {
+    match i {
+        1 => ses_criteria::RoofForm::Gable,
+        2 => ses_criteria::RoofForm::Hip,
+        3 => ses_criteria::RoofForm::Mono,
+        _ => ses_criteria::RoofForm::Flat,
+    }
+}
+
+impl RoofBody {
+    pub(super) fn of(r: &ses_criteria::SnowRoof) -> Self {
+        RoofBody {
+            id: r.id.clone(),
+            name: r.name.clone(),
+            shape: r.shape.map(shape_ix),
+            pitch: r.pitch,
+            eave_to_ridge_ft: r.eave_to_ridge_ft,
+            overhang_ft: r.overhang_ft,
+            thermal: Keyed(r.thermal),
+            r_value: r.r_value,
+            ventilated: r.ventilated,
+            exposure: Keyed(r.exposure),
+            surface: Keyed(r.surface),
+            ct: r.ct,
+            ce: r.ce,
+        }
+    }
+
+    /// The roof, following `part` (a block id) when it has one.
+    pub(super) fn view(self, part: Option<String>) -> ses_criteria::SnowRoof {
+        ses_criteria::SnowRoof {
+            id: self.id,
+            name: self.name,
+            part,
+            shape: self.shape.map(shape_of),
+            pitch: self.pitch,
+            eave_to_ridge_ft: self.eave_to_ridge_ft,
+            overhang_ft: self.overhang_ft,
+            thermal: self.thermal.0,
+            r_value: self.r_value,
+            ventilated: self.ventilated,
+            exposure: self.exposure.0,
+            surface: self.surface.0,
+            ct: self.ct,
+            ce: self.ce,
+        }
+    }
+}

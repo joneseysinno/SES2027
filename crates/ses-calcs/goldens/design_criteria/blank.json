@@ -22,6 +22,7 @@
       "rain_intensity_in_hr": null
     },
     "revision": 0,
+    "roofs": [],
     "seismic": null,
     "seismic_building": {
       "components": [],
@@ -100,6 +101,7 @@
         "rain_intensity_in_hr": null
       },
       "revision": 0,
+      "roofs": [],
       "seismic": null,
       "seismic_building": {
         "components": [],
@@ -162,20 +164,21 @@
       "address": "",
       "assumptions": [
         "ASCE 7-22: no snow importance factor; ground snow is risk-targeted.",
+        "Add a roof (or draw the building in Drafting) to get the sloped roof snow ps.",
         "Base wind speed is entered; confirm against the ASCE 7-22 wind maps for the Risk Category.",
         "Deck live load follows Table 4.3-1 (1.5 × area served, not over 100 psf).",
         "Design aid only. A licensed engineer must review before relying on these values.",
-        "Draw the building in Drafting (Building parts) to get sloped, unbalanced, drift and sliding snow.",
         "Drifts on lower roofs and at parapets, unbalanced snow on hip and gable roofs, and sliding snow onto lower roofs follow the building geometry. Adjacent separate structures, roof projections other than parapets, and intersecting roofs are not covered.",
+        "Each roof has its own Ce, Ct and so its own pf; Cs from the curves of Fig. 7.4-1 for its Ct and surface (slippery only where unobstructed and the edition allows it).",
         "Flat roof snow used for building surfaces is the larger of pf and pm (conservative for sloped roofs). Per roof, pm is a separate uniform case: drifts, sliding and unbalanced snow are added to the balanced load ps, not to pm.",
         "Ice, rain and wind pressures are entered by the engineer.",
         "Live-load reduction (§4.7 / §4.8.2) is not applied.",
         "Risk Category drives snow importance and seismic/wind map selection.",
         "Roof live load Lr is 20 psf (Table 4.3-1, ordinary roofs) unless entered; reduction (§4.8.2) is not applied.",
+        "Roofs are typed on this sheet or drawn in Drafting; a typed roof that follows a drawn part reads the numbers it leaves blank from the drawing.",
         "Seismic multi-period values are taken from the USGS ASCE 7-22 service and frozen on save.",
         "Site Class Default is the envelope of C, CD, and D (ASCE 7-22 §§11.4.2.1, 20.1), not class D.",
         "Site Class F is excluded from the USGS lookup.",
-        "Slope factor Cs from the unobstructed non-slippery curves; slippery roofs not covered.",
         "Wall seismic is the out-of-plane force of §12.11.1, 0.4 SDS Ie times the wall weight, at least 0.1 times it."
       ],
       "flat_roof_psf": 0.0,
