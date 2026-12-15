@@ -424,3 +424,23 @@ impl UploadMeta {
         }
     }
 }
+
+/// Another suite keeps a file through the `ProjectFiles` port (ADR 0064):
+/// it shows in the project's files with its tags, the same bytes twice are
+/// one document, and the bytes come back.
+#[test]
+fn another_suite_keeps_a_file_through_the_port() {
+    use ses_ports::ProjectFiles;
+    let w = world();
+    let eng = person(&w, "Erin", &[Role::Engineer]);
+    let job = project(&w, &eng, "AJ200");
+    let tags = vec!["drawing set".to_string(), "AJ200".to_string()];
+    let a = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
+    let b = w.library.keep(&eng, job, "plans.pdf", "application/pdf", &tags, b"%PDF-1.5 plans".to_vec()).unwrap();
+    assert_eq!(a, b);
+    assert_eq!(w.library.bytes(&eng, job, a.doc).unwrap(), b"%PDF-1.5 plans".to_vec());
+    let list = w.library.files_of(&eng, job, "", "drawing set").unwrap();
+    assert_eq!(list.files.len(), 1);
+    assert_eq!(list.files[0].tags, tags);
+    assert_eq!(list.files[0].doc.filename, "plans.pdf");
+}

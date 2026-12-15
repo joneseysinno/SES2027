@@ -102,15 +102,33 @@ pub fn ScanDrawings(project: String) -> Element {
     let action = use_action();
     let mut name = use_signal(String::new);
 
+    // One PDF or several (ADR 0064): the first starts the set, the rest
+    // are read into it, so plans, elevations and a structural set in
+    // separate files inform each other. Each is kept in the project's
+    // files, tagged "drawing set" and the project's code.
     let read_files = use_callback(move |files: Vec<dioxus::html::FileData>| {
-        let Some(file) = files.into_iter().next() else { return };
+        if files.is_empty() {
+            return;
+        }
         let api = api.clone();
         action.run(async move {
-            let fname = file.name();
-            let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
-            let set = if name.peek().trim().is_empty() { fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string() } else { name.peek().clone() };
-            let dto = client::create_scan(&api, *pid_sig.peek(), &set, bytes.to_vec()).await?;
-            open.set(Some(dto.summary.id));
+            let mut id = None;
+            for file in files {
+                let fname = file.name();
+                let bytes = file.read_bytes().await.map_err(|e| ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") })?;
+                match id {
+                    None => {
+                        let set = if name.peek().trim().is_empty() { fname.trim_end_matches(".pdf").trim_end_matches(".PDF").to_string() } else { name.peek().clone() };
+                        let dto = client::create_scan_from(&api, *pid_sig.peek(), &set, &fname, bytes.to_vec()).await?;
+                        id = Some(dto.summary.id);
+                    }
+                    Some(i) => {
+                        client::add_pdf(&api, i, None, &fname, bytes.to_vec()).await?;
+                    }
+                }
+            }
+            let Some(id) = id else { return Ok(()) };
+            open.set(Some(id));
             name.set(String::new());
             version += 1;
             Ok(())
@@ -129,13 +147,13 @@ pub fn ScanDrawings(project: String) -> Element {
         if sets.is_empty() {
             Pod { collapsible: true, stack: true, title: "Read a drawing set",
                 p { class: "muted",
-                    "Drop in a plan set as a PDF: a CAD export (exact lines and layers) or a scan (150 dpi or better; it is squared up and its lines traced). "
+                    "Drop in a plan set as a PDF, or several at once (plans, elevations, a structural set): a CAD export (exact lines and layers) or a scan (150 dpi or better; it is squared up and its lines traced). "
                     "SES proposes each floor outline, wall, opening, foundation wall, footing and pad, and reads the levels, roof pitch and framing notes off the elevations and sections. Tick what it got right, pick the right kind where it did not. "
                     "An architect's set with no structural plans? Propose structure adds footings, joists, headers, the ridge beam and rafters to check the same way, and Structural sheets draws them. "
                     "Nothing goes into the building until you build."
                 }
                 Commands {
-                    input { r#type: "file", accept: ".pdf", onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
                     if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 }
                 {action.error()}
@@ -152,7 +170,7 @@ pub fn ScanDrawings(project: String) -> Element {
                 }
                 label { class: "dw-chip sc-add", title: "Read another PDF set",
                     "+ Add a set"
-                    input { r#type: "file", accept: ".pdf", onchange: move |e| read_files.call(e.files()) }
+                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| read_files.call(e.files()) }
                 }
                 if action.busy() { span { class: "muted", "Reading the drawings..." } }
                 {action.error()}
@@ -182,6 +200,7 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     let mut sheets_on = use_signal(|| false);
     // The learner's second opinion (ADR 0059), filled by `LearnPanel`.
     let learned = use_signal(|| None::<suite_draft::learn::LearnedDto>);
+    let mut reading = use_signal(|| false);
 
     let Some(Ok(scan)) = &*data.read() else {
         return match &*data.read() {
@@ -230,6 +249,42 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
     };
     let view_ids: Vec<NodeRef> = view.finds.iter().map(|f| f.id).collect();
     let sure: Vec<(NodeRef, f64)> = view.finds.iter().map(|f| (f.id, f.confidence)).collect();
+    // One more PDF into this set (ADR 0064), as a command on the review so
+    // its revision moves with the set's.
+    let mut add_pdfs = move |files: Vec<dioxus::html::FileData>| {
+        if files.is_empty() {
+            return;
+        }
+        doc.flush();
+        reading.set(true);
+        doc.command(move |api, rev| {
+            let files = files.clone();
+            async move {
+                let mut version = Some(rev);
+                let mut out = Ok(());
+                for file in files {
+                    let fname = file.name();
+                    let bytes = match file.read_bytes().await {
+                        Ok(b) => b,
+                        Err(e) => {
+                            out = Err(ses_ui::ApiError { status: 0, message: format!("Could not read {fname}: {e}") });
+                            break;
+                        }
+                    };
+                    if let Err(e) = client::add_pdf(&api, id, version.take(), &fname, bytes.to_vec()).await {
+                        out = Err(e);
+                        break;
+                    }
+                }
+                reading.set(false);
+                refresh += 1;
+                on_changed.call(());
+                out?;
+                let r = client::get_review(&api, id).await?;
+                Ok(Stored { revision: r.revision, doc: r.review })
+            }
+        });
+    };
     let check_sure = move |_| {
         let sure = sure.clone();
         doc.edit(move |r: &mut ScanReview| {
@@ -303,6 +358,10 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             {doc.status_bar()}
             span { class: "sc-grow" }
             if can_edit {
+                label { class: "dw-chip sc-add", title: "Read one more PDF into this set: elevations, sections or another set of plans. What it shows joins this set; your checks stay.",
+                    if reading() { "Reading..." } else { "+ PDF" }
+                    input { r#type: "file", accept: ".pdf", multiple: true, onchange: move |e| add_pdfs(e.files()) }
+                }
                 Button { small: true, onclick: check_sure, "Tick 80% sure" }
                 Button { small: true, onclick: check_view, "Tick rest of view" }
                 Button { small: true, onclick: propose, "Propose structure" }
@@ -338,6 +397,9 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
                     div { class: "sc-notes-body",
                         if let Some(b) = scan.built.clone() {
                             p { "Built as takeoff {b}. Building again replaces it; things keep their ids where their finds made them before." }
+                        }
+                        if !scan.files.is_empty() {
+                            p { {files_line(&scan)} }
                         }
                         if !scan.facts.levels.is_empty() || !scan.facts.notes.is_empty() {
                             p { {facts_line(&scan)} }
@@ -430,6 +492,16 @@ fn ScanReviewScreen(id: NodeRef, on_changed: EventHandler<()>) -> Element {
             }
         }
     }
+}
+
+/// The PDFs the set was read from, in one line.
+fn files_line(scan: &ScanDto) -> String {
+    let each: Vec<String> = scan
+        .files
+        .iter()
+        .map(|f| format!("{} ({} page{}{})", f.name, f.pages, if f.pages == 1 { "" } else { "s" }, if f.doc.is_some() { ", in the project's files" } else { "" }))
+        .collect();
+    format!("Read from {}.", each.join(", "))
 }
 
 /// What the elevations and sections said, in one line.

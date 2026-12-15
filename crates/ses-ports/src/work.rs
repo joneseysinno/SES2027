@@ -234,7 +234,7 @@ impl WorkTag {
 /// [`current_work_name`] or [`same_work`], so an old name keeps its rate and
 /// its colour and nothing has to be rewritten in place.
 ///
-/// "Construction Management" became "Construction Support" (ADR 0063): the
+/// "Construction Management" became "Construction Support" (ADR 0064): the
 /// office answers questions that come up while others build (RFIs,
 /// submittals, site questions); it does not run construction.
 pub const RENAMED_WORK: &[(&str, &str)] = &[("Construction Management", "Construction Support")];

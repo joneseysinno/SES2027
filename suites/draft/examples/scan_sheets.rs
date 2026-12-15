@@ -36,7 +36,7 @@ fn main() {
                     made: None,
                 })
                 .collect();
-            ScanViewDto { id: next(), sheet: v.sheet.clone(), page: v.page, title: v.title.clone(), scale_text: v.scale_text.clone(), source: v.source.id().into(), size: v.size, notes: v.notes.clone(), lines: vec![], finds, offset: v.offset }
+            ScanViewDto { id: next(), sheet: v.sheet.clone(), page: v.page, title: v.title.clone(), scale_text: v.scale_text.clone(), source: v.source.id().into(), size: v.size, notes: v.notes.clone(), lines: vec![], finds, offset: v.offset, file: v.file.clone() }
         })
         .collect();
     let facts = SetFactsDto::from(&set.facts);

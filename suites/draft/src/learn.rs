@@ -245,7 +245,7 @@ mod tests {
     use super::*;
 
     fn view() -> ScanViewDto {
-        ScanViewDto { id: NodeRef::new(53, 1), sheet: "A-101".into(), page: 2, title: "MAIN FLOOR PLAN".into(), scale_text: "1/4\" = 1'-0\"".into(), source: "cad".into(), size: [40.0, 30.0], notes: vec![], lines: vec![], finds: vec![], offset: [0.0, 0.0] }
+        ScanViewDto { id: NodeRef::new(53, 1), sheet: "A-101".into(), page: 2, title: "MAIN FLOOR PLAN".into(), scale_text: "1/4\" = 1'-0\"".into(), source: "cad".into(), size: [40.0, 30.0], notes: vec![], lines: vec![], finds: vec![], offset: [0.0, 0.0], file: String::new() }
     }
 
     fn wall() -> FindDto {

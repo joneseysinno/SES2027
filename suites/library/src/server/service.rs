@@ -891,3 +891,37 @@ impl CatalogRead for LibraryService {
 fn invalid(message: String) -> SesError {
     SesError::Invalid(message)
 }
+
+/// Other suites keep the files they are handed here (a drawing set read
+/// into finds shows in the project's files too).
+impl ses_ports::ProjectFiles for LibraryService {
+    fn keep(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        filename: &str,
+        media: &str,
+        tags: &[String],
+        bytes: Vec<u8>,
+    ) -> SesResult<ses_ports::KeptFile> {
+        let tags = tags.join(", ");
+        let meta = UploadMeta {
+            filename: filename.to_string(),
+            title: String::new(),
+            media: media.to_string(),
+            shared: false,
+            tags: tags.clone(),
+            file_tags: tags,
+            note: String::new(),
+        };
+        let f = self.upload_to_project(p, project, &meta, bytes)?;
+        Ok(ses_ports::KeptFile {
+            doc: f.doc.id,
+            filing: f.filing,
+        })
+    }
+
+    fn bytes(&self, p: &Principal, _project: NodeRef, doc: NodeRef) -> SesResult<Vec<u8>> {
+        self.open(p, doc).map(|(_, _, b)| b)
+    }
+}

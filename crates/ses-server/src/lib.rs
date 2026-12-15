@@ -205,7 +205,8 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     let draft = Arc::new(
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
             .with_changes(changes.clone())
-            .with_building(analysis.clone()),
+            .with_building(analysis.clone())
+            .with_files(library.clone()),
     );
     // Buildings saved before system-core step 5 are copied into their
     // project's system once (the old part nodes stay).

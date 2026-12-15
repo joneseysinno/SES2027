@@ -295,7 +295,10 @@ piece, draws a STAIR FRAMING sheet, builds checked headers and lintels
 inside their walls, and cuts walls' openings in 3D. ADR 0060 draws each
 plan as the framing plan of what its walls carry (`frame::carried_by`),
 draws joists, trusses and rafters one by one (`frame::member_lines`), and
-lets a person add openings (`POST /scans/{id}/finds`).
+lets a person add openings (`POST /scans/{id}/finds`). ADR 0064 reads PDFs with no layers by pen weight, reads several PDFs as
+one set (`read_sets`, `POST /scans/{id}/pdfs`), and keeps every PDF read in
+the project's files through the `ProjectFiles` port (tagged "drawing set"
+and the project code).
 
 ## What a suite does
 

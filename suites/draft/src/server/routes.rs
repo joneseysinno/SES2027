@@ -56,6 +56,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
                 .layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)),
         )
         .route("/scans/{id}", get(get_scan).delete(delete_scan))
+        .route("/scans/{id}/pdfs", post(add_pdf).layer(axum::extract::DefaultBodyLimit::max(super::scan::MAX_PDF)))
         .route("/scans/{id}/review", get(get_review).put(save_review))
         .route("/scans/{id}/build", post(build_scan))
         .route("/scans/{id}/frame", post(frame_scan))
@@ -76,6 +77,11 @@ pub fn router(service: Arc<DraftService>) -> Router {
 struct ScanName {
     #[serde(default)]
     name: String,
+    /// The PDF's file name, as kept in the project's files.
+    #[serde(default)]
+    file: String,
+    #[serde(default)]
+    version: Option<u64>,
 }
 
 async fn scan_kinds(State(s): S) -> Json<Vec<crate::scan::KindChoice>> {
@@ -98,8 +104,23 @@ async fn create_scan(
     Query(q): Query<ScanName>,
     body: axum::body::Bytes,
 ) -> Result<(StatusCode, Json<crate::scan::ScanDto>), SesError> {
-    let out = blocking_raw(s, move |svc| svc.create_scan(&p, project, &q.name, &body)).await?;
+    let out = blocking_raw(s, move |svc| {
+        if q.file.trim().is_empty() { svc.create_scan(&p, project, &q.name, &body) } else { svc.create_scan_from(&p, project, &q.name, &q.file, &body) }
+    })
+    .await?;
     Ok((StatusCode::CREATED, Json(out)))
+}
+
+/// The body is one more PDF for the set.
+async fn add_pdf(
+    State(s): S,
+    Extension(p): Who,
+    Path(id): Path<NodeRef>,
+    Query(q): Query<ScanName>,
+    body: axum::body::Bytes,
+) -> Result<Json<crate::scan::ScanDto>, SesError> {
+    let out = blocking_raw(s, move |svc| svc.add_pdf(&p, id, q.version, &q.file, &body)).await?;
+    Ok(Json(out))
 }
 
 async fn get_scan(

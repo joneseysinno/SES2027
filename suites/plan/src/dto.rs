@@ -5,7 +5,7 @@ use ses_ports::{NodeRef, ProjectAccess, ProjectBasics, ProjectSummary, TaskTime,
 
 /// Departments offered for a task. A template may use others (typed in);
 /// these are the ones the pickers suggest, in this order. "Construction
-/// Support" was "Construction Management" until 2026-12-15 (ADR 0063); the
+/// Support" was "Construction Management" until 2026-12-15 (ADR 0064); the
 /// old name still reads as the new one (`ses_ports::current_work_name`).
 pub const DEPARTMENTS: &[&str] = &["Office", "Engineering", "Drafting", "Construction Support"];
 

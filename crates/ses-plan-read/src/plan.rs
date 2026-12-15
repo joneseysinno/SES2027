@@ -88,6 +88,11 @@ impl Layers {
         l
     }
 
+    /// Whether any line on the sheet is on a wall layer.
+    pub fn finds_walls(&self, sheet: &Sheet) -> bool {
+        sheet.layers().iter().any(|l| self.is_wall(l))
+    }
+
     /// A layer treads may be on.
     pub fn may_be_stair(&self, layer: &str) -> bool {
         if self.is(layer, &self.stair) {

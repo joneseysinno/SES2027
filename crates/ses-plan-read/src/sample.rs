@@ -20,6 +20,16 @@ fn line(c: &mut String, a: [f64; 2], b: [f64; 2]) {
 /// The sample plan as a CAD export: layers A-WALL, A-DOOR, A-GLAZ,
 /// A-FLOR-STAR, a title and a scale.
 pub fn cad_plan_pdf() -> Vec<u8> {
+    plan_pdf(false)
+}
+
+/// The same sheet printed through a print driver: no layers, only pen
+/// weights (walls 0.5 pt, doors, glazing and treads 0.25 pt).
+pub fn flat_plan_pdf() -> Vec<u8> {
+    plan_pdf(true)
+}
+
+fn plan_pdf(flat: bool) -> Vec<u8> {
     let t6 = 5.5 / 12.0;
     let t4 = 3.5 / 12.0;
     let mut c = String::from("q 0.5 w\n/OC /oc1 BDC\n");
@@ -48,6 +58,12 @@ pub fn cad_plan_pdf() -> Vec<u8> {
         line(&mut c, [10.0, y], [13.0, y]);
     }
     c.push_str("EMC\nQ\n");
+    if flat {
+        c = c.replace("EMC\n/OC /oc2 BDC\n", "0.25 w\n");
+        for k in ["/OC /oc1 BDC\n", "EMC\n/OC /oc3 BDC\n", "EMC\n/OC /oc4 BDC\n", "EMC\n"] {
+            c = c.replace(k, "");
+        }
+    }
     c.push_str("BT /F1 18 Tf 300 100 Td (MAIN FLOOR PLAN) Tj ET\n");
     c.push_str("BT /F1 13 Tf 300 80 Td (SCALE: 1/4\" = 1'-0\") Tj ET\n");
 
@@ -130,5 +146,19 @@ pub fn scanned_plan_pdf(dpi: f64, skew_deg: f64) -> Vec<u8> {
     doc.trailer.set("Root", catalog);
     let mut out = Vec::new();
     doc.save_to(&mut out).expect("saved");
+    out
+}
+
+/// A page with next to nothing on it (a cover sheet's one rule).
+pub fn blank_pdf() -> Vec<u8> {
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let content = doc.add_object(Stream::new(dictionary! {}, b"100 100 m 300 100 l S\n".to_vec()));
+    let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 1224.into(), 792.into()], "Contents" => content });
+    doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+    let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).unwrap();
     out
 }
