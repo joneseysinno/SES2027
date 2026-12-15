@@ -1,0 +1,164 @@
+{
+  "method": "wind_cc_criteria",
+  "version": "6.0.0",
+  "input": {
+    "adoption": "ibc2024",
+    "building": {
+      "blocks": []
+    },
+    "building_criteria": {
+      "numbers": {},
+      "picks": {}
+    },
+    "code": "ibc",
+    "materials": {
+      "concrete_fc_psi": 2500.0,
+      "rebar_fy_psi": 60000.0,
+      "soil_bearing_psf": 1500.0
+    },
+    "rain_ice": {
+      "ice_thickness_in": null,
+      "ice_wind_mph": null,
+      "rain_intensity_in_hr": null
+    },
+    "revision": 0,
+    "roofs": [],
+    "seismic": null,
+    "seismic_building": {
+      "components": [],
+      "floor_surface": null,
+      "period_structure": "all_other",
+      "rho": null,
+      "system": "A.15_light_frame_wood_wsp",
+      "use_simplified": false,
+      "wall_surface": null
+    },
+    "site": {
+      "address": "",
+      "elevation_ft": null,
+      "latitude": null,
+      "longitude": null,
+      "matched_address": "",
+      "risk_category": "II",
+      "site_class": "Default"
+    },
+    "snow": {
+      "flat_roof_snow_psf": null,
+      "ground_snow_psf": 0.0,
+      "snow_ce": 1.0,
+      "snow_ct": 1.0,
+      "snow_is": 1.0,
+      "winter_wind_w2": null
+    },
+    "soil": {
+      "active_efp_pcf": null,
+      "at_rest_efp_pcf": null,
+      "expansive": false,
+      "friction": null,
+      "frost_depth_in": null,
+      "lateral_bearing_pcf": null,
+      "passive_efp_pcf": null,
+      "presumptive_class": "clay_silt_CL_ML_MH_CH",
+      "report": "",
+      "source": "presumptive",
+      "unit_weight_pcf": null
+    },
+    "surfaces": [],
+    "wind_building": {
+      "cc_area_ft2": 10.0,
+      "enclosure": "enclosed",
+      "method": "auto"
+    },
+    "wind_site": {
+      "kzt": 1.0,
+      "wind_exposure": "B",
+      "wind_speed_mph": 115.0
+    }
+  },
+  "bound": {
+    "criteria": {
+      "adoption": "ibc2024",
+      "building": {
+        "blocks": []
+      },
+      "building_criteria": {
+        "numbers": {},
+        "picks": {}
+      },
+      "code": "ibc",
+      "materials": {
+        "concrete_fc_psi": 2500.0,
+        "rebar_fy_psi": 60000.0,
+        "soil_bearing_psf": 1500.0
+      },
+      "rain_ice": {
+        "ice_thickness_in": null,
+        "ice_wind_mph": null,
+        "rain_intensity_in_hr": null
+      },
+      "revision": 0,
+      "roofs": [],
+      "seismic": null,
+      "seismic_building": {
+        "components": [],
+        "floor_surface": null,
+        "period_structure": "all_other",
+        "rho": null,
+        "system": "A.15_light_frame_wood_wsp",
+        "use_simplified": false,
+        "wall_surface": null
+      },
+      "site": {
+        "address": "",
+        "elevation_ft": null,
+        "latitude": null,
+        "longitude": null,
+        "matched_address": "",
+        "risk_category": "II",
+        "site_class": "Default"
+      },
+      "snow": {
+        "flat_roof_snow_psf": null,
+        "ground_snow_psf": 0.0,
+        "snow_ce": 1.0,
+        "snow_ct": 1.0,
+        "snow_is": 1.0,
+        "winter_wind_w2": null
+      },
+      "soil": {
+        "active_efp_pcf": null,
+        "at_rest_efp_pcf": null,
+        "expansive": false,
+        "friction": null,
+        "frost_depth_in": null,
+        "lateral_bearing_pcf": null,
+        "passive_efp_pcf": null,
+        "presumptive_class": "clay_silt_CL_ML_MH_CH",
+        "report": "",
+        "source": "presumptive",
+        "unit_weight_pcf": null
+      },
+      "surfaces": [],
+      "wind_building": {
+        "cc_area_ft2": 10.0,
+        "enclosure": "enclosed",
+        "method": "auto"
+      },
+      "wind_site": {
+        "kzt": 1.0,
+        "wind_exposure": "B",
+        "wind_speed_mph": 115.0
+      }
+    }
+  },
+  "outcome": {
+    "result": {
+      "notes": [
+        "Draw the building in Drafting (Building parts) to get wind pressures and forces."
+      ],
+      "pods": [],
+      "views": []
+    },
+    "governing": []
+  }
+}

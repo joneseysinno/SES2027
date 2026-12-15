@@ -190,6 +190,7 @@ pub(super) const SHEET_CSS: &str = r#"
 .sheet-pod td.src { color: var(--muted, #666); }
 .sheet-pod .cite { white-space: nowrap; }
 .sheet-pod .verify { color: var(--warn, #a60); font-weight: 600; margin-left: 4px; }
+.sheet-pod .on { color: var(--muted, #666); font-size: 11px; margin-top: 2px; }
 .sheet-pod .notes { margin: 6px 0 0; padding-left: 18px; color: var(--muted, #666); font-size: 12px; }
 .snow-views { display: flex; flex-direction: column; gap: 12px; }
 .snow-views figure { margin: 0; }
@@ -208,7 +209,11 @@ pub fn SheetPodView(pod: SheetPod) -> Element {
                     for line in pod.lines.iter() {
                         tr { key: "{line.key}",
                             td { class: "sym", "{line.symbol}" }
-                            td { "{line.label}" }
+                            td { "{line.label}"
+                                if !line.on_label.is_empty() {
+                                    div { class: "on", title: "The building parts this value acts on (graph links)", "on {line.on_label}" }
+                                }
+                            }
                             td { class: "val", "{line.display()}" }
                             td { class: "src",
                                 "{line.source}"

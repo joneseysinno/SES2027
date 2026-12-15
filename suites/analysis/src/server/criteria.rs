@@ -907,6 +907,7 @@ fn save_building(
     building: &ses_criteria::BuildingGeometry,
     ops: Vec<Op>,
     roof_follows: &[(NodeRef, String)],
+    values_on: &[(NodeRef, Vec<String>)],
 ) -> SesResult<()> {
     let store = Store::trusted(graph);
     let who = service();
@@ -1068,6 +1069,15 @@ fn save_building(
                 }));
             }
         }
+        // Each value acts on the parts it names (`value.on`): a wall
+        // pressure on its walls, an uplift on its roof. Edges at a removed
+        // part are unlinked by the store's own write.
+        let touches_gone =
+            |e: &ses_ports::Edge| e.endpoints.iter().any(|p| gone.contains(&p.node));
+        for (value, marks) in values_on {
+            let parts: Vec<NodeRef> = marks.iter().filter_map(|m| node_of(m)).collect();
+            ops.extend(ses_codes::on_ops(graph, *value, &parts, &touches_gone)?);
+        }
         let mut seen = std::collections::BTreeSet::new();
         for (_, id) in &keep {
             let n = thing_node(id)?;
@@ -1104,7 +1114,7 @@ pub fn move_buildings(graph: &dyn Graph) -> SesResult<usize> {
         if building.parts.is_empty() {
             continue;
         }
-        save_building(graph, project, node, &building, Vec::new(), &[])?;
+        save_building(graph, project, node, &building, Vec::new(), &[], &[])?;
         moved += 1;
     }
     Ok(moved)
@@ -1184,11 +1194,29 @@ pub(crate) fn value_ops(
     project: NodeRef,
     criteria: &DesignCriteria,
 ) -> SesResult<Vec<Op>> {
-    let mut ops = with_frame(graph, criteria, |frame| -> SesResult<Vec<Op>> {
+    Ok(value_ops_on(graph, index, project, criteria)?.0)
+}
+
+/// Each value node the criteria keep, with the building part ids (marks)
+/// it acts on; empty for a value that acts on no part. `save_building`
+/// turns these into `value.on` edges once every part has its node.
+pub(crate) type ValuesOn = Vec<(NodeRef, Vec<String>)>;
+
+/// [`value_ops`], also answering which parts each value acts on.
+pub(crate) fn value_ops_on(
+    graph: &dyn Graph,
+    index: &ses_codes::LibraryIndex,
+    project: NodeRef,
+    criteria: &DesignCriteria,
+) -> SesResult<(Vec<Op>, ValuesOn)> {
+    let (mut ops, on) = with_frame(graph, criteria, |frame| -> SesResult<(Vec<Op>, ValuesOn)> {
         // A concept only the document library defines is skipped (not an
         // error) until that library is seeded, so a save never fails on it.
+        let values = ses_criteria::criteria_values_in(criteria, frame);
+        let marks: std::collections::HashMap<String, Vec<String>> =
+            values.iter().map(|v| (v.key.clone(), v.on.clone())).collect();
         let mut wanted: Vec<ses_codes::WantedValue> =
-            ses_criteria::criteria_values_in(criteria, frame)
+            values
                 .into_iter()
                 .filter(|v| {
                     let known = index.quantity(&v.concept).is_some();
@@ -1228,13 +1256,19 @@ pub(crate) fn value_ops(
                 }
             }
         }
-        Ok(ses_codes::sync_values(
+        let (ops, nodes) = ses_codes::sync_values_keyed(
             graph,
             project,
             spaces::CRITERIA_VALUE,
             index,
             &wanted,
-        )?)
+        )?;
+        let mut on: ValuesOn = nodes
+            .into_iter()
+            .map(|(key, node)| (node, marks.get(&key).cloned().unwrap_or_default()))
+            .collect();
+        on.sort_by_key(|(n, _)| (n.space, n.id));
+        Ok((ops, on))
     })??;
     ops.extend(ses_codes::adopt_ops(
         graph,
@@ -1242,7 +1276,7 @@ pub(crate) fn value_ops(
         criteria.adoption.bundle(),
     )?);
     ops.extend(pick_ops(graph, project, criteria)?);
-    Ok(ops)
+    Ok((ops, on))
 }
 
 /// A value as a person reads it: at most four decimals, no trailing zeros.
@@ -1634,7 +1668,8 @@ impl AnalysisService {
                     let follows =
                         roof_ops(self.graph.as_ref(), old, &body.criteria.roofs, &mut ops)?;
                     drop_block_ops(self.graph.as_ref(), &old, &mut ops)?;
-                    ops.extend(self.value_ops(project, &body.criteria)?);
+                    let (more, on) = self.value_ops_on(project, &body.criteria)?;
+                    ops.extend(more);
                     save_building(
                         self.graph.as_ref(),
                         project,
@@ -1642,6 +1677,7 @@ impl AnalysisService {
                         &body.criteria.building,
                         ops,
                         &follows,
+                        &on,
                     )?;
                     self.changes
                         .changed(&crate::keys::criteria(project), revision as u64);
@@ -1692,7 +1728,8 @@ impl AnalysisService {
 
         self.surface_ops(node, &body.criteria.surfaces, &mut ops)?;
         let follows = roof_ops(self.graph.as_ref(), node, &body.criteria.roofs, &mut ops)?;
-        ops.extend(self.value_ops(project, &body.criteria)?);
+        let (more, on) = self.value_ops_on(project, &body.criteria)?;
+        ops.extend(more);
         save_building(
             self.graph.as_ref(),
             project,
@@ -1700,6 +1737,7 @@ impl AnalysisService {
             &body.criteria.building,
             ops,
             &follows,
+            &on,
         )?;
         if let Err(e) = self.activity.record(
             project,
@@ -1771,6 +1809,12 @@ impl AnalysisService {
     /// calcs linked to a value that moved go stale.
     fn value_ops(&self, project: NodeRef, criteria: &DesignCriteria) -> SesResult<Vec<Op>> {
         value_ops(self.graph.as_ref(), &*self.library()?, project, criteria)
+    }
+
+    /// [`value_ops`] with the parts each value acts on, for a save that
+    /// also writes the building (`save_building` links them).
+    fn value_ops_on(&self, project: NodeRef, criteria: &DesignCriteria) -> SesResult<(Vec<Op>, ValuesOn)> {
+        value_ops_on(self.graph.as_ref(), &*self.library()?, project, criteria)
     }
 
     pub fn criteria_values(

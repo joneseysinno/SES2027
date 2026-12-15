@@ -99,7 +99,7 @@ pub fn AnalysisCommands(
 }
 
 /// The results page of a sheet, with a switch in its header between the
-/// sheet's results and its audit textbook (ADR 0074). The textbook shows
+/// sheet's results and its audit textbook (ADR 0075). The textbook shows
 /// each topic with this sheet's own steps worked under it, so the code and
 /// the math behind a number are one click away while working. It is the
 /// same page, not a third page beside inputs and results (rule 12).

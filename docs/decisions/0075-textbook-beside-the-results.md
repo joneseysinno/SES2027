@@ -1,4 +1,4 @@
-# 0074: The audit textbook beside a sheet's results
+# 0075: The audit textbook beside a sheet's results
 
 Status: Proposed 2026-12-15
 
@@ -27,8 +27,8 @@ right, and no third page.
   made on the full textbook page, which the pane links to.
 * Offline, the pane shows the built-in book text without marks
   (`ses_book::preview`).
-* All nine calculator workbenches and the seven criteria sheets (site, roof
-  snow, building loads, seismic, wind, building criteria, building parts)
+* All nine calculator workbenches and the eight criteria sheets (site, roof
+  snow, building loads, seismic, wind, wind C&C, building criteria, building parts)
   use it. A new sheet uses `ResultsPage` for its results.
 
 ## Consequences
