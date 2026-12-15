@@ -270,6 +270,8 @@ q steel.ae | in² | Effective net area
 q soil.lateral_bearing | pcf | Allowable lateral bearing pressure per foot of depth
 q soil.friction | | Coefficient of friction for sliding resistance
 q stability.sf | | Factor of safety against overturning or sliding
+# --- fire resistance (IBC ch. 6), 2026-12-15 ----------------------------------
+q fire.rating | h | Required fire-resistance rating of a building element, in hours
 # --- site criteria (2026-12-05) ------------------------------------------------
 q snow.w2 | | Winter wind parameter (percent time wind above 10 mph in winter)
 q rain.intensity | in/h | Design rainfall intensity (15-minute duration)

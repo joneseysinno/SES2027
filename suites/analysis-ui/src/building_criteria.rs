@@ -10,7 +10,7 @@ use ses_criteria::building_criteria::ids;
 use ses_criteria::definitions::{Answer, CriterionDef, OptionDef, library};
 use ses_criteria::{DesignCriteria, Frame, RiskCategory, evaluate_building_criteria, evaluate_geometry};
 use ses_ui::{
-    Banner, Button, Choice, Citation, Commands, EngineerInput, Inputs, Page, Pod, Tone, Wide, bump_generation,
+    Banner, Button, Choice, Citation, Commands, EngineerInput, InfoTable, Inputs, Page, Pod, Tone, Wide, bump_generation,
     project_path, use_action, use_page_generation, use_project_scope, use_sheet,
 };
 use suite_analysis::dto::REVIEW_NOTICE;
@@ -62,12 +62,12 @@ fn grouped(options: &[OptionDef]) -> Vec<(Option<String>, Vec<OptionDef>)> {
 
 /// A criterion's options as dropdown choices: grouped under their table
 /// headings, each saying where it comes from.
-fn choices_of(options: &[OptionDef], frame: &Frame) -> Vec<Choice> {
+fn choices_of(def: &CriterionDef, options: &[OptionDef], frame: &Frame) -> Vec<Choice> {
     grouped(options)
         .into_iter()
         .flat_map(|(heading, list)| {
             list.into_iter().map(move |o| {
-                let about = o
+                let from = o
                     .cite
                     .as_ref()
                     .map(|r| match r.cite(frame) {
@@ -75,10 +75,29 @@ fn choices_of(options: &[OptionDef], frame: &Frame) -> Vec<Choice> {
                         None => format!("From {} {}.", r.family, r.loc),
                     })
                     .unwrap_or_default();
+                let row = def.row_summary(&o.id, frame);
+                let about = if row.is_empty() { from } else { format!("{row}. {from}") };
                 Choice::new(o.id.clone(), o.label.clone())
                     .about(about)
                     .group(heading.clone().unwrap_or_default())
             })
+        })
+        .collect()
+}
+
+/// The criterion's code tables, for the info part, the pick marked.
+fn tables_of(def: &CriterionDef, frame: &Frame, chosen: &str) -> Vec<InfoTable> {
+    def.tables_in(frame, chosen)
+        .into_iter()
+        .map(|t| InfoTable {
+            cite: t.cite,
+            title: t.title,
+            verify: t.verify,
+            head: t.head,
+            rows: t.rows,
+            mark_rows: t.mark_rows,
+            mark_col: t.mark_col,
+            note: t.note,
         })
         .collect()
 }
@@ -100,7 +119,8 @@ fn PickField(save: ProjectCriteriaSave, generation: Signal<u64>, def: CriterionD
     let frame = c.frame();
     let value = picked(&c, &def);
     let id = def.id.clone();
-    let choices = choices_of(&options, &frame);
+    let choices = choices_of(&def, &options, &frame);
+    let tables = tables_of(&def, &frame, &value);
     let uses = save.uses_pick(&format!("/building_criteria/picks/{}", def.id), &def.id, &choices);
     rsx! {
         EngineerInput {
@@ -109,6 +129,7 @@ fn PickField(save: ProjectCriteriaSave, generation: Signal<u64>, def: CriterionD
             choices,
             summary: def.help.clone(),
             refs: refs_of(&def, &frame),
+            tables,
             uses,
             on_choice: move |v: String| set_pick(save, generation, id.clone(), v),
         }
@@ -270,5 +291,27 @@ mod tests {
         let heads: Vec<_> = groups.iter().map(|(h, _)| h.clone().unwrap_or_default()).collect();
         assert_eq!(heads.first().map(String::as_str), Some("A. Bearing wall systems"));
         assert_eq!(heads.len(), 8, "{heads:?}");
+    }
+
+    #[test]
+    fn construction_type_info_prints_table_601_with_the_pick_marked() {
+        let frame = DesignCriteria::default().frame();
+        let def = library().criterion("construction_type").unwrap();
+        assert!(def.name.starts_with("Fire-resistance"), "{}", def.name);
+        let tables = tables_of(def, &frame, "V-B");
+        assert_eq!(tables.len(), 2, "Table 601 and the exterior-wall table of the adopted edition");
+        let t601 = &tables[0];
+        assert!(t601.cite.ends_with("Table 601"), "{}", t601.cite);
+        assert_eq!(t601.head.last().map(String::as_str), Some("V-B (unprotected, no rating)"));
+        assert_eq!(t601.mark_col, Some(t601.head.len() - 1));
+        assert_eq!(t601.rows[0][0], "Primary structural frame (h)");
+        let ht = t601.head.iter().position(|h| h.starts_with("IV-HT")).unwrap();
+        assert_eq!(t601.rows[0][ht], "HT");
+        let ia = t601.head.iter().position(|h| h.starts_with("I-A")).unwrap();
+        assert_eq!(t601.rows.last().unwrap()[ia], "1-1/2", "roof, I-A");
+        let about = choices_of(def, &def.options_in(&frame), &frame);
+        let vb = about.iter().find(|c| c.id == "V-B").unwrap();
+        assert!(vb.about.starts_with("Primary structural frame (h) 0;"), "{}", vb.about);
+        assert!(!tables[1].mark_rows.is_empty(), "V-B rows of the exterior-wall table are marked");
     }
 }

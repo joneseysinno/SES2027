@@ -18,6 +18,13 @@
 #     from-table <family> | <loc>  choices are the rows of a code table
 #     heading <prefix> | <label>   rows whose key starts with prefix
 #     label <row key> | <label>    how a table row reads on the screen
+#     show-table <family> | <loc> [| across]
+#                                  a code table printed in the info part
+#                                  (`across`: stored rows become columns,
+#                                  as the code prints it); skipped where
+#                                  the adopted edition lacks it
+#     column <output> | <label>    how a table column reads
+#     blank <text>                 what a `-` cell reads as
 #
 # A pick is stored as an edge from the project's pick node to the option
 # node; a number on the criteria record and as a shared value node.
@@ -55,20 +62,53 @@ criterion occupancy
   option U | U Utility and miscellaneous
 
 criterion construction_type
-  name Construction type
+  name Fire-resistance construction type (IBC Ch. 6)
   group building
   pick
-  cite IBC | Table 601
+  cite IBC | 602
   default V-B
-  option I-A | I-A
-  option I-B | I-B
-  option II-A | II-A
-  option II-B | II-B
-  option III-A | III-A
-  option III-B | III-B
-  option IV-HT | IV-HT (heavy timber)
-  option V-A | V-A
-  option V-B | V-B
+  help This is the building code's fire classification, called "Type of Construction" in IBC Chapter 6 (Section 602), not the structural system or framing material (those are picked below). It says how much the building elements must resist fire: noncombustible materials (Types I and II), noncombustible exterior walls with any interior (III), mass or heavy timber (IV), or any material including light wood framing (V). "A" is protected (rated), "B" unprotected. The architect usually sets it with the occupancy so the building's height and area fit IBC Tables 504.3, 504.4 and 506.2; most wood-frame houses and small buildings are V-B (no rating), and V-A asks for 1-hour floors, roof and bearing walls. Table 601 below gives the hours each element needs for the pick; exterior walls also need the rating for their fire separation distance (IBC 2021 Table 602, IBC 2024 Table 705.5). The structural use: which members need rated assemblies, protection or heavy-timber sizes, and that a rated assembly's listed design governs its framing and fasteners.
+  from-table IBC | Table 601
+  heading I- | Type I: noncombustible, highest ratings
+  heading II- | Type II: noncombustible
+  heading III- | Type III: noncombustible exterior walls, any interior
+  heading IV- | Type IV: mass timber (A, B, C) and heavy timber (HT)
+  heading V- | Type V: any material (light wood frame)
+  label I-A | I-A (protected, 3 h frame)
+  label I-B | I-B (protected, 2 h frame)
+  label II-A | II-A (protected, 1 h)
+  label II-B | II-B (unprotected)
+  label III-A | III-A (protected, 1 h)
+  label III-B | III-B (unprotected interior)
+  label IV-A | IV-A (mass timber, fully protected)
+  label IV-B | IV-B (mass timber, partly protected)
+  label IV-C | IV-C (mass timber, exposed)
+  label IV-HT | IV-HT (heavy timber)
+  label V-A | V-A (protected, 1 h)
+  label V-B | V-B (unprotected, no rating)
+  label X_lt_5 | X < 5 ft
+  label 5_le_X_lt_10 | 5 ft ≤ X < 10 ft
+  label 10_le_X_lt_30 | 10 ft ≤ X < 30 ft
+  label X_ge_30 | X ≥ 30 ft
+  label all | All types
+  label others | Others
+  label I-A_I-B | I-A, I-B
+  label II-B_V-B | II-B, V-B
+  show-table IBC | Table 601 | across
+  show-table IBC | Table 602
+  show-table IBC | Table 705.5
+  column type | Type
+  column frame | Primary structural frame (h)
+  column ext_bearing | Exterior bearing walls (h)
+  column int_bearing | Interior bearing walls (h)
+  column int_nonbearing | Interior nonbearing walls (h)
+  column floor | Floor construction (h)
+  column roof | Roof construction (h)
+  column fsd | Fire separation distance X
+  column rH | Group H (h)
+  column rFMS | Groups F-1, M, S-1 (h)
+  column rOther | Groups A, B, E, F-2, I, R, S-2, U (h)
+  blank HT
 
 criterion roof_diaphragm
   name Roof diaphragm

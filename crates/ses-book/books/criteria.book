@@ -359,9 +359,9 @@ idea
 hand
   0.7 × V; 0.2 × SDS × D.
 
-book building_criteria | Building criteria (occupancy, system, diaphragms)
+book building_criteria | Building criteria (occupancy, fire-resistance type, system, diaphragms)
 intro
-  This book explains the Building criteria sheet: project-wide picks that every lateral sheet reads, chiefly the seismic force-resisting system with its R, Ω0, Cd and height limit from Table 12.2-1, and the roof and floor diaphragm flexibility.
+  This book explains the Building criteria sheet: project-wide picks that every lateral sheet reads, the IBC fire-resistance construction type, and chiefly the seismic force-resisting system with its R, Ω0, Cd and height limit from Table 12.2-1, and the roof and floor diaphragm flexibility.
 
   Tick a box only after reading the cited source yourself.
 
@@ -394,6 +394,25 @@ idea
   Occupancy and risk category are picks carried to the site sheet and the seismic and wind sheets.
 hand
   Confirm the pick against IBC Table 1604.5.
+
+topic construction_type | Fire-resistance construction type (IBC Type of Construction)
+cite ibc-2024 @ 602 | Construction classification: Types I through V.
+cite ibc-2024 @ Table 601 | Fire-resistance rating requirements for building elements (hours).
+cite ibc-2024 @ Table 705.5 | Exterior wall ratings by fire separation distance (IBC 2021 Table 602).
+idea
+  The IBC "Type of Construction" is a fire classification, not a structural system. It sorts buildings by what their elements are made of and how long they must hold up in a fire: I and II noncombustible, III noncombustible exterior walls with any interior, IV mass or heavy timber, V any material. A means protected (rated), B unprotected. Together with the occupancy it sets how tall and how large the building may be (IBC Tables 504.3, 504.4, 506.2), which is why the architect usually chooses it.
+derivation
+  Nothing is computed. The pick is a row of Table 601 (stored one row per type, printed across as the code prints it): hours for the primary structural frame, exterior and interior bearing walls, interior nonbearing walls, floors and roof. HT means heavy-timber minimum sizes (2304.11) in place of an hourly rating. Exterior walls also take the rating for their fire separation distance from Table 705.5 (602 in IBC 2021), whichever is greater.
+why
+  It used to read "Construction type", which reads like the framing or material choice; it is renamed so it is not confused with the seismic system or framing picks. The structural engineer needs it to know which members must be in listed rated assemblies, protected, or sized as heavy timber, and that a listed assembly's framing and fastening then govern. The table numbers come from the code library and print a verify mark until checked against the printed code.
+assumes
+  - The type is the architect's or code analyst's decision; SES records it and shows its consequences.
+limits
+  - Footnote reductions (roof-only support, roofs 20 ft or more above the floor, heavy timber in place of 1 hour) are listed as notes, not applied.
+  - Fire separation distance is not measured from the drawings yet.
+  - Allowable height and area (Chapter 5) are not checked.
+hand
+  Find the picked type's column in Table 601 and read each element's hours; for exterior walls also read Table 705.5 (602) at the wall's fire separation distance.
 
 book building_geometry | Building parts (blocks; legacy)
 intro
