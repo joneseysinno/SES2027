@@ -67,6 +67,13 @@ impl Method for Scale {
             .governing(vec![ses_calc::Governing::ratio("Y", y / 100.0)])
             .passes(y <= 100.0))
     }
+    fn choice_fields(&self) -> &'static [&'static str] {
+        if self.major == 1 { &["/a"] } else { &["/x"] }
+    }
+    fn chosen_label(&self, input: &Value, _: &Outcome) -> Option<String> {
+        let key = if self.major == 1 { "a" } else { "x" };
+        Some(format!("{key} = {}", input.get(key)?))
+    }
     fn migrate(&self, from: MethodVersion, mut input: Value) -> Result<Value, CalcError> {
         if from.major < 2 {
             if let Some(obj) = input.as_object_mut() {
@@ -1875,4 +1882,61 @@ fn a_sheet_made_by_hand_is_left_alone_and_the_rule_is_adjustable() {
         ..rule
     };
     assert!(store.save_sheet_rule(&eng, project, bad, ExpectVersion::default()).is_err());
+}
+
+#[test]
+fn alternates_are_shared_option_nodes_checked_when_read() {
+    let w = World::new();
+    let store = w.store(1);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    w.set_criteria(project, 0.0, 1);
+    let a = store.create(&eng, project, new(json!({ "a": 10.0 }))).unwrap();
+    let b = store.create(&eng, project, new(json!({ "a": 12.0 }))).unwrap();
+
+    let body = SetAlternates {
+        alternates: vec![json!({ "a": 20.0 }), json!({ "a": 60.0 }), json!({ "a": 10.0 }), json!({ "a": 20.0 })],
+    };
+    let got = store.set_alternates(&eng, a.id, body, ExpectVersion { version: Some(0) }).unwrap();
+    // The sheet's own choice and the repeat are dropped; order is kept.
+    let labels: Vec<_> = got.alternates.iter().map(|x| x.label.as_str()).collect();
+    assert_eq!(labels, ["a = 20.0", "a = 60.0"]);
+    assert!(got.alternates[0].passes);
+    assert!(!got.alternates[1].passes, "y = 120 is over 100");
+    assert_eq!(got.revision, 1);
+
+    // A stale revision is refused.
+    let stale = store.set_alternates(&eng, a.id, SetAlternates::default(), ExpectVersion { version: Some(0) });
+    assert!(stale.is_err());
+
+    // The same choice on another sheet is the same option node.
+    let other = store
+        .set_alternates(&eng, b.id, SetAlternates { alternates: vec![json!({ "a": 20.0 })] }, ExpectVersion::default())
+        .unwrap();
+    assert_eq!(other.alternates[0].option, got.alternates[0].option);
+    let offers = w.graph.edges_at(&got.alternates[0].option.unwrap(), Some(kinds::OFFER_IS)).unwrap();
+    assert_eq!(offers.len(), 2);
+
+    // A field that is not a choice is refused.
+    let bad = store.set_alternates(&eng, a.id, SetAlternates { alternates: vec![json!({ "b": 1 })] }, ExpectVersion::default());
+    assert!(matches!(bad, Err(SesError::Invalid(_))));
+
+    // Checked again on read: a new criteria offset fails the first one too.
+    w.set_criteria(project, 70.0, 2);
+    let now = store.alternates(&eng, a.id).unwrap();
+    assert!(!now.alternates[0].passes, "20×2 + 70 = 110");
+
+    // The schedule lists both sheets with their choice and alternates.
+    let sched = store.schedule(&eng, project).unwrap();
+    assert_eq!(sched.groups.len(), 1);
+    let rows = &sched.groups[0].rows;
+    assert_eq!(rows.len(), 2);
+    let row_a = rows.iter().find(|r| r.calc == a.id).unwrap();
+    assert_eq!(row_a.chosen, "a = 10.0");
+    assert_eq!(row_a.alternates.len(), 2);
+
+    // Deleting a sheet removes its offer, not the shared option.
+    store.delete(&eng, a.id).unwrap();
+    assert!(w.graph.get(&crate::store::offer_node_for_tests(a.id)).unwrap().is_none());
+    assert_eq!(w.graph.edges_at(&other.alternates[0].option.unwrap(), Some(kinds::OFFER_IS)).unwrap().len(), 1);
 }

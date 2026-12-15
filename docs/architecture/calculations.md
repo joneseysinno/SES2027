@@ -217,6 +217,19 @@ beam and on the studs below, and live and total deflection are checked.
 sizing table. Wood headers, ridges and beams in the building types point at
 it ([ADR 0044](../decisions/0044-wood-beam-and-header.md)).
 
+A method whose result names a member choice declares
+`Method::choice_fields` (the inputs that together are the choice: for
+`wood.beam` the member kind, size, product and stock) and
+`Method::chosen_label`. Such a sheet can offer **alternates**: other
+choices for the contractor, kept as graph edges (space 69 `calc_offer`,
+one per sheet, `offer.of` and ranked `offer.is` edges to shared space 70
+`calc_option` nodes), never as a list in the input. An alternate is
+checked again with the sheet's inputs, links and member reads whenever it
+is read (`GET /api/calc/nodes/{id}/alternates`, `PUT` with `?version=`),
+and `GET /api/calc/projects/{id}/schedule` lists every such sheet by mark
+with its choice and alternates (Engineering › Schedules). See
+[ADR 0079](../decisions/0079-alternates-and-schedules.md).
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

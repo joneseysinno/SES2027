@@ -333,8 +333,19 @@ pub mod spaces {
     // Content-addressed by (project, row id). `story.at` (item, level),
     // attr `order`; `story.uses` (item, surface): the Building loads
     // surface whose loads make its psf (none: the record's typed psf).
-    // Next free id: 69.
     pub const STORY_ITEM: SpaceDecl = SpaceDecl::new(68, "story_item");
+
+    // What a sheet offers beside its own choice (ADR 0079): one node per
+    // calc, content-addressed by the calc, `offer.of` (offer, calc) and
+    // `offer.is` (offer, option) attr `rank`. Its record is the options'
+    // labels, so its version moves when the offer does. Do not `alloc_node`.
+    pub const CALC_OFFER: SpaceDecl = SpaceDecl::new(69, "calc_offer");
+
+    // One choice of a method's choice fields (a section: member, size,
+    // stock), content-addressed by method and values, shared by every
+    // sheet that offers it. Do not `alloc_node`.
+    // Next free id: 71.
+    pub const CALC_OPTION: SpaceDecl = SpaceDecl::new(70, "calc_option");
 }
 
 #[cfg(test)]

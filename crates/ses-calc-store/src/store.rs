@@ -14,12 +14,18 @@ use ses_ports::{
     SesError, SesResult, now_ms, spaces,
 };
 
+mod alternates;
 mod legacy;
 mod record;
 mod sheets;
 mod used_by;
 
 pub use sheets::{default_rule, rule_node};
+
+#[cfg(test)]
+pub(crate) fn offer_node_for_tests(calc: NodeRef) -> NodeRef {
+    alternates::offer_node(calc)
+}
 
 pub use legacy::converters;
 
@@ -472,6 +478,7 @@ impl CalcStore {
                 ops.push(Op::Delete { node: rev });
             }
         }
+        self.offer_ops(id, &mut ops)?;
         for edge in self.graph.edges_at(&id, None)? {
             ops.push(Op::Unlink(edge.id));
         }

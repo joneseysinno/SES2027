@@ -44,6 +44,8 @@ pub const SPACES: &[SpaceDecl] = &[
     spaces::ANALYSIS_RUN,
     spaces::ANALYSIS_REVISION,
     spaces::SHEET_RULE,
+    spaces::CALC_OFFER,
+    spaces::CALC_OPTION,
 ];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).
@@ -53,6 +55,16 @@ pub mod keys {
     /// One calc node, as screens open it and as saves announce it.
     pub fn node(id: impl Display) -> String {
         format!("calc/node/{id}")
+    }
+
+    /// The alternates a sheet offers (ADR 0079).
+    pub fn alternates(id: impl Display) -> String {
+        format!("calc/alternates/{id}")
+    }
+
+    /// A project's schedules (sheets that name a choice, with alternates).
+    pub fn schedule(project: impl Display) -> String {
+        format!("calc/schedule/{project}")
     }
 
     /// A project's rule for sharing sheets among alike members.
@@ -93,6 +105,12 @@ pub mod kinds {
     /// sheet rule (role `rule`) - project (role `project`): the project's
     /// rule for sharing a sheet among alike members (ADR 0049).
     pub const RULE_OF: &str = "rule.of";
+    /// offer (role `offer`) - calc (role `calc`): the sheet whose
+    /// alternates the offer lists (ADR 0079).
+    pub const OFFER_OF: &str = "offer.of";
+    /// offer (role `offer`) - option (role `option`), attr `rank` (0
+    /// first): the sheet offers that choice too.
+    pub const OFFER_IS: &str = "offer.is";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

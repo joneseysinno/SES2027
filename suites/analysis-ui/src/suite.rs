@@ -252,6 +252,11 @@ fn AnalysisSuite(selection: Selection) -> Element {
                             EmptyState { message: "Open a calculator from the ribbon, or pick a sheet in the project tree." }
                         }
                     },
+                    Selection::Calculator(id) if id == super::alternates::ID => rsx! {
+                        RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
+                            super::alternates::ScheduleWorkbench {}
+                        }
+                    },
                     Selection::Calculator(id) if id == super::member_sheets::ID => rsx! {
                         RequireRole { allowed: me.can_run_analysis(), message: "Only engineers can run analyses.",
                             super::member_sheets::MemberSheetsWorkbench {}

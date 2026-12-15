@@ -1,6 +1,6 @@
 {
   "method": "wood.beam",
-  "version": "3.0.0",
+  "version": "4.0.0",
   "input": {
     "asce7": "asce-7-22",
     "bearing_in": 4.5,
@@ -70,6 +70,12 @@
           "fb_star": 2340.0,
           "fv_actual": 37.84579613095238,
           "fv_adj": 256.5,
+          "k": [
+            1.0,
+            0.0,
+            0.0,
+            0.0
+          ],
           "m": 12304.0,
           "name": "D",
           "r_left": 2476.0,
@@ -87,6 +93,12 @@
           "fb_star": 2600.0,
           "fv_actual": 116.92317708333333,
           "fv_adj": 285.0,
+          "k": [
+            1.0,
+            1.0,
+            0.0,
+            0.0
+          ],
           "m": 36624.0,
           "name": "D + L",
           "r_left": 7756.0,
@@ -104,6 +116,12 @@
           "fb_star": 2989.9999999999995,
           "fv_actual": 50.34579613095238,
           "fv_adj": 327.75,
+          "k": [
+            1.0,
+            0.0,
+            0.7,
+            0.0
+          ],
           "m": 17904.0,
           "name": "D + 0.7S",
           "r_left": 3176.0,
@@ -121,6 +139,12 @@
           "fb_star": 3250.0,
           "fv_actual": 97.1538318452381,
           "fv_adj": 356.25,
+          "k": [
+            1.0,
+            0.75,
+            0.0,
+            0.75
+          ],
           "m": 30544.0,
           "name": "D + 0.75L + 0.75Lr",
           "r_left": 6436.0,
@@ -138,6 +162,12 @@
           "fb_star": 2989.9999999999995,
           "fv_actual": 106.5288318452381,
           "fv_adj": 327.75,
+          "k": [
+            1.0,
+            0.75,
+            0.525,
+            0.0
+          ],
           "m": 34744.0,
           "name": "D + 0.75L + 0.525S",
           "r_left": 6961.0,
@@ -1630,9 +1660,15 @@
         },
         {
           "formula": "w = trib × psf (+ wall, self-weight for dead)",
-          "result": "D 235 plf, L 560 plf, S 0 plf, Lr 0 plf (plus any partial and point loads)",
+          "result": "D 235 plf, L 560 plf, S 0 plf, Lr 0 plf plus 0 partial and 1 point load(s), drawn on the elevation",
           "subst": "D = 14×15 + 0×15 + 0 wall + 24.5 self;  L = 14×40;  S = 0×30;  Lr = 0×20",
           "title": "Uniform loads by case"
+        },
+        {
+          "formula": "R_A = Σ P_i (L − a_i) / L;  R_B = Σ P_i − R_A",
+          "result": "R_A = 7,756 lb;  R_B = 7,756 lb;  R_A + R_B = 15,512 lb, the whole factored load",
+          "subst": "R_A = 2,476 (D) + 5,280 (L);  R_B = 2,476 (D) + 5,280 (L)",
+          "title": "Reactions, D + L"
         },
         {
           "cites": [

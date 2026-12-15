@@ -36,6 +36,8 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/sheets", get(sheet_plan).post(make_sheets))
         .route("/projects/{id}/sheets/rule", get(sheet_rule).put(save_sheet_rule))
         .route("/nodes/{id}/covers", get(covers))
+        .route("/nodes/{id}/alternates", get(get_alternates).put(set_alternates))
+        .route("/projects/{id}/schedule", get(schedule))
         .route("/things/{id}/checks", get(checks_of))
         .with_state(store)
 }
@@ -271,4 +273,30 @@ async fn auto_link(
     Query(expect): Query<ExpectVersion>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
     blocking(s, move |st| st.auto_link(&p, id, expect)).await
+}
+
+async fn get_alternates(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<AlternatesState>, SesError> {
+    blocking(s, move |st| st.alternates(&p, id)).await
+}
+
+async fn set_alternates(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Query(expect): Query<ExpectVersion>,
+    Json(body): Json<SetAlternates>,
+) -> Result<Json<AlternatesState>, SesError> {
+    blocking(s, move |st| st.set_alternates(&p, id, body, expect)).await
+}
+
+async fn schedule(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<ScheduleDto>, SesError> {
+    blocking(s, move |st| st.schedule(&p, id)).await
 }

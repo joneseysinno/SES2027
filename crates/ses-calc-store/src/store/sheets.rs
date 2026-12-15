@@ -142,7 +142,7 @@ fn role_word(role: &str) -> String {
     role.trim_start_matches('$').replace('_', " ")
 }
 
-fn name_of(about: &BTreeMap<NodeRef, ThingAbout>, thing: NodeRef) -> String {
+pub(super) fn name_of(about: &BTreeMap<NodeRef, ThingAbout>, thing: NodeRef) -> String {
     match about.get(&thing) {
         Some(a) if !a.name.trim().is_empty() => a.name.clone(),
         Some(a) => match a.props.get("mark") {
@@ -160,7 +160,7 @@ fn short(n: NodeRef) -> String {
 }
 
 /// A name that sorts H2 before H10.
-fn natural(name: &str) -> Vec<(String, u64)> {
+pub(super) fn natural(name: &str) -> Vec<(String, u64)> {
     let mut out = Vec::new();
     let mut text = String::new();
     let mut digits = String::new();
@@ -400,7 +400,7 @@ impl CalcStore {
         })
     }
 
-    fn about_map(&self, project: NodeRef) -> SesResult<BTreeMap<NodeRef, ThingAbout>> {
+    pub(super) fn about_map(&self, project: NodeRef) -> SesResult<BTreeMap<NodeRef, ThingAbout>> {
         let Some(reader) = &self.things else {
             return Ok(BTreeMap::new());
         };

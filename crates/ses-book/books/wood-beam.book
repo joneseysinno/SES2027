@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -43,8 +43,9 @@ assumes
 limits
   - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
   - Wind uplift and lateral loads are not part of this check.
+  Posts, girder trusses and a wall over part of the span are entered as point loads (lb at x from the left support) and partial line loads (plf from a to b), each by case. The elevation picture draws them as entered: each line load as tall as its plf, each point load as long as its pounds, labelled with its total, and a key under the picture lists every load by case. The picture follows each edit, even while the check cannot run (a load placed off the span is listed and flagged instead of drawn).
 hand
-  Multiply the tributary width by the psf of each case and add the wall and self-weight to the dead case. The printed D, L, S and Lr plf should match within rounding.
+  Multiply the tributary width by the psf of each case and add the wall and self-weight to the dead case. The printed D, L, S and Lr plf should match within rounding. Then compare the key under the elevation with the point and partial loads you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
 topic combos | ASD load combinations and load duration (CD)
 steps Adjustment factors
@@ -80,7 +81,7 @@ hand
   For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + 0.7S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
 
 topic statics | Reactions, shear and moment on a simple span
-steps Bending; Shear
+steps Reactions; Bending; Shear
 views elevation diagrams
 eq R_A = Σ P_i (L − a_i) / L
 eq dV/dx = −w;  dM/dx = V
@@ -109,6 +110,8 @@ derivation
 
     R_A = P b / L,   M_max = R_A × a = P a b / L
 why
+  The detailed results draw the free body of each combination a check comes from: the factored loads, added (1.0D + 0.75L + ...), and the two reactions that hold them up. The reactions step prints each case's reactions, the factors, and the sum, which must equal the total factored load: a quick check that nothing was lost.
+
   SES does not pick formulas from a table. It builds the shear diagram piece by piece: a station at each load edge and point load and an even grid in between. The moment is integrated from the shear, so any mix of uniform, partial and point loads is exact at the stations where the extremes can occur. Each case is solved on its own, so the reactions can be passed down by case.
 assumes
   - Pinned supports at the centre of each bearing. Span L is centre to centre of bearing.
@@ -116,7 +119,7 @@ assumes
 limits
   - Continuous beams, cantilevers and overhangs are not covered by this method.
 hand
-  For a uniformly loaded beam, w L² / 8 (ft·lb) should match the printed M of the governing combination. With point loads, take moments about one support for the reactions, then the moment under the largest point load is R × a minus the moments of the loads to its left.
+  Check the reactions step first: R_A + R_B must equal the total factored load printed beside it. For a uniformly loaded beam, w L² / 8 (ft·lb) should match the printed M of the governing combination. With point loads, take moments about one support for the reactions, then the moment under the largest point load is R × a minus the moments of the loads to its left.
 
 topic section | Section properties of a rectangle: A, S, I
 steps Section
@@ -400,3 +403,22 @@ limits
   - When part of the live load is sustained (storage, heavy furniture) add it to the long-term part by hand.
 hand
   Take the printed dead and live deflections, form factor × D + live, and compare with L × 12 / limit.
+
+topic options | Contractor options: alternate sections on the schedule
+cite breyer7 @ Ch. 5 ? | Sawn lumber, glulam and structural composite lumber as interchangeable beam choices.
+idea
+  A beam can often be built more than one way: built-up 2x plies, a glulam, or an LVL, PSL or LSL. The office may give the contractor that choice. Each choice is a separate member with its own section, values and weight, so each must be checked on its own with the same loads.
+
+  On the sizing table, Offer marks a passing section as an alternate. The beam schedule then lists the sheet's own section and every alternate for that mark ("or 5-1/2 x 12 24F-V4 glulam").
+derivation
+  Nothing new is derived. An alternate is the same sheet with only the member changed (kind, plies, size, product, species and grade). Every check in this book is run again for it with the sheet's loads, spans, bearing and conditions, and its worst ratio is printed beside it.
+why
+  An alternate is not stored with a result. SES checks it again whenever the sheet or the schedule is read, so if the loads grow after the contractor was given the options, an alternate that no longer works is flagged on the sheet and on the schedule instead of quietly staying on the drawings. In the graph an alternate is an edge from the sheet's offer to a shared option node, so the same section offered on ten sheets is one node.
+assumes
+  - The alternate bears on the same supports with the same bearing length; a wider member changes the jack studs and the wall it must fit in (use the sizing table's widest-section filter).
+limits
+  - Connections, hangers and the post below are not changed by an alternate; check them for the alternate actually built.
+  - Only sections the sizing table lists can be offered.
+hand
+  Treat each alternate as its own sheet: put it on the sheet with Use, and the whole check prints for it. The ratio on the schedule should match that sheet's worst ratio.
+

@@ -179,3 +179,27 @@ pub async fn save_sheet_rule(
     );
     api.put(&path, rule).await
 }
+
+// --- Alternates and schedules (ADR 0079) ----------------------------------
+
+/// The alternates a sheet offers (GET), or replace them (PUT).
+pub fn alternates(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/alternates")
+}
+
+/// A project's schedules: each sheet's choice and its alternates.
+pub fn schedule(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/schedule")
+}
+
+/// Replace a sheet's alternates; refused (409) unless the offer is still at
+/// `revision`.
+pub async fn set_alternates(
+    api: &ApiClient,
+    id: impl Display + Send,
+    revision: u64,
+    body: &SetAlternates,
+) -> Result<AlternatesState, ApiError> {
+    let path = format!("{}?{}", alternates(id), ses_ports::ExpectVersion::query(revision));
+    api.put(&path, body).await
+}

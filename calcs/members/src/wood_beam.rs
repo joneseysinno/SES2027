@@ -6,8 +6,10 @@
 //! role is `checked-by wood.beam`).
 
 mod describe;
+mod work;
 
-pub use describe::{GOVERNING, diagrams, elevation, schema, section, views};
+pub use describe::{GOVERNING, diagrams, elevation, free_body, schema, section, views};
+pub use work::{work_of, work_steps};
 use serde_json::{Value, json};
 use ses_calc::{Governing, Inputs, LinkField, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
@@ -16,6 +18,27 @@ pub use ses_wood::beam::{
 };
 
 pub const ID: &str = "wood.beam";
+
+/// The inputs that name a section (see [`SectionPick`]) plus the lumber it
+/// is cut from, so an alternate says the whole member ("(3) 2x10 DF-L
+/// No.2", not "(3) 2x10 of whatever this sheet uses").
+pub const CHOICE: &[&str] = &[
+    "/member", "/plies", "/nominal", "/glulam", "/width_in", "/scl", "/ply_width_in", "/depth_in",
+    "/timber", "/species", "/grading", "/grade", "/msr",
+];
+
+/// The fields of `pick` (with the sheet's stock) as an alternate: one
+/// value per [`CHOICE`] path.
+pub fn choice_of(input: &WoodBeamInput, pick: &SectionPick) -> Value {
+    let v = serde_json::to_value(input.with_pick(pick)).unwrap_or_default();
+    let mut out = serde_json::Map::new();
+    for path in CHOICE {
+        if let Some(x) = v.pointer(path) {
+            out.insert(path.trim_start_matches('/').to_string(), x.clone());
+        }
+    }
+    Value::Object(out)
+}
 
 const LINKS: &[LinkField] = &[
     LinkField::new("/floor_dead_psf", "Floor dead", "load.dead", "psf"),
@@ -49,7 +72,11 @@ impl Method for WoodBeamCalc {
         // read with their old numbers.
         // 3.0.0 (2026-12-15): load combinations from the code library in the
         // project's ASCE 7 edition (7-22 snow: 0.7S, 0.525S).
-        MethodVersion::new(3, 0, 0)
+        // 4.0.0 (2026-12-15): a reactions step (the free body of the
+        // combination that governs bending), the loads step names what each
+        // strip carries, each combination records its load factors, and the
+        // detailed results draw every step (ADR 0078).
+        MethodVersion::new(4, 0, 0)
     }
 
     /// The larger end reaction by case, unfactored, for the post, trimmer
@@ -92,6 +119,20 @@ impl Method for WoodBeamCalc {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    /// A section is the member kind, its size and its stock (ADR 0079).
+    fn choice_fields(&self) -> &'static [&'static str] {
+        CHOICE
+    }
+
+    fn chosen_label(&self, _input: &Value, outcome: &Outcome) -> Option<String> {
+        outcome.result.pointer("/section/label").and_then(Value::as_str).map(str::to_string)
+    }
+
+    /// Every step with the picture it works from (ADR 0078).
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 
     /// Picking an SCL product sets its usual ply: PSL is one 3.5 in ply,

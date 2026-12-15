@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
-use ses_wood::beam::{MemberKind, WoodBeamInput, WoodBeamResult, check_beam, products};
+use ses_wood::beam::{ComboCheck, MemberKind, WoodBeamInput, WoodBeamResult, check_beam, entered_loads, products};
 
 pub const GOVERNING: &[&str] = &["Bending", "Shear", "Bearing", "Live deflection", "Total deflection"];
 
@@ -331,66 +331,158 @@ fn note(id: String, at: [f64; 2], text: String, size: f64, anchor: Anchor) -> It
 }
 
 /// The beam, its loads stacked by case above it, and reactions below.
+/// Drawn from the loads as entered ([`entered_loads`]), so every edit to a
+/// strip, a partial load or a point load moves the picture, even while the
+/// check cannot run.
 pub fn elevation(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
+    let gov = r.and_then(|r| r.combos.iter().find(|c| c.name == r.governing_combo));
+    loads_picture(i, r, None, gov)
+}
+
+/// The free body of one combination: its factored loads, combined, and the
+/// reactions that hold them up.
+pub fn free_body(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> Sketch {
+    loads_picture(i, Some(r), Some(c.k), Some(c))
+}
+
+const CASE_NAMES: [&str; 4] = ["D", "L", "S", "Lr"];
+
+/// `k` None: service loads by case, stacked. `k` Some: one block per load,
+/// factored by `k` and added.
+fn loads_picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, react: Option<&ComboCheck>) -> Sketch {
     let l = i.span_ft.max(0.5);
     let s = l;
     let depth_in = r.map(|r| r.section.d).unwrap_or(9.25);
     let h = (depth_in / 12.0).clamp(0.03 * s, 0.08 * s);
-    let ts = 0.032 * s; // text size
+    let ts = 0.04 * s; // text size
+    let e = entered_loads(i);
+    let self_plf = if i.self_weight { r.map(|r| r.section.weight_plf).unwrap_or(0.0) } else { 0.0 };
+    let mut uniform = e.uniform;
+    uniform[0] += self_plf;
+    let combine = |v: [f64; 4]| -> f64 { k.map(|k| (0..4).map(|c| k[c] * v[c]).sum()).unwrap_or(0.0) };
     let mut items = vec![
         rect("member".into(), 0.0, 0.0, l, h, Fill::Structure),
         Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * s, -0.05 * s], [0.03 * s, -0.05 * s]], fill: Fill::Concrete },
         Item::Region { id: "support-right".into(), points: vec![[l, 0.0], [l - 0.03 * s, -0.05 * s], [l + 0.03 * s, -0.05 * s]], fill: Fill::Concrete },
     ];
-    // Uniform blocks by case, stacked.
-    let uniform = r.map(|r| r.uniform).unwrap_or([0.0; 4]);
-    let names = ["D", "L", "S", "Lr"];
-    let wmax = uniform.iter().copied().fold(0.0, f64::max).max(1.0);
+    let mut warnings = Vec::new();
+    // One scale for every line load (plf) and one for every point load (lb).
+    let line_total = |w: [f64; 4]| if k.is_some() { combine(w) } else { w.iter().map(|x| x.max(0.0)).sum() };
+    let wmax = uniform
+        .iter()
+        .copied()
+        .chain(k.map(|_| combine(uniform)))
+        .chain(e.lines.iter().map(|ll| line_total(ll.w)))
+        .fold(0.0, f64::max)
+        .max(1.0);
+    let height = |w: f64| 0.02 * s + 0.09 * s * (w / wmax).clamp(0.0, 1.0);
     let mut y = h + 0.02 * s;
-    for (k, w) in uniform.iter().enumerate() {
-        if *w <= 0.0 {
-            continue;
+    let factored = |v: [f64; 4]| -> String {
+        let Some(k) = k else { return String::new() };
+        let parts: Vec<String> = (0..4)
+            .filter(|c| k[*c] != 0.0 && v[*c] != 0.0)
+            .map(|c| if k[c] == 1.0 { CASE_NAMES[c].to_string() } else { format!("{}{}", trim(k[c]), CASE_NAMES[c]) })
+            .collect();
+        parts.join(" + ")
+    };
+    match k {
+        None => {
+            for (c, w) in uniform.iter().enumerate() {
+                if *w <= 0.0 {
+                    continue;
+                }
+                let bh = height(*w);
+                items.push(rect(format!("w-{c}"), 0.0, y, l, y + bh, Fill::Diagram));
+                let own = if c == 0 && self_plf > 0.0 { format!(" (incl. {:.0} self)", self_plf) } else { String::new() };
+                items.push(note(format!("wl-{c}"), [l + 0.02 * s, y + bh / 2.0], format!("{} {} plf{own}", CASE_NAMES[c], n0(*w)), ts, Anchor::Start));
+                y += bh + 0.015 * s;
+            }
         }
-        let bh = 0.03 * s + 0.07 * s * w / wmax;
-        items.push(rect(format!("w-{k}"), 0.0, y, l, y + bh, Fill::Diagram));
-        items.push(note(format!("wl-{k}"), [l + 0.02 * s, y + bh / 2.0], format!("{} {} plf", names[k], n0(*w)), ts, Anchor::Start));
-        y += bh + 0.015 * s;
-    }
-    // Partial line loads, drawn over their extent above the uniform stack.
-    for (n, ll) in i.line_loads.iter().enumerate() {
-        let (a, b) = (ll.from_ft.min(ll.to_ft).clamp(0.0, l), ll.from_ft.max(ll.to_ft).clamp(0.0, l));
-        if b <= a {
-            continue;
+        Some(_) => {
+            let w = combine(uniform);
+            if w > 0.0 {
+                let bh = height(w);
+                items.push(rect("w-combo".into(), 0.0, y, l, y + bh, Fill::Diagram));
+                items.push(note("wl-combo".into(), [l + 0.02 * s, y + bh / 2.0], format!("w = {} plf ({})", n0(w), factored(uniform)), ts, Anchor::Start));
+                y += bh + 0.015 * s;
+            }
         }
-        let bh = 0.05 * s;
-        items.push(rect(format!("line-{n}"), a, y, b, y + bh, Fill::Diagram));
-        let tag = if ll.label.is_empty() { format!("W{}", n + 1) } else { ll.label.clone() };
-        items.push(note(format!("linel-{n}"), [(a + b) / 2.0, y + bh + ts], tag, ts, Anchor::Middle));
-        y += bh + 0.05 * s;
     }
-    // Point loads as arrows onto the top of the stack, with a key below.
+    // Partial line loads over their extent, above the full-span stack,
+    // each as tall as its load.
     let mut key = Vec::new();
-    for (n, p) in i.point_loads.iter().enumerate() {
-        let x = p.x_ft.clamp(0.0, l);
-        let tag = if p.label.is_empty() { format!("P{}", n + 1) } else { p.label.clone() };
-        items.push(Item::Arrow { id: format!("p-{n}"), at: [x, h], dir: [0.0, -(y - h + 0.08 * s)], text: tag.clone(), input: Some(format!("/point_loads/{n}/x_ft")) });
-        key.push(vec![tag, format!("{:.2} ft", p.x_ft), n0(p.dead), n0(p.live), n0(p.snow), n0(p.roof_live)]);
+    for (n, ll) in e.lines.iter().enumerate() {
+        let tag = e.line_tag(n);
+        let (a, b) = (ll.from_ft.clamp(0.0, l), ll.to_ft.clamp(0.0, l));
+        if ll.from_ft < 0.0 || ll.from_ft >= l || ll.to_ft > l + 1e-9 {
+            warnings.push(format!("{tag} runs past the span (0 to {} ft).", trim(l)));
+        }
+        let w = line_total(ll.w);
+        key.push(load_row(&tag, &format!("{} to {} ft", trim(ll.from_ft), trim(ll.to_ft)), ll.w, "plf", k.map(|_| w)));
+        if b <= a || w <= 0.0 {
+            continue;
+        }
+        let bh = height(w);
+        items.push(rect(format!("line-{n}"), a, y, b, y + bh, Fill::Diagram));
+        let text = format!("{tag} {} plf", n0(w));
+        items.push(note(format!("linel-{n}"), [(a + b) / 2.0, y + bh + 0.6 * ts], text, ts, Anchor::Middle));
+        y += bh + 0.06 * s;
     }
-    // Reactions of the combination that governs bending.
-    if let Some(r) = r
-        && let Some(c) = r.combos.iter().find(|c| c.name == r.governing_combo)
-    {
+    // Point loads: arrows onto the top of the beam, as long as their load.
+    let pmax = e.points.iter().map(|p| line_total(p.p)).fold(0.0, f64::max).max(1.0);
+    let clear = y - h + 0.04 * s;
+    for (n, p) in e.points.iter().enumerate() {
+        let tag = e.point_tag(n);
+        let total = line_total(p.p);
+        key.push(load_row(&tag, &format!("x = {} ft", trim(p.x_ft)), p.p, "lb", k.map(|_| total)));
+        if !(0.0..=l).contains(&p.x_ft) {
+            warnings.push(format!("{tag} at {} ft is off the span (0 to {} ft).", trim(p.x_ft), trim(l)));
+            continue;
+        }
+        if total <= 0.0 {
+            continue;
+        }
+        let len = clear + 0.14 * s * total / pmax;
+        items.push(Item::Arrow {
+            id: format!("p-{n}"),
+            at: [p.x_ft, h],
+            dir: [0.0, -len],
+            text: format!("{tag} {} lb", n0(total)),
+            input: Some(format!("/point_loads/{n}/x_ft")),
+        });
+    }
+    // Reactions: the combination's own, or the one that governs bending.
+    if let Some(c) = react {
         for (id, x, v, anchor) in [("r-left", 0.0, c.r_left, Anchor::Start), ("r-right", l, c.r_right, Anchor::End)] {
             items.push(Item::Arrow { id: id.into(), at: [x, -0.05 * s], dir: [0.0, 0.10 * s], text: String::new(), input: None });
-            items.push(note(format!("{id}-t"), [x, -0.19 * s], format!("{} lb", n0(v)), ts, anchor));
+            let name = if x == 0.0 { "R_A" } else { "R_B" };
+            items.push(note(format!("{id}-t"), [x, -0.19 * s], format!("{name} = {} lb", n0(v)), ts, anchor));
         }
-        items.push(note("combo".into(), [l / 2.0, -0.19 * s], format!("reactions, {}", c.name), ts, Anchor::Middle));
+        let what = if k.is_some() { c.name.clone() } else { format!("reactions, {}", c.name) };
+        items.push(note("combo".into(), [l / 2.0, -0.19 * s], what, ts, Anchor::Middle));
     }
     items.push(Item::Dim { id: "span".into(), a: [0.0, -0.05 * s], b: [l, -0.05 * s], offset: -0.22 * s, text: format!("L = {l:.2} ft"), input: Some("/span_ft".into()) });
     if !key.is_empty() {
-        items.push(Item::Key { id: "points".into(), head: vec!["".into(), "x".into(), "D lb".into(), "L lb".into(), "S lb".into(), "Lr lb".into()], rows: key });
+        let mut head: Vec<String> = vec!["".into(), "Where".into(), "D".into(), "L".into(), "S".into(), "Lr".into(), "Unit".into()];
+        if k.is_some() {
+            head.push("Factored".into());
+        }
+        items.push(Item::Key { id: "loads".into(), head, rows: key });
     }
-    Sketch { items, warnings: Vec::new() }
+    if k.is_none() && uniform.iter().all(|w| *w <= 0.0) && e.lines.is_empty() && e.points.is_empty() {
+        warnings.push("No loads entered yet.".into());
+    }
+    Sketch { items, warnings }
+}
+
+fn load_row(tag: &str, at: &str, v: [f64; 4], unit: &str, factored: Option<f64>) -> Vec<String> {
+    let mut row = vec![tag.to_string(), at.to_string()];
+    row.extend(v.iter().map(|x| if *x == 0.0 { "—".to_string() } else { n0(*x) }));
+    row.push(unit.to_string());
+    if let Some(f) = factored {
+        row.push(format!("{} {unit}", n0(f)));
+    }
+    row
 }
 
 /// The cross-section: each ply drawn, with b and d.
