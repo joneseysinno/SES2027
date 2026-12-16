@@ -50,6 +50,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/things/{thing}/variation", post(save_variation))
         .route("/projects/{id}/drawn/things/{thing}/place", post(place_thing))
         .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
+        .route("/projects/{id}/drawn/undo", post(drawn_undo))
+        .route("/projects/{id}/drawn/redo", post(drawn_redo))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
         .route("/projects/{id}/drawn/sheet.pdf", get(drawn_sheet_pdf))
         .route("/projects/{id}/drawn/scene", get(drawn_scene))
@@ -380,6 +382,22 @@ async fn delete_thing(
     Json(body): Json<AtRevision>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.delete_thing(&p, project, &thing, body.revision)).await
+}
+
+async fn drawn_undo(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.undo(&p, project)).await
+}
+
+async fn drawn_redo(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.redo(&p, project)).await
 }
 
 async fn save_variation(

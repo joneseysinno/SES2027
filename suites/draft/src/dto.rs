@@ -340,6 +340,11 @@ pub struct DrawnDto {
     /// join them there (ADR 0089).
     #[serde(default)]
     pub junctions: Vec<JunctionDto>,
+    /// How many of your edits can be undone and redone (ADR 0094).
+    #[serde(default)]
+    pub undo: usize,
+    #[serde(default)]
+    pub redo: usize,
 }
 
 /// Two drawn things whose ports touch, the details in the library whose

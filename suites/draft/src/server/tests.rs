@@ -2348,3 +2348,60 @@ fn deleting_a_joined_wall_takes_its_connection_with_it() {
     assert!(d.things.iter().all(|t| t.id != conn), "the connection went with the wall");
     assert!(d.junctions.is_empty());
 }
+
+#[test]
+fn undo_brings_back_a_deleted_wall_with_its_id_values_and_connection_and_redo_takes_it_again() {
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (0, 0));
+    assert!(w.draft.undo(&dft, project).is_err(), "nothing to undo yet");
+    for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), level: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
+    let d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
+    let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().id.clone();
+    let d = w.draft.set_thing_values(&dft, project, &wall, SetValuesRequest { revision: d.revision, set: vec![("height".into(), Some("10'".into()))] }).unwrap();
+    assert_eq!(d.undo, 6, "two levels, two draws, a join and a value");
+    let joined = d.clone();
+    let d = w.draft.delete_thing(&dft, project, &wall, d.revision).unwrap();
+    assert!(d.things.iter().all(|t| t.id != wall));
+    assert_eq!((d.undo, d.redo), (7, 0));
+
+    // Undo: the same wall, its height and its connection.
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (6, 1));
+    assert_eq!(d.things, joined.things, "every thing back as it was, same ids");
+    assert_eq!(d.junctions, joined.junctions);
+    assert!(d.junctions.iter().any(|j| j.connected.as_ref().is_some_and(|c| c.id == conn)));
+    let props = w.draft.thing_props(&dft, project, &wall).unwrap();
+    let h = props.values.iter().find(|v| v.name == "height").unwrap();
+    assert_eq!(h.text, "10'");
+
+    // Redo takes it out again; undo twice takes the height back off too.
+    let d = w.draft.redo(&dft, project).unwrap();
+    assert!(d.things.iter().all(|t| t.id != wall));
+    assert_eq!((d.undo, d.redo), (7, 0));
+    w.draft.undo(&dft, project).unwrap();
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (5, 2));
+    let props = w.draft.thing_props(&dft, project, &wall).unwrap();
+    assert_ne!(props.values.iter().find(|v| v.name == "height").unwrap().text, "10'");
+
+    // A new edit clears redo.
+    let d = w.draft.place_thing(&dft, project, &wall, PlaceRequest { revision: d.revision, at_in: Some([12.0, 0.0]), length_in: None, turn: None }).unwrap();
+    assert_eq!((d.undo, d.redo), (6, 0));
+
+    // Someone else's save in between: undo refuses and starts again.
+    let o = w.draft.drawn_model(&eng, project).unwrap();
+    w.draft.place_thing(&eng, project, &wall, PlaceRequest { revision: o.revision, at_in: Some([24.0, 0.0]), length_in: None, turn: None }).unwrap();
+    assert!(matches!(w.draft.undo(&dft, project), Err(SesError::Conflict(_))));
+    assert_eq!(w.draft.drawn_model(&dft, project).unwrap().undo, 0);
+}

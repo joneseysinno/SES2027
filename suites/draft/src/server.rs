@@ -8,6 +8,7 @@ mod routes;
 mod scan;
 mod service;
 mod store;
+mod undo;
 
 pub use legacy::converters;
 mod legacy;

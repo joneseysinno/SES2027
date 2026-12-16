@@ -83,6 +83,28 @@ pub fn DrawnPanel(
     let cut_api = api.clone();
     let sheet_api = api.clone();
     let nothing_drawn = things.is_empty();
+    let (can_undo, can_redo) = drawn.as_ref().map(|d| (d.undo, d.redo)).unwrap_or((0, 0));
+    // Undo (back = true) or redo the last edit (ADR 0094).
+    let step = {
+        let api = api.clone();
+        let project = project.clone();
+        move |back: bool| {
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let api = api.clone();
+            action.run(async move {
+                if back {
+                    client::undo(&api, pid).await?;
+                } else {
+                    client::redo(&api, pid).await?;
+                }
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let step_key = step.clone();
+    let step_undo = step.clone();
+    let step_redo = step;
     let mut sheet_note: Signal<Option<String>> = use_signal(|| None);
     // The section shown, with the junction it was cut at.
     let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
@@ -125,7 +147,31 @@ pub fn DrawnPanel(
     };
 
     rsx! {
-        div { class: "dw3-side",
+        div { class: "dw3-side", tabindex: "0",
+            onkeydown: move |e: KeyboardEvent| {
+                let m = e.modifiers();
+                if !(m.ctrl() || m.meta()) || action.busy() {
+                    return;
+                }
+                match e.key() {
+                    Key::Character(c) if c.eq_ignore_ascii_case("z") && m.shift() => step_key(false),
+                    Key::Character(c) if c.eq_ignore_ascii_case("z") => step_key(true),
+                    Key::Character(c) if c.eq_ignore_ascii_case("y") => step_key(false),
+                    _ => {}
+                }
+            },
+            div { class: "dw3-undo",
+                button { class: "dw-chip", title: "Take back your last edit (Ctrl+Z)",
+                    disabled: action.busy() || can_undo == 0,
+                    onclick: move |_| step_undo(true),
+                    "↶ Undo ({can_undo})"
+                }
+                button { class: "dw-chip", title: "Put back what you undid (Ctrl+Y)",
+                    disabled: action.busy() || can_redo == 0,
+                    onclick: move |_| step_redo(false),
+                    "↷ Redo ({can_redo})"
+                }
+            }
             h4 { "Levels" }
             if levels.is_empty() {
                 p { class: "dw3-note", "Add a level to draw on. Its top is the floor line walls stand on." }

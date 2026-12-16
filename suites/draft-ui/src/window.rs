@@ -52,6 +52,8 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
 .dw3-dev { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted, #7a8494); }
 .dw3-side { width: 340px; max-height: calc(100vh - 250px); overflow: auto; font-size: 12px; }
+.dw3-undo { display: flex; gap: 6px; margin-bottom: 6px; }
+.dw3-side:focus { outline: none; }
 .dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }
 .dw3-part { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
 .dw3-part.picked { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }

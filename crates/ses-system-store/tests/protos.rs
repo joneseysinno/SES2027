@@ -441,3 +441,108 @@ fn a_path_drawn_on_a_level_makes_placed_runs_and_an_outline_a_prism() {
     assert_eq!(solved.poses[i].pos, [q(ft(24)), 0, q(ft(1))]);
     assert_eq!(solved.bodies[i].sizes()[0], ft(16));
 }
+
+#[test]
+fn a_snapshot_restores_deleted_things_with_their_ids_values_and_joins() {
+    let w = world();
+    let store = Store::new(&w.graph);
+    let owned = [spaces::VALUE_SET.id];
+    let (rev, wall, floor) = a_wall_and_a_floor(&w);
+    let rev = set_values(
+        &store,
+        &w.graph,
+        &w.who,
+        w.project,
+        rev,
+        &wall,
+        &[("height".into(), Some("10'".into()))],
+    )
+    .unwrap();
+    let (rev, conn) = connect(
+        &store,
+        &w.graph,
+        &w.who,
+        w.project,
+        rev,
+        &p("connection/floor-to-wall-top"),
+        None,
+        &[
+            End {
+                role: "$floor".into(),
+                thing: floor.clone(),
+                port: "edge".into(),
+            },
+            End {
+                role: "$wall".into(),
+                thing: wall.clone(),
+                port: "top".into(),
+            },
+        ],
+    )
+    .unwrap();
+    let before = store.snapshot(&w.who, w.project, &owned).unwrap();
+    assert_eq!(before.revision, rev);
+    assert!(!before.edges.is_empty() && !before.nodes.is_empty());
+
+    // Take the floor and its connection out (the wall is the root), and
+    // take the wall's own height off.
+    let wall_node: NodeRef = wall.as_str().parse().unwrap();
+    let floor_node: NodeRef = floor.as_str().parse().unwrap();
+    let now = store.load(&w.who, w.project).unwrap();
+    let mut model = now.model.clone();
+    model.things.retain(|t| t.id != floor && t.id != conn);
+    let saved = store
+        .save(
+            &w.who,
+            w.project,
+            rev,
+            now.root.as_ref(),
+            &model,
+            &now.flows,
+        )
+        .unwrap();
+    let rev = set_values(
+        &store,
+        &w.graph,
+        &w.who,
+        w.project,
+        saved.revision,
+        &wall,
+        &[("height".into(), None)],
+    )
+    .unwrap();
+    assert!(store.load(&w.who, w.project).unwrap().model.get(&floor).is_none());
+    assert!(connections_at(&w.graph, wall_node).unwrap().is_empty());
+    assert!(overrides(&w.graph, wall_node).unwrap().is_empty());
+    let after = store.snapshot(&w.who, w.project, &owned).unwrap();
+
+    // Undo: the same ids come back with their values and the join.
+    let rev = store.restore(&w.who, w.project, rev, &before, &owned).unwrap();
+    let back = store.load(&w.who, w.project).unwrap();
+    assert!(back.model.get(&floor).is_some(), "floor back with its id");
+    assert!(back.model.get(&conn).is_some(), "connection back with its id");
+    assert_eq!(
+        made_from(&w.graph, floor_node).unwrap().unwrap().proto,
+        p("floor/wood-diaphragm")
+    );
+    assert_eq!(connections_at(&w.graph, wall_node).unwrap().len(), 1);
+    assert_eq!(
+        overrides(&w.graph, wall_node).unwrap().get("height").map(String::as_str),
+        Some("10'")
+    );
+    let again = store.snapshot(&w.who, w.project, &owned).unwrap();
+    assert_eq!(again.model, before.model);
+    let ids = |s: &ses_system_store::Snapshot| {
+        let mut v: Vec<_> = s.edges.iter().map(|e| e.id).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(ids(&again), ids(&before));
+    assert_eq!(again.nodes, before.nodes);
+
+    // Redo: back to the state without the floor.
+    store.restore(&w.who, w.project, rev, &after, &owned).unwrap();
+    assert!(store.load(&w.who, w.project).unwrap().model.get(&floor).is_none());
+    assert!(connections_at(&w.graph, wall_node).unwrap().is_empty());
+    assert!(overrides(&w.graph, wall_node).unwrap().is_empty());
+}
