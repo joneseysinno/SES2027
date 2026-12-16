@@ -1971,3 +1971,88 @@ fn general_notes_say_what_walls_are_built_of() {
     let part = saved.model.things.iter().find(|t| t.props.get("scan.key").map(String::as_str) == Some(inside.key.as_str())).unwrap();
     assert_eq!(part.plays, None);
 }
+
+/// ADR 0086: levels, a wall drawn as a path and a floor as an outline,
+/// each drawn in the scene as the members its prototype lays out.
+#[test]
+fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let library = w.draft.protos().unwrap();
+    let wall = library.iter().find(|p| p.id == "wall/wood-2x6-16").unwrap();
+    assert_eq!(wall.draw_by, "path");
+    assert!(library.iter().any(|p| p.connection), "details are listed too");
+
+    let empty = w.draft.drawn_model(&eng, project).unwrap();
+    assert!(empty.model.is_none());
+    let one = w
+        .draft
+        .add_level(
+            &dft,
+            project,
+            NewLevel { revision: empty.revision, name: "Level 1".into(), elevation_in: 0.0 },
+        )
+        .unwrap();
+    let two = w
+        .draft
+        .add_level(
+            &dft,
+            project,
+            NewLevel { revision: one.revision, name: "Level 2".into(), elevation_in: 109.125 },
+        )
+        .unwrap();
+    assert_eq!(two.levels.len(), 2);
+    assert_eq!(two.levels[1].elevation_in, 109.125);
+    let (l1, l2) = (two.levels[0].id.clone(), two.levels[1].id.clone());
+
+    // A 24 ft x 16 ft run of wall on level 1: two runs, two walls.
+    let walls = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: two.revision,
+                proto: "wall/wood-2x6-16".into(),
+                level: l1.clone(),
+                outline: false,
+                points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0]],
+            },
+        )
+        .unwrap();
+    let drawn: Vec<_> = walls.things.iter().filter(|t| t.on.as_deref() == Some(l1.as_str())).collect();
+    assert_eq!(drawn.len(), 2);
+    assert!(drawn.iter().all(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")));
+    // 24 ft at 16": 18 studs + 1 at the end, a sole plate, two top
+    // plates; 16 ft: 12 + 1 studs and the plates.
+    let mut counts: Vec<usize> = drawn.iter().map(|t| t.members).collect();
+    counts.sort();
+    assert_eq!(counts, vec![13 + 3, 19 + 3], "{:?}", drawn[0].flags);
+    assert!(drawn[0].flags.iter().any(|f| f.contains("OSB")), "{:?}", drawn[0].flags);
+
+    // The floor over it, on level 2.
+    let floor = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: walls.revision,
+                proto: "floor/wood-diaphragm".into(),
+                level: l2.clone(),
+                outline: true,
+                points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]],
+            },
+        )
+        .unwrap();
+    let f = floor.things.iter().find(|t| t.on.as_deref() == Some(l2.as_str())).unwrap();
+    // 16 ft at 16": 12 joists + 1 flush with the far edge.
+    assert_eq!(f.members, 13, "{:?}", f.flags);
+
+    let scene = w.draft.drawn_scene(&eng, project).unwrap();
+    let node = scene.nodes.iter().find(|n| n.key == f.id).unwrap();
+    assert_eq!(node.pieces.len(), 13);
+    let wall_node = scene.nodes.iter().find(|n| n.key == drawn[0].id).unwrap();
+    assert_eq!(wall_node.pieces.len(), drawn[0].members);
+}

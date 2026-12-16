@@ -2,6 +2,7 @@
 
 mod building;
 mod design;
+mod drawn;
 mod learn;
 mod routes;
 mod scan;

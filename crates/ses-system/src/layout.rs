@@ -184,11 +184,37 @@ pub fn generate(
                 (Length::inch_fraction(3, 2), Length::inch_fraction(3, 2))
             }
         };
+        let (w, d) = if g.flat { (d, w) } else { (w, d) };
+        // Where the first member starts, off the host's origin.
+        let mut start = [Length::ZERO; 3];
+        if !g.at.is_empty() {
+            let (axis, how) = g.at.trim().split_once(' ').unwrap_or((g.at.trim(), ""));
+            match (axis_of(axis), number_of(how, values)) {
+                (Some(ax), Ok(n)) => start[ax] = Length::from_in_f64(n),
+                (None, _) => flags.push(format!("{}: at names no axis", g.name)),
+                (_, Err(e)) => flags.push(format!("{}: at {e}", g.name)),
+            }
+        }
+        let own_length = if g.length.is_empty() {
+            None
+        } else {
+            match number_of(&g.length, values) {
+                Ok(n) if n > 0.0 => Some(Length::from_in_f64(n)),
+                Ok(_) => {
+                    flags.push(format!("{}: length must be more than zero", g.name));
+                    None
+                }
+                Err(e) => {
+                    flags.push(format!("{}: length {e}", g.name));
+                    None
+                }
+            }
+        };
         let body = |length: Length| Body::Section {
             shape: text.clone(),
             w,
             d,
-            length,
+            length: own_length.unwrap_or(length),
             along: runs as u8,
         };
         let member = |index: usize, at: [Length; 3], length: Length| Made {
@@ -199,9 +225,8 @@ pub fn generate(
             at,
             body: body(length),
         };
-        let z = Length::ZERO;
         match &g.rule {
-            Rule::Once => out.push(member(0, [z, z, z], sizes[runs])),
+            Rule::Once => out.push(member(0, start, sizes[runs])),
             Rule::Run { along } => {
                 let ax = axis_of(along).unwrap_or(0);
                 if ax != runs {
@@ -210,7 +235,7 @@ pub fn generate(
                         g.name
                     ));
                 }
-                out.push(member(0, [z, z, z], sizes[ax]));
+                out.push(member(0, start, sizes[ax]));
             }
             Rule::Repeat { along, every } => {
                 let ax = axis_of(along).unwrap_or(0);
@@ -229,25 +254,25 @@ pub fn generate(
                 let thick = if ax == 0 { w } else { d.min(w) };
                 let last = Length::from_quanta((total.quanta() - thick.quanta()).max(0));
                 let mut k = 0;
-                let mut pos = Length::ZERO;
+                let mut pos = start[ax];
                 while pos.quanta() < last.quanta() {
                     if k >= MAX_MEMBERS {
                         flags.push(format!("{}: more than {MAX_MEMBERS}; stopped", g.name));
                         break;
                     }
-                    let mut at = [z, z, z];
+                    let mut at = start;
                     at[ax] = pos;
                     out.push(member(k, at, sizes[runs]));
                     k += 1;
                     pos = Length::from_quanta(pos.quanta() + step.quanta());
                 }
-                let mut at = [z, z, z];
+                let mut at = start;
                 at[ax] = last;
                 out.push(member(k, at, sizes[runs]));
             }
             Rule::AtEach { feature } => {
                 for (k, (a, b)) in features.get(feature).into_iter().flatten().enumerate() {
-                    let mut at = [z, z, z];
+                    let mut at = start;
                     at[0] = *a;
                     let length = if runs == 0 {
                         Length::from_quanta(b.quanta() - a.quanta())

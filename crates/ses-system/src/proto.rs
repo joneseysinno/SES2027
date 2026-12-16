@@ -137,6 +137,19 @@ pub struct Generator {
     /// Which way each member runs in its host (`up`, `across`, `along`);
     /// empty for the rule's usual way (a repeat stands up, a run lies along).
     pub runs: String,
+    /// The section lies on its wide face (`flat`): its width and depth
+    /// swap, as a plate lies under studs.
+    #[serde(default)]
+    pub flat: bool,
+    /// Where the first member starts, off the host's origin: an axis word
+    /// and a value or formula (`at up plate`, `at up height - 2 * plate`).
+    /// Empty: at the origin.
+    #[serde(default)]
+    pub at: String,
+    /// Each member's length as a value or formula (`length stud_height`).
+    /// Empty: the host's size the way it runs.
+    #[serde(default)]
+    pub length: String,
 }
 
 /// A prototype held inside another, under `name` (a `$name`), with values

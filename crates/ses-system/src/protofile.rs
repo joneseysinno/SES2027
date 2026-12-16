@@ -156,8 +156,31 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                     rule: Rule::Once,
                     size: String::new(),
                     runs: String::new(),
+                    flat: false,
+                    at: String::new(),
+                    length: String::new(),
                 });
                 last = Last::Gen;
+            }
+            "flat" if last == Last::Gen => {
+                p.gens.last_mut().expect("a generator").flat = true;
+            }
+            "at" | "length" if last == Last::Gen => {
+                let g = p.gens.last_mut().expect("a generator");
+                if rest.is_empty() {
+                    return Err(format!("line {at}: {key} needs a value"));
+                }
+                if key == "at" {
+                    let (axis, how) = split(rest);
+                    if crate::layout::axis_of(axis).is_none() || how.is_empty() {
+                        return Err(format!(
+                            "line {at}: at takes up, across or along and a value"
+                        ));
+                    }
+                    g.at = rest.to_string();
+                } else {
+                    g.length = rest.to_string();
+                }
             }
             "makes" | "size" | "runs" if last == Last::Gen => {
                 let g = p.gens.last_mut().expect("a generator");
