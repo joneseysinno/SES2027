@@ -411,7 +411,7 @@ impl DraftWindow {
     }
 
     /// Hook the grid onto the top of node `key` (a level) and pick it:
-    /// tools then draw on it (ADR 0087).
+    /// tools then draw on it (ADR 0088).
     pub fn hook(&self, key: &str) -> bool {
         let done = self.state.borrow_mut().controls.hook(key);
         if done {

@@ -38,7 +38,7 @@ export class DraftWindow {
     }
     /**
      * Hook the grid onto the top of node `key` (a level) and pick it:
-     * tools then draw on it (ADR 0087).
+     * tools then draw on it (ADR 0088).
      * @param {string} key
      * @returns {boolean}
      */

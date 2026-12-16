@@ -30,18 +30,6 @@ const NOT_YET: &[&str] = &[
     "wind_cc_criteria",
     "building_loads",
     "design_criteria",
-    "crane_pad_bearing",
-    "retaining_wall",
-    "beam",
-    "concrete.beam",
-    "column",
-    "wood.column",
-    "concrete.column",
-    "foundation",
-    "floor_joist",
-    "wall_stud",
-    "wood_diaphragm",
-    "wood_shearwall",
 ];
 
 /// What keeps `m` from the three levels, case by case. Empty: it passes.
@@ -69,6 +57,10 @@ fn gaps(m: &dyn Method) -> Vec<String> {
         let incomplete = work.incomplete_steps();
         if !incomplete.is_empty() {
             out.push(format!("{name}: steps missing equation, numbers or answer {incomplete:?}"));
+        }
+        let open = work.open_bodies();
+        if !open.is_empty() {
+            out.push(format!("{name}: free bodies that do not balance {open:?}"));
         }
         let orphans = work.orphan_figures();
         if !orphans.is_empty() {
@@ -114,5 +106,5 @@ fn the_not_yet_list_only_shrinks() {
         .map(|m| m.id())
         .collect();
     assert!(done.is_empty(), "these now give all three levels; take them off NOT_YET: {done:?}");
-    assert!(NOT_YET.len() <= 24, "NOT_YET may only shrink");
+    assert!(NOT_YET.len() <= 11, "NOT_YET may only shrink");
 }

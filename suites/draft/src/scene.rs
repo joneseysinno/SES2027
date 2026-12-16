@@ -953,7 +953,7 @@ fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<
     Some(out)
 }
 
-/// A level (ADR 0087) as the frame round its edge, 6" wide, so what is
+/// A level (ADR 0088) as the frame round its edge, 6" wide, so what is
 /// below it stays in sight; the window hooks its grid to the level's top.
 fn level_frame(half: [Length; 3]) -> Vec<Piece> {
     let band = Length::inches(3);

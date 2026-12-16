@@ -170,7 +170,7 @@ pub fn section_view(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -
 
 /// The column with its end moments (as curved arrows' tags), the buckled
 /// shape in single or double curvature, and kℓu/r.
-fn elevation(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -> Sketch {
+pub fn elevation(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -> Sketch {
     let h = i.height_ft.max(1.0);
     let w = r.map(|r| r.section.h / 12.0).unwrap_or(1.0).clamp(0.05 * h, 0.12 * h);
     let ts = 0.03 * h;

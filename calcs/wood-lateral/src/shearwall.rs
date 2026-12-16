@@ -5,6 +5,8 @@ use ses_check::CalcError;
 
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 
+pub mod work;
+
 pub const ID: &str = "wood_shearwall";
 pub const VERSION: u32 = 1;
 
@@ -102,6 +104,10 @@ impl Method for WoodShearwall {
         let gov = governing(&result);
         let passes = gov.iter().all(|g| g.ok);
         Ok(Outcome::of(&result)?.governing(gov).passes(passes))
+    }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 }
 

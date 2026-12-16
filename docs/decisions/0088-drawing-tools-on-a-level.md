@@ -1,4 +1,4 @@
-# 0087 Path and Outline tools draw library systems on a level
+# 0088 Path and Outline tools draw library systems on a level
 
 Status: Proposed 2026-12-16 (Phase 1, PR 2 of the plan "Build systems and
 details in the graph"; follows ADR 0086).

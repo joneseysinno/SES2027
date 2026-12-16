@@ -55,10 +55,10 @@ pub enum Tool {
     Relate,
     /// A shape by name from one point to another, or standing (ADR 0032).
     Member,
-    /// A prototype drawn by a path (ADR 0087): square runs on a face; the
+    /// A prototype drawn by a path (ADR 0088): square runs on a face; the
     /// host turns each run into a thing.
     Path,
-    /// A prototype drawn by an outline (ADR 0087): a closed outline on a
+    /// A prototype drawn by an outline (ADR 0088): a closed outline on a
     /// face, no depth (the prototype gives it).
     Outline,
 }
@@ -270,14 +270,14 @@ pub enum Made {
         shape: String,
     },
     /// Corners of a path on the face `on` (square runs, at least two
-    /// corners): a prototype drawn by a path (ADR 0087).
+    /// corners): a prototype drawn by a path (ADR 0088).
     Path {
         on: Option<String>,
         plane: DrawPlane,
         pts: Vec<[Length; 2]>,
     },
     /// Corners of a closed outline on the face `on`: a prototype drawn by
-    /// an outline (ADR 0087).
+    /// an outline (ADR 0088).
     Outline {
         on: Option<String>,
         plane: DrawPlane,

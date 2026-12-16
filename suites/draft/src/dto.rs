@@ -368,7 +368,7 @@ pub struct NewLevel {
 
 /// Draw with a prototype on a level: a path (one thing per straight run)
 /// or an outline (one thing). Points are inches on the level, from its
-/// corner; or, when `plane` is given (the window's tools, ADR 0087),
+/// corner; or, when `plane` is given (the window's tools, ADR 0088),
 /// inches on that plane, which must be the level's top.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct DrawRequest {

@@ -78,7 +78,7 @@ enum Source {
     Design(NodeRef),
     /// What a scanned drawing set built, as nested nodes.
     Takeoff(NodeRef),
-    /// The model drawn from library prototypes on levels (ADR 0086, 0087).
+    /// The model drawn from library prototypes on levels (ADR 0086, 0088).
     Drawn,
 }
 

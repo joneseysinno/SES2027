@@ -1,4 +1,4 @@
-//! The side panel of the drawn model (ADR 0086, 0087): its levels, the
+//! The side panel of the drawn model (ADR 0086, 0088): its levels, the
 //! library's systems to draw with, and what is drawn so far.
 //!
 //! Picking a system sets the window's Path or Outline tool (from the

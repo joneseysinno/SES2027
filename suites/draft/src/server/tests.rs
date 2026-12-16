@@ -2052,7 +2052,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
     // 16 ft at 16": 12 joists + 1 flush with the far edge.
     assert_eq!(f.members, 13, "{:?}", f.flags);
 
-    // What the window's Path tool sent in a browser (ADR 0087): corners
+    // What the window's Path tool sent in a browser (ADR 0088): corners
     // on the plane it hooked to level 1's top (zero at the far corner).
     let window: ses_view::Made = serde_json::from_str(
         r#"{"made":"path","on":"LEVEL","plane":{"zero":{"x":11704320,"y":11704320,"z":0},"u":[1.0,0.0,0.0],"v":[0.0,1.0,0.0]},"pts":[[-6827520,-8778240],[-2926080,-8778240],[-2926080,-1950720]]}"#

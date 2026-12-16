@@ -6,6 +6,8 @@ use ses_check::{CalcError, CaseLoads, Check, Step, aci, asce};
 use ses_concrete::{phi_mn_rect, phi_vc_one_way, Bar, RectSection};
 use ses_soil::{BearingInput, evaluate_bearing};
 
+use ses_calc::fbd::{Diagram, FreeBody, Role, num};
+use ses_calc::sketch::Fill;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
 pub const ID: &str = "foundation";
@@ -54,6 +56,34 @@ pub struct FoundationResult {
     pub passes: bool,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
+    /// The numbers the free bodies are drawn from (ADR 0087).
+    #[serde(default)]
+    pub strip: FootingStrip,
+}
+
+/// A 1 ft strip across the footing's width: what each step sums.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct FootingStrip {
+    pub width_ft: f64,
+    pub length_ft: f64,
+    /// Column width assumed, ft.
+    pub column_ft: f64,
+    /// Service column load (governing 2.4.1 row), lb.
+    pub p_service_lb: f64,
+    /// Footing weight, psf.
+    pub self_weight_psf: f64,
+    /// Service bearing pressure, psf.
+    pub q_psf: f64,
+    /// Factored net pressure, psf.
+    pub qu_psf: f64,
+    pub cantilever_ft: f64,
+    pub d_in: f64,
+    /// Factored moment at the column face and shear at d from it, per ft.
+    pub mu_lb_ft: f64,
+    pub vu_lb: f64,
+    pub phi_vc_lb: f64,
+    pub asd_row: String,
+    pub lrfd_row: String,
 }
 
 pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, CalcError> {
@@ -145,7 +175,41 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
             }),
             note: String::new(),
         },
+        Step {
+            n: "3".into(),
+            title: "Footing one-way shear φVc".into(),
+            refs: vec![aci("13.3", "Shallow foundations"), aci("22.5", "One-way shear strength")],
+            formula: "V_u = q_u (ℓ − d) ;  φV_c = φ 2λ√f′c b d".into(),
+            subst: format!(
+                "{}: q_u = {qu:.0} psf; ℓ − d = {cantilever_ft:.2} − {:.2} ft; V_u = {vu:.0} lb/ft",
+                lrfd.name(),
+                d / 12.0
+            ),
+            result: format!("φVc = {:.0} lb/ft", phi_v),
+            check: Some(Check {
+                ok: shear_ratio <= 1.0,
+                text: format!("V_u / φVc = {:.2}", shear_ratio),
+                ratio: Some(shear_ratio),
+            }),
+            note: "Taken at d from the column face; f′c = 3,000 psi, normalweight.".into(),
+        },
     ];
+    let strip = FootingStrip {
+        width_ft: input.width_ft,
+        length_ft: input.length_ft,
+        column_ft: col / 12.0,
+        p_service_lb: (p_lb).max(1.0),
+        self_weight_psf: input.thickness_in / 12.0 * 150.0,
+        q_psf: bearing.applied_pressure_psf,
+        qu_psf: qu,
+        cantilever_ft,
+        d_in: d,
+        mu_lb_ft: mu,
+        vu_lb: vu,
+        phi_vc_lb: phi_v,
+        asd_row: asd.name().to_string(),
+        lrfd_row: lrfd.name().to_string(),
+    };
 
     Ok(FoundationResult {
         service_load_kips: bearing.total_load_kips,
@@ -155,6 +219,7 @@ pub fn evaluate_foundation(input: &FoundationInput) -> Result<FoundationResult, 
         shear_ratio,
         passes,
         steps,
+        strip,
         assumptions: vec![
             "Bearing uses unfactored service loads; flexure uses strength combinations.".into(),
             "Centered 12 in. column assumed for cantilever length.".into(),
@@ -216,6 +281,101 @@ impl Method for FoundationCalc {
         ];
         Ok(Outcome::of(&result)?.governing(gov).passes(passes))
     }
+
+    fn work(&self, _input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        match serde_json::from_value::<FoundationResult>(outcome.result.clone()) {
+            Ok(r) => work_of(&r),
+            Err(_) => ses_calc::work::Work::from_result(&outcome.result),
+        }
+    }
+}
+
+/// A 1 ft strip across the width under service loads: the column load
+/// spread over the column, the footing's weight, and the soil pressure
+/// that holds them.
+pub fn bearing_body(s: &FootingStrip) -> FreeBody {
+    let w = s.width_ft.max(0.5);
+    let c = s.column_ft.min(w);
+    let mut b = FreeBody::new("fbd-bearing", format!("Free body, 1 ft strip, service ({})", s.asd_row));
+    b.node("A", [0.0, 0.0]);
+    b.node("B", [w, 0.0]);
+    b.member("m", "A", "B", 0.0, Fill::Concrete);
+    let x0 = (w - c) / 2.0;
+    let per_ft = s.p_service_lb / s.length_ft.max(0.5) / c.max(1e-6);
+    b.line("m", x0, x0 + c, per_ft, per_ft, [0.0, -1.0], "Column load, per ft of footing length", Role::Applied);
+    b.line("m", 0.0, w, s.self_weight_psf, s.self_weight_psf, [0.0, -1.0], "Footing weight", Role::Applied);
+    if b.line("m", 0.0, w, s.q_psf, s.q_psf, [0.0, 1.0], "Soil bearing pressure q", Role::Reaction) {
+        b.tag("q");
+    }
+    b.balanced = true;
+    b
+}
+
+/// The same strip under the strength row: net soil pressure qu against the
+/// column, with the moment it makes at the column face.
+pub fn strength_body(s: &FootingStrip) -> FreeBody {
+    let w = s.width_ft.max(0.5);
+    let c = s.column_ft.min(w);
+    let mut b = FreeBody::new("fbd-strength", format!("Free body, 1 ft strip, factored ({})", s.lrfd_row));
+    b.node("A", [0.0, 0.0]);
+    b.node("B", [w, 0.0]);
+    b.member("m", "A", "B", (s.d_in + 3.0) / 12.0, Fill::Concrete);
+    let x0 = (w - c) / 2.0;
+    b.line("m", x0, x0 + c, s.qu_psf * w / c.max(1e-6), s.qu_psf * w / c.max(1e-6), [0.0, -1.0], "Column load Pu, per ft of footing length", Role::Applied);
+    if b.line("m", 0.0, w, s.qu_psf, s.qu_psf, [0.0, 1.0], "Net factored soil pressure qu", Role::Reaction) {
+        b.tag("qu");
+    }
+    b.balanced = true;
+    b.note(format!("Flexure is checked at the column face, {} ft from the edge: Mu = {} ft·lb per ft (the cantilever below).", num(s.cantilever_ft), num(s.mu_lb_ft)));
+    b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment])
+}
+
+/// The cantilever from the column face to the edge, cut at the face.
+pub fn cantilever_body(s: &FootingStrip, shear: bool) -> FreeBody {
+    let l = s.cantilever_ft.max(0.1);
+    let (id, title) = if shear {
+        ("fbd-cantilever-shear", "Free body, cantilever from the column face (shear at d)")
+    } else {
+        ("fbd-cantilever", "Free body, cantilever from the column face")
+    };
+    let mut b = FreeBody::new(id, title);
+    b.node("F", [0.0, 0.0]);
+    b.node("E", [l, 0.0]);
+    b.member("m", "F", "E", (s.d_in + 3.0) / 12.0, Fill::Concrete);
+    if b.line("m", 0.0, l, s.qu_psf, s.qu_psf, [0.0, 1.0], "Net factored soil pressure qu", Role::Applied) {
+        b.tag("qu");
+    }
+    b.cut("F");
+    if shear {
+        let d = s.d_in / 12.0;
+        b.note(format!("Shear is taken at d = {} ft from the face: Vu = qu (ℓ − d) = {} lb/ft ≤ φVc = {} lb/ft.", num(d), num(s.vu_lb), num(s.phi_vc_lb)));
+        b.with_diagrams("m", &[Diagram::Shear])
+    } else {
+        b.note(format!("Mu at the face = qu ℓ²/2 = {} ft·lb per ft.", num(s.mu_lb_ft)));
+        b.with_diagrams("m", &[Diagram::Shear, Diagram::Moment])
+    }
+}
+
+pub fn work_of(r: &FoundationResult) -> ses_calc::work::Work {
+    let mut w = ses_calc::work::Work::of_steps(&r.steps);
+    for (n, t) in w.titles() {
+        if t.starts_with("Service bearing") {
+            w.add_body(&n, bearing_body(&r.strip));
+        } else if t.starts_with("Footing flexure") {
+            w.add_body(&n, strength_body(&r.strip));
+            w.add_body(&n, cantilever_body(&r.strip, false));
+        } else if t.contains("shear") {
+            w.add_body(&n, cantilever_body(&r.strip, true));
+        }
+    }
+    let s = &r.strip;
+    w.key = vec![
+        ("Footing".into(), format!("{} × {} ft", num(s.length_ft), num(s.width_ft))),
+        ("Bearing pressure q".into(), format!("{} psf ({:.0}%)", num(s.q_psf), r.bearing_ratio * 100.0)),
+        ("Mu at the face".into(), format!("{} ft·lb/ft ({:.0}%)", num(s.mu_lb_ft), r.flexure_ratio * 100.0)),
+        ("Vu at d".into(), format!("{} lb/ft ({:.0}%)", num(s.vu_lb), r.shear_ratio * 100.0)),
+    ];
+    w
 }
 
 #[cfg(test)]
@@ -239,5 +399,12 @@ mod tests {
         .unwrap();
         assert!(r.bearing_ratio > 0.0);
         assert!(r.service_load_kips > 30.0);
+        // Every free body closes, and the cantilever's face moment is Mu.
+        assert!(bearing_body(&r.strip).closes(1e-9));
+        assert!(strength_body(&r.strip).closes(1e-9));
+        let c = cantilever_body(&r.strip, false);
+        assert!(c.closes(1e-9));
+        let m = c.stations("m", 50).iter().map(|x| x.m.abs()).fold(0.0, f64::max);
+        assert!((m - r.strip.mu_lb_ft).abs() < 1e-4 * m.max(1.0), "{m} vs {}", r.strip.mu_lb_ft);
     }
 }

@@ -328,7 +328,7 @@ pub async fn edit_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::Edi
     api.put(&format!("{}/{id}", read_profiles()), body).await
 }
 
-// --- a model drawn from prototypes (ADR 0086, 0087) -------------------------
+// --- a model drawn from prototypes (ADR 0086, 0088) -------------------------
 
 /// The prototype library (systems a tool can draw, then connections).
 pub fn protos() -> String {

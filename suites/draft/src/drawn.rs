@@ -100,7 +100,7 @@ pub fn sub_model(model: &Model, root: &ThingId) -> Model {
 /// Points drawn on a plane (as the window hands them: the plane's zero
 /// and axes in the model's frame, the points in plane lengths) as points
 /// on a level's top face, from its corner. `pose` is the level's. Refused
-/// unless the plane is that top face (ADR 0087).
+/// unless the plane is that top face (ADR 0088).
 pub fn on_level(
     pose: &ses_system::Pose,
     plane: &ses_view::DrawPlane,

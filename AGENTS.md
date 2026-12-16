@@ -181,6 +181,10 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  golden case. A new calculator ships with all three; the `NOT_YET` list of
  older ones may only shrink. See
  [ADR 0078](docs/decisions/0078-three-result-levels.md).
+ **Draw forces with `ses_calc::fbd::FreeBody`** (nodes, members, actions;
+ `hold`/`fix`/`cut` add the reactions), never hand-placed arrows: one look on
+ every sheet, forces to scale, numbers in the key, N/V/M diagrams, and every
+ balanced body must close ([ADR 0087](docs/decisions/0087-free-bodies-as-data.md)).
 
 ## Before you finish
 

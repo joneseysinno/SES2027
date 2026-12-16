@@ -16,6 +16,7 @@ pub use ses_wood::diaphragm::{
 };
 
 mod describe;
+pub mod work;
 pub use describe::{schema, views};
 pub use ses_wood::{Grade, Nominal, Species};
 
@@ -139,6 +140,10 @@ impl Method for WoodDiaphragm {
         serde_json::from_value::<WoodDiaphragmInput>(input.clone())
             .map(|i| describe::views(&i))
             .unwrap_or_default()
+    }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 
     /// Input coupling (aj 2026-12-09):

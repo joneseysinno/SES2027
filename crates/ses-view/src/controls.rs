@@ -221,7 +221,7 @@ impl Controls {
     }
 
     /// Hook the grid onto the top face of node `key`, whether or not the
-    /// zero follows picks (ADR 0087: drawing on a level). A tool then
+    /// zero follows picks (ADR 0088: drawing on a level). A tool then
     /// draws on that plane, named after that node, even where the node has
     /// no surface under the cursor. Nothing is picked.
     pub fn hook(&mut self, key: &str) -> bool {
