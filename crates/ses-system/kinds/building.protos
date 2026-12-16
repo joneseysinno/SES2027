@@ -10,6 +10,10 @@
 # A drawn thing's box comes from its values (ADR 0084): `draw-by path`
 # reads `height` and `thickness` (each run is that tall and thick);
 # `draw-by polygon` reads `depth`.
+#
+# A generator may say `flat` (the section lies on its wide face), `at
+# <axis> <value>` (where the first member starts) and `length <value>`
+# (each member's own length) (ADR 0086).
 
 # ---- inner connections, used inside details -------------------------
 
@@ -71,9 +75,18 @@ proto wall/wood-2x6-16
   gen studs $stud member/column/stud
     makes repeat along path every spacing
     size stud
-  gen plates $plate member/plate
+    at up plate
+    length stud_height
+  gen sole $plate member/plate
     makes run along path
     size stud
+    flat
+  gen top $plate member/plate
+    makes repeat along up every plate
+    size stud
+    runs along
+    flat
+    at up height - top_plates * plate
   gen skin $sheathing plate/sheathing
     makes run along path
     size sheathing

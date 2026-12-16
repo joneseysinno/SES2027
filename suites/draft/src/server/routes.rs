@@ -36,6 +36,11 @@ pub fn router(service: Arc<DraftService>) -> Router {
             "/library/{id}",
             axum::routing::put(save_library_item).delete(delete_library_item),
         )
+        .route("/protos", get(list_protos))
+        .route("/projects/{id}/drawn", get(drawn))
+        .route("/projects/{id}/drawn/levels", post(add_level))
+        .route("/projects/{id}/drawn/draw", post(draw))
+        .route("/projects/{id}/drawn/scene", get(drawn_scene))
         .route("/projects/{id}/tree", get(get_tree).put(save_tree))
         .route("/projects/{id}/building", post(edit_building))
         .route("/projects/{id}/building/scene", get(building_scene))
@@ -222,6 +227,44 @@ async fn scan_scene(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<ses_view::Scene>, SesError> {
     blocking(s, move |svc| svc.scan_scene(&p, id)).await
+}
+
+async fn list_protos(State(s): S) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.protos()).await
+}
+
+async fn drawn(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.drawn_model(&p, project)).await
+}
+
+async fn add_level(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<NewLevel>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.add_level(&p, project, body)).await
+}
+
+async fn draw(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<DrawRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.draw(&p, project, body)).await
+}
+
+async fn drawn_scene(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<ses_view::Scene>, SesError> {
+    blocking(s, move |svc| svc.drawn_scene(&p, project)).await
 }
 
 async fn starters(State(s): S) -> Json<Vec<StarterDto>> {

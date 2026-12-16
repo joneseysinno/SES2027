@@ -954,6 +954,19 @@ fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<
 }
 
 pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::ThingId, library: &ses_system::Library) -> Scene {
+    from_things_with(name, model, root, library, &BTreeMap::new())
+}
+
+/// [`from_things`], with the members a thing's prototype lays out
+/// (ADR 0086), by thing id: such a thing is drawn as its members (studs,
+/// plates, joists), each a box in the thing's own frame, not as one block.
+pub fn from_things_with(
+    name: &str,
+    model: &ses_system::Model,
+    root: &ses_system::ThingId,
+    library: &ses_system::Library,
+    members: &BTreeMap<String, Vec<ses_system::Made>>,
+) -> Scene {
     let solved = ses_system::solve(model, library);
     let mut nodes = Vec::new();
     let mut about = Vec::new();
@@ -989,6 +1002,7 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
             "wall" => Tone::Wall,
             "roof" => Tone::Roof,
             "floor" | "member" => Tone::Wood,
+            "level" => Tone::Finish,
             "void" | "filler" => Tone::Finish,
             _ => Tone::Other,
         };
@@ -1001,6 +1015,14 @@ pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::Thi
             let mut h = half;
             h[k] = Length::from_quanta(PANE_Q);
             vec![Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
+        } else if let Some(made) = members.get(t.id.as_str()).filter(|m| !m.is_empty()) {
+            made.iter()
+                .map(|m| {
+                    let h = m.body.sizes().map(|s| Length::from_quanta(s.quanta() / 2));
+                    let c = [0, 1, 2].map(|k| Length::from_quanta(m.at[k].quanta() + h[k].quanta()));
+                    Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(c[0], c[1], c[2])))
+                })
+                .collect()
         } else if let Some(members) = member_pieces(&t.props, half) {
             members
         } else {

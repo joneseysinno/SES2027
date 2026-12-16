@@ -214,7 +214,14 @@ fn items_of(p: &Prototype) -> Vec<Item> {
             GEN,
             x.name.clone(),
             x.rule.text(),
-            vec![x.role.clone(), x.size.clone(), x.runs.clone()],
+            vec![
+                x.role.clone(),
+                x.size.clone(),
+                x.runs.clone(),
+                if x.flat { "flat".into() } else { String::new() },
+                x.at.clone(),
+                x.length.clone(),
+            ],
             vec![(kinds::ITEM_IS, "kind", kind_node(x.kind.as_str()))],
         );
     }
@@ -494,6 +501,9 @@ pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototy
                 rule: Rule::parse(&r.text).map_err(invalid)?,
                 size: r.more.get(1).cloned().unwrap_or_default(),
                 runs: r.more.get(2).cloned().unwrap_or_default(),
+                flat: r.more.get(3).is_some_and(|f| f == "flat"),
+                at: r.more.get(4).cloned().unwrap_or_default(),
+                length: r.more.get(5).cloned().unwrap_or_default(),
             }),
             USE => {
                 let to = links

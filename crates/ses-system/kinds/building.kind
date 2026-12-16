@@ -252,6 +252,23 @@ kind roof
   face front
   face back
 
+# A drawn model (ADR 0086): it holds the levels and what is drawn on them.
+kind model
+  name Model
+  level system
+  is thing
+  face top
+  face bottom
+
+# A level of a drawn model: a thin datum whose top face is at its
+# elevation. Walls and floors are drawn on that face.
+kind level
+  name Level
+  level system
+  is thing
+  face top
+  face bottom
+
 # What was read off a drawing set (ADR 0051): it holds the floors, walls,
 # openings and footings a person confirmed, each placed by dimensions from
 # the floor it stands on.
