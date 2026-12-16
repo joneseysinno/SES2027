@@ -2093,3 +2093,96 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
     let wall_node = scene.nodes.iter().find(|n| n.key == drawn[0].id).unwrap();
     assert_eq!(wall_node.pieces.len(), drawn[0].members);
 }
+
+/// ADR 0089: where a drawn floor sits on drawn walls, each wall's top
+/// meets the floor's edge; the floor-to-wall-top detail (and its
+/// variation) is offered there, and connecting marks the junction joined.
+#[test]
+fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
+        d = w
+            .draft
+            .add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el })
+            .unwrap();
+    }
+    let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    let draw = |rev: u64, proto: &str, level: &str, outline: bool, points: Vec<[f64; 2]>| {
+        w.draft
+            .draw(
+                &dft,
+                project,
+                DrawRequest { revision: rev, proto: proto.into(), level: level.into(), outline, points, plane: None },
+            )
+            .unwrap()
+    };
+    let d = draw(d.revision, "wall/wood-2x6-16", &l1, false, vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0]]);
+    // Walls alone: the corner, where one wall's end meets the next one's
+    // start, offers the general details (nailing, clips).
+    assert_eq!(d.junctions.len(), 1, "{:?}", d.junctions);
+    let corner = &d.junctions[0];
+    let mut ports = [corner.a_port.as_str(), corner.b_port.as_str()];
+    ports.sort();
+    assert_eq!(ports, ["end", "start"]);
+    assert_eq!([corner.at_in[0], corner.at_in[1]], [288.0, 0.0]);
+    assert!(corner.details.iter().any(|x| x.proto == "connection/nailing"));
+    let d = draw(
+        d.revision,
+        "floor/wood-diaphragm",
+        &l2,
+        true,
+        vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]],
+    );
+    let floor = d.things.iter().find(|t| t.on.as_deref() == Some(l2.as_str())).unwrap().id.clone();
+    let at_floor: Vec<_> = d.junctions.iter().filter(|j| j.a == floor || j.b == floor).collect();
+    assert_eq!(at_floor.len(), 2, "one junction per wall: {:#?}", d.junctions);
+    for j in &at_floor {
+        let ports = [j.a_port.as_str(), j.b_port.as_str()];
+        assert!(ports.contains(&"edge") && ports.contains(&"top"), "{j:?}");
+        let offered: Vec<_> = j.details.iter().map(|x| x.proto.as_str()).collect();
+        assert!(offered.contains(&"connection/floor-to-wall-top"), "{offered:?}");
+        assert!(offered.contains(&"connection/floor-to-wall-top-ltp4"), "{offered:?}");
+        assert!(j.connected.is_none());
+        // Up at the wall's top.
+        assert!((j.at_in[2] - 109.125).abs() < 1.5, "{:?}", j.at_in);
+    }
+    let j = at_floor[0].clone();
+    let joined = w
+        .draft
+        .connect(
+            &dft,
+            project,
+            ConnectRequest {
+                revision: d.revision,
+                detail: "connection/floor-to-wall-top".into(),
+                a: j.a.clone(),
+                a_port: j.a_port.clone(),
+                b: j.b.clone(),
+                b_port: j.b_port.clone(),
+            },
+        )
+        .unwrap();
+    let now: Vec<_> = joined.junctions.iter().filter(|x| x.connected.is_some()).collect();
+    assert_eq!(now.len(), 1);
+    assert_eq!(now[0].connected.as_ref().unwrap().proto.as_deref(), Some("connection/floor-to-wall-top"));
+    // The connection is not drawn as a thing of its own on a level.
+    assert!(joined.things.iter().all(|t| t.on.as_deref() != Some(l1.as_str()) || t.proto.as_deref() != Some("connection/floor-to-wall-top")));
+    // Twice is refused.
+    let again = w.draft.connect(
+        &dft,
+        project,
+        ConnectRequest {
+            revision: joined.revision,
+            detail: "connection/floor-to-wall-top".into(),
+            a: j.a,
+            a_port: j.a_port,
+            b: j.b,
+            b_port: j.b_port,
+        },
+    );
+    assert!(again.is_err());
+}
