@@ -326,6 +326,8 @@ finds each covers (`scan::notes`).
 | A prototype changed | `protos::out_of_date`, then `protos::update_pin` |
 | Keep a project tweak | `protos::save_as_variation` (a prototype `from` the original, holding only the tweak) |
 | Which details fit two ports | `Protos::connections_for(kinds, a, b)` |
+| Draw things from a prototype | `protos::draw` with `Gesture::Path` (one thing per run) or `Gesture::Outline` (a prism), on a face of a level (ADR 0084) |
+| The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 
 Rules: a relationship never has parts; a connection may. A variation holds

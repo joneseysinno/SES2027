@@ -13,7 +13,7 @@ pub(crate) struct ThingRec {
     level: String,
     #[n(2)]
     name: String,
-    /// The box, in quanta. The model has one body shape.
+    /// The box round the body, in quanta.
     #[n(3)]
     x: i64,
     #[n(4)]
@@ -25,6 +25,26 @@ pub(crate) struct ThingRec {
     /// Empty when the thing plays no role.
     #[n(7)]
     plays: String,
+    /// What fills the box when it is not a plain box. Absent for a box, so
+    /// a box saved before bodies had shapes reads back unchanged.
+    #[n(8)]
+    shape: Option<ShapeRec>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, minicbor::Encode, minicbor::Decode)]
+struct ShapeRec {
+    /// 1 a named section, 2 a prism.
+    #[n(0)]
+    what: u8,
+    /// A section's name.
+    #[n(1)]
+    name: String,
+    /// A section's axis (0 x, 1 y, 2 z).
+    #[n(2)]
+    along: u8,
+    /// A prism's corners, x then y, in quanta.
+    #[n(3)]
+    outline: Vec<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, minicbor::Encode, minicbor::Decode)]
@@ -54,6 +74,24 @@ impl ThingRec {
                 })
                 .collect(),
             plays: thing.plays.clone().unwrap_or_default(),
+            shape: match &thing.body {
+                Body::Box { .. } => None,
+                Body::Section { shape, along, .. } => Some(ShapeRec {
+                    what: 1,
+                    name: shape.clone(),
+                    along: *along,
+                    outline: Vec::new(),
+                }),
+                Body::Prism { outline, .. } => Some(ShapeRec {
+                    what: 2,
+                    name: String::new(),
+                    along: 2,
+                    outline: outline
+                        .iter()
+                        .flat_map(|[a, b]| [a.quanta(), b.quanta()])
+                        .collect(),
+                }),
+            },
         }
     }
 
@@ -66,13 +104,47 @@ impl ThingRec {
                 return Err(format!("{id} repeats a property"));
             }
         }
-        let mut thing = Thing::new(id, KindRef::new(self.kind), level);
+        let mut thing = Thing::new(id.clone(), KindRef::new(self.kind), level);
         thing.name = self.name;
-        thing.body = Body::new_box(
-            Length::from_quanta(self.x),
-            Length::from_quanta(self.y),
-            Length::from_quanta(self.z),
-        );
+        let [x, y, z] = [self.x, self.y, self.z].map(Length::from_quanta);
+        thing.body = match self.shape {
+            None => Body::new_box(x, y, z),
+            Some(ShapeRec {
+                what: 1,
+                name,
+                along,
+                ..
+            }) => {
+                let s = [x, y, z];
+                let (w, d) = match along {
+                    0 => (s[1], s[2]),
+                    1 => (s[0], s[2]),
+                    _ => (s[0], s[1]),
+                };
+                Body::Section {
+                    shape: name,
+                    w,
+                    d,
+                    length: s[along.min(2) as usize],
+                    along,
+                }
+            }
+            Some(ShapeRec {
+                what: 2, outline, ..
+            }) => Body::Prism {
+                outline: outline
+                    .chunks(2)
+                    .map(|c| {
+                        [
+                            Length::from_quanta(c[0]),
+                            Length::from_quanta(*c.get(1).unwrap_or(&0)),
+                        ]
+                    })
+                    .collect(),
+                depth: z,
+            },
+            Some(_) => return Err(format!("{id} has a body this version cannot read")),
+        };
         thing.props = props;
         thing.plays = if self.plays.is_empty() {
             None

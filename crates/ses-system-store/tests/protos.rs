@@ -7,8 +7,8 @@ use ses_ports::{Graph, NodeRef, Op, Principal, SesError, spaces};
 use ses_system::{Level, ProtoRef, Source, Thing, ThingId, builtin_protos};
 use ses_system_store::Store;
 use ses_system_store::protos::{
-    End, connect, connections_at, instantiate, load_proto, load_protos, made_from, out_of_date,
-    overrides, save_as_variation, save_proto, seed, set_values, update_pin, values,
+    End, Gesture, connect, connections_at, draw, instantiate, load_proto, load_protos, made_from,
+    out_of_date, overrides, save_as_variation, save_proto, seed, set_values, update_pin, values,
 };
 
 fn p(id: &str) -> ProtoRef {
@@ -365,4 +365,79 @@ fn a_tweak_on_a_project_saves_to_the_library_as_a_variation() {
     assert_eq!(var.from, Some(p("wall/wood-2x6-16")));
     assert_eq!(var.params.len(), 1);
     assert!(!var.checked);
+}
+
+#[test]
+fn a_path_drawn_on_a_level_makes_placed_runs_and_an_outline_a_prism() {
+    use ses_units::Length;
+    let w = world();
+    let store = Store::new(&w.graph);
+    seed(&w.graph).unwrap();
+    // The level they are drawn on: a foundation 40 x 30 ft.
+    let mut base = Thing::new("new:base", "foundation", Level::System);
+    base.body = ses_system::Body::new_box(Length::feet(40), Length::feet(30), Length::feet(1));
+    let saved = store
+        .save(
+            &w.who,
+            w.project,
+            0,
+            Some(&ThingId::new("new:base")),
+            &ses_system::Model { things: vec![base] },
+            &[],
+        )
+        .unwrap();
+    let level = saved.root.clone().unwrap();
+    let ft = |n| Length::feet(n);
+    let (rev, walls) = draw(
+        &store,
+        &w.graph,
+        &w.who,
+        w.project,
+        saved.revision,
+        &p("wall/wood-2x6-16"),
+        &level,
+        "top",
+        None,
+        &Gesture::Path(vec![[ft(0), ft(0)], [ft(24), ft(0)], [ft(24), ft(16)]]),
+    )
+    .unwrap();
+    assert_eq!(walls.len(), 2);
+    for t in &walls {
+        let node: NodeRef = t.as_str().parse().unwrap();
+        assert_eq!(
+            made_from(&w.graph, node).unwrap().unwrap().proto,
+            p("wall/wood-2x6-16")
+        );
+    }
+    let (_, floors) = draw(
+        &store,
+        &w.graph,
+        &w.who,
+        w.project,
+        rev,
+        &p("floor/wood-diaphragm"),
+        &level,
+        "top",
+        None,
+        &Gesture::Outline(vec![
+            [ft(0), ft(0)],
+            [ft(24), ft(0)],
+            [ft(24), ft(16)],
+            [ft(0), ft(16)],
+        ]),
+    )
+    .unwrap();
+    let back = store.load(&w.who, w.project).unwrap();
+    let kinds = ses_system::load(&w.graph).unwrap();
+    let solved = ses_system::solve(&back.model, &kinds);
+    assert!(solved.flags.is_empty(), "{:?}", solved.flags);
+    let i = back.model.index(&walls[1]).unwrap();
+    let floor = back.model.get(&floors[0]).unwrap();
+    assert!(matches!(floor.body, ses_system::Body::Prism { .. }));
+    assert_eq!(floor.body.sizes()[0], ft(24));
+    // The second run starts at the corner, turned a quarter, a foot up
+    // (on the level's top).
+    let q = |l: Length| l.quanta();
+    assert_eq!(solved.poses[i].pos, [q(ft(24)), 0, q(ft(1))]);
+    assert_eq!(solved.bodies[i].sizes()[0], ft(16));
 }

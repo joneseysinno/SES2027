@@ -18,6 +18,7 @@
 //!   gen <name> <$role> <kind>
 //!     makes <rule>                 # once | repeat along <path> every <value>
 //!     size <value>                 #   | run along <path> | at each <feature>
+//!     runs <up | across | along>     # which way each member runs
 //!   use <$name> <prototype id>
 //!     set <value name> <value>
 //!     end <$join> <$other or $other.port>
@@ -154,15 +155,21 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                     kind: KindRef::new(kind),
                     rule: Rule::Once,
                     size: String::new(),
+                    runs: String::new(),
                 });
                 last = Last::Gen;
             }
-            "makes" | "size" if last == Last::Gen => {
+            "makes" | "size" | "runs" if last == Last::Gen => {
                 let g = p.gens.last_mut().expect("a generator");
-                if key == "makes" {
-                    g.rule = Rule::parse(rest).map_err(|e| format!("line {at}: {e}"))?;
-                } else {
-                    g.size = rest.to_string();
+                match key {
+                    "makes" => g.rule = Rule::parse(rest).map_err(|e| format!("line {at}: {e}"))?,
+                    "size" => g.size = rest.to_string(),
+                    _ => {
+                        if crate::layout::axis_of(rest).is_none() {
+                            return Err(format!("line {at}: runs takes up, across or along"));
+                        }
+                        g.runs = rest.to_string();
+                    }
                 }
             }
             "use" => {
