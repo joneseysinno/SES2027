@@ -32,6 +32,7 @@ pub mod readout;
 pub mod scene;
 pub mod sixdof;
 pub mod snap;
+pub mod underlay;
 
 pub use camera::{Camera, Projection, Ray};
 pub use controls::{Button, Controls, Mods};

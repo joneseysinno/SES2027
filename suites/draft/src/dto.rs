@@ -345,6 +345,23 @@ pub struct DrawnDto {
     pub undo: usize,
     #[serde(default)]
     pub redo: usize,
+    /// What the last edit has to say (a proposal's misses, ADR 0096).
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+/// Propose a drawing set into the drawn model (ADR 0096).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProposeRequest {
+    pub revision: u64,
+    pub scan: ses_ports::NodeRef,
+}
+
+/// Say a proposed thing is right (`right`) or not there.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CheckProposedRequest {
+    pub revision: u64,
+    pub right: bool,
 }
 
 /// Two drawn things whose ports touch, the details in the library whose
@@ -513,6 +530,12 @@ pub struct DrawnThingDto {
     /// Points the window can drag (ADR 0095).
     #[serde(default)]
     pub handles: Vec<HandleDto>,
+    /// Proposed from a drawing set and not checked yet (ADR 0096):
+    /// `unchecked` or `checked`, with the set and the find's key.
+    #[serde(default)]
+    pub proposed: Option<String>,
+    #[serde(default)]
+    pub proposed_from: Option<String>,
 }
 
 /// A point on a drawn thing that can be dragged on its level (ADR 0095):

@@ -52,6 +52,9 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
         .route("/projects/{id}/drawn/things/{thing}/handle", post(drag_handle))
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
+        .route("/projects/{id}/drawn/propose", post(propose_scan))
+        .route("/projects/{id}/drawn/underlay", get(drawn_underlay))
+        .route("/projects/{id}/drawn/things/{thing}/check", post(check_proposed))
         .route("/projects/{id}/drawn/redo", post(drawn_redo))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
         .route("/projects/{id}/drawn/sheet.pdf", get(drawn_sheet_pdf))
@@ -392,6 +395,32 @@ async fn drag_handle(
     Json(body): Json<DragRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.drag_handle(&p, project, &thing, body)).await
+}
+
+async fn propose_scan(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProposeRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.propose_scan(&p, project, body)).await
+}
+
+async fn check_proposed(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<CheckProposedRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.check_proposed(&p, project, &thing, body.right, body.revision)).await
+}
+
+async fn drawn_underlay(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<Json<Vec<[f64; 6]>>, SesError> {
+    blocking(s, move |svc| svc.drawn_underlay(&p, project)).await
 }
 
 async fn drawn_undo(

@@ -160,6 +160,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         Source::Drawn => client::drawn_scene(project()),
     });
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
+    // The plans' lines under the levels they were proposed on (ADR 0096).
+    let mut underlay = use_get::<Vec<[f64; 6]>>(move || client::drawn_underlay(project()));
     let mut protos = use_get::<Vec<ProtoDto>>(client::protos);
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
@@ -222,6 +224,20 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             let text = serde_json::to_string(&handles).unwrap_or_else(|_| "[]".into());
             let lit = serde_json::to_string(&text).unwrap_or_default();
             document::eval(&win_js(&format!("set_handles({lit})")));
+        }
+    });
+
+    use_effect(move || {
+        let running = status() == Status::Running;
+        let on = source() == Source::Drawn;
+        let lines: Vec<[f64; 6]> = match (&*underlay.read(), on) {
+            (Some(Ok(v)), true) => v.clone(),
+            _ => Vec::new(),
+        };
+        if running {
+            let text = serde_json::to_string(&lines).unwrap_or_else(|_| "[]".into());
+            let lit = serde_json::to_string(&text).unwrap_or_default();
+            document::eval(&win_js(&format!("set_underlay({lit})")));
         }
     });
 
@@ -462,6 +478,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                         }
                                         drawn.restart();
                                         scene.restart();
+                                        underlay.restart();
                                         continue;
                                     }
                                     match draw_request(&m, drawing.peek().clone(), rev) {
@@ -607,8 +624,13 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                         drawn.restart();
                         protos.restart();
                         scene.restart();
+                        underlay.restart();
                     },
                     picked: picked(),
+                    sets: match &*takeoffs.read() {
+                        Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
+                        _ => Vec::new(),
+                    },
                 }
             }
         }

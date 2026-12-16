@@ -2445,3 +2445,113 @@ fn a_drawn_walls_end_handle_stretches_it_and_its_middle_moves_it() {
     // Past the other end is refused.
     assert!(w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: s }).is_err());
 }
+
+#[test]
+fn a_drawing_set_is_proposed_into_the_drawn_model_and_checked_there() {
+    use crate::scan::Status;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let v = &scan.views[0];
+    let walls: Vec<_> = v.finds.iter().filter(|f| f.proposed == "wall").collect();
+    assert!(!walls.is_empty());
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    assert!(d.notes[0].starts_with("Proposed"), "{:?}", d.notes);
+    assert_eq!(d.levels.len(), 1);
+    assert_eq!(d.undo, 1, "one undo step for the whole proposal");
+    let proposed: Vec<_> = d.things.iter().filter(|t| t.proposed.as_deref() == Some("unchecked")).collect();
+    let n_walls = proposed.iter().filter(|t| t.kind == "wall").count();
+    assert!(n_walls >= 1, "{:?} {:?}", d.things.iter().map(|t| (&t.kind, &t.proposed)).collect::<Vec<_>>(), d.notes);
+    assert!(proposed.iter().any(|t| t.kind == "floor"), "{:?}", d.notes);
+    assert!(proposed.iter().all(|t| t.proposed_from.as_deref().is_some_and(|f| f.starts_with("Sample set "))));
+    // Each wall sits centred on the line read: its run's middle handle is
+    // the find's middle, shifted the same for every wall.
+    let mut shift: Option<[f64; 2]> = None;
+    for t in d.things.iter().filter(|t| t.kind == "wall") {
+        let key = t.proposed_from.as_deref().unwrap().trim_start_matches("Sample set ");
+        let f = v.finds.iter().find(|f| f.key == key).unwrap();
+        let crate::scan::FindShape::Line { a, b, .. } = f.shape else { panic!() };
+        let mid = [(a[0] + b[0]) * 6.0, (a[1] + b[1]) * 6.0];
+        let m = t.handles.iter().find(|h| h.name == "move").unwrap().at_in;
+        let s = [m[0] - mid[0], m[1] - mid[1]];
+        match shift {
+            None => shift = Some(s),
+            Some(s0) => assert!((s[0] - s0[0]).abs() < 0.07 && (s[1] - s0[1]).abs() < 0.07, "{key}: {s:?} vs {s0:?}"),
+        }
+    }
+    // The plan's lines lie on the level, around the walls.
+    let under = w.draft.drawn_underlay(&dft, project).unwrap();
+    assert_eq!(under.len(), v.lines.len());
+    let top = d.levels[0].elevation_in;
+    assert!(under.iter().all(|l| (l[2] - top).abs() < 1e-6 && (l[5] - top).abs() < 1e-6), "on the level's top");
+    if let (Some(s), Some(f)) = (shift, v.finds.iter().find(|f| f.key == "W1")) {
+        // The find's own line, as the reader read it from those lines, maps
+        // with the same shift as the walls.
+        let crate::scan::FindShape::Line { a, .. } = f.shape else { panic!() };
+        let near = under.iter().any(|l| ((l[0] - a[0] * 12.0 - s[0]).abs() < 12.0 && (l[1] - a[1] * 12.0 - s[1]).abs() < 12.0));
+        assert!(near, "a plan line within a foot of W1's start");
+    }
+    let n = d.things.len();
+    if std::env::var("SES_PROPOSE_DUMP").is_ok() {
+        eprintln!("{:#?}\n{:?}", d.notes, d.things.iter().map(|t| (&t.kind, &t.proto, &t.proposed_from, t.members)).collect::<Vec<_>>());
+    }
+
+    // Proposing again adds nothing.
+    let d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    assert_eq!(d.things.len(), n);
+    assert_eq!(d.levels.len(), 1);
+
+    // Check one wall right, another not there: the review says so too.
+    let wall_ids: Vec<String> = d.things.iter().filter(|t| t.kind == "wall").map(|t| t.id.clone()).collect();
+    let d = w.draft.check_proposed(&dft, project, &wall_ids[0], true, d.revision).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall_ids[0]).unwrap().proposed.as_deref(), Some("checked"));
+    if wall_ids.len() > 1 {
+        let d2 = w.draft.check_proposed(&dft, project, &wall_ids[1], false, d.revision).unwrap();
+        assert!(d2.things.iter().all(|t| t.id != wall_ids[1]));
+        let review = w.draft.get_review(&dft, scan.summary.id).unwrap().review;
+        assert!(review.finds.iter().any(|f| f.status == Status::Rejected));
+        assert!(review.finds.iter().any(|f| f.status == Status::Confirmed));
+        // Undo puts the wall back (the review keeps what was said).
+        let d3 = w.draft.undo(&dft, project).unwrap();
+        assert!(d3.things.iter().any(|t| t.id == wall_ids[1]));
+        // And proposing again takes it out, since its find is rejected.
+        let d4 = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d3.revision, scan: scan.summary.id }).unwrap();
+        assert!(d4.things.iter().all(|t| t.id != wall_ids[1]));
+    }
+}
+
+#[test]
+fn the_prototype_people_chose_for_finds_is_proposed_next_time() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "First", &pdf).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let mut d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    // This office frames these walls 2x4: change each and check it.
+    let walls: Vec<(String, String)> = d.things.iter().filter(|t| t.kind == "wall").map(|t| (t.id.clone(), t.proto.clone().unwrap())).collect();
+    assert!(walls.iter().filter(|(_, p)| p == "wall/wood-2x6-16").count() >= 3);
+    for (id, proto) in &walls {
+        if proto != "wall/wood-2x4-16" {
+            d = w.draft.change_thing_proto(&dft, project, id, ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x4-16".into() }).unwrap();
+        }
+        d = w.draft.check_proposed(&dft, project, id, true, d.revision).unwrap();
+    }
+    // The same plan read again: its walls are proposed 2x4 now.
+    let again = w.draft.create_scan(&dft, project, "Second", &pdf).unwrap();
+    let d2 = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: again.summary.id }).unwrap();
+    let protos: Vec<&str> = d2
+        .things
+        .iter()
+        .filter(|t| t.kind == "wall" && t.proposed_from.as_deref().is_some_and(|f| f.starts_with("Second ")))
+        .filter_map(|t| t.proto.as_deref())
+        .collect();
+    assert_eq!(protos.len(), walls.len());
+    assert!(protos.iter().all(|p| *p == "wall/wood-2x4-16"), "{protos:?} {:?}", d2.notes);
+    assert!(d2.notes.iter().any(|n| n.contains("as before")), "{:?}", d2.notes);
+}

@@ -1049,6 +1049,7 @@ pub fn from_things_with(
             vec![Piece::add(Prim::Box { half }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
         };
         let frame = frame_of(i);
+        let unchecked = t.props.get("proposed").is_some_and(|v| v == "unchecked");
         // A wall: each opening in it cut right through, so it reads as a
         // wall with its windows and doors from across the room; it opens
         // (to glass, in the nodes view) only up close.
@@ -1078,15 +1079,20 @@ pub fn from_things_with(
         }
         nodes.push(Node {
             key: t.id.as_str().to_string(),
-            label: if t.name.is_empty() { t.id.as_str().to_string() } else { t.name.clone() },
+            label: {
+                let name = if t.name.is_empty() { t.id.as_str().to_string() } else { t.name.clone() };
+                // Proposed from a drawing set and not checked (ADR 0096).
+                if unchecked { format!("{name} (proposed)") } else { name }
+            },
             level,
-            tone,
+            // Pale until a person checks it.
+            tone: if unchecked { Tone::Finish } else { tone },
             parent,
             frame: frame.unwrap_or(Frame::IDENTITY),
             pieces,
         });
         let mut facts: Vec<(String, String)> = vec![("kind".into(), kind.to_string())];
-        for k in ["scan.key", "scan.sheet", "bearing", "shear", "line", "head_ft", "sill_ft", "elev_ft", "pitch", "spacing_in", "depth_in", "what"] {
+        for k in ["proposed", "proposed.from", "scan.key", "scan.sheet", "bearing", "shear", "line", "head_ft", "sill_ft", "elev_ft", "pitch", "spacing_in", "depth_in", "what"] {
             if let Some(v) = t.props.get(k) {
                 facts.push((k.into(), v.clone()));
             }

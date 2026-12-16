@@ -92,6 +92,8 @@ pub struct Controls {
     /// Points the host says can be dragged, and the one held (ADR 0095).
     pub handles: Vec<crate::handles::Handle>,
     pub grab: Option<crate::handles::Grab>,
+    /// Lines laid under the scene (ADR 0096).
+    pub underlay: Vec<crate::make::Seg>,
 }
 
 impl Controls {
@@ -115,6 +117,7 @@ impl Controls {
             drag: None,
             handles: Vec::new(),
             grab: None,
+            underlay: Vec::new(),
         }
     }
 

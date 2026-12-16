@@ -40,7 +40,7 @@ fn bad(message: impl Into<String>) -> SesError {
 }
 
 impl DraftService {
-    fn kind_library(&self) -> ses_system::Library {
+    pub(super) fn kind_library(&self) -> ses_system::Library {
         ses_system::load(self.graph.as_ref())
             .ok()
             .filter(|l| !l.kinds.is_empty())
@@ -79,7 +79,7 @@ impl DraftService {
         Ok(out)
     }
 
-    fn model_id(saved: &Saved) -> Option<ThingId> {
+    pub(super) fn model_id(saved: &Saved) -> Option<ThingId> {
         saved
             .model
             .things
@@ -140,6 +140,8 @@ impl DraftService {
                 members: count,
                 flags,
                 handles: Self::handles_at(&sub, &solved, i),
+                proposed: t.props.get(super::propose::PROPOSED).cloned(),
+                proposed_from: t.props.get(super::propose::FROM).cloned(),
             });
         }
         let junctions = self.junctions_of(&sub)?;
@@ -436,58 +438,63 @@ impl DraftService {
         body: NewLevel,
     ) -> SesResult<DrawnDto> {
         self.journaled(p, project, || {
-            self.edit_access(p, project)?;
-            let name = body.name.trim();
-            if name.is_empty() {
-                return Err(bad("A level needs a name"));
-            }
-            if !body.elevation_in.is_finite() {
-                return Err(bad("A level's elevation must be a number"));
-            }
-            let saved = self.system().load(p, project)?;
-            if saved.revision != body.revision {
-                return Err(SesError::Conflict(format!(
-                    "The model changed since you opened it (revision {} is newer than {}). Reload.",
-                    saved.revision, body.revision
-                )));
-            }
-            let mut model = saved.model.clone();
-            let mut root = saved.root.clone();
-            if root.is_none() {
-                let mut top = Thing::new("new:project", PROJECT_ROOT, Level::System);
-                top.body = ses_system::Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO);
-                model.things.push(top);
-                root = Some(ThingId::new("new:project"));
-            }
             let size = Length::feet(LEVEL_FT);
-            let holder = match Self::model_id(&saved) {
-                Some(id) => id,
-                None => {
-                    let id = ThingId::new("new:model");
-                    model
-                        .things
-                        .push(drawn::model_thing(id.clone(), root.clone(), size, size));
-                    id
-                }
-            };
-            model.things.push(drawn::level_thing(
-                ThingId::new("new:level"),
-                &holder,
-                name,
-                Length::from_in_f64(body.elevation_in),
-                size,
-                size,
-            ));
-            let done = self.system().save(
-                p,
-                project,
-                saved.revision,
-                root.as_ref(),
-                &model,
-                &saved.flows,
-            )?;
-            self.drawn_of(&done)
+            self.add_level_sized(p, project, body, size, size)
         })
+    }
+
+    /// Add a level `x` by `y` (not journaled: the caller's edit is).
+    pub(super) fn add_level_sized(&self, p: &Principal, project: NodeRef, body: NewLevel, x: Length, y: Length) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let name = body.name.trim();
+        if name.is_empty() {
+            return Err(bad("A level needs a name"));
+        }
+        if !body.elevation_in.is_finite() {
+            return Err(bad("A level's elevation must be a number"));
+        }
+        let saved = self.system().load(p, project)?;
+        if saved.revision != body.revision {
+            return Err(SesError::Conflict(format!(
+                "The model changed since you opened it (revision {} is newer than {}). Reload.",
+                saved.revision, body.revision
+            )));
+        }
+        let mut model = saved.model.clone();
+        let mut root = saved.root.clone();
+        if root.is_none() {
+            let mut top = Thing::new("new:project", PROJECT_ROOT, Level::System);
+            top.body = ses_system::Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO);
+            model.things.push(top);
+            root = Some(ThingId::new("new:project"));
+        }
+        let holder = match Self::model_id(&saved) {
+            Some(id) => id,
+            None => {
+                let id = ThingId::new("new:model");
+                model
+                    .things
+                    .push(drawn::model_thing(id.clone(), root.clone(), x, y));
+                id
+            }
+        };
+        model.things.push(drawn::level_thing(
+            ThingId::new("new:level"),
+            &holder,
+            name,
+            Length::from_in_f64(body.elevation_in),
+            x,
+            y,
+        ));
+        let done = self.system().save(
+            p,
+            project,
+            saved.revision,
+            root.as_ref(),
+            &model,
+            &saved.flows,
+        )?;
+        self.drawn_of(&done)
     }
 
     /// Draw with a prototype on a level.
@@ -1001,40 +1008,43 @@ impl DraftService {
     /// Take a drawn thing out of the model, with what is inside it and
     /// every connection that joins it to something.
     pub fn delete_thing(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
-        self.journaled(p, project, || {
-            self.edit_access(p, project)?;
-            let graph = self.graph.as_ref();
-            let saved = self.system().load(p, project)?;
-            if saved.revision != revision {
-                return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
+        self.journaled(p, project, || self.delete_thing_now(p, project, thing, revision))
+    }
+
+    /// Delete without journaling (the caller's edit is).
+    pub(super) fn delete_thing_now(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let graph = self.graph.as_ref();
+        let saved = self.system().load(p, project)?;
+        if saved.revision != revision {
+            return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
+        }
+        let id = ThingId::new(thing);
+        let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+        if matches!(t.kind.as_str(), MODEL | LEVEL) {
+            return Err(bad("Levels and the model itself are not deleted here"));
+        }
+        let mut gone: Vec<ThingId> = vec![id.clone()];
+        if let Ok(node) = thing.parse::<NodeRef>() {
+            for j in protos::connections_at(graph, node)? {
+                gone.push(ThingId::new(j.conn.to_string()));
             }
-            let id = ThingId::new(thing);
-            let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
-            if matches!(t.kind.as_str(), MODEL | LEVEL) {
-                return Err(bad("Levels and the model itself are not deleted here"));
-            }
-            let mut gone: Vec<ThingId> = vec![id.clone()];
-            if let Ok(node) = thing.parse::<NodeRef>() {
-                for j in protos::connections_at(graph, node)? {
-                    gone.push(ThingId::new(j.conn.to_string()));
+        }
+        // And everything inside what goes.
+        let mut k = 0;
+        while k < gone.len() {
+            let parent = gone[k].clone();
+            for c in saved.model.things.iter().filter(|c| c.parent.as_ref() == Some(&parent)) {
+                if !gone.contains(&c.id) {
+                    gone.push(c.id.clone());
                 }
             }
-            // And everything inside what goes.
-            let mut k = 0;
-            while k < gone.len() {
-                let parent = gone[k].clone();
-                for c in saved.model.things.iter().filter(|c| c.parent.as_ref() == Some(&parent)) {
-                    if !gone.contains(&c.id) {
-                        gone.push(c.id.clone());
-                    }
-                }
-                k += 1;
-            }
-            let mut model = saved.model.clone();
-            model.things.retain(|t| !gone.contains(&t.id));
-            let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
-            self.drawn_of(&done)
-        })
+            k += 1;
+        }
+        let mut model = saved.model.clone();
+        model.things.retain(|t| !gone.contains(&t.id));
+        let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        self.drawn_of(&done)
     }
 
     /// Make a variation of library prototype `of` holding only the

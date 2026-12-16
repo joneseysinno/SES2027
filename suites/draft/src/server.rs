@@ -4,6 +4,7 @@ mod building;
 mod design;
 mod drawn;
 mod learn;
+mod propose;
 mod routes;
 mod scan;
 mod service;

@@ -446,6 +446,16 @@ impl DraftWindow {
         Ok(())
     }
 
+    /// Lines laid under the scene, faint (ADR 0096): JSON
+    /// `[[ax, ay, az, bx, by, bz], ..]`, inches in the scene's frame.
+    pub fn set_underlay(&self, json: &str) -> Result<(), JsValue> {
+        let lines: Vec<[f64; 6]> =
+            serde_json::from_str(json).map_err(|e| err(format!("underlay did not read: {e}")))?;
+        self.state.borrow_mut().controls.set_underlay(&lines);
+        queue(&self.state);
+        Ok(())
+    }
+
     /// The key of the node last clicked, or "".
     pub fn picked(&self) -> String {
         let st = self.state.borrow();
@@ -605,6 +615,7 @@ fn draw(s: &Shared) {
                 v.push(LineGpu::wide(&seg, &c.camera, px));
             }
         }
+        v.extend(c.underlay.iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, &c.camera, 2.0)));
         v

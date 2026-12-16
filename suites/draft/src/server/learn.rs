@@ -131,7 +131,7 @@ impl DraftService {
         Ok(self.graph.edges_at(&node, Some(kind))?.into_iter().filter(|e| e.role(me) == Some(node)).filter_map(|e| e.role(other).map(|o| (o, e))).collect())
     }
 
-    fn profile_of(&self, scan: NodeRef) -> SesResult<Option<NodeRef>> {
+    pub(super) fn profile_of(&self, scan: NodeRef) -> SesResult<Option<NodeRef>> {
         Ok(self.ends(scan, kinds::FROM, "scan", "profile")?.first().map(|(p, _)| *p))
     }
 
