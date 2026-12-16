@@ -334,6 +334,7 @@ finds each covers (`scan::notes`).
 | A drawn model and its levels | `suite_draft::drawn` (`model`, `level` kinds; `/api/draft/projects/{id}/drawn/*` routes; members drawn in the scene) (ADR 0086) |
 | Draw on a level in the 3D window | Model source + `DrawnPanel` (draft-ui); `Tool::Path` / `Tool::Outline`, `Controls::hook` (ses-view); `drawn::on_level` (ADR 0088) |
 | Find where drawn things meet and join them with a detail | `drawn::port_faces` / `touching`, `DraftService::junctions_of` / `connect`, `POST /drawn/connect`, Junctions in `DrawnPanel` (ADR 0089) |
+| Draw a detail's section at a junction | `drawn::section` (`Plane::across`, `slice`, `stand_on`, `svg`), `DraftService::section`, `GET /drawn/section` (ADR 0090) |
 | The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 

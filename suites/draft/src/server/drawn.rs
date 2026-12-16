@@ -12,10 +12,11 @@ use ses_units::Length;
 
 use super::DraftService;
 use super::design::PROJECT_ROOT;
+use crate::drawn::section::{self, Piece, Plane, Shown};
 use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
-    JunctionDto, LevelDto, NewLevel, ProtoDto, ProtoValueDto,
+    JunctionDto, JunctionQuery, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -470,6 +471,156 @@ impl DraftService {
         self.drawn_of(&saved)
     }
 
+    /// A detail's section at a junction (ADR 0090): the two things'
+    /// members cut by a plane square to where they meet, the detail's own
+    /// members standing on the lower one, its values as notes.
+    pub fn section(&self, p: &Principal, project: NodeRef, q: JunctionQuery) -> SesResult<SectionDto> {
+        self.access(p, project)?;
+        let graph = self.graph.as_ref();
+        let saved = self.system().load(p, project)?;
+        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let here = self
+            .junctions_of(&sub)?
+            .into_iter()
+            .find(|j| {
+                (j.a == q.a && j.a_port == q.a_port && j.b == q.b && j.b_port == q.b_port)
+                    || (j.a == q.b && j.a_port == q.b_port && j.b == q.a && j.b_port == q.a_port)
+            })
+            .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
+        let all = protos::load_protos(graph)?;
+        let kinds = self.kind_library();
+        let solved = ses_system::solve(&sub, &kinds);
+        let members = self.members_of(&sub)?;
+        let qin = ses_units::length::Q_PER_IN as f64;
+
+        let mut faces = Vec::new();
+        let mut parts = Vec::new();
+        let mut bodies = Vec::new();
+        for (id, port) in [(&here.a, &here.a_port), (&here.b, &here.b_port)] {
+            let tid = ThingId::new(id.clone());
+            let i = sub.index(&tid).ok_or_else(|| bad(format!("{id} is not drawn")))?;
+            let t = &sub.things[i];
+            let pose = &solved.poses[i];
+            let node: NodeRef = id.parse().map_err(|_| bad(format!("{id} is not a thing")))?;
+            let made = protos::made_from(graph, node)?.ok_or_else(|| bad(format!("{id} has no prototype")))?;
+            let r = all.resolve(&made.proto).map_err(bad)?;
+            let face = drawn::port_faces(t, pose, &r)
+                .into_iter()
+                .find(|f| &f.port == port)
+                .ok_or_else(|| bad(format!("{id} has no port {port}")))?;
+            faces.push(face);
+            let size = t.body.sizes().map(|v| v.quanta() as f64);
+            let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
+            bodies.push(Piece { thing: id.clone(), label: t.name.clone(), lo, hi });
+            for m in members.get(id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
+                let at = m.at.map(|v| v.quanta() as f64);
+                let s = m.body.sizes().map(|v| v.quanta() as f64);
+                let (lo, hi) = drawn::world_box(pose, at, [0, 1, 2].map(|k| at[k] + s[k]));
+                let label = match &m.body {
+                    ses_system::Body::Section { shape, .. } => format!("{shape} {}", m.role.trim_start_matches('$')),
+                    _ => m.role.trim_start_matches('$').to_string(),
+                };
+                parts.push(Piece { thing: id.clone(), label, lo, hi });
+            }
+        }
+        let meet = drawn::meeting(&faces[0], &faces[1], TOUCH_Q, ALONG_Q)
+            .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
+        let plane = Plane::across(&meet);
+        let mut shown = section::slice(&plane, &parts, &bodies, 24.0 * qin);
+
+        // The detail: the connection made here, else the first that fits.
+        let (detail, values): (Option<ProtoRef>, Vec<(String, String)>) = match &here.connected {
+            Some(c) => {
+                let vals = match c.id.parse::<NodeRef>() {
+                    Ok(n) => protos::values(graph, n)?.into_iter().map(|v| (v.name, v.text)).collect(),
+                    Err(_) => Vec::new(),
+                };
+                (c.proto.as_deref().map(ProtoRef::new), vals)
+            }
+            None => (here.details.first().map(|d| ProtoRef::new(d.proto.as_str())), Vec::new()),
+        };
+        let mut notes = Vec::new();
+        let mut title = "Section at junction".to_string();
+        if let Some(d) = &detail {
+            let r = all.resolve(d).map_err(bad)?;
+            title = r.name.to_uppercase();
+            let value = |name: &str| -> String {
+                values
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, t)| t.clone())
+                    .or_else(|| r.params.iter().find(|x| x.item.name == name).map(|x| x.item.text.clone()))
+                    .unwrap_or_else(|| name.to_string())
+            };
+            let (b0, b1) = (plane_box(&plane, &bodies[0]), plane_box(&plane, &bodies[1]));
+            let (lower, upper) = if b0.0[1] <= b1.0[1] { (b0, b1) } else { (b1, b0) };
+            for g in r.gens.iter().map(|g| &g.item) {
+                let text = value(&g.size);
+                let Some((w, dp)) = drawn::section_size(&text) else { continue };
+                if plane.normal == 2 {
+                    continue;
+                }
+                let (lo, hi) = section::stand_on(
+                    lower,
+                    upper,
+                    (meet.0[plane.u] + meet.1[plane.u]) / 2.0,
+                    w.quanta() as f64,
+                    dp.quanta() as f64,
+                );
+                // Where a member of the things already fills that spot (an
+                // edge joist over a wall that runs with the joists), the
+                // detail's member is not added.
+                let area = (hi[0] - lo[0]) * (hi[1] - lo[1]);
+                let filled = shown.iter().filter(|d| d.shown == Shown::Cut).any(|d| {
+                    let ow = (hi[0].min(d.hi[0]) - lo[0].max(d.lo[0])).max(0.0);
+                    let oh = (hi[1].min(d.hi[1]) - lo[1].max(d.lo[1])).max(0.0);
+                    ow * oh > area / 2.0
+                });
+                let role = g.role.trim_start_matches('$');
+                if filled {
+                    notes.push(format!("{role} ({text}): a member already fills its place here, so none is added."));
+                    continue;
+                }
+                shown.push(section::Drawn {
+                    label: format!("{text} {role}"),
+                    shown: Shown::Detail,
+                    lo,
+                    hi,
+                });
+            }
+            for u in r.uses.iter().map(|u| &u.item) {
+                let name = all.resolve(&u.proto).map(|x| x.name).unwrap_or_else(|_| u.proto.as_str().to_string());
+                let set: Vec<String> = u
+                    .set
+                    .iter()
+                    .map(|(k, v)| {
+                        let v = match v.strip_prefix("from ") {
+                            Some(from) => value(from.trim()),
+                            None => v.clone(),
+                        };
+                        format!("{k} {v}")
+                    })
+                    .collect();
+                notes.push(format!("{name}: {}", set.join(", ")));
+            }
+            for n in r.notes.iter() {
+                notes.push(n.item.clone());
+            }
+            if !r.checked {
+                notes.push("Unchecked: an engineer has not checked this detail yet.".into());
+            }
+            if here.connected.is_none() {
+                notes.push("Not joined yet: shown with the first detail that fits.".into());
+            }
+        }
+        let mid = [(meet.0[plane.u] + meet.1[plane.u]) / 2.0, (meet.0[plane.v] + meet.1[plane.v]) / 2.0];
+        let around = ([mid[0] - 30.0 * qin, mid[1] - 24.0 * qin], [mid[0] + 30.0 * qin, mid[1] + 24.0 * qin]);
+        let cut = shown.iter().filter(|d| d.shown == Shown::Cut).count();
+        let svg = section::svg(&title, &shown, &notes, around, 640.0);
+        Ok(SectionDto { title, detail: detail.map(|d| d.as_str().to_string()), cut, notes, svg })
+    }
+
     /// The drawn model in 3D: each thing as the members its prototype
     /// lays out.
     pub fn drawn_scene(&self, p: &Principal, project: NodeRef) -> SesResult<ses_view::Scene> {
@@ -499,4 +650,9 @@ impl DraftService {
             &members,
         ))
     }
+}
+
+/// A body as a box in the section's coordinates.
+fn plane_box(plane: &Plane, b: &Piece) -> ([f64; 2], [f64; 2]) {
+    ([b.lo[plane.u], b.lo[plane.v]], [b.hi[plane.u], b.hi[plane.v]])
 }

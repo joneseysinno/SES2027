@@ -60,6 +60,8 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .dw3-dims input { width: 100%; font-size: 12px; padding: 2px 4px; }
 .dw3-flag { color: #b5462f; margin: 2px 0; }
+.dw3-section { margin: 6px 0; background: #fff; border: 1px solid #ccd; border-radius: 4px; }
+.dw3-section svg { width: 100%; height: auto; display: block; }
 .dw3-head { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 "#;
 

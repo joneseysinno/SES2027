@@ -369,3 +369,28 @@ pub async fn connect(
 ) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/connect", drawn(project)), body).await
 }
+
+/// A detail's section cut at a junction (ADR 0090).
+pub async fn section(
+    api: &ApiClient,
+    project: NodeRef,
+    q: &JunctionQuery,
+) -> Result<SectionDto, ApiError> {
+    let enc = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    api.get(&format!(
+        "{}/section?a={}&a_port={}&b={}&b_port={}",
+        drawn(project),
+        enc(&q.a),
+        enc(&q.a_port),
+        enc(&q.b),
+        enc(&q.b_port)
+    ))
+    .await
+}

@@ -2171,6 +2171,31 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
     assert_eq!(now[0].connected.as_ref().unwrap().proto.as_deref(), Some("connection/floor-to-wall-top"));
     // The connection is not drawn as a thing of its own on a level.
     assert!(joined.things.iter().all(|t| t.on.as_deref() != Some(l1.as_str()) || t.proto.as_deref() != Some("connection/floor-to-wall-top")));
+    // ADR 0090: the detail's section, cut across the wall line.
+    let q = |j: &JunctionDto| JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() };
+    let joined_here = now[0];
+    let s = w.draft.section(&dft, project, q(joined_here)).unwrap();
+    if let Ok(path) = std::env::var("SES_SECTION_SVG") {
+        std::fs::write(path, &s.svg).unwrap();
+    }
+    assert_eq!(s.detail.as_deref(), Some("connection/floor-to-wall-top"));
+    // The wall's sole and two top plates and one joist (or the rim) cut.
+    assert!(s.cut >= 3, "{} cut", s.cut);
+    // The blocking is drawn where the joists run into the wall; where the
+    // wall runs with the joists, the edge joist takes its place.
+    assert!(
+        s.svg.contains("2x10 DF-L No. 2 blocking") || s.notes.iter().any(|n| n.starts_with("blocking")),
+        "{:?}",
+        s.notes
+    );
+    assert!(s.svg.contains("plate"), "plates are labelled");
+    assert!(s.notes.iter().any(|n| n.contains("A35") && n.contains("16")), "{:?}", s.notes);
+    assert!(s.notes.iter().any(|n| n.starts_with("Unchecked")));
+    // A junction not yet joined is drawn with the first detail that fits.
+    let open = joined.junctions.iter().find(|x| x.connected.is_none() && x.details[0].proto == "connection/floor-to-wall-top").unwrap();
+    let s2 = w.draft.section(&dft, project, q(open)).unwrap();
+    assert!(s2.notes.iter().any(|n| n.starts_with("Not joined yet")));
+
     // Twice is refused.
     let again = w.draft.connect(
         &dft,

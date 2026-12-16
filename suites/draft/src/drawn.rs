@@ -8,6 +8,8 @@
 //! never stored: [`members`] works them out from the thing's prototype and
 //! values each time the scene is drawn.
 
+pub mod section;
+
 use std::collections::BTreeMap;
 
 use ses_system::{Body, Level, Made, Model, Place, Resolved, Thing, ThingId, ValueOf};
@@ -188,11 +190,6 @@ pub fn port_faces(t: &Thing, pose: &ses_system::Pose, r: &Resolved) -> Vec<PortF
         }
         (lo, hi)
     };
-    let world = |p: [f64; 3]| -> [f64; 3] {
-        let c = |k: usize| pose.rot[k].map(|v| v as f64);
-        let (c0, c1, c2) = (c(0), c(1), c(2));
-        [0, 1, 2].map(|i| pose.pos[i] as f64 + c0[i] * p[0] + c1[i] * p[1] + c2[i] * p[2])
-    };
     r.ports
         .iter()
         .filter_map(|port| {
@@ -201,8 +198,7 @@ pub fn port_faces(t: &Thing, pose: &ses_system::Pose, r: &Resolved) -> Vec<PortF
                 .into_iter()
                 .map(|f| {
                     let (lo, hi) = local(f);
-                    let (a, b) = (world(lo), world(hi));
-                    ([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i])))
+                    world_box(pose, lo, hi)
                 })
                 .collect();
             (!boxes.is_empty()).then(|| PortFace {
@@ -215,17 +211,37 @@ pub fn port_faces(t: &Thing, pose: &ses_system::Pose, r: &Resolved) -> Vec<PortF
         .collect()
 }
 
+/// A box in a thing's own frame (quanta) as a box in the model's frame.
+/// Poses turn by quarter turns, so the box stays square to the axes.
+pub fn world_box(pose: &ses_system::Pose, lo: [f64; 3], hi: [f64; 3]) -> ([f64; 3], [f64; 3]) {
+    let world = |p: [f64; 3]| -> [f64; 3] {
+        let c = |k: usize| pose.rot[k].map(|v| v as f64);
+        let (c0, c1, c2) = (c(0), c(1), c(2));
+        [0, 1, 2].map(|i| pose.pos[i] as f64 + c0[i] * p[0] + c1[i] * p[1] + c2[i] * p[2])
+    };
+    let (a, b) = (world(lo), world(hi));
+    ([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i])))
+}
+
 /// Where two ports touch: the middle of the first overlap of their faces,
 /// each grown by `tol` (quanta), when the overlap is longer than `min`
 /// (quanta) along at least one axis: a line or a patch, not a corner
 /// where one wall's end grazes another face.
 pub fn touching(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<[f64; 3]> {
+    meeting(a, b, tol, min).map(|(lo, hi)| [0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0))
+}
+
+/// The box where two ports touch (see [`touching`]), not grown: where a
+/// gap under `tol` parts them, its two sides (ADR 0090 cuts the section
+/// across its longest run).
+pub fn meeting(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<([f64; 3], [f64; 3])> {
     for (alo, ahi) in &a.boxes {
         for (blo, bhi) in &b.boxes {
             let lo = [0, 1, 2].map(|i| (alo[i] - tol).max(blo[i] - tol));
             let hi = [0, 1, 2].map(|i| (ahi[i] + tol).min(bhi[i] + tol));
             if (0..3).all(|i| lo[i] <= hi[i]) && (0..3).any(|i| hi[i] - lo[i] > min) {
-                return Some([0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0));
+                let (l, h) = ([0, 1, 2].map(|i| alo[i].max(blo[i])), [0, 1, 2].map(|i| ahi[i].min(bhi[i])));
+                return Some(([0, 1, 2].map(|i| l[i].min(h[i])), [0, 1, 2].map(|i| l[i].max(h[i]))));
             }
         }
     }

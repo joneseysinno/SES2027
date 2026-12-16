@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{ConnectRequest, DrawnDto, NewLevel, ProtoDto};
+use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionQuery, NewLevel, ProtoDto, SectionDto};
 
 /// A length as the office writes it (9'-1 1/8").
 fn feet(inches: f64) -> String {
@@ -69,6 +69,9 @@ pub fn DrawnPanel(
     let joined = junctions.iter().filter(|j| j.connected.is_some()).count();
     let project_id = project.clone();
     let join_api = api.clone();
+    let cut_api = api.clone();
+    // The section shown, with the junction it was cut at.
+    let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
 
     let add = move |_| {
         let Ok(pid) = project.parse::<NodeRef>() else {
@@ -209,6 +212,39 @@ pub fn DrawnPanel(
                                 span { strong { "{a}" } " {j.a_port} · " strong { "{b}" } " {j.b_port}" }
                             }
                             div { class: "dw3-note", "at {at}" }
+                            {
+                                let q = JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() };
+                                let api = cut_api.clone();
+                                let project = project_id.clone();
+                                let k = key.clone();
+                                let open = shown.read().as_ref().map(|(sk, _)| sk == &key).unwrap_or(false);
+                                rsx! {
+                                    button { class: if open { "dw-chip on" } else { "dw-chip" },
+                                        title: "Cut the model here and draw the detail's section",
+                                        onclick: move |_| {
+                                            if open {
+                                                shown.set(None);
+                                                return;
+                                            }
+                                            let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                            let api = api.clone();
+                                            let q = q.clone();
+                                            let k = k.clone();
+                                            action.run(async move {
+                                                let s = client::section(&api, pid, &q).await?;
+                                                shown.set(Some((k, s)));
+                                                Ok(())
+                                            });
+                                        },
+                                        if open { "Hide section" } else { "Section" }
+                                    }
+                                    if open {
+                                        if let Some((_, s)) = shown.read().as_ref() {
+                                            div { class: "dw3-section", dangerous_inner_html: "{s.svg}" }
+                                        }
+                                    }
+                                }
+                            }
                             if let Some(c) = &j.connected {
                                 div { class: "dw3-note", "Joined by {c.proto.clone().unwrap_or_default()}" }
                             } else {

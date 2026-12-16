@@ -369,6 +369,27 @@ pub struct ConnectionDto {
     pub proto: Option<String>,
 }
 
+/// A detail's section cut from the drawn model at a junction (ADR 0090).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SectionDto {
+    pub title: String,
+    /// The detail drawn: the connection's prototype, or the first that fits.
+    pub detail: Option<String>,
+    /// Members the plane cuts.
+    pub cut: usize,
+    pub notes: Vec<String>,
+    pub svg: String,
+}
+
+/// Which junction to cut.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JunctionQuery {
+    pub a: String,
+    pub a_port: String,
+    pub b: String,
+    pub b_port: String,
+}
+
 /// Join a junction's two things with a detail.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConnectRequest {

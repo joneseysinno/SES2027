@@ -41,6 +41,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/levels", post(add_level))
         .route("/projects/{id}/drawn/draw", post(draw))
         .route("/projects/{id}/drawn/connect", post(connect))
+        .route("/projects/{id}/drawn/section", get(section))
         .route("/projects/{id}/drawn/scene", get(drawn_scene))
         .route("/projects/{id}/tree", get(get_tree).put(save_tree))
         .route("/projects/{id}/building", post(edit_building))
@@ -267,6 +268,15 @@ async fn connect(
     Json(body): Json<ConnectRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.connect(&p, project, body)).await
+}
+
+async fn section(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Query(q): Query<JunctionQuery>,
+) -> Result<Json<SectionDto>, SesError> {
+    blocking(s, move |svc| svc.section(&p, project, q)).await
 }
 
 async fn drawn_scene(
