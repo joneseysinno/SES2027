@@ -394,3 +394,8 @@ pub async fn section(
     ))
     .await
 }
+
+/// The drawn model's permit sheet as a PDF (ADR 0092).
+pub async fn sheet_pdf(api: &ApiClient, project: NodeRef) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/sheet.pdf", drawn(project))).await
+}

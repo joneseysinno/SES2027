@@ -632,6 +632,146 @@ impl DraftService {
         Ok(SectionDto { title, detail: detail.map(|d| d.as_str().to_string()), cut, notes, svg })
     }
 
+    /// One permit sheet of the drawn model (ADR 0092): the framing plan
+    /// of the highest level with things on it over the walls below, a
+    /// callout and a detail for each kind of joined junction (or, before
+    /// any is joined, each junction a made-for detail fits), the checks
+    /// the things carry and the notes of every prototype used.
+    pub fn sheet(&self, p: &Principal, project: NodeRef) -> SesResult<String> {
+        use crate::drawn::sheet::{Callout, Detail, PlanBox, PlanStyle, Sheet};
+        self.access(p, project)?;
+        let graph = self.graph.as_ref();
+        let saved = self.system().load(p, project)?;
+        let model = Self::model_id(&saved).ok_or_else(|| SesError::NotFound("This project has no drawn model yet: add a level first.".into()))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let all = protos::load_protos(graph)?;
+        let kinds = self.kind_library();
+        let solved = ses_system::solve(&sub, &kinds);
+        let members = self.members_of(&sub)?;
+        let qin = ses_units::length::Q_PER_IN as f64;
+
+        let mut levels: Vec<&Thing> = sub.things.iter().filter(|t| t.kind.as_str() == LEVEL).collect();
+        levels.sort_by(|a, b| drawn::elevation_of(a).quanta().cmp(&drawn::elevation_of(b).quanta()));
+        let on = |t: &Thing| t.place.as_ref().map(|pl| pl.on.clone());
+        let top = levels
+            .iter()
+            .rev()
+            .find(|l| sub.things.iter().any(|t| on(t).as_ref() == Some(&l.id)))
+            .copied()
+            .ok_or_else(|| bad("Nothing is drawn yet"))?;
+        let top_el = drawn::elevation_of(top).quanta();
+        let mut plan = Vec::new();
+        let mut used: Vec<ProtoRef> = Vec::new();
+        for (i, t) in sub.things.iter().enumerate() {
+            let Some(level) = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL) else { continue };
+            let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
+            if let Some(made) = protos::made_from(graph, node)?
+                && !used.contains(&made.proto)
+            {
+                used.push(made.proto);
+            }
+            let pose = &solved.poses[i];
+            let size = t.body.sizes().map(|v| v.quanta() as f64);
+            let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
+            let flat = |lo: [f64; 3], hi: [f64; 3]| ([lo[0] / qin, lo[1] / qin], [hi[0] / qin, hi[1] / qin]);
+            if level.id == top.id {
+                let (l, h) = flat(lo, hi);
+                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline });
+                for m in members.get(t.id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
+                    let at = m.at.map(|v| v.quanta() as f64);
+                    let s = m.body.sizes().map(|v| v.quanta() as f64);
+                    let (mlo, mhi) = drawn::world_box(pose, at, [0, 1, 2].map(|k| at[k] + s[k]));
+                    let (l, h) = flat(mlo, mhi);
+                    plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Member });
+                }
+            } else if drawn::elevation_of(level).quanta() < top_el {
+                let (l, h) = flat(lo, hi);
+                plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::WallBelow });
+            }
+        }
+        // Walls first so the framing draws over them.
+        plan.sort_by_key(|b| match b.style {
+            PlanStyle::WallBelow => 0,
+            PlanStyle::Outline => 1,
+            PlanStyle::Member => 2,
+        });
+
+        let junctions = self.junctions_of(&sub)?;
+        let joined: Vec<&JunctionDto> = junctions.iter().filter(|j| j.connected.is_some()).collect();
+        let shown: Vec<&JunctionDto> = if joined.is_empty() {
+            junctions
+                .iter()
+                .filter(|j| j.details.first().and_then(|d| all.resolve(&ProtoRef::new(d.proto.as_str())).ok()).is_some_and(|r| r.joins.iter().all(|x| x.item.port.as_str() != GENERIC_PORT)))
+                .collect()
+        } else {
+            joined
+        };
+        let detail_of = |j: &JunctionDto| -> Option<String> {
+            j.connected.as_ref().and_then(|c| c.proto.clone()).or_else(|| j.details.first().map(|d| d.proto.clone()))
+        };
+        let mut marks: Vec<(String, &JunctionDto)> = Vec::new();
+        let mut callouts = Vec::new();
+        for j in &shown {
+            let Some(d) = detail_of(j) else { continue };
+            let n = match marks.iter().position(|(p, _)| *p == d) {
+                Some(n) => n,
+                None => {
+                    marks.push((d.clone(), *j));
+                    marks.len() - 1
+                }
+            };
+            callouts.push(Callout { at: [j.at_in[0], j.at_in[1]], mark: (n + 1).to_string() });
+        }
+        let mut details = Vec::new();
+        for (k, (d, j)) in marks.iter().enumerate() {
+            let s = self.section(p, project, JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() })?;
+            let pr = ProtoRef::new(d.as_str());
+            if !used.contains(&pr) {
+                used.push(pr);
+            }
+            details.push(Detail { mark: (k + 1).to_string(), title: s.title.clone(), svg: s.svg });
+        }
+
+        let ids: Vec<NodeRef> = sub.things.iter().filter_map(|t| t.id.as_str().parse().ok()).collect();
+        let name_of = |n: &NodeRef| sub.things.iter().find(|t| t.id.as_str() == n.to_string()).map(|t| t.name.clone()).unwrap_or_else(|| n.to_string());
+        let checks: Vec<[String; 3]> = ses_system_store::types::expected(graph, project)?
+            .into_iter()
+            .filter(|x| ids.contains(&x.thing))
+            .map(|x| [name_of(&x.thing), x.role, x.method])
+            .collect();
+        let mut notes: Vec<String> = Vec::new();
+        let mut unchecked = false;
+        for pr in &used {
+            let Ok(r) = all.resolve(pr) else { continue };
+            unchecked |= !r.checked;
+            for n in &r.notes {
+                if !notes.contains(&n.item) {
+                    notes.push(n.item.clone());
+                }
+            }
+        }
+        let project_name = self.work.summary(project).map(|x| x.name).unwrap_or_default();
+        Ok(crate::drawn::sheet::svg(&Sheet {
+            project: project_name,
+            number: "S1".into(),
+            title: format!("{} framing plan and details", top.name),
+            plan_title: format!("{} framing plan", top.name),
+            plan,
+            callouts,
+            details,
+            checks,
+            notes,
+            unchecked,
+            date: String::new(),
+        }))
+    }
+
+    /// The sheet as a one-page PDF.
+    pub fn sheet_pdf(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<u8>> {
+        let svg = self.sheet(p, project)?;
+        crate::drawn::pdf::from_svg(&svg).map_err(SesError::Internal)
+    }
+
     /// The drawn model in 3D: each thing as the members its prototype
     /// lays out.
     pub fn drawn_scene(&self, p: &Principal, project: NodeRef) -> SesResult<ses_view::Scene> {

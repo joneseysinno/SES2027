@@ -2203,6 +2203,20 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
     let s2 = w.draft.section(&dft, project, q(open)).unwrap();
     assert!(s2.notes.iter().any(|n| n.starts_with("Not joined yet")));
 
+    // ADR 0092: one permit sheet from the model, as SVG and PDF.
+    let sheet = w.draft.sheet(&dft, project).unwrap();
+    let pdf = w.draft.sheet_pdf(&dft, project).unwrap();
+    if let Ok(dir) = std::env::var("SES_SHEET_DIR") {
+        std::fs::write(format!("{dir}/S1.svg"), &sheet).unwrap();
+        std::fs::write(format!("{dir}/S1.pdf"), &pdf).unwrap();
+    }
+    assert!(sheet.contains("LEVEL 2 FRAMING PLAN"), "the plan is of the floor's level");
+    assert!(sheet.contains("WOOD FLOOR DIAPHRAGM TO WOOD WALL TOP PLATE"), "the joined detail is drawn");
+    assert!(sheet.contains("wood.shear_transfer") && sheet.contains("wood_shearwall"), "checks are listed");
+    assert!(sheet.contains("NOT FOR CONSTRUCTION"), "the starters are unchecked");
+    assert!(sheet.contains("Block all panel edges"), "the detail's note is a general note");
+    assert!(pdf.starts_with(b"%PDF-"));
+
     // Twice is refused.
     let again = w.draft.connect(
         &dft,

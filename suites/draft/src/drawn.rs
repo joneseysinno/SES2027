@@ -8,7 +8,10 @@
 //! never stored: [`members`] works them out from the thing's prototype and
 //! values each time the scene is drawn.
 
+#[cfg(feature = "server")]
+pub mod pdf;
 pub mod section;
+pub mod sheet;
 
 use std::collections::BTreeMap;
 

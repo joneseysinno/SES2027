@@ -42,6 +42,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/draw", post(draw))
         .route("/projects/{id}/drawn/connect", post(connect))
         .route("/projects/{id}/drawn/section", get(section))
+        .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
+        .route("/projects/{id}/drawn/sheet.pdf", get(drawn_sheet_pdf))
         .route("/projects/{id}/drawn/scene", get(drawn_scene))
         .route("/projects/{id}/tree", get(get_tree).put(save_tree))
         .route("/projects/{id}/building", post(edit_building))
@@ -277,6 +279,33 @@ async fn section(
     Query(q): Query<JunctionQuery>,
 ) -> Result<Json<SectionDto>, SesError> {
     blocking(s, move |svc| svc.section(&p, project, q)).await
+}
+
+async fn drawn_sheet_svg(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<axum::response::Response, SesError> {
+    use axum::response::IntoResponse;
+    let svg = blocking_raw(s, move |svc| svc.sheet(&p, project)).await?;
+    Ok(([(axum::http::header::CONTENT_TYPE, "image/svg+xml")], svg).into_response())
+}
+
+async fn drawn_sheet_pdf(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+) -> Result<axum::response::Response, SesError> {
+    use axum::response::IntoResponse;
+    let pdf = blocking_raw(s, move |svc| svc.sheet_pdf(&p, project)).await?;
+    Ok((
+        [
+            (axum::http::header::CONTENT_TYPE, "application/pdf"),
+            (axum::http::header::CONTENT_DISPOSITION, "attachment; filename=\"S1.pdf\""),
+        ],
+        pdf,
+    )
+        .into_response())
 }
 
 async fn drawn_scene(

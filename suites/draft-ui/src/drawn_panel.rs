@@ -70,6 +70,9 @@ pub fn DrawnPanel(
     let project_id = project.clone();
     let join_api = api.clone();
     let cut_api = api.clone();
+    let sheet_api = api.clone();
+    let nothing_drawn = things.is_empty();
+    let mut sheet_note: Signal<Option<String>> = use_signal(|| None);
     // The section shown, with the junction it was cut at.
     let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
 
@@ -281,6 +284,32 @@ pub fn DrawnPanel(
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            h4 { "Sheet" }
+            p { class: "dw3-note", "S1: the framing plan of the highest level, a detail for each kind of joined junction, the checks and the notes, in one PDF." }
+            {
+                let api = sheet_api.clone();
+                let project = project_id.clone();
+                rsx! {
+                    button { class: "dw-chip",
+                        disabled: action.busy() || nothing_drawn,
+                        onclick: move |_| {
+                            let Ok(pid) = project.parse::<NodeRef>() else { return };
+                            let api = api.clone();
+                            action.run(async move {
+                                let bytes = client::sheet_pdf(&api, pid).await?;
+                                let saved = ses_ui::files::save_and_open("SES Sheets", "S1.pdf", &bytes).map_err(anyhow_like)?;
+                                sheet_note.set(Some(format!("Saved {}", saved.display())));
+                                Ok(())
+                            });
+                        },
+                        "Print sheet (PDF)"
+                    }
+                    if let Some(n) = sheet_note() {
+                        div { class: "dw3-note", "{n}" }
                     }
                 }
             }
