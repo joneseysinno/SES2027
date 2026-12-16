@@ -41,6 +41,7 @@ fn core_solved(d: &Design) -> ses_system::Solved {
                     face: r.face.name().into(),
                     offset: len_in(d, &r.offset),
                     locked: r.locked,
+                    said: Default::default(),
                 })
                 .collect();
             thing

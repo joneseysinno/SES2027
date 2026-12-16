@@ -1022,7 +1022,7 @@ fn brace(things: &mut [Thing], walls: Vec<(usize, bool, f64, f64)>, to: &ThingId
             let label = if runs_x { grid_letter(line) } else { (line + 1).to_string() };
             if let Some(t) = things.get_mut(w.0) {
                 t.props.insert("line".into(), label.clone());
-                t.rels.push(Constraint { meaning: Meaning::Braces, own_face: String::new(), to: to.clone(), face: label, offset: Length::ZERO, locked: false });
+                t.rels.push(Constraint { meaning: Meaning::Braces, own_face: String::new(), to: to.clone(), face: label, offset: Length::ZERO, locked: false, said: Default::default() });
             }
         }
     }

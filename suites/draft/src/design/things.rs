@@ -22,8 +22,13 @@
 //! | `hole.N.*` | a hole's place and size as typed |
 //! | `repeat.*` | a pattern: count, spacing, axis, split-out copies |
 //! | `place.at0`, `place.at1`, `place.gap`, `place.source` | the place as typed |
-//! | `rel.N`, `rel.N.*` | a relationship after the place, in order |
 //! | `units`, `value.N.*` | on the design: what a bare number means, named values |
+//!
+//! A relationship after the place is its own `rel.*` edge. What the window
+//! typed for it (`kind`, `offset` as typed, `source`, `order` in the list)
+//! rides on that edge as [`Constraint::said`], not as numbered properties.
+//! Designs saved before that keep `rel.N` properties; they are read once
+//! and dropped on the next save.
 
 use std::collections::BTreeMap;
 
@@ -191,23 +196,13 @@ pub fn to_things(
             });
         }
         for (i, r) in p.rels.iter().enumerate() {
-            let key = format!("rel.{}", n(i));
-            always(
-                &mut t.props,
-                key.clone(),
-                &format!(
-                    "{}|{}|{}|{}",
-                    r.kind.name(),
-                    r.own.name(),
-                    r.to,
-                    r.face.name()
-                ),
-            );
-            put(&mut t.props, format!("{key}.offset"), &r.offset);
-            if r.locked {
-                always(&mut t.props, format!("{key}.locked"), "true");
-            }
-            always(&mut t.props, format!("{key}.source"), source_name(r.source));
+            // What the window typed rides on the relationship's own edge
+            // (`said.*`), not in numbered properties on the thing.
+            let mut said = Props::new();
+            always(&mut said, "order", &n(i));
+            always(&mut said, "kind", r.kind.name());
+            put(&mut said, "offset", &r.offset);
+            always(&mut said, "source", source_name(r.source));
             let c = Constraint {
                 meaning: r.kind.core(),
                 own_face: r.own.name().to_string(),
@@ -215,9 +210,10 @@ pub fn to_things(
                 face: r.face.name().to_string(),
                 offset: measure.length(&r.offset),
                 locked: r.locked,
+                said,
             };
             // The same relationship typed twice is one edge in the core.
-            if !t.rels.contains(&c) {
+            if !t.rels.iter().any(|kept| kept.same_as(&c)) {
                 t.rels.push(c);
             }
         }
@@ -273,6 +269,10 @@ fn put_repeat(props: &mut Props, repeat: &Option<Repeat>) {
 }
 
 /// Numbered entries `<prefix>.NNN...`, in order.
+fn said_of<'a>(c: &'a Constraint, key: &str) -> &'a str {
+    c.said.get(key).map(String::as_str).unwrap_or("")
+}
+
 fn numbered(props: &Props, prefix: &str) -> Vec<String> {
     let mut out: Vec<String> = props
         .keys()
@@ -395,7 +395,31 @@ pub fn from_things(root: &ThingId, model: &Model) -> Result<Design, String> {
                 }),
             };
             let mut rels = Vec::new();
-            for i in numbered(props, "rel") {
+            if t.rels.iter().any(|c| c.said.contains_key("kind")) {
+                let mut said: Vec<&Constraint> = t.rels.iter().collect();
+                said.sort_by(|a, b| said_of(a, "order").cmp(said_of(b, "order")));
+                for c in said {
+                    let kind = said_of(c, "kind");
+                    rels.push(Relate {
+                        kind: RelKind::from_name(kind)
+                            .ok_or_else(|| format!("\"{kind}\" is not a relationship"))?,
+                        own: face(&c.own_face)?,
+                        to: mark(&c.to)?,
+                        face: face(&c.face)?,
+                        offset: said_of(c, "offset").into(),
+                        locked: c.locked,
+                        source: source_of(said_of(c, "source")),
+                    });
+                }
+            }
+            // Saved before relationships carried their own words: numbered
+            // `rel.N` properties. Read once; the next save drops them.
+            let old = if rels.is_empty() {
+                numbered(props, "rel")
+            } else {
+                Vec::new()
+            };
+            for i in old {
                 let key = format!("rel.{i}");
                 let said: Vec<&str> = get(props, &key).split('|').collect();
                 let [kind, own, to, other] = said[..] else {
@@ -681,6 +705,38 @@ mod tests {
         );
         assert_eq!(cheek.rels.len(), 2);
         assert_eq!(cheek.rels[0].meaning, ses_system::Meaning::UpTo);
+
+        // The typed words ride on the relationship, not on the thing.
+        assert!(cheek.props.keys().all(|k| !k.starts_with("rel.")));
+        assert_eq!(said_of(&cheek.rels[0], "order"), "000");
+        assert_eq!(said_of(&cheek.rels[0], "source"), "ai");
+    }
+
+    #[test]
+    fn a_design_saved_with_numbered_relationship_props_still_reads() {
+        let d = rich();
+        let root = ThingId::new("D");
+        let mut things = to_things(&d, &root, None, &BTreeMap::new());
+        let cheek = things
+            .iter_mut()
+            .find(|t| t.id == ThingId::new("new:P2"))
+            .unwrap();
+        let p2 = d.parts.iter().find(|p| p.id == "P2").unwrap();
+        for (i, r) in p2.rels.iter().enumerate() {
+            let key = format!("rel.{}", n(i));
+            let line = format!("{}|{}|{}|{}", r.kind.name(), r.own.name(), r.to, r.face.name());
+            cheek.props.insert(key.clone(), line);
+            cheek.props.insert(format!("{key}.offset"), r.offset.clone());
+            cheek.props.insert(format!("{key}.source"), source_name(r.source).into());
+            if r.locked {
+                cheek.props.insert(format!("{key}.locked"), "true".into());
+            }
+        }
+        for c in &mut cheek.rels {
+            c.said.clear();
+        }
+        let model = Model { things };
+        assert_eq!(from_things(&root, &model).unwrap(), d);
     }
 
     #[test]

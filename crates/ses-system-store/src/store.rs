@@ -550,17 +550,24 @@ fn place_edge(thing: NodeRef, on: NodeRef, place: &Place) -> Edge {
 }
 
 fn rel_edge(thing: NodeRef, to: NodeRef, rel: &Constraint) -> Edge {
+    let mut attrs = pairs(&[
+        ("own_face", rel.own_face.clone()),
+        ("face", rel.face.clone()),
+        ("offset", q(rel.offset)),
+        ("locked", bit(rel.locked)),
+    ]);
+    for (key, value) in &rel.said {
+        attrs.insert(format!("{SAID}{key}"), value.clone());
+    }
     link(
         rel.meaning.id(),
         vec![Endpoint::new("thing", thing), Endpoint::new("to", to)],
-        pairs(&[
-            ("own_face", rel.own_face.clone()),
-            ("face", rel.face.clone()),
-            ("offset", q(rel.offset)),
-            ("locked", bit(rel.locked)),
-        ]),
+        attrs,
     )
 }
+
+/// Attributes a writer keeps on a relationship edge ([`Constraint::said`]).
+const SAID: &str = "said.";
 
 fn flow_edge(flow: &Flow, ids: &BTreeMap<ThingId, NodeRef>) -> Edge {
     let from = ids[&flow.from.thing];
@@ -740,6 +747,11 @@ fn read_rel(edge: &Edge, found: &BTreeSet<NodeRef>) -> SesResult<Constraint> {
         face: need(edge, "face")?,
         offset: length(edge, "offset")?,
         locked: flag(edge, "locked")?,
+        said: edge
+            .attrs
+            .iter()
+            .filter_map(|(key, value)| Some((key.strip_prefix(SAID)?.to_string(), value.clone())))
+            .collect(),
     })
 }
 
@@ -820,13 +832,23 @@ fn share_from(name: &str) -> SesResult<Share> {
     }
 }
 
-fn rel_key(rel: &Constraint) -> (Meaning, String, String, String, Length) {
+type RelKey = (
+    Meaning,
+    String,
+    String,
+    String,
+    Length,
+    BTreeMap<String, String>,
+);
+
+fn rel_key(rel: &Constraint) -> RelKey {
     (
         rel.meaning,
         rel.to.as_str().to_string(),
         rel.own_face.clone(),
         rel.face.clone(),
         rel.offset,
+        rel.said.clone(),
     )
 }
 

@@ -258,6 +258,7 @@ pub fn to_things(
         face: String::new(),
         offset: Length::ZERO,
         locked: false,
+        said: Default::default(),
     };
     for (i, link) in structure.links.iter().enumerate() {
         let (owner, said, core): (&str, String, Vec<(&str, Constraint)>) = match link {

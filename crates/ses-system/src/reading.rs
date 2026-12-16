@@ -125,6 +125,7 @@ mod tests {
             face: String::new(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         Model {
             things: vec![gap, over],

@@ -575,6 +575,7 @@ mod tests {
             face: "left".into(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         let solved = solve(
             &Model {
@@ -598,6 +599,7 @@ mod tests {
             face: "right".into(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         let solved = solve(
             &Model {
@@ -624,6 +626,7 @@ mod tests {
             face: "right".into(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         let solved = solve(
             &Model {
