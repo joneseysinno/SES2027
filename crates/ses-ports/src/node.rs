@@ -362,8 +362,24 @@ pub mod spaces {
     // node per general note or plan label read as an assembly, `scan.note`
     // from the set; a plan label also `note.on` its view. Which finds a note
     // applies to is worked out from its scope words and where a label sits.
-    // Next free id: 74.
     pub const SCAN_NOTE: SpaceDecl = SpaceDecl::new(73, "scan_note");
+
+    // Prototypes (ADR 0083): one node per prototype, content-addressed by
+    // its id, so it keeps its node for life; its version moves when it or
+    // any of its items changes. What it derives from, its kind and its
+    // items are edges (`proto.derives`, `proto.is`, `proto.item`). Do not
+    // `alloc_node`.
+    pub const PROTO_DEF: SpaceDecl = SpaceDecl::new(74, "proto_def");
+
+    // One item of a prototype: a value, a port, a generator, a held
+    // prototype, a join or a note. Content-addressed by (prototype, what,
+    // name). A port's or join's kind and a held prototype are edges.
+    pub const PROTO_ITEM: SpaceDecl = SpaceDecl::new(75, "proto_item");
+
+    // A value set on one thing made from a prototype (an override).
+    // Content-addressed by (thing, name); `value.on` ties it to the thing.
+    // Next free id: 77.
+    pub const VALUE_SET: SpaceDecl = SpaceDecl::new(76, "value_set");
 }
 
 #[cfg(test)]

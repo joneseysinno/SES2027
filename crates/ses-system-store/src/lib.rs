@@ -14,6 +14,7 @@
 //! Screens arrive with a later step. The key they will open is
 //! [`keys::of_project`].
 
+pub mod protos;
 mod record;
 mod store;
 pub mod types;
@@ -30,6 +31,9 @@ pub const SPACES: &[SpaceDecl] = &[
     spaces::SYSTEM_HEAD,
     spaces::TYPE_DEF,
     spaces::TYPE_ROLE,
+    spaces::PROTO_DEF,
+    spaces::PROTO_ITEM,
+    spaces::VALUE_SET,
 ];
 
 /// Document keys (see `ses_ui::use_doc` and the change feed).

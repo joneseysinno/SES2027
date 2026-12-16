@@ -200,6 +200,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         Ok(n) => tracing::info!("types: wrote {n} built-in types"),
         Err(e) => tracing::warn!("types not seeded: {e}"),
     }
+    // Shipped prototypes (ADR 0083) the same way: written once, unchecked,
+    // never over one already in the graph.
+    match ses_system_store::protos::seed(graph.as_ref()) {
+        Ok(0) => {}
+        Ok(n) => tracing::info!("prototypes: wrote {n} built-in prototypes"),
+        Err(e) => tracing::warn!("prototypes not seeded: {e}"),
+    }
 
     // Outside documents live once. A project files a document; it does not
     // keep a second copy of the bytes.
