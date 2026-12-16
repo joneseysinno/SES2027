@@ -14,11 +14,13 @@ mod drafting;
 mod drawn_panel;
 mod draw_view;
 mod learn;
+mod library_panel;
 mod ledger;
 mod node_card;
 mod node_editor;
 mod scan;
 mod sections;
+mod thing_panel;
 mod tree;
 mod window;
 

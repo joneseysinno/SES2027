@@ -37,11 +37,19 @@ pub fn router(service: Arc<DraftService>) -> Router {
             axum::routing::put(save_library_item).delete(delete_library_item),
         )
         .route("/protos", get(list_protos))
+        .route("/protos/variations", post(new_variation))
         .route("/projects/{id}/drawn", get(drawn))
         .route("/projects/{id}/drawn/levels", post(add_level))
         .route("/projects/{id}/drawn/draw", post(draw))
         .route("/projects/{id}/drawn/connect", post(connect))
         .route("/projects/{id}/drawn/section", get(section))
+        .route("/projects/{id}/drawn/things/{thing}", get(thing_props))
+        .route("/projects/{id}/drawn/things/{thing}/values", post(set_thing_values))
+        .route("/projects/{id}/drawn/things/{thing}/proto", post(change_thing_proto))
+        .route("/projects/{id}/drawn/things/{thing}/update", post(update_thing))
+        .route("/projects/{id}/drawn/things/{thing}/variation", post(save_variation))
+        .route("/projects/{id}/drawn/things/{thing}/place", post(place_thing))
+        .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
         .route("/projects/{id}/drawn/sheet.pdf", get(drawn_sheet_pdf))
         .route("/projects/{id}/drawn/scene", get(drawn_scene))
@@ -237,6 +245,14 @@ async fn list_protos(State(s): S) -> Result<Json<Vec<ProtoDto>>, SesError> {
     blocking(s, move |svc| svc.protos()).await
 }
 
+async fn new_variation(
+    State(s): S,
+    Extension(p): Who,
+    Json(body): Json<NewVariation>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.new_variation(&p, body)).await
+}
+
 async fn drawn(
     State(s): S,
     Extension(p): Who,
@@ -306,6 +322,73 @@ async fn drawn_sheet_pdf(
         pdf,
     )
         .into_response())
+}
+
+async fn thing_props(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+) -> Result<Json<ThingPropsDto>, SesError> {
+    blocking(s, move |svc| svc.thing_props(&p, project, &thing)).await
+}
+
+async fn set_thing_values(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<SetValuesRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.set_thing_values(&p, project, &thing, body)).await
+}
+
+async fn change_thing_proto(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<ChangeProtoRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.change_thing_proto(&p, project, &thing, body)).await
+}
+
+#[derive(Deserialize)]
+struct AtRevision {
+    revision: u64,
+}
+
+async fn update_thing(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<AtRevision>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.update_thing(&p, project, &thing, body.revision)).await
+}
+
+async fn place_thing(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<PlaceRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.place_thing(&p, project, &thing, body)).await
+}
+
+async fn delete_thing(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<AtRevision>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.delete_thing(&p, project, &thing, body.revision)).await
+}
+
+async fn save_variation(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<VariationRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.save_variation(&p, project, &thing, body)).await
 }
 
 async fn drawn_scene(

@@ -16,7 +16,8 @@ use crate::drawn::section::{self, Piece, Plane, Shown};
 use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
-    JunctionDto, JunctionQuery, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
+    ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
+    NewVariation, PlaceRequest, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -770,6 +771,222 @@ impl DraftService {
     pub fn sheet_pdf(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<u8>> {
         let svg = self.sheet(p, project)?;
         crate::drawn::pdf::from_svg(&svg).map_err(SesError::Internal)
+    }
+
+    /// A drawn thing's properties (ADR 0093).
+    pub fn thing_props(&self, p: &Principal, project: NodeRef, thing: &str) -> SesResult<ThingPropsDto> {
+        self.access(p, project)?;
+        let graph = self.graph.as_ref();
+        let saved = self.system().load(p, project)?;
+        let t = saved.model.get(&ThingId::new(thing)).ok_or_else(|| SesError::NotFound(format!("{thing} is not in this project")))?;
+        let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
+        let made = protos::made_from(graph, node)?.ok_or_else(|| bad(format!("{} is not made from a prototype", t.name)))?;
+        let all = protos::load_protos(graph)?;
+        let r = all.resolve(&made.proto).map_err(bad)?;
+        let mine = protos::overrides(graph, node)?;
+        let values = protos::values(graph, node)?
+            .into_iter()
+            .map(|v| {
+                let here = matches!(v.source, ses_system::Source::Here);
+                let worth = match &v.worth {
+                    ses_system::Worth::Formula(n) => format!("= {}", ses_units::Format::default_for(ses_units::System::Imperial).format(Length::from_in_f64(*n))),
+                    ses_system::Worth::Bad(why) => format!("! {why}"),
+                    _ => String::new(),
+                };
+                ThingValueDto {
+                    default: if here { r.param(&v.name).map(|x| x.item.text.clone()) } else { None },
+                    from: match &v.source {
+                        ses_system::Source::Here => "here".into(),
+                        ses_system::Source::Proto(id) => id.as_str().to_string(),
+                    },
+                    name: v.name,
+                    text: v.text,
+                    worth,
+                }
+            })
+            .collect();
+        let _ = mine;
+        let kinds = self.kind_library();
+        let mut alternatives = Vec::new();
+        let mut family: Vec<String> = r.chain.iter().map(|c| c.as_str().to_string()).collect();
+        let root = r.chain.last().cloned();
+        for id in all.protos.keys() {
+            let Ok(o) = all.resolve(id) else { continue };
+            if *id != made.proto && o.draw_by == r.draw_by && (kinds.is_a(&o.kind, &r.kind) || kinds.is_a(&r.kind, &o.kind)) {
+                alternatives.push(DetailOfferDto { proto: id.as_str().to_string(), name: o.name.clone() });
+            }
+            if root.is_some() && o.chain.last() == root.as_ref() && !family.contains(&id.as_str().to_string()) {
+                family.push(id.as_str().to_string());
+            }
+        }
+        let now = graph.version(&protos::proto_node(&made.proto))?;
+        let pl = t.place.clone();
+        Ok(ThingPropsDto {
+            revision: saved.revision,
+            at_in: pl.as_ref().map(|x| [x.at[0].to_in_f64(), x.at[1].to_in_f64()]).unwrap_or_default(),
+            length_in: matches!(t.body, ses_system::Body::Box { .. }).then(|| t.body.sizes()[0].to_in_f64()),
+            turn: pl.as_ref().map(|x| x.turn).unwrap_or(0),
+            id: thing.to_string(),
+            name: t.name.clone(),
+            kind: t.kind.as_str().to_string(),
+            proto: made.proto.as_str().to_string(),
+            proto_name: r.name.clone(),
+            out_of_date: made.pinned < now,
+            checked: r.checked,
+            values,
+            alternatives,
+            family,
+        })
+    }
+
+    /// Set or clear values on a drawn thing; its body follows.
+    pub fn set_thing_values(&self, p: &Principal, project: NodeRef, thing: &str, body: SetValuesRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let set: Vec<(String, Option<String>)> = body
+            .set
+            .into_iter()
+            .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
+            .collect();
+        protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
+        let saved = self.system().load(p, project)?;
+        self.drawn_of(&saved)
+    }
+
+    /// Make a drawn thing from another prototype.
+    pub fn change_thing_proto(&self, p: &Principal, project: NodeRef, thing: &str, body: ChangeProtoRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let to = ProtoRef::new(body.proto.as_str());
+        let (rev, _) = protos::change_proto(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &to)?;
+        protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?;
+        let saved = self.system().load(p, project)?;
+        self.drawn_of(&saved)
+    }
+
+    /// Take the prototype's newest version on a drawn thing.
+    pub fn update_thing(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let id = ThingId::new(thing);
+        let rev = protos::update_pin(&self.system(), self.graph.as_ref(), p, project, revision, &id)?;
+        protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
+        let saved = self.system().load(p, project)?;
+        self.drawn_of(&saved)
+    }
+
+    /// Save what was changed on a thing as a variation of its prototype.
+    pub fn save_variation(&self, p: &Principal, project: NodeRef, thing: &str, body: VariationRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let id = body.id.trim();
+        if id.is_empty() || id.contains(char::is_whitespace) {
+            return Err(bad("A variation needs an id with no spaces, like wall/wood-2x6-16-mine"));
+        }
+        let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
+        protos::save_as_variation(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &ProtoRef::new(id), name)?;
+        let saved = self.system().load(p, project)?;
+        self.drawn_of(&saved)
+    }
+
+    /// Move, stretch or turn a drawn thing on its level.
+    pub fn place_thing(&self, p: &Principal, project: NodeRef, thing: &str, body: PlaceRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let saved = self.system().load(p, project)?;
+        if saved.revision != body.revision {
+            return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {}). Reload.", saved.revision, body.revision)));
+        }
+        let mut model = saved.model.clone();
+        let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+        let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
+        if let Some([u, v]) = body.at_in {
+            if !(u.is_finite() && v.is_finite()) {
+                return Err(bad("A position must be numbers"));
+            }
+            pl.at = [Length::from_in_f64(u), Length::from_in_f64(v)];
+        }
+        if let Some(turn) = body.turn {
+            pl.turn = turn % 4;
+        }
+        if let Some(l) = body.length_in {
+            if !(l.is_finite() && l > 0.0) {
+                return Err(bad("A length must be more than zero"));
+            }
+            if !matches!(t.body, ses_system::Body::Box { .. }) {
+                return Err(bad(format!("{} is an outline: change its corners, not a length", t.name)));
+            }
+            t.body = t.body.resized(0, Length::from_in_f64(l)).map_err(bad)?;
+        }
+        let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        self.drawn_of(&done)
+    }
+
+    /// Take a drawn thing out of the model, with what is inside it and
+    /// every connection that joins it to something.
+    pub fn delete_thing(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let graph = self.graph.as_ref();
+        let saved = self.system().load(p, project)?;
+        if saved.revision != revision {
+            return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {revision}). Reload.", saved.revision)));
+        }
+        let id = ThingId::new(thing);
+        let t = saved.model.get(&id).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+        if matches!(t.kind.as_str(), MODEL | LEVEL) {
+            return Err(bad("Levels and the model itself are not deleted here"));
+        }
+        let mut gone: Vec<ThingId> = vec![id.clone()];
+        if let Ok(node) = thing.parse::<NodeRef>() {
+            for j in protos::connections_at(graph, node)? {
+                gone.push(ThingId::new(j.conn.to_string()));
+            }
+        }
+        // And everything inside what goes.
+        let mut k = 0;
+        while k < gone.len() {
+            let parent = gone[k].clone();
+            for c in saved.model.things.iter().filter(|c| c.parent.as_ref() == Some(&parent)) {
+                if !gone.contains(&c.id) {
+                    gone.push(c.id.clone());
+                }
+            }
+            k += 1;
+        }
+        let mut model = saved.model.clone();
+        model.things.retain(|t| !gone.contains(&t.id));
+        let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+        self.drawn_of(&done)
+    }
+
+    /// Make a variation of library prototype `of` holding only the
+    /// values it changes; it starts unchecked.
+    pub fn new_variation(&self, p: &Principal, body: NewVariation) -> SesResult<Vec<ProtoDto>> {
+        Self::library_edit(p)?;
+        let graph = self.graph.as_ref();
+        let of = body.of.trim().to_string();
+        let parent = ProtoRef::new(of.as_str());
+        let all = protos::load_protos(graph)?;
+        let r = all.resolve(&parent).map_err(bad)?;
+        let id = body.id.trim();
+        if id.is_empty() || id.contains(char::is_whitespace) {
+            return Err(bad("A variation needs an id with no spaces"));
+        }
+        if all.protos.contains_key(&ProtoRef::new(id)) {
+            return Err(SesError::Conflict(format!("There is already a prototype {id}")));
+        }
+        let mut set = BTreeMap::new();
+        for (k, v) in body.set {
+            let (k, v) = (k.trim().to_string(), v.trim().to_string());
+            if v.is_empty() {
+                continue;
+            }
+            if r.param(&k).is_none() {
+                return Err(bad(format!("{of} has no value {k}")));
+            }
+            set.insert(k, v);
+        }
+        if set.is_empty() {
+            return Err(bad("A variation changes at least one value"));
+        }
+        let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
+        protos::save_proto(graph, &ses_system::Prototype::variation(ProtoRef::new(id), name, &parent, &set))?;
+        self.protos()
     }
 
     /// The drawn model in 3D: each thing as the members its prototype

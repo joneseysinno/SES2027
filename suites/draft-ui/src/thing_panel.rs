@@ -1,0 +1,307 @@
+//! A drawn thing's properties (ADR 0093): each value with where it comes
+//! from (this thing, or the prototype that says it), a reset back to the
+//! prototype's, the prototypes it could be made from instead, "update"
+//! when its prototype has changed, and "save as variation" to put a
+//! project's tweak into the library. A typed value is sent when you leave
+//! the box; the thing's size and members follow on the server.
+
+use dioxus::prelude::*;
+use ses_ports::NodeRef;
+use ses_ui::{use_action, use_api};
+use suite_draft::client;
+use suite_draft::dto::{
+    ChangeProtoRequest, PlaceRequest, SetValuesRequest, ThingPropsDto, VariationRequest,
+};
+
+#[component]
+pub fn ThingPanel(
+    project: String,
+    thing: String,
+    revision: u64,
+    on_changed: EventHandler<()>,
+) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let mut var_id = use_signal(String::new);
+    let mut var_name = use_signal(String::new);
+    let props = {
+        let api = api.clone();
+        let (project, thing) = (project.clone(), thing.clone());
+        use_resource(use_reactive!(|(project, thing, revision)| {
+            let api = api.clone();
+            let _ = revision;
+            async move {
+                let pid: NodeRef = project.parse().map_err(|_| "no project".to_string())?;
+                client::thing_props(&api, pid, &thing)
+                    .await
+                    .map_err(|e| e.to_string())
+            }
+        }))
+    };
+    let p: Option<ThingPropsDto> = match &*props.read() {
+        Some(Ok(p)) => Some(p.clone()),
+        _ => None,
+    };
+    let Some(p) = p else {
+        return rsx! { div { class: "dw3-note", "Reading its properties…" } };
+    };
+    let pid: Option<NodeRef> = project.parse().ok();
+    let rev = p.revision;
+    let send = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |set: Vec<(String, Option<String>)>| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::set_thing_values(
+                    &api,
+                    pid,
+                    &thing,
+                    &SetValuesRequest { revision: rev, set },
+                )
+                .await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let change = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |proto: String| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::change_thing_proto(
+                    &api,
+                    pid,
+                    &thing,
+                    &ChangeProtoRequest {
+                        revision: rev,
+                        proto,
+                    },
+                )
+                .await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let update = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |_| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::update_thing(&api, pid, &thing, rev).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let save_var = {
+        let api = api.clone();
+        let thing = thing.clone();
+        let base = p.proto.clone();
+        move |_| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            let id = var_id.peek().trim().to_string();
+            let id = if id.is_empty() {
+                format!("{base}-v")
+            } else {
+                id
+            };
+            let name = var_name.peek().trim().to_string();
+            action.run(async move {
+                client::save_variation(
+                    &api,
+                    pid,
+                    &thing,
+                    &VariationRequest {
+                        revision: rev,
+                        id,
+                        name,
+                    },
+                )
+                .await?;
+                var_id.set(String::new());
+                var_name.set(String::new());
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let place = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |req: PlaceRequest| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::place_thing(
+                    &api,
+                    pid,
+                    &thing,
+                    &PlaceRequest {
+                        revision: rev,
+                        ..req
+                    },
+                )
+                .await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let delete = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |_| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::delete_thing(&api, pid, &thing, rev).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let fmt = |inches: f64| {
+        ses_units::Format::default_for(ses_units::System::Imperial)
+            .format(ses_units::Length::from_in_f64(inches))
+    };
+    let read = |t: &str| {
+        ses_units::parse(t, ses_units::System::Imperial)
+            .ok()
+            .map(|l| l.to_in_f64())
+    };
+    let at = p.at_in;
+    let changed = p.values.iter().filter(|v| v.from == "here").count();
+    let mut choices: Vec<ses_ui::Choice> = vec![ses_ui::Choice {
+        id: p.proto.clone(),
+        label: p.proto_name.clone(),
+        about: "Made from this now".into(),
+        group: String::new(),
+    }];
+    choices.extend(p.alternatives.iter().map(|a| ses_ui::Choice {
+        id: a.proto.clone(),
+        label: a.name.clone(),
+        about: format!("{}: values you changed that it also has are kept", a.proto),
+        group: String::new(),
+    }));
+
+    rsx! {
+        div { class: "dw3-part picked",
+            div { class: "dw3-head",
+                strong { "{p.name}" }
+                span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } }
+            }
+            div { class: "dw3-row",
+                span { "Made from" }
+                ses_ui::EngineerInput {
+                    compact: true,
+                    choice: p.proto.clone(),
+                    choices,
+                    on_choice: {
+                        let current = p.proto.clone();
+                        let change = change.clone();
+                        move |id: String| if id != current { change(id) }
+                    },
+                }
+            }
+            div { class: "dw3-row",
+                span { "Corner at" }
+                ses_ui::EngineerInput { compact: true, live: false, text: fmt(at[0]), on_text: {
+                    let place = place.clone();
+                    move |t: String| if let Some(u) = read(&t) { place(PlaceRequest { at_in: Some([u, at[1]]), ..Default::default() }) }
+                } }
+                ses_ui::EngineerInput { compact: true, live: false, text: fmt(at[1]), on_text: {
+                    let place = place.clone();
+                    move |t: String| if let Some(v) = read(&t) { place(PlaceRequest { at_in: Some([at[0], v]), ..Default::default() }) }
+                } }
+            }
+            if let Some(len) = p.length_in {
+                div { class: "dw3-row",
+                    span { "Length" }
+                    ses_ui::EngineerInput { compact: true, live: false, text: fmt(len), on_text: {
+                        let place = place.clone();
+                        move |t: String| if let Some(l) = read(&t) { place(PlaceRequest { length_in: Some(l), ..Default::default() }) }
+                    } }
+                }
+            }
+            div { class: "dw3-row",
+                button { class: "dw-chip", title: "Turn a quarter turn about its corner", disabled: action.busy(),
+                    onclick: {
+                        let place = place.clone();
+                        let turn = p.turn;
+                        move |_| place(PlaceRequest { turn: Some((turn + 1) % 4), ..Default::default() })
+                    },
+                    "⟳ Turn"
+                }
+                button { class: "dw-chip", title: "Take it out of the model, with the connections that join it", disabled: action.busy(), onclick: delete, "Delete" }
+            }
+            if p.out_of_date {
+                div { class: "dw3-flag",
+                    "Its prototype has changed since it was drawn. "
+                    button { class: "dw-chip", disabled: action.busy(), onclick: update, "Update" }
+                }
+            }
+            for v in p.values.iter() {
+                {
+                    let name = v.name.clone();
+                    let here = v.from == "here";
+                    let formula = v.text.trim_start().starts_with('=');
+                    let from = if here { format!("changed here (prototype: {})", v.default.clone().unwrap_or_default()) } else { format!("from {}", v.from) };
+                    let send_one = send.clone();
+                    let reset = send.clone();
+                    let reset_name = name.clone();
+                    rsx! {
+                        div { key: "{name}", class: "dw3-row", title: "{from}",
+                            span { class: if here { "dw3-changed" } else { "" }, "{name}" }
+                            ses_ui::EngineerInput {
+                                compact: true,
+                                live: false,
+                                text: v.text.clone(),
+                                on_text: move |t: String| send_one(vec![(name.clone(), Some(t))]),
+                            }
+                            if formula && !v.worth.is_empty() {
+                                span { class: "dw3-note", "{v.worth}" }
+                            }
+                            if here {
+                                button { class: "dw-chip", title: "Take the prototype's value back", disabled: action.busy(),
+                                    onclick: move |_| reset(vec![(reset_name.clone(), None)]),
+                                    "↺"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if changed > 0 {
+                div { class: "dw3-note", "{changed} changed here. Save them as a variation in the library, so other projects can draw with it:" }
+                div { class: "dw3-row",
+                    span { "Id" }
+                    ses_ui::EngineerInput { compact: true, placeholder: "{p.proto}-v", text: var_id(), on_text: move |t: String| var_id.set(t) }
+                }
+                div { class: "dw3-row",
+                    span { "Name" }
+                    ses_ui::EngineerInput { compact: true, placeholder: "{p.proto_name}, mine", text: var_name(), on_text: move |t: String| var_name.set(t) }
+                }
+                button { class: "dw-chip", disabled: action.busy(), onclick: save_var, "Save as variation" }
+            }
+            if p.family.len() > 1 {
+                div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
+            }
+            {action.error()}
+        }
+    }
+}

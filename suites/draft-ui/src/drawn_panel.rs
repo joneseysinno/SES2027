@@ -36,10 +36,21 @@ pub fn DrawnPanel(
     on_tool: EventHandler<(String, bool)>,
     /// A level was added: reload the model and the scene.
     on_changed: EventHandler<()>,
+    /// What is picked in the window (a thing's id when a drawn thing).
+    #[props(default)]
+    picked: String,
 ) -> Element {
     let api = use_api();
     let action = use_action();
     let mut name = use_signal(String::new);
+    // The drawn thing whose properties show: picked in the list, or in the window.
+    let mut chosen: Signal<Option<String>> = use_signal(|| None);
+    let picked_thing = picked.clone();
+    use_effect(use_reactive!(|picked_thing| {
+        if !picked_thing.is_empty() {
+            chosen.set(Some(picked_thing));
+        }
+    }));
     let mut elevation = use_signal(String::new);
     let revision = drawn.as_ref().map(|d| d.revision).unwrap_or(0);
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
@@ -185,8 +196,15 @@ pub fn DrawnPanel(
             if things.is_empty() {
                 p { class: "dw3-note", "Nothing drawn yet." }
             }
-            for t in things {
+            if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
+                crate::thing_panel::ThingPanel { project: project_id.clone(), thing: c, revision, on_changed: move |_| on_changed.call(()) }
+            }
+            for t in things.iter().cloned() {
                 div { key: "{t.id}", class: "dw3-part",
+                    onclick: {
+                        let id = t.id.clone();
+                        move |_| chosen.set(Some(id.clone()))
+                    },
                     div { class: "dw3-head",
                         strong { "{t.name}" }
                         span { class: "dw3-note", "{t.members} members" }
@@ -313,6 +331,8 @@ pub fn DrawnPanel(
                     }
                 }
             }
+
+            crate::library_panel::LibraryPanel { protos: protos.clone(), on_changed: move |_| on_changed.call(()) }
 
             if !details.is_empty() {
                 h4 { "Details in the library" }
