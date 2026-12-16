@@ -158,8 +158,51 @@
           "result": "φMn = 12131 lb-ft/ft",
           "subst": "1.4D: q_u = 0 psf; ℓ = 1.50 ft; M_u = 0 lb-ft/ft",
           "title": "Footing flexure φMn"
+        },
+        {
+          "check": {
+            "ok": true,
+            "ratio": 0.0,
+            "text": "V_u / φVc = 0.00"
+          },
+          "formula": "V_u = q_u (ℓ − d) ;  φV_c = φ 2λ√f′c b d",
+          "n": "3",
+          "note": "Taken at d from the column face; f′c = 3,000 psi, normalweight.",
+          "refs": [
+            {
+              "confirm": false,
+              "loc": "13.3",
+              "source": "Aci",
+              "title": "Shallow foundations"
+            },
+            {
+              "confirm": false,
+              "loc": "22.5",
+              "source": "Aci",
+              "title": "One-way shear strength"
+            }
+          ],
+          "result": "φVc = 8873 lb/ft",
+          "subst": "1.4D: q_u = 0 psf; ℓ − d = 1.50 − 0.75 ft; V_u = 0 lb/ft",
+          "title": "Footing one-way shear φVc"
         }
-      ]
+      ],
+      "strip": {
+        "asd_row": "D",
+        "cantilever_ft": 1.5,
+        "column_ft": 1.0,
+        "d_in": 9.0,
+        "length_ft": 4.0,
+        "lrfd_row": "1.4D",
+        "mu_lb_ft": 0.0,
+        "p_service_lb": 1.0,
+        "phi_vc_lb": 8873.105431583692,
+        "q_psf": 150.0625,
+        "qu_psf": 0.0,
+        "self_weight_psf": 150.0,
+        "vu_lb": 0.0,
+        "width_ft": 4.0
+      }
     },
     "governing": [
       {

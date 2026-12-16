@@ -9,6 +9,7 @@
 //! `$trimmer`, `$post` are `checked-by wood.column`).
 
 mod describe;
+pub mod work;
 
 pub use describe::{GOVERNING, capacity, elevation, schema, section, views};
 use serde_json::{Value, json};
@@ -78,6 +79,10 @@ impl Method for WoodColumnCalc {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 
     /// Picking a kind sets sizes that make sense for it.

@@ -61,4 +61,11 @@ impl Method for FloorJoistCalc {
         let gov = r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect();
         Ok(Outcome::of(&r)?.governing(gov))
     }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        match (serde_json::from_value::<FloorJoistInput>(input.clone()), serde_json::from_value::<ses_wood::joist::JoistCheck>(outcome.result.clone())) {
+            (Ok(i), Ok(r)) => crate::framing_work::joist::work(&i.demand, &r),
+            _ => ses_calc::work::Work::from_result(&outcome.result),
+        }
+    }
 }

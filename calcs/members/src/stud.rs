@@ -54,4 +54,11 @@ impl Method for WallStudCalc {
             .collect();
         Ok(Outcome::of(&r)?.governing(gov))
     }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        match (serde_json::from_value::<StudInput>(input.clone()), serde_json::from_value::<ses_wood::stud::StudCheck>(outcome.result.clone())) {
+            (Ok(i), Ok(r)) => crate::framing_work::stud::work(&i, &r),
+            _ => ses_calc::work::Work::from_result(&outcome.result),
+        }
+    }
 }

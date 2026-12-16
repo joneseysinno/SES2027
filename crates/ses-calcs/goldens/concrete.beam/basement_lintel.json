@@ -275,7 +275,10 @@
       "vc_kip": 4.702243618601307,
       "vs_kip": 0.0,
       "vu_kip": 2.641395,
-      "wu_plf": 703.1999999999999
+      "wu_peak_plf": 0.0,
+      "wu_plf": 703.1999999999999,
+      "wu_uniform_plf": 703.2,
+      "x_shear_in": 5.875
     },
     "governing": [
       {

@@ -80,7 +80,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
             if let Some(f) = figs.iter_mut().find(|f| f.view.id == v.id && f.view.title == v.title) {
                 f.steps.push(n.to_string());
             } else {
-                figs.push(StepFigure { steps: vec![n.to_string()], view: v });
+                figs.push(StepFigure { steps: vec![n.to_string()], view: v, body: None });
             }
         }
     };

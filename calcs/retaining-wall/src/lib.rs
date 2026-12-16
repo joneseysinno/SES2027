@@ -23,6 +23,7 @@ pub mod refs;
 pub mod report;
 pub mod schedule;
 pub mod soil;
+pub mod work;
 
 pub use calc::{Check, Group, Results, Step, analyze, analyze_for, combination_names};
 pub use cantilever::CantSummary;
@@ -271,6 +272,11 @@ impl Method for RetainingWall {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    /// Every step of the sheet beside the free body it is worked from.
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 
     /// Soil values go through `Soil::edit` (marks them hand-entered and

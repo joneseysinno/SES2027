@@ -140,6 +140,16 @@ pub struct ConcreteBeamResult {
     /// The calculation, step by step, as printed and audited.
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// The factored loads the free body carries, plf: uniform (γ_D w_D +
+    /// the governing row's transient loads) and the peak of the arching
+    /// triangle (γ_D w_t, zero at the supports, peak at midspan).
+    #[serde(default)]
+    pub wu_uniform_plf: f64,
+    #[serde(default)]
+    pub wu_peak_plf: f64,
+    /// Where shear is taken, from the support centre, in.
+    #[serde(default)]
+    pub x_shear_in: f64,
 }
 
 /// Immediate deflection of a uniform simple span. Lengths in inches, load in plf.
@@ -556,6 +566,9 @@ pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, Strin
         phi_vn_kip: shear.phi_vn / 1_000.0,
         vu_kip: parts.vu / 1_000.0,
         wu_plf: parts.wu,
+        wu_uniform_plf: parts.strength.d * parts.dead_uniform + parts.wt_u,
+        wu_peak_plf: parts.strength.d * parts.w_peak,
+        x_shear_in: parts.x,
         ie_in4: full.ie,
         deflection_in: deflection,
         deflection_limit_in: limit,

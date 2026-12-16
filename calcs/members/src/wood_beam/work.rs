@@ -78,7 +78,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
                 f.steps.push(n.to_string());
             }
         } else {
-            figs.push(StepFigure { steps: vec![n.to_string()], view: v });
+            figs.push(StepFigure { steps: vec![n.to_string()], view: v, body: None });
         }
     };
     let fbd = |c: &ComboCheck| view(format!("fbd-{}", c.name), format!("Free body, {} (factored)", c.name), free_body(i, r, c));
@@ -129,7 +129,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     key.push(("Reactions left (service)".into(), format!("{left} lb")));
     key.push(("Reactions right (service)".into(), format!("{right} lb")));
     let g = &r.geometry;
-    key.insert(1, ("Opening / beam length / span".into(), format!("{} / {} / {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft)));
+    key.insert(1, ("Opening, beam length, span".into(), format!("opening {} · beam {} · span {:.2} ft", ses_wood::beam::ft_in(g.opening_ft), ses_wood::beam::ft_in(g.beam_length_ft), g.span_ft)));
     for b in &r.bearings {
         key.push((format!("End {} bears on", b.end), b.on.clone()));
     }

@@ -10,6 +10,7 @@ pub mod concrete_beam;
 pub mod concrete_column;
 pub mod diaphragm;
 pub mod foundation;
+pub mod framing_work;
 pub mod joist;
 pub mod stud;
 pub mod wall;

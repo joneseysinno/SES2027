@@ -142,6 +142,18 @@ impl Method for ColumnCalc {
             .collect();
         Ok(Outcome::of(&result)?.governing(gov))
     }
+
+    fn work(&self, _input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        match serde_json::from_value::<ColumnResult>(outcome.result.clone()) {
+            Ok(r) => {
+                let opts: Vec<_> = r.options.iter().map(|o| &o.option).collect();
+                let mut w = crate::framing_work::options::column_work(&r.demand, &opts);
+                w.key = r.options.iter().map(|o| (format!("{} {}", o.option.material.label(), o.option.section), format!("{:.0}%", o.option.ratio * 100.0))).take(ses_calc::work::SUMMARY_KEY_ROWS).collect();
+                w
+            }
+            Err(_) => ses_calc::work::Work::from_result(&outcome.result),
+        }
+    }
 }
 
 #[cfg(test)]

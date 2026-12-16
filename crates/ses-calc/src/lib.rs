@@ -24,10 +24,13 @@
 //!   applies, governing clause, sketch item, checks it drives), so screens
 //!   and reports are generated from the method instead of written by hand.
 //! * [`sketch`]: a parametric drawing computed from the inputs.
+//! * [`fbd`]: free body diagrams as data (nodes, members, actions), drawn
+//!   one way on every sheet, with equilibrium and V/M diagrams.
 //! * [`work`]: worked steps in one shape, and where an input is used.
 //!
 //! See `docs/architecture/calculations.md`.
 
+pub mod fbd;
 pub mod fingerprint;
 pub mod golden;
 pub mod loads;
