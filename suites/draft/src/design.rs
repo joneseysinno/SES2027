@@ -1816,6 +1816,9 @@ impl Design {
             Made::Copy { of } => self
                 .copy(of)
                 .map(|c| format!("{c} is a copy of {of}, beside it")),
+            Made::Path { .. } | Made::Outline { .. } => Err(
+                "Walls and floors from the library are drawn on a level of the drawn model (Model, above)".into(),
+            ),
         }
     }
 

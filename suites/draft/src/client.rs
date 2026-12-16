@@ -327,3 +327,36 @@ pub fn read_profiles() -> String {
 pub async fn edit_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::EditProfile) -> Result<crate::learn::ProfileDto, ApiError> {
     api.put(&format!("{}/{id}", read_profiles()), body).await
 }
+
+// --- a model drawn from prototypes (ADR 0086, 0088) -------------------------
+
+/// The prototype library (systems a tool can draw, then connections).
+pub fn protos() -> String {
+    format!("{BASE}/protos")
+}
+
+/// A project's drawn model: levels and what is drawn on them.
+pub fn drawn(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawn")
+}
+
+/// The drawn model in 3D, each thing as its members.
+pub fn drawn_scene(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawn/scene")
+}
+
+pub async fn add_level(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &NewLevel,
+) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/levels", drawn(project)), body).await
+}
+
+pub async fn draw(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &DrawRequest,
+) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/draw", drawn(project)), body).await
+}

@@ -21,7 +21,7 @@ use crate::dto::{
 type Members = BTreeMap<String, (Vec<Made>, Vec<String>)>;
 
 /// A new level is this big until something is drawn past it.
-const LEVEL_FT: i64 = 100;
+const LEVEL_FT: i64 = 60;
 
 fn bad(message: impl Into<String>) -> SesError {
     SesError::Invalid(message.into())
@@ -229,6 +229,16 @@ impl DraftService {
             .iter()
             .map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)])
             .collect();
+        let points = match &body.plane {
+            None => points,
+            Some(plane) => {
+                let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+                let sub = drawn::sub_model(&saved.model, &model);
+                let solved = ses_system::solve(&sub, &self.kind_library());
+                let i = sub.index(&level).ok_or_else(|| bad("The level is not in the drawn model"))?;
+                drawn::on_level(&solved.poses[i], plane, &points).map_err(bad)?
+            }
+        };
         let gesture = if body.outline {
             Gesture::Outline(points)
         } else {

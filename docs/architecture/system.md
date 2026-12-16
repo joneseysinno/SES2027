@@ -332,6 +332,7 @@ finds each covers (`scan::notes`).
 | Which details fit two ports | `Protos::connections_for(kinds, a, b)` |
 | Draw things from a prototype | `protos::draw` with `Gesture::Path` (one thing per run) or `Gesture::Outline` (a prism), on a face of a level (ADR 0084) |
 | A drawn model and its levels | `suite_draft::drawn` (`model`, `level` kinds; `/api/draft/projects/{id}/drawn/*` routes; members drawn in the scene) (ADR 0086) |
+| Draw on a level in the 3D window | Model source + `DrawnPanel` (draft-ui); `Tool::Path` / `Tool::Outline`, `Controls::hook` (ses-view); `drawn::on_level` (ADR 0088) |
 | The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 

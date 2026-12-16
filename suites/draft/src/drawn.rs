@@ -97,6 +97,54 @@ pub fn sub_model(model: &Model, root: &ThingId) -> Model {
     Model { things }
 }
 
+/// Points drawn on a plane (as the window hands them: the plane's zero
+/// and axes in the model's frame, the points in plane lengths) as points
+/// on a level's top face, from its corner. `pose` is the level's. Refused
+/// unless the plane is that top face (ADR 0088).
+pub fn on_level(
+    pose: &ses_system::Pose,
+    plane: &ses_view::DrawPlane,
+    pts: &[[Length; 2]],
+) -> Result<Vec<[Length; 2]>, String> {
+    let col = |k: usize| pose.rot[k].map(|v| v as f64);
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (u, v) = (plane.u, plane.v);
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    if dot(n, col(2)) < 0.999 {
+        return Err("Draw on the top of a level".into());
+    }
+    let z = plane.zero;
+    let zero = [z.x.quanta(), z.y.quanta(), z.z.quanta()].map(|q| q as f64);
+    let rel = |w: [f64; 3]| {
+        let d = [
+            w[0] - pose.pos[0] as f64,
+            w[1] - pose.pos[1] as f64,
+            w[2] - pose.pos[2] as f64,
+        ];
+        [dot(d, col(0)), dot(d, col(1)), dot(d, col(2))]
+    };
+    let top = level_thickness().quanta() as f64;
+    if (rel(zero)[2] - top).abs() > 1.0 {
+        return Err("Draw on the top of a level".into());
+    }
+    Ok(pts
+        .iter()
+        .map(|p| {
+            let (a, b) = (p[0].quanta() as f64, p[1].quanta() as f64);
+            let w = [0, 1, 2].map(|k| zero[k] + u[k] * a + v[k] * b);
+            let l = rel(w);
+            [
+                Length::from_quanta(l[0].round() as i64),
+                Length::from_quanta(l[1].round() as i64),
+            ]
+        })
+        .collect())
+}
+
 /// The cross-section of a size as typed, width then depth: sawn lumber
 /// (`2x6`, `(2) 2x10 DF-L No. 2`, dressed per the standard sizes) and
 /// I-joists (`11 7/8" TJI 210`). Anything else (sheathing, hardware) is
@@ -191,6 +239,33 @@ mod tests {
         assert_eq!(section_size("11 7/8\" TJI 210"), Some((i(33, 16), i(95, 8))));
         assert_eq!(section_size("7/16\" OSB"), None);
         assert_eq!(section_size("LTP4"), None);
+    }
+
+    #[test]
+    fn points_on_a_levels_top_come_back_from_its_corner() {
+        use ses_view::lvec::LVec3;
+        let ft = Length::feet;
+        // A level lifted 10 ft; the window's plane has its zero at the
+        // far corner and runs the other way (u = -x, v = -y).
+        let pose = ses_system::Pose {
+            rot: [[1, 0, 0], [0, 1, 0], [0, 0, 1]],
+            pos: [0, 0, ft(10).quanta()],
+        };
+        let top = ft(10).quanta() + level_thickness().quanta();
+        let plane = ses_view::DrawPlane {
+            zero: LVec3::from_q(glam::DVec3::new(
+                ft(40).quanta() as f64,
+                ft(30).quanta() as f64,
+                top as f64,
+            )),
+            u: [-1.0, 0.0, 0.0],
+            v: [0.0, -1.0, 0.0],
+        };
+        let got = on_level(&pose, &plane, &[[ft(4), ft(2)]]).unwrap();
+        assert_eq!(got, vec![[ft(36), ft(28)]]);
+        // Its side is refused.
+        let side = ses_view::DrawPlane { u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], ..plane };
+        assert!(on_level(&pose, &side, &[[ft(1), ft(1)]]).is_err());
     }
 
     #[test]

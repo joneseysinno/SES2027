@@ -953,6 +953,24 @@ fn member_pieces(props: &BTreeMap<String, String>, half: [Length; 3]) -> Option<
     Some(out)
 }
 
+/// A level (ADR 0088) as the frame round its edge, 6" wide, so what is
+/// below it stays in sight; the window hooks its grid to the level's top.
+fn level_frame(half: [Length; 3]) -> Vec<Piece> {
+    let band = Length::inches(3);
+    let (x, y, z) = (half[0], half[1], half[2]);
+    let strip = |hx: Length, hy: Length, cx: Length, cy: Length| {
+        Piece::add(Prim::Box { half: [hx, hy, z] }, Frame::new(DQuat::IDENTITY, LVec3::new(cx, cy, z)))
+    };
+    let far_x = Length::from_quanta(2 * x.quanta() - band.quanta());
+    let far_y = Length::from_quanta(2 * y.quanta() - band.quanta());
+    vec![
+        strip(x, band, x, band),
+        strip(x, band, x, far_y),
+        strip(band, y, band, y),
+        strip(band, y, far_x, y),
+    ]
+}
+
 pub fn from_things(name: &str, model: &ses_system::Model, root: &ses_system::ThingId, library: &ses_system::Library) -> Scene {
     from_things_with(name, model, root, library, &BTreeMap::new())
 }
@@ -1015,6 +1033,8 @@ pub fn from_things_with(
             let mut h = half;
             h[k] = Length::from_quanta(PANE_Q);
             vec![Piece::add(Prim::Box { half: h }, Frame::new(DQuat::IDENTITY, LVec3::new(half[0], half[1], half[2])))]
+        } else if kind == "level" {
+            level_frame(half)
         } else if let Some(made) = members.get(t.id.as_str()).filter(|m| !m.is_empty()) {
             made.iter()
                 .map(|m| {

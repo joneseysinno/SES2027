@@ -220,6 +220,29 @@ impl Controls {
         true
     }
 
+    /// Hook the grid onto the top face of node `key`, whether or not the
+    /// zero follows picks (ADR 0088: drawing on a level). A tool then
+    /// draws on that plane, named after that node, even where the node has
+    /// no surface under the cursor. Nothing is picked.
+    pub fn hook(&mut self, key: &str) -> bool {
+        let Some(s) = &self.scene else { return false };
+        let Some(i) = s.find(key) else { return false };
+        let n = &s.nodes[i];
+        let Some((lo, hi)) = n.bounds() else {
+            return false;
+        };
+        let top = DVec3::new((lo.x + hi.x) / 2.0, (lo.y + hi.y) / 2.0, hi.z);
+        let pick = crate::ScenePick {
+            node: i,
+            face: 0,
+            at: n.frame.pos + LVec3::from_q(n.frame.rot * top),
+            normal: n.frame.rot * DVec3::Z,
+        };
+        let plane = s.face_plane(&pick);
+        self.grid.set_zero(plane);
+        true
+    }
+
     /// Back to the start: all of the scene in view, or the zero.
     fn home(&mut self) {
         let extent = self.scene.as_ref().and_then(|s| s.extent());

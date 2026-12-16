@@ -17,6 +17,8 @@
 //! | P     | place: click a part, then the face and point it sits on       |
 //! | W     | member: a shape (W12x26, 2x10) from one point to another; V stands it up as a column |
 //! | A     | relate: click a part's face, then another part's face (M: flush, up to, centred) |
+//! | (path) | a prototype's path on a level: click corners, square runs; click the last again or Enter |
+//! | (outline) | a prototype's outline on a level: click corners, close it |
 //! | Tab   | from the picked part to its element, assembly, system         |
 //! | C     | copy what is picked                                           |
 //! | Esc   | clear what is typed, then the step, then back to looking      |
@@ -53,6 +55,12 @@ pub enum Tool {
     Relate,
     /// A shape by name from one point to another, or standing (ADR 0032).
     Member,
+    /// A prototype drawn by a path (ADR 0088): square runs on a face; the
+    /// host turns each run into a thing.
+    Path,
+    /// A prototype drawn by an outline (ADR 0088): a closed outline on a
+    /// face, no depth (the prototype gives it).
+    Outline,
 }
 
 /// What the Relate tool proposes (M cycles).
@@ -92,7 +100,7 @@ impl RelMode {
 }
 
 impl Tool {
-    pub const ALL: [Tool; 8] = [
+    pub const ALL: [Tool; 10] = [
         Tool::Look,
         Tool::Block,
         Tool::Rod,
@@ -101,6 +109,8 @@ impl Tool {
         Tool::Place,
         Tool::Relate,
         Tool::Member,
+        Tool::Path,
+        Tool::Outline,
     ];
 
     pub fn name(self) -> &'static str {
@@ -113,6 +123,8 @@ impl Tool {
             Tool::Place => "place",
             Tool::Relate => "relate",
             Tool::Member => "member",
+            Tool::Path => "path",
+            Tool::Outline => "outline",
         }
     }
 
@@ -143,6 +155,8 @@ impl Tool {
             Tool::Place => "Place",
             Tool::Relate => "Relate",
             Tool::Member => "Member",
+            Tool::Path => "Path",
+            Tool::Outline => "Outline",
         }
     }
 }
@@ -255,6 +269,20 @@ pub enum Made {
         height: Length,
         shape: String,
     },
+    /// Corners of a path on the face `on` (square runs, at least two
+    /// corners): a prototype drawn by a path (ADR 0088).
+    Path {
+        on: Option<String>,
+        plane: DrawPlane,
+        pts: Vec<[Length; 2]>,
+    },
+    /// Corners of a closed outline on the face `on`: a prototype drawn by
+    /// an outline (ADR 0088).
+    Outline {
+        on: Option<String>,
+        plane: DrawPlane,
+        pts: Vec<[Length; 2]>,
+    },
 }
 
 /// A line the window draws over the scene (sketches, rubber bands).
@@ -315,6 +343,10 @@ pub struct Maker {
     /// The part Tab started climbing from, to come back to after the
     /// biggest group.
     leaf: Option<usize>,
+    /// Where the path tool was last clicked: a second click there finishes
+    /// the path (its corner was squared up, so it may not be under the
+    /// cursor).
+    last_click: Option<(f64, f64)>,
     out: Vec<Made>,
 }
 
@@ -328,6 +360,17 @@ impl Maker {
     pub fn reset(&mut self) {
         self.step = Step::Idle;
         self.hover = None;
+        self.last_click = None;
+    }
+}
+
+/// `p` moved square to the last corner: along whichever plane axis it is
+/// further along (a path's runs are square for now).
+fn square_to(pts: &[[Length; 2]], p: [Length; 2]) -> [Length; 2] {
+    match pts.last() {
+        Some(l) if (p[0] - l[0]).abs() >= (p[1] - l[1]).abs() => [p[0], l[1]],
+        Some(l) => [l[0], p[1]],
+        None => p,
     }
 }
 
@@ -477,7 +520,17 @@ impl Controls {
                 Some(b) => self.member(base, pts[0], b),
                 None => Step::Outline { base, pts },
             },
-            (Tool::Block | Tool::Rod | Tool::Sketch | Tool::Hole | Tool::Member, Step::Idle) => {
+            (
+                Tool::Block
+                | Tool::Rod
+                | Tool::Sketch
+                | Tool::Hole
+                | Tool::Member
+                | Tool::Path
+                | Tool::Outline,
+                Step::Idle,
+            ) => {
+                self.maker.last_click = Some(px);
                 match self.base_at(px) {
                     Some(base) if tool == Tool::Hole && base.on.is_none() => {
                         self.maker.message = Some("Click a face of a part for the hole".into());
@@ -508,7 +561,29 @@ impl Controls {
                     None => Step::Outline { base, pts },
                 }
             }
-            (Tool::Sketch, Step::Outline { base, mut pts }) => {
+            (Tool::Path, Step::Outline { base, mut pts }) => {
+                // A click on (or near) the last corner, or again where the
+                // last click was, finishes the path.
+                let near = |s: (f64, f64)| (s.0 - px.0).hypot(s.1 - px.1) <= crate::snap::RADIUS_PX;
+                let near_last = self.maker.last_click.is_some_and(near)
+                    || pts.last().is_some_and(|l| {
+                        self.camera
+                            .project(on_plane(&base.plane, l2(*l), 0.0))
+                            .is_some_and(near)
+                    });
+                self.maker.last_click = Some(px);
+                match self.snapped(&base, px, &pts).map(|p| square_to(&pts, p)) {
+                    Some(p) if pts.len() >= 2 && (near_last || pts.last() == Some(&p)) => {
+                        self.path_done(base, pts)
+                    }
+                    Some(p) if pts.last() != Some(&p) => {
+                        pts.push(p);
+                        Step::Outline { base, pts }
+                    }
+                    _ => Step::Outline { base, pts },
+                }
+            }
+            (Tool::Sketch | Tool::Outline, Step::Outline { base, mut pts }) => {
                 match self.snapped(&base, px, &pts) {
                     Some(p) if pts.len() >= 3 && p == pts[0] => self.close(base, pts),
                     Some(p) if pts.last() != Some(&p) => {
@@ -631,6 +706,20 @@ impl Controls {
     }
 
     fn close(&mut self, base: Base, pts: Vec<[Length; 2]>) -> Step {
+        if self.maker.tool == Tool::Outline {
+            if pts.len() < 3 {
+                self.maker.message = Some("An outline needs three corners".into());
+                return Step::Outline { base, pts };
+            }
+            let on = base.on.and_then(|i| self.key_of(i));
+            self.maker.out.push(Made::Outline {
+                on,
+                plane: DrawPlane::of(&base.plane),
+                pts,
+            });
+            self.maker.hover = None;
+            return Step::Idle;
+        }
         if pts.len() < 3 {
             self.maker.message = Some("A profile needs three corners or more".into());
             return Step::Outline { base, pts };
@@ -640,6 +729,22 @@ impl Controls {
             outline: Outline::Poly { pts },
             depth: Length::ZERO,
         }
+    }
+
+    /// A path is done: hand its corners over.
+    fn path_done(&mut self, base: Base, pts: Vec<[Length; 2]>) -> Step {
+        if pts.len() < 2 {
+            self.maker.message = Some("Click where the path goes next".into());
+            return Step::Outline { base, pts };
+        }
+        let on = base.on.and_then(|i| self.key_of(i));
+        self.maker.out.push(Made::Path {
+            on,
+            plane: DrawPlane::of(&base.plane),
+            pts,
+        });
+        self.maker.hover = None;
+        Step::Idle
     }
 
     /// A lying member from `a` to `b`, kept along the plane's nearer axis.
@@ -770,7 +875,12 @@ impl Controls {
         match &self.maker.step {
             Step::Outline { base, pts } => {
                 let (base, pts) = (*base, pts.clone());
-                self.maker.hover = self.snapped(&base, px, &pts);
+                let at = self.snapped(&base, px, &pts);
+                self.maker.hover = if self.maker.tool == Tool::Path {
+                    at.map(|p| square_to(&pts, p))
+                } else {
+                    at
+                };
             }
             Step::Height { base, outline, .. } => {
                 let (base, outline) = (*base, outline.clone());
@@ -871,8 +981,13 @@ impl Controls {
         let step = std::mem::take(&mut self.maker.step);
         if text.trim().is_empty() {
             self.maker.step = match step {
-                Step::Outline { base, pts } if self.maker.tool == Tool::Sketch => {
+                Step::Outline { base, pts }
+                    if matches!(self.maker.tool, Tool::Sketch | Tool::Outline) =>
+                {
                     self.close(base, pts)
+                }
+                Step::Outline { base, pts } if self.maker.tool == Tool::Path => {
+                    self.path_done(base, pts)
                 }
                 s => s,
             };
@@ -909,7 +1024,7 @@ impl Controls {
             (Tool::Rod | Tool::Hole, Step::Outline { base, pts }) => {
                 self.round(base, pts[0], vals[0].abs())
             }
-            (Tool::Sketch, Step::Outline { base, mut pts }) => {
+            (Tool::Sketch | Tool::Path | Tool::Outline, Step::Outline { base, mut pts }) => {
                 // Along the grid axis nearest the cursor's direction, so the
                 // corner stays exact.
                 let last = *pts.last().unwrap_or(&[Length::ZERO; 2]);
@@ -926,7 +1041,7 @@ impl Controls {
                 } else {
                     [last[0], last[1] + if dv < 0.0 { -len } else { len }]
                 };
-                if pts.len() >= 3 && p == pts[0] {
+                if pts.len() >= 3 && p == pts[0] && self.maker.tool != Tool::Path {
                     self.close(base, pts)
                 } else {
                     pts.push(p);
@@ -1067,6 +1182,16 @@ impl Controls {
                 "click a face, or the grid".to_string()
             }
             (Step::Idle, Tool::Hole) => "click the hole's centre on a face".into(),
+            (Step::Idle, Tool::Path) => "click a level where the path starts".into(),
+            (Step::Idle, Tool::Outline) => "click a level at the outline's first corner".into(),
+            (Step::Outline { pts, .. }, Tool::Path) => match (pts.last(), m.hover) {
+                (Some(l), Some(h)) => format!(
+                    "{} corners · {} · type a length · click the last corner again or Enter to finish",
+                    pts.len(),
+                    f.format((h[0] - l[0]).abs().max((h[1] - l[1]).abs()))
+                ),
+                _ => "click the next corner · Enter finishes".into(),
+            },
             (Step::Idle, Tool::Place) => "click the part to place".into(),
             (Step::Idle, Tool::Member) if m.standing => {
                 format!("{} column · click where it stands · V: lying", m.shape)
@@ -1284,6 +1409,76 @@ mod tests {
         assert_eq!(pts[1], [Length::feet(4), Length::ZERO]);
         assert_eq!(pts[2], [Length::feet(4), Length::inches(6)]);
         assert_eq!(pts[3], [Length::feet(1), Length::inches(6)]);
+    }
+
+    #[test]
+    fn a_path_runs_square_and_finishes_on_its_last_corner() {
+        let mut c = controls();
+        c.set_tool(Tool::Path);
+        {
+            let at = px(&c, Length::ZERO, Length::ZERO);
+            click(&mut c, at);
+        }
+        // A click a little off square lands square to the last corner.
+        {
+            let at = px(&c, Length::feet(24), Length::inches(5));
+            click(&mut c, at);
+        }
+        c.pointer_move(px(&c, Length::feet(24), Length::feet(3)));
+        typed(&mut c, "16'");
+        // Clicking the last corner again finishes it.
+        {
+            let at = px(&c, Length::feet(24), Length::feet(16));
+            click(&mut c, at);
+        }
+        let made = c.take_made();
+        let Made::Path { pts, .. } = &made[0] else {
+            panic!("{made:?}")
+        };
+        assert_eq!(
+            pts,
+            &vec![
+                [Length::ZERO, Length::ZERO],
+                [Length::feet(24), Length::ZERO],
+                [Length::feet(24), Length::feet(16)],
+            ]
+        );
+        assert!(!c.maker.busy());
+    }
+
+    #[test]
+    fn a_second_click_on_the_last_corner_finishes_a_path_far_off() {
+        // In perspective, far from the eye, a pixel is a long way: the
+        // corner a click made (squared up) is not under the cursor, and a
+        // second click there must still finish the path.
+        let mut c = controls();
+        c.set_tool(Tool::Path);
+        for at in [(400.0, 450.0), (650.0, 452.0), (655.0, 330.0), (655.0, 330.0)] {
+            c.pointer_move(at);
+            click(&mut c, at);
+        }
+        let made = c.take_made();
+        let Made::Path { pts, .. } = &made[0] else {
+            panic!("{made:?}")
+        };
+        assert_eq!(pts.len(), 3);
+        assert!(!c.maker.busy());
+    }
+
+    #[test]
+    fn an_outline_closes_without_a_depth() {
+        let mut c = controls();
+        c.set_tool(Tool::Outline);
+        for (x, y) in [(0, 0), (24, 0), (24, 16), (0, 16), (0, 0)] {
+            let at = px(&c, Length::feet(x), Length::feet(y));
+            click(&mut c, at);
+        }
+        let made = c.take_made();
+        let Made::Outline { pts, .. } = &made[0] else {
+            panic!("{made:?}")
+        };
+        assert_eq!(pts.len(), 4);
+        assert_eq!(pts[2], [Length::feet(24), Length::feet(16)]);
     }
 
     #[test]

@@ -5944,6 +5944,7 @@ dependencies = [
  "ses-ports",
  "ses-shapes",
  "ses-ui",
+ "ses-units",
  "ses-view",
  "suite-draft",
 ]
