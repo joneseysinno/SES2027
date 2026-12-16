@@ -1,4 +1,4 @@
-//! The wood column's detailed results (ADR 0078, 0086): each step beside
+//! The wood column's detailed results (ADR 0078, 0087): each step beside
 //! the picture it works from. Forces come from the run, drawn by the shared
 //! free body ([`ses_calc::fbd`]): the governing combination's post with its
 //! axial (N) diagram, the eccentric and wind combination with its moment

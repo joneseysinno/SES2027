@@ -1,4 +1,4 @@
-# 0086 Free bodies are data, drawn one way on every sheet
+# 0087 Free bodies are data, drawn one way on every sheet
 
 Status: Proposed 2026-12-16
 

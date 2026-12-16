@@ -56,7 +56,7 @@ pub struct FoundationResult {
     pub passes: bool,
     pub steps: Vec<Step>,
     pub assumptions: Vec<String>,
-    /// The numbers the free bodies are drawn from (ADR 0086).
+    /// The numbers the free bodies are drawn from (ADR 0087).
     #[serde(default)]
     pub strip: FootingStrip,
 }

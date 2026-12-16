@@ -1,4 +1,4 @@
-//! The concrete column's detailed results (ADR 0078, 0086): each step
+//! The concrete column's detailed results (ADR 0078, 0087): each step
 //! beside the picture it works from: the section, the factored column as a
 //! free body (Pu, end moments, the shears they need) with its axial and
 //! moment diagrams, and the interaction diagram the ratio is read from.

@@ -1,4 +1,4 @@
-//! The wood shear wall's detailed results (ADR 0078, 0086): every step
+//! The wood shear wall's detailed results (ADR 0078, 0087): every step
 //! beside a free body of the pier it works from, drawn by `ses_calc::fbd`:
 //! the story shear at the top, the dead load on the wall, and the holdown
 //! tension, chord compression and base shear that hold it.

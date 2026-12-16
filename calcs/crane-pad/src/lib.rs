@@ -220,7 +220,7 @@ impl Method for CranePad {
 
 /// The pad in elevation along its length, kips and ft: the outrigger
 /// reaction at the centroid, the pad's weight, and the soil pressure over
-/// its full width that holds them (ADR 0086).
+/// its full width that holds them (ADR 0087).
 pub fn pad_body(i: &CranePadInput, r: &CranePadResult) -> ses_calc::fbd::FreeBody {
     use ses_calc::fbd::{FreeBody, Role, Units};
     let l = i.pad_length_ft.max(0.1);

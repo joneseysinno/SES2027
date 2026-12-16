@@ -1,4 +1,4 @@
-//! The concrete beam's detailed results (ADR 0078, 0086): each step beside
+//! The concrete beam's detailed results (ADR 0078, 0087): each step beside
 //! what it works from. The factored free body (uniform load, the arching
 //! triangle of a lintel, the reactions) with its shear and moment drawn by
 //! [`ses_calc::fbd`], the section, the bars and stirrups, the service loads.

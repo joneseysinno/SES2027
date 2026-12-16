@@ -23,6 +23,7 @@
 
 pub mod cloud;
 pub mod design;
+pub mod drawn;
 pub mod dto;
 pub mod expr;
 pub mod fingerprint;

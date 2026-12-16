@@ -1,4 +1,4 @@
-//! The wood diaphragm's detailed results (ADR 0078, 0086): each step beside
+//! The wood diaphragm's detailed results (ADR 0078, 0087): each step beside
 //! the picture it works from. The governing combination is drawn as a
 //! shared free body (`ses_calc::fbd`): the diaphragm as a beam in plan, the
 //! net line load piece by piece, the point loads, the wall-line reactions,

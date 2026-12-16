@@ -184,7 +184,7 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  **Draw forces with `ses_calc::fbd::FreeBody`** (nodes, members, actions;
  `hold`/`fix`/`cut` add the reactions), never hand-placed arrows: one look on
  every sheet, forces to scale, numbers in the key, N/V/M diagrams, and every
- balanced body must close ([ADR 0086](docs/decisions/0086-free-bodies-as-data.md)).
+ balanced body must close ([ADR 0087](docs/decisions/0087-free-bodies-as-data.md)).
 
 ## Before you finish
 

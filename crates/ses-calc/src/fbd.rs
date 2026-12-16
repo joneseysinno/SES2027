@@ -1,4 +1,4 @@
-//! Free body diagrams, drawn from data (aj, 2026-12-16; ADR 0086).
+//! Free body diagrams, drawn from data (aj, 2026-12-16; ADR 0087).
 //!
 //! A [`FreeBody`] is a small graph: **nodes** are points of the body,
 //! **members** are edges between two nodes, and **actions** are edges from a

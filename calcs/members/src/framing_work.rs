@@ -1,5 +1,5 @@
 //! Worked steps and free bodies of the repetitive framing sheets (floor
-//! joist, wall stud; ADR 0078, 0086). Their checks store result lines, not
+//! joist, wall stud; ADR 0078, 0087). Their checks store result lines, not
 //! steps, so the steps are written here from those lines: nothing stored
 //! changes, and every number printed is one the check computed.
 

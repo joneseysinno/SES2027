@@ -330,7 +330,7 @@ comes from `Method::work` (steps, `StepFigure`s that name the steps they
 belong to, key results for the summary); call `SheetDoc::work_from(&Method,
 &result_json)`. `ses-calcs/src/levels.rs` checks it on every golden case.
 
-* **Free bodies** (ADR 0086): build a `ses_calc::fbd::FreeBody` (nodes,
+* **Free bodies** (ADR 0087): build a `ses_calc::fbd::FreeBody` (nodes,
   members, actions; `hold`, `fix` or `cut` add the reactions by statics;
   `simple_span` and `standing` for the common shapes; `tag` names an
   action on the drawing) and add it with `Work::add_body(step, body)`. Add

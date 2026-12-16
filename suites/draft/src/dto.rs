@@ -298,3 +298,82 @@ pub struct SaveDesign {
     pub revision: u32,
     pub design: crate::design::Design,
 }
+
+// --- a model drawn from prototypes (ADR 0086) -------------------------------
+
+/// A prototype in the library, as a drawing tool offers it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// `path` or `polygon` for a system drawn by a gesture; empty for a
+    /// connection or an inner prototype.
+    pub draw_by: String,
+    /// The prototype it varies, when it is a variation.
+    pub from: Option<String>,
+    pub connection: bool,
+    pub checked: bool,
+    /// Its values as typed, own first, then its parents'.
+    pub values: Vec<ProtoValueDto>,
+    pub ports: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoValueDto {
+    pub name: String,
+    pub text: String,
+    /// The prototype that says it.
+    pub from: String,
+}
+
+/// A project's drawn model: its levels and the things drawn on them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct DrawnDto {
+    /// Send back with the next edit.
+    pub revision: u64,
+    /// The model's thing, once the project has one.
+    pub model: Option<String>,
+    pub levels: Vec<LevelDto>,
+    pub things: Vec<DrawnThingDto>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LevelDto {
+    pub id: String,
+    pub name: String,
+    pub elevation_in: f64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawnThingDto {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    /// The prototype it is made from, and the level it is drawn on.
+    pub proto: Option<String>,
+    pub on: Option<String>,
+    /// Members its prototype lays out and what could not be drawn.
+    pub members: usize,
+    pub flags: Vec<String>,
+}
+
+/// Add a level to the drawn model (making the model if the project has none).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewLevel {
+    pub revision: u64,
+    pub name: String,
+    pub elevation_in: f64,
+}
+
+/// Draw with a prototype on a level: a path (one thing per straight run)
+/// or an outline (one thing). Points are inches on the level, from its
+/// corner.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DrawRequest {
+    pub revision: u64,
+    pub proto: String,
+    pub level: String,
+    pub outline: bool,
+    pub points: Vec<[f64; 2]>,
+}

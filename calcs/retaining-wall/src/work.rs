@@ -1,5 +1,5 @@
 //! The detailed result level of the retaining wall: every step of the sheet
-//! with the free body it is worked from (ADR 0086).
+//! with the free body it is worked from (ADR 0087).
 //!
 //! - The whole wall (stem, footing and, for a cantilever, the soil over the
 //!   heel) cut free from the ground: the service case of the stability or

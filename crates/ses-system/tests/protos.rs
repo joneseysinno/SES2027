@@ -202,7 +202,7 @@ fn a_wall_run_makes_its_studs_plates_and_opening_members() {
     let host = Body::new_box(
         Length::feet(12),
         Length::inch_fraction(11, 2),
-        Length::inch_fraction(837, 8),
+        Length::inch_fraction(873, 8),
     );
     let mut features = BTreeMap::new();
     features.insert(
@@ -216,15 +216,28 @@ fn a_wall_run_makes_its_studs_plates_and_opening_members() {
     assert_eq!(studs.len(), 10);
     assert_eq!(studs[1].at[0], Length::inches(16));
     assert_eq!(studs.last().unwrap().at[0], Length::inch_fraction(285, 2));
-    assert_eq!(
-        studs[0].body.sizes()[2],
-        Length::inch_fraction(837, 8),
-        "studs stand the wall's height"
-    );
+    // Studs stand on the sole plate, stud_height tall (104 5/8" in a
+    // 9'-1 1/8" wall with a sole plate and two top plates).
+    assert_eq!(studs[0].body.sizes()[2], Length::inch_fraction(837, 8));
+    assert_eq!(studs[0].at[2], Length::inch_fraction(3, 2));
     assert_eq!(studs[0].role, "$stud");
-    let plates = of("plates");
-    assert_eq!(plates.len(), 1);
-    assert_eq!(plates[0].body.sizes()[0], Length::feet(12));
+    // The sole plate lies flat under them: 12 ft x 5 1/2" x 1 1/2".
+    let sole = of("sole");
+    assert_eq!(sole.len(), 1);
+    assert_eq!(
+        sole[0].body.sizes(),
+        [
+            Length::feet(12),
+            Length::inch_fraction(11, 2),
+            Length::inch_fraction(3, 2)
+        ]
+    );
+    // Two top plates stacked flat on the studs, the last flush with the top.
+    let top = of("top");
+    assert_eq!(top.len(), 2);
+    assert_eq!(top[0].at[2], Length::inch_fraction(849, 8));
+    assert_eq!(top[1].at[2], Length::inch_fraction(861, 8));
+    assert_eq!(top[1].body.sizes()[2], Length::inch_fraction(3, 2));
     let headers = of("headers");
     assert_eq!(headers.len(), 1);
     assert_eq!(headers[0].body.sizes()[0], Length::feet(3));
