@@ -189,6 +189,25 @@ limits
 hand
   q_u ℓ²/2 against the printed φMn.
 
+topic shear | Footing one-way shear
+steps Footing one-way shear φVc
+eq V_u = q_u (ℓ − d);  φV_c = 0.75 · 2λ√f′c · b · d   per foot of width
+cite aci-318-19 @ 13.3 | Shallow foundations.
+cite aci-318-19 @ 22.5 | One-way shear strength.
+cite wight7 @ Ch. 15 ? | One-way (beam) shear in footings, at d from the column face.
+idea
+  The same cantilever as flexure. The critical section for one-way shear is d from the face of the column, so the soil pressure between the face and that section goes straight into the column and is left out.
+derivation
+  Cut the cantilever at d from the face: the soil pressure beyond the cut, q_u over (ℓ − d), is all the shear that section carries.
+why
+  The step was always computed and governed the sheet's shear ratio, but was not printed (added 2026-12-16 with the free bodies, ADR 0086).
+assumes
+  - No shear reinforcement; λ = 1 (normalweight); f′c = 3,000 psi; d = thickness − 3 in.
+limits
+  - Two-way (punching) shear around the column is not checked here.
+hand
+  q_u × (ℓ − d) against 0.75 × 2√f′c × 12 × d.
+
 book crane_pad_bearing | Crane pad bearing
 intro
   This aid checks the ground under a crane outrigger pad: the outrigger load plus the pad's weight spread over the pad's area, against the allowable bearing pressure, and the smallest square pad that would do.

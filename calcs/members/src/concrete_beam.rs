@@ -4,6 +4,7 @@
 //! wall stays on `concrete.special_shearwall`.
 
 mod describe;
+pub mod work;
 
 pub use describe::{schema, views};
 use serde_json::Value;
@@ -77,6 +78,10 @@ impl Method for ConcreteBeamCalc {
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
         describe::views_value(input)
+    }
+
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        work::work(input, outcome)
     }
 }
 

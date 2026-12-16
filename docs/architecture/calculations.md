@@ -330,6 +330,17 @@ comes from `Method::work` (steps, `StepFigure`s that name the steps they
 belong to, key results for the summary); call `SheetDoc::work_from(&Method,
 &result_json)`. `ses-calcs/src/levels.rs` checks it on every golden case.
 
+* **Free bodies** (ADR 0086): build a `ses_calc::fbd::FreeBody` (nodes,
+  members, actions; `hold`, `fix` or `cut` add the reactions by statics;
+  `simple_span` and `standing` for the common shapes; `tag` names an
+  action on the drawing) and add it with `Work::add_body(step, body)`. Add
+  `with_diagrams(member, &[Axial, Shear, Moment])` for N/V/M along a member.
+  The renderer draws forces to scale with tags, puts every number in the
+  key table, and prints ΣF and ΣM; `levels.rs` fails a balanced body that
+  does not close. Test that the body gives the sheet's governing number.
+  Look at the pictures with `cargo run -p ses-report --example detailed --
+  <method> out.html '<json patch>'`.
+
 * **Worked steps**: `ses_calc::WorkStep` is the one shape. `From<&ses_check::Step>`
   converts the shared step; a method with its own step type maps it in the
   sheet (the retaining wall's `work_steps`). Pass the steps to `CalcForm`

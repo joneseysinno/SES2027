@@ -282,6 +282,10 @@ pub struct StepFigure {
     /// Step numbers as printed ("7.1", "8.3").
     pub steps: Vec<String>,
     pub view: View,
+    /// The free body the view was drawn from, when it is one: kept as data
+    /// so a test can prove it closes and a screen can redraw it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body: Option<crate::fbd::FreeBody>,
 }
 
 impl StepFigure {
@@ -289,6 +293,16 @@ impl StepFigure {
         Self {
             steps: steps.iter().map(|s| s.to_string()).collect(),
             view,
+            body: None,
+        }
+    }
+
+    /// A free body drawn for `steps`.
+    pub fn body(steps: &[&str], body: crate::fbd::FreeBody) -> Self {
+        Self {
+            steps: steps.iter().map(|s| s.to_string()).collect(),
+            view: body.view(),
+            body: Some(body),
         }
     }
 }
@@ -332,6 +346,39 @@ impl Work {
         }
     }
 
+    /// Steps in the `ses_check` shape, no figures yet.
+    pub fn of_steps(steps: &[ses_check::sheet::Step]) -> Work {
+        Work { steps: steps.iter().map(WorkStep::from).collect(), ..Default::default() }
+    }
+
+    /// Puts `view` beside step `n`; a view already there (same id and
+    /// title) is shared, not repeated.
+    pub fn add_view(&mut self, n: &str, view: View) {
+        if let Some(f) = self.figures.iter_mut().find(|f| f.view.id == view.id && f.view.title == view.title) {
+            if !f.steps.iter().any(|s| s == n) {
+                f.steps.push(n.to_string());
+            }
+        } else {
+            self.figures.push(StepFigure { steps: vec![n.to_string()], view, body: None });
+        }
+    }
+
+    /// Puts a free body beside step `n` (shared like [`Work::add_view`]).
+    pub fn add_body(&mut self, n: &str, body: crate::fbd::FreeBody) {
+        if let Some(f) = self.figures.iter_mut().find(|f| f.view.id == body.id && f.view.title == body.title) {
+            if !f.steps.iter().any(|s| s == n) {
+                f.steps.push(n.to_string());
+            }
+        } else {
+            self.figures.push(StepFigure::body(&[n], body));
+        }
+    }
+
+    /// (number, title) of each step, for matching figures to steps.
+    pub fn titles(&self) -> Vec<(String, String)> {
+        self.steps.iter().enumerate().map(|(k, s)| (s.number(k), s.title.clone())).collect()
+    }
+
     /// The step number of each step, as printed.
     pub fn numbers(&self) -> Vec<String> {
         self.steps.iter().enumerate().map(|(k, s)| s.number(k)).collect()
@@ -361,6 +408,24 @@ impl Work {
             .enumerate()
             .filter(|(_, s)| s.formula.trim().is_empty() || s.subst.trim().is_empty() || s.result.trim().is_empty())
             .map(|(k, s)| s.number(k))
+            .collect()
+    }
+
+    /// Free bodies marked balanced whose forces or moments do not close.
+    pub fn open_bodies(&self) -> Vec<String> {
+        self.figures
+            .iter()
+            .filter_map(|f| f.body.as_ref())
+            .filter(|b| b.balanced && !b.closes(1e-6))
+            .map(|b| format!("{} (ΣFx, ΣFy, ΣM = {:?})", b.title, b.residual().0))
+            .collect()
+    }
+
+    /// Steps with no free body among their figures.
+    pub fn steps_without_body(&self) -> Vec<String> {
+        self.numbers()
+            .into_iter()
+            .filter(|n| !self.figures.iter().any(|f| f.body.is_some() && f.steps.iter().any(|s| s == n)))
             .collect()
     }
 
