@@ -5,12 +5,15 @@
 //! prototype's `draw-by`); what the tool draws on a level comes back to the
 //! window, which sends it to the server. Members are never edited here:
 //! they come from the prototype's values.
+//!
+//! Junctions (ADR 0089) are where two drawn things' ports touch; each
+//! lists the library's details that fit, and one click joins them.
 
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{DrawnDto, NewLevel, ProtoDto};
+use suite_draft::dto::{ConnectRequest, DrawnDto, NewLevel, ProtoDto};
 
 /// A length as the office writes it (9'-1 1/8").
 fn feet(inches: f64) -> String {
@@ -48,13 +51,35 @@ pub fn DrawnPanel(
         .collect();
     let details: Vec<ProtoDto> = protos.iter().filter(|p| p.connection).cloned().collect();
     let next_name = format!("Level {}", levels.len() + 1);
+    let junctions = drawn
+        .as_ref()
+        .map(|d| d.junctions.clone())
+        .unwrap_or_default();
+    let names: Vec<(String, String)> = things
+        .iter()
+        .map(|t| (t.id.clone(), t.name.clone()))
+        .collect();
+    let name_of = |id: &str| {
+        names
+            .iter()
+            .find(|(i, _)| i == id)
+            .map(|(_, n)| n.clone())
+            .unwrap_or_else(|| id.to_string())
+    };
+    let joined = junctions.iter().filter(|j| j.connected.is_some()).count();
+    let project_id = project.clone();
+    let join_api = api.clone();
 
     let add = move |_| {
         let Ok(pid) = project.parse::<NodeRef>() else {
             return;
         };
         let typed = name.peek().trim().to_string();
-        let level_name = if typed.is_empty() { next_name.clone() } else { typed };
+        let level_name = if typed.is_empty() {
+            next_name.clone()
+        } else {
+            typed
+        };
         let at = elevation.peek().trim().to_string();
         let api = api.clone();
         action.run(async move {
@@ -169,6 +194,61 @@ pub fn DrawnPanel(
                 }
             }
 
+            h4 { "Junctions ({joined} of {junctions.len()} joined)" }
+            if junctions.is_empty() {
+                p { class: "dw3-note", "Where drawn things touch (a floor on a wall's top, two walls at a corner), the details that fit show here." }
+            }
+            for j in junctions.iter() {
+                {
+                    let (a, b) = (name_of(&j.a), name_of(&j.b));
+                    let at = format!("{}, {}, {}", feet(j.at_in[0]), feet(j.at_in[1]), feet(j.at_in[2]));
+                    let key = format!("{}.{}-{}.{}", j.a, j.a_port, j.b, j.b_port);
+                    rsx! {
+                        div { key: "{key}", class: "dw3-part",
+                            div { class: "dw3-head",
+                                span { strong { "{a}" } " {j.a_port} · " strong { "{b}" } " {j.b_port}" }
+                            }
+                            div { class: "dw3-note", "at {at}" }
+                            if let Some(c) = &j.connected {
+                                div { class: "dw3-note", "Joined by {c.proto.clone().unwrap_or_default()}" }
+                            } else {
+                                for d in j.details.iter() {
+                                    {
+                                        let body = ConnectRequest {
+                                            revision,
+                                            detail: d.proto.clone(),
+                                            a: j.a.clone(),
+                                            a_port: j.a_port.clone(),
+                                            b: j.b.clone(),
+                                            b_port: j.b_port.clone(),
+                                        };
+                                        let api = join_api.clone();
+                                        let project = project_id.clone();
+                                        rsx! {
+                                            button { key: "{d.proto}", class: "dw-chip",
+                                                disabled: action.busy(),
+                                                title: "Join them here with {d.proto}",
+                                                onclick: move |_| {
+                                                    let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                                    let api = api.clone();
+                                                    let body = body.clone();
+                                                    action.run(async move {
+                                                        client::connect(&api, pid, &body).await?;
+                                                        on_changed.call(());
+                                                        Ok(())
+                                                    });
+                                                },
+                                                "{d.name}"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             if !details.is_empty() {
                 h4 { "Details in the library" }
                 for d in details {
@@ -180,5 +260,8 @@ pub fn DrawnPanel(
 }
 
 fn anyhow_like(message: String) -> ses_ports::client::ApiError {
-    ses_ports::client::ApiError { status: 400, message }
+    ses_ports::client::ApiError {
+        status: 400,
+        message,
+    }
 }

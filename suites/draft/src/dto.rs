@@ -336,6 +336,48 @@ pub struct DrawnDto {
     pub model: Option<String>,
     pub levels: Vec<LevelDto>,
     pub things: Vec<DrawnThingDto>,
+    /// Where two drawn things' ports meet and the details that could
+    /// join them there (ADR 0089).
+    #[serde(default)]
+    pub junctions: Vec<JunctionDto>,
+}
+
+/// Two drawn things whose ports touch, the details in the library whose
+/// two ends fit those ports, and the connection already made there.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JunctionDto {
+    pub a: String,
+    pub a_port: String,
+    pub b: String,
+    pub b_port: String,
+    /// The middle of where they touch, inches in the model's frame.
+    pub at_in: [f64; 3],
+    pub details: Vec<DetailOfferDto>,
+    /// The connection joining them here, once made.
+    pub connected: Option<ConnectionDto>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DetailOfferDto {
+    pub proto: String,
+    pub name: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ConnectionDto {
+    pub id: String,
+    pub proto: Option<String>,
+}
+
+/// Join a junction's two things with a detail.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ConnectRequest {
+    pub revision: u64,
+    pub detail: String,
+    pub a: String,
+    pub a_port: String,
+    pub b: String,
+    pub b_port: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

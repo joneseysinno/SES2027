@@ -360,3 +360,12 @@ pub async fn draw(
 ) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/draw", drawn(project)), body).await
 }
+
+/// Join a junction's two things with a detail (ADR 0089).
+pub async fn connect(
+    api: &ApiClient,
+    project: NodeRef,
+    body: &ConnectRequest,
+) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/connect", drawn(project)), body).await
+}

@@ -145,6 +145,93 @@ pub fn on_level(
         .collect())
 }
 
+/// Where a port of a drawn thing is, in the model's frame: one or more
+/// flat boxes (min and max corners, quanta), one per face the port's `at`
+/// names (ADR 0089). `top`, `bottom` (or `underside`), `start` and `end`
+/// (the thing's own x ends), `front`, `back`, `left`, `right`, and `each
+/// edge` (its four sides).
+#[derive(Clone, Debug, PartialEq)]
+pub struct PortFace {
+    pub thing: ThingId,
+    pub port: String,
+    pub kind: ses_system::KindRef,
+    pub boxes: Vec<([f64; 3], [f64; 3])>,
+}
+
+/// The faces a port's `at` names, in the body's own frame.
+fn faces_of(at: &str) -> Vec<&'static str> {
+    match at.trim() {
+        "top" => vec!["top"],
+        "bottom" | "underside" => vec!["bottom"],
+        "start" | "left" => vec!["left"],
+        "end" | "right" => vec!["right"],
+        "front" => vec!["front"],
+        "back" => vec!["back"],
+        "each edge" | "edges" | "sides" => vec!["left", "right", "front", "back"],
+        _ => vec![],
+    }
+}
+
+/// Every port of thing `t` (posed at `pose`, made from `r`) as faces in
+/// the model's frame. A port whose `at` names no face is left out.
+pub fn port_faces(t: &Thing, pose: &ses_system::Pose, r: &Resolved) -> Vec<PortFace> {
+    let s = t.body.sizes().map(|v| v.quanta() as f64);
+    let local = |face: &str| -> ([f64; 3], [f64; 3]) {
+        let (mut lo, mut hi) = ([0.0; 3], s);
+        match face {
+            "top" => lo[2] = s[2],
+            "bottom" => hi[2] = 0.0,
+            "left" => hi[0] = 0.0,
+            "right" => lo[0] = s[0],
+            "front" => hi[1] = 0.0,
+            _ => lo[1] = s[1],
+        }
+        (lo, hi)
+    };
+    let world = |p: [f64; 3]| -> [f64; 3] {
+        let c = |k: usize| pose.rot[k].map(|v| v as f64);
+        let (c0, c1, c2) = (c(0), c(1), c(2));
+        [0, 1, 2].map(|i| pose.pos[i] as f64 + c0[i] * p[0] + c1[i] * p[1] + c2[i] * p[2])
+    };
+    r.ports
+        .iter()
+        .filter_map(|port| {
+            let p = &port.item;
+            let boxes: Vec<_> = faces_of(&p.at)
+                .into_iter()
+                .map(|f| {
+                    let (lo, hi) = local(f);
+                    let (a, b) = (world(lo), world(hi));
+                    ([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i])))
+                })
+                .collect();
+            (!boxes.is_empty()).then(|| PortFace {
+                thing: t.id.clone(),
+                port: p.name.clone(),
+                kind: p.kind.clone(),
+                boxes,
+            })
+        })
+        .collect()
+}
+
+/// Where two ports touch: the middle of the first overlap of their faces,
+/// each grown by `tol` (quanta), when the overlap is longer than `min`
+/// (quanta) along at least one axis: a line or a patch, not a corner
+/// where one wall's end grazes another face.
+pub fn touching(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<[f64; 3]> {
+    for (alo, ahi) in &a.boxes {
+        for (blo, bhi) in &b.boxes {
+            let lo = [0, 1, 2].map(|i| (alo[i] - tol).max(blo[i] - tol));
+            let hi = [0, 1, 2].map(|i| (ahi[i] + tol).min(bhi[i] + tol));
+            if (0..3).all(|i| lo[i] <= hi[i]) && (0..3).any(|i| hi[i] - lo[i] > min) {
+                return Some([0, 1, 2].map(|i| (lo[i] + hi[i]) / 2.0));
+            }
+        }
+    }
+    None
+}
+
 /// The cross-section of a size as typed, width then depth: sawn lumber
 /// (`2x6`, `(2) 2x10 DF-L No. 2`, dressed per the standard sizes) and
 /// I-joists (`11 7/8" TJI 210`). Anything else (sheathing, hardware) is
@@ -229,6 +316,44 @@ pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A box thing posed at `pos` (inches) in the model's frame.
+    fn posed(id: &str, x: f64, y: f64, z: f64, pos: [f64; 3]) -> (Thing, ses_system::Pose) {
+        let mut t = Thing::new(ThingId::new(id), "thing", Level::System);
+        t.body = Body::new_box(Length::from_in_f64(x), Length::from_in_f64(y), Length::from_in_f64(z));
+        let pose = ses_system::Pose {
+            pos: pos.map(|v| Length::from_in_f64(v).quanta()),
+            ..ses_system::Pose::START
+        };
+        (t, pose)
+    }
+
+    /// ADR 0089: a floor sitting on a wall's top touches the wall's top
+    /// along its edge; a second wall at the far end meets it only at a
+    /// corner, which is not a junction.
+    #[test]
+    fn a_wall_top_touches_the_floor_edge_above_it() {
+        let protos = ses_system::builtin_protos().unwrap();
+        let wall = protos.resolve(&ses_system::ProtoRef::new("wall/wood-2x6-16")).unwrap();
+        let floor = protos.resolve(&ses_system::ProtoRef::new("floor/wood-diaphragm")).unwrap();
+        // A 24 ft wall 5 1/2" thick, 9'-1 1/8" tall; a 24 x 16 ft floor on it.
+        let (w, wp) = posed("w", 288.0, 5.5, 109.125, [0.0, 0.0, 0.0]);
+        let (f, fp) = posed("f", 288.0, 192.0, 11.875, [0.0, 0.0, 109.125]);
+        let wf = port_faces(&w, &wp, &wall);
+        let ff = port_faces(&f, &fp, &floor);
+        let port = |all: &[PortFace], n: &str| all.iter().find(|p| p.port == n).unwrap().clone();
+        assert_eq!(port(&ff, "edge").boxes.len(), 4, "each edge is four faces");
+        let q = ses_units::length::Q_PER_IN as f64;
+        let at = touching(&port(&wf, "top"), &port(&ff, "edge"), q, 12.0 * q).unwrap();
+        assert_eq!(at.map(|v| (v / q).round()), [144.0, 0.0, 109.0]);
+        assert!(touching(&port(&wf, "bottom"), &port(&ff, "edge"), q, 12.0 * q).is_none());
+        // A wall across the floor's left side, 3 ft off: its top meets
+        // the floor's underside but not an edge.
+        let (x, xp) = posed("x", 5.5, 192.0, 109.125, [36.0, 0.0, 0.0]);
+        let xf = port_faces(&x, &xp, &wall);
+        assert!(touching(&port(&xf, "top"), &port(&ff, "edge"), q, 12.0 * q).is_none());
+        assert!(touching(&port(&xf, "top"), &port(&ff, "bearing"), q, 12.0 * q).is_some());
+    }
 
     #[test]
     fn sizes_dress_like_lumber_and_read_i_joists() {
