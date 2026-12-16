@@ -30,7 +30,6 @@ const NOT_YET: &[&str] = &[
     "wind_cc_criteria",
     "building_loads",
     "design_criteria",
-    "retaining_wall",
 ];
 
 /// What keeps `m` from the three levels, case by case. Empty: it passes.
@@ -107,5 +106,5 @@ fn the_not_yet_list_only_shrinks() {
         .map(|m| m.id())
         .collect();
     assert!(done.is_empty(), "these now give all three levels; take them off NOT_YET: {done:?}");
-    assert!(NOT_YET.len() <= 12, "NOT_YET may only shrink");
+    assert!(NOT_YET.len() <= 11, "NOT_YET may only shrink");
 }

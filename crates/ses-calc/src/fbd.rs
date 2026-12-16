@@ -606,7 +606,9 @@ impl FreeBody {
                             items.push(Item::Arrow { id: format!("act-{k}-{j}"), at: tip, dir: [dir[0] * h, dir[1] * h], text: String::new(), input: None });
                         }
                     }
-                    let mid = at((from + to) / 2.0, h0.max(h1) + 0.6 * ts);
+                    // Just outside the block's own edge at mid-stretch, so a
+                    // block stacked on this one keeps its tag apart.
+                    let mid = at((from + to) / 2.0, (h0 + h1) / 2.0 + 0.6 * ts);
                     items.push(Item::Note { id: format!("tag-{k}"), at: mid, text: tag.clone(), size: ts, anchor: Anchor::Middle });
                     let span = format!("{} to {} {}", num(*from), num(*to), u.length);
                     if (w0 - w1).abs() < 1e-9 {
