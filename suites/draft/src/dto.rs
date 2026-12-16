@@ -510,6 +510,27 @@ pub struct DrawnThingDto {
     /// Members its prototype lays out and what could not be drawn.
     pub members: usize,
     pub flags: Vec<String>,
+    /// Points the window can drag (ADR 0095).
+    #[serde(default)]
+    pub handles: Vec<HandleDto>,
+}
+
+/// A point on a drawn thing that can be dragged on its level (ADR 0095):
+/// `start` / `end` stretch a run along `along_in` (a direction), `move`
+/// moves the thing anywhere on its level. Inches in the model's frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HandleDto {
+    pub name: String,
+    pub at_in: [f64; 3],
+    pub along: Option<[f64; 3]>,
+}
+
+/// A handle dragged to a point (inches in the model's frame).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DragRequest {
+    pub revision: u64,
+    pub handle: String,
+    pub to_in: [f64; 3],
 }
 
 /// Add a level to the drawn model (making the model if the project has none).

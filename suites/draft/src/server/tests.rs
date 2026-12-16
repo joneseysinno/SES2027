@@ -2405,3 +2405,43 @@ fn undo_brings_back_a_deleted_wall_with_its_id_values_and_connection_and_redo_ta
     assert!(matches!(w.draft.undo(&dft, project), Err(SesError::Conflict(_))));
     assert_eq!(w.draft.drawn_model(&dft, project).unwrap().undo, 0);
 }
+
+#[test]
+fn a_drawn_walls_end_handle_stretches_it_and_its_middle_moves_it() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "Level 1".into(), elevation_in: 0.0 }).unwrap();
+    let l1 = d.levels[0].id.clone();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let wall = d.things.iter().find(|t| t.kind == "wall").unwrap().clone();
+    let names: Vec<&str> = wall.handles.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["start", "move", "end"]);
+    let (s, e) = (wall.handles[0].at_in, wall.handles[2].at_in);
+    let run = ((e[0] - s[0]).powi(2) + (e[1] - s[1]).powi(2)).sqrt();
+    assert!((run - 288.0).abs() < 0.01, "{s:?} {e:?}");
+    let before = w.draft.thing_props(&dft, project, &wall.id).unwrap().length_in;
+
+    // Drag the end 6 ft further along (and a little off the line).
+    let dir = [(e[0] - s[0]) / run, (e[1] - s[1]) / run];
+    let to = [e[0] + dir[0] * 72.0 - dir[1] * 10.0, e[1] + dir[1] * 72.0 + dir[0] * 10.0, e[2]];
+    let d = w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: to }).unwrap();
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!(props.length_in, Some(360.0), "was {before:?}");
+    let moved = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    assert!((moved.handles[0].at_in[0] - s[0]).abs() < 0.01 && (moved.handles[0].at_in[1] - s[1]).abs() < 0.01, "the start stays");
+    assert!(moved.members > wall.members, "more studs in a longer wall");
+
+    // The middle moves it; undo puts it back.
+    let m = moved.handles[1].at_in;
+    let d = w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "move".into(), to_in: [m[0] + 24.0, m[1] + 48.0, m[2]] }).unwrap();
+    let after = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    assert!((after.handles[0].at_in[0] - s[0] - 24.0).abs() < 0.01);
+    assert!((after.handles[0].at_in[1] - s[1] - 48.0).abs() < 0.01);
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().handles, moved.handles);
+    // Past the other end is refused.
+    assert!(w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: s }).is_err());
+}

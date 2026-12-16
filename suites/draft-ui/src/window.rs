@@ -198,6 +198,33 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         }
     });
 
+    // The drawn model's handles: the window draws the picked thing's and
+    // lets them be dragged (ADR 0095).
+    use_effect(move || {
+        let running = status() == Status::Running;
+        let on = source() == Source::Drawn;
+        let handles: Vec<ses_view::Handle> = match (&*drawn.read(), on) {
+            (Some(Ok(d)), true) => d
+                .things
+                .iter()
+                .flat_map(|t| {
+                    t.handles.iter().map(|h| ses_view::Handle {
+                        key: t.id.clone(),
+                        name: h.name.clone(),
+                        at_in: h.at_in,
+                        along: h.along,
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if running {
+            let text = serde_json::to_string(&handles).unwrap_or_else(|_| "[]".into());
+            let lit = serde_json::to_string(&text).unwrap_or_default();
+            document::eval(&win_js(&format!("set_handles({lit})")));
+        }
+    });
+
     // A design: draw it whenever the document changes; the camera stays
     // put while it is the same design.
     let design_json: Option<(NodeRef, String)> = doc
@@ -421,6 +448,22 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                         Some(Ok(d)) => d.revision,
                                         _ => 0,
                                     };
+                                    let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
+                                    // A handle let go, or Ctrl+Z over the window (ADR 0094, 0095).
+                                    if let Some(edit) = drawn_edit(&m, rev) {
+                                        let done = match edit {
+                                            DrawnEdit::Handle(thing, body) => client::drag_handle(&draw_api, pid, &thing, &body).await.map(|_| format!("Moved: {}", body.handle)),
+                                            DrawnEdit::Undo(false) => client::undo(&draw_api, pid).await.map(|_| "Undone".to_string()),
+                                            DrawnEdit::Undo(true) => client::redo(&draw_api, pid).await.map(|_| "Redone".to_string()),
+                                        };
+                                        match done {
+                                            Ok(t) => said.set(t),
+                                            Err(e) => said.set(e.message),
+                                        }
+                                        drawn.restart();
+                                        scene.restart();
+                                        continue;
+                                    }
                                     match draw_request(&m, drawing.peek().clone(), rev) {
                                         Ok(body) => {
                                             let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
@@ -569,6 +612,25 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                 }
             }
         }
+    }
+}
+
+/// What the window asked of the drawn model besides drawing.
+enum DrawnEdit {
+    /// A thing's handle let go somewhere (ADR 0095).
+    Handle(String, suite_draft::dto::DragRequest),
+    /// Ctrl+Z (false) or Ctrl+Y (true) over the window (ADR 0094).
+    Undo(bool),
+}
+
+fn drawn_edit(json: &str, revision: u64) -> Option<DrawnEdit> {
+    match serde_json::from_str::<ses_view::Made>(json).ok()? {
+        ses_view::Made::Handle { key, name, to_in } => Some(DrawnEdit::Handle(
+            key,
+            suite_draft::dto::DragRequest { revision, handle: name, to_in },
+        )),
+        ses_view::Made::Undo { redo } => Some(DrawnEdit::Undo(redo)),
+        _ => None,
     }
 }
 

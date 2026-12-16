@@ -433,6 +433,11 @@ pub async fn delete_thing(api: &ApiClient, project: NodeRef, thing: &str, revisi
     api.post(&format!("{}/delete", drawn_thing(project, thing)), &serde_json::json!({ "revision": revision })).await
 }
 
+/// Drag a handle of a drawn thing to a point (ADR 0095).
+pub async fn drag_handle(api: &ApiClient, project: NodeRef, thing: &str, body: &DragRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/handle", drawn_thing(project, thing)), body).await
+}
+
 /// Take back your last edit to the drawn model (ADR 0094).
 pub async fn undo(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{BASE}/projects/{project}/drawn/undo"), &serde_json::json!({})).await

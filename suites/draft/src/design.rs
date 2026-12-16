@@ -1819,6 +1819,7 @@ impl Design {
             Made::Path { .. } | Made::Outline { .. } => Err(
                 "Walls and floors from the library are drawn on a level of the drawn model (Model, above)".into(),
             ),
+            Made::Handle { .. } | Made::Undo { .. } => Err("Handles and undo work on the drawn model (Model, above)".into()),
         }
     }
 

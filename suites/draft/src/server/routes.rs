@@ -50,6 +50,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/things/{thing}/variation", post(save_variation))
         .route("/projects/{id}/drawn/things/{thing}/place", post(place_thing))
         .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
+        .route("/projects/{id}/drawn/things/{thing}/handle", post(drag_handle))
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
         .route("/projects/{id}/drawn/redo", post(drawn_redo))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
@@ -382,6 +383,15 @@ async fn delete_thing(
     Json(body): Json<AtRevision>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.delete_thing(&p, project, &thing, body.revision)).await
+}
+
+async fn drag_handle(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<DragRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.drag_handle(&p, project, &thing, body)).await
 }
 
 async fn drawn_undo(

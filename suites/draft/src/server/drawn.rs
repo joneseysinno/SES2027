@@ -17,7 +17,7 @@ use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
-    NewVariation, PlaceRequest, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
+    NewVariation, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -117,8 +117,9 @@ impl DraftService {
             .collect();
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
         let members = self.members_of(&sub)?;
+        let solved = ses_system::solve(&sub, &self.kind_library());
         let mut things = Vec::new();
-        for t in &sub.things {
+        for (i, t) in sub.things.iter().enumerate() {
             if t.id == model || t.kind.as_str() == LEVEL {
                 continue;
             }
@@ -138,6 +139,7 @@ impl DraftService {
                 on: t.place.as_ref().map(|pl| pl.on.as_str().to_string()),
                 members: count,
                 flags,
+                handles: Self::handles_at(&sub, &solved, i),
             });
         }
         let junctions = self.junctions_of(&sub)?;
@@ -149,6 +151,66 @@ impl DraftService {
             junctions,
             ..DrawnDto::default()
         })
+    }
+
+    /// The handles of thing `i` when it is placed on a level (ADR 0095).
+    fn handles_at(sub: &ses_system::Model, solved: &ses_system::Solved, i: usize) -> Vec<HandleDto> {
+        let t = &sub.things[i];
+        let on_level = t
+            .place
+            .as_ref()
+            .and_then(|pl| sub.get(&pl.on))
+            .is_some_and(|l| l.kind.as_str() == LEVEL);
+        let (Some(body), Some(pose)) = (solved.bodies.get(i), solved.poses.get(i)) else {
+            return Vec::new();
+        };
+        if !on_level {
+            return Vec::new();
+        }
+        let q = ses_units::length::Q_PER_IN as f64;
+        drawn::handles::handles(body, pose)
+            .into_iter()
+            .map(|h| HandleDto {
+                name: h.name.to_string(),
+                at_in: h.at.map(|v| v / q),
+                along: h.along,
+            })
+            .collect()
+    }
+
+    /// Drag a handle of a drawn thing to a point (ADR 0095): stretch a run
+    /// from either end or move the thing on its level. One edit: undo
+    /// takes it back.
+    pub fn drag_handle(&self, p: &Principal, project: NodeRef, thing: &str, body: DragRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let saved = self.system().load(p, project)?;
+        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let i = sub
+            .things
+            .iter()
+            .position(|t| t.id.as_str() == thing)
+            .ok_or_else(|| bad(format!("{thing} is not in the drawn model")))?;
+        let t = &sub.things[i];
+        let on = t.place.as_ref().map(|pl| pl.on.clone()).ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
+        let l = sub.things.iter().position(|x| x.id == on && x.kind.as_str() == LEVEL).ok_or_else(|| bad(format!("{} is not on a level", t.name)))?;
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let (Some(b), Some(pose), Some(level)) = (solved.bodies.get(i), solved.poses.get(i), solved.poses.get(l)) else {
+            return Err(bad(format!("{} could not be placed", t.name)));
+        };
+        let q = ses_units::length::Q_PER_IN as f64;
+        let d = drawn::handles::drag(t, b, pose, level, &body.handle, body.to_in.map(|v| v * q)).map_err(bad)?;
+        self.place_thing(
+            p,
+            project,
+            thing,
+            PlaceRequest {
+                revision: body.revision,
+                at_in: Some(d.at.map(|l| l.to_in_f64())),
+                length_in: d.length.map(|l| l.to_in_f64()),
+                turn: None,
+            },
+        )
     }
 
     /// Where drawn things' ports touch and a detail in the library fits
