@@ -32,10 +32,6 @@ const NOT_YET: &[&str] = &[
     "design_criteria",
     "crane_pad_bearing",
     "retaining_wall",
-    "beam",
-    "column",
-    "floor_joist",
-    "wall_stud",
     "wood_diaphragm",
     "wood_shearwall",
 ];
@@ -114,5 +110,5 @@ fn the_not_yet_list_only_shrinks() {
         .map(|m| m.id())
         .collect();
     assert!(done.is_empty(), "these now give all three levels; take them off NOT_YET: {done:?}");
-    assert!(NOT_YET.len() <= 19, "NOT_YET may only shrink");
+    assert!(NOT_YET.len() <= 15, "NOT_YET may only shrink");
 }

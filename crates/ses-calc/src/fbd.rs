@@ -577,7 +577,7 @@ impl FreeBody {
                     let depth = self.members.iter().find(|m| &m.id == member).map(|m| m.depth).unwrap_or(0.0);
                     // The block sits on the side the load comes from.
                     let back = [-dir[0], -dir[1]];
-                    let gap = depth / 2.0 + self.stack_gap(k) * (tallest + 0.02 * size);
+                    let gap = depth / 2.0 + self.stack_below(k, tallest / wmax.max(1e-12), 0.02 * size);
                     let at = |s: f64, h: f64| {
                         let b = [pa[0] + ua[0] * s, pa[1] + ua[1] * s];
                         [b[0] + back[0] * (gap + h), b[1] + back[1] * (gap + h)]
@@ -685,19 +685,19 @@ impl FreeBody {
         Sketch { items, warnings }
     }
 
-    /// How many line loads on the same member and side come before `k`, so
-    /// blocks stack instead of overlapping.
-    fn stack_gap(&self, k: usize) -> f64 {
+    /// How far the blocks of earlier line loads on the same member and side,
+    /// overlapping `k`, already reach: `k` stacks on top of them.
+    fn stack_below(&self, k: usize, per_w: f64, gap: f64) -> f64 {
         let Action { on: On::Member { member, from, to }, load: Load::Line { dir, .. }, .. } = &self.actions[k] else { return 0.0 };
         self.actions[..k]
             .iter()
-            .filter(|a| match (&a.on, a.load) {
-                (On::Member { member: m, from: f2, to: t2 }, Load::Line { dir: d2, .. }) => {
-                    m == member && d2[0] * dir[0] + d2[1] * dir[1] > 0.9 && f2 < to && t2 > from
+            .filter_map(|a| match (&a.on, a.load) {
+                (On::Member { member: m, from: f2, to: t2 }, Load::Line { dir: d2, w0, w1 }) if m == member && d2[0] * dir[0] + d2[1] * dir[1] > 0.9 && f2 < to && t2 > from => {
+                    Some(w0.abs().max(w1.abs()) * per_w + gap)
                 }
-                _ => false,
+                _ => None,
             })
-            .count() as f64
+            .sum()
     }
 
     fn depth_at(&self, node: &str) -> f64 {
