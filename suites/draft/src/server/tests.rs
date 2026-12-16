@@ -2171,7 +2171,55 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
     assert_eq!(now[0].connected.as_ref().unwrap().proto.as_deref(), Some("connection/floor-to-wall-top"));
     // The connection is not drawn as a thing of its own on a level.
     assert!(joined.things.iter().all(|t| t.on.as_deref() != Some(l1.as_str()) || t.proto.as_deref() != Some("connection/floor-to-wall-top")));
+    // ADR 0091: the connection plays the detail's own role, so the shear
+    // transfer check has a slot for it; each wall plays its shear wall role.
+    let slots = ses_system_store::types::expected(&*w.graph, project).unwrap();
+    let conn: NodeRef = now[0].connected.as_ref().unwrap().id.parse().unwrap();
+    assert!(slots.iter().any(|x| x.thing == conn && x.method == "wood.shear_transfer"), "{slots:?}");
+    assert_eq!(slots.iter().filter(|x| x.method == "wood_shearwall").count(), 2, "{slots:?}");
+
+    // ADR 0090: the detail's section, cut across the wall line.
+    let q = |j: &JunctionDto| JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() };
+    let joined_here = now[0];
+    let s = w.draft.section(&dft, project, q(joined_here)).unwrap();
+    if let Ok(path) = std::env::var("SES_SECTION_SVG") {
+        std::fs::write(path, &s.svg).unwrap();
+    }
+    assert_eq!(s.detail.as_deref(), Some("connection/floor-to-wall-top"));
+    // The wall's sole and two top plates and one joist (or the rim) cut.
+    assert!(s.cut >= 3, "{} cut", s.cut);
+    // The blocking is drawn where the joists run into the wall; where the
+    // wall runs with the joists, the edge joist takes its place.
+    assert!(
+        s.svg.contains("2x10 DF-L No. 2 blocking") || s.notes.iter().any(|n| n.starts_with("blocking")),
+        "{:?}",
+        s.notes
+    );
+    assert!(s.svg.contains("plate"), "plates are labelled");
+    assert!(s.notes.iter().any(|n| n.contains("A35") && n.contains("16")), "{:?}", s.notes);
+    assert!(s.notes.iter().any(|n| n.starts_with("Unchecked")));
+    // A junction not yet joined is drawn with the first detail that fits.
+    let open = joined.junctions.iter().find(|x| x.connected.is_none() && x.details[0].proto == "connection/floor-to-wall-top").unwrap();
+    let s2 = w.draft.section(&dft, project, q(open)).unwrap();
+    assert!(s2.notes.iter().any(|n| n.starts_with("Not joined yet")));
+
+    // ADR 0092: one permit sheet from the model, as SVG and PDF.
+    let sheet = w.draft.sheet(&dft, project).unwrap();
+    let pdf = w.draft.sheet_pdf(&dft, project).unwrap();
+    if let Ok(dir) = std::env::var("SES_SHEET_DIR") {
+        std::fs::write(format!("{dir}/S1.svg"), &sheet).unwrap();
+        std::fs::write(format!("{dir}/S1.pdf"), &pdf).unwrap();
+    }
+    assert!(sheet.contains("LEVEL 2 FRAMING PLAN"), "the plan is of the floor's level");
+    assert!(sheet.contains("WOOD FLOOR DIAPHRAGM TO WOOD WALL TOP PLATE"), "the joined detail is drawn");
+    assert!(sheet.contains("wood.shear_transfer") && sheet.contains("wood_shearwall"), "checks are listed");
+    assert!(sheet.contains("NOT FOR CONSTRUCTION"), "the starters are unchecked");
+    assert!(sheet.contains("Block all panel edges"), "the detail's note is a general note");
+    assert!(pdf.starts_with(b"%PDF-"));
+
     // Twice is refused.
+    let again_ok = joined.revision;
+    let _ = again_ok;
     let again = w.draft.connect(
         &dft,
         project,
@@ -2185,4 +2233,118 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
         },
     );
     assert!(again.is_err());
+}
+
+/// ADR 0093: a drawn wall's properties show each value and where it comes
+/// from; changing one resizes the wall and its members; reset takes the
+/// prototype's back; changing the prototype keeps what fits; a tweak saved
+/// as a variation becomes a library prototype the wall is made from.
+#[test]
+fn a_drawn_walls_values_change_its_size_and_members_and_its_prototype_can_change() {
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "Level 1".into(), elevation_in: 0.0 }).unwrap();
+    let l1 = d.levels[0].id.clone();
+    let d = w
+        .draft
+        .draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None })
+        .unwrap();
+    let wall = d.things.iter().find(|t| t.proto.is_some()).unwrap().clone();
+    assert_eq!(wall.members, 19 + 3);
+
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!(props.proto, "wall/wood-2x6-16");
+    let height = props.values.iter().find(|v| v.name == "height").unwrap();
+    assert_eq!(height.from, "wall/wood-2x6-16");
+    let stud_h = props.values.iter().find(|v| v.name == "stud_height").unwrap();
+    assert!(stud_h.worth.starts_with("= "), "a formula shows its result: {stud_h:?}");
+    let alts: Vec<_> = props.alternatives.iter().map(|a| a.proto.as_str()).collect();
+    assert!(alts.contains(&"wall/wood-2x6-24") && alts.contains(&"wall/wood-2x4-16"), "{alts:?}");
+    assert!(!alts.iter().any(|a| a.starts_with("floor/")));
+
+    // 24" spacing: 12 + 1 studs.
+    let d = w
+        .draft
+        .set_thing_values(&dft, project, &wall.id, SetValuesRequest { revision: props.revision, set: vec![("spacing".into(), Some("24\"".into())), ("height".into(), Some("10'-1 1/8\"".into()))] })
+        .unwrap();
+    let now = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    assert_eq!(now.members, 13 + 3);
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    let h = props.values.iter().find(|v| v.name == "height").unwrap();
+    assert_eq!((h.from.as_str(), h.default.as_deref()), ("here", Some("9'-1 1/8\"")));
+    let scene = w.draft.drawn_scene(&dft, project).unwrap();
+    let node = scene.nodes.iter().find(|n| n.key == wall.id).unwrap();
+    assert_eq!(node.pieces.len(), 16);
+
+    // Reset spacing; change to 2x4: height is kept (2x4 has it), thickness follows.
+    let d = w
+        .draft
+        .set_thing_values(&dft, project, &wall.id, SetValuesRequest { revision: d.revision, set: vec![("spacing".into(), None)] })
+        .unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().members, 19 + 3);
+    let d = w.draft.change_thing_proto(&dft, project, &wall.id, ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x4-16".into() }).unwrap();
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!(props.proto, "wall/wood-2x4-16");
+    assert_eq!(props.values.iter().find(|v| v.name == "height").unwrap().from, "here");
+    assert!(props.family.contains(&"wall/wood-2x6-16".to_string()));
+    // A floor prototype is refused.
+    assert!(w.draft.change_thing_proto(&dft, project, &wall.id, ChangeProtoRequest { revision: d.revision, proto: "floor/wood-diaphragm".into() }).is_err());
+
+    // Save the tweak as a variation: the wall is made from it, keeps no values.
+    let d = w
+        .draft
+        .save_variation(&dft, project, &wall.id, VariationRequest { revision: d.revision, id: "wall/wood-2x4-16-tall".into(), name: "2x4 wall, 10 ft".into() })
+        .unwrap();
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!(props.proto, "wall/wood-2x4-16-tall");
+    assert!(props.values.iter().all(|v| v.from != "here"));
+    assert!(w.draft.protos().unwrap().iter().any(|p| p.id == "wall/wood-2x4-16-tall"));
+
+    // A variation made in the library, with no drawn thing.
+    let lib = w
+        .draft
+        .new_variation(&eng, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/wood-2x8-16".into(), name: "Wood stud wall, 2x8 @ 16\"".into(), set: vec![("stud".into(), "2x8 DF-L No. 2".into()), ("thickness".into(), "7 15/16\"".into())] })
+        .unwrap();
+    let v = lib.iter().find(|p| p.id == "wall/wood-2x8-16").unwrap();
+    assert_eq!(v.from.as_deref(), Some("wall/wood-2x6-16"));
+    assert!(!v.checked);
+    assert_eq!(v.values.iter().filter(|x| x.from == "wall/wood-2x8-16").count(), 2);
+    assert!(w.draft.new_variation(&eng, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/x".into(), name: String::new(), set: vec![("colour".into(), "red".into())] }).is_err());
+
+    // Stretch it to 30 ft and move it 2 ft in: 23 + 1 studs (360 / 16 = 22.5).
+    assert_eq!(props.length_in, Some(288.0));
+    let d = w.draft.place_thing(&dft, project, &wall.id, PlaceRequest { revision: d.revision, at_in: Some([24.0, 24.0]), length_in: Some(360.0), turn: None }).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().members, 24 + 3);
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!((props.at_in, props.length_in), ([24.0, 24.0], Some(360.0)));
+    // Delete it: nothing drawn is left on the level.
+    let d = w.draft.delete_thing(&dft, project, &wall.id, d.revision).unwrap();
+    assert!(d.things.iter().all(|t| t.id != wall.id));
+    assert!(w.draft.delete_thing(&dft, project, &d.levels[0].id, d.revision).is_err());
+}
+
+/// ADR 0093: deleting a wall takes the connection that joins it too.
+#[test]
+fn deleting_a_joined_wall_takes_its_connection_with_it() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), level: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
+    let d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
+    let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().id.clone();
+    let d = w.draft.delete_thing(&dft, project, &wall, d.revision).unwrap();
+    assert!(d.things.iter().all(|t| t.id != conn), "the connection went with the wall");
+    assert!(d.junctions.is_empty());
 }

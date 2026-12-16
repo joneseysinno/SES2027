@@ -7,6 +7,7 @@ pub mod diaphragm;
 pub mod joist;
 pub mod lumber;
 pub mod section;
+pub mod shear_transfer;
 pub mod shearwall;
 pub mod stud;
 

@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{ConnectRequest, DrawnDto, NewLevel, ProtoDto};
+use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionQuery, NewLevel, ProtoDto, SectionDto};
 
 /// A length as the office writes it (9'-1 1/8").
 fn feet(inches: f64) -> String {
@@ -36,10 +36,21 @@ pub fn DrawnPanel(
     on_tool: EventHandler<(String, bool)>,
     /// A level was added: reload the model and the scene.
     on_changed: EventHandler<()>,
+    /// What is picked in the window (a thing's id when a drawn thing).
+    #[props(default)]
+    picked: String,
 ) -> Element {
     let api = use_api();
     let action = use_action();
     let mut name = use_signal(String::new);
+    // The drawn thing whose properties show: picked in the list, or in the window.
+    let mut chosen: Signal<Option<String>> = use_signal(|| None);
+    let picked_thing = picked.clone();
+    use_effect(use_reactive!(|picked_thing| {
+        if !picked_thing.is_empty() {
+            chosen.set(Some(picked_thing));
+        }
+    }));
     let mut elevation = use_signal(String::new);
     let revision = drawn.as_ref().map(|d| d.revision).unwrap_or(0);
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
@@ -69,6 +80,12 @@ pub fn DrawnPanel(
     let joined = junctions.iter().filter(|j| j.connected.is_some()).count();
     let project_id = project.clone();
     let join_api = api.clone();
+    let cut_api = api.clone();
+    let sheet_api = api.clone();
+    let nothing_drawn = things.is_empty();
+    let mut sheet_note: Signal<Option<String>> = use_signal(|| None);
+    // The section shown, with the junction it was cut at.
+    let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
 
     let add = move |_| {
         let Ok(pid) = project.parse::<NodeRef>() else {
@@ -179,8 +196,15 @@ pub fn DrawnPanel(
             if things.is_empty() {
                 p { class: "dw3-note", "Nothing drawn yet." }
             }
-            for t in things {
+            if let Some(c) = chosen().filter(|c| things.iter().any(|t| &t.id == c && t.proto.is_some())) {
+                crate::thing_panel::ThingPanel { project: project_id.clone(), thing: c, revision, on_changed: move |_| on_changed.call(()) }
+            }
+            for t in things.iter().cloned() {
                 div { key: "{t.id}", class: "dw3-part",
+                    onclick: {
+                        let id = t.id.clone();
+                        move |_| chosen.set(Some(id.clone()))
+                    },
                     div { class: "dw3-head",
                         strong { "{t.name}" }
                         span { class: "dw3-note", "{t.members} members" }
@@ -209,6 +233,39 @@ pub fn DrawnPanel(
                                 span { strong { "{a}" } " {j.a_port} · " strong { "{b}" } " {j.b_port}" }
                             }
                             div { class: "dw3-note", "at {at}" }
+                            {
+                                let q = JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() };
+                                let api = cut_api.clone();
+                                let project = project_id.clone();
+                                let k = key.clone();
+                                let open = shown.read().as_ref().map(|(sk, _)| sk == &key).unwrap_or(false);
+                                rsx! {
+                                    button { class: if open { "dw-chip on" } else { "dw-chip" },
+                                        title: "Cut the model here and draw the detail's section",
+                                        onclick: move |_| {
+                                            if open {
+                                                shown.set(None);
+                                                return;
+                                            }
+                                            let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                            let api = api.clone();
+                                            let q = q.clone();
+                                            let k = k.clone();
+                                            action.run(async move {
+                                                let s = client::section(&api, pid, &q).await?;
+                                                shown.set(Some((k, s)));
+                                                Ok(())
+                                            });
+                                        },
+                                        if open { "Hide section" } else { "Section" }
+                                    }
+                                    if open {
+                                        if let Some((_, s)) = shown.read().as_ref() {
+                                            div { class: "dw3-section", dangerous_inner_html: "{s.svg}" }
+                                        }
+                                    }
+                                }
+                            }
                             if let Some(c) = &j.connected {
                                 div { class: "dw3-note", "Joined by {c.proto.clone().unwrap_or_default()}" }
                             } else {
@@ -248,6 +305,34 @@ pub fn DrawnPanel(
                     }
                 }
             }
+
+            h4 { "Sheet" }
+            p { class: "dw3-note", "S1: the framing plan of the highest level, a detail for each kind of joined junction, the checks and the notes, in one PDF." }
+            {
+                let api = sheet_api.clone();
+                let project = project_id.clone();
+                rsx! {
+                    button { class: "dw-chip",
+                        disabled: action.busy() || nothing_drawn,
+                        onclick: move |_| {
+                            let Ok(pid) = project.parse::<NodeRef>() else { return };
+                            let api = api.clone();
+                            action.run(async move {
+                                let bytes = client::sheet_pdf(&api, pid).await?;
+                                let saved = ses_ui::files::save_and_open("SES Sheets", "S1.pdf", &bytes).map_err(anyhow_like)?;
+                                sheet_note.set(Some(format!("Saved {}", saved.display())));
+                                Ok(())
+                            });
+                        },
+                        "Print sheet (PDF)"
+                    }
+                    if let Some(n) = sheet_note() {
+                        div { class: "dw3-note", "{n}" }
+                    }
+                }
+            }
+
+            crate::library_panel::LibraryPanel { protos: protos.clone(), on_changed: move |_| on_changed.call(()) }
 
             if !details.is_empty() {
                 h4 { "Details in the library" }

@@ -421,7 +421,7 @@ impl DraftService {
         Ok(out)
     }
 
-    fn library_edit(p: &Principal) -> SesResult<()> {
+    pub(super) fn library_edit(p: &Principal) -> SesResult<()> {
         if crate::drafts(p) {
             Ok(())
         } else {

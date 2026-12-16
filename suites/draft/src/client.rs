@@ -369,3 +369,71 @@ pub async fn connect(
 ) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/connect", drawn(project)), body).await
 }
+
+/// A detail's section cut at a junction (ADR 0090).
+pub async fn section(
+    api: &ApiClient,
+    project: NodeRef,
+    q: &JunctionQuery,
+) -> Result<SectionDto, ApiError> {
+    let enc = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+                _ => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    api.get(&format!(
+        "{}/section?a={}&a_port={}&b={}&b_port={}",
+        drawn(project),
+        enc(&q.a),
+        enc(&q.a_port),
+        enc(&q.b),
+        enc(&q.b_port)
+    ))
+    .await
+}
+
+/// The drawn model's permit sheet as a PDF (ADR 0092).
+pub async fn sheet_pdf(api: &ApiClient, project: NodeRef) -> Result<Vec<u8>, ApiError> {
+    api.get_bytes(&format!("{}/sheet.pdf", drawn(project))).await
+}
+
+fn drawn_thing(project: NodeRef, thing: &str) -> String {
+    format!("{}/things/{thing}", drawn(project))
+}
+
+/// A drawn thing's properties (ADR 0093).
+pub async fn thing_props(api: &ApiClient, project: NodeRef, thing: &str) -> Result<ThingPropsDto, ApiError> {
+    api.get(&drawn_thing(project, thing)).await
+}
+
+pub async fn set_thing_values(api: &ApiClient, project: NodeRef, thing: &str, body: &SetValuesRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/values", drawn_thing(project, thing)), body).await
+}
+
+pub async fn change_thing_proto(api: &ApiClient, project: NodeRef, thing: &str, body: &ChangeProtoRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/proto", drawn_thing(project, thing)), body).await
+}
+
+pub async fn update_thing(api: &ApiClient, project: NodeRef, thing: &str, revision: u64) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/update", drawn_thing(project, thing)), &serde_json::json!({ "revision": revision })).await
+}
+
+pub async fn save_variation(api: &ApiClient, project: NodeRef, thing: &str, body: &VariationRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/variation", drawn_thing(project, thing)), body).await
+}
+
+pub async fn place_thing(api: &ApiClient, project: NodeRef, thing: &str, body: &PlaceRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/place", drawn_thing(project, thing)), body).await
+}
+
+pub async fn delete_thing(api: &ApiClient, project: NodeRef, thing: &str, revision: u64) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/delete", drawn_thing(project, thing)), &serde_json::json!({ "revision": revision })).await
+}
+
+/// A new variation of a library prototype (ADR 0093).
+pub async fn new_variation(api: &ApiClient, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{BASE}/protos/variations"), body).await
+}

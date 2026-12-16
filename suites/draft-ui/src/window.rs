@@ -60,6 +60,9 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .dw3-dims input { width: 100%; font-size: 12px; padding: 2px 4px; }
 .dw3-flag { color: #b5462f; margin: 2px 0; }
+.dw3-changed { color: #0b5394; font-weight: 600; }
+.dw3-section { margin: 6px 0; background: #fff; border: 1px solid #ccd; border-radius: 4px; }
+.dw3-section svg { width: 100%; height: auto; display: block; }
 .dw3-head { display: flex; gap: 6px; align-items: center; justify-content: space-between; }
 "#;
 
@@ -155,7 +158,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         Source::Drawn => client::drawn_scene(project()),
     });
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
-    let protos = use_get::<Vec<ProtoDto>>(client::protos);
+    let mut protos = use_get::<Vec<ProtoDto>>(client::protos);
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
     let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
@@ -557,8 +560,10 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     },
                     on_changed: move |_| {
                         drawn.restart();
+                        protos.restart();
                         scene.restart();
                     },
+                    picked: picked(),
                 }
             }
         }

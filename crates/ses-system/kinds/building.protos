@@ -118,6 +118,19 @@ proto wall/wood-2x6-16
   note Studs, plates and blocking: DF-L No. 2 or better unless noted.
   note Wall sheathing: 7/16" OSB, 8d common @ 6" o.c. at panel edges, 12" o.c. in the field.
 
+proto wall/wood-2x6-24
+  name Wood stud wall, 2x6 @ 24"
+  from wall/wood-2x6-16
+  source Office variation
+  param spacing 24"
+
+proto wall/wood-2x4-16
+  name Wood stud wall, 2x4 @ 16"
+  from wall/wood-2x6-16
+  source Office variation
+  param stud 2x4 DF-L No. 2
+  param thickness 3 15/16"
+
 proto floor/wood-diaphragm
   name Floor, wood diaphragm
   kind floor
@@ -177,6 +190,8 @@ proto connection/floor-to-wall-top
     end $a $blocking
     end $b $wall.top
   role $blocking member/blocking
+  role $joint connection
+    checked-by wood.shear_transfer
   note Block all panel edges over bearing and shear walls; clips per the detail.
 
 proto connection/floor-to-wall-top-ltp4

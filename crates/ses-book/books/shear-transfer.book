@@ -1,0 +1,95 @@
+# Diaphragm to wall shear transfer (method wood.shear_transfer, engine
+# ses_wood::shear_transfer). Written 2026-12-16 against 1.0.0. Textbook
+# locations are chapters, never pages, and end in `?` until aj has
+# checked them.
+
+book wood.shear_transfer | Diaphragm to wall shear transfer (NDS, ASD)
+intro
+  This book explains the check behind the detail "wood floor diaphragm to wood wall top plate, blocking and clips". A diaphragm carries wind or seismic load sideways to the walls under it. Along each wall line the load has to leave the sheathing, pass into the blocking between joists, and from the blocking into the wall's top plate. Each link is a row of fasteners, and the weakest row per foot governs.
+
+  Tick a box only after reading the cited source yourself.
+
+topic unit | Unit shear along the wall
+steps Unit shear at the wall
+eq v_W = k_W W / L
+eq v_E = k_E E / L
+cite asce-7-22 @ 2.4.1 | ASD rows: the largest factor on W in the adopted edition (0.6).
+cite asce-7-22 @ 2.4.5 | ASD seismic rows: the largest factor on E (0.7).
+cite breyer7 @ Ch. 9 ? | Diaphragm unit shear and the load path to the walls.
+idea
+  The diaphragm calculator reports the force each wall line takes, at strength level. Spread evenly along the wall, it is a unit shear in pounds per foot. ASD rows scale wind by 0.6 and seismic by 0.7, and the larger result is checked.
+derivation
+  v = k F / L, where F is the line force (lb), L the wall length (ft) and k the largest factor on that load in the ASD rows of the project's ASCE 7 edition, read from the code library.
+why
+  Taking the rows from the code library means a change of edition changes the check with no typed factors.
+assumes
+  - The force is spread evenly along the wall (a flexible diaphragm over one wall line).
+limits
+  - Collectors and drag struts that gather force into a shorter wall are not checked here.
+hand
+  0.6 × wind force / length and 0.7 × seismic force / length; keep the larger.
+
+topic dowel | Nails as dowels: bearing strength and yield modes
+steps Dowel bearing and nail yield strength; Yield modes of one nail, single shear
+eq Fe = 16,600 G^1.84   (D < 1/4 in.)
+eq Re = Fem / Fes;  Rt = lm / ls
+eq Z = min(Im, Is, II, IIIm, IIIs, IV)
+eq IIIs: Z = k3 D ls Fem / ((2 + Re) Rd)
+eq IV: Z = (D² / Rd) √(2 Fem Fyb / (3 (1 + Re)))
+cite nds-2024 @ 12.3 | Lateral design values of dowel-type fasteners.
+cite nds-2024 @ Table 12.3.1A | The six yield limit equations and k1, k2, k3.
+cite nds-2024 @ Table 12.3.1B | Rd = KD = 2.2 for D ≤ 0.17 in., every mode.
+cite nds-2024 @ Table 12.3.3 | Dowel bearing strength from specific gravity.
+cite nds-2024 @ Table 12.3.3B | Specific gravity of plywood and OSB for dowel bearing.
+cite breyer7 @ Ch. 12 ? | Yield limit theory for nails, worked examples.
+idea
+  A nail joint fails either by crushing the wood under the nail (modes I), by the nail rotating in the wood (II), or by the nail bending into one or two plastic hinges (III and IV). The equations find the load for each, and the smallest is the nail's reference value Z.
+derivation
+  The panel is the side member, ls thick; the blocking is the main member, the nail penetrating lm = length − ls. Each member's bearing strength comes from its specific gravity; the nail's bending yield strength Fyb from its diameter. Rd turns the yield load into a design value.
+why
+  Thin sheathing over thick blocking usually yields in mode IIIs or IV: one hinge in the nail near the shear plane, crushing in the panel.
+assumes
+  - The nail is square to the face, into side grain, not a toe-nail.
+  - Spacing and edge distances as the detail draws (CΔ = 1).
+limits
+  - Penetration under 6D is refused.
+hand
+  Compute Fes, Fem, Re and Rt, then all six modes; the smallest is Z.
+
+topic nails | Edge nails, sheathing to blocking
+steps Sheathing to blocking, edge nails
+eq Z′ = Z CD
+eq capacity = Z′ × 12 / s   (plf)
+cite nds-2024 @ Table 11.3.1 | Adjustment factors that apply to connections.
+cite nds-2024 @ Table 2.3.2 | CD = 1.6 for wind and seismic.
+cite nds-2024 @ 12.5.3 | The diaphragm factor Cdi = 1.1 is not taken.
+idea
+  Every edge nail along the wall carries the same share of the unit shear, so the row's capacity per foot is one nail's adjusted value times the nails per foot.
+derivation
+  Z′ = Z × CD × CM × Ct × Cg × CΔ × Ceg × Cdi × Ctn. Dry, normal temperature, one row, square to the face: all 1.0 except CD. Cdi is left at 1.0 so the check is on the safe side.
+why
+  This row is also part of the diaphragm's own nailing schedule; it is checked here because this detail is where the force leaves the panel.
+assumes
+  - Each panel edge along the wall lands on blocking.
+limits
+  - The nailing of the diaphragm field and other edges is the diaphragm calculator's.
+hand
+  Z × 1.6 × 12 / spacing.
+
+topic clips | Clips, blocking to top plate
+steps Blocking to top plate, clips
+eq capacity = F_allow × 12 / s   (plf)
+cite nds-2024 @ Table 2.3.2 | The 160 column of a maker's table is CD = 1.6, wind and seismic.
+cite breyer7 @ Ch. 14 ? | Pre-engineered framing connectors and their published values.
+idea
+  The blocking sits on the plate; a framing clip at each block (or at a spacing) pins it to the plate so the shear can pass. A clip's allowable load is the maker's tested value, not a computed one.
+derivation
+  The clip's allowable load at the wind and seismic duration, divided by its spacing in feet. Until the detail says which way the clip is loaded, the smaller of its two in-plane directions is used (A35: F1 and F2; LTP4: G and H).
+why
+  Clip values come from the maker's catalog (Simpson Strong-Tie C-C-2026). SPF and Hem-Fir framing use the lower column.
+assumes
+  - All nails in every hole, of the size the catalog names.
+limits
+  - Only A35 and LTP4 are in the table so far; other clips are refused, not guessed.
+hand
+  Catalog value × 12 / spacing.

@@ -369,6 +369,113 @@ pub struct ConnectionDto {
     pub proto: Option<String>,
 }
 
+/// A detail's section cut from the drawn model at a junction (ADR 0090).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SectionDto {
+    pub title: String,
+    /// The detail drawn: the connection's prototype, or the first that fits.
+    pub detail: Option<String>,
+    /// Members the plane cuts.
+    pub cut: usize,
+    pub notes: Vec<String>,
+    pub svg: String,
+}
+
+/// A drawn thing's properties (ADR 0093): its values with where each
+/// comes from, its prototype and the ones it could change to.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ThingPropsDto {
+    pub revision: u64,
+    /// Where it sits on its level (inches), its run length and quarter turns.
+    #[serde(default)]
+    pub at_in: [f64; 2],
+    #[serde(default)]
+    pub length_in: Option<f64>,
+    #[serde(default)]
+    pub turn: u8,
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub proto: String,
+    pub proto_name: String,
+    /// The prototype changed since this thing was pinned to it.
+    pub out_of_date: bool,
+    pub checked: bool,
+    pub values: Vec<ThingValueDto>,
+    /// Prototypes of the same kind, drawn the same way.
+    pub alternatives: Vec<DetailOfferDto>,
+    /// Its prototype's family: the chain up, then variations of it.
+    pub family: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ThingValueDto {
+    pub name: String,
+    pub text: String,
+    /// "here" when set on this thing, else the prototype that says it.
+    pub from: String,
+    /// What the prototype says, when this thing changes it.
+    pub default: Option<String>,
+    /// Worked out (a formula's result), or why it could not be.
+    pub worth: String,
+}
+
+/// Set values on a drawn thing: `None` takes the prototype's back.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SetValuesRequest {
+    pub revision: u64,
+    pub set: Vec<(String, Option<String>)>,
+}
+
+/// Make a drawn thing from another prototype.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ChangeProtoRequest {
+    pub revision: u64,
+    pub proto: String,
+}
+
+/// A new variation of a library prototype (ADR 0093): only the values it
+/// changes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct NewVariation {
+    /// The prototype it varies.
+    pub of: String,
+    pub id: String,
+    pub name: String,
+    pub set: Vec<(String, String)>,
+}
+
+/// Save what was changed on a thing as a variation in the library.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct VariationRequest {
+    pub revision: u64,
+    pub id: String,
+    pub name: String,
+}
+
+/// Move or stretch a drawn thing on its level (ADR 0093): where its
+/// corner sits, inches from the level's corner, its length along its run,
+/// and its quarter turns. Any left out stays.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct PlaceRequest {
+    pub revision: u64,
+    #[serde(default)]
+    pub at_in: Option<[f64; 2]>,
+    #[serde(default)]
+    pub length_in: Option<f64>,
+    #[serde(default)]
+    pub turn: Option<u8>,
+}
+
+/// Which junction to cut.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JunctionQuery {
+    pub a: String,
+    pub a_port: String,
+    pub b: String,
+    pub b_port: String,
+}
+
 /// Join a junction's two things with a detail.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ConnectRequest {

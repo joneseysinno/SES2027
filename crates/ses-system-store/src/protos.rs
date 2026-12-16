@@ -1158,3 +1158,172 @@ pub fn connections_at(graph: &dyn Graph, thing: NodeRef) -> SesResult<Vec<Joined
     out.sort_by_key(|j| j.conn);
     Ok(out)
 }
+
+/// Let `thing`, made from `proto`, play the prototype's own role: the
+/// first role (in the prototype, then its parents) whose kind the thing's
+/// kind is or descends from. That role's check then has a slot for the
+/// thing (`types::expected`). A thing whose prototype has no such role is
+/// left alone: `None`. Otherwise the new revision.
+#[allow(clippy::too_many_arguments)]
+pub fn play_own_role(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    thing: &ThingId,
+    proto: &ProtoRef,
+) -> SesResult<Option<u64>> {
+    let protos = load_protos(graph)?;
+    let library = ses_system::load(graph)?;
+    let r = protos.resolve(proto).map_err(invalid)?;
+    let saved = store.load(who, project)?;
+    let kind = saved
+        .model
+        .get(thing)
+        .map(|t| t.kind.clone())
+        .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
+    for id in &r.chain {
+        let tid = roles_type_id(id);
+        let Some((t, _)) = load_type(graph, &tid)? else { continue };
+        if let Some(role) = t.roles.iter().find(|role| library.is_a(&kind, &role.kind)) {
+            let rev = crate::types::apply(store, graph, who, project, base, &tid, thing, &[(thing.clone(), role.name.clone())])?;
+            return Ok(Some(rev));
+        }
+    }
+    Ok(None)
+}
+
+/// The body a drawn thing should have from its values (ADR 0093): a box
+/// drawn by path keeps its run length and takes `thickness` across and
+/// `height` up; a prism takes `depth`. A value the prototype does not
+/// have leaves that size alone.
+pub fn fitted_body(body: &ses_system::Body, values: &[ValueOf]) -> SesResult<ses_system::Body> {
+    let len = |name: &str| -> SesResult<Option<Length>> {
+        let Some(v) = values.iter().find(|v| v.name == name) else { return Ok(None) };
+        match v.number() {
+            Some(n) if n > 0.0 => Ok(Some(Length::from_in_f64(n))),
+            _ => Err(invalid(format!("{name} must be a length more than zero, not \"{}\"", v.text))),
+        }
+    };
+    let mut b = body.clone();
+    match body {
+        ses_system::Body::Box { .. } => {
+            if let Some(t) = len("thickness")? {
+                b = b.resized(1, t).map_err(invalid)?;
+            }
+            if let Some(h) = len("height")? {
+                b = b.resized(2, h).map_err(invalid)?;
+            }
+        }
+        ses_system::Body::Prism { .. } => {
+            if let Some(d) = len("depth")? {
+                b = b.resized(2, d).map_err(invalid)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(b)
+}
+
+/// Set or clear values on a drawn thing and fit its body to them in the
+/// same change (ADR 0093). Answers the new revision.
+#[allow(clippy::too_many_arguments)]
+pub fn set_values_and_fit(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    thing: &ThingId,
+    set: &[(String, Option<String>)],
+) -> SesResult<u64> {
+    let rev = set_values(store, graph, who, project, base, thing, set)?;
+    fit(store, graph, who, project, rev, thing)
+}
+
+/// Fit thing `thing`'s body to its values; no save when it already fits.
+pub fn fit(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    thing: &ThingId,
+) -> SesResult<u64> {
+    let node = node_of(thing)?;
+    let vals = values(graph, node)?;
+    let saved = store.load(who, project)?;
+    let mut model = saved.model.clone();
+    let t = model
+        .things
+        .iter_mut()
+        .find(|t| &t.id == thing)
+        .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
+    let body = fitted_body(&t.body, &vals)?;
+    if body == t.body {
+        return Ok(saved.revision);
+    }
+    t.body = body;
+    Ok(store
+        .save(who, project, base, saved.root.as_ref(), &model, &saved.flows)?
+        .revision)
+}
+
+/// Make `thing` from another prototype (ADR 0093): the new one's kind
+/// must be the thing's kind or one it descends from (it stays the kind
+/// of thing it was). Values the thing set that the new prototype also has are kept;
+/// the rest are dropped and named in the answer. The pin moves to the new
+/// prototype's current version and the body is fitted. Answers the new
+/// revision and the dropped value names.
+#[allow(clippy::too_many_arguments)]
+pub fn change_proto(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    thing: &ThingId,
+    to: &ProtoRef,
+) -> SesResult<(u64, Vec<String>)> {
+    graph.declare(SPACES)?;
+    let node = node_of(thing)?;
+    let made = made_from(graph, node)?
+        .ok_or_else(|| invalid(format!("{thing} is not made from a prototype")))?;
+    let protos = load_protos(graph)?;
+    let library = ses_system::load(graph)?;
+    let old = protos.resolve(&made.proto).map_err(invalid)?;
+    let new = protos.resolve(to).map_err(invalid)?;
+    if !(library.is_a(&new.kind, &old.kind) || library.is_a(&old.kind, &new.kind)) {
+        return Err(invalid(format!(
+            "{to} makes a {}, and {thing} is a {}",
+            new.kind.as_str(),
+            old.kind.as_str()
+        )));
+    }
+    if new.draw_by != old.draw_by {
+        return Err(invalid(format!("{to} is drawn by {:?}, {} by {:?}", new.draw_by, made.proto, old.draw_by)));
+    }
+    let mine = overrides(graph, node)?;
+    let dropped: Vec<String> = mine.keys().filter(|n| new.param(n).is_none()).cloned().collect();
+    let version = graph.version(&proto_node(to))?;
+    let mut ops = vec![
+        Op::Unlink(of_edge(node, &made.proto, 0).id),
+        Op::LinkAs(of_edge(node, to, version)),
+    ];
+    for name in &dropped {
+        let v = value_node(node, name);
+        ops.push(Op::Unlink(
+            edge(
+                kinds::VALUE_ON,
+                vec![Endpoint::new("value", v), Endpoint::new("thing", node)],
+                &[("name", name.clone())],
+            )
+            .id,
+        ));
+        ops.push(Op::Delete { node: v });
+    }
+    let rev = store.commit(who, project, base, ops)?;
+    let rev = fit(store, graph, who, project, rev, thing)?;
+    Ok((rev, dropped))
+}
