@@ -40,14 +40,37 @@ impl fmt::Display for ThingId {
     }
 }
 
-/// A rectangular body in its own frame, from its corner along +x, +y, +z.
+/// A body in its own frame, from its corner along +x, +y, +z.
 ///
-/// Other bodies (a rod, a profile) stay with the suite that draws them
-/// until that suite reads this solver. The six face names are [`crate::RECT_FACES`].
+/// Every body has a box round it from its own origin ([`Body::sizes`]);
+/// the placement solver places and relates that box, so the six face
+/// names are [`crate::RECT_FACES`] for every body. What is inside the box
+/// is the body's own business: a box fills it, a section is a named
+/// cross-section running one way, a prism is a flat outline with a depth.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "body", rename_all = "snake_case")]
 pub enum Body {
-    Box { x: Length, y: Length, z: Length },
+    Box {
+        x: Length,
+        y: Length,
+        z: Length,
+    },
+    /// A named cross-section `w` across and `d` deep, running `length`
+    /// along its own axis `along` (0 x, 1 y, 2 z). The name is library
+    /// data (a catalog shape); the core keeps only its outline box.
+    Section {
+        shape: String,
+        w: Length,
+        d: Length,
+        length: Length,
+        along: u8,
+    },
+    /// A flat outline in its own x, y (corners from its own origin, none
+    /// below zero), `depth` up its z.
+    Prism {
+        outline: Vec<[Length; 2]>,
+        depth: Length,
+    },
 }
 
 impl Body {
@@ -63,21 +86,104 @@ impl Body {
         }
     }
 
+    /// The box round the body, from its own origin.
     pub fn sizes(&self) -> [Length; 3] {
         match self {
             Body::Box { x, y, z } => [*x, *y, *z],
+            Body::Section {
+                w,
+                d,
+                length,
+                along,
+                ..
+            } => match along {
+                0 => [*length, *w, *d],
+                1 => [*w, *length, *d],
+                _ => [*w, *d, *length],
+            },
+            Body::Prism { outline, depth } => {
+                let mut x = Length::ZERO;
+                let mut y = Length::ZERO;
+                for [a, b] in outline {
+                    x = x.max(*a);
+                    y = y.max(*b);
+                }
+                [x, y, *depth]
+            }
         }
     }
 
-    /// A box with a side that is not positive cannot be placed. The solver
-    /// draws a 1" cube in its place and flags this.
+    /// A body that cannot be placed: a size that is not positive, a
+    /// section along no axis, a prism with fewer than three corners or a
+    /// corner below zero. The solver draws a 1" cube in its place and
+    /// flags this.
     pub fn checked(self) -> Result<Body, String> {
+        let fallback = "drawn as a 1\" cube";
+        if let Body::Section { along, .. } = &self
+            && *along > 2
+        {
+            return Err(format!("a section runs along x, y or z; {fallback}"));
+        }
+        if let Body::Prism { outline, .. } = &self {
+            if outline.len() < 3 {
+                return Err(format!("an outline needs three corners; {fallback}"));
+            }
+            if outline
+                .iter()
+                .any(|[a, b]| a.quanta() < 0 || b.quanta() < 0)
+            {
+                return Err(format!("an outline corner is below zero; {fallback}"));
+            }
+            if area2(outline) == 0 {
+                return Err(format!("an outline has no area; {fallback}"));
+            }
+        }
         if self.sizes().iter().any(|l| l.quanta() <= 0) {
-            Err("a box size must be more than zero; drawn as a 1\" cube".into())
+            Err(format!("a size must be more than zero; {fallback}"))
         } else {
             Ok(self)
         }
     }
+
+    /// The same body with its size along `axis` (0 x, 1 y, 2 z) set to
+    /// `to`. A box changes any size; a section only its length; a prism
+    /// only its depth.
+    pub fn resized(&self, axis: usize, to: Length) -> Result<Body, String> {
+        match self {
+            Body::Box { .. } => {
+                let mut size = self.sizes();
+                size[axis.min(2)] = to;
+                Ok(Body::new_box(size[0], size[1], size[2]))
+            }
+            Body::Section {
+                shape, w, d, along, ..
+            } if *along as usize == axis => Ok(Body::Section {
+                shape: shape.clone(),
+                w: *w,
+                d: *d,
+                length: to,
+                along: *along,
+            }),
+            Body::Section { .. } => Err("a section only changes its length".into()),
+            Body::Prism { outline, .. } if axis == 2 => Ok(Body::Prism {
+                outline: outline.clone(),
+                depth: to,
+            }),
+            Body::Prism { .. } => Err("an outline only changes its depth".into()),
+        }
+    }
+}
+
+/// Twice the outline's signed area, in quanta squared.
+fn area2(outline: &[[Length; 2]]) -> i128 {
+    let n = outline.len();
+    (0..n)
+        .map(|i| {
+            let [x0, y0] = outline[i];
+            let [x1, y1] = outline[(i + 1) % n];
+            x0.quanta() as i128 * y1.quanta() as i128 - x1.quanta() as i128 * y0.quanta() as i128
+        })
+        .sum()
 }
 
 /// The relationship that sets a thing's pose: it meets `face` of `on`.

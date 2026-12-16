@@ -132,8 +132,11 @@ pub struct Generator {
     pub role: String,
     pub kind: KindRef,
     pub rule: Rule,
-    /// What it is made of (`size`), as a value or formula.
+    /// What it is made of (`size`), a value's name or a size as typed.
     pub size: String,
+    /// Which way each member runs in its host (`up`, `across`, `along`);
+    /// empty for the rule's usual way (a repeat stands up, a run lies along).
+    pub runs: String,
 }
 
 /// A prototype held inside another, under `name` (a `$name`), with values

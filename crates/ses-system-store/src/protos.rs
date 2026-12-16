@@ -38,6 +38,8 @@ use ses_system::{
 };
 
 use crate::Store;
+use ses_units::Length;
+
 use crate::types::{load_type, save_type, type_node};
 
 /// Edge kinds this module writes.
@@ -212,7 +214,7 @@ fn items_of(p: &Prototype) -> Vec<Item> {
             GEN,
             x.name.clone(),
             x.rule.text(),
-            vec![x.role.clone(), x.size.clone()],
+            vec![x.role.clone(), x.size.clone(), x.runs.clone()],
             vec![(kinds::ITEM_IS, "kind", kind_node(x.kind.as_str()))],
         );
     }
@@ -491,6 +493,7 @@ pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototy
                 kind: kind_of().ok_or_else(|| invalid("a generator lost its kind"))?,
                 rule: Rule::parse(&r.text).map_err(invalid)?,
                 size: r.more.get(1).cloned().unwrap_or_default(),
+                runs: r.more.get(2).cloned().unwrap_or_default(),
             }),
             USE => {
                 let to = links
@@ -869,6 +872,128 @@ pub fn save_as_variation(
     }
     let revision = store.commit(who, project, base, ops)?;
     Ok((revision, version))
+}
+
+/// What a drawing tool drew, on a plane of a thing: never a world
+/// position, only offsets along that thing's face.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Gesture {
+    /// A path through points: one thing per straight run, as tall as the
+    /// prototype's `height` and as thick as its `thickness`.
+    Path(Vec<[Length; 2]>),
+    /// An outline: one thing, a prism as deep as the prototype's `depth`.
+    Outline(Vec<[Length; 2]>),
+}
+
+fn length_value(values: &[ValueOf], name: &str, proto: &ProtoRef) -> SesResult<Length> {
+    let v = values
+        .iter()
+        .find(|v| v.name == name)
+        .ok_or_else(|| invalid(format!("{proto} has no {name}, which this gesture needs")))?;
+    match v.number() {
+        Some(n) if n > 0.0 => Ok(Length::from_in_f64(n)),
+        _ => Err(invalid(format!(
+            "{proto}'s {name} is not a length more than zero"
+        ))),
+    }
+}
+
+/// Make things from prototype `proto` by a gesture on face `face` of `on`
+/// (a level, a floor): a path makes one thing per run, an outline one
+/// prism. Each is placed on that face by offsets and a quarter turn, made
+/// inside `parent` when given, and pinned to the
+/// prototype. One save. Answers the new revision and the things made.
+#[allow(clippy::too_many_arguments)]
+pub fn draw(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    proto: &ProtoRef,
+    on: &ThingId,
+    face: &str,
+    parent: Option<ThingId>,
+    gesture: &Gesture,
+) -> SesResult<(u64, Vec<ThingId>)> {
+    graph.declare(SPACES)?;
+    let protos = load_protos(graph)?;
+    let r = protos.resolve(proto).map_err(invalid)?;
+    let vals = values_of(&r, &BTreeMap::new());
+    let saved = store.load(who, project)?;
+    if saved.model.get(on).is_none() {
+        return Err(invalid(format!("{on} is not in this system")));
+    }
+    let level = r.level.unwrap_or(Level::System);
+    let mut made: Vec<Thing> = Vec::new();
+    let new = |k: usize| {
+        let mut t = Thing::new(
+            ThingId::new(format!("new:drawn:{k}")),
+            r.kind.clone(),
+            level,
+        );
+        t.name = r.name.clone();
+        t.parent = parent.clone();
+        t
+    };
+    match gesture {
+        Gesture::Path(points) => {
+            let height = length_value(&vals, "height", proto)?;
+            let thick = length_value(&vals, "thickness", proto)?;
+            for (k, run) in ses_system::runs(points)
+                .map_err(invalid)?
+                .iter()
+                .enumerate()
+            {
+                let mut t = new(k);
+                t.body = ses_system::Body::new_box(run.length, thick, height);
+                t.place = Some(ses_system::place_run(on, face, run));
+                made.push(t);
+            }
+        }
+        Gesture::Outline(points) => {
+            let depth = length_value(&vals, "depth", proto)?;
+            let (at, body) = ses_system::prism(points, depth).map_err(invalid)?;
+            let mut t = new(0);
+            t.body = body;
+            t.place = Some(ses_system::place_run(
+                on,
+                face,
+                &ses_system::Run {
+                    at,
+                    length: Length::ZERO,
+                    turn: 0,
+                },
+            ));
+            made.push(t);
+        }
+    }
+    let keys: Vec<ThingId> = made.iter().map(|t| t.id.clone()).collect();
+    let mut model = saved.model.clone();
+    model.things.extend(made);
+    let version = graph.version(&proto_node(proto))?;
+    let done = store.save_then(
+        who,
+        project,
+        base,
+        saved.root.as_ref(),
+        &model,
+        &saved.flows,
+        |ids| {
+            Ok(keys
+                .iter()
+                .map(|k| Op::LinkAs(of_edge(ids[k], proto, version)))
+                .collect())
+        },
+    )?;
+    let ids: Vec<ThingId> = done
+        .model
+        .things
+        .iter()
+        .map(|t| t.id.clone())
+        .filter(|id| !saved.model.things.iter().any(|t| &t.id == id))
+        .collect();
+    Ok((done.revision, ids))
 }
 
 /// One end of a connection: the thing, and its port the connection takes.

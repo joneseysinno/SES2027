@@ -160,7 +160,7 @@ fn grow(body: &mut Body, face: &str, d: i64) -> Result<(), String> {
         "bottom" | "top" => 2,
         _ => return Err(format!("this body has no face {face}")),
     };
-    let mut size = body.sizes();
+    let size = body.sizes();
     let q = size[axis].quanta() + d;
     if q <= 0 {
         return Err(format!(
@@ -168,8 +168,7 @@ fn grow(body: &mut Body, face: &str, d: i64) -> Result<(), String> {
             exact(Length::from_quanta(q))
         ));
     }
-    size[axis] = Length::from_quanta(q);
-    *body = Body::new_box(size[0], size[1], size[2]);
+    *body = body.resized(axis, Length::from_quanta(q))?;
     Ok(())
 }
 

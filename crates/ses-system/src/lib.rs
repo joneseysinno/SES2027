@@ -16,6 +16,7 @@ pub mod formula;
 mod group;
 mod kind;
 mod kindfile;
+mod layout;
 mod level;
 mod place;
 mod proto;
@@ -32,6 +33,7 @@ pub use group::{Group, GroupRule, Member, Number, Tolerance, group};
 pub use flowrule::{FlowRule, derive_flows, parse_flow_rules};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;
+pub use layout::{MAX_MEMBERS, Made, Run, axis_of, generate, place_run, prism, runs};
 pub use level::Level;
 pub use proto::{
     Generator, Join, Param, PortDef, ProtoRef, Protos, Prototype, Resolved, Rule, Said, Source,
