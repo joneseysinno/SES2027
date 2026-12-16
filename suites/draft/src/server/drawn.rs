@@ -17,6 +17,9 @@ use crate::dto::{
     DrawRequest, DrawnDto, DrawnThingDto, LevelDto, NewLevel, ProtoDto, ProtoValueDto,
 };
 
+/// Each thing's members and what could not be drawn, by thing id.
+type Members = BTreeMap<String, (Vec<Made>, Vec<String>)>;
+
 /// A new level is this big until something is drawn past it.
 const LEVEL_FT: i64 = 100;
 
@@ -133,10 +136,7 @@ impl DraftService {
 
     /// The members each thing's prototype lays out, with what could not
     /// be drawn.
-    fn members_of(
-        &self,
-        sub: &ses_system::Model,
-    ) -> SesResult<BTreeMap<String, (Vec<Made>, Vec<String>)>> {
+    fn members_of(&self, sub: &ses_system::Model) -> SesResult<Members> {
         let all = protos::load_protos(self.graph.as_ref())?;
         let mut out = BTreeMap::new();
         for t in &sub.things {
