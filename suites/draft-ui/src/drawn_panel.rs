@@ -1,0 +1,184 @@
+//! The side panel of the drawn model (ADR 0086, 0087): its levels, the
+//! library's systems to draw with, and what is drawn so far.
+//!
+//! Picking a system sets the window's Path or Outline tool (from the
+//! prototype's `draw-by`); what the tool draws on a level comes back to the
+//! window, which sends it to the server. Members are never edited here:
+//! they come from the prototype's values.
+
+use dioxus::prelude::*;
+use ses_ports::NodeRef;
+use ses_ui::{use_action, use_api};
+use suite_draft::client;
+use suite_draft::dto::{DrawnDto, NewLevel, ProtoDto};
+
+/// A length as the office writes it (9'-1 1/8").
+fn feet(inches: f64) -> String {
+    ses_units::Format::default_for(ses_units::System::Imperial)
+        .format(ses_units::Length::from_in_f64(inches))
+}
+
+#[component]
+pub fn DrawnPanel(
+    project: String,
+    drawn: Option<DrawnDto>,
+    protos: Vec<ProtoDto>,
+    /// The prototype the window is drawing with, if any.
+    drawing: Option<String>,
+    /// The level the window draws on.
+    active: Option<String>,
+    /// A level picked to draw on.
+    on_level: EventHandler<String>,
+    /// A system picked: its id and whether it is drawn by an outline.
+    on_tool: EventHandler<(String, bool)>,
+    /// A level was added: reload the model and the scene.
+    on_changed: EventHandler<()>,
+) -> Element {
+    let api = use_api();
+    let action = use_action();
+    let mut name = use_signal(String::new);
+    let mut elevation = use_signal(String::new);
+    let revision = drawn.as_ref().map(|d| d.revision).unwrap_or(0);
+    let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
+    let things = drawn.as_ref().map(|d| d.things.clone()).unwrap_or_default();
+    let systems: Vec<ProtoDto> = protos
+        .iter()
+        .filter(|p| !p.draw_by.is_empty())
+        .cloned()
+        .collect();
+    let details: Vec<ProtoDto> = protos.iter().filter(|p| p.connection).cloned().collect();
+    let next_name = format!("Level {}", levels.len() + 1);
+
+    let add = move |_| {
+        let Ok(pid) = project.parse::<NodeRef>() else {
+            return;
+        };
+        let typed = name.peek().trim().to_string();
+        let level_name = if typed.is_empty() { next_name.clone() } else { typed };
+        let at = elevation.peek().trim().to_string();
+        let api = api.clone();
+        action.run(async move {
+            let elevation_in = if at.is_empty() {
+                0.0
+            } else {
+                ses_units::parse(&at, ses_units::System::Imperial)
+                    .map_err(|e| anyhow_like(format!("Elevation \"{at}\": {e}")))?
+                    .to_in_f64()
+            };
+            client::add_level(
+                &api,
+                pid,
+                &NewLevel {
+                    revision,
+                    name: level_name,
+                    elevation_in,
+                },
+            )
+            .await?;
+            name.set(String::new());
+            elevation.set(String::new());
+            on_changed.call(());
+            Ok(())
+        });
+    };
+
+    rsx! {
+        div { class: "dw3-side",
+            h4 { "Levels" }
+            if levels.is_empty() {
+                p { class: "dw3-note", "Add a level to draw on. Its top is the floor line walls stand on." }
+            }
+            for l in levels.iter() {
+                {
+                    let id = l.id.clone();
+                    let on = active.as_deref() == Some(l.id.as_str());
+                    rsx! {
+                        div { key: "{l.id}", class: if on { "dw3-part picked" } else { "dw3-part" },
+                            div { class: "dw3-head",
+                                span { strong { "{l.name}" } " · {feet(l.elevation_in)}" }
+                                button { class: if on { "dw-chip on" } else { "dw-chip" },
+                                    title: "Draw on this level: the window's grid sits on its top",
+                                    onclick: move |_| on_level.call(id.clone()),
+                                    if on { "Drawing here" } else { "Draw here" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "dw3-row",
+                span { "Name" }
+                ses_ui::EngineerInput { compact: true, placeholder: "Level {levels.len() + 1}", text: name(), on_text: move |t: String| name.set(t) }
+            }
+            div { class: "dw3-row",
+                span { "Elevation" }
+                ses_ui::EngineerInput { compact: true, placeholder: "0, or 9'-1 1/8\"", text: elevation(), on_text: move |t: String| elevation.set(t) }
+            }
+            button { class: "dw-chip", disabled: action.busy(), onclick: add, "+ Add level" }
+            {action.error()}
+
+            h4 { "Draw" }
+            p { class: "dw3-note",
+                "Pick a level (Draw here) and a system, then click in the window. Walls: click each corner, click the last one again (or Enter) to finish. Floors: click the corners and close the outline."
+            }
+            for p in systems {
+                {
+                    let id = p.id.clone();
+                    let outline = p.draw_by == "polygon";
+                    let on = drawing.as_deref() == Some(p.id.as_str());
+                    let how = if outline { "outline" } else { "path" };
+                    let checked = if p.checked { "" } else { " · unchecked" };
+                    rsx! {
+                        div { key: "{p.id}", class: if on { "dw3-part picked" } else { "dw3-part" },
+                            div { class: "dw3-head",
+                                strong { "{p.name}" }
+                                button { class: "dw-chip",
+                                    title: "Draw it by {how} on a level",
+                                    onclick: move |_| on_tool.call((id.clone(), outline)),
+                                    if on { "Drawing…" } else { "Draw" }
+                                }
+                            }
+                            div { class: "dw3-note", "{p.id} · by {how}{checked}" }
+                            for v in p.values.iter().take(6) {
+                                div { class: "dw3-row", key: "{v.name}",
+                                    span { "{v.name}" }
+                                    span { "{v.text}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            h4 { "Drawn" }
+            if things.is_empty() {
+                p { class: "dw3-note", "Nothing drawn yet." }
+            }
+            for t in things {
+                div { key: "{t.id}", class: "dw3-part",
+                    div { class: "dw3-head",
+                        strong { "{t.name}" }
+                        span { class: "dw3-note", "{t.members} members" }
+                    }
+                    if let Some(p) = &t.proto {
+                        div { class: "dw3-note", "from {p}" }
+                    }
+                    for f in t.flags.iter() {
+                        div { class: "dw3-flag", "{f}" }
+                    }
+                }
+            }
+
+            if !details.is_empty() {
+                h4 { "Details in the library" }
+                for d in details {
+                    div { key: "{d.id}", class: "dw3-note", "{d.name} ({d.id})" }
+                }
+            }
+        }
+    }
+}
+
+fn anyhow_like(message: String) -> ses_ports::client::ApiError {
+    ses_ports::client::ApiError { status: 400, message }
+}

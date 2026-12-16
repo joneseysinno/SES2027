@@ -20,9 +20,13 @@ use ses_ui::{DocSpec, DocStore, Stored, use_action, use_api, use_doc, use_doc_st
 use ses_view::make::Made;
 use suite_draft::client;
 use suite_draft::design::Design;
-use suite_draft::dto::{AssemblySummary, DesignDto, DesignSummary, NewDesign, SaveDesign};
+use suite_draft::dto::{
+    AssemblySummary, DesignDto, DesignSummary, DrawRequest, DrawnDto, NewDesign, ProtoDto,
+    SaveDesign,
+};
 
 use crate::design_panel::DesignPanel;
+use crate::drawn_panel::DrawnPanel;
 use crate::node_card::{CARD_CSS, Context, NodeCard};
 
 const CANVAS: &str = "ses-wgpu-canvas";
@@ -74,6 +78,8 @@ enum Source {
     Design(NodeRef),
     /// What a scanned drawing set built, as nested nodes.
     Takeoff(NodeRef),
+    /// The model drawn from library prototypes on levels (ADR 0086, 0087).
+    Drawn,
 }
 
 const TOOLS: [(&str, &str, &str); 8] = [
@@ -123,6 +129,7 @@ fn win_js(call: &str) -> String {
 pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let api = use_api();
     let api_base = api.base_url();
+    let draw_api_root = api.clone();
     let store = use_doc_store();
     let mut status = use_signal(|| Status::Loading);
     let mut started = use_signal(|| false);
@@ -141,11 +148,16 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let action = use_action();
     let assemblies = use_get::<Vec<AssemblySummary>>(move || client::assemblies(project()));
     let mut designs = use_get::<Vec<DesignSummary>>(move || client::designs(project()));
-    let scene = use_get::<serde_json::Value>(move || match source() {
+    let mut scene = use_get::<serde_json::Value>(move || match source() {
         Source::Building | Source::Design(_) => client::building_scene(project()),
         Source::Assembly(id) => client::assembly_scene(id),
         Source::Takeoff(id) => client::scan_scene(id),
+        Source::Drawn => client::drawn_scene(project()),
     });
+    let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
+    let protos = use_get::<Vec<ProtoDto>>(client::protos);
+    let mut drawing = use_signal(|| None::<String>);
+    let mut active_level = use_signal(|| None::<String>);
     let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
     let design_id = match source() {
         Source::Design(id) => Some(id),
@@ -167,7 +179,16 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         if let (true, Some(Ok(v))) = (running, &*scene.read()) {
             let text = serde_json::to_string(v).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
-            document::eval(&win_js(&format!("set_scene({lit})")));
+            // The drawn model keeps its camera and its level while it grows.
+            let again = src == Source::Drawn && *sent.peek() == Some(Source::Drawn);
+            let call = if again { "update_scene" } else { "set_scene" };
+            document::eval(&win_js(&format!("{call}({lit})")));
+            if src == Source::Drawn
+                && let Some(l) = active_level.peek().clone()
+            {
+                let lit = serde_json::to_string(&l).unwrap_or_default();
+                document::eval(&win_js(&format!("hook({lit})")));
+            }
             sent.set(Some(src));
         }
     });
@@ -298,6 +319,12 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                 onclick: move |_| source.set(Source::Building),
                 "Building"
             }
+            button {
+                class: if source() == Source::Drawn { "dw-chip on" } else { "dw-chip" },
+                title: "Draw walls and floors from the library on levels; each shows its studs, plates and joists",
+                onclick: move |_| source.set(Source::Drawn),
+                "⬚ Model"
+            }
             for a in list {
                 button { key: "{a.id}",
                     class: if source() == Source::Assembly(a.id) { "dw-chip on" } else { "dw-chip" },
@@ -359,6 +386,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                         started.set(true);
                         let base = api_base.clone();
                         let store = store.clone();
+                        let draw_api = draw_api_root.clone();
                         spawn(async move {
                             let mut ev = document::eval(&start_js(&base));
                             match ev.recv::<String>().await {
@@ -383,6 +411,26 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                     picked.set(key.to_string());
                                 } else if let Some(t) = m.strip_prefix("tool:") {
                                     tool.set(t.to_string());
+                                } else if *source.peek() == Source::Drawn {
+                                    let rev = match &*drawn.peek() {
+                                        Some(Ok(d)) => d.revision,
+                                        _ => 0,
+                                    };
+                                    match draw_request(&m, drawing.peek().clone(), rev) {
+                                        Ok(body) => {
+                                            let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
+                                            match client::draw(&draw_api, pid, &body).await {
+                                                Ok(d) => {
+                                                    let n = d.things.len();
+                                                    said.set(format!("Drawn: {n} things in the model"));
+                                                    drawn.restart();
+                                                    scene.restart();
+                                                }
+                                                Err(e) => said.set(e.message),
+                                            }
+                                        }
+                                        Err(e) => said.set(e),
+                                    }
                                 } else {
                                     said.set(apply_made(&m, *source.peek(), &store));
                                 }
@@ -464,6 +512,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                     "N nodes view (see-through boundaries, names, relationship wires) · right-click a node for its relationships"
                     br {}
                     "Member (W): pick a shape, click the start and the end (or type a length) · V: a standing column, click and type its height"
+                    br {}
+                    "Model: Draw here on a level, Draw a wall or floor · click corners (runs stay square), type lengths · click the last corner again or Enter to finish"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "dw3-msg", "Starting the GPU…" } },
@@ -478,8 +528,62 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             if let Some(doc) = doc {
                 DesignPanel { doc, picked: picked() }
             }
+            if source() == Source::Drawn {
+                DrawnPanel {
+                    project: project(),
+                    drawn: match &*drawn.read() { Some(Ok(d)) => Some(d.clone()), _ => None },
+                    protos: match &*protos.read() { Some(Ok(p)) => p.clone(), _ => Vec::new() },
+                    drawing: drawing(),
+                    active: active_level(),
+                    on_level: move |id: String| {
+                        let lit = serde_json::to_string(&id).unwrap_or_default();
+                        document::eval(&win_js(&format!("hook({lit})")));
+                        active_level.set(Some(id));
+                    },
+                    on_tool: move |(id, outline): (String, bool)| {
+                        // No level picked yet: draw on the lowest.
+                        if active_level.peek().is_none()
+                            && let Some(Ok(d)) = &*drawn.peek()
+                            && let Some(l) = d.levels.first()
+                        {
+                            let lit = serde_json::to_string(&l.id).unwrap_or_default();
+                            document::eval(&win_js(&format!("hook({lit})")));
+                            active_level.set(Some(l.id.clone()));
+                        }
+                        let t = if outline { "outline" } else { "path" };
+                        document::eval(&win_js(&format!("set_tool('{t}')")));
+                        tool.set(t.to_string());
+                        drawing.set(Some(id));
+                    },
+                    on_changed: move |_| {
+                        drawn.restart();
+                        scene.restart();
+                    },
+                }
+            }
         }
     }
+}
+
+/// A path or outline the window drew, as a request to draw with the
+/// prototype picked in the model panel.
+fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<DrawRequest, String> {
+    let made = serde_json::from_str::<Made>(json).map_err(|_| String::new())?;
+    let (on, plane, pts, outline) = match made {
+        Made::Path { on, plane, pts } => (on, plane, pts, false),
+        Made::Outline { on, plane, pts } => (on, plane, pts, true),
+        _ => return Err("In the model, pick a wall or floor on the right, then draw it on a level".into()),
+    };
+    let proto = proto.ok_or("Pick a wall or floor on the right first")?;
+    let level = on.ok_or("Start on the top of a level")?;
+    Ok(DrawRequest {
+        revision,
+        proto,
+        level,
+        outline,
+        points: pts.iter().map(|p| [p[0].to_in_f64(), p[1].to_in_f64()]).collect(),
+        plane: Some(plane),
+    })
 }
 
 /// A proposal from the window's tools, into the open design. Answers what

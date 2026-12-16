@@ -2018,6 +2018,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
                 level: l1.clone(),
                 outline: false,
                 points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0]],
+                plane: None,
             },
         )
         .unwrap();
@@ -2043,6 +2044,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
                 level: l2.clone(),
                 outline: true,
                 points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]],
+                plane: None,
             },
         )
         .unwrap();
@@ -2050,7 +2052,42 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
     // 16 ft at 16": 12 joists + 1 flush with the far edge.
     assert_eq!(f.members, 13, "{:?}", f.flags);
 
+    // What the window's Path tool sent in a browser (ADR 0087): corners
+    // on the plane it hooked to level 1's top (zero at the far corner).
+    let window: ses_view::Made = serde_json::from_str(
+        r#"{"made":"path","on":"LEVEL","plane":{"zero":{"x":11704320,"y":11704320,"z":0},"u":[1.0,0.0,0.0],"v":[0.0,1.0,0.0]},"pts":[[-6827520,-8778240],[-2926080,-8778240],[-2926080,-1950720]]}"#
+            .replace("LEVEL", &l1)
+            .as_str(),
+    )
+    .unwrap();
+    let ses_view::Made::Path { plane, pts, .. } = window else { panic!() };
+    let more = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: floor.revision,
+                proto: "wall/wood-2x6-16".into(),
+                level: l1.clone(),
+                outline: false,
+                points: pts.iter().map(|p| [p[0].to_in_f64(), p[1].to_in_f64()]).collect(),
+                plane: Some(plane),
+            },
+        )
+        .unwrap();
+    let on1 = more.things.iter().filter(|t| t.on.as_deref() == Some(l1.as_str())).count();
+    assert_eq!(on1, 4, "two more walls on level 1");
+    // 20 ft and 35 ft runs: 15 + 1 and 27 + 1 studs, and three plates each.
+    let mut counts: Vec<usize> = more.things.iter().filter(|t| t.on.as_deref() == Some(l1.as_str())).map(|t| t.members).collect();
+    counts.sort();
+    assert_eq!(counts, vec![13 + 3, 16 + 3, 19 + 3, 28 + 3]);
+
     let scene = w.draft.drawn_scene(&eng, project).unwrap();
+    // For a browser check of the window: SES_DRAWN_SCENE=<file> keeps it.
+    if let Ok(path) = std::env::var("SES_DRAWN_SCENE") {
+        std::fs::write(path, serde_json::to_string(&scene).unwrap()).unwrap();
+    }
     let node = scene.nodes.iter().find(|n| n.key == f.id).unwrap();
     assert_eq!(node.pieces.len(), 13);
     let wall_node = scene.nodes.iter().find(|n| n.key == drawn[0].id).unwrap();

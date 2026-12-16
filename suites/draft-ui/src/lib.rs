@@ -11,6 +11,7 @@ mod building;
 mod canvas_view;
 mod design_panel;
 mod drafting;
+mod drawn_panel;
 mod draw_view;
 mod learn;
 mod ledger;

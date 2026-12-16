@@ -410,6 +410,16 @@ impl DraftWindow {
         found
     }
 
+    /// Hook the grid onto the top of node `key` (a level) and pick it:
+    /// tools then draw on it (ADR 0087).
+    pub fn hook(&self, key: &str) -> bool {
+        let done = self.state.borrow_mut().controls.hook(key);
+        if done {
+            queue(&self.state);
+        }
+        done
+    }
+
     /// The key of the node last clicked, or "".
     pub fn picked(&self) -> String {
         let st = self.state.borrow();
