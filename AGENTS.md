@@ -133,7 +133,11 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     its id for life in `ses-system-store`. A suite links its own node to a
     thing; it does not own the thing. See
     [docs/architecture/system.md](docs/architecture/system.md) and
-    [ADR 0037](docs/decisions/0037-systems-core.md). The plan is one step
+    [ADR 0037](docs/decisions/0037-systems-core.md). A reusable system or
+    connection detail is a prototype in a `.protos` file, never code; a
+    thing made from it holds only its overrides
+    ([ADR 0083](docs/decisions/0083-prototypes-ports-and-connections.md)).
+    The plan is one step
     at a time: [docs/plans/system-core.md](docs/plans/system-core.md).
 
 17. **Every analysis sheet prints through `ses-report`.** Build a

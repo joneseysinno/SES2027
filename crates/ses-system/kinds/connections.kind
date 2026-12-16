@@ -1,0 +1,157 @@
+# Port kinds and connection kinds (ADR 0083).
+#
+# A port kind says what may meet a prototype at a port and what it can
+# pass on. A port kind may be several (a support's top takes gravity and
+# shear). A connection's joins name port kinds; a port of a descendant kind
+# fits. Port kinds are not things and have no faces; every kind file
+# entry needs a level, so they take the smallest, part.
+#
+# A connection is something physical that joins two or more things: it is
+# an edge with a node of its own, so it can hold parts (blocking, clips,
+# fasteners) and smaller connections.
+
+kind port
+  name Port
+  level part
+
+kind port/bearing
+  name Takes gravity
+  level part
+  is port
+
+kind port/shear
+  name Passes in-plane shear
+  level part
+  is port
+
+kind port/out-of-plane
+  name Passes out-of-plane force
+  level part
+  is port
+
+kind port/uplift
+  name Passes uplift
+  level part
+  is port
+
+kind port/support-top
+  name Top of a support (bearing and shear)
+  level part
+  is port/bearing
+  is port/shear
+
+kind port/support-bottom
+  name Bottom of a support (bearing, shear, uplift)
+  level part
+  is port/bearing
+  is port/shear
+  is port/uplift
+
+kind port/support-end
+  name End of a support (uplift at a shear end)
+  level part
+  is port/uplift
+
+kind port/foundation-top
+  name Top of a foundation
+  level part
+  is port/bearing
+  is port/shear
+  is port/uplift
+
+kind port/plane-edge
+  name Edge of a horizontal plane
+  level part
+  is port/shear
+
+kind port/plane-bearing
+  name Line where a horizontal plane bears
+  level part
+  is port/bearing
+
+kind port/ledger-line
+  name Ledger line on a face
+  level part
+  is port/bearing
+  is port/out-of-plane
+
+kind port/member-seat
+  name End seat of a member
+  level part
+  is port/bearing
+
+kind port/member-side
+  name Side face of a member (hangers)
+  level part
+  is port/bearing
+
+kind port/post-top
+  name Top of a post
+  level part
+  is port/bearing
+
+kind port/post-base
+  name Base of a post
+  level part
+  is port/bearing
+  is port/uplift
+
+kind connection
+  name Connection
+  level assembly
+  is thing
+
+kind connection/fastening
+  name Fastening (a run or group of fasteners)
+  level element
+  is connection
+
+kind connection/hardware
+  name Connector hardware
+  level element
+  is connection
+
+kind fastener
+  name Fastener
+  level part
+  is thing
+
+kind fastener/nail
+  name Nail
+  level part
+  is fastener
+
+kind fastener/bolt
+  name Bolt or anchor
+  level part
+  is fastener
+
+kind hardware
+  name Hardware
+  level element
+  is thing
+
+kind hardware/clip
+  name Framing clip
+  level element
+  is hardware
+
+kind hardware/hold-down
+  name Hold-down
+  level element
+  is hardware
+
+kind hardware/hanger
+  name Hanger
+  level element
+  is hardware
+
+kind hardware/post-cap
+  name Post cap
+  level element
+  is hardware
+
+kind hardware/post-base
+  name Post base
+  level element
+  is hardware

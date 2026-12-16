@@ -33,6 +33,7 @@ pub fn builtin() -> Result<Library, String> {
     Library::join([
         parse(include_str!("../kinds/building.kind"))?,
         parse(include_str!("../kinds/lifting.kind"))?,
+        parse(include_str!("../kinds/connections.kind"))?,
     ])
 }
 
@@ -54,6 +55,14 @@ pub fn builtin_types() -> Result<Vec<crate::Type>, String> {
         }
     }
     Ok(types)
+}
+
+/// The prototypes shipped with the app (ADR 0083), checked against the
+/// shipped kinds. Each starts unchecked. `ses-system-store` writes them.
+pub fn builtin_protos() -> Result<crate::Protos, String> {
+    let protos = crate::Protos::new(crate::parse_protos(include_str!("../kinds/building.protos"))?)?;
+    protos.check(&builtin()?)?;
+    Ok(protos)
 }
 
 /// Import [`builtin`] into `graph`. Returns how many graph ops were written.

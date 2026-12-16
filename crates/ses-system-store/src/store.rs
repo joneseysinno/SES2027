@@ -224,6 +224,50 @@ impl<'a> Store<'a> {
         })
     }
 
+    /// Write `ops` that change what hangs off this project's things (an
+    /// override, a connection's edge) without changing a thing record:
+    /// refused unless the system is still at `base`, and it moves the
+    /// system's revision and announces it like a save. Answers the new
+    /// revision.
+    pub fn commit(
+        &self,
+        who: &Principal,
+        project: NodeRef,
+        base: u64,
+        ops: Vec<Op>,
+    ) -> SesResult<u64> {
+        authorize(self.graph, who, project, true, self.trusted)?;
+        let _lock = self.graph.command();
+        self.graph
+            .declare(&[spaces::SYSTEM_THING, spaces::SYSTEM_HEAD, spaces::PROJECT])?;
+        let head = head_node(project);
+        let now = self.graph.version(&head)?;
+        if now != base {
+            return Err(SesError::Conflict(format!(
+                "Someone saved this system since you opened it (revision {now}, yours {base}). Reload and try again."
+            )));
+        }
+        if ops.is_empty() {
+            return Ok(now);
+        }
+        let saves = self
+            .graph
+            .get_cbor::<HeadRec>(&head)?
+            .map_or(0, |h| h.saves);
+        let mut all = vec![Op::Expect {
+            node: head,
+            version: base,
+        }];
+        all.extend(ops);
+        all.push(Op::put_cbor(head, &HeadRec { saves: saves + 1 })?);
+        self.graph.apply(all)?;
+        let revision = self.graph.version(&head)?;
+        if let Some(changes) = self.changes {
+            changes.changed(&keys::of_project(project), revision);
+        }
+        Ok(revision)
+    }
+
     /// The project system. Things are ordered by id.
     pub fn load(&self, who: &Principal, project: NodeRef) -> SesResult<Saved> {
         authorize(self.graph, who, project, false, self.trusted)?;

@@ -1,0 +1,165 @@
+# Building prototypes (ADR 0083). Each is a small graph in the library:
+# values, ports, generators, roles (their checks) and the prototypes it
+# holds. A thing drawn from one keeps only what it changes. A variation
+# (`from`) keeps only what it changes from its parent. All start
+# unchecked until an engineer checks them.
+#
+# Office defaults: 2x6 @ 16" studs (ADR 0081), f'c 2500 psi minimum,
+# 6" ICF for concrete walls.
+
+# ---- inner connections, used inside details -------------------------
+
+proto connection/nailing
+  name Nailing (a run of nails)
+  kind connection/fastening
+  level element
+  source Office standard
+  param fastener 8d common
+  param spacing 6"
+  param rows 1
+  joins $a port
+  joins $b port
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+
+proto connection/clip
+  name Framing clips
+  kind connection/hardware
+  level element
+  source Maker's catalog (product picked on the detail)
+  param product A35
+  param spacing 16"
+  joins $a port
+  joins $b port
+  gen clips $clip hardware/clip
+    makes repeat along line every spacing
+    size product
+  role $clip hardware/clip
+
+# ---- systems -------------------------------------------------------------
+
+proto wall/wood-2x6-16
+  name Wall, 2x6 @ 16
+  kind wall
+  level system
+  draw-by path
+  source Office default (ADR 0081)
+  param height 9'-1 1/8"
+  param stud 2x6 DF-L No. 2
+  param spacing 16"
+  param top_plates 2
+  param plate 1 1/2"
+  param stud_height = height - (top_plates + 1) * plate
+  param sheathing 7/16" OSB
+  param edge_nailing 8d @ 6"
+  param field_nailing 8d @ 12"
+  port top port/support-top at top
+    carries force shear
+  port bottom port/support-bottom at bottom
+    carries force shear uplift
+  port start port/support-end at start
+    carries uplift
+  port end port/support-end at end
+    carries uplift
+  gen studs $stud member/column/stud
+    makes repeat along path every spacing
+    size stud
+  gen plates $plate member/plate
+    makes run along path
+    size stud
+  gen skin $sheathing plate/sheathing
+    makes run along path
+    size sheathing
+  gen headers $header member/beam/header
+    makes at each opening
+  gen kings $king member/column/king
+    makes at each opening
+  gen trimmers $trimmer member/column/trimmer
+    makes at each opening
+  role $stud member/column/stud
+    checked-by wall_stud
+    feed /height_ft size.z
+  role $header member/beam/header
+    checked-by wood.beam
+    feed /opening_ft span
+  role $king member/column/king
+    checked-by wood.column
+    feed /loads flow.force
+    feed /height_ft size.z
+  role $trimmer member/column/trimmer
+    checked-by wood.column
+    feed /loads flow.force
+    feed /height_ft size.z
+  role $plate member/plate
+  role $sheathing plate/sheathing
+  role $wall wall
+    checked-by wood_shearwall
+  note Studs, plates and blocking: DF-L No. 2 or better unless noted.
+  note Wall sheathing: 7/16" OSB, 8d common @ 6" o.c. at panel edges, 12" o.c. in the field.
+
+proto floor/wood-diaphragm
+  name Floor, wood diaphragm
+  kind floor
+  level system
+  draw-by polygon
+  source Office default
+  param sheathing 23/32" plywood
+  param edge_nailing 10d @ 6"
+  param field_nailing 10d @ 12"
+  param blocked yes
+  param joist 11 7/8" TJI 210
+  param spacing 16"
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  gen joists $joist member/beam/joist
+    makes repeat along span every spacing
+    size joist
+  gen deck $sheathing plate/sheathing
+    makes run along outline
+    size sheathing
+  role $joist member/beam/joist
+    checked-by floor_joist
+  role $sheathing plate/sheathing
+  role $floor floor
+    checked-by wood_diaphragm
+  note Floor sheathing: 23/32" plywood, glued and nailed, 10d common @ 6" o.c. at panel edges, 12" o.c. in the field.
+
+# ---- details (connections between systems) -----------------------------
+
+proto connection/floor-to-wall-top
+  name Wood floor diaphragm to wood wall top plate, blocking + clips
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param blocking 2x10 DF-L No. 2
+  param clip A35
+  param clip_spacing 16"
+  param edge_nailing 10d @ 6"
+  joins $floor port/plane-edge
+  joins $wall port/support-top
+  gen blocks $blocking member/blocking
+    makes at each bay
+    size blocking
+  use $skin_to_blocking connection/nailing
+    set fastener 10d common
+    set spacing 6"
+    end $a $floor
+    end $b $blocking
+  use $blocking_to_plate connection/clip
+    set product from clip
+    set spacing from clip_spacing
+    end $a $blocking
+    end $b $wall.top
+  role $blocking member/blocking
+  note Block all panel edges over bearing and shear walls; clips per the detail.
+
+proto connection/floor-to-wall-top-ltp4
+  name Wood floor diaphragm to wood wall top plate, blocking + LTP4
+  from connection/floor-to-wall-top
+  source Office variation
+  param clip LTP4

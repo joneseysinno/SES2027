@@ -314,6 +314,24 @@ whole set's numbered general notes and plan labels as assemblies
 (`ses_plan_read::notes`), keeps them as note nodes, and works out which
 finds each covers (`scan::notes`).
 
+## Prototypes and connections (ADR 0083)
+
+| Need | Use |
+| --- | --- |
+| A reusable system or detail | a `proto` block in `crates/ses-system/kinds/*.protos` (`ses_system::parse_protos`) |
+| What it is with what it inherits | `Protos::resolve` (`Resolved`, each item `Said` by which prototype) |
+| A thing's values and where they came from | `ses_system_store::protos::values` (`ValueOf`, `Source::Here` or `Source::Proto`) |
+| Make a thing from one | `protos::instantiate` (writes `proto.of` at the prototype's version) |
+| Change a value on one thing | `protos::set_values` (override nodes, `value.on`); `None` clears |
+| A prototype changed | `protos::out_of_date`, then `protos::update_pin` |
+| Keep a project tweak | `protos::save_as_variation` (a prototype `from` the original, holding only the tweak) |
+| Which details fit two ports | `Protos::connections_for(kinds, a, b)` |
+| Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
+
+Rules: a relationship never has parts; a connection may. A variation holds
+only what it changes. A thing holds only its overrides. Port kinds and
+connection kinds live in `kinds/connections.kind`, never in the core.
+
 ## What a suite does
 
 A suite reads things and links its own nodes to them. It does not own the
