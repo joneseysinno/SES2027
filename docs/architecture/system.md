@@ -64,6 +64,8 @@ writes the record only when it changed, so an untouched thing keeps its
 version. A parent is a `thing.in` edge. A place is `rel.mates` (the face,
 the offset along it, the gap, the quarter turns, the flip, the lock). Any
 other relationship is its meaning id, and a flow is `flow.<quantity>`.
+A relationship may carry the writer's own words (`Constraint::said`,
+stored as `said.*` attributes on its edge; the solver ignores them).
 The root's `system.of` edge points at the project, and every thing has
 `system.has` so the project can list them. Deleting a thing removes that
 node and the edges that touch it, and leaves the others alone. Drafting
@@ -109,7 +111,9 @@ does the conversion both ways.
 The window types boundary functions ("joist_d / 2", "3'-6\""). Their text
 stays in properties, exactly as typed. The core gets the numbers that text
 works out to: the box size, the `rel.mates` place, and each relationship's
-offset. The window edits the text. Every other reader (the node editor,
+offset. A relationship's own text (its window word, offset as typed,
+source, place in the list) rides on its edge as `said.*`, not as numbered
+`rel.N` properties on the thing (ADR 0085). The window edits the text. Every other reader (the node editor,
 checks) reads the numbers. One save writes both.
 
 The drafting suite asks the store as a trusted suite

@@ -81,6 +81,7 @@ fn sample() -> (ThingId, Model, Vec<Flow>) {
         face: "right".into(),
         offset: Length::ZERO,
         locked: false,
+        said: [("typed".to_string(), "0\"".to_string())].into(),
     });
     let flows = vec![Flow {
         quantity: Quantity::new("q"),
@@ -206,6 +207,8 @@ fn save_twice_then_change_one_then_delete_one() {
     assert!(place.locked);
     assert_eq!(child.rels.len(), 1);
     assert_eq!(child.rels[0].meaning, Meaning::Flush);
+    // What the writer said rides on the relationship edge and comes back.
+    assert_eq!(child.rels[0].said.get("typed").map(String::as_str), Some("0\""));
     assert_eq!(loaded.flows.len(), 1);
     assert_eq!(loaded.flows[0].from.thing, named(&loaded, "A").id);
     assert_eq!(loaded.flows[0].to[0].thing, child.id);

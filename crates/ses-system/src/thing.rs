@@ -206,6 +206,12 @@ pub struct Place {
 /// A relationship after the place. It moves the thing or changes its size.
 /// The meaning is a [`Meaning`] the placement solver knows how to apply
 /// (flush, up to, centered). Any other meaning is flagged and left out.
+///
+/// `said` is what the writer keeps on the relationship itself: the words
+/// it was typed with, its place in a list, where it came from. The solver
+/// never reads it; it is stored on the relationship's edge (as `said.*`
+/// attributes), so a relationship carries its own record instead of the
+/// thing's properties holding a numbered copy of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Constraint {
     pub meaning: Meaning,
@@ -214,6 +220,20 @@ pub struct Constraint {
     pub face: String,
     pub offset: Length,
     pub locked: bool,
+    #[serde(default)]
+    pub said: BTreeMap<String, String>,
+}
+
+impl Constraint {
+    /// The same relationship for the solver: everything but `said`.
+    pub fn same_as(&self, other: &Constraint) -> bool {
+        self.meaning == other.meaning
+            && self.own_face == other.own_face
+            && self.to == other.to
+            && self.face == other.face
+            && self.offset == other.offset
+            && self.locked == other.locked
+    }
 }
 
 /// Something the model or the solver could not accept.

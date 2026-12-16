@@ -164,6 +164,7 @@ fn bearing_relationships_make_one_force_flow_per_thing() {
         face: String::new(),
         offset: Length::ZERO,
         locked: false,
+        said: Default::default(),
     };
     let mut beam = Thing::new("b", "member/beam", Level::Element);
     beam.rels = vec![on("p1"), on("p2")];

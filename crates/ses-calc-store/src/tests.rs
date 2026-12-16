@@ -1049,6 +1049,7 @@ fn two_openings(w: &World, eng: &Principal, project: NodeRef) -> ses_system_stor
             face: String::new(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         things.push(gap);
         things.push(over);
@@ -1354,6 +1355,7 @@ fn porch(w: &World, eng: &Principal, project: NodeRef) -> std::collections::BTre
         face: String::new(),
         offset: Length::ZERO,
         locked: false,
+        said: Default::default(),
     };
     let thing = |key: &str, kind: &str, rests_on: &[&str]| {
         let mut t = Thing::new(ThingId::new(format!("new:{key}")), kind, Level::Element);
@@ -1557,6 +1559,7 @@ fn walls_on_a_grid_line_share_its_diaphragm_force_by_length() {
             face: line.into(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         things.push(t);
     }
@@ -1679,6 +1682,7 @@ fn headers(w: &World, eng: &Principal, project: NodeRef, widths: &[f64]) -> Vec<
             face: String::new(),
             offset: Length::ZERO,
             locked: false,
+            said: Default::default(),
         });
         things.push(gap);
         things.push(over);
