@@ -344,6 +344,16 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                 }),
             ));
         }
+        "wood.shear_transfer" => {
+            // A 24 ft wall under a floor edge, A35 @ 16" and 10d @ 6", and
+            // a 16 ft one that needs the LTP4 variation's spacing checked.
+            use ses_wood::shear_transfer::TransferInput;
+            out.push(Case::new("a35_24ft", to(TransferInput::default())));
+            out.push(Case::new(
+                "ltp4_16ft_seismic",
+                to(TransferInput { length_ft: 16.0, wind_lb: 3000.0, seismic_lb: 6500.0, clip: "LTP4".into(), clip_spacing_in: 24.0, ..Default::default() }),
+            ));
+        }
         "wood_shearwall" => out.push(Case::new(
             "simple",
             to(calc_wood_lateral::WoodShearwallInput::simple_example()),

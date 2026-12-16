@@ -177,6 +177,8 @@ proto connection/floor-to-wall-top
     end $a $blocking
     end $b $wall.top
   role $blocking member/blocking
+  role $joint connection
+    checked-by wood.shear_transfer
   note Block all panel edges over bearing and shear walls; clips per the detail.
 
 proto connection/floor-to-wall-top-ltp4

@@ -319,7 +319,7 @@ impl DraftService {
                 port: here.b_port.clone(),
             },
         ];
-        protos::connect(
+        let (rev, conn) = protos::connect(
             &self.system(),
             graph,
             p,
@@ -329,6 +329,9 @@ impl DraftService {
             Some(model),
             &ends,
         )?;
+        // The detail's own role (its check, ADR 0091) is played by the
+        // connection.
+        protos::play_own_role(&self.system(), graph, p, project, rev, &conn, &detail)?;
         let saved = self.system().load(p, project)?;
         self.drawn_of(&saved)
     }
@@ -454,7 +457,7 @@ impl DraftService {
         } else {
             Gesture::Path(points)
         };
-        let (revision, _) = protos::draw(
+        let (mut revision, made) = protos::draw(
             &self.system(),
             self.graph.as_ref(),
             p,
@@ -466,6 +469,14 @@ impl DraftService {
             parent,
             &gesture,
         )?;
+        // Each drawn thing plays its prototype's own role (a wall's shear
+        // wall check), so the check has a slot for it (ADR 0091).
+        let proto = ProtoRef::new(body.proto.as_str());
+        for t in &made {
+            if let Some(r) = protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, revision, t, &proto)? {
+                revision = r;
+            }
+        }
         let saved = self.system().load(p, project)?;
         debug_assert_eq!(saved.revision, revision);
         self.drawn_of(&saved)

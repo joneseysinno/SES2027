@@ -7,7 +7,7 @@ fix the library (today: its `.code` import file; drop the `?` once checked) and 
 Every number and title is unverified until checked (plan §8). The items
 below are the ones flagged as **uncertain** while encoding: check these first.
 
-Library: 15 editions, 1196 provisions, 266 equations (each with golden cases), 1349 table rows.
+Library: 15 editions, 1199 provisions, 266 equations (each with golden cases), 1349 table rows.
 
 ## ASCE 7-16
 
@@ -243,6 +243,9 @@ Scope: every chapter outlined; chapters 2-4 and supplement Table 4A in depth; di
 - **3.5.2** Long-term loading: note: dry: seasoned lumber, glulam, SCL in dry service; wet: unseasoned lumber or wet service
 - **8.3.6** Volume factor: number or title
 - **8.3.7** Repetitive member factor: number or title
+- **Table 12.3.1B** Reduction term, Rd: number or title
+- **Table 12.3.3B** Specific gravity of wood structural panels for dowel bearing: number or title
+- **12.5.3** Diaphragm factor, Cdi: number or title
 - **15.3** Built-up columns: number or title
 - **15.3.2** Column stability factor for built-up columns: number or title
 - **16** Fire design of wood members: change: fire design provisions revised

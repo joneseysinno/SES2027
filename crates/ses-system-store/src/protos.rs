@@ -1158,3 +1158,38 @@ pub fn connections_at(graph: &dyn Graph, thing: NodeRef) -> SesResult<Vec<Joined
     out.sort_by_key(|j| j.conn);
     Ok(out)
 }
+
+/// Let `thing`, made from `proto`, play the prototype's own role: the
+/// first role (in the prototype, then its parents) whose kind the thing's
+/// kind is or descends from. That role's check then has a slot for the
+/// thing (`types::expected`). A thing whose prototype has no such role is
+/// left alone: `None`. Otherwise the new revision.
+#[allow(clippy::too_many_arguments)]
+pub fn play_own_role(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    thing: &ThingId,
+    proto: &ProtoRef,
+) -> SesResult<Option<u64>> {
+    let protos = load_protos(graph)?;
+    let library = ses_system::load(graph)?;
+    let r = protos.resolve(proto).map_err(invalid)?;
+    let saved = store.load(who, project)?;
+    let kind = saved
+        .model
+        .get(thing)
+        .map(|t| t.kind.clone())
+        .ok_or_else(|| invalid(format!("{thing} is not in this system")))?;
+    for id in &r.chain {
+        let tid = roles_type_id(id);
+        let Some((t, _)) = load_type(graph, &tid)? else { continue };
+        if let Some(role) = t.roles.iter().find(|role| library.is_a(&kind, &role.kind)) {
+            let rev = crate::types::apply(store, graph, who, project, base, &tid, thing, &[(thing.clone(), role.name.clone())])?;
+            return Ok(Some(rev));
+        }
+    }
+    Ok(None)
+}

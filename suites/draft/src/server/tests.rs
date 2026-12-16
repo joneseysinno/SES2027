@@ -2171,6 +2171,13 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
     assert_eq!(now[0].connected.as_ref().unwrap().proto.as_deref(), Some("connection/floor-to-wall-top"));
     // The connection is not drawn as a thing of its own on a level.
     assert!(joined.things.iter().all(|t| t.on.as_deref() != Some(l1.as_str()) || t.proto.as_deref() != Some("connection/floor-to-wall-top")));
+    // ADR 0091: the connection plays the detail's own role, so the shear
+    // transfer check has a slot for it; each wall plays its shear wall role.
+    let slots = ses_system_store::types::expected(&*w.graph, project).unwrap();
+    let conn: NodeRef = now[0].connected.as_ref().unwrap().id.parse().unwrap();
+    assert!(slots.iter().any(|x| x.thing == conn && x.method == "wood.shear_transfer"), "{slots:?}");
+    assert_eq!(slots.iter().filter(|x| x.method == "wood_shearwall").count(), 2, "{slots:?}");
+
     // ADR 0090: the detail's section, cut across the wall line.
     let q = |j: &JunctionDto| JunctionQuery { a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() };
     let joined_here = now[0];

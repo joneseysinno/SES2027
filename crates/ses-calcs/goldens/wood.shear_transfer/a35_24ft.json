@@ -1,0 +1,119 @@
+{
+  "method": "wood.shear_transfer",
+  "version": "1.0.0",
+  "input": {
+    "asce7": "asce-7-22",
+    "clip": "A35",
+    "clip_spacing_in": 16.0,
+    "framing_g": 0.5,
+    "length_ft": 24.0,
+    "nail": "10d common",
+    "nail_spacing_in": 6.0,
+    "seismic_lb": 3000.0,
+    "sheathing_g": 0.42,
+    "sheathing_in": 0.71875,
+    "spf": false,
+    "wind_lb": 4000.0
+  },
+  "bound": {},
+  "outcome": {
+    "result": {
+      "cd": 1.6,
+      "clip_lb": 650.0,
+      "clip_what": "A35, 12 nails, smaller of F1 and F2",
+      "clips_per_ft": 0.75,
+      "governs": "wind",
+      "items": [
+        {
+          "capacity": 267.16487845137715,
+          "cites": [
+            "code:nds-2024/12.3",
+            "code:nds-2024/Table 12.3.1A",
+            "code:nds-2024/Table 12.3.3",
+            "code:nds-2024/Table 11.3.1",
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 100.0,
+          "name": "Sheathing to blocking, edge nails",
+          "ratio": 0.3743006961830111,
+          "unit": "plf"
+        },
+        {
+          "capacity": 487.5,
+          "cites": [
+            "code:nds-2024/Table 2.3.2"
+          ],
+          "demand": 100.0,
+          "name": "Blocking to top plate, clips",
+          "ratio": 0.20512820512820512,
+          "unit": "plf"
+        }
+      ],
+      "k_e": 0.7,
+      "k_w": 0.6,
+      "nail": {
+        "d": 0.148,
+        "fem": 4636.7416229997125,
+        "fes": 3364.238545240418,
+        "fyb": 80000.0,
+        "governs": "IIIs",
+        "lm": 2.28125,
+        "ls": 0.71875,
+        "modes": [
+          [
+            "Im",
+            711.5817683933082
+          ],
+          [
+            "Is",
+            162.66857965906792
+          ],
+          [
+            "II",
+            225.44833427849056
+          ],
+          [
+            "IIIm",
+            231.52578630119785
+          ],
+          [
+            "IIIs",
+            83.48902451605535
+          ],
+          [
+            "IV",
+            101.52625254692516
+          ]
+        ],
+        "rd": 2.2,
+        "z": 83.48902451605535
+      },
+      "nails_per_ft": 2.0,
+      "notes": [
+        "Cdi (NDS 12.5.3) not taken: the nail check is conservative by up to 10%.",
+        "Clip values: A35, 12 nails, smaller of F1 and F2, maker's catalog; confirm the load direction on the detail.",
+        "Some ASCE 7 rows are still marked to verify in the code library."
+      ],
+      "passes": true,
+      "ratio": 0.3743006961830111,
+      "row_e": "ASCE 7-22 2.4.5 (10)",
+      "row_w": "ASCE 7-22 2.4.1 (7)",
+      "v": 100.0,
+      "v_e": 87.5,
+      "v_w": 100.0,
+      "z_adj": 133.58243922568857
+    },
+    "governing": [
+      {
+        "label": "Sheathing to blocking, edge nails",
+        "ratio": 0.3743006961830111,
+        "ok": true
+      },
+      {
+        "label": "Blocking to top plate, clips",
+        "ratio": 0.20512820512820512,
+        "ok": true
+      }
+    ]
+  }
+}
