@@ -1,0 +1,169 @@
+//! The wood diaphragm's detailed results (ADR 0078, 0086): each step beside
+//! the picture it works from. The governing combination is drawn as a
+//! shared free body (`ses_calc::fbd`): the diaphragm as a beam in plan, the
+//! net line load piece by piece, the point loads, the wall-line reactions,
+//! and the shear and moment the unit shear and chord force come from.
+
+use serde_json::Value;
+use ses_calc::Outcome;
+use ses_calc::fbd::{Diagram, FreeBody, Role, num};
+use ses_calc::sketch::Fill;
+use ses_calc::work::Work;
+use ses_wood::diaphragm::{WoodDiaphragmInput, WoodDiaphragmResult, evaluate};
+
+use super::describe::views;
+
+/// The diaphragm as a beam along its length under the governing
+/// combination, held by its wall lines.
+pub fn body(i: &WoodDiaphragmInput, r: &WoodDiaphragmResult, which: &[Diagram]) -> FreeBody {
+    let fb = &r.free_body;
+    let l = i.length_ft.max(1.0);
+    let (id, what) = if which.is_empty() {
+        ("fbd", "loads and wall-line reactions")
+    } else if which.contains(&Diagram::Moment) {
+        ("fbd-vm", "shear and moment")
+    } else {
+        ("fbd-v", "shear")
+    };
+    let mut b = FreeBody::new(id, format!("Free body in plan, {} ({}): {what}", fb.combo, fb.basis));
+    b.node("A", [0.0, 0.0]);
+    b.node("B", [l, 0.0]);
+    b.member("m", "A", "B", (i.depth_ft).min(0.12 * l).max(0.03 * l), Fill::Structure);
+    // Net line load, piecewise constant, from every piece.
+    let mut cuts: Vec<f64> = vec![0.0, l];
+    for p in &fb.loads.pieces {
+        cuts.push(p.x0.clamp(0.0, l));
+        cuts.push(p.x1.clamp(0.0, l));
+    }
+    cuts.sort_by(f64::total_cmp);
+    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    let mut runs: Vec<(f64, f64, f64)> = Vec::new();
+    for s in cuts.windows(2) {
+        let mid = (s[0] + s[1]) / 2.0;
+        let w: f64 = fb.loads.pieces.iter().filter(|p| p.x0 <= mid && mid <= p.x1).map(|p| p.w).sum();
+        match runs.last_mut() {
+            Some(last) if (last.2 - w).abs() < 1e-9 && (last.1 - s[0]).abs() < 1e-9 => last.1 = s[1],
+            _ => runs.push((s[0], s[1], w)),
+        }
+    }
+    for (a, z, w) in runs {
+        b.line("m", a, z, w, w, [0.0, -1.0], format!("Net load {} to {} ft", num(a), num(z)), Role::Applied);
+    }
+    for (k, p) in fb.loads.points.iter().enumerate() {
+        let id = format!("p{k}");
+        b.node(id.clone(), [p.x.clamp(0.0, l), 0.0]);
+        b.force(&id, [0.0, -p.p], format!("Point load at {} ft", num(p.x)), Role::Applied);
+    }
+    for (k, (x, rx)) in fb.xs.iter().zip(&fb.reactions).enumerate() {
+        let label = fb.labels.get(k).cloned().unwrap_or_else(|| format!("{}", k + 1));
+        let id = format!("line-{label}");
+        b.node(id.clone(), [*x, 0.0]);
+        if b.force(&id, [0.0, *rx], format!("Wall line {label}"), Role::Reaction) {
+            b.tag(&label);
+        }
+    }
+    if fb.reactions.is_empty() {
+        b.note("No wall lines: nothing holds the diaphragm.");
+    } else {
+        b.balanced = true;
+        // A rigid diaphragm's wall lines also carry the accidental torsion
+        // (ASCE 7 12.8.4.2): a design couple of 5% of the length times the
+        // seismic part of the load, added to the loads, not a load anyone
+        // applies. Draw it so the body closes; it can never be more than 5%
+        // of the length times the whole load.
+        if fb.basis.contains("torsion") {
+            let (res, _) = b.residual();
+            let mta = -res[2];
+            let bound = 0.05 * l * fb.loads.total().abs();
+            if mta.abs() > 1e-9 && mta.abs() <= bound * (1.0 + 1e-9) {
+                b.node("C", [l / 2.0, 0.0]);
+                if b.moment("C", mta, format!("Accidental torsion, ±5% of L = {} ft × the seismic load (ASCE 7 12.8.4.2)", num(l)), Role::Applied) {
+                    b.tag("Mta");
+                    b.note("Mta is drawn at mid-length so the body closes; the sheet's own shear and moment (steps 1.3, 3.2) come from the wall-line reactions.");
+                }
+            }
+        }
+    }
+    b.note("Loads are drawn downward in plan: the direction they act across the diaphragm.");
+    b.note("Drawn for the combination that governs demand / capacity; unit shears and chord force print their own worst combination in each step.");
+    b.with_diagrams("m", which)
+}
+
+pub fn work(input: &Value, outcome: &Outcome) -> Work {
+    let Ok(i) = serde_json::from_value::<WoodDiaphragmInput>(input.clone()) else {
+        return Work::from_result(&outcome.result);
+    };
+    // The free body is rebuilt with the run (it is not stored).
+    let Ok(r) = evaluate(&i) else {
+        return Work::from_result(&outcome.result);
+    };
+    let mut w = Work::of_steps(&r.steps);
+    // A check that does not apply still says why, in numbers.
+    for s in w.steps.iter_mut().filter(|s| s.title.starts_with("Open-front") && s.subst.trim().is_empty()) {
+        s.formula = "L′ ≤ 35 ft, and the L′/W′ limits, apply only when the diaphragm cantilevers past its last wall line".into();
+        s.subst = "seismic cantilever L′ = 0 ft".into();
+    }
+    let v = views(&i);
+    let find = |id: &str| v.iter().find(|x| x.id == id).cloned();
+    let drawn = !r.free_body.stations.is_empty();
+    for (n, t) in w.titles() {
+        let add_view = |w: &mut Work, id: &str| {
+            if let Some(x) = find(id) {
+                w.add_view(&n, x);
+            }
+        };
+        if t.starts_with("Diaphragm geometry") {
+            add_view(&mut w, "plan");
+            for id in ["wind", "seismic", "earth", "points"] {
+                let has = match id {
+                    "wind" => !i.wind.is_empty(),
+                    "seismic" => !i.seismic.is_empty(),
+                    "earth" => !i.earth.is_empty(),
+                    _ => !i.point_loads.is_empty(),
+                };
+                if has {
+                    add_view(&mut w, id);
+                }
+            }
+        } else if t.starts_with("Load to the wall lines") {
+            add_view(&mut w, "plan");
+        } else if t.starts_with("Diaphragm aspect") || t.starts_with("Flexible or rigid") {
+            add_view(&mut w, "plan");
+            continue;
+        } else if t.starts_with("Nominal unit shear") {
+            add_view(&mut w, "nailing");
+            continue;
+        } else if t.starts_with("Collector") || t.starts_with("Chord") {
+            add_view(&mut w, "chords");
+        } else if t.starts_with("Open-front") {
+            add_view(&mut w, "openfront");
+            continue;
+        }
+        if !drawn {
+            add_view(&mut w, "plan");
+            continue;
+        }
+        let which: &[Diagram] = if t.contains("unit shear") || t.starts_with("Collector") {
+            &[Diagram::Shear]
+        } else if t.starts_with("Load to") || t.starts_with("Diaphragm geometry") {
+            &[]
+        } else {
+            &[Diagram::Shear, Diagram::Moment]
+        };
+        w.add_body(&n, body(&i, &r, which));
+    }
+    w.key = vec![
+        ("Governing combination".into(), r.governing_combination.clone()),
+        ("Unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_wind_plf), num(r.v_seismic_plf))),
+        ("Allowable unit shear".into(), format!("wind {} · seismic {} plf", num(r.v_allow_wind_plf), num(r.v_allow_seismic_plf))),
+        ("Chord force".into(), format!("{} lb", num(r.chord_force_lb))),
+        ("Demand / capacity".into(), format!("{:.0}%", r.demand_capacity_ratio * 100.0)),
+    ];
+    for l in &r.lines {
+        if w.key.len() >= ses_calc::work::SUMMARY_KEY_ROWS {
+            break;
+        }
+        w.key.push((format!("Wall line {}", l.label), format!("{} lb ({})", num(l.reaction_lb), l.governing)));
+    }
+    w
+}

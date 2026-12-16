@@ -199,6 +199,13 @@ impl Method for CranePad {
         describe::views(input)
     }
 
+    fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
+        match (serde_json::from_value::<CranePadInput>(input.clone()), serde_json::from_value::<CranePadResult>(outcome.result.clone())) {
+            (Ok(i), Ok(r)) => work_of(input, &i, &r),
+            _ => ses_calc::work::Work::from_result(&outcome.result),
+        }
+    }
+
     fn blank(&self) -> Value {
         serde_json::to_value(CranePadInput::default()).unwrap_or(Value::Object(Default::default()))
     }
@@ -209,6 +216,52 @@ impl Method for CranePad {
         let passes = result.passes;
         Ok(Outcome::of(&result)?.governing(governing(&result)).passes(passes))
     }
+}
+
+/// The pad in elevation along its length, kips and ft: the outrigger
+/// reaction at the centroid, the pad's weight, and the soil pressure over
+/// its full width that holds them (ADR 0086).
+pub fn pad_body(i: &CranePadInput, r: &CranePadResult) -> ses_calc::fbd::FreeBody {
+    use ses_calc::fbd::{FreeBody, Role, Units};
+    let l = i.pad_length_ft.max(0.1);
+    let w = i.pad_width_ft.max(0.1);
+    let mut b = FreeBody::new("fbd-pad", "Free body, pad on the ground (elevation along L)").units(Units::kip_ft());
+    b.node("A", [0.0, 0.0]);
+    b.node("C", [l / 2.0, 0.0]);
+    b.node("B", [l, 0.0]);
+    b.member("m", "A", "B", (l.max(w) * 0.05).max(0.2), ses_calc::sketch::Fill::Structure);
+    if b.force("C", [0.0, -i.outrigger_reaction_kips], "Outrigger reaction R", Role::Applied) {
+        b.tag("R");
+    }
+    if b.line("m", 0.0, l, i.pad_self_weight_kips / l, i.pad_self_weight_kips / l, [0.0, -1.0], "Pad weight, per ft of length", Role::Applied) {
+        b.tag("Wpad");
+    }
+    let q = r.applied_pressure_psf * w / 1000.0;
+    if b.line("m", 0.0, l, q, q, [0.0, 1.0], format!("Soil pressure q = {} psf × W = {} ft", ses_calc::fbd::num(r.applied_pressure_psf), ses_calc::fbd::num(w)), Role::Reaction) {
+        b.tag("q");
+    }
+    b.balanced = true;
+    b
+}
+
+fn work_of(input: &Value, i: &CranePadInput, r: &CranePadResult) -> ses_calc::work::Work {
+    let mut w = ses_calc::work::Work::of_steps(&r.steps);
+    let views = describe::views(input);
+    for (n, t) in w.titles() {
+        if t == "Contact area" {
+            for v in &views {
+                w.add_view(&n, v.clone());
+            }
+        } else {
+            w.add_body(&n, pad_body(i, r));
+        }
+    }
+    w.key = vec![
+        ("Pad".into(), format!("{} × {} ft", ses_calc::fbd::num(i.pad_length_ft), ses_calc::fbd::num(i.pad_width_ft))),
+        ("Bearing pressure".into(), format!("q {} · allowable {} psf", ses_calc::fbd::num(r.applied_pressure_psf), ses_calc::fbd::num(i.allowable_pressure_psf))),
+        ("Smallest square pad".into(), format!("{} ft", ses_calc::fbd::num(r.min_square_pad_side_ft))),
+    ];
+    w
 }
 
 #[cfg(test)]

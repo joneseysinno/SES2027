@@ -545,9 +545,22 @@ impl FreeBody {
                         .count() as f64;
                     let across = [-f[1] / mag, f[0] / mag];
                     let shift = twins * 1.6 * ts;
-                    let tip = [p[0] - f[0] / mag * gap + across[0] * shift, p[1] - f[1] / mag * gap + across[1] * shift];
+                    let mut tip = [p[0] - f[0] / mag * gap + across[0] * shift, p[1] - f[1] / mag * gap + across[1] * shift];
+                    // An arrow pushing on the node from inside the body would
+                    // cross it: draw it pulling away from the node instead.
+                    let inside = |q: [f64; 2]| {
+                        let m = 1e-6 * size;
+                        q[0] > lo[0] - m && q[0] < hi[0] + m && q[1] > lo[1] - m && q[1] < hi[1] + m
+                    };
+                    let tail0 = [tip[0] - d[0], tip[1] - d[1]];
+                    let mid0 = [tip[0] - 0.5 * d[0], tip[1] - 0.5 * d[1]];
+                    let mut far = tail0;
+                    if hi[0] - lo[0] > 1e-9 && hi[1] - lo[1] > 1e-9 && inside(tail0) && inside(mid0) {
+                        tip = [p[0] + f[0] / mag * gap + d[0] + across[0] * shift, p[1] + f[1] / mag * gap + d[1] + across[1] * shift];
+                        far = [tip[0] + 0.15 * d[0], tip[1] + 0.15 * d[1]];
+                    }
                     items.push(Item::Arrow { id: format!("act-{k}"), at: tip, dir: d, text: String::new(), input: None });
-                    let tail = [tip[0] - d[0], tip[1] - d[1]];
+                    let tail = far;
                     let side = if d[0].abs() > d[1].abs() { [0.0, 0.9 * ts] } else { [0.6 * ts, 0.0] };
                     items.push(Item::Note { id: format!("tag-{k}"), at: [tail[0] + side[0], tail[1] + side[1]], text: tag.clone(), size: ts, anchor: Anchor::Start });
                     force_text(f, u)

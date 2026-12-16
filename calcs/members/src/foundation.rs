@@ -371,7 +371,7 @@ pub fn work_of(r: &FoundationResult) -> ses_calc::work::Work {
     let s = &r.strip;
     w.key = vec![
         ("Footing".into(), format!("{} × {} ft", num(s.length_ft), num(s.width_ft))),
-        ("Bearing q / allowable".into(), format!("{} psf ({:.0}%)", num(s.q_psf), r.bearing_ratio * 100.0)),
+        ("Bearing pressure q".into(), format!("{} psf ({:.0}%)", num(s.q_psf), r.bearing_ratio * 100.0)),
         ("Mu at the face".into(), format!("{} ft·lb/ft ({:.0}%)", num(s.mu_lb_ft), r.flexure_ratio * 100.0)),
         ("Vu at d".into(), format!("{} lb/ft ({:.0}%)", num(s.vu_lb), r.shear_ratio * 100.0)),
     ];

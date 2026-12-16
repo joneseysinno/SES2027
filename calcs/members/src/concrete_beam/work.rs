@@ -81,8 +81,8 @@ pub fn work_of(i: &ConcreteBeamInput, r: &ConcreteBeamResult) -> Work {
     }
     w.key = vec![
         ("Section".into(), format!("{} × {} in, {} {}", num(i.b_in), num(i.h_in), num(i.bar_count), i.bar.label())),
-        ("Mu / φMn".into(), format!("{} / {} kip·ft", num(r.mu_kip_ft), num(r.phi_mn_kip_ft))),
-        ("Vu / φVn".into(), format!("{} / {} kips", num(r.vu_kip), num(r.phi_vn_kip))),
+        ("Mu, φMn".into(), format!("Mu {} · φMn {} kip·ft", num(r.mu_kip_ft), num(r.phi_mn_kip_ft))),
+        ("Vu, φVn".into(), format!("Vu {} · φVn {} kips", num(r.vu_kip), num(r.phi_vn_kip))),
         ("Deflection".into(), format!("{} in (limit {} in)", num(r.deflection_in), num(r.deflection_limit_in))),
         ("Reaction, factored".into(), format!("{} lb each end", num(r.wu_uniform_plf * r.span_in / 24.0 + r.wu_peak_plf * r.span_in / 48.0))),
     ];
