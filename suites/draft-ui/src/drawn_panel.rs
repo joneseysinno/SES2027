@@ -83,6 +83,7 @@ pub fn DrawnPanel(
     };
     let joined = junctions.iter().filter(|j| j.connected.is_some()).count();
     let project_id = project.clone();
+    let lib_project = project.clone();
     let join_api = api.clone();
     let cut_api = api.clone();
     let sheet_api = api.clone();
@@ -475,7 +476,7 @@ pub fn DrawnPanel(
                 }
             }
 
-            crate::library_panel::LibraryPanel { protos: protos.clone(), on_changed: move |_| on_changed.call(()) }
+            crate::library_panel::LibraryPanel { project: lib_project.clone(), protos: protos.clone(), on_changed: move |_| on_changed.call(()) }
 
             if !details.is_empty() {
                 h4 { "Details in the library" }

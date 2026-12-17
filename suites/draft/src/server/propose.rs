@@ -32,8 +32,8 @@ fn bad(m: impl Into<String>) -> SesError {
 
 impl DraftService {
     /// What the library can make a find into.
-    fn candidates(&self) -> SesResult<Vec<Candidate>> {
-        let all = ses_system_store::protos::load_protos(self.graph.as_ref())?;
+    fn candidates(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<Candidate>> {
+        let all = self.protos_of(project)?;
         // A thickness may be a formula (`= core + 2 * foam`): worked out.
         let thickness = |id: &str| -> Option<f64> {
             let r = all.resolve(&ses_system::ProtoRef::new(id)).ok()?;
@@ -43,7 +43,7 @@ impl DraftService {
                 .and_then(|v| v.number())
         };
         Ok(self
-            .protos()?
+            .project_protos(p, project)?
             .into_iter()
             .filter(|p| !p.connection && !p.draw_by.is_empty())
             .map(|p| Candidate {
@@ -83,7 +83,7 @@ impl DraftService {
                 let s = model.suggest(&case(String::new(), group.clone(), kind, thick, guess));
                 (!s.agrees && s.sure >= LEARNT_SURE && s.lessons > 0).then_some(s.label)
             };
-            let plan = propose::plan(&dto.views, &picks, &dto.facts.floors(), &self.candidates()?, &is_a, &learnt);
+            let plan = propose::plan(&dto.views, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
             notes.extend(plan.notes.iter().cloned());
             let graph = self.graph.as_ref();
             let drawn_of = |find: NodeRef| -> SesResult<Option<NodeRef>> {
@@ -173,7 +173,7 @@ impl DraftService {
                 let parent = saved.model.get(level).and_then(|t| t.parent.clone());
                 let pts: Vec<[Length; 2]> = w.points_in.iter().map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)]).collect();
                 let gesture = if w.outline { Gesture::Outline(pts) } else { Gesture::Path(pts) };
-                let proto = ses_system::ProtoRef::new(w.proto.as_str());
+                let proto = self.own(project, w.proto.as_str())?;
                 let (rev, made) = match protos::draw(&self.system(), graph, p, project, revision, &proto, level, "top", parent, &gesture) {
                     Ok(x) => x,
                     Err(SesError::Invalid(why)) => {
@@ -216,7 +216,7 @@ impl DraftService {
             }
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })?;
         out.notes = notes;
         Ok(out)
@@ -292,7 +292,7 @@ impl DraftService {
                     &model,
                     &saved.flows,
                 )?;
-                self.drawn_of(&done)
+                self.drawn_of(project, &done)
             } else {
                 self.delete_thing_now(p, project, thing, revision)
             }
@@ -417,7 +417,7 @@ impl DraftService {
                     if graph.get(&thing)?.is_none() {
                         continue;
                     }
-                    let Some(made) = protos::made_from(graph, thing)? else {
+                    let Some(made) = self.made_from(thing)? else {
                         continue;
                     };
                     let thick = e.attr("thick_in").and_then(|t| t.parse().ok());

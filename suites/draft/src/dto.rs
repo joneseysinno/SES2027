@@ -304,6 +304,16 @@ pub struct SaveDesign {
 /// A prototype in the library, as a drawing tool offers it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ProtoDto {
+    /// The project owns a copy; false: offered from the office library,
+    /// copied in on first use (ADR 0101).
+    #[serde(default)]
+    pub own: bool,
+    /// Where the project's copy came from.
+    #[serde(default)]
+    pub came_from: Option<String>,
+    /// What it came from has changed since: an update is offered.
+    #[serde(default)]
+    pub office_changed: bool,
     pub id: String,
     pub name: String,
     pub kind: String,
@@ -471,6 +481,26 @@ pub struct NewVariation {
     pub id: String,
     pub name: String,
     pub set: Vec<(String, String)>,
+}
+
+/// A step on one prototype of a project's library (ADR 0101): copy in,
+/// take an update, save to the office.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ProtoAction {
+    /// Its plain id.
+    pub proto: String,
+    /// Copy from this project instead of the office library.
+    #[serde(default)]
+    pub from_project: String,
+}
+
+/// Another project a prototype can be copied from, with its own ids.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoSourceDto {
+    pub project: String,
+    pub code: String,
+    pub name: String,
+    pub protos: Vec<String>,
 }
 
 /// Save what was changed on a thing as a variation in the library.

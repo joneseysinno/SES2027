@@ -192,7 +192,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
     // The plans' lines under the levels they were proposed on (ADR 0096).
     let mut underlay = use_get::<Vec<[f64; 6]>>(move || client::drawn_underlay(project()));
-    let mut protos = use_get::<Vec<ProtoDto>>(client::protos);
+    let mut protos = use_get::<Vec<ProtoDto>>(move || client::project_protos(project()));
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
     let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));

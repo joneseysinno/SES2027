@@ -2301,18 +2301,23 @@ fn a_drawn_walls_values_change_its_size_and_members_and_its_prototype_can_change
     let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
     assert_eq!(props.proto, "wall/wood-2x4-16-tall");
     assert!(props.values.iter().all(|v| v.from != "here"));
-    assert!(w.draft.protos().unwrap().iter().any(|p| p.id == "wall/wood-2x4-16-tall"));
+    // The variation is this project's own; the office library never sees
+    // it (ADR 0101).
+    let mine = w.draft.project_protos(&dft, project).unwrap();
+    assert!(mine.iter().any(|p| p.id == "wall/wood-2x4-16-tall" && p.own));
+    assert!(mine.iter().any(|p| p.id == "wall/wood-2x4-16" && p.own && p.came_from.as_deref() == Some("office library: wall/wood-2x4-16")));
+    assert!(!w.draft.protos().unwrap().iter().any(|p| p.id == "wall/wood-2x4-16-tall"));
 
     // A variation made in the library, with no drawn thing.
     let lib = w
         .draft
-        .new_variation(&eng, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/wood-2x8-16".into(), name: "Wood stud wall, 2x8 @ 16\"".into(), set: vec![("stud".into(), "2x8 DF-L No. 2".into()), ("thickness".into(), "7 15/16\"".into())] })
+        .new_variation(&eng, project, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/wood-2x8-16".into(), name: "Wood stud wall, 2x8 @ 16\"".into(), set: vec![("stud".into(), "2x8 DF-L No. 2".into()), ("thickness".into(), "7 15/16\"".into())] })
         .unwrap();
     let v = lib.iter().find(|p| p.id == "wall/wood-2x8-16").unwrap();
     assert_eq!(v.from.as_deref(), Some("wall/wood-2x6-16"));
     assert!(!v.checked);
     assert_eq!(v.values.iter().filter(|x| x.from == "wall/wood-2x8-16").count(), 2);
-    assert!(w.draft.new_variation(&eng, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/x".into(), name: String::new(), set: vec![("colour".into(), "red".into())] }).is_err());
+    assert!(w.draft.new_variation(&eng, project, NewVariation { of: "wall/wood-2x6-16".into(), id: "wall/x".into(), name: String::new(), set: vec![("colour".into(), "red".into())] }).is_err());
 
     // Stretch it to 30 ft and move it 2 ft in: 23 + 1 studs (360 / 16 = 22.5).
     assert_eq!(props.length_in, Some(288.0));
@@ -2932,4 +2937,87 @@ fn things_draw_on_any_face_or_free_and_levels_come_from_the_drawing() {
     .unwrap();
     let loose = d.things.iter().filter(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).find(|t| t.id != wall.id).unwrap();
     assert_eq!(loose.on.as_deref(), d.model.as_deref());
+}
+
+/// ADR 0101: each project owns its library. A system used in one project
+/// is that project's copy; another project never sees it until it copies
+/// it on purpose; an office change is offered, never pushed.
+#[test]
+fn each_project_owns_its_library_and_never_sees_anothers() {
+    use ses_system_store::library;
+    let w = world();
+    let (eng, dft, a) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let b = ProjectWork::create_project(
+        &*w.project,
+        &eng,
+        ProjectBasics {
+            code: "TST102".into(),
+            name: "Other job".into(),
+            client: Some(w.project.create_client(&eng, suite_project::dto::NewClient { name: "Other Co".into(), ..Default::default() }).unwrap().id),
+            category: "lift plan".into(),
+            ..Default::default()
+        },
+    )
+    .unwrap()
+    .id;
+    w.project.ensure_member(&eng, b, dft.person).unwrap();
+    let flat = ses_view::DrawPlane {
+        zero: ses_view::lvec::LVec3::from_q(glam::DVec3::new(0.0, 0.0, ses_units::length::Q_PER_IN as f64 / 16.0)),
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    };
+    // Nothing is owned until used: the office's are offered.
+    let before = w.draft.project_protos(&dft, a).unwrap();
+    assert!(before.iter().all(|p| !p.own));
+    let d = w.draft.drawn_model(&dft, a).unwrap();
+    let d = w
+        .draft
+        .draw(&dft, a, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: String::new(), outline: false, points: vec![[0.0, 0.0], [240.0, 0.0]], plane: Some(flat) })
+        .unwrap();
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().clone();
+    let mine = w.draft.project_protos(&dft, a).unwrap();
+    assert!(mine.iter().any(|p| p.id == "wall/wood-2x6-16" && p.own), "copied in on use");
+    // A tweak saved as a variation in a stays in a.
+    let d = w
+        .draft
+        .set_thing_values(&dft, a, &wall.id, SetValuesRequest { revision: d.revision, set: vec![("spacing".into(), Some("12\"".into()))] })
+        .unwrap();
+    w.draft
+        .save_variation(&dft, a, &wall.id, VariationRequest { revision: d.revision, id: "wall/a-only-12".into(), name: "A's wall".into() })
+        .unwrap();
+    let theirs = w.draft.project_protos(&dft, b).unwrap();
+    assert!(theirs.iter().all(|p| p.id != "wall/a-only-12"), "b never sees a's");
+    assert!(theirs.iter().all(|p| !p.own));
+    assert!(w.draft.protos().unwrap().iter().all(|p| p.id != "wall/a-only-12"), "nor the office");
+    // b copies it on purpose, from a.
+    let theirs = w
+        .draft
+        .copy_proto(&dft, b, ProtoAction { proto: "wall/a-only-12".into(), from_project: a.to_string() })
+        .unwrap();
+    let got = theirs.iter().find(|p| p.id == "wall/a-only-12").unwrap();
+    assert!(got.own);
+    assert_eq!(got.came_from.as_deref(), Some("another project: wall/a-only-12"));
+    // The office changes its wall: a is offered it, nothing moves.
+    let (mut office, _) = ses_system_store::protos::load_proto(&*w.graph, &ses_system::ProtoRef::new("wall/wood-2x6-16")).unwrap().unwrap();
+    office.name = "Office rev".into();
+    ses_system_store::protos::save_proto(&*w.graph, &office).unwrap();
+    let mine = w.draft.project_protos(&dft, a).unwrap();
+    let wall_proto = mine.iter().find(|p| p.id == "wall/wood-2x6-16").unwrap();
+    assert!(wall_proto.office_changed);
+    assert_ne!(wall_proto.name, "Office rev");
+    let mine = w.draft.take_proto_update(&dft, a, ProtoAction { proto: "wall/wood-2x6-16".into(), ..Default::default() }).unwrap();
+    let wall_proto = mine.iter().find(|p| p.id == "wall/wood-2x6-16").unwrap();
+    assert!(!wall_proto.office_changed);
+    assert_eq!(wall_proto.name, "Office rev");
+    // Every thing a drew is made from a's own copies.
+    let saved = w.draft.system().load(&dft, a).unwrap();
+    for t in &saved.model.things {
+        if let Ok(n) = t.id.as_str().parse::<NodeRef>()
+            && let Some(m) = ses_system_store::protos::made_from(&*w.graph, n).unwrap()
+        {
+            assert_eq!(library::owner(&m.proto), Some(a), "{} made from {}", t.name, m.proto);
+        }
+    }
 }

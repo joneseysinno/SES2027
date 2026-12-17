@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use ses_ports::{NodeRef, Principal, SesError, SesResult};
 use ses_system::{Level, Made, ProtoRef, Thing, ThingId};
 use ses_system_store::Saved;
+use ses_system_store::library;
 use ses_system_store::protos::{self, Gesture};
 use ses_units::Length;
 
@@ -17,7 +18,7 @@ use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
-    NewVariation, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
+    NewVariation, ProtoAction, ProtoSourceDto, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -35,6 +36,14 @@ const GENERIC_PORT: &str = "port";
 /// A new level is this big until something is drawn past it.
 const LEVEL_FT: i64 = 60;
 
+/// Where a copy came from, as a person reads it.
+fn came_from_text(from: &ProtoRef) -> String {
+    match library::owner(from) {
+        None => format!("office library: {from}"),
+        Some(_) => format!("another project: {}", library::base(from)),
+    }
+}
+
 fn bad(message: impl Into<String>) -> SesError {
     SesError::Invalid(message.into())
 }
@@ -48,14 +57,71 @@ impl DraftService {
             .unwrap_or_else(|| ses_system::Library::new(Vec::new()))
     }
 
-    /// Every prototype in the library, systems first.
+    /// What project `project` sees of the prototypes (ADR 0101): its own
+    /// copies under their plain ids, then the office's it has none of.
+    pub(super) fn lib_of(&self, project: NodeRef) -> SesResult<library::Library> {
+        library::library(self.graph.as_ref(), project)
+    }
+
+    /// [`Self::lib_of`]'s prototypes, by plain id.
+    pub(super) fn protos_of(&self, project: NodeRef) -> SesResult<ses_system::Protos> {
+        Ok(self.lib_of(project)?.protos)
+    }
+
+    /// The project's own copy of plain id `base`, copied in now when it
+    /// has none: the full id to write with.
+    pub(super) fn own(&self, project: NodeRef, base: &str) -> SesResult<ProtoRef> {
+        library::adopt(self.graph.as_ref(), project, &ProtoRef::new(base))
+    }
+
+    /// What drawn thing `node` is made from, by the plain id the project
+    /// sees (ADR 0101).
+    pub(super) fn made_from(&self, node: NodeRef) -> SesResult<Option<protos::MadeFrom>> {
+        Ok(protos::made_from(self.graph.as_ref(), node)?.map(|mut m| {
+            m.proto = library::base(&m.proto);
+            m
+        }))
+    }
+
+    /// Every value of drawn thing `node`, each saying which prototype (by
+    /// plain id) or the thing itself set it.
+    pub(super) fn values_of(&self, node: NodeRef) -> SesResult<Vec<ses_system::ValueOf>> {
+        Ok(protos::values(self.graph.as_ref(), node)?
+            .into_iter()
+            .map(|mut v| {
+                if let ses_system::Source::Proto(p) = &v.source {
+                    v.source = ses_system::Source::Proto(library::base(p));
+                }
+                v
+            })
+            .collect())
+    }
+
+    /// The office library, systems first (what a project may copy in).
     pub fn protos(&self) -> SesResult<Vec<ProtoDto>> {
         let all = protos::load_protos(self.graph.as_ref())?;
+        let office = ses_system::Protos::new(all.protos.into_values().filter(|p| library::owner(&p.id).is_none())).map_err(bad)?;
+        Self::proto_dtos(&office, None)
+    }
+
+    /// Project `project`'s library: its own first, then the office's it
+    /// may copy in, systems first in each.
+    pub fn project_protos(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<ProtoDto>> {
+        self.access(p, project)?;
+        let lib = self.lib_of(project)?;
+        Self::proto_dtos(&lib.protos, Some(&lib))
+    }
+
+    fn proto_dtos(all: &ses_system::Protos, lib: Option<&library::Library>) -> SesResult<Vec<ProtoDto>> {
         let mut out = Vec::new();
         for id in all.protos.keys() {
             let r = all.resolve(id).map_err(bad)?;
             let p = &all.protos[id];
+            let entry = lib.and_then(|l| l.entries.get(id));
             out.push(ProtoDto {
+                own: entry.is_some_and(|e| e.own),
+                came_from: entry.and_then(|e| e.came_from.as_ref()).map(|c| came_from_text(&c.from)),
+                office_changed: entry.and_then(|e| e.came_from.as_ref()).is_some_and(|c| c.changed()),
                 id: id.as_str().to_string(),
                 name: r.name.clone(),
                 kind: r.kind.as_str().to_string(),
@@ -75,7 +141,7 @@ impl DraftService {
                 ports: r.ports.iter().map(|p| p.item.name.clone()).collect(),
             });
         }
-        out.sort_by_key(|p| (p.draw_by.is_empty(), p.connection, p.id.clone()));
+        out.sort_by_key(|p| (!p.own, p.draw_by.is_empty(), p.connection, p.id.clone()));
         Ok(out)
     }
 
@@ -92,12 +158,18 @@ impl DraftService {
     pub fn drawn_model(&self, p: &Principal, project: NodeRef) -> SesResult<DrawnDto> {
         self.access(p, project)?;
         let saved = self.system().load(p, project)?;
-        let mut dto = self.drawn_of(&saved)?;
+        // A project drawn before ADR 0101 gets its own copies once, when
+        // someone who may edit it opens it.
+        if self.edit_access(p, project).is_ok() {
+            let things = saved.model.things.iter().filter_map(|t| t.id.as_str().parse::<NodeRef>().ok());
+            library::adopt_things(self.graph.as_ref(), project, things)?;
+        }
+        let mut dto = self.drawn_of(project, &saved)?;
         (dto.undo, dto.redo) = self.steps(p, project);
         Ok(dto)
     }
 
-    pub(super) fn drawn_of(&self, saved: &Saved) -> SesResult<DrawnDto> {
+    pub(super) fn drawn_of(&self, project: NodeRef, saved: &Saved) -> SesResult<DrawnDto> {
         let Some(model) = Self::model_id(saved) else {
             return Ok(DrawnDto {
                 revision: saved.revision,
@@ -116,7 +188,7 @@ impl DraftService {
             })
             .collect();
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
-        let members = self.members_of(&sub)?;
+        let members = self.members_of(project, &sub)?;
         let solved = ses_system::solve(&sub, &self.kind_library());
         let mut things = Vec::new();
         for (i, t) in sub.things.iter().enumerate() {
@@ -124,7 +196,7 @@ impl DraftService {
                 continue;
             }
             let made = match t.id.as_str().parse::<NodeRef>() {
-                Ok(n) => protos::made_from(self.graph.as_ref(), n)?,
+                Ok(n) => self.made_from(n)?,
                 Err(_) => None,
             };
             let (count, flags) = members
@@ -144,7 +216,7 @@ impl DraftService {
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
             });
         }
-        let junctions = self.junctions_of(&sub)?;
+        let junctions = self.junctions_of(project, &sub)?;
         let tops = drawn::tops(&sub, &solved, &model)
             .into_iter()
             .map(|t| TopDto {
@@ -228,9 +300,9 @@ impl DraftService {
     /// Where drawn things' ports touch and a detail in the library fits
     /// both (ADR 0089). Each pair of ports is one junction; the
     /// connection already joining them there is named.
-    fn junctions_of(&self, sub: &ses_system::Model) -> SesResult<Vec<JunctionDto>> {
+    fn junctions_of(&self, project: NodeRef, sub: &ses_system::Model) -> SesResult<Vec<JunctionDto>> {
         let graph = self.graph.as_ref();
-        let all = protos::load_protos(graph)?;
+        let all = self.protos_of(project)?;
         let kinds = self.kind_library();
         let solved = ses_system::solve(sub, &kinds);
         let mut faces = Vec::new();
@@ -238,7 +310,7 @@ impl DraftService {
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else {
                 continue;
             };
-            let Some(made) = protos::made_from(graph, node)? else {
+            let Some(made) = self.made_from(node)? else {
                 continue;
             };
             let Ok(r) = all.resolve(&made.proto) else {
@@ -297,7 +369,7 @@ impl DraftService {
                             })
                             .map(|j| ConnectionDto {
                                 id: j.conn.to_string(),
-                                proto: j.proto.as_ref().map(|p| p.as_str().to_string()),
+                                proto: j.proto.as_ref().map(|p| library::base(p).as_str().to_string()),
                             });
                         pair.push((
                             has_specific,
@@ -356,7 +428,7 @@ impl DraftService {
             let sub = drawn::sub_model(&saved.model, &model);
             let detail = ProtoRef::new(body.detail.as_str());
             let here = self
-                .junctions_of(&sub)?
+                .junctions_of(project, &sub)?
                 .into_iter()
                 .find(|j| {
                     let same = |a: &str, ap: &str, b: &str, bp: &str| {
@@ -375,13 +447,13 @@ impl DraftService {
             if !here.details.iter().any(|d| d.proto == body.detail) {
                 return Err(bad(format!("{} does not fit this junction", body.detail)));
             }
-            let all = protos::load_protos(graph)?;
+            let all = self.protos_of(project)?;
             let kinds = self.kind_library();
             let kind_of = |thing: &str, port: &str| -> SesResult<ses_system::KindRef> {
                 let node: NodeRef = thing
                     .parse()
                     .map_err(|_| bad(format!("{thing} is not a thing")))?;
-                let made = protos::made_from(graph, node)?
+                let made = self.made_from(node)?
                     .ok_or_else(|| bad(format!("{thing} is not made from a prototype")))?;
                 let r = all.resolve(&made.proto).map_err(bad)?;
                 r.ports
@@ -417,34 +489,34 @@ impl DraftService {
                 p,
                 project,
                 body.revision,
-                &detail,
+                &self.own(project, detail.as_str())?,
                 Some(model),
                 &ends,
             )?;
             // The detail's own role (its check, ADR 0091) is played by the
             // connection.
-            protos::play_own_role(&self.system(), graph, p, project, rev, &conn, &detail)?;
+            protos::play_own_role(&self.system(), graph, p, project, rev, &conn, &self.own(project, detail.as_str())?)?;
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
     /// The members each thing's prototype lays out, with what could not
     /// be drawn.
-    fn members_of(&self, sub: &ses_system::Model) -> SesResult<Members> {
-        let all = protos::load_protos(self.graph.as_ref())?;
+    fn members_of(&self, project: NodeRef, sub: &ses_system::Model) -> SesResult<Members> {
+        let all = self.protos_of(project)?;
         let mut out = BTreeMap::new();
         for t in &sub.things {
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else {
                 continue;
             };
-            let Some(made) = protos::made_from(self.graph.as_ref(), node)? else {
+            let Some(made) = self.made_from(node)? else {
                 continue;
             };
             let Ok(r) = all.resolve(&made.proto) else {
                 continue;
             };
-            let values = protos::values(self.graph.as_ref(), node)?;
+            let values = self.values_of(node)?;
             out.insert(
                 t.id.as_str().to_string(),
                 drawn::members(&r, &values, &t.body),
@@ -501,7 +573,7 @@ impl DraftService {
             &model,
             &saved.flows,
         )?;
-        self.drawn_of(&done)
+        self.drawn_of(project, &done)
     }
 
     /// The project root and drawn model, added to `model` when the project
@@ -590,7 +662,7 @@ impl DraftService {
                 p,
                 project,
                 body.revision,
-                &ProtoRef::new(body.proto.as_str()),
+                &self.own(project, body.proto.as_str())?,
                 &on,
                 &face,
                 gap,
@@ -599,7 +671,7 @@ impl DraftService {
             )?;
             // Each drawn thing plays its prototype's own role (a wall's shear
             // wall check), so the check has a slot for it (ADR 0091).
-            let proto = ProtoRef::new(body.proto.as_str());
+            let proto = self.own(project, body.proto.as_str())?;
             for t in &made {
                 if let Some(r) = protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, revision, t, &proto)? {
                     revision = r;
@@ -607,7 +679,7 @@ impl DraftService {
             }
             let saved = self.system().load(p, project)?;
             debug_assert_eq!(saved.revision, revision);
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -621,17 +693,17 @@ impl DraftService {
         let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
         let sub = drawn::sub_model(&saved.model, &model);
         let here = self
-            .junctions_of(&sub)?
+            .junctions_of(project, &sub)?
             .into_iter()
             .find(|j| {
                 (j.a == q.a && j.a_port == q.a_port && j.b == q.b && j.b_port == q.b_port)
                     || (j.a == q.b && j.a_port == q.b_port && j.b == q.a && j.b_port == q.a_port)
             })
             .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
-        let all = protos::load_protos(graph)?;
+        let all = self.protos_of(project)?;
         let kinds = self.kind_library();
         let solved = ses_system::solve(&sub, &kinds);
-        let members = self.members_of(&sub)?;
+        let members = self.members_of(project, &sub)?;
         let qin = ses_units::length::Q_PER_IN as f64;
 
         let mut faces = Vec::new();
@@ -643,7 +715,7 @@ impl DraftService {
             let t = &sub.things[i];
             let pose = &solved.poses[i];
             let node: NodeRef = id.parse().map_err(|_| bad(format!("{id} is not a thing")))?;
-            let made = protos::made_from(graph, node)?.ok_or_else(|| bad(format!("{id} has no prototype")))?;
+            let made = self.made_from(node)?.ok_or_else(|| bad(format!("{id} has no prototype")))?;
             let r = all.resolve(&made.proto).map_err(bad)?;
             let face = drawn::port_faces(t, pose, &r)
                 .into_iter()
@@ -678,7 +750,7 @@ impl DraftService {
         let (detail, values): (Option<ProtoRef>, Vec<(String, String)>) = match &here.connected {
             Some(c) => {
                 let vals = match c.id.parse::<NodeRef>() {
-                    Ok(n) => protos::values(graph, n)?.into_iter().map(|v| (v.name, v.text)).collect(),
+                    Ok(n) => self.values_of(n)?.into_iter().map(|v| (v.name, v.text)).collect(),
                     Err(_) => Vec::new(),
                 };
                 (c.proto.as_deref().map(ProtoRef::new), vals)
@@ -778,10 +850,10 @@ impl DraftService {
         let saved = self.system().load(p, project)?;
         let model = Self::model_id(&saved).ok_or_else(|| SesError::NotFound("This project has no drawn model yet: add a level first.".into()))?;
         let sub = drawn::sub_model(&saved.model, &model);
-        let all = protos::load_protos(graph)?;
+        let all = self.protos_of(project)?;
         let kinds = self.kind_library();
         let solved = ses_system::solve(&sub, &kinds);
-        let members = self.members_of(&sub)?;
+        let members = self.members_of(project, &sub)?;
         let qin = ses_units::length::Q_PER_IN as f64;
 
         let mut levels: Vec<&Thing> = sub.things.iter().filter(|t| t.kind.as_str() == LEVEL).collect();
@@ -799,7 +871,7 @@ impl DraftService {
         for (i, t) in sub.things.iter().enumerate() {
             let Some(level) = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL) else { continue };
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
-            if let Some(made) = protos::made_from(graph, node)?
+            if let Some(made) = self.made_from(node)?
                 && !used.contains(&made.proto)
             {
                 used.push(made.proto);
@@ -830,7 +902,7 @@ impl DraftService {
             PlanStyle::Member => 2,
         });
 
-        let junctions = self.junctions_of(&sub)?;
+        let junctions = self.junctions_of(project, &sub)?;
         let joined: Vec<&JunctionDto> = junctions.iter().filter(|j| j.connected.is_some()).collect();
         let shown: Vec<&JunctionDto> = if joined.is_empty() {
             junctions
@@ -913,11 +985,11 @@ impl DraftService {
         let saved = self.system().load(p, project)?;
         let t = saved.model.get(&ThingId::new(thing)).ok_or_else(|| SesError::NotFound(format!("{thing} is not in this project")))?;
         let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
-        let made = protos::made_from(graph, node)?.ok_or_else(|| bad(format!("{} is not made from a prototype", t.name)))?;
-        let all = protos::load_protos(graph)?;
+        let made = self.made_from(node)?.ok_or_else(|| bad(format!("{} is not made from a prototype", t.name)))?;
+        let all = self.protos_of(project)?;
         let r = all.resolve(&made.proto).map_err(bad)?;
         let mine = protos::overrides(graph, node)?;
-        let values = protos::values(graph, node)?
+        let values = self.values_of(node)?
             .into_iter()
             .map(|v| {
                 let here = matches!(v.source, ses_system::Source::Here);
@@ -952,7 +1024,8 @@ impl DraftService {
                 family.push(id.as_str().to_string());
             }
         }
-        let now = graph.version(&protos::proto_node(&made.proto))?;
+        let full = protos::made_from(graph, node)?.map(|m| m.proto).unwrap_or_else(|| made.proto.clone());
+        let now = graph.version(&protos::proto_node(&full))?;
         let pl = t.place.clone();
         Ok(ThingPropsDto {
             revision: saved.revision,
@@ -983,7 +1056,7 @@ impl DraftService {
                 .collect();
             protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -991,11 +1064,11 @@ impl DraftService {
     pub fn change_thing_proto(&self, p: &Principal, project: NodeRef, thing: &str, body: ChangeProtoRequest) -> SesResult<DrawnDto> {
         self.journaled(p, project, || {
             self.edit_access(p, project)?;
-            let to = ProtoRef::new(body.proto.as_str());
+            let to = self.own(project, body.proto.as_str())?;
             let (rev, _) = protos::change_proto(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &to)?;
             protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?;
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -1007,7 +1080,7 @@ impl DraftService {
             let rev = protos::update_pin(&self.system(), self.graph.as_ref(), p, project, revision, &id)?;
             protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -1020,9 +1093,9 @@ impl DraftService {
                 return Err(bad("A variation needs an id with no spaces, like wall/wood-2x6-16-mine"));
             }
             let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
-            protos::save_as_variation(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &ProtoRef::new(id), name)?;
+            protos::save_as_variation(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &library::owned(project, id), name)?;
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -1056,7 +1129,7 @@ impl DraftService {
                 t.body = t.body.resized(0, Length::from_in_f64(l)).map_err(bad)?;
             }
             let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
-            self.drawn_of(&done)
+            self.drawn_of(project, &done)
         })
     }
 
@@ -1099,17 +1172,17 @@ impl DraftService {
         let mut model = saved.model.clone();
         model.things.retain(|t| !gone.contains(&t.id));
         let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
-        self.drawn_of(&done)
+        self.drawn_of(project, &done)
     }
 
     /// Make a variation of library prototype `of` holding only the
     /// values it changes; it starts unchecked.
-    pub fn new_variation(&self, p: &Principal, body: NewVariation) -> SesResult<Vec<ProtoDto>> {
-        Self::library_edit(p)?;
+    pub fn new_variation(&self, p: &Principal, project: NodeRef, body: NewVariation) -> SesResult<Vec<ProtoDto>> {
+        self.edit_access(p, project)?;
         let graph = self.graph.as_ref();
         let of = body.of.trim().to_string();
         let parent = ProtoRef::new(of.as_str());
-        let all = protos::load_protos(graph)?;
+        let all = self.protos_of(project)?;
         let r = all.resolve(&parent).map_err(bad)?;
         let id = body.id.trim();
         if id.is_empty() || id.contains(char::is_whitespace) {
@@ -1133,8 +1206,72 @@ impl DraftService {
             return Err(bad("A variation changes at least one value"));
         }
         let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
-        protos::save_proto(graph, &ses_system::Prototype::variation(ProtoRef::new(id), name, &parent, &set))?;
-        self.protos()
+        // In the project, deriving from the project's own copy (ADR 0101).
+        let parent = self.own(project, parent.as_str())?;
+        let id = library::owned(project, id);
+        protos::save_proto(graph, &ses_system::Prototype::variation(id, name, &parent, &set))?;
+        self.project_protos(p, project)
+    }
+
+    /// Copy `body.proto` into the project: from the office library, or
+    /// from project `body.from_project` when given (ADR 0101).
+    pub fn copy_proto(&self, p: &Principal, project: NodeRef, body: ProtoAction) -> SesResult<Vec<ProtoDto>> {
+        self.edit_access(p, project)?;
+        let proto = ProtoRef::new(body.proto.trim());
+        if body.from_project.trim().is_empty() {
+            self.own(project, proto.as_str())?;
+        } else {
+            let source: NodeRef = body.from_project.trim().parse().map_err(|_| bad("Pick a project to copy from"))?;
+            // Only a project the person may open is a source.
+            self.access(p, source)?;
+            library::copy_from_project(self.graph.as_ref(), project, source, &proto)?;
+        }
+        self.project_protos(p, project)
+    }
+
+    /// Other projects the person may open that own prototypes, each with
+    /// its own ids: where a copy between projects can come from.
+    pub fn proto_sources(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<ProtoSourceDto>> {
+        self.access(p, project)?;
+        let all = protos::load_protos(self.graph.as_ref())?;
+        let mut by: BTreeMap<NodeRef, Vec<String>> = BTreeMap::new();
+        for id in all.protos.keys() {
+            if let Some(o) = library::owner(id)
+                && o != project
+            {
+                by.entry(o).or_default().push(library::base(id).as_str().to_string());
+            }
+        }
+        let mut out = Vec::new();
+        for (o, protos) in by {
+            if self.access(p, o).is_err() {
+                continue;
+            }
+            let Ok(s) = self.work.summary(o) else { continue };
+            out.push(ProtoSourceDto { project: o.to_string(), code: s.code, name: s.name, protos });
+        }
+        Ok(out)
+    }
+
+    /// Take the newer version of what the project's `body.proto` was
+    /// copied from. Things made from it show as out of date until each
+    /// is updated.
+    pub fn take_proto_update(&self, p: &Principal, project: NodeRef, body: ProtoAction) -> SesResult<Vec<ProtoDto>> {
+        self.edit_access(p, project)?;
+        library::take_update(self.graph.as_ref(), project, &ProtoRef::new(body.proto.trim()))?;
+        self.project_protos(p, project)
+    }
+
+    /// Save the project's `body.proto` to the office library, on purpose.
+    pub fn proto_to_office(&self, p: &Principal, project: NodeRef, body: ProtoAction) -> SesResult<Vec<ProtoDto>> {
+        self.edit_access(p, project)?;
+        Self::library_edit(p)?;
+        let proto = ProtoRef::new(body.proto.trim());
+        if !self.lib_of(project)?.owns(&proto) {
+            return Err(bad(format!("This project has no copy of {proto}")));
+        }
+        library::save_to_office(self.graph.as_ref(), project, &proto)?;
+        self.project_protos(p, project)
     }
 
     /// The drawn model in 3D: each thing as the members its prototype
@@ -1149,7 +1286,7 @@ impl DraftService {
         };
         let sub = drawn::sub_model(&saved.model, &model);
         let members: BTreeMap<String, Vec<Made>> = self
-            .members_of(&sub)?
+            .members_of(project, &sub)?
             .into_iter()
             .map(|(k, (m, _))| (k, m))
             .collect();

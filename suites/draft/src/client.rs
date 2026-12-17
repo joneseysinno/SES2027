@@ -330,9 +330,36 @@ pub async fn edit_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::Edi
 
 // --- a model drawn from prototypes (ADR 0086, 0088) -------------------------
 
-/// The prototype library (systems a tool can draw, then connections).
+/// The office prototype library (systems a tool can draw, then
+/// connections).
 pub fn protos() -> String {
     format!("{BASE}/protos")
+}
+
+/// A project's library (ADR 0101): its own copies, then the office's it
+/// may copy in.
+pub fn project_protos(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/protos")
+}
+
+/// Other projects a prototype can be copied from.
+pub fn proto_sources(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/protos/sources")
+}
+
+/// Copy a prototype into the project (from the office, or another project).
+pub async fn copy_proto(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/copy", project_protos(project)), body).await
+}
+
+/// Take the newer version of what the project's copy came from.
+pub async fn take_proto_update(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/take", project_protos(project)), body).await
+}
+
+/// Save the project's copy to the office library.
+pub async fn proto_to_office(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/to-office", project_protos(project)), body).await
 }
 
 /// A project's drawn model: levels and what is drawn on them.
@@ -464,6 +491,6 @@ pub async fn redo(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiErro
 }
 
 /// A new variation of a library prototype (ADR 0093).
-pub async fn new_variation(api: &ApiClient, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
-    api.post(&format!("{BASE}/protos/variations"), body).await
+pub async fn new_variation(api: &ApiClient, project: NodeRef, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/variations", project_protos(project)), body).await
 }
