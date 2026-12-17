@@ -17,10 +17,27 @@ use crate::error::{SesError, SesResult};
 use crate::node::NodeRef;
 use crate::roles::Principal;
 
+/// One surface of the project's Building criteria and its loads in psf
+/// (ADR 0110): what a drawn floor, roof or deck puts on what holds it up.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SurfaceLoads {
+    /// `roof`, `floor`, `deck`, `garage`, `stairs`, `attic`, `wall`, `other`.
+    pub kind: String,
+    pub name: String,
+    /// Load type id (`dead`, `live`, `snow`, `roof_live`, ...) and psf.
+    pub psf: Vec<(String, f64)>,
+}
+
 pub trait BuildingSource: Send + Sync {
     /// The project's building as `Structure` JSON, or `None` when its
     /// criteria were never saved.
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>>;
+
+    /// The Building criteria's surfaces and their loads (ADR 0110); empty
+    /// when the project has none.
+    fn surface_loads(&self, _project: NodeRef) -> SesResult<Vec<SurfaceLoads>> {
+        Ok(Vec::new())
+    }
 
     /// Replace the building with `parts` (`Structure` JSON) for `p`. The
     /// owner checks who may. Read only unless the owner says otherwise.

@@ -341,10 +341,10 @@ impl DraftWindow {
     /// Choose what a left click does: "look", "block", "rod", "sketch",
     /// "hole", "place", "relate" or "member".
     pub fn set_tool(&self, name: &str) -> bool {
-        let Some(tool) = Tool::from_name(name) else {
+        // `line` and `point` are the path tool's Draft modes (ADR 0110).
+        if !self.state.borrow_mut().controls.set_tool_named(name) {
             return false;
-        };
-        self.state.borrow_mut().controls.set_tool(tool);
+        }
         queue(&self.state);
         true
     }
@@ -604,12 +604,17 @@ fn draw(s: &Shared) {
     // The nodes view: glass around every node above what is drawn, and
     // its dots, threads and wires.
     let shown = st.controls.boundaries();
-    let hulls = match (&st.pack, &st.controls.scene) {
+    let mut hulls = match (&st.pack, &st.controls.scene) {
         (Some(pack), Some(scene)) if !shown.is_empty() => {
             pack.hull_instances(scene, &st.controls.camera, &shown, st.controls.picked)
         }
         _ => Vec::new(),
     };
+    // Generic elements as see-through boxes (ADR 0110), in any view.
+    if let (Some(pack), Some(scene)) = (&st.pack, &st.controls.scene) {
+        let c = &st.controls;
+        hulls.extend(pack.glass_instances(scene, &c.camera, &c.drawn_solid(), c.picked));
+    }
     st.window.renderer.set_hulls(&hulls);
     let lines: Vec<LineGpu> = {
         let c = &st.controls;
