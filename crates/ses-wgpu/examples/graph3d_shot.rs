@@ -4,7 +4,7 @@
 //! `cargo run -p ses-wgpu --example graph3d_shot -- model.json out.ppm [find] [u|d]`
 //!
 //! The model is what `POST /api/graph/projects/{id}/model` answers
-//! (ADR 0110). `find` stands on the first node whose name holds it (as a
+//! (ADR 0111). `find` stands on the first node whose name holds it (as a
 //! click would), and `u` or `d` lights what it depends on or feeds.
 
 use ses_graph3d::GraphModel;

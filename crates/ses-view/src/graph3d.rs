@@ -1,4 +1,4 @@
-//! The 3D graph editor's window maths (stage 4, ADR 0113): camera, picking,
+//! The 3D graph editor's window maths (stage 4, ADR 0114): camera, picking,
 //! and travel. No GPU here: `ses_wgpu::graph3d` draws what this decides,
 //! and the browser crate wires the DOM to it.
 //!

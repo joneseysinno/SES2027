@@ -118,7 +118,7 @@ Change-feed key `graph/views/{project}`.
 
 ## The 3D graph editor
 
-The node editor's 3D mode (ADRs 0110–0113) does not draw the scene above.
+The node editor's 3D mode (ADRs 0111–0114) does not draw the scene above.
 It asks for the graph itself, `POST /api/graph/projects/{id}/model` →
 `ses_graph3d::GraphModel` (place tree, regions, links with any number of
 ends and roles, ports; no positions), and lays it out in the editor:

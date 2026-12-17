@@ -1,4 +1,4 @@
-//! The 3D graph editor's window in a browser or webview (ADR 0113).
+//! The 3D graph editor's window in a browser or webview (ADR 0114).
 //!
 //! ```js
 //! const g = await m.start_graph3d("canvas-id", "labels-id");
