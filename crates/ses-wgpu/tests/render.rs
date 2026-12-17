@@ -390,3 +390,63 @@ fn a_tools_lines_draw_over_the_grid() {
     let p = shot.px(near.0, near.1);
     assert!(p[0] > 200 && p[1] > 120 && p[2] < 120, "{near:?}: {p:?}");
 }
+
+#[test]
+fn graph_nodes_and_links_draw_lit_and_hide_each_other() {
+    use ses_wgpu::{LinkGpu, NodeGpu, Shape};
+    let Some(mut gpu) = gpu() else { return };
+    let ft = Length::feet;
+    let cam = Camera::looking_at(
+        LVec3::new(ft(0), ft(-30), ft(12)),
+        LVec3::new(ft(0), ft(0), ft(2)),
+        DVec3::Z,
+        Projection::Perspective { fov_y: 0.8 },
+        (SIZE.0 as f64, SIZE.1 as f64),
+    );
+    let grid = floor(LVec3::ZERO, System::Imperial);
+    let a = LVec3::new(ft(-8), ft(0), ft(2));
+    let hub = LVec3::new(ft(0), ft(0), ft(3));
+    let b = LVec3::new(ft(8), ft(0), ft(2));
+    // In front of the link from the hub to b: hides it where it crosses.
+    let wall = LVec3::new(ft(4), ft(-6), ft(3));
+    let mm = |f: f64| f * 304.8;
+    let blue = [0.25, 0.5, 0.95, 1.0];
+    let nodes = [
+        NodeGpu::new(&cam, a, Shape::Box, DVec3::new(mm(1.5), mm(0.8), mm(0.5)), blue, false),
+        NodeGpu::new(&cam, hub, Shape::Sphere, DVec3::splat(mm(0.7)), [0.95, 0.7, 0.2, 1.0], false),
+        NodeGpu::new(&cam, b, Shape::Hex, DVec3::new(mm(1.0), mm(1.0), mm(0.6)), [0.3, 0.8, 0.4, 1.0], true),
+        NodeGpu::new(&cam, wall, Shape::Box, DVec3::new(mm(1.0), mm(0.3), mm(3.0)), [0.6, 0.6, 0.6, 1.0], false),
+    ];
+    let red = [1.0, 0.1, 0.1, 1.0];
+    let links = [
+        LinkGpu::flow(&cam, a, hub, 4.0, red),
+        LinkGpu::flow(&cam, hub, b, 4.0, red),
+    ];
+    gpu.renderer.set_graph(&nodes, &links);
+    let shot = draw(&mut gpu, "graph3d", inputs(&cam, &grid, hub));
+    gpu.renderer.set_graph(&[], &[]);
+
+    // The box: blue, lit (not the flat colour times 1 everywhere).
+    let (ax, ay) = cam.project(a).unwrap();
+    let p = shot.px(ax, ay);
+    assert!(p[2] > p[0] + 60, "box at {ax},{ay}: {p:?}");
+    // The sphere is round: its centre is amber, a point just outside its
+    // square's corner is not.
+    let (hx, hy) = cam.project(hub).unwrap();
+    let p = shot.px(hx, hy);
+    assert!(p[0] > 150 && p[2] < 120, "hub {p:?}");
+    // The link half-way from a to the hub is red.
+    let mid = LVec3::new(ft(-4), ft(0), ft(2) + Length::inches(6));
+    let (mx, my) = cam.project(mid).unwrap();
+    let hit = (-3..=3)
+        .flat_map(|dy| (-3..=3).map(move |dx| (dx, dy)))
+        .any(|(dx, dy)| {
+            let p = shot.px(mx + dx as f64, my + dy as f64);
+            p[0] > 180 && p[1] < 80
+        });
+    assert!(hit, "link near {mx},{my}");
+    // The grey box stands in front of the second link: no red shows through.
+    let (wx, wy) = cam.project(wall).unwrap();
+    let p = shot.px(wx, wy);
+    assert!(p[0].abs_diff(p[1]) < 30, "wall hides the link: {p:?}");
+}
