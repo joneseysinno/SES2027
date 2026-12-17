@@ -113,15 +113,29 @@ impl GraphHub {
                     follow.extend(s.follow(project, &part));
                     // What is inside the card looked into and the open
                     // cards, built only for those (ADR 0100).
+                    // A card inside an opened card can be opened too (a
+                    // material inside a page): keep asking while opening
+                    // shows more of the cards looked for.
                     let mut look: Vec<NodeRef> = req.scope.into_iter().collect();
                     look.extend(req.open.iter().copied());
-                    look.retain(|n| part.nodes.contains_key(n));
+                    let mut known: std::collections::BTreeSet<NodeRef> = part.nodes.keys().copied().collect();
                     parts.push(part);
-                    for n in look {
-                        match s.inside(p, project, n) {
-                            Ok(Some(inner)) => parts.push(inner),
-                            Ok(None) => {}
-                            Err(e) => missing.push(format!("{} inside {n}: {e}", s.suite())),
+                    loop {
+                        let (ready, wait): (Vec<NodeRef>, Vec<NodeRef>) =
+                            look.into_iter().partition(|n| known.contains(n));
+                        look = wait;
+                        if ready.is_empty() {
+                            break;
+                        }
+                        for n in ready {
+                            match s.inside(p, project, n) {
+                                Ok(Some(inner)) => {
+                                    known.extend(inner.nodes.keys().copied());
+                                    parts.push(inner);
+                                }
+                                Ok(None) => {}
+                                Err(e) => missing.push(format!("{} inside {n}: {e}", s.suite())),
+                            }
                         }
                     }
                 }

@@ -335,6 +335,11 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Looks up the species, grade and size (or the product) in the NDS supplement tables or the maker's report.",
     )
     .uses("species, grade and size, or the product");
+    // Sawn lumber and timbers look up by species and grade: link the keys,
+    // so the node editor opens the material higraph (ADR 0106).
+    if matches!(i.member, MemberKind::Sawn | MemberKind::Timber) {
+        lookup = lookup.key("species", i.species.key()).key("grade", i.grade.key());
+    }
     let mut adjust = Compute::sealed(
         "factors",
         "Adjustment factors",

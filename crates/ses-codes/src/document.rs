@@ -34,7 +34,7 @@ use crate::registry::kinds;
 use crate::store::{GoldenRec, LibRec, LibraryIndex, RowRec, Writer, seed};
 
 /// Bump when the stored shape changes, so a restart rewrites the library.
-const SCHEMA: u64 = 1;
+const SCHEMA: u64 = 2;
 
 /// Edge kinds this module owns (reconciled per subject node).
 pub const MANAGED: &[&str] = &[
@@ -44,6 +44,7 @@ pub const MANAGED: &[&str] = &[
     kinds::SUPERSEDES,
     kinds::WITHDRAWS,
     kinds::ADOPTS,
+    kinds::CELL,
 ];
 
 /// FNV-1a over the source files: stable across Rust versions.
@@ -290,22 +291,56 @@ fn import(w: &mut Writer<'_>, cat: &Catalog) -> GraphResult<()> {
                 }
             }
             for (i, l) in p.lookups.iter().enumerate() {
+                // The table record holds its shape; its numbers are cells
+                // (ADR 0106). A table the office has checked keeps what it
+                // holds, cells included.
+                let lkey = format!("l:{}/{}#{i}", ed.id, p.loc);
+                let kept = w.existing.get(&lkey).is_some_and(|(n, _)| w.keep.contains(n));
+                let legacy: Vec<RowRec> = match w.get(&lkey) {
+                    Some(LibRec::Lookup { rows, .. }) if kept => rows.clone(),
+                    _ => Vec::new(),
+                };
                 let lnode = w.ensure(LibRec::Lookup {
                     edition: ed.id.clone(),
                     loc: p.loc.clone(),
                     index: i as u16,
                     axes: l.axes.clone(),
                     outputs: l.outputs.clone(),
-                    rows: l
-                        .rows
+                    rows: Vec::new(),
+                })?;
+                let source: Vec<RowRec> = if legacy.is_empty() {
+                    l.rows
                         .iter()
                         .map(|r| RowRec {
                             keys: r.keys.clone(),
                             values: r.values.clone(),
                             verify: r.verify,
                         })
-                        .collect(),
-                })?;
+                        .collect()
+                } else {
+                    legacy
+                };
+                for (seq, r) in source.iter().enumerate() {
+                    let mut keys = Vec::new();
+                    for k in crate::cells::key_recs(&l.axes, &r.keys) {
+                        keys.push(w.ensure_missing(k)?.0);
+                    }
+                    let ident = crate::cells::ident(&r.keys);
+                    for (o, out) in l.outputs.iter().enumerate() {
+                        let cell = LibRec::Cell {
+                            edition: ed.id.clone(),
+                            loc: p.loc.clone(),
+                            index: i as u16,
+                            ident,
+                            seq: seq as u32,
+                            output: out.clone(),
+                            value: r.values.get(o).copied().flatten(),
+                            verify: r.verify,
+                        };
+                        let cnode = if kept { w.ensure_missing(cell)?.0 } else { w.ensure(cell)? };
+                        want(cnode, crate::cells::cell_edge(cnode, lnode, &keys), &[]);
+                    }
+                }
                 index
                     .lookups
                     .insert(format!("{}/{}#{i}", ed.id, p.loc), lnode);
@@ -418,6 +453,7 @@ fn import(w: &mut Writer<'_>, cat: &Catalog) -> GraphResult<()> {
                     | LibRec::Provision { .. }
                     | LibRec::Formula { .. }
                     | LibRec::Lookup { .. }
+                    | LibRec::Cell { .. }
                     | LibRec::Bundle { .. }
             )
         })

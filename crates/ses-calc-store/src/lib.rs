@@ -134,6 +134,9 @@ pub mod kinds {
     /// compute node (role `compute`) - library equation (role `provision`):
     /// the node is that equation, and is checked against it.
     pub const PAGE_IS: &str = "page.is";
+    /// compute (role `compute`) → a code table key it looks up by (role
+    /// `key`): species, grade. Opens into the material (ADR 0106).
+    pub const PAGE_KEYS: &str = "page.keys";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

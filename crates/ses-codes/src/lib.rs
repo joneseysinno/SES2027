@@ -36,6 +36,7 @@
 //! own encoding. No code text.
 
 pub mod browse;
+pub mod cells;
 pub mod checks;
 pub mod combos;
 pub mod diff;
@@ -46,6 +47,7 @@ pub mod higraph;
 pub mod ids;
 pub mod library;
 pub mod master;
+pub mod material;
 pub mod outline;
 pub mod page_check;
 pub mod picks;

@@ -34,6 +34,8 @@ pub fn load_catalog(graph: &dyn Graph) -> GraphResult<Catalog> {
             recs.insert(node, rec);
         }
     }
+    // Tables as printed, pivoted from their cells (ADR 0106).
+    crate::cells::fill_rows(graph, &mut recs)?;
     let bad = |m: String| GraphError::Invalid(format!("code library: {m}"));
 
     let mut quantities: Vec<(u32, QuantityDef)> = Vec::new();
@@ -398,12 +400,17 @@ mod tests {
             })
             .unwrap();
         let before = l.rows[0].values[0];
+        let first_out = l.outputs[0].clone();
         l.rows[0].values[0] = before.map(|v| v + 0.5);
         l.rows[0].verify = false;
         let (n, ix) = seed_catalog(&g, &cat, 42).unwrap();
-        assert_eq!(n, 2, "the lookup and the release stamp");
+        assert_eq!(n, 2, "the one cell and the release stamp");
         let node = ix.lookups[&format!("NDS 2018/{p}#0")];
-        assert_eq!(g.history(&node).unwrap().len(), 2, "the old table is kept");
+        // The number is a cell of the table (ADR 0106): only it changed,
+        // and its old value is kept.
+        let cell = crate::cells::cells(&g, &node).unwrap().into_iter().find(|c| c.seq == 0 && c.output == first_out).unwrap();
+        assert_eq!(g.history(&cell.cell).unwrap().len(), 2, "the old cell is kept");
+        assert_eq!(g.history(&node).unwrap().len(), 1, "the table itself did not change");
         let again = load_catalog(&g).unwrap();
         let v = again
             .edition("NDS 2018")

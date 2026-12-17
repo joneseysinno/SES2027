@@ -118,6 +118,10 @@ pub struct Compute {
     /// must be `reads`: the evaluator shows it nothing else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub uses: Vec<String>,
+    /// Code table keys it looks up by (`species` `DFL`, ADR 0106): links
+    /// to the key nodes, so the node editor can open the material.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keys: Vec<(String, String)>,
 }
 
 impl Compute {
@@ -141,6 +145,7 @@ impl Compute {
             cites: Vec::new(),
             sealed: None,
             uses: Vec::new(),
+            keys: Vec::new(),
         }
     }
 
@@ -164,12 +169,19 @@ impl Compute {
             cites: Vec::new(),
             sealed: Some(why.into()),
             uses: Vec::new(),
+            keys: Vec::new(),
         }
     }
 
     pub fn implements(mut self, code: CodeRef) -> Self {
         self.cites.push(code.clone());
         self.implements = Some(code);
+        self
+    }
+
+    /// A table key it looks up by (`species`, `DFL`).
+    pub fn key(mut self, axis: &str, text: &str) -> Self {
+        self.keys.push((axis.into(), text.into()));
         self
     }
 

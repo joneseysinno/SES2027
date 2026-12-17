@@ -113,6 +113,9 @@ pub mod kinds {
     pub const PICK_OF: &str = "pick.of";
     /// pick (role `pick`) → the option chosen (role `option`).
     pub const PICK_IS: &str = "pick.is";
+    /// One table cell (ADR 0106), a hyperedge: the cell (role `cell`), its
+    /// table (role `table`) and one key per axis (roles `k0`, `k1`, ...).
+    pub const CELL: &str = "code.cell";
 }
 
 /// Every kind of plan §3.1 and the Appendix registry, plus SES's own.
@@ -131,6 +134,9 @@ pub const KINDS: &[Entry] = &[
     e(kinds::SUPERSEDES, Reader::Dataflow, "provision or edition → its predecessor, with the port diff", true),
     e(kinds::WITHDRAWS, Reader::Dataflow, "predecessor provision → the edition that dropped it", true),
     e(kinds::ADOPTS, Reader::Composition, "adoption bundle → an edition it adopts", true),
+    e("key", Reader::Dataflow, "one value of a table axis (species DF-L, property Fb), shared by every table keyed on it", true),
+    e("cell", Reader::Dataflow, "one number of a code table", true),
+    e(kinds::CELL, Reader::Dataflow, "cell → its table and its keys, one per axis: the table as a hypergraph", true),
     e(kinds::CHECKS, Reader::Check, "check record → the library item it verified, and who", true),
     e(kinds::CITES, Reader::Values, "shared value → the provision it comes from, in the owner's frame", true),
     e(kinds::FROM, Reader::Values, "shared value → the fetched evidence it was accepted from", true),
