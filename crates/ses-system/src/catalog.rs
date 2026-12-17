@@ -62,6 +62,7 @@ pub fn builtin_types() -> Result<Vec<crate::Type>, String> {
 pub fn builtin_protos() -> Result<crate::Protos, String> {
     let mut list = crate::parse_protos(include_str!("../kinds/building.protos"))?;
     list.extend(crate::parse_protos(include_str!("../kinds/framing.protos"))?);
+    list.extend(crate::parse_protos(include_str!("../kinds/generic.protos"))?);
     let protos = crate::Protos::new(list)?;
     protos.check(&builtin()?)?;
     Ok(protos)

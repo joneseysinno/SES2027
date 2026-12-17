@@ -162,6 +162,20 @@ pub fn ThingPanel(
             });
         }
     };
+    let keep = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |keep: Vec<suite_draft::dto::SizeOfferDto>, drawn: usize| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::keep_sizes(&api, pid, &thing, &suite_draft::dto::KeepSizesRequest { revision: rev, keep, drawn }).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
     let delete = {
         let api = api.clone();
         let thing = thing.clone();
@@ -187,17 +201,27 @@ pub fn ThingPanel(
     };
     let at = p.at_in;
     let changed = p.values.iter().filter(|v| v.from == "here").count();
+    // The System slot (ADR 0110): Generic first, then the systems of its
+    // kind that are drawn the same way. Linking keeps where it is drawn
+    // and its links; only its members and details change.
+    let group = |id: &str| if id.starts_with("generic/") { "Generic (no system)".to_string() } else { "Systems".to_string() };
     let mut choices: Vec<ses_ui::Choice> = vec![ses_ui::Choice {
         id: p.proto.clone(),
         label: p.proto_name.clone(),
-        about: "Made from this now".into(),
-        group: String::new(),
+        about: "Linked now".into(),
+        group: group(&p.proto),
     }];
-    choices.extend(p.alternatives.iter().map(|a| ses_ui::Choice {
+    let mut others: Vec<&suite_draft::dto::DetailOfferDto> = p.alternatives.iter().collect();
+    others.sort_by_key(|a| (!a.proto.starts_with("generic/"), a.name.clone()));
+    choices.extend(others.into_iter().map(|a| ses_ui::Choice {
         id: a.proto.clone(),
         label: a.name.clone(),
-        about: format!("{}: values you changed that it also has are kept", a.proto),
-        group: String::new(),
+        about: if a.proto.starts_with("generic/") {
+            "Back to a generic box: keeps where it is drawn and its links".to_string()
+        } else {
+            format!("{}: keeps where it is drawn and its links; sizes you typed that it also has are kept", a.proto)
+        },
+        group: group(&a.proto),
     }));
 
     rsx! {
@@ -207,7 +231,7 @@ pub fn ThingPanel(
                 span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } }
             }
             div { class: "dw3-row",
-                span { "Made from" }
+                span { title: "The system linked to it: Generic is a box at the office's default size; a system brings its members, details and checks", "System" }
                 ses_ui::EngineerInput {
                     compact: true,
                     choice: p.proto.clone(),
@@ -302,6 +326,102 @@ pub fn ThingPanel(
             if p.family.len() > 1 {
                 div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
             }
+            if let Some(z) = p.sizing.as_ref() {
+                div { class: "dw3-head", span { "Size" } span { class: "dw3-note", if z.method.is_empty() { "by hand" } else { "{z.method}" } } }
+                if z.recheck {
+                    div { class: "dw3-flag", "What bears on it changed since these were kept: check them again" }
+                }
+                for (k, o) in z.kept.iter().enumerate() {
+                    div { key: "k{k}", class: "dw3-row", title: "{o.family}: {o.governs}, ratio {o.ratio:.2}",
+                        span { if z.drawn == Some(k) { "● " } else { "○ " } "{o.label}" }
+                        span { class: "dw3-note", {if z.drawn == Some(k) { "drawn".to_string() } else { "builder option".to_string() }} }
+                        if z.drawn != Some(k) {
+                            button { class: "dw-chip", title: "Draw this one; the others print as alternates", disabled: action.busy(),
+                                onclick: {
+                                    let keep = keep.clone();
+                                    let kept = z.kept.clone();
+                                    move |_| keep(kept.clone(), k)
+                                },
+                                "Draw this"
+                            }
+                        }
+                        button { class: "dw-chip", title: "Drop this option", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let d = z.drawn.unwrap_or(0);
+                                move |_| {
+                                    kept.remove(k);
+                                    let d = if d > k { d - 1 } else if d == k { 0 } else { d };
+                                    keep(kept.clone(), d.min(kept.len().saturating_sub(1)))
+                                }
+                            },
+                            "✕"
+                        }
+                    }
+                }
+                if !z.offers.is_empty() {
+                    div { class: "dw3-note", "Offered from its loads (lightest that passes in each family):" }
+                }
+                for (k, o) in z.offers.iter().enumerate() {
+                    div { key: "o{k}", class: "dw3-row", title: "{o.governs} governs",
+                        span { "{o.label}" }
+                        span { class: "dw3-note", "{o.family} · {o.ratio:.2}" }
+                        button { class: "dw-chip", title: "Keep it and draw it", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let o = o.clone();
+                                move |_| {
+                                    let i = kept.iter().position(|x| x.label == o.label).unwrap_or_else(|| { kept.push(o.clone()); kept.len() - 1 });
+                                    keep(kept.clone(), i)
+                                }
+                            },
+                            "Use"
+                        }
+                        button { class: "dw-chip", title: "Keep it as a builder option; what is drawn stays", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let o = o.clone();
+                                let d = z.drawn.unwrap_or(0);
+                                move |_| {
+                                    if !kept.iter().any(|x| x.label == o.label) {
+                                        kept.push(o.clone());
+                                    }
+                                    keep(kept.clone(), d)
+                                }
+                            },
+                            "+ Option"
+                        }
+                    }
+                }
+                for (k, n) in z.notes.iter().enumerate() {
+                    div { key: "zn{k}", class: "dw3-note", "{n}" }
+                }
+            }
+            if let Some(l) = p.loads.as_ref() {
+                div { class: "dw3-head", span { "Loads (from what bears on it)" } }
+                div { class: "dw3-note", "Span {ft(l.span_in)} · length {ft(l.length_in)}" }
+                if !l.supports.is_empty() {
+                    div { class: "dw3-note", "Bears on {l.supports.join(\", \")}" }
+                }
+                for (k, x) in l.lines.iter().enumerate() {
+                    div { key: "{k}", class: "dw3-row", title: "{x.why}",
+                        span { "{x.load}" }
+                        span { {load_text(x)} }
+                        span { class: "dw3-note", "from {x.from}" }
+                    }
+                }
+                if !l.totals.is_empty() {
+                    div { class: "dw3-note",
+                        {format!("In all: {}", l.totals.iter().map(|(k, v)| format!("{k} {v:.0} lb")).collect::<Vec<_>>().join(", "))}
+                    }
+                }
+                for (k, n) in l.notes.iter().enumerate() {
+                    div { key: "n{k}", class: "dw3-note", "{n}" }
+                }
+            }
             button { class: "dw-chip", title: "See and change what it is made of: its parts, patterns, values and how they join",
                 onclick: move |_| show_graph.toggle(), if show_graph() { "Hide graph" } else { "Open graph" } }
             if show_graph() {
@@ -314,5 +434,21 @@ pub fn ThingPanel(
             }
             {action.error()}
         }
+    }
+}
+
+fn ft(inches: f64) -> String {
+    ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(inches))
+}
+
+/// One load line: a spread load in plf, or a point load in lb and where.
+fn load_text(x: &suite_draft::dto::LoadLineDto) -> String {
+    match (x.plf, x.lb) {
+        (Some(w), _) => format!("{w:.0} plf"),
+        (None, Some(p)) => match x.at_in {
+            Some(at) => format!("{p:.0} lb at {}", ft(at)),
+            None => format!("{p:.0} lb"),
+        },
+        _ => String::new(),
     }
 }

@@ -544,6 +544,10 @@ fn feet(ft: f64) -> String {
         .format(ses_units::Length::from_in_f64(ft * 12.0))
 }
 
+/// A drawn thing's prop saying it is a generic element (ADR 0110), set on
+/// the copy the scene is built from, never stored.
+pub const GENERIC: &str = "generic";
+
 fn tone_word(t: Tone) -> &'static str {
     match t {
         Tone::Concrete => "concrete",
@@ -554,6 +558,7 @@ fn tone_word(t: Tone) -> &'static str {
         Tone::Wall => "wall (by its framing)",
         Tone::Roof => "roof (by its framing)",
         Tone::Other => "not set",
+        Tone::GenericBeam | Tone::GenericColumn | Tone::GenericWall | Tone::GenericDiaphragm | Tone::GenericFooting => "generic (no system yet)",
     }
 }
 
@@ -1023,6 +1028,15 @@ pub fn from_things_with(
             "level" => Tone::Finish,
             "void" | "filler" => Tone::Finish,
             _ => Tone::Other,
+        };
+        // A generic element (ADR 0110): a see-through box by its type.
+        let tone = match t.props.get(GENERIC).map(String::as_str) {
+            Some(_) if kind.contains("column") => Tone::GenericColumn,
+            Some(_) if kind.contains("beam") => Tone::GenericBeam,
+            Some(_) if kind.starts_with("wall") => Tone::GenericWall,
+            Some(_) if kind.starts_with("support") || kind.starts_with("foundation") => Tone::GenericFooting,
+            Some(_) => Tone::GenericDiaphragm,
+            None => tone,
         };
         let mut pieces = if depth == 0 || sizes.contains(&Length::ZERO) {
             Vec::new()
