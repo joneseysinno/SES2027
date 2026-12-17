@@ -115,6 +115,8 @@ the same name and a save from an older version), `delete`. One CBOR node
 per view in space 46 `graph_view`, edge `graph_view.of` (view, project).
 A view is view state: anyone who can read the project may keep one.
 Change-feed key `graph/views/{project}`.
+A view saved from the 3D editor also keeps its look (`Look3d`: drags,
+hand folds, camera; CBOR field 12, ADR 0116).
 
 ## The 3D graph editor
 
@@ -133,3 +135,11 @@ ends and roles, ports; no positions), and lays it out in the editor:
   screen and side panel.
 
 Editing (ADR 0115): the link tool (L), taking a link away and undo/redo all go through `offers`, `links` and `unlink` above, so the owning suite decides. The flat 2D editor and the ADR 0109 graph mode of the drafting window retired with it.
+
+Views, print and scale (ADR 0116): a saved view keeps the 3D look
+(`Editor::eye_target`, `folded`, `set_look`; wasm `look`/`set_look`) and
+its scope. "Flat cut (print)" shows `ses_graph3d::print::flat_svg` (the
+layout from above: plates, cards, curves, hubs) and prints it landscape.
+A 5,000-node, 20,000-link model lays out in about 130 ms and views and
+packs in about 50 ms per frame in a debug build
+(`ses-wgpu` test `a_five_thousand_node_model_lays_out_views_and_packs`).
