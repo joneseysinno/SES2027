@@ -39,6 +39,12 @@ pub struct SceneRequest {
     /// Suites left out of this view.
     #[serde(default)]
     pub hide: BTreeSet<String>,
+    /// Where a person moved a card in the 3D editor, from where the axes
+    /// put it (x, y, z; the editor's units). The scene is laid out as if
+    /// these were not there; the 3D editor adds them, and a saved view
+    /// keeps them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub moves: BTreeMap<NodeRef, [f64; 3]>,
 }
 
 /// The scene, and what the window needs to offer the next step.

@@ -19,7 +19,9 @@
 //!
 //! Not a suite: it shows every suite's nodes and imports none of them.
 
-use std::collections::BTreeSet;
+pub mod space;
+
+use std::collections::{BTreeMap, BTreeSet};
 
 use dioxus::document;
 use dioxus::prelude::*;
@@ -34,6 +36,7 @@ use ses_ui::{
 
 const CANVAS: &str = "ses-graph-canvas";
 const LABELS: &str = "ses-graph-labels";
+const CHIP: &str = "ses-graph-chip";
 
 /// Where the routes are.
 pub mod paths {
@@ -92,6 +95,13 @@ const CSS: &str = r#"
 .ge-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
 .ge-keys { position: absolute; right: 10px; bottom: 8px; font-size: 11px; color: #8a93a3; pointer-events: none; text-align: right; }
 .ge-note { color: #f0c675; }
+.ge-chip { position: absolute; display: none; pointer-events: none; white-space: pre; font: 12px/1.45 ui-monospace, Menlo, monospace; color: #eef2f8; background: rgba(10, 12, 16, 0.82); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 6px; padding: 4px 8px; }
+.ge-labels.three span { position: absolute; white-space: nowrap; max-width: 170px; overflow: hidden; text-overflow: ellipsis; font-size: 12px; line-height: 1; padding: 3px 6px; border-radius: 4px; background: rgba(10,12,16,0.72); color: #dce6f5; }
+.ge-labels.three span.lv-System { color: #c9d6ff; font-weight: 600; font-size: 13px; }
+.ge-labels.three span.lv-Assembly { color: #8fd6ff; font-weight: 600; }
+.ge-labels.three span.lv-Element { color: #f6e2b0; }
+.ge-labels.three span.lv-lit { max-width: none; z-index: 2; color: #111318; background: #ffeb73; font-weight: 600; }
+.ge-labels.three span.lv-link { max-width: none; z-index: 3; color: #111318; background: #ffeb73; border: 1px solid #fff; }
 .ge-window { padding: 10px; height: calc(100vh - 20px); box-sizing: border-box; }
 "#;
 
@@ -99,8 +109,36 @@ fn win_js(call: &str) -> String {
     format!("window.sesGraph && window.sesGraph['{CANVAS}'] && window.sesGraph['{CANVAS}'].{call};")
 }
 
-fn start_js(base: &str) -> String {
+/// `three`: the drafting window's graphics in graph mode (3D, curved
+/// edges you click, cards you drag); else the flat 2D window.
+fn start_js(base: &str, three: bool) -> String {
     let base = base.trim_end_matches('/');
+    if three {
+        return format!(
+            r#"
+let g;
+try {{
+  if (!window.isSecureContext) throw new Error("this page (" + location.origin + ") is not a secure context, so the webview hides WebGPU");
+  if (!navigator.gpu) throw new Error("this webview has no WebGPU");
+  const m = await import("{base}/assets/wgpu/ses_wgpu_web.js");
+  await m.default();
+  window.sesGraph = window.sesGraph || {{}};
+  g = await m.start("{CANVAS}", "{CHIP}", "", "imperial");
+  g.set_graph_mode(true);
+  g.set_labels("{LABELS}");
+  window.sesGraph["{CANVAS}"] = g;
+}} catch (e) {{
+  dioxus.send(String(e && e.message || e));
+}}
+if (g) {{
+  g.on_pick(function (json) {{ dioxus.send("pick:" + json); }});
+  g.on_moved(function (json) {{ dioxus.send("moved:" + json); }});
+  dioxus.send("ok");
+  await new Promise(function () {{}});
+}}
+"#
+        );
+    }
     format!(
         r#"
 let g;
@@ -133,6 +171,20 @@ struct Ends {
 #[derive(serde::Serialize)]
 struct Unlink {
     edge: EdgeId,
+}
+
+/// What the 3D window says after a click.
+#[derive(serde::Deserialize)]
+struct Pick {
+    node: Option<String>,
+    link: Option<usize>,
+}
+
+/// What the 3D window says when a dragged card is let go (inches).
+#[derive(serde::Deserialize)]
+struct Moved {
+    node: String,
+    by: [f64; 3],
 }
 
 #[derive(Clone, PartialEq)]
@@ -212,6 +264,14 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
     let mut hide = use_signal(BTreeSet::<String>::new);
     let mut open = use_signal(BTreeSet::<NodeRef>::new);
     let mut picked = use_signal(|| None::<NodeRef>);
+    // 3D (the drafting window's graphics) unless the person asks for 2D.
+    let mut three = use_signal(|| true);
+    // Where the person dragged cards to, on top of the axes (inches).
+    let mut moves = use_signal(BTreeMap::<NodeRef, [f64; 3]>::new);
+    // The edge picked in 3D.
+    let mut picked_edge = use_signal(|| None::<EdgeId>);
+    // Cards opened for the person once already (closing one keeps it shut).
+    let mut auto_opened = use_signal(BTreeSet::<NodeRef>::new);
     let mut fitted = use_signal(|| None::<AxisMap>);
     let decls = use_get::<Declarations>(paths::declarations);
     let action = use_action();
@@ -253,6 +313,30 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
     // Hand each scene to the window; fit when the axes changed.
     use_effect(move || {
         let running = status() == Status::Running;
+        if let (true, true, Some(Ok(reply))) = (running, three(), &*scene.read()) {
+            // Look into a page with its pods open: every container opens
+            // once by itself; one the person shut stays shut.
+            let shut: Vec<NodeRef> = reply
+                .scene
+                .cards
+                .iter()
+                .filter(|c| c.container && !c.open && !auto_opened.peek().contains(&c.node))
+                .map(|c| c.node)
+                .collect();
+            if !shut.is_empty() && scope.peek().is_some() {
+                auto_opened.write().extend(shut.iter().copied());
+                open.write().extend(shut);
+                return;
+            }
+            let s = space::space(&reply.scene, &moves.peek());
+            let text = serde_json::to_string(&s).unwrap_or_default();
+            let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
+            let now = axes();
+            let call = if fitted.peek().as_ref() != Some(&now) { "set_scene" } else { "update_scene" };
+            document::eval(&win_js(&format!("{call}({lit})")));
+            fitted.set(Some(now));
+            return;
+        }
         if let (true, Some(Ok(reply))) = (running, &*scene.read()) {
             let text = serde_json::to_string(reply).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
@@ -312,6 +396,20 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
             ),
             _ => (String::new(), Vec::new()),
         };
+    // The edge picked in 3D: (edge, "A · feeds · B").
+    let edge_said: Option<(EdgeId, String)> = match (&*scene.read(), picked_edge()) {
+        (Some(Ok(r)), Some(e)) => r.scene.wires.iter().find(|w| w.edge == e).map(|w| {
+            (e, format!("{} · {} → {}", title_of(r, &w.from.card), w.label, title_of(r, &w.to.card)))
+        }).or_else(|| r.scene.hubs.iter().find(|h| h.edge == e).map(|h| {
+            let ends: Vec<String> = h.spokes.iter().map(|(role, end)| format!("{role}: {}", title_of(r, &end.card))).collect();
+            (e, format!("{} · {}", h.label, ends.join(", ")))
+        })),
+        _ => None,
+    };
+    let picked_container = match (&*scene.read(), picked()) {
+        (Some(Ok(r)), Some(p)) => r.scene.card(&p).filter(|c| c.container).map(|c| (p, c.open)),
+        _ => None,
+    };
     let titles = move |a: NodeRef, b: NodeRef| -> (String, String) {
         match &*scene.peek() {
             Some(Ok(r)) => (title_of(r, &a), title_of(r, &b)),
@@ -360,11 +458,12 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                 axes: axes(),
                 open: open.peek().clone(),
                 hide: hide.peek().clone(),
+                moves: moves.peek().clone(),
                 ..SceneRequest::default()
             };
             action.run(async move {
                 let mut ev = document::eval(&format!(
-                    "dioxus.send(window.sesGraph && window.sesGraph['{CANVAS}'] ? window.sesGraph['{CANVAS}'].cut() : '');"
+                    "dioxus.send(window.sesGraph && window.sesGraph['{CANVAS}'] && window.sesGraph['{CANVAS}'].cut ? window.sesGraph['{CANVAS}'].cut() : '');"
                 ));
                 let cut = ev
                     .recv::<String>()
@@ -392,12 +491,16 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
         plane.set(pick(&v.request.axes.plane));
         open.set(v.request.open.clone());
         hide.set(v.request.hide.clone());
+        moves.set(v.request.moves.clone());
+        fitted.set(None);
         view_name.set(v.name.clone());
         let call = match v.cut {
             Cut::Flat { plane } => format!("set_cut('flat', {plane})"),
             Cut::Stacked { tilt } => format!("set_cut('stacked', {tilt})"),
         };
-        document::eval(&win_js(&call));
+        if !three() {
+            document::eval(&win_js(&call));
+        }
     };
     let delete_view = {
         let api = api.clone();
@@ -436,10 +539,35 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                 {axis_select("Across", x, axis_list.clone())}
                 {axis_select("Down", y, axis_list.clone())}
                 {axis_select("Planes", plane, axis_list.clone())}
-                button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key('s')")); }, "Stacked / flat" }
-                button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key('[')")); }, "◀ plane" }
-                button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key(']')")); }, "plane ▶" }
+                button {
+                    class: "dw-chip on",
+                    title: "3D: the drafting window's graphics (orbit, click an edge, drag a card). 2D: the flat editor (draw wires by dragging)",
+                    onclick: move |_| {
+                        document::eval(&format!(
+                            "if (window.sesGraph && window.sesGraph['{CANVAS}']) {{ window.sesGraph['{CANVAS}'].destroy(); delete window.sesGraph['{CANVAS}']; }}"
+                        ));
+                        picked_edge.set(None);
+                        fitted.set(None);
+                        started.set(false);
+                        status.set(Status::Loading);
+                        three.set(!three());
+                    },
+                    if three() { "3D ▸ 2D" } else { "2D ▸ 3D" }
+                }
+                if !three() {
+                    button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key('s')")); }, "Stacked / flat" }
+                    button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key('[')")); }, "◀ plane" }
+                    button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key(']')")); }, "plane ▶" }
+                }
                 button { class: "dw-chip", onclick: move |_| { document::eval(&win_js("key('f')")); }, "Fit" }
+                if three() && !moves().is_empty() {
+                    button {
+                        class: "dw-chip",
+                        title: "Put every dragged card back where the axes place it",
+                        onclick: move |_| { moves.set(BTreeMap::new()); fitted.set(None); },
+                        "Undo moves"
+                    }
+                }
                 for s in suites {
                     label { key: "{s}",
                         input {
@@ -534,6 +662,19 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
             if !picked_title.is_empty() {
                 div { class: "ge-bar",
                     strong { "{picked_title}" }
+                    if let Some((p, is_open)) = picked_container {
+                        button {
+                            class: "dw-chip",
+                            title: "Show or hide what is inside this card",
+                            onclick: move |_| {
+                                let mut o = open.write();
+                                if !o.remove(&p) {
+                                    o.insert(p);
+                                }
+                            },
+                            if is_open { "Close" } else { "Open" }
+                        }
+                    }
                     if picked_wires.is_empty() {
                         span { class: "muted", "no links drawn here" }
                     }
@@ -553,8 +694,23 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                     }
                 }
             }
+            if let Some((edge, text)) = edge_said {
+                div { class: "ge-bar",
+                    span { class: "dw-chip on", "Edge: {text}" }
+                    button {
+                        class: "dw-chip",
+                        title: "Take this link away (the suite that owns it decides)",
+                        onclick: {
+                            let remove_link = remove_link.clone();
+                            move |_| remove_link(edge)
+                        },
+                        "✕ unlink"
+                    }
+                }
+            }
             div { class: "ge-view",
                 canvas {
+                    key: "{three}",
                     id: CANVAS,
                     onmounted: move |_| {
                         if *started.peek() {
@@ -564,7 +720,7 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                         let base = api_base.clone();
                         let wire_api = wire_api.clone();
                         spawn(async move {
-                            let mut ev = document::eval(&start_js(&base));
+                            let mut ev = document::eval(&start_js(&base, *three.peek()));
                             match ev.recv::<String>().await {
                                 Ok(m) if m == "ok" => status.set(Status::Running),
                                 Ok(m) => {
@@ -577,6 +733,29 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                                 }
                             }
                             while let Ok(m) = ev.recv::<String>().await {
+                                if let Some(json) = m.strip_prefix("pick:") {
+                                    if let Ok(p) = serde_json::from_str::<Pick>(json) {
+                                        picked.set(p.node.and_then(|k| k.parse().ok()));
+                                        let edge = match (&*scene.peek(), p.link) {
+                                            (Some(Ok(r)), Some(k)) => space::edges(&r.scene).get(k).copied(),
+                                            _ => None,
+                                        };
+                                        picked_edge.set(edge);
+                                    }
+                                    continue;
+                                }
+                                if let Some(json) = m.strip_prefix("moved:") {
+                                    if let Ok(mv) = serde_json::from_str::<Moved>(json) {
+                                        if let Ok(n) = mv.node.parse::<NodeRef>() {
+                                            let mut all = moves.write();
+                                            let at = all.entry(n).or_insert([0.0; 3]);
+                                            for i in 0..3 {
+                                                at[i] += mv.by[i];
+                                            }
+                                        }
+                                    }
+                                    continue;
+                                }
                                 match serde_json::from_str::<Said>(&m) {
                                     Ok(Said::Picked { node }) => picked.set(node),
                                     Ok(Said::Toggle { node }) => {
@@ -631,8 +810,13 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
                         });
                     },
                 }
-                div { id: LABELS, class: "ge-labels" }
-                div { class: "ge-keys", "drag: pan · wheel: zoom · click: pick · double-click: open · S stacked/flat · [ ] planes · F fit" }
+                div { id: LABELS, class: if three() { "ge-labels three" } else { "ge-labels" } }
+                div { id: CHIP, class: "ge-chip" }
+                if three() {
+                    div { class: "ge-keys", "drag a card or pod: move it · drag empty space, Alt-drag or middle-drag: orbit · right-drag: pan · wheel: zoom · click a card or an edge: light it up · F fit" }
+                } else {
+                    div { class: "ge-keys", "drag: pan · wheel: zoom · click: pick · double-click: open · S stacked/flat · [ ] planes · F fit" }
+                }
                 match status() {
                     Status::Loading => rsx! { div { class: "ge-msg", "Starting the graph window…" } },
                     Status::Failed(m) => rsx! { div { class: "ge-msg", "The graph window could not start: {m}" } },

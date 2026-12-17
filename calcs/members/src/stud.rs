@@ -7,6 +7,8 @@ use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 use ses_check::CalcError;
 use ses_wood::stud::{StudInput, check_stud};
 
+pub mod page;
+
 pub const ID: &str = "wall_stud";
 
 pub struct WallStudCalc;
@@ -53,6 +55,16 @@ impl Method for WallStudCalc {
             .map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0))
             .collect();
         Ok(Outcome::of(&r)?.governing(gov))
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: StudInput = serde_json::from_value(input.clone()).ok()?;
+        let r: ses_wood::stud::StudCheck = serde_json::from_value(outcome.result.clone()).ok()?;
+        Some(page::kernels(&i, &r))
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
