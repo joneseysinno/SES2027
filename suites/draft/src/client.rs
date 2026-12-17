@@ -531,7 +531,7 @@ pub async fn new_variation(api: &ApiClient, project: NodeRef, body: &NewVariatio
     api.post(&format!("{}/variations", project_protos(project)), body).await
 }
 
-/// Keep size options on a drafted thing; one is drawn (ADR 0106).
+/// Keep size options on a drafted thing; one is drawn (ADR 0110).
 pub async fn keep_sizes(api: &ApiClient, project: NodeRef, thing: &str, body: &crate::dto::KeepSizesRequest) -> Result<DrawnDto, ApiError> {
     api.post(&format!("{}/sizes", drawn_thing(project, thing)), body).await
 }

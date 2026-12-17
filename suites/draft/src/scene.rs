@@ -544,7 +544,7 @@ fn feet(ft: f64) -> String {
         .format(ses_units::Length::from_in_f64(ft * 12.0))
 }
 
-/// A drawn thing's prop saying it is a generic element (ADR 0106), set on
+/// A drawn thing's prop saying it is a generic element (ADR 0110), set on
 /// the copy the scene is built from, never stored.
 pub const GENERIC: &str = "generic";
 
@@ -1029,7 +1029,7 @@ pub fn from_things_with(
             "void" | "filler" => Tone::Finish,
             _ => Tone::Other,
         };
-        // A generic element (ADR 0106): a see-through box by its type.
+        // A generic element (ADR 0110): a see-through box by its type.
         let tone = match t.props.get(GENERIC).map(String::as_str) {
             Some(_) if kind.contains("column") => Tone::GenericColumn,
             Some(_) if kind.contains("beam") => Tone::GenericBeam,

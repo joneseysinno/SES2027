@@ -58,7 +58,7 @@ pub fn tone_color(t: Tone) -> [f32; 4] {
         Tone::Wall => [0.82, 0.80, 0.74, 1.0],
         Tone::Roof => [0.52, 0.40, 0.36, 1.0],
         Tone::Other => [0.70, 0.72, 0.76, 1.0],
-        // Generic elements (ADR 0106), one hue per type, seen through.
+        // Generic elements (ADR 0110), one hue per type, seen through.
         Tone::GenericBeam => [0.20, 0.55, 0.95, 1.0],
         Tone::GenericColumn => [0.85, 0.30, 0.65, 1.0],
         Tone::GenericWall => [0.95, 0.60, 0.15, 1.0],
@@ -225,7 +225,7 @@ impl ScenePack {
 }
 
 impl ScenePack {
-    /// Generic elements' see-through boxes (ADR 0106): the glass pass, in
+    /// Generic elements' see-through boxes (ADR 0110): the glass pass, in
     /// their type's colour, a faint fill and bright edges, not grown.
     pub fn glass_instances(&self, scene: &Scene, cam: &Camera, drawn: &[usize], picked: Option<usize>) -> Vec<InstGpu> {
         drawn

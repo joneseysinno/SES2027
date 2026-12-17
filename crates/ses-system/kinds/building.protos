@@ -796,7 +796,7 @@ proto connection/icf-on-footing
   role $joint connection
   note Dowels match the wall's verticals and lap them 24" (#4).
 
-# ---- columns and steel (ADR 0106) -----------------------------------------
+# ---- columns and steel (ADR 0110) -----------------------------------------
 # Systems a generic column or beam can be linked to. Steel has no
 # calculator yet: its members draw, an engineer checks them by hand.
 

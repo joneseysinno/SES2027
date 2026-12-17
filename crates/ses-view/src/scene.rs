@@ -56,7 +56,7 @@ pub enum Tone {
     Roof,
     #[default]
     Other,
-    /// A generic element (ADR 0106): drafted with no system yet, drawn as
+    /// A generic element (ADR 0110): drafted with no system yet, drawn as
     /// a see-through box, one colour per type.
     GenericBeam,
     GenericColumn,
@@ -66,7 +66,7 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// A generic element's see-through box (ADR 0106).
+    /// A generic element's see-through box (ADR 0110).
     pub fn glass(self) -> bool {
         matches!(
             self,

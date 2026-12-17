@@ -223,7 +223,7 @@ pub fn tops(sub: &Model, solved: &ses_system::Solved, model: &ThingId) -> Vec<To
         .collect()
 }
 
-/// What newly drawn things touch, as links to record (ADR 0106): the
+/// What newly drawn things touch, as links to record (ADR 0110): the
 /// thing that gets each one, and the relationship.
 ///
 /// * A new thing whose bottom rests on another thing's top (within 1/16",
@@ -610,7 +610,7 @@ pub fn section_size(text: &str) -> Option<(Length, Length)> {
         return Some((Length::from_quanta(flange.quanta() * plies), depth));
     }
     let word = rest.split_whitespace().next()?;
-    // A steel shape by its AISC name, `W8x18`, `HSS6x6x1/4` (ADR 0106):
+    // A steel shape by its AISC name, `W8x18`, `HSS6x6x1/4` (ADR 0110):
     // its flange width across and its depth up.
     if let Some(sec) = ses_shapes::find(word)
         && !matches!(sec.outline, ses_shapes::Outline::Rect { .. })
@@ -721,7 +721,7 @@ pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec
     (kept, flags)
 }
 
-/// Thing props for kept size options (ADR 0106): `size.option.<n>` holds
+/// Thing props for kept size options (ADR 0110): `size.option.<n>` holds
 /// one option, `size.drawn` which is drawn, `size.loads` the loads they
 /// were kept for (a change asks for a re-check).
 pub const SIZE: &str = "size.";
@@ -835,7 +835,7 @@ mod tests {
             Some((i(41, 8), i(12, 1)))
         );
         assert_eq!(section_size("18\" round"), Some((i(18, 1), i(18, 1))));
-        // Steel by its AISC name (ADR 0106): W8x18 is 5.25" wide, 8.14" deep.
+        // Steel by its AISC name (ADR 0110): W8x18 is 5.25" wide, 8.14" deep.
         let (w, d) = section_size("W8x18").unwrap();
         assert!((w.to_in_f64() - 5.25).abs() < 0.01 && (d.to_in_f64() - 8.14).abs() < 0.01, "{w:?} {d:?}");
         assert!(section_size("HSS6x6x1/4").is_some());

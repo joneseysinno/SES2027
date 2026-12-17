@@ -1398,7 +1398,7 @@ impl ses_ports::BuildingSource for CriteriaSource {
         Ok(Some(value))
     }
 
-    /// Each Building criteria surface and its loads (ADR 0106), for the
+    /// Each Building criteria surface and its loads (ADR 0110), for the
     /// drawn model's loads.
     fn surface_loads(&self, project: NodeRef) -> SesResult<Vec<ses_ports::SurfaceLoads>> {
         if self

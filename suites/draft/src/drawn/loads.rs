@@ -1,4 +1,4 @@
-//! Loads on a drawn thing, read from its links (ADR 0106, step 3).
+//! Loads on a drawn thing, read from its links (ADR 0110, step 3).
 //!
 //! Nothing is typed: what a thing carries is what bears on it. A floor,
 //! roof or deck that bears on it gives it a share of its area loads (the

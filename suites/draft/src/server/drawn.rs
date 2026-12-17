@@ -624,7 +624,7 @@ impl DraftService {
             if sub.index(&on).is_none() {
                 return Err(bad(format!("{started} is not in the drawn model")));
             }
-            // How the prototype is drawn: a column by one point (ADR 0106).
+            // How the prototype is drawn: a column by one point (ADR 0110).
             let draw_by = self
                 .protos_of(project)?
                 .resolve(&ses_system::ProtoRef::new(body.proto.as_str()))
@@ -687,7 +687,7 @@ impl DraftService {
                 }
             }
             // Where it lands on something, or something already drawn rests
-            // on it, that is a link (ADR 0106): bears on, and an end that
+            // on it, that is a link (ADR 0110): bears on, and an end that
             // follows what it lands on.
             let saved = self.system().load(p, project)?;
             debug_assert_eq!(saved.revision, revision);
@@ -696,7 +696,7 @@ impl DraftService {
         })
     }
 
-    /// A drawn thing's links read from its side (ADR 0106): its own
+    /// A drawn thing's links read from its side (ADR 0110): its own
     /// relationships, then other things' relationships to it (a thing that
     /// bears on it is one it carries).
     fn links_of(sub: &ses_system::Model, i: usize) -> Vec<LinkDto> {
@@ -728,7 +728,7 @@ impl DraftService {
         out
     }
 
-    /// Record what the newly drawn things touch as links (ADR 0106): each
+    /// Record what the newly drawn things touch as links (ADR 0110): each
     /// bears on what its bottom rests on, what rests on its top bears on
     /// it, and a run's far end follows the thing it lands on (up to that
     /// thing's far face, at the same distance), so moving that thing
@@ -1058,7 +1058,7 @@ impl DraftService {
                 }
             }
         }
-        // Kept sizes (ADR 0106): the drawn one, then the builder's options.
+        // Kept sizes (ADR 0110): the drawn one, then the builder's options.
         for t in &sub.things {
             let kept = drawn::kept_sizes(&t.props);
             if kept.is_empty() {
@@ -1165,7 +1165,7 @@ impl DraftService {
     }
 
     /// What the member calculators offer for a drafted beam or column from
-    /// its loads, and the options kept on it (ADR 0106).
+    /// its loads, and the options kept on it (ADR 0110).
     fn sizing_of(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str, r: &ses_system::Resolved) -> SesResult<Option<crate::dto::SizingDto>> {
         use crate::drawn::size::{self, End};
         let Some(model) = Self::model_id(saved) else { return Ok(None) };
@@ -1227,7 +1227,7 @@ impl DraftService {
 
     /// Keep size options on a drafted thing (builder options): the drawn
     /// one sets its box (thickness across, height up; a column's width
-    /// too), the others print as alternates (ADR 0106).
+    /// too), the others print as alternates (ADR 0110).
     pub fn keep_sizes(&self, p: &Principal, project: NodeRef, thing: &str, body: crate::dto::KeepSizesRequest) -> SesResult<DrawnDto> {
         self.journaled(p, project, || {
             self.edit_access(p, project)?;
@@ -1275,7 +1275,7 @@ impl DraftService {
     }
 
     /// What a drawn thing carries, from its links and the project's
-    /// Building criteria (ADR 0106).
+    /// Building criteria (ADR 0110).
     pub(crate) fn loads_on(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str) -> SesResult<Option<crate::dto::ThingLoadsDto>> {
         let Some(model) = Self::model_id(saved) else { return Ok(None) };
         let sub = drawn::sub_model(&saved.model, &model);
@@ -1647,7 +1647,7 @@ impl DraftService {
             ));
         };
         let mut sub = drawn::sub_model(&saved.model, &model);
-        // Generic elements show as see-through boxes (ADR 0106).
+        // Generic elements show as see-through boxes (ADR 0110).
         for t in sub.things.iter_mut() {
             let generic = t
                 .id
@@ -1680,7 +1680,7 @@ impl DraftService {
     }
 }
 
-/// A generic element's prototype (ADR 0106): drafted with no system yet.
+/// A generic element's prototype (ADR 0110): drafted with no system yet.
 pub(crate) fn is_generic(proto: &ProtoRef) -> bool {
     proto.as_str().starts_with("generic/")
 }

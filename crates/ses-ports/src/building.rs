@@ -18,7 +18,7 @@ use crate::node::NodeRef;
 use crate::roles::Principal;
 
 /// One surface of the project's Building criteria and its loads in psf
-/// (ADR 0106): what a drawn floor, roof or deck puts on what holds it up.
+/// (ADR 0110): what a drawn floor, roof or deck puts on what holds it up.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SurfaceLoads {
     /// `roof`, `floor`, `deck`, `garage`, `stairs`, `attic`, `wall`, `other`.
@@ -33,7 +33,7 @@ pub trait BuildingSource: Send + Sync {
     /// criteria were never saved.
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>>;
 
-    /// The Building criteria's surfaces and their loads (ADR 0106); empty
+    /// The Building criteria's surfaces and their loads (ADR 0110); empty
     /// when the project has none.
     fn surface_loads(&self, _project: NodeRef) -> SesResult<Vec<SurfaceLoads>> {
         Ok(Vec::new())

@@ -922,7 +922,7 @@ pub enum Gesture {
     Path(Vec<[Length; 2]>),
     /// An outline: one thing, a prism as deep as the prototype's `depth`.
     Outline(Vec<[Length; 2]>),
-    /// A point (ADR 0106): one thing standing on it, centred, `width` by
+    /// A point (ADR 0110): one thing standing on it, centred, `width` by
     /// `thickness` and `height` tall (a column).
     Point([Length; 2]),
 }

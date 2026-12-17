@@ -3110,7 +3110,7 @@ fn a_wall_is_a_bigraph_whose_studs_are_a_pattern_and_one_can_be_split_out() {
         .is_err());
 }
 
-/// ADR 0106: generic elements drafted first. Two walls, a beam from one
+/// ADR 0110: generic elements drafted first. Two walls, a beam from one
 /// wall's top to the other's, a column under the beam: each is a box at
 /// the office's default size with no system, and where it lands it is
 /// linked. Moving the far wall moves the beam's end with it.

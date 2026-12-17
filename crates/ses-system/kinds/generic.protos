@@ -1,4 +1,4 @@
-# Generic elements (ADR 0106): what the Draft toolbar draws. A generic
+# Generic elements (ADR 0110): what the Draft toolbar draws. A generic
 # element is drawn first, anywhere, with no system and no size from
 # engineering: only a box at the office's default size, which the person
 # can change. A system is linked to it afterwards (the right panel's

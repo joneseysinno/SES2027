@@ -201,7 +201,7 @@ pub fn ThingPanel(
     };
     let at = p.at_in;
     let changed = p.values.iter().filter(|v| v.from == "here").count();
-    // The System slot (ADR 0106): Generic first, then the systems of its
+    // The System slot (ADR 0110): Generic first, then the systems of its
     // kind that are drawn the same way. Linking keeps where it is drawn
     // and its links; only its members and details change.
     let group = |id: &str| if id.starts_with("generic/") { "Generic (no system)".to_string() } else { "Systems".to_string() };

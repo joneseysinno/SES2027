@@ -444,11 +444,11 @@ pub struct ThingPropsDto {
     pub alternatives: Vec<DetailOfferDto>,
     /// Its prototype's family: the chain up, then variations of it.
     pub family: Vec<String>,
-    /// What it carries, read from its links (ADR 0106); `None` for a
+    /// What it carries, read from its links (ADR 0110); `None` for a
     /// thing nothing bears on and that bears on nothing.
     #[serde(default)]
     pub loads: Option<ThingLoadsDto>,
-    /// What a calculator offers for it, and the options kept (ADR 0106).
+    /// What a calculator offers for it, and the options kept (ADR 0110).
     #[serde(default)]
     pub sizing: Option<SizingDto>,
 }
@@ -487,7 +487,7 @@ pub struct KeepSizesRequest {
     pub drawn: usize,
 }
 
-/// Loads on a drawn thing, read from what bears on it (ADR 0106).
+/// Loads on a drawn thing, read from what bears on it (ADR 0110).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct ThingLoadsDto {
     pub span_in: f64,
@@ -696,13 +696,13 @@ pub struct DrawnThingDto {
     pub proposed: Option<String>,
     #[serde(default)]
     pub proposed_from: Option<String>,
-    /// What it is linked to (ADR 0106): bears on, up to, and the rest,
+    /// What it is linked to (ADR 0110): bears on, up to, and the rest,
     /// both what it says about others and what others say about it.
     #[serde(default)]
     pub links: Vec<LinkDto>,
 }
 
-/// One link of a drawn thing (ADR 0106), read from its side: `Bears on
+/// One link of a drawn thing (ADR 0110), read from its side: `Bears on
 /// Wall 2`, or `Carries Beam 1` when the other thing bears on it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LinkDto {

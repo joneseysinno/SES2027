@@ -348,7 +348,7 @@ impl DraftWindow {
     /// Choose what a left click does: "look", "block", "rod", "sketch",
     /// "hole", "place", "relate" or "member".
     pub fn set_tool(&self, name: &str) -> bool {
-        // `line` and `point` are the path tool's Draft modes (ADR 0106).
+        // `line` and `point` are the path tool's Draft modes (ADR 0110).
         if !self.state.borrow_mut().controls.set_tool_named(name) {
             return false;
         }
@@ -660,7 +660,7 @@ fn draw(s: &Shared) {
         }
         _ => Vec::new(),
     };
-    // Generic elements as see-through boxes (ADR 0106), in any view.
+    // Generic elements as see-through boxes (ADR 0110), in any view.
     if let (Some(pack), Some(scene)) = (&st.pack, &st.controls.scene) {
         let c = &st.controls;
         hulls.extend(pack.glass_instances(scene, &c.camera, &c.drawn_solid(), c.picked));

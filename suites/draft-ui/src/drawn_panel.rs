@@ -394,7 +394,7 @@ pub fn DrawnPanel(
                     }
                 }
             }
-            // What the picked thing is linked to (ADR 0106).
+            // What the picked thing is linked to (ADR 0110).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c).cloned()).filter(|t| !t.links.is_empty()) {
                 div { class: "dw3-part",
                     div { class: "dw3-head", strong { "Links of {t.name}" } }
@@ -407,7 +407,7 @@ pub fn DrawnPanel(
                 }
             }
             // Link the same system to the other generic things of its kind
-            // at once (ADR 0106).
+            // at once (ADR 0110).
             if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c).cloned())
                 && let Some(proto) = t.proto.clone().filter(|p| !p.starts_with("generic/"))
             {

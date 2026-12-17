@@ -1,4 +1,4 @@
-//! Sizing a drafted thing from its loads (ADR 0106, step 4).
+//! Sizing a drafted thing from its loads (ADR 0110, step 4).
 //!
 //! A drafted beam or column carries what its links say
 //! ([`super::loads`]). Here those loads go to the member calculators'

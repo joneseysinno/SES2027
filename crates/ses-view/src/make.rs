@@ -357,7 +357,7 @@ pub struct Maker {
     /// the path (its corner was squared up, so it may not be under the
     /// cursor).
     last_click: Option<(f64, f64)>,
-    /// The path tool finishes by itself after this many points (ADR 0106):
+    /// The path tool finishes by itself after this many points (ADR 0110):
     /// 2 for a beam's line, 1 for a column's point; none for a path.
     pub path_max: Option<usize>,
     pub(crate) out: Vec<Made>,
@@ -509,7 +509,7 @@ impl Controls {
     }
 
     /// A point of something drawn near the cursor that lies on the plane
-    /// (ADR 0106): a corner, the middle of an edge or of a face of a
+    /// (ADR 0110): a corner, the middle of an edge or of a face of a
     /// drawn thing's box, within 1/2" of the plane. A wall's top corner
     /// or middle, a column's top: where a beam lands.
     fn snap_to_things(&self, base: &Base, px: (f64, f64)) -> Option<[Length; 2]> {

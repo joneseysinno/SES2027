@@ -123,7 +123,7 @@ const TOOLS: [(&str, &str, &str); 8] = [
     ("member", "Member", "W"),
 ];
 
-/// The Draft toolbar (ADR 0106): each draws a generic element, a box at
+/// The Draft toolbar (ADR 0110): each draws a generic element, a box at
 /// the office's default size with no system yet, by its own gesture:
 /// prototype, label, the window's tool, and the hint shown while drawing.
 const DRAFT: [(&str, &str, &str, &str); 6] = [
