@@ -10,6 +10,8 @@ use ses_check::CalcError;
 use ses_wood::joist::{JoistDemand, JoistSection, check_joist};
 use ses_wood::section::Nominal;
 
+pub mod page;
+
 pub const ID: &str = "floor_joist";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,6 +62,15 @@ impl Method for FloorJoistCalc {
         let r = check_joist(&input.demand, &input.section).map_err(CalcError::Invalid)?;
         let gov = r.items.iter().map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0)).collect();
         Ok(Outcome::of(&r)?.governing(gov))
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, _outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: FloorJoistInput = serde_json::from_value(input.clone()).ok()?;
+        Some(page::kernels(&i))
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {

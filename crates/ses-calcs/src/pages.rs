@@ -35,8 +35,6 @@ const NOT_YET: &[&str] = &[
     "column",
     "beam",
     "foundation",
-    "floor_joist",
-    "wall_stud",
     "wood.shear_transfer",
     "concrete.beam",
     "concrete.column",
