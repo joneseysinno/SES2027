@@ -400,6 +400,27 @@ impl Page {
                     c.makes.len()
                 ));
             }
+            // A formula is the node's Rust: its feed edges are exactly the
+            // names it reads, so the drawn graph cannot say one thing and
+            // the formula do another.
+            if let Some(src) = &c.expr {
+                match ses_formula::parse(src) {
+                    Err(e) => out.push(format!("{}: {e}", c.id)),
+                    Ok(e) => {
+                        let names = e.names();
+                        for n in &names {
+                            if !c.reads.iter().any(|r| r == n) {
+                                out.push(format!("{}'s formula reads {n} but no edge feeds it", c.id));
+                            }
+                        }
+                        for r in &c.reads {
+                            if !names.contains(r) {
+                                out.push(format!("{} is fed {r} but its formula never reads it", c.id));
+                            }
+                        }
+                    }
+                }
+            }
             if c.expr.is_none() && c.sealed.is_none() {
                 out.push(format!(
                     "{} has neither a formula nor a sealed description",

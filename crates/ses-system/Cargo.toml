@@ -12,6 +12,7 @@ minicbor = { workspace = true }
 serde = { workspace = true }
 ses-ports = { workspace = true }
 ses-units = { workspace = true }
+ses-formula = { workspace = true }
 
 [dev-dependencies]
 serde_json = { workspace = true }
