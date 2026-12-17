@@ -1430,6 +1430,11 @@ impl DraftService {
         }
         let mut model = saved.model.clone();
         model.things.retain(|t| !gone.contains(&t.id));
+        // Links to what went go too (a floor that bore on a deleted wall
+        // now bears on nothing there; ADR 0110).
+        for t in &mut model.things {
+            t.rels.retain(|r| !gone.contains(&r.to));
+        }
         let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
         self.drawn_of(project, &done)
     }
