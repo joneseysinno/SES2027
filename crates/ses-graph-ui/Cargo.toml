@@ -9,9 +9,6 @@ description = "The node editor window: every suite's part of a project on WebGPU
 
 [dependencies]
 ses-graphview = { workspace = true }
-ses-view = { workspace = true }
-ses-units = { workspace = true }
-glam = { workspace = true }
 ses-ports = { workspace = true, features = ["client"] }
 ses-ui = { workspace = true }
 serde = { workspace = true }

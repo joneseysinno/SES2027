@@ -57,20 +57,7 @@ enum Drag {
     Click {
         at: (f64, f64),
     },
-    /// Graph mode: a left press on a node. Released where it started it
-    /// picks the node; dragged, it moves the node (and all inside it) in
-    /// the plane through `last` facing the camera.
-    Move {
-        node: usize,
-        at: (f64, f64),
-        from: LVec3,
-        last: LVec3,
-        moving: bool,
-    },
 }
-
-/// Quanta per inch.
-const Q_PER_IN: f64 = 16256.0;
 
 /// Radians per pixel of orbit drag.
 const ORBIT_RATE: f64 = 0.006;
@@ -107,13 +94,6 @@ pub struct Controls {
     pub grab: Option<crate::handles::Grab>,
     /// Lines laid under the scene (ADR 0096).
     pub underlay: Vec<crate::make::Seg>,
-    /// Graph mode (`crate::graph`): the window is a node editor.
-    pub graph: bool,
-    /// Graph mode: the edge last clicked (an index into the scene's links).
-    pub picked_link: Option<usize>,
-    /// Graph mode: nodes dragged since the host last asked, by key, and
-    /// how far each drag moved it (inches).
-    moved: Vec<(String, [f64; 3])>,
 }
 
 impl Controls {
@@ -138,62 +118,7 @@ impl Controls {
             handles: Vec::new(),
             grab: None,
             underlay: Vec::new(),
-            graph: false,
-            picked_link: None,
-            moved: Vec::new(),
         }
-    }
-
-    /// Make the window a node editor (`crate::graph`): the nodes view is
-    /// on, the grid is off, every edge can be clicked and every node
-    /// dragged.
-    pub fn set_graph(&mut self, on: bool) {
-        self.graph = on;
-        self.nodes_view = on || self.nodes_view;
-        self.grid.on = !on;
-        self.picked_link = None;
-        if self.scene.is_some() {
-            self.home();
-        }
-    }
-
-    /// Nodes dragged since the last call: key and how far it moved, in
-    /// inches.
-    pub fn take_moved(&mut self) -> Vec<(String, [f64; 3])> {
-        std::mem::take(&mut self.moved)
-    }
-
-    /// Graph mode: every node shown (the boundaries and what is drawn).
-    pub fn graph_shown(&self) -> Vec<usize> {
-        let mut out = self.boundaries();
-        for i in self.drawn() {
-            if !out.contains(&i) {
-                out.push(i);
-            }
-        }
-        out
-    }
-
-    /// Graph mode: the picked edge's words, for the chip.
-    pub fn link_said(&self) -> Option<String> {
-        self.scene.as_ref()?.link_text(self.picked_link?)
-    }
-
-    /// Where the ray through `px` meets the plane through `p` facing the
-    /// camera.
-    fn facing_point(&self, px: (f64, f64), p: LVec3) -> Option<LVec3> {
-        let ray = self.camera.ray(px);
-        // A graph lies flat: drag across its floor, unless the camera
-        // looks along the floor (then in the plane facing the camera).
-        let up = self.camera.up;
-        let n = if self.graph && self.camera.forward().dot(up).abs() > 0.3 { up } else { self.camera.forward() };
-        let rel = p.rel(self.camera.eye);
-        let den = n.dot(ray.dir);
-        if den.abs() < 1e-12 {
-            return None;
-        }
-        let t = n.dot(rel - ray.origin) / den;
-        (t > 0.0).then(|| LVec3::from_q(self.camera.eye.q() + ray.at(t)))
     }
 
     /// Load a scene and look at all of it.
@@ -375,23 +300,11 @@ impl Controls {
                 } else {
                     up.any_orthonormal_vector()
                 };
-                // A graph reads from above, tipped a little toward you.
-                let dir = if self.graph {
-                    (DVec3::new(0.0, -0.3, 0.0) + up).normalize()
-                } else {
-                    (side.normalize() + up * 0.55).normalize()
-                };
+                let dir = (side.normalize() + up * 0.55).normalize();
                 // The bounding sphere is loose for long, flat things; frame a
                 // little inside it.
                 let aspect = (size.0 / size.1.max(1.0)).min(1.0);
-                let mut dist = r / ((FOV_Y / 2.0).sin() * aspect.max(0.5)) * 0.8;
-                if self.graph {
-                    // A graph lies flat and wide: fit its box, not its sphere.
-                    let ext = hi - lo;
-                    let t = (FOV_Y / 2.0).tan();
-                    let wide = size.0 / size.1.max(1.0);
-                    dist = (ext.x / 2.0 / (t * wide)).max(ext.y / 2.0 / t).max(640.0 * 40.0) * 1.08 + ext.z;
-                }
+                let dist = r / ((FOV_Y / 2.0).sin() * aspect.max(0.5)) * 0.8;
                 Camera::looking_at(
                     centre + LVec3::from_q(dir * dist),
                     centre,
@@ -463,16 +376,6 @@ impl Controls {
             self.grab_handle(i);
             return true;
         }
-        if self.graph
-            && button == Button::Left
-            && !mods.alt
-            && let Some(i) = self.node_at(px)
-            && let Some(h) = self.scene.as_ref().and_then(|s| s.heart(i))
-            && let Some(last) = self.facing_point(px, h)
-        {
-            self.drag = Some(Drag::Move { node: i, at: px, from: last, last, moving: false });
-            return false;
-        }
         self.drag = Some(match (button, mods.shift, mods.alt) {
             (Button::Middle, false, _) | (Button::Left, _, true) => Drag::Orbit {
                 pivot: self.under(px),
@@ -521,30 +424,11 @@ impl Controls {
                     right_at: right_at.filter(|_| still),
                 });
             }
-            // Graph mode: a left drag on empty space orbits.
-            Some(Drag::Click { at })
-                if self.graph && (px.0 - at.0).hypot(px.1 - at.1) > CLICK_SLOP_PX =>
-            {
-                self.drag = Some(Drag::Orbit { pivot: self.under(at), last: at });
-                return self.pointer_move(px);
-            }
             Some(Drag::Click { at }) if (px.0 - at.0).hypot(px.1 - at.1) > CLICK_SLOP_PX => {
                 // Left drag is kept for selection boxes (step 5).
                 self.drag = None;
             }
             Some(Drag::Click { .. }) => {}
-            Some(Drag::Move { node, at, from, last, moving }) => {
-                let moving = moving || (px.0 - at.0).hypot(px.1 - at.1) > CLICK_SLOP_PX;
-                let mut last = last;
-                if moving && let Some(now) = self.facing_point(px, last) {
-                    let by = now.q() - last.q();
-                    if let Some(s) = self.scene.as_mut() {
-                        s.move_node(node, by);
-                    }
-                    last = now;
-                }
-                self.drag = Some(Drag::Move { node, at, from, last, moving });
-            }
             None => {}
         }
         if self.maker.tool != Tool::Look {
@@ -555,23 +439,6 @@ impl Controls {
 
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         if self.drop_handle() {
-            return true;
-        }
-        if let Some(Drag::Move { node, moving, from, last, .. }) = self.drag {
-            self.drag = None;
-            self.picked = Some(node);
-            self.picked_link = None;
-            if moving && let Some(s) = &self.scene {
-                let by = (last.q() - from.q()) / Q_PER_IN;
-                self.moved.push((s.nodes[node].key.clone(), [by.x, by.y, by.z]));
-            }
-            return true;
-        }
-        if self.graph && matches!(self.drag, Some(Drag::Click { .. })) {
-            self.drag = None;
-            let link = self.scene.as_ref().and_then(|s| s.pick_link(&self.camera, px));
-            self.picked_link = link;
-            self.picked = None;
             return true;
         }
         let click = matches!(self.drag, Some(Drag::Click { .. }));

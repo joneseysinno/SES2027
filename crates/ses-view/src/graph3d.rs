@@ -53,6 +53,21 @@ enum Drag {
     Pan { last: (f64, f64) },
     Node { node: u32, last: (f64, f64), moved: bool },
     Maybe { at: (f64, f64), button: Button, mods: Mods, node: Option<u32> },
+    /// The link tool: a rubber band from `from`.
+    Link { from: u32 },
+}
+
+/// What the editor asks its host to do: the graph changes only through
+/// the suite that owns a link (ADR 0116), never here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Draw a link from one node to another (keys); the host asks which
+    /// links the suites offer between them.
+    Link { from: String, to: String },
+    /// Take model link `link` away.
+    Unlink { link: u32 },
+    Undo,
+    Redo,
 }
 
 /// What one label says and where (CSS px).
@@ -67,6 +82,24 @@ pub struct Tag {
     /// A bundle's count, not a node's name (`node` is then the bundle's
     /// first end).
     pub bundle: bool,
+}
+
+/// Link colours, one per link word (feeds, makes, cites...), calm enough
+/// that a lit link stands out.
+const KINDS: [[f32; 4]; 6] = [
+    [0.45, 0.72, 1.0, 0.55],
+    [0.48, 0.86, 0.62, 0.55],
+    [0.80, 0.62, 1.0, 0.55],
+    [0.42, 0.86, 0.86, 0.55],
+    [1.0, 0.62, 0.50, 0.55],
+    [0.86, 0.78, 0.55, 0.55],
+];
+
+/// The colour for a link word: the same word, the same colour.
+pub fn kind_color(word: &str) -> [f32; 4] {
+    // FNV-1a.
+    let h = word.to_lowercase().bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193));
+    KINDS[h as usize % KINDS.len()]
 }
 
 pub fn mm_to_l(v: [f64; 3]) -> LVec3 {
@@ -97,6 +130,14 @@ pub struct Editor {
     flight: Option<Flight>,
     drag: Option<Drag>,
     pub hover: Option<u32>,
+    /// The link tool is on (L): a drag from one node to another, or a
+    /// click on each, asks for a link between them.
+    pub link_tool: bool,
+    /// Link tool: the first click's node, waiting for the second.
+    pub link_from: Option<u32>,
+    /// Link tool: where the rubber band ends now, mm.
+    rubber: Option<DVec3>,
+    asks: Vec<Ask>,
     /// This frame's view: what is folded, shown and bundled (`refresh`).
     pub view: View,
     /// Shown nodes that are lit, or hold something lit.
@@ -137,6 +178,10 @@ impl Editor {
             flight: None,
             drag: None,
             hover: None,
+            link_tool: false,
+            link_from: None,
+            rubber: None,
+            asks: Vec::new(),
             view: View::default(),
             lit_shown: BTreeSet::new(),
             said: false,
@@ -588,8 +633,41 @@ impl Editor {
     pub fn pointer_down(&mut self, px: (f64, f64), button: Button, mods: Mods) -> bool {
         self.flight = None;
         let node = if button == Button::Left { self.node_at(px) } else { None };
+        if self.link_tool && button == Button::Left && !mods.alt {
+            if let Some(n) = node {
+                self.drag = Some(Drag::Link { from: self.link_from.unwrap_or(n) });
+                self.rubber = None;
+                return true;
+            }
+        }
         self.drag = Some(Drag::Maybe { at: px, button, mods, node });
         false
+    }
+
+    /// Link tool: the rubber band, from its node to the cursor (mm).
+    pub fn rubber(&self) -> Option<(u32, DVec3)> {
+        let from = match self.drag {
+            Some(Drag::Link { from }) => from,
+            _ => self.link_from?,
+        };
+        Some((from, self.rubber?))
+    }
+
+    /// What the editor wants done since last asked.
+    pub fn take_asks(&mut self) -> Vec<Ask> {
+        std::mem::take(&mut self.asks)
+    }
+
+    /// Ask for model link `link` to be taken away.
+    pub fn unlink(&mut self, link: u32) {
+        if (link as usize) < self.model.links.len() {
+            self.asks.push(Ask::Unlink { link });
+        }
+    }
+
+    fn ask_link(&mut self, a: u32, b: u32) {
+        let key = |i: u32| self.model.nodes[i as usize].key.clone();
+        self.asks.push(Ask::Link { from: key(a), to: key(b) });
     }
 
     pub fn pointer_move(&mut self, px: (f64, f64)) -> bool {
@@ -597,9 +675,19 @@ impl Editor {
             let h = self.node_at(px);
             let changed = h != self.hover;
             self.hover = h;
+            if let (true, Some(f)) = (self.link_tool, self.link_from) {
+                self.rubber = self.rubber_at(f, px, h);
+                return true;
+            }
             return changed;
         };
         match d {
+            Drag::Link { from } => {
+                let h = self.node_at(px);
+                self.hover = h;
+                self.rubber = self.rubber_at(from, px, h);
+                true
+            }
             Drag::Maybe { at, button, mods, node } => {
                 if (px.0 - at.0).hypot(px.1 - at.1) < CLICK_PX {
                     return false;
@@ -643,6 +731,16 @@ impl Editor {
         }
     }
 
+    /// Where the rubber band ends: on the node under the cursor, else on
+    /// the level of the node it starts from.
+    fn rubber_at(&self, from: u32, px: (f64, f64), over: Option<u32>) -> Option<DVec3> {
+        if let Some(s) = over.filter(|&o| o != from).and_then(|o| self.view.get(o)) {
+            return Some(DVec3::from(s.at));
+        }
+        let z = self.view.get(from).map_or(self.layout.nodes[from as usize].at[2], |s| s.at[2]);
+        self.on_level(px, z)
+    }
+
     /// Where the ray under `px` meets the level plane z (mm).
     fn on_level(&self, px: (f64, f64), z: f64) -> Option<DVec3> {
         let ray = self.camera.ray(px);
@@ -655,8 +753,25 @@ impl Editor {
     }
 
     /// True when the frame should be redrawn.
-    pub fn pointer_up(&mut self, _px: (f64, f64)) -> bool {
+    pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
         match self.drag.take() {
+            Some(Drag::Link { from }) => {
+                match self.node_at(px) {
+                    Some(to) if to != from => {
+                        self.ask_link(from, to);
+                        self.link_from = None;
+                        self.rubber = None;
+                    }
+                    // A click on a node: wait for the second one.
+                    Some(_) => self.link_from = Some(from),
+                    None => {
+                        self.link_from = None;
+                        self.rubber = None;
+                    }
+                }
+                self.said = true;
+                true
+            }
             Some(Drag::Maybe { button: Button::Left, mods, node, .. }) => {
                 match node {
                     Some(n) if mods.shift && self.here.is_some() => {
@@ -705,12 +820,45 @@ impl Editor {
             }
             "n" | "N" => self.next_on_path(),
             "o" | "O" => self.toggle_fold(),
+            "l" | "L" => {
+                self.link_tool = !self.link_tool;
+                self.link_from = None;
+                self.rubber = None;
+                self.said = true;
+                true
+            }
+            "Delete" => {
+                // Take away the lit link when exactly one is lit and you
+                // stand on one of its ends.
+                if let (Some(_), [one]) = (self.here, self.lit_links.iter().copied().collect::<Vec<_>>().as_slice()) {
+                    let one = *one;
+                    self.unlink(one);
+                    true
+                } else {
+                    false
+                }
+            }
+            "undo" => {
+                self.asks.push(Ask::Undo);
+                true
+            }
+            "redo" => {
+                self.asks.push(Ask::Redo);
+                true
+            }
             "f" | "F" => {
                 self.fit();
                 true
             }
             "Escape" => {
-                self.clear();
+                if self.link_tool {
+                    self.link_tool = false;
+                    self.link_from = None;
+                    self.rubber = None;
+                    self.said = true;
+                } else {
+                    self.clear();
+                }
                 true
             }
             k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() && k != "0" => {
@@ -938,6 +1086,46 @@ mod tests {
         e.refresh();
         assert!(e.view.far.contains(&0), "far pod folds");
         assert!(matches!(e.view.get(0).unwrap().look, Look::Folded { .. }));
+    }
+
+    #[test]
+    fn the_link_tool_asks_for_a_link_by_drag_or_two_clicks() {
+        let mut e = ed();
+        land(&mut e);
+        assert!(e.key("l"));
+        assert!(e.link_tool);
+        let at = |e: &Editor, i: u32| {
+            let p = *e.view.get(i).unwrap();
+            e.camera.project(mm_to_l([p.at[0], p.at[1], p.at[2] + p.half[2]])).unwrap()
+        };
+        // Drag from w to ok.
+        let (a, b) = (at(&e, 1), at(&e, 4));
+        e.pointer_down(a, Button::Left, Mods::default());
+        e.pointer_move(((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0));
+        assert!(e.rubber().is_some(), "a rubber band follows the cursor");
+        e.pointer_move(b);
+        e.pointer_up(b);
+        assert_eq!(e.take_asks(), vec![Ask::Link { from: "w".into(), to: "ok".into() }]);
+        assert_eq!(e.here, None, "linking does not travel");
+        // Two clicks: fb then M.
+        let (a, b) = (at(&e, 3), at(&e, 2));
+        e.pointer_down(a, Button::Left, Mods::default());
+        e.pointer_up(a);
+        assert_eq!(e.link_from, Some(3));
+        e.pointer_down(b, Button::Left, Mods::default());
+        e.pointer_up(b);
+        assert_eq!(e.take_asks(), vec![Ask::Link { from: "fb".into(), to: "M".into() }]);
+        // Escape leaves the tool; clicks travel again.
+        e.key("Escape");
+        assert!(!e.link_tool);
+        e.pointer_down(a, Button::Left, Mods::default());
+        e.pointer_up(a);
+        assert_eq!(e.here, Some(3));
+        // Standing on fb, M -> fb and fb -> ok are lit: Delete waits.
+        assert!(!e.key("Delete"));
+        e.unlink(1);
+        e.key("undo");
+        assert_eq!(e.take_asks(), vec![Ask::Unlink { link: 1 }, Ask::Undo]);
     }
 
     #[test]

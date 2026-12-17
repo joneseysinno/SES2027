@@ -17,13 +17,12 @@
 //! * [`snap`]: snapping that proposes relationships, never coordinates.
 //! * [`make`]: tools that draw new parts and relationships (ADR 0027).
 //! * [`handles`]: points the host says can be dragged (ADR 0095).
-//! * [`graph`]: graph mode, the drafting graphics as a node editor.
+//! * [`graph3d`]: the 3D graph editor's window maths (ADRs 0114–0116).
 //! * [`Controls::six_dof`]: a 3D mouse (SpaceMouse) drives the camera.
 
 pub mod camera;
 pub mod controls;
 pub mod frame;
-pub mod graph;
 pub mod graph3d;
 pub mod grid;
 pub mod handles;
