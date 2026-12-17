@@ -27,6 +27,8 @@ krilla = { workspace = true, optional = true }
 krilla-svg = { workspace = true, optional = true }
 usvg = { workspace = true, optional = true }
 ses-shapes = { workspace = true }
+ses-wood = { workspace = true }
+ses-calc = { workspace = true }
 ses-view = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }

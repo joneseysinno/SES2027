@@ -64,11 +64,6 @@ pub fn DrawnPanel(
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
     let tops = drawn.as_ref().map(|d| d.tops.clone()).unwrap_or_default();
     let things = drawn.as_ref().map(|d| d.things.clone()).unwrap_or_default();
-    let systems: Vec<ProtoDto> = protos
-        .iter()
-        .filter(|p| !p.draw_by.is_empty())
-        .cloned()
-        .collect();
     let details: Vec<ProtoDto> = protos.iter().filter(|p| p.connection).cloned().collect();
     let next_name = format!("Level {}", levels.len() + 1);
     let junctions = drawn
@@ -121,6 +116,7 @@ pub fn DrawnPanel(
     let propose_api = api.clone();
     let check_api = api.clone();
     let top_check_api = api.clone();
+    let link_api = api.clone();
     let move_api = api.clone();
     // How far a sheet's nudge buttons move it, typed (inches).
     let mut nudge = use_signal(|| "12".to_string());
@@ -281,35 +277,7 @@ pub fn DrawnPanel(
 
             h4 { "Draw" }
             p { class: "dw3-note",
-                "Pick a system, then click in the window: on the face of anything drawn, or on the grid anywhere (Page Up / Page Down raise or lower it). Walls: click each corner, click the last one again (or Enter) to finish. Floors: click the corners and close the outline."
-            }
-            for p in systems {
-                {
-                    let id = p.id.clone();
-                    let outline = p.draw_by == "polygon";
-                    let on = drawing.as_deref() == Some(p.id.as_str());
-                    let how = if outline { "outline" } else { "path" };
-                    let checked = if p.checked { "" } else { " · unchecked" };
-                    rsx! {
-                        div { key: "{p.id}", class: if on { "dw3-part picked" } else { "dw3-part" },
-                            div { class: "dw3-head",
-                                strong { "{p.name}" }
-                                button { class: "dw-chip",
-                                    title: "Draw it by {how} on a face or the grid",
-                                    onclick: move |_| on_tool.call((id.clone(), outline)),
-                                    if on { "Drawing…" } else { "Draw" }
-                                }
-                            }
-                            div { class: "dw3-note", "{p.id} · by {how}{checked}" }
-                            for v in p.values.iter().take(6) {
-                                div { class: "dw3-row", key: "{v.name}",
-                                    span { "{v.name}" }
-                                    span { "{v.text}" }
-                                }
-                            }
-                        }
-                    }
-                }
+                "Draft from the toolbar at the top: Wall, Beam, Column, Floor, Roof, Footing. Each starts as a see-through box at the office's default size, with no system yet. Click on the top of anything drawn, or on the grid anywhere (Page Up / Page Down raise or lower it). Where it lands, it is linked: a beam on two walls bears on both, and its end follows the far wall."
             }
 
             h4 { "From drawing sets" }
@@ -422,6 +390,59 @@ pub fn DrawnPanel(
                                 }
                             },
                             "{label}"
+                        }
+                    }
+                }
+            }
+            // What the picked thing is linked to (ADR 0110).
+            if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c).cloned()).filter(|t| !t.links.is_empty()) {
+                div { class: "dw3-part",
+                    div { class: "dw3-head", strong { "Links of {t.name}" } }
+                    for l in t.links.iter() {
+                        div { class: "dw3-row", key: "{l.meaning}{l.to}{l.own}",
+                            span { "{l.word}" }
+                            span { "{l.to_name}" }
+                        }
+                    }
+                }
+            }
+            // Link the same system to the other generic things of its kind
+            // at once (ADR 0110).
+            if let Some(t) = chosen().and_then(|c| things.iter().find(|t| t.id == c).cloned())
+                && let Some(proto) = t.proto.clone().filter(|p| !p.starts_with("generic/"))
+            {
+                {
+                    let same: Vec<String> = things
+                        .iter()
+                        .filter(|o| o.kind == t.kind && o.proto.as_deref().is_some_and(|p| p.starts_with("generic/")))
+                        .map(|o| o.id.clone())
+                        .collect();
+                    let n = same.len();
+                    let api = link_api.clone();
+                    let project = project_id.clone();
+                    rsx! {
+                        if n > 0 {
+                            div { class: "dw3-row",
+                                button { class: "dw-chip",
+                                    title: "Link this system to every generic one of the same kind; where each is drawn and its links stay",
+                                    disabled: action.busy(),
+                                    onclick: move |_| {
+                                        let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                        let api = api.clone();
+                                        let same = same.clone();
+                                        let proto = proto.clone();
+                                        action.run(async move {
+                                            let mut rev = revision;
+                                            for id in same {
+                                                rev = client::change_thing_proto(&api, pid, &id, &suite_draft::dto::ChangeProtoRequest { revision: rev, proto: proto.clone() }).await?.revision;
+                                            }
+                                            on_changed.call(());
+                                            Ok(())
+                                        });
+                                    },
+                                    "Same system for the other {n} generic"
+                                }
+                            }
                         }
                     }
                 }

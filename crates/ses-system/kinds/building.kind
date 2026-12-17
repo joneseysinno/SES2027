@@ -321,6 +321,17 @@ kind system/beam
   face front
   face back
 
+kind system/column
+  name Column
+  level system
+  is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
+
 kind system/post-line
   name Post line
   level system
