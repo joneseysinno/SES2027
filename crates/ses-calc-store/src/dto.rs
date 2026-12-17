@@ -504,3 +504,12 @@ pub struct ScheduleGroupDto {
 pub struct ScheduleDto {
     pub groups: Vec<ScheduleGroupDto>,
 }
+
+/// A calc's page as a bigraph (ADR 0100), and every formula on it
+/// computed again (the dual run). Derived on read; never stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageDto {
+    pub calc: NodeRef,
+    pub page: ses_calc::page::Page,
+    pub checks: Vec<ses_codes::page_check::Agreement>,
+}

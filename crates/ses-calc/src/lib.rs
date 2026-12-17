@@ -27,6 +27,8 @@
 //! * [`fbd`]: free body diagrams as data (nodes, members, actions), drawn
 //!   one way on every sheet, with equilibrium and V/M diagrams.
 //! * [`work`]: worked steps in one shape, and where an input is used.
+//! * [`page`]: the page as a bigraph (pods, values, compute nodes) that the
+//!   node editor opens (ADR 0100).
 //!
 //! See `docs/architecture/calculations.md`.
 
@@ -36,6 +38,7 @@ pub mod golden;
 pub mod loads;
 mod method;
 mod outcome;
+pub mod page;
 mod port;
 mod registry;
 pub mod schema;

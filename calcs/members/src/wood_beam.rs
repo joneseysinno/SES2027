@@ -8,6 +8,7 @@
 //! role is `checked-by wood.beam`).
 
 mod describe;
+pub mod page;
 mod work;
 
 pub use describe::{GOVERNING, diagrams, elevation, free_body, schema, section, views};
@@ -137,6 +138,11 @@ impl Method for WoodBeamCalc {
     /// Every step with the picture it works from (ADR 0078).
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
         work::work(input, outcome)
+    }
+
+    /// The page as a bigraph for the node editor (ADR 0100).
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
     }
 
     /// Picking an SCL product sets its usual ply: PSL is one 3.5 in ply,

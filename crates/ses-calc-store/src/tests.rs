@@ -67,6 +67,22 @@ impl Method for Scale {
             .governing(vec![ses_calc::Governing::ratio("Y", y / 100.0)])
             .passes(y <= 100.0))
     }
+    /// A page with one formula, so the node editor can look inside.
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        use ses_calc::page::{Compute, Page};
+        let key = if self.major == 1 { "a" } else { "x" };
+        let x = input.get(key)?.as_f64()?;
+        let y = outcome.result.get("y")?.as_f64()?;
+        let factor = if self.major == 1 { 2.0 } else { 3.0 };
+        let mut p = Page::new("test.scale");
+        p.pod("all", "Everything");
+        p.input("all", "x", "x", "x", x, "").input("all", "factor", "k", "factor", factor, "");
+        p.worked("all", "offset", "c", "criteria offset", y - x * factor, "");
+        p.compute(Compute::sealed("criteria", "Criteria offset", "all", &["offset"], &[], "Read from the project's criteria."));
+        p.worked("all", "y", "y", "y", y, "");
+        p.compute(Compute::formula("y", "Scale and offset", "all", "y", &["x", "factor", "offset"], "x*factor + offset"));
+        Some(p)
+    }
     fn choice_fields(&self) -> &'static [&'static str] {
         if self.major == 1 { &["/a"] } else { &["/x"] }
     }
@@ -1976,4 +1992,36 @@ fn tries_are_shared_family_nodes_in_order() {
     store.delete(&eng, a.id).unwrap();
     assert!(w.graph.get(&crate::store::tries_node_for_tests(a.id)).unwrap().is_none());
     assert_eq!(w.graph.edges_at(&lvl_node, Some(kinds::SIZE_TRIES)).unwrap().len(), 1);
+}
+
+#[test]
+fn a_calc_opens_into_its_page_in_the_node_editor() {
+    use ses_ports::describe::GraphSource;
+    let w = World::new();
+    let store = w.store(2);
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    w.set_criteria(project, 5.0, 1);
+    let calc = store.create(&eng, project, new(json!({ "x": 4.0 }))).unwrap();
+    let page = store.page(&eng, calc.id).unwrap().expect("the toy method has a page");
+    assert!(page.page.problems().is_empty(), "{:?}", page.page.problems());
+    assert_eq!(page.checks.len(), 1);
+    assert!(page.checks[0].agrees, "{:?}", page.checks[0]);
+    // Inside the calc's card: one pod, nested in the calc; values and the
+    // compute node nested in the pod; wires feed and make.
+    let part = store.inside(&eng, project, calc.id).unwrap().expect("a part");
+    let pod = crate::view::page_item(calc.id, "pod", "all");
+    assert!(part.nests.contains(&(pod, calc.id)));
+    let y = crate::view::page_item(calc.id, "value", "y");
+    assert!(part.nests.contains(&(y, pod)));
+    assert_eq!(part.nodes[&y].title, "y = 17");
+    let node = crate::view::page_item(calc.id, "compute", "y");
+    assert_eq!(part.nodes[&node].badge.as_ref().unwrap().text, "Formula checks");
+    assert_eq!(part.links.iter().filter(|e| e.kind == kinds::PAGE_FEEDS).count(), 3);
+    assert!(part.links.iter().any(|e| e.kind == kinds::PAGE_MAKES && e.role("value") == Some(y)));
+    // Same ids every time, so pinned cards stay put.
+    assert_eq!(store.inside(&eng, project, calc.id).unwrap().unwrap(), part);
+    // Someone outside the project sees nothing.
+    let other = w.person(&[Role::Engineer]);
+    assert!(store.page(&other, calc.id).is_err());
 }

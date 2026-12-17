@@ -111,7 +111,19 @@ impl GraphHub {
             match s.part(p, project) {
                 Ok(part) => {
                     follow.extend(s.follow(project, &part));
+                    // What is inside the card looked into and the open
+                    // cards, built only for those (ADR 0100).
+                    let mut look: Vec<NodeRef> = req.scope.into_iter().collect();
+                    look.extend(req.open.iter().copied());
+                    look.retain(|n| part.nodes.contains_key(n));
                     parts.push(part);
+                    for n in look {
+                        match s.inside(p, project, n) {
+                            Ok(Some(inner)) => parts.push(inner),
+                            Ok(None) => {}
+                            Err(e) => missing.push(format!("{} inside {n}: {e}", s.suite())),
+                        }
+                    }
                 }
                 Err(e) => {
                     missing.push(format!("{}: {e}", s.suite()));

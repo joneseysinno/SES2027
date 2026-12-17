@@ -6143,6 +6143,7 @@ dependencies = [
  "ses-check",
  "ses-criteria",
  "ses-framing",
+ "ses-graph-ui",
  "ses-plan-read",
  "ses-ports",
  "ses-report",

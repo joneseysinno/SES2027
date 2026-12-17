@@ -17,6 +17,7 @@ ses-check = { workspace = true }
 ses-report = { workspace = true }
 ses-book = { workspace = true }
 ses-calc-store = { workspace = true, features = ["client"] }
+ses-graph-ui = { workspace = true }
 calc-crane-pad = { workspace = true }
 calc-members = { workspace = true }
 calc-retaining-wall = { workspace = true }

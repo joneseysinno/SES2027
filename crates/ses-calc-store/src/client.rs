@@ -33,6 +33,11 @@ pub fn history(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/history")
 }
 
+/// The calc's page as a bigraph (ADR 0100).
+pub fn page(id: impl Display) -> String {
+    format!("{BASE}/nodes/{id}/page")
+}
+
 pub fn upgrade(id: impl Display) -> String {
     format!("{BASE}/nodes/{id}/upgrade")
 }

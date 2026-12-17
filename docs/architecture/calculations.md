@@ -239,6 +239,24 @@ method defines it (`ses_wood::beam::SizeTry`). The wood beam follows the
 lightest passing section until the engineer keeps one (`kept`). See
 [ADR 0080](../decisions/0080-wood-beam-sizing-first.md).
 
+## The page as a bigraph (ADR 0100)
+
+`Method::page` describes a run's page for the node editor:
+`ses_calc::page::Page` holds pods, values and compute nodes. A compute
+node reads values and makes values (a functional hyperedge, also a node).
+Give it the formula (`Compute::formula`, in the code library's grammar,
+value ids as variables) whenever it is one formula, and
+`.implements(CodeRef)` when it *is* a library equation; otherwise
+`Compute::sealed` with a sentence saying what it does. Use the code
+library's symbol names as value ids where it has one.
+
+`ses-calcs/src/pages.rs` checks every golden case: the page is well formed
+(`Page::problems`) and every formula and library equation gives the page's
+number again within 0.1 % (`ses_codes::page_check`). A method that
+describes its page comes off that file's `NOT_YET` list. The node editor
+opens a calc into its page (`GraphSource::inside`; Open graph on the calc
+strip); `GET /api/calc/nodes/{id}/page` returns it with the checks.
+
 ## Showing calcs in a suite
 
 Use `/api/calc` (`ses_calc_store::client`) or, in analysis, its own

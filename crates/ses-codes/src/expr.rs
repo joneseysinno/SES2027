@@ -115,6 +115,13 @@ pub fn is_name(s: &str) -> bool {
 }
 
 impl Expr {
+    /// The variables it reads (not `pi`), sorted.
+    pub fn names(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        self.vars(&mut out);
+        out
+    }
+
     fn vars(&self, out: &mut BTreeSet<String>) {
         match self {
             Expr::Num(_) => {}
