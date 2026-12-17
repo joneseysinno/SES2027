@@ -22,13 +22,15 @@ mod scan;
 mod sections;
 mod thing_panel;
 mod tree;
+mod view;
 mod window;
 
 pub use building::BuildingSheets;
-pub use drafting::ProjectDraftingPage;
+pub use drafting::{ProjectDraftingPage, ProjectDraftingViewPage};
 pub use node_editor::{NodeEditor, NodeEditorWindow};
 pub use scan::ScanDrawings;
 pub use tree::DraftTree;
+pub use view::{DraftView, view_path};
 pub use window::DraftWindow;
 
 /// The WebGL field view and the section painter, loaded once per window.
