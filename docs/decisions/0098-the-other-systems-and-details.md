@@ -1,4 +1,4 @@
-# 0097 The other systems and their details, as prototypes
+# 0098 The other systems and their details, as prototypes
 
 Status: Proposed 2026-12-17 (Phase 4 of the plan "Build systems and
 details in the graph"; follows ADR 0083-0096).

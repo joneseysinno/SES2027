@@ -124,7 +124,7 @@ pub fn axis_of(word: &str) -> Option<usize> {
 pub const MAX_MEMBERS: usize = 2000;
 
 /// The names a generator's formulas may use for the host's own sizes, in
-/// inches, besides the thing's values (ADR 0097): its x, y and z.
+/// inches, besides the thing's values (ADR 0098): its x, y and z.
 pub const HOST_SIZES: [&str; 3] = ["host_length", "host_width", "host_height"];
 
 fn number_of(text: &str, values: &[ValueOf], host: [Length; 3]) -> Result<f64, String> {
@@ -285,7 +285,7 @@ pub fn generate(
                 let thick = if ax == 0 { w } else { d.min(w) };
                 // A row that starts outside the host (a negative `at`, a
                 // wider piece centred under a narrower one) ends as far
-                // outside its far end (ADR 0097).
+                // outside its far end (ADR 0098).
                 let over = start[ax].quanta().min(0);
                 let last = Length::from_quanta((total.quanta() - thick.quanta() - over).max(over));
                 let mut k = 0;

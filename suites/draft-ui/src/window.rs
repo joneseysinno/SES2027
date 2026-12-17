@@ -16,7 +16,10 @@ use std::time::Duration;
 use dioxus::document;
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
-use ses_ui::{DocSpec, DocStore, Stored, use_action, use_api, use_doc, use_doc_store, use_get};
+use ses_ui::{
+    DocSpec, DocStore, Ribbon, RibbonButton, RibbonGroup, Stored, use_action, use_api, use_doc,
+    use_doc_store, use_get,
+};
 use ses_view::make::Made;
 use suite_draft::client;
 use suite_draft::design::Design;
@@ -28,6 +31,7 @@ use suite_draft::dto::{
 use crate::design_panel::DesignPanel;
 use crate::drawn_panel::DrawnPanel;
 use crate::node_card::{CARD_CSS, Context, NodeCard};
+use crate::view::{DraftView, view_path};
 
 const CANVAS: &str = "ses-wgpu-canvas";
 const LABELS: &str = "ses-wgpu-labels";
@@ -74,6 +78,27 @@ enum Status {
     Running,
     Failed(String),
 }
+
+impl Source {
+    fn of(view: DraftView) -> Self {
+        match view {
+            DraftView::Model => Source::Drawn,
+            DraftView::Set(id) => Source::Takeoff(id),
+            DraftView::Design(id) => Source::Design(id),
+            DraftView::AssemblyIn3d(id) => Source::Assembly(id),
+            _ => Source::Building,
+        }
+    }
+}
+
+/// Keys the window already knows, offered as view commands.
+const VIEW_KEYS: [(&str, &str); 5] = [
+    ("f", "Fit all (F)"),
+    ("t", "Top (T)"),
+    ("g", "Grid (G)"),
+    ("o", "Ortho (O)"),
+    ("u", "Units (U)"),
+];
 
 /// What the window shows.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -131,14 +156,19 @@ fn win_js(call: &str) -> String {
 }
 
 #[component]
-pub fn DraftWindow(project: ReadSignal<String>) -> Element {
+pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> Element {
     let api = use_api();
     let api_base = api.base_url();
     let draw_api_root = api.clone();
     let store = use_doc_store();
     let mut status = use_signal(|| Status::Loading);
     let mut started = use_signal(|| false);
-    let mut source = use_signal(|| Source::Building);
+    // What is shown comes from the path (the project tree picks it); the
+    // signal follows the path on each render (AGENTS.md rule 15).
+    let mut source = use_signal(|| Source::of(view()));
+    if *source.peek() != Source::of(view()) {
+        source.set(Source::of(view()));
+    }
     let mut tool = use_signal(|| "look".to_string());
     let mut shape = use_signal(|| "W12x26".to_string());
     let mut said = use_signal(String::new);
@@ -166,8 +196,25 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
     let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
+    // Whether the open thing is this project's: `None` while its list
+    // loads. A path naming another project's thing shows nothing of it.
+    let belongs = move |src: Source| -> Option<bool> {
+        fn has<T>(r: &Option<Result<Vec<T>, ses_ports::client::ApiError>>, f: impl Fn(&T) -> bool) -> Option<bool> {
+            match r {
+                Some(Ok(l)) => Some(l.iter().any(f)),
+                Some(Err(_)) => Some(false),
+                None => None,
+            }
+        }
+        match src {
+            Source::Assembly(id) => has(&assemblies.read(), |a| a.id == id),
+            Source::Takeoff(id) => has(&takeoffs.read(), |t| t.id == id),
+            Source::Design(id) => has(&designs.read(), |d| d.id == id),
+            Source::Building | Source::Drawn => Some(true),
+        }
+    };
     let design_id = match source() {
-        Source::Design(id) => Some(id),
+        Source::Design(id) if belongs(Source::Design(id)) == Some(true) => Some(id),
         _ => None,
     };
     let doc = use_doc(design_id.map(suite_draft::keys::design), move || {
@@ -183,6 +230,16 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         if matches!(src, Source::Design(_)) {
             return;
         }
+        if belongs(src) != Some(true) {
+            return;
+        }
+        if running && matches!(&*scene.read(), Some(Err(_))) {
+            // Nothing to show for this view: clear what was drawn before.
+            let empty = serde_json::to_string(&ses_view::Scene::default()).unwrap_or_default();
+            let lit = serde_json::to_string(&empty).unwrap_or_else(|_| "\"{}\"".into());
+            document::eval(&win_js(&format!("set_scene({lit})")));
+            sent.set(None);
+        }
         if let (true, Some(Ok(v))) = (running, &*scene.read()) {
             let text = serde_json::to_string(v).unwrap_or_default();
             let lit = serde_json::to_string(&text).unwrap_or_else(|_| "\"{}\"".into());
@@ -195,6 +252,12 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             {
                 let lit = serde_json::to_string(&l).unwrap_or_default();
                 document::eval(&win_js(&format!("hook({lit})")));
+            }
+            if matches!(src, Source::Takeoff(_)) && *sent.peek() != Some(src) {
+                // A drawing set reads as its nesting: storeys hold walls,
+                // walls their openings.
+                document::eval(&win_js("set_nodes_view(true)"));
+                nodes_on.set(true);
             }
             sent.set(Some(src));
         }
@@ -296,18 +359,6 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         }
     });
 
-    let list: Vec<AssemblySummary> = match &*assemblies.read() {
-        Some(Ok(a)) => a.clone(),
-        _ => Vec::new(),
-    };
-    let takeoff_list: Vec<suite_draft::scan::ScanSummary> = match &*takeoffs.read() {
-        Some(Ok(a)) => a.iter().filter(|s| s.built).cloned().collect(),
-        _ => Vec::new(),
-    };
-    let design_list: Vec<DesignSummary> = match &*designs.read() {
-        Some(Ok(a)) => a.clone(),
-        _ => Vec::new(),
-    };
     let notes: Vec<String> = match (source(), &*scene.read()) {
         (Source::Design(_), _) => Vec::new(),
         (_, Some(Ok(v))) => v["notes"]
@@ -328,7 +379,7 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         ));
     });
 
-    let start_design = move |_| {
+    let start_design = move |_: ()| {
         let name = new_name.peek().trim().to_string();
         let Ok(pid) = project.peek().parse::<NodeRef>() else {
             return;
@@ -346,7 +397,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
             .await?;
             new_name.set(String::new());
             designs.restart();
-            source.set(Source::Design(d.id));
+            // The new design is opened from its path, like any other.
+            navigator().push(view_path(&project.peek(), DraftView::Design(d.id)));
             Ok(())
         });
     };
@@ -361,62 +413,84 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
     rsx! {
         style { {WINDOW_CSS} }
         style { {CARD_CSS} }
-        div { class: "dw3-src",
-            button {
-                class: if source() == Source::Building { "dw-chip on" } else { "dw-chip" },
-                onclick: move |_| source.set(Source::Building),
-                "Building"
+        Ribbon {
+            RibbonGroup { label: "Design",
+                ses_ui::EngineerInput { compact: true, placeholder: "New design name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
+                RibbonButton { label: "+ New design".to_string(), disabled: action.busy(), onclick: start_design }
             }
-            button {
-                class: if source() == Source::Drawn { "dw-chip on" } else { "dw-chip" },
-                title: "Draw walls and floors from the library on levels; each shows its studs, plates and joists",
-                onclick: move |_| source.set(Source::Drawn),
-                "⬚ Model"
-            }
-            for a in list {
-                button { key: "{a.id}",
-                    class: if source() == Source::Assembly(a.id) { "dw-chip on" } else { "dw-chip" },
-                    onclick: move |_| source.set(Source::Assembly(a.id)),
-                    "{a.name}"
+            RibbonGroup { label: "Tools",
+                for (name, label, key) in TOOLS {
+                    RibbonButton {
+                        key: "{name}",
+                        label: format!("{label} ({key})"),
+                        active: tool() == name,
+                        disabled: !running || !(is_design || name == "look"),
+                        onclick: move |_| {
+                            document::eval(&win_js(&format!("set_tool('{name}')")));
+                            tool.set(name.to_string());
+                        },
+                    }
+                }
+                if tool() == "member" {
+                    {
+                        let known = ses_shapes::find(&shape()).is_some();
+                        let hints = ses_shapes::suggest(&shape(), 40);
+                        rsx! {
+                            ses_ui::EngineerInput { compact: true, class: "dw3-shape", list: ("dw3-shapes").to_string(), text: format!("{}", shape), title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" }, style: if known { "" } else { "border-color: #e0605a;" }, on_text: move |__t: String| {
+                                    let v = __t.clone();
+                                    let lit = serde_json::to_string(&v).unwrap_or_default();
+                                    document::eval(&win_js(&format!("set_shape({lit})")));
+                                    shape.set(v);
+                                } }
+                            datalist { id: "dw3-shapes",
+                                for h in hints { option { value: "{h}" } }
+                            }
+                        }
+                    }
                 }
             }
-            for t in takeoff_list {
-                button { key: "{t.id}",
-                    class: if source() == Source::Takeoff(t.id) { "dw-chip on" } else { "dw-chip" },
-                    title: "What the drawing set built: storeys hold their walls, walls their openings (press N to see the nesting)",
+            RibbonGroup { label: "View",
+                RibbonButton {
+                    label: "Nodes (N)".to_string(),
+                    active: nodes_on(),
+                    disabled: !running,
                     onclick: move |_| {
-                        source.set(Source::Takeoff(t.id));
-                        nodes_on.set(true);
-                        document::eval(&win_js("set_nodes_view(true)"));
+                        let on = !nodes_on();
+                        document::eval(&win_js(&format!("set_nodes_view({on})")));
+                        nodes_on.set(on);
                     },
-                    "▦ {t.name}"
+                }
+                for (k, label) in VIEW_KEYS {
+                    RibbonButton {
+                        key: "{k}",
+                        label: label.to_string(),
+                        disabled: !running,
+                        onclick: move |_| { document::eval(&win_js(&format!("key('{k}')"))); },
+                    }
                 }
             }
-            for d in design_list {
-                button { key: "{d.id}",
-                    class: if source() == Source::Design(d.id) { "dw-chip on" } else { "dw-chip" },
-                    title: "A design made from scratch ({d.parts} parts)",
-                    onclick: move |_| source.set(Source::Design(d.id)),
-                    "✎ {d.name}"
-                }
-            }
-            ses_ui::EngineerInput { compact: true, placeholder: "New design name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
-            button { class: "dw-chip", disabled: action.busy(), onclick: start_design, "+ Start a design" }
             if let Some(name) = device() {
-                span { class: "dw3-dev",
-                    "🕹 {name} · speed"
-                    input {
-                        r#type: "range", min: "0.25", max: "4", step: "0.25",
-                        value: "{speed}",
-                        oninput: move |e| speed.set(e.value().parse().unwrap_or(1.0)),
-                    }
-                    "turn"
-                    input {
-                        r#type: "range", min: "0.25", max: "4", step: "0.25",
-                        value: "{turn}",
-                        oninput: move |e| turn.set(e.value().parse().unwrap_or(1.0)),
+                RibbonGroup { label: "3D mouse",
+                    span { class: "dw3-dev",
+                        "🕹 {name} · speed"
+                        input {
+                            r#type: "range", min: "0.25", max: "4", step: "0.25",
+                            value: "{speed}",
+                            oninput: move |e| speed.set(e.value().parse().unwrap_or(1.0)),
+                        }
+                        "turn"
+                        input {
+                            r#type: "range", min: "0.25", max: "4", step: "0.25",
+                            value: "{turn}",
+                            oninput: move |e| turn.set(e.value().parse().unwrap_or(1.0)),
+                        }
                     }
                 }
+            }
+        }
+        div { class: "dw3-src",
+            if belongs(source()) == Some(false) {
+                span { class: "dw3-note", "That is not in this project. Pick something in the project tree." }
             }
             for n in notes {
                 span { class: "dw3-note", "{n}" }
@@ -517,51 +591,6 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                 div { id: STATUS, class: "dw3-status" }
                 if !said().is_empty() {
                     div { class: "dw3-said", "{said}" }
-                }
-                if running {
-                    div { class: "dw3-tools",
-                        button {
-                            class: if nodes_on() { "on" } else { "" },
-                            title: "Show the structure as nodes: each wall, floor, roof and element inside a see-through boundary, with its name and its relationships as wires. Right-click any node for everything it is linked to.",
-                            onclick: move |_| {
-                                let on = !nodes_on();
-                                document::eval(&win_js(&format!("set_nodes_view({on})")));
-                                nodes_on.set(on);
-                            },
-                            "Nodes"
-                            kbd { "N" }
-                        }
-                        for (name, label, key) in TOOLS {
-                            button {
-                                key: "{name}",
-                                class: if tool() == name { "on" } else { "" },
-                                title: if is_design || name == "look" { "" } else { "Start or open a design to draw" },
-                                onclick: move |_| {
-                                    document::eval(&win_js(&format!("set_tool('{name}')")));
-                                    tool.set(name.to_string());
-                                },
-                                "{label}"
-                                kbd { "{key}" }
-                            }
-                        }
-                        if tool() == "member" {
-                            {
-                                let known = ses_shapes::find(&shape()).is_some();
-                                let hints = ses_shapes::suggest(&shape(), 40);
-                                rsx! {
-                                    ses_ui::EngineerInput { compact: true, class: "dw3-shape", list: ("dw3-shapes").to_string(), text: format!("{}", shape), title: if known { "W, HP, S, M, C, MC, L, HSS, Pipe (AISC) or lumber (2x10, 6x6)" } else { "Not a shape SES knows" }, style: if known { "" } else { "border-color: #e0605a;" }, on_text: move |__t: String| {
-                                            let v = __t.clone();
-                                            let lit = serde_json::to_string(&v).unwrap_or_default();
-                                            document::eval(&win_js(&format!("set_shape({lit})")));
-                                            shape.set(v);
-                                        } }
-                                    datalist { id: "dw3-shapes",
-                                        for h in hints { option { value: "{h}" } }
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
                 div { class: "dw3-keys",
                     "middle-drag orbit · shift+middle or right-drag pan · wheel zoom"

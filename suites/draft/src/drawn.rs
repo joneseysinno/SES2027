@@ -169,7 +169,7 @@ pub struct PortFace {
 
 /// A port whose `at` ends `(any contact)` meets whatever touches it, however
 /// small the touch: a beam's seat on a wall is only as long as the wall is
-/// thick (ADR 0097).
+/// thick (ADR 0098).
 pub const ANY_CONTACT: &str = "(any contact)";
 
 /// The faces a port's `at` names, in the body's own frame.
@@ -253,7 +253,7 @@ pub fn touching(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<[f64; 
 pub fn meeting(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<([f64; 3], [f64; 3])> {
     // Of the faces that touch, the longest touch: a floor's side face
     // grazing a wall's face at the floor's corner is a short line, its
-    // front face along the wall a long one (ADR 0097).
+    // front face along the wall a long one (ADR 0098).
     let mut best: Option<(f64, ([f64; 3], [f64; 3]))> = None;
     for (alo, ahi) in &a.boxes {
         for (blo, bhi) in &b.boxes {
@@ -489,7 +489,7 @@ mod tests {
         m.iter().filter(|x| x.maker == maker).collect()
     }
 
-    /// ADR 0097: the ICF wall draws its core between two foam forms, and
+    /// ADR 0098: the ICF wall draws its core between two foam forms, and
     /// its bars sit in the middle of the core both ways.
     #[test]
     fn an_icf_wall_lays_out_its_core_forms_and_bars() {
@@ -517,7 +517,7 @@ mod tests {
         assert_eq!(h[0].body.sizes()[0], inch(240.0));
     }
 
-    /// ADR 0097: the deck's posts stand on the beam line under the beam,
+    /// ADR 0098: the deck's posts stand on the beam line under the beam,
     /// each on a footing centred under it, the last at the far end too.
     #[test]
     fn a_deck_puts_posts_under_its_beam_on_centred_footings() {
@@ -576,7 +576,7 @@ mod tests {
         assert_eq!(m[0].body.sizes(), [inch(180.0), inch(5.125), inch(12.0)]);
     }
 
-    /// ADR 0097: the old hard-coded detail list is in the library as
+    /// ADR 0098: the old hard-coded detail list is in the library as
     /// prototypes, word for word, until Phase 7 retires the list.
     #[test]
     fn every_old_detail_is_a_prototype_in_the_library() {
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(count, ses_framing::DETAILS.len());
     }
 
-    /// ADR 0097: each old building type that a drawn system now covers
+    /// ADR 0098: each old building type that a drawn system now covers
     /// has its checked roles in that system's prototype; the rest wait
     /// for systems of their own.
     #[test]

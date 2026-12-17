@@ -244,7 +244,7 @@ impl DraftService {
         }
         // The details that fit two port kinds, worked out once per pair
         // of kinds: every port pair asks, and the library is resolved
-        // whole for each answer (ADR 0097).
+        // whole for each answer (ADR 0098).
         let mut fits: BTreeMap<(String, String), Vec<(ProtoRef, String, String)>> = BTreeMap::new();
         let mut out = Vec::new();
         for (i, (an, af)) in faces.iter().enumerate() {
@@ -317,7 +317,7 @@ impl DraftService {
                 // made for name the junction; the rest are the same meeting.
                 // Where only the general details fit (a corner, where one
                 // wall's end meets the next one's start and face), the
-                // first pair of ports names it (ADR 0097).
+                // first pair of ports names it (ADR 0098).
                 let any_specific = pair.iter().any(|(s, _)| *s);
                 out.extend(
                     pair.into_iter()

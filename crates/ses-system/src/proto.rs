@@ -143,7 +143,7 @@ pub struct Generator {
     pub flat: bool,
     /// Where the first member starts, off the host's origin: an axis word
     /// and a value or formula (`at up plate`, `at up height - 2 * plate`),
-    /// several joined by `;` (one per axis, ADR 0097). Empty: at the
+    /// several joined by `;` (one per axis, ADR 0098). Empty: at the
     /// origin.
     #[serde(default)]
     pub at: String,
@@ -153,7 +153,7 @@ pub struct Generator {
     pub length: String,
     /// The member's own cross-section as two values or formulas, width by
     /// depth (`section core by height`), for a member no catalog size
-    /// names. Empty: from `size` (ADR 0097).
+    /// names. Empty: from `size` (ADR 0098).
     #[serde(default)]
     pub section: String,
 }

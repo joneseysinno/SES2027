@@ -13,7 +13,7 @@
 #
 # A generator may say `flat` (the section lies on its wide face), `at
 # <axis> <value>` (where the first member starts) and `length <value>`
-# (each member's own length) (ADR 0086). Since ADR 0097 it may say `at`
+# (each member's own length) (ADR 0086). Since ADR 0098 it may say `at`
 # once per axis, give its own `section <width> by <depth>`, and its
 # formulas may use the host's sizes: host_length, host_width,
 # host_height. A port whose `at` ends `(any contact)` meets whatever
@@ -172,7 +172,7 @@ proto floor/wood-diaphragm
     checked-by wood_diaphragm
   note Floor sheathing: 23/32" plywood, glued and nailed, 10d common @ 6" o.c. at panel edges, 12" o.c. in the field.
 
-# ---- more systems (ADR 0097) ----------------------------------------------
+# ---- more systems (ADR 0098) ----------------------------------------------
 
 proto wall/icf-6
   name Wall, 6" ICF (special reinforced concrete)
@@ -494,7 +494,7 @@ proto connection/floor-to-wall-top-ltp4
   source Office variation
   param clip LTP4
 
-# ---- more details (ADR 0097) ------------------------------------------------
+# ---- more details (ADR 0098) ------------------------------------------------
 # Each joins two ports by kind; the drafting window offers it wherever two
 # drawn things meet at ports of those kinds. Checks for the details that
 # have none yet come with Phase 5; until then the engineer checks them.

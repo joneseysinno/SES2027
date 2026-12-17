@@ -2556,7 +2556,7 @@ fn the_prototype_people_chose_for_finds_is_proposed_next_time() {
     assert!(d2.notes.iter().any(|n| n.contains("as before")), "{:?}", d2.notes);
 }
 
-/// ADR 0097: the Phase 4 systems drawn side by side, each pair meeting at
+/// ADR 0098: the Phase 4 systems drawn side by side, each pair meeting at
 /// ports of its materials, offer the details made for them and not the
 /// wood-to-wood one.
 #[test]

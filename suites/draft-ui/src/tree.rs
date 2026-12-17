@@ -1,13 +1,20 @@
-//! The Drafting department's branch of the project tree.
+//! The Drafting department's branch of the project tree: the department's
+//! navigation (aj 2026-12-17: "the tree should be our navigation with parts
+//! and models, systems etc, not the top bar"). Every leaf is one of this
+//! project's own things, read from the project's lists on the server, so
+//! nothing from another project shows here.
 
 use dioxus::prelude::*;
 use ses_ui::{TreeEmpty, TreeGroup, TreeLeaf, project_path, use_get};
 use suite_draft::client;
-use suite_draft::dto::{AssemblySummary, TreeDto};
+use suite_draft::dto::{AssemblySummary, DesignSummary, TreeDto};
+use suite_draft::scan::ScanSummary;
+
+use crate::view::{DraftView, view_path};
 
 #[component]
 pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> Element {
-    let list = use_get::<Vec<AssemblySummary>>(move || {
+    let assemblies = use_get::<Vec<AssemblySummary>>(move || {
         let _ = current();
         client::assemblies(project())
     });
@@ -15,33 +22,92 @@ pub fn DraftTree(project: ReadSignal<String>, current: ReadSignal<String>) -> El
         let _ = current();
         client::tree_path(project())
     });
-    let base = project_path(&project(), "drafting");
+    let designs = use_get::<Vec<DesignSummary>>(move || {
+        let _ = current();
+        client::designs(project())
+    });
+    let sets = use_get::<Vec<ScanSummary>>(move || {
+        let _ = current();
+        client::scans(project())
+    });
+    let p = project();
+    let base = project_path(&p, "drafting");
     let here = current();
+    // The drafting home is the sheets screen under either path.
+    let here_sheets = if here == view_path(&p, DraftView::Sheets) {
+        base.clone()
+    } else {
+        here.clone()
+    };
+    let to = |v: DraftView| view_path(&p, v);
+
     rsx! {
-        TreeLeaf { to: base.clone(), label: "Drafting".to_string(), current: here.clone() }
         TreeGroup { label: "Building" }
         // Where the building's shape is entered (ADR 0047): roof, walls,
         // floors and foundation as connected parts.
-        TreeLeaf { to: format!("{base}/parts"), label: "Building parts".to_string(), depth: 1, current: here.clone() }
+        TreeLeaf { to: format!("{base}/parts"), label: "Parts".to_string(), depth: 1, current: here.clone() }
         match &*building.read() {
-            Some(Ok(t)) if t.building.is_none() => rsx! { TreeEmpty { message: "No building drawn yet" } },
-            Some(Ok(t)) => rsx! {
-                TreeLeaf { to: base.clone(), label: format!("Sheets ({} framing nodes)", t.tree.nodes.len()), depth: 1, current: String::new() }
+            Some(Ok(t)) if t.building.is_none() => rsx! {
+                TreeLeaf { to: base.clone(), label: "Sheets".to_string(), depth: 1, current: here_sheets.clone() }
             },
-            Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load the building" } },
-            None => rsx! { TreeEmpty { message: "Loading…" } },
+            Some(Ok(t)) => rsx! {
+                TreeLeaf { to: base.clone(), label: format!("Sheets ({} framing nodes)", t.tree.nodes.len()), depth: 1, current: here_sheets.clone() }
+            },
+            _ => rsx! {
+                TreeLeaf { to: base.clone(), label: "Sheets".to_string(), depth: 1, current: here_sheets.clone() }
+            },
         }
+
+        TreeGroup { label: "Models (3D)" }
+        TreeLeaf { to: to(DraftView::Building), label: "Building".to_string(), depth: 1, current: here.clone() }
+        TreeLeaf { to: to(DraftView::Model), label: "Drawn model (systems)".to_string(), depth: 1, current: here.clone() }
+        match &*designs.read() {
+            Some(Ok(l)) => rsx! {
+                for d in l.iter() {
+                    TreeLeaf {
+                        key: "{d.id}",
+                        to: to(DraftView::Design(d.id)),
+                        label: format!("{} ({} parts)", d.name, d.parts),
+                        depth: 1,
+                        current: here.clone(),
+                    }
+                }
+            },
+            Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load designs" } },
+            None => rsx! {},
+        }
+
+        TreeGroup { label: "Drawing sets" }
+        TreeLeaf { to: to(DraftView::Read), label: "Read a PDF set".to_string(), depth: 1, current: here.clone() }
+        match &*sets.read() {
+            Some(Ok(l)) => rsx! {
+                for s in l.iter().filter(|s| s.built) {
+                    TreeLeaf {
+                        key: "{s.id}",
+                        to: to(DraftView::Set(s.id)),
+                        label: s.name.clone(),
+                        depth: 1,
+                        current: here.clone(),
+                    }
+                }
+            },
+            Some(Err(_)) => rsx! { TreeEmpty { message: "Could not load drawing sets" } },
+            None => rsx! {},
+        }
+
         TreeGroup { label: "Field assemblies" }
-        match &*list.read() {
-            Some(Ok(l)) if l.is_empty() => rsx! { TreeEmpty { message: "None yet" } },
+        match &*assemblies.read() {
+            Some(Ok(l)) if l.is_empty() => rsx! {
+                TreeLeaf { to: to(DraftView::Assemblies), label: "Start one".to_string(), depth: 1, current: here.clone() }
+            },
             Some(Ok(l)) => rsx! {
                 for a in l.iter() {
                     TreeLeaf {
                         key: "{a.id}",
-                        to: base.clone(),
+                        to: to(DraftView::Assembly(a.id)),
                         label: format!("{} ({} parts)", a.name, a.parts),
                         depth: 1,
-                        current: String::new(),
+                        current: here.clone(),
                     }
                 }
             },

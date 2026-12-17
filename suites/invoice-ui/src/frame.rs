@@ -26,6 +26,15 @@ pub fn BillingFrame(children: Element) -> Element {
     // see the global rates page.
     let show_rate = scope.is_some() || me.can_manage_billing();
 
+    // Inside a project the tree lists the invoices and the rate, so the
+    // top bar carries no links there (aj 2026-12-17).
+    if scope.is_some() {
+        return rsx! {
+            Suite {
+                Stage { {children} }
+            }
+        };
+    }
     rsx! {
         Suite {
             ribbon: rsx! {
