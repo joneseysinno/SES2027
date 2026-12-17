@@ -2555,3 +2555,261 @@ fn the_prototype_people_chose_for_finds_is_proposed_next_time() {
     assert!(protos.iter().all(|p| *p == "wall/wood-2x4-16"), "{protos:?} {:?}", d2.notes);
     assert!(d2.notes.iter().any(|n| n.contains("as before")), "{:?}", d2.notes);
 }
+
+/// ADR 0098: the Phase 4 systems drawn side by side, each pair meeting at
+/// ports of its materials, offer the details made for them and not the
+/// wood-to-wood one.
+#[test]
+fn the_new_systems_offer_the_details_made_for_where_they_meet() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (name, el) in [
+        ("Footings", -10.0),
+        ("Level 1", 0.0),
+        ("Floor", 96.0),
+        ("Level 2", 109.125),
+    ] {
+        d = w
+            .draft
+            .add_level(
+                &dft,
+                project,
+                NewLevel {
+                    revision: d.revision,
+                    name: name.into(),
+                    elevation_in: el,
+                },
+            )
+            .unwrap();
+    }
+    let level = |n: &str| d.levels.iter().find(|l| l.name == n).unwrap().id.clone();
+    let (ftg, l1, fl, l2) = (
+        level("Footings"),
+        level("Level 1"),
+        level("Floor"),
+        level("Level 2"),
+    );
+    let mut rev = d.revision;
+    let mut draw = |proto: &str, level: &str, outline: bool, points: Vec<[f64; 2]>| {
+        let d = w
+            .draft
+            .draw(
+                &dft,
+                project,
+                DrawRequest {
+                    revision: rev,
+                    proto: proto.into(),
+                    level: level.into(),
+                    outline,
+                    points,
+                    plane: None,
+                },
+            )
+            .unwrap_or_else(|e| panic!("{proto}: {e:?}"));
+        rev = d.revision;
+        d
+    };
+    // An ICF wall on a footing, a wood floor hung off its inside face.
+    draw(
+        "footing/strip-20x10",
+        &ftg,
+        false,
+        vec![[-12.0, -4.375], [300.0, -4.375]],
+    );
+    draw("wall/icf-6", &l1, false, vec![[0.0, 0.0], [288.0, 0.0]]);
+    draw(
+        "floor/wood-diaphragm",
+        &fl,
+        true,
+        vec![[0.0, 11.25], [288.0, 11.25], [288.0, 203.25], [0.0, 203.25]],
+    );
+    // A second ICF wall with a slab on its top.
+    draw("wall/icf-6", &l1, false, vec![[400.0, 0.0], [688.0, 0.0]]);
+    draw(
+        "floor/concrete-slab-6",
+        &l2,
+        true,
+        vec![[400.0, 0.0], [688.0, 0.0], [688.0, 120.0], [400.0, 120.0]],
+    );
+    // A beam across a wood wall's top.
+    draw(
+        "wall/wood-2x6-16",
+        &l1,
+        false,
+        vec![[800.0, 0.0], [1000.0, 0.0]],
+    );
+    draw(
+        "beam/lvl-2-1.75x11.875",
+        &l2,
+        false,
+        vec![[900.0, -24.0], [900.0, 96.0]],
+    );
+    // A deck on a wood wall's outside face, the wall on a footing.
+    draw(
+        "footing/strip-20x10",
+        &ftg,
+        false,
+        vec![[1188.0, -7.25], [1452.0, -7.25]],
+    );
+    draw(
+        "wall/wood-2x6-16",
+        &l1,
+        false,
+        vec![[1200.0, 0.0], [1440.0, 0.0]],
+    );
+    let d = draw(
+        "deck/wood-2x10-16",
+        &fl,
+        true,
+        vec![
+            [1200.0, 5.5],
+            [1440.0, 5.5],
+            [1440.0, 149.5],
+            [1200.0, 149.5],
+        ],
+    );
+
+    let proto_of = |id: &str| {
+        d.things
+            .iter()
+            .find(|t| t.id == id)
+            .and_then(|t| t.proto.clone())
+            .unwrap_or_default()
+    };
+    let met = |a: &str, b: &str| -> Vec<&JunctionDto> {
+        d.junctions
+            .iter()
+            .filter(|j| {
+                let (pa, pb) = (proto_of(&j.a), proto_of(&j.b));
+                (pa == a && pb == b) || (pa == b && pb == a)
+            })
+            .collect()
+    };
+    let offers = |j: &JunctionDto| {
+        j.details
+            .iter()
+            .map(|x| x.proto.clone())
+            .collect::<Vec<_>>()
+    };
+    let expect = |a: &str, b: &str, detail: &str| {
+        let js = met(a, b);
+        assert!(
+            !js.is_empty(),
+            "{a} and {b} do not meet: {:#?}",
+            d.junctions
+        );
+        assert!(
+            js.iter().any(|j| offers(j).contains(&detail.to_string())),
+            "{a} + {b}: {:?}",
+            js.iter().map(|j| offers(j)).collect::<Vec<_>>()
+        );
+        for j in &js {
+            assert!(
+                !offers(j).contains(&"connection/floor-to-wall-top".to_string())
+                    || a.starts_with("floor/wood") && b.starts_with("wall/wood")
+            );
+        }
+    };
+    expect(
+        "wall/icf-6",
+        "footing/strip-20x10",
+        "connection/icf-on-footing",
+    );
+    expect(
+        "floor/wood-diaphragm",
+        "wall/icf-6",
+        "connection/floor-to-icf-ledger",
+    );
+    expect(
+        "floor/concrete-slab-6",
+        "wall/icf-6",
+        "connection/slab-on-icf",
+    );
+    expect(
+        "beam/lvl-2-1.75x11.875",
+        "wall/wood-2x6-16",
+        "connection/beam-on-wood-wall",
+    );
+    expect(
+        "deck/wood-2x10-16",
+        "wall/wood-2x6-16",
+        "connection/deck-ledger",
+    );
+    expect(
+        "deck/wood-2x10-16",
+        "wall/wood-2x6-16",
+        "connection/deck-ledger-lateral",
+    );
+    expect(
+        "wall/wood-2x6-16",
+        "footing/strip-20x10",
+        "connection/wall-on-footing-holdowns",
+    );
+    // The ICF wall's check is the special wall's; the deck brings its own
+    // members' checks.
+    let icf = d
+        .things
+        .iter()
+        .find(|t| t.proto.as_deref() == Some("wall/icf-6"))
+        .unwrap();
+    assert!(icf.members > 20, "core, forms and bars: {:?}", icf.flags);
+    let deck = d
+        .things
+        .iter()
+        .find(|t| t.proto.as_deref() == Some("deck/wood-2x10-16"))
+        .unwrap();
+    assert!(deck.flags.is_empty(), "{:?}", deck.flags);
+
+    // Join the ledger and cut its section.
+    let j = met("floor/wood-diaphragm", "wall/icf-6")
+        .into_iter()
+        .find(|j| offers(j).contains(&"connection/floor-to-icf-ledger".to_string()))
+        .unwrap()
+        .clone();
+    let joined = w
+        .draft
+        .connect(
+            &dft,
+            project,
+            ConnectRequest {
+                revision: d.revision,
+                detail: "connection/floor-to-icf-ledger".into(),
+                a: j.a.clone(),
+                a_port: j.a_port.clone(),
+                b: j.b.clone(),
+                b_port: j.b_port.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        joined
+            .junctions
+            .iter()
+            .filter(|x| x.connected.is_some())
+            .count(),
+        1
+    );
+    let q = |j: &JunctionDto| JunctionQuery {
+        a: j.a.clone(),
+        a_port: j.a_port.clone(),
+        b: j.b.clone(),
+        b_port: j.b_port.clone(),
+    };
+    let s = w.draft.section(&dft, project, q(&j)).unwrap();
+    assert_eq!(s.detail.as_deref(), Some("connection/floor-to-icf-ledger"));
+    if let Ok(p) = std::env::var("SES_LEDGER_SVG") {
+        std::fs::write(p, &s.svg).unwrap();
+    }
+    assert!(s.svg.contains("ledger"), "{:?}", s.notes);
+    // A seat no longer than the wall is thick still cuts a section.
+    let seat = met("beam/lvl-2-1.75x11.875", "wall/wood-2x6-16")
+        .into_iter()
+        .find(|j| offers(j).contains(&"connection/beam-on-wood-wall".to_string()))
+        .unwrap()
+        .clone();
+    let s = w.draft.section(&dft, project, q(&seat)).unwrap();
+    assert!(s.cut >= 1, "{} cut", s.cut);
+}

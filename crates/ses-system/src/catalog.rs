@@ -60,7 +60,9 @@ pub fn builtin_types() -> Result<Vec<crate::Type>, String> {
 /// The prototypes shipped with the app (ADR 0083), checked against the
 /// shipped kinds. Each starts unchecked. `ses-system-store` writes them.
 pub fn builtin_protos() -> Result<crate::Protos, String> {
-    let protos = crate::Protos::new(crate::parse_protos(include_str!("../kinds/building.protos"))?)?;
+    let mut list = crate::parse_protos(include_str!("../kinds/building.protos"))?;
+    list.extend(crate::parse_protos(include_str!("../kinds/framing.protos"))?);
+    let protos = crate::Protos::new(list)?;
     protos.check(&builtin()?)?;
     Ok(protos)
 }

@@ -221,6 +221,7 @@ fn items_of(p: &Prototype) -> Vec<Item> {
                 if x.flat { "flat".into() } else { String::new() },
                 x.at.clone(),
                 x.length.clone(),
+                x.section.clone(),
             ],
             vec![(kinds::ITEM_IS, "kind", kind_node(x.kind.as_str()))],
         );
@@ -425,18 +426,31 @@ pub fn save_proto(graph: &dyn Graph, p: &Prototype) -> SesResult<u64> {
 /// Prototype `id` and its version, or `None` when there is none.
 pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototype, u64)>> {
     graph.declare(SPACES)?;
+    let kinds = kind_nodes(graph)?;
+    load_proto_with(graph, id, &kinds)
+}
+
+/// The kind library's kinds by their nodes, for reading many prototypes
+/// with one read of the library.
+fn kind_nodes(graph: &dyn Graph) -> SesResult<BTreeMap<NodeRef, KindRef>> {
+    let library = ses_system::load(graph)?;
+    Ok(library
+        .kinds
+        .iter()
+        .map(|k| (kind_node(k.id.as_str()), k.id.clone()))
+        .collect())
+}
+
+fn load_proto_with(
+    graph: &dyn Graph,
+    id: &ProtoRef,
+    kinds: &BTreeMap<NodeRef, KindRef>,
+) -> SesResult<Option<(Prototype, u64)>> {
     let node = proto_node(id);
     let Some(rec) = graph.get_cbor::<ProtoRec>(&node)? else {
         return Ok(None);
     };
-    let library = ses_system::load(graph)?;
-    let path_of = |n: NodeRef| -> Option<KindRef> {
-        library
-            .kinds
-            .iter()
-            .find(|k| kind_node(k.id.as_str()) == n)
-            .map(|k| k.id.clone())
-    };
+    let path_of = |n: NodeRef| -> Option<KindRef> { kinds.get(&n).cloned() };
     let mut p = Prototype::new(id.clone());
     p.name = rec.name;
     p.level = Level::from_name(&rec.level);
@@ -504,6 +518,7 @@ pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototy
                 flat: r.more.get(3).is_some_and(|f| f == "flat"),
                 at: r.more.get(4).cloned().unwrap_or_default(),
                 length: r.more.get(5).cloned().unwrap_or_default(),
+                section: r.more.get(6).cloned().unwrap_or_default(),
             }),
             USE => {
                 let to = links
@@ -563,10 +578,11 @@ pub fn load_proto(graph: &dyn Graph, id: &ProtoRef) -> SesResult<Option<(Prototy
 /// Every prototype in the graph.
 pub fn load_protos(graph: &dyn Graph) -> SesResult<Protos> {
     graph.declare(SPACES)?;
+    let kinds = kind_nodes(graph)?;
     let mut list = Vec::new();
     for (node, _) in graph.list(spaces::PROTO_DEF)? {
         if let Some(rec) = graph.get_cbor::<ProtoRec>(&node)?
-            && let Some((p, _)) = load_proto(graph, &ProtoRef::new(rec.id))?
+            && let Some((p, _)) = load_proto_with(graph, &ProtoRef::new(rec.id), &kinds)?
         {
             list.push(p);
         }
@@ -580,6 +596,7 @@ pub fn load_protos(graph: &dyn Graph) -> SesResult<Protos> {
 pub fn seed(graph: &dyn Graph) -> SesResult<usize> {
     let shipped = ses_system::builtin_protos().map_err(SesError::Internal)?;
     ses_system::import_seeds(graph)?;
+    graph.declare(SPACES)?;
     let mut n = 0;
     let mut done: BTreeSet<ProtoRef> = BTreeSet::new();
     // Parents before children: repeat until nothing more can be written.

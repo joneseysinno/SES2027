@@ -1,0 +1,272 @@
+# The office's small framing connections (ADR 0098), moved here from the
+# old hard-coded list (ses_framing::detail::DETAILS, which the old floors
+# still read until Phase 7; a test keeps the two the same). Each joins two
+# pieces inside an assembly (port/part), so none is offered where two
+# systems meet; a system or a detail holds them with `use`. All start
+# unchecked until an engineer checks them.
+
+proto connection/framing/sheathing-8d-6-12
+  name Floor sheathing nailing
+  kind connection/fastening
+  level element
+  source Rickert general notes, sheathing schedule (floor)
+  param connection sheathing_to_joist
+  param fastener 8d @ 6" o.c. panel edges, 8d @ 12" o.c. field
+  param spacing 6"
+  param field_spacing 12"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+
+proto connection/framing/sheathing-10d-6-12
+  name Floor sheathing nailing, 10d
+  kind connection/fastening
+  level element
+  source Office standard
+  param connection sheathing_to_joist
+  param fastener 10d @ 6" o.c. panel edges, 10d @ 12" o.c. field
+  param spacing 6"
+  param field_spacing 12"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/bearing-sawn-1.5
+  name Joist on plate, 1 1/2" bearing
+  kind connection/fastening
+  level element
+  source IRC R502.6 minimum bearing; NDS 3.10
+  param connection joist_bearing
+  param fastener (3) 8d toenails
+  param count 3
+  param capacity bearing, Fc perp 625 psi over 1 1/2"
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+
+proto connection/framing/bearing-ijoist-1.75
+  name I-joist on plate, 1 3/4" bearing
+  kind connection/fastening
+  level element
+  source Maker's minimum end bearing; NDS 3.10 on the plate
+  param connection joist_bearing
+  param fastener (2) 8d nails, one each side of flange
+  param count 2
+  param capacity bearing, Fc perp 625 psi over 1 3/4"
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/bearing-ijoist-3.5
+  name I-joist on plate, 3 1/2" bearing
+  kind connection/fastening
+  level element
+  source Maker's intermediate bearing; NDS 3.10 on the plate
+  param connection joist_bearing
+  param fastener (2) 8d nails, one each side of flange
+  param count 2
+  param capacity bearing, Fc perp 625 psi over 3 1/2"
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/hanger-face-mount
+  name Face-mount joist hanger
+  kind connection/hardware
+  level element
+  source Engineer to pick the hanger and enter its allowable load
+  param connection joist_to_flush_beam
+  param fastener Face-mount hanger sized to the joist, all nail holes filled
+  param capacity not set (engineer to enter the allowable load)
+  joins $a port/part
+  joins $b port/part
+  gen pieces $piece hardware/hanger
+    makes once
+    size fastener
+  role $piece hardware/hanger
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/top-flange-hanger
+  name Top-flange joist hanger
+  kind connection/hardware
+  level element
+  source Engineer to pick the hanger and enter its allowable load
+  param connection joist_to_flush_beam
+  param fastener Top-flange hanger sized to the joist
+  param capacity not set (engineer to enter the allowable load)
+  joins $a port/part
+  joins $b port/part
+  gen pieces $piece hardware/hanger
+    makes once
+    size fastener
+  role $piece hardware/hanger
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/rim-end-nail-16d
+  name Rim to joist end
+  kind connection/fastening
+  level element
+  source IRC Table R602.3(1)
+  param connection joist_to_rim
+  param fastener (2) 16d end nails
+  param count 2
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/rim-ijoist-10d
+  name Rim board to I-joist
+  kind connection/fastening
+  level element
+  source Maker's installation guide
+  param connection joist_to_rim
+  param fastener (2) 10d box nails, one each flange
+  param count 2
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/rim-toenail-8d-6
+  name Rim to sill, toenailed
+  kind connection/fastening
+  level element
+  source IRC Table R602.3(1)
+  param connection rim_to_sill
+  param fastener 8d toenails @ 6" o.c.
+  param spacing 6"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/a35-each-block
+  name Blocking to sill, A35 clip
+  kind connection/hardware
+  level element
+  source Rickert S-1 note (DTL D/SD1); lateral, checked with the diaphragm
+  param connection blocking_to_sill
+  param fastener Simpson A35 each block
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen pieces $piece hardware/clip
+    makes once
+    size fastener
+  role $piece hardware/clip
+
+proto connection/framing/blocking-10d-4
+  name Sheathing to blocking
+  kind connection/fastening
+  level element
+  source Rickert S-1 note (DTL D/SD1)
+  param connection sheathing_to_blocking
+  param fastener 10d @ 4" o.c.
+  param spacing 4"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+
+proto connection/framing/header-hanger
+  name Header to trimmer, hanger
+  kind connection/hardware
+  level element
+  source Engineer to pick the hanger and enter its allowable load
+  param connection header_to_trimmer
+  param fastener Face-mount hanger sized to the header
+  param capacity not set (engineer to enter the allowable load)
+  joins $a port/part
+  joins $b port/part
+  gen pieces $piece hardware/hanger
+    makes once
+    size fastener
+  role $piece hardware/hanger
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/header-face-nail-16d
+  name Header to trimmer, face nailed
+  kind connection/fastening
+  level element
+  source IRC R502.10 (headers up to 6 ft)
+  param connection header_to_trimmer
+  param fastener (3) 16d end nails per ply
+  param count 6
+  param capacity not set (engineer to enter the allowable load)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes once
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/ply-16d-12
+  name Plies nailed together
+  kind connection/fastening
+  level element
+  source Office standard
+  param connection ply_to_ply
+  param fastener (2) rows 16d @ 12" o.c.
+  param spacing 6"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.
+
+proto connection/framing/ply-ijoist-filler
+  name I-joist plies with filler block
+  kind connection/fastening
+  level element
+  source Maker's installation guide
+  param connection ply_to_ply
+  param fastener Filler block, (10) 10d nails each side per 2 ft
+  param spacing 24"
+  param capacity none (not on the gravity path)
+  joins $a port/part
+  joins $b port/part
+  gen nails $nail fastener/nail
+    makes repeat along line every spacing
+    size fastener
+  role $nail fastener/nail
+  note Typed from literature; an engineer checks it before it is relied on.

@@ -8,9 +8,9 @@
 //! never stored: [`members`] works them out from the thing's prototype and
 //! values each time the scene is drawn.
 
+pub mod handles;
 #[cfg(feature = "server")]
 pub mod pdf;
-pub mod handles;
 pub mod section;
 pub mod sheet;
 
@@ -64,7 +64,8 @@ pub fn level_thing(
         flip: false,
         locked: true,
     });
-    t.props.insert("elevation".into(), elevation.quanta().to_string());
+    t.props
+        .insert("elevation".into(), elevation.quanta().to_string());
     t
 }
 
@@ -162,11 +163,18 @@ pub struct PortFace {
     pub port: String,
     pub kind: ses_system::KindRef,
     pub boxes: Vec<([f64; 3], [f64; 3])>,
+    /// Any touch counts, however small ([`ANY_CONTACT`]).
+    pub any: bool,
 }
+
+/// A port whose `at` ends `(any contact)` meets whatever touches it, however
+/// small the touch: a beam's seat on a wall is only as long as the wall is
+/// thick (ADR 0098).
+pub const ANY_CONTACT: &str = "(any contact)";
 
 /// The faces a port's `at` names, in the body's own frame.
 fn faces_of(at: &str) -> Vec<&'static str> {
-    match at.trim() {
+    match at.trim().trim_end_matches(ANY_CONTACT).trim() {
         "top" => vec!["top"],
         "bottom" | "underside" => vec!["bottom"],
         "start" | "left" => vec!["left"],
@@ -210,6 +218,7 @@ pub fn port_faces(t: &Thing, pose: &ses_system::Pose, r: &Resolved) -> Vec<PortF
                 port: p.name.clone(),
                 kind: p.kind.clone(),
                 boxes,
+                any: p.at.trim_end().ends_with(ANY_CONTACT),
             })
         })
         .collect()
@@ -224,7 +233,10 @@ pub fn world_box(pose: &ses_system::Pose, lo: [f64; 3], hi: [f64; 3]) -> ([f64; 
         [0, 1, 2].map(|i| pose.pos[i] as f64 + c0[i] * p[0] + c1[i] * p[1] + c2[i] * p[2])
     };
     let (a, b) = (world(lo), world(hi));
-    ([0, 1, 2].map(|i| a[i].min(b[i])), [0, 1, 2].map(|i| a[i].max(b[i])))
+    (
+        [0, 1, 2].map(|i| a[i].min(b[i])),
+        [0, 1, 2].map(|i| a[i].max(b[i])),
+    )
 }
 
 /// Where two ports touch: the middle of the first overlap of their faces,
@@ -239,17 +251,31 @@ pub fn touching(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<[f64; 
 /// gap under `tol` parts them, its two sides (ADR 0090 cuts the section
 /// across its longest run).
 pub fn meeting(a: &PortFace, b: &PortFace, tol: f64, min: f64) -> Option<([f64; 3], [f64; 3])> {
+    // Of the faces that touch, the longest touch: a floor's side face
+    // grazing a wall's face at the floor's corner is a short line, its
+    // front face along the wall a long one (ADR 0098).
+    let mut best: Option<(f64, ([f64; 3], [f64; 3]))> = None;
     for (alo, ahi) in &a.boxes {
         for (blo, bhi) in &b.boxes {
             let lo = [0, 1, 2].map(|i| (alo[i] - tol).max(blo[i] - tol));
             let hi = [0, 1, 2].map(|i| (ahi[i] + tol).min(bhi[i] + tol));
             if (0..3).all(|i| lo[i] <= hi[i]) && (0..3).any(|i| hi[i] - lo[i] > min) {
-                let (l, h) = ([0, 1, 2].map(|i| alo[i].max(blo[i])), [0, 1, 2].map(|i| ahi[i].min(bhi[i])));
-                return Some(([0, 1, 2].map(|i| l[i].min(h[i])), [0, 1, 2].map(|i| l[i].max(h[i]))));
+                let (l, h) = (
+                    [0, 1, 2].map(|i| alo[i].max(blo[i])),
+                    [0, 1, 2].map(|i| ahi[i].min(bhi[i])),
+                );
+                let found = (
+                    [0, 1, 2].map(|i| l[i].min(h[i])),
+                    [0, 1, 2].map(|i| l[i].max(h[i])),
+                );
+                let size = (0..3).map(|i| hi[i] - lo[i]).fold(0.0, f64::max);
+                if best.as_ref().is_none_or(|(s, _)| size > *s) {
+                    best = Some((size, found));
+                }
             }
         }
     }
-    None
+    best.map(|(_, found)| found)
 }
 
 /// The cross-section of a size as typed, width then depth: sawn lumber
@@ -269,6 +295,29 @@ pub fn section_size(text: &str) -> Option<(Length, Length)> {
     if plies < 1 {
         return None;
     }
+    // A bar, `#4`: its size in eighths of an inch across.
+    if let Some(n) = rest.strip_prefix('#') {
+        let eighths: i64 = n.split_whitespace().next()?.parse().ok()?;
+        let d = Length::inch_fraction(eighths, 8);
+        return (eighths > 0).then_some((Length::from_quanta(d.quanta() * plies), d));
+    }
+    // Typed both ways, `1 3/4" x 11 7/8" LVL`, `5 1/8" x 12" GLB`.
+    if let Some((a, b)) = rest.split_once(" x ") {
+        let w = leading_inches(a)?;
+        let d = b
+            .split('"')
+            .next()
+            .and_then(|d| leading_inches(&format!("{d}\"")))?;
+        return Some((Length::from_quanta(w.quanta() * plies), d));
+    }
+    // Round, `18" round`: drawn as its square.
+    if let Some(d) = rest
+        .strip_suffix("round")
+        .or_else(|| rest.strip_suffix("dia"))
+    {
+        let d = leading_inches(d)?;
+        return Some((d, d));
+    }
     if let Some(at) = rest.find("TJI") {
         let depth = leading_inches(&rest[..at])?;
         let series: String = rest[at + 3..]
@@ -286,7 +335,10 @@ pub fn section_size(text: &str) -> Option<(Length, Length)> {
         return Some((Length::from_quanta(flange.quanta() * plies), depth));
     }
     let word = rest.split_whitespace().next()?;
-    let (a, b) = word.to_ascii_lowercase().split_once('x').map(|(a, b)| (a.to_string(), b.to_string()))?;
+    let (a, b) = word
+        .to_ascii_lowercase()
+        .split_once('x')
+        .map(|(a, b)| (a.to_string(), b.to_string()))?;
     let (a, b) = (a.parse::<i64>().ok()?, b.parse::<i64>().ok()?);
     let w = dressed(a)?;
     let d = dressed(b)?;
@@ -317,10 +369,20 @@ fn leading_inches(text: &str) -> Option<Length> {
 /// left out of the drawing; the flags say which.
 pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec<String>) {
     let (made, mut flags) = ses_system::generate(r, values, host, &BTreeMap::new(), &section_size);
+    // A generator that gives its own section (a wall's core) is drawn
+    // whatever its size says.
+    let own: Vec<&str> = r
+        .gens
+        .iter()
+        .filter(|g| !g.item.section.is_empty())
+        .map(|g| g.item.name.as_str())
+        .collect();
     let mut kept = Vec::new();
     for m in made {
         match &m.body {
-            Body::Section { shape, .. } if section_size(shape).is_none() => {
+            Body::Section { shape, .. }
+                if section_size(shape).is_none() && !own.contains(&m.maker.as_str()) =>
+            {
                 let note = format!("{}: \"{shape}\" is not drawn as members", m.maker);
                 if !flags.contains(&note) {
                     flags.push(note);
@@ -340,7 +402,11 @@ mod tests {
     /// A box thing posed at `pos` (inches) in the model's frame.
     fn posed(id: &str, x: f64, y: f64, z: f64, pos: [f64; 3]) -> (Thing, ses_system::Pose) {
         let mut t = Thing::new(ThingId::new(id), "thing", Level::System);
-        t.body = Body::new_box(Length::from_in_f64(x), Length::from_in_f64(y), Length::from_in_f64(z));
+        t.body = Body::new_box(
+            Length::from_in_f64(x),
+            Length::from_in_f64(y),
+            Length::from_in_f64(z),
+        );
         let pose = ses_system::Pose {
             pos: pos.map(|v| Length::from_in_f64(v).quanta()),
             ..ses_system::Pose::START
@@ -354,8 +420,12 @@ mod tests {
     #[test]
     fn a_wall_top_touches_the_floor_edge_above_it() {
         let protos = ses_system::builtin_protos().unwrap();
-        let wall = protos.resolve(&ses_system::ProtoRef::new("wall/wood-2x6-16")).unwrap();
-        let floor = protos.resolve(&ses_system::ProtoRef::new("floor/wood-diaphragm")).unwrap();
+        let wall = protos
+            .resolve(&ses_system::ProtoRef::new("wall/wood-2x6-16"))
+            .unwrap();
+        let floor = protos
+            .resolve(&ses_system::ProtoRef::new("floor/wood-diaphragm"))
+            .unwrap();
         // A 24 ft wall 5 1/2" thick, 9'-1 1/8" tall; a 24 x 16 ft floor on it.
         let (w, wp) = posed("w", 288.0, 5.5, 109.125, [0.0, 0.0, 0.0]);
         let (f, fp) = posed("f", 288.0, 192.0, 11.875, [0.0, 0.0, 109.125]);
@@ -381,9 +451,217 @@ mod tests {
         assert_eq!(section_size("2x6 DF-L No. 2"), Some((i(3, 2), i(11, 2))));
         assert_eq!(section_size("(2) 2x10"), Some((i(3, 1), i(37, 4))));
         assert_eq!(section_size("4x4"), Some((i(7, 2), i(7, 2))));
-        assert_eq!(section_size("11 7/8\" TJI 210"), Some((i(33, 16), i(95, 8))));
+        assert_eq!(
+            section_size("11 7/8\" TJI 210"),
+            Some((i(33, 16), i(95, 8)))
+        );
         assert_eq!(section_size("7/16\" OSB"), None);
         assert_eq!(section_size("LTP4"), None);
+    }
+
+    #[test]
+    fn sizes_read_bars_engineered_lumber_and_rounds() {
+        let i = |n, d| Length::inch_fraction(n, d);
+        assert_eq!(section_size("#4"), Some((i(1, 2), i(1, 2))));
+        assert_eq!(
+            section_size("(2) 1 3/4\" x 11 7/8\" 2.0E LVL"),
+            Some((i(7, 2), i(95, 8)))
+        );
+        assert_eq!(
+            section_size("5 1/8\" x 12\" GLB 24F-V4"),
+            Some((i(41, 8), i(12, 1)))
+        );
+        assert_eq!(section_size("18\" round"), Some((i(18, 1), i(18, 1))));
+        assert_eq!(
+            section_size("6x6 DF-L No. 2 (treated)"),
+            Some((i(11, 2), i(11, 2)))
+        );
+    }
+
+    fn made(id: &str, body: Body) -> (Vec<Made>, Vec<String>) {
+        let protos = ses_system::builtin_protos().unwrap();
+        let r = protos.resolve(&ses_system::ProtoRef::new(id)).unwrap();
+        let vals = ses_system::values_of(&r, &BTreeMap::new());
+        members(&r, &vals, &body)
+    }
+
+    fn of<'a>(m: &'a [Made], maker: &str) -> Vec<&'a Made> {
+        m.iter().filter(|x| x.maker == maker).collect()
+    }
+
+    /// ADR 0098: the ICF wall draws its core between two foam forms, and
+    /// its bars sit in the middle of the core both ways.
+    #[test]
+    fn an_icf_wall_lays_out_its_core_forms_and_bars() {
+        let inch = Length::from_in_f64;
+        let (m, flags) = made(
+            "wall/icf-6",
+            Body::new_box(inch(240.0), inch(11.25), inch(109.125)),
+        );
+        assert!(flags.is_empty(), "{flags:?}");
+        let core = of(&m, "core");
+        assert_eq!(core.len(), 1);
+        assert_eq!(core[0].at[1], inch(2.625));
+        assert_eq!(
+            core[0].body.sizes(),
+            [inch(240.0), inch(6.0), inch(109.125)]
+        );
+        assert_eq!(of(&m, "foam_out")[0].at[1], inch(8.625));
+        let v = of(&m, "verticals");
+        // 8" in, then every 16" to the far end less a bar.
+        assert_eq!(v[0].at, [inch(8.0), inch(5.375), Length::ZERO]);
+        assert_eq!(v.last().unwrap().at[0], inch(239.5));
+        assert_eq!(v[1].at[0].to_in_f64() - v[0].at[0].to_in_f64(), 16.0);
+        let h = of(&m, "horizontals");
+        assert_eq!(h[0].at, [Length::ZERO, inch(5.875), inch(8.0)]);
+        assert_eq!(h[0].body.sizes()[0], inch(240.0));
+    }
+
+    /// ADR 0098: the deck's posts stand on the beam line under the beam,
+    /// each on a footing centred under it, the last at the far end too.
+    #[test]
+    fn a_deck_puts_posts_under_its_beam_on_centred_footings() {
+        let inch = Length::from_in_f64;
+        // A 20 x 12 ft deck.
+        let (m, flags) = made(
+            "deck/wood-2x10-16",
+            Body::new_box(inch(240.0), inch(144.0), inch(9.25)),
+        );
+        assert!(flags.is_empty(), "{flags:?}");
+        let beam = of(&m, "beam");
+        // 2 ft cantilever: beam centred 10 ft out, under the joists.
+        assert_eq!(
+            beam[0].at,
+            [Length::ZERO, inch(144.0 - 24.0 - 2.25), inch(-9.25)]
+        );
+        let posts = of(&m, "posts");
+        let feet = of(&m, "footings");
+        assert_eq!(posts.len(), feet.len());
+        assert_eq!(posts.len(), 4, "0, 8, 16 ft and the far end");
+        for (p, f) in posts.iter().zip(&feet) {
+            let pc = p.at[0].to_in_f64() + 2.75;
+            let fc = f.at[0].to_in_f64() + 9.0;
+            assert!((pc - fc).abs() < 1e-6, "post at {pc}, footing at {fc}");
+            // The post stands on the footing and carries the beam.
+            assert_eq!(p.at[2], f.at[2] + inch(12.0));
+            assert_eq!(p.at[2] + p.body.sizes()[2], inch(-9.25));
+        }
+        assert_eq!(posts.last().unwrap().at[0], inch(240.0 - 5.5));
+        // Top of joists 8 ft over the footings.
+        assert_eq!(feet[0].at[2] + inch(12.0), inch(9.25 - 96.0));
+        let joists = of(&m, "joists");
+        assert_eq!(joists[0].body.sizes()[1], inch(141.0));
+    }
+
+    #[test]
+    fn a_slab_and_a_beam_lay_out_their_members() {
+        let inch = Length::from_in_f64;
+        let (m, flags) = made(
+            "floor/concrete-slab-6",
+            Body::new_box(inch(240.0), inch(120.0), inch(6.0)),
+        );
+        assert!(flags.is_empty(), "{flags:?}");
+        assert_eq!(
+            of(&m, "slab")[0].body.sizes(),
+            [inch(240.0), inch(120.0), inch(6.0)]
+        );
+        assert_eq!(of(&m, "bars_x")[0].at[2], inch(2.75));
+        assert_eq!(of(&m, "chord_back")[0].at[1], inch(117.875));
+        let (m, flags) = made(
+            "beam/glulam-5.125x12",
+            Body::new_box(inch(180.0), inch(5.125), inch(12.0)),
+        );
+        assert!(flags.is_empty(), "{flags:?}");
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].body.sizes(), [inch(180.0), inch(5.125), inch(12.0)]);
+    }
+
+    /// ADR 0098: the old hard-coded detail list is in the library as
+    /// prototypes, word for word, until Phase 7 retires the list.
+    #[test]
+    fn every_old_detail_is_a_prototype_in_the_library() {
+        let protos = ses_system::builtin_protos().unwrap();
+        for d in ses_framing::DETAILS {
+            let id = ses_system::ProtoRef::new(format!("connection/framing/{}", d.key));
+            let r = protos.resolve(&id).unwrap_or_else(|e| panic!("{e}"));
+            let vals = ses_system::values_of(&r, &BTreeMap::new());
+            let get = |n: &str| {
+                vals.iter()
+                    .find(|v| v.name == n)
+                    .map(|v| v.text.clone())
+                    .unwrap_or_default()
+            };
+            assert_eq!(r.name, d.name, "{id}");
+            assert_eq!(get("fastener"), d.fastener, "{id}");
+            assert_eq!(get("connection"), d.connection.id(), "{id}");
+            assert_eq!(protos.get(&id).unwrap().source, d.source, "{id}");
+            if let ses_framing::Repeat::Along { spacing_in } = d.repeat {
+                assert_eq!(
+                    vals.iter()
+                        .find(|v| v.name == "spacing")
+                        .and_then(|v| v.number()),
+                    Some(spacing_in),
+                    "{id}"
+                );
+            }
+            assert!(!r.checked, "{id} starts unchecked");
+        }
+        let count = protos
+            .protos
+            .keys()
+            .filter(|k| k.as_str().starts_with("connection/framing/"))
+            .count();
+        assert_eq!(count, ses_framing::DETAILS.len());
+    }
+
+    /// ADR 0098: each old building type that a drawn system now covers
+    /// has its checked roles in that system's prototype; the rest wait
+    /// for systems of their own.
+    #[test]
+    fn the_old_building_types_map_onto_prototypes() {
+        let protos = ses_system::builtin_protos().unwrap();
+        let types = ses_system::builtin_types().unwrap();
+        let covered = [
+            ("wall/wood-2x6-16", "wall/wood-2x6-16"),
+            ("wall/masonry", "wall/icf-6"),
+            ("beam/engineered", "beam/lvl-2-1.75x11.875"),
+            ("post-line", "deck/wood-2x10-16"),
+            ("footing/continuous-stem", "footing/strip-20x10"),
+        ];
+        let waiting = [
+            "roof/trusses-24",
+            "roof/rafters",
+            "roof/porch",
+            "wall/cfs-600s-16",
+            "column/concrete",
+            "wall/basement",
+        ];
+        for t in &types {
+            if waiting.contains(&t.id.as_str()) {
+                continue;
+            }
+            let (_, proto) = covered
+                .iter()
+                .find(|(ty, _)| *ty == t.id)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "type {} is neither covered by a prototype nor waiting",
+                        t.id
+                    )
+                });
+            let r = protos.resolve(&ses_system::ProtoRef::new(*proto)).unwrap();
+            for role in t.roles.iter().filter(|x| x.checked_by.is_some()) {
+                assert!(
+                    r.roles
+                        .iter()
+                        .any(|x| x.item.kind == role.kind && x.item.checked_by == role.checked_by),
+                    "{}: {} ({:?}) is not in {proto}",
+                    t.id,
+                    role.name,
+                    role.checked_by
+                );
+            }
+        }
     }
 
     #[test]
@@ -409,7 +687,11 @@ mod tests {
         let got = on_level(&pose, &plane, &[[ft(4), ft(2)]]).unwrap();
         assert_eq!(got, vec![[ft(36), ft(28)]]);
         // Its side is refused.
-        let side = ses_view::DrawPlane { u: [1.0, 0.0, 0.0], v: [0.0, 0.0, 1.0], ..plane };
+        let side = ses_view::DrawPlane {
+            u: [1.0, 0.0, 0.0],
+            v: [0.0, 0.0, 1.0],
+            ..plane
+        };
         assert!(on_level(&pose, &side, &[[ft(1), ft(1)]]).is_err());
     }
 
