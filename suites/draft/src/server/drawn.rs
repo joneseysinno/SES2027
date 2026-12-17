@@ -16,7 +16,7 @@ use super::design::PROJECT_ROOT;
 use crate::drawn::section::{self, Piece, Plane, Shown};
 use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
-    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
+    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto, LinkDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
     NewVariation, ProtoAction, ProtoEditRequest, ProtoSourceDto, SplitRequest, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
@@ -214,6 +214,7 @@ impl DraftService {
                 handles: Self::handles_at(&sub, &solved, i),
                 proposed: t.props.get(super::propose::PROPOSED).cloned(),
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
+                links: Self::links_of(&sub, i),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
@@ -623,8 +624,16 @@ impl DraftService {
             if sub.index(&on).is_none() {
                 return Err(bad(format!("{started} is not in the drawn model")));
             }
-            if body.points.len() < 2 || body.points.iter().flatten().any(|v| !v.is_finite()) {
-                return Err(bad("Draw at least two points"));
+            // How the prototype is drawn: a column by one point (ADR 0110).
+            let draw_by = self
+                .protos_of(project)?
+                .resolve(&ses_system::ProtoRef::new(body.proto.as_str()))
+                .ok()
+                .and_then(|r| r.draw_by)
+                .unwrap_or_default();
+            let need = if draw_by == "point" { 1 } else { 2 };
+            if body.points.len() < need || body.points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(bad(if need == 1 { "Click where it stands" } else { "Draw at least two points" }));
             }
             let points: Vec<[Length; 2]> = body
                 .points
@@ -649,7 +658,9 @@ impl DraftService {
                     }
                 }
             };
-            let gesture = if body.outline {
+            let gesture = if draw_by == "point" {
+                Gesture::Point(points[0])
+            } else if body.outline || draw_by == "polygon" {
                 Gesture::Outline(points)
             } else {
                 Gesture::Path(points)
@@ -675,10 +686,70 @@ impl DraftService {
                     revision = r;
                 }
             }
+            // Where it lands on something, or something already drawn rests
+            // on it, that is a link (ADR 0110): bears on, and an end that
+            // follows what it lands on.
             let saved = self.system().load(p, project)?;
             debug_assert_eq!(saved.revision, revision);
+            let saved = self.link_contacts(p, project, saved, &made)?;
             self.drawn_of(project, &saved)
         })
+    }
+
+    /// A drawn thing's links read from its side (ADR 0110): its own
+    /// relationships, then other things' relationships to it (a thing that
+    /// bears on it is one it carries).
+    fn links_of(sub: &ses_system::Model, i: usize) -> Vec<LinkDto> {
+        use ses_system::Meaning;
+        let t = &sub.things[i];
+        let name = |id: &ThingId| sub.get(id).map(|x| if x.name.is_empty() { x.id.as_str().to_string() } else { x.name.clone() }).unwrap_or_else(|| id.as_str().to_string());
+        let mut out: Vec<LinkDto> = t
+            .rels
+            .iter()
+            .map(|r| LinkDto {
+                meaning: r.meaning.id().into(),
+                word: r.meaning.word().into(),
+                to: r.to.as_str().into(),
+                to_name: name(&r.to),
+                own: true,
+                face: r.face.clone(),
+            })
+            .collect();
+        for o in &sub.things {
+            for r in o.rels.iter().filter(|r| r.to == t.id) {
+                let word = match r.meaning {
+                    Meaning::BearsOn => "Carries".to_string(),
+                    Meaning::UpTo => "Reached by".to_string(),
+                    m => format!("{} (from)", m.word()),
+                };
+                out.push(LinkDto { meaning: r.meaning.id().into(), word, to: o.id.as_str().into(), to_name: name(&o.id), own: false, face: r.own_face.clone() });
+            }
+        }
+        out
+    }
+
+    /// Record what the newly drawn things touch as links (ADR 0110): each
+    /// bears on what its bottom rests on, what rests on its top bears on
+    /// it, and a run's far end follows the thing it lands on (up to that
+    /// thing's far face, at the same distance), so moving that thing
+    /// moves the end. Saved in one step with the drawing.
+    pub(crate) fn link_contacts(&self, p: &Principal, project: NodeRef, saved: ses_system_store::Saved, made: &[ThingId]) -> SesResult<ses_system_store::Saved> {
+        let Some(model) = Self::model_id(&saved) else { return Ok(saved) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let links = drawn::contact_links(&sub, &solved, made);
+        if links.is_empty() {
+            return Ok(saved);
+        }
+        let mut next = saved.model.clone();
+        for (on, rel) in links {
+            if let Some(t) = next.things.iter_mut().find(|t| t.id == on)
+                && !t.rels.iter().any(|r| r.same_as(&rel))
+            {
+                t.rels.push(rel);
+            }
+        }
+        self.system().save(p, project, saved.revision, saved.root.as_ref(), &next, &saved.flows)
     }
 
     /// A detail's section at a junction (ADR 0090): the two things'
@@ -860,13 +931,47 @@ impl DraftService {
             .iter()
             .rev()
             .find(|l| sub.things.iter().any(|t| on(t).as_ref() == Some(&l.id)))
-            .copied()
-            .ok_or_else(|| bad("Nothing is drawn yet"))?;
-        let top_el = drawn::elevation_of(top).quanta();
+            .copied();
+        // Drafted anywhere (ADR 0099, 0106): no level holds them. The plan
+        // is cut under the highest floor or roof drawn: what sits at or
+        // above its underside is the framing, the rest is below.
+        let free: Vec<usize> = sub
+            .things
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.kind.as_str() != LEVEL && t.kind.as_str() != drawn::MODEL && t.parent.is_some())
+            .filter(|(_, t)| on(t).and_then(|l| sub.get(&l)).is_none_or(|l| l.kind.as_str() != LEVEL))
+            .map(|(i, _)| i)
+            .collect();
+        if top.is_none() && free.is_empty() {
+            return Err(bad("Nothing is drawn yet"));
+        }
+        let boxes: Vec<([f64; 3], [f64; 3])> = (0..sub.things.len())
+            .map(|i| drawn::world_box(&solved.poses[i], [0.0; 3], sub.things[i].body.sizes().map(|v| v.quanta() as f64)))
+            .collect();
+        let cut = free
+            .iter()
+            .filter(|&&i| {
+                let k = sub.things[i].kind.as_str();
+                k.starts_with("floor") || k.starts_with("roof")
+            })
+            .map(|&i| boxes[i].0[2])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let cut = if cut.is_finite() { cut } else { free.iter().map(|&i| boxes[i].1[2]).fold(f64::NEG_INFINITY, f64::max) };
+        let top_el = top.map(|t| drawn::elevation_of(t).quanta()).unwrap_or(i64::MAX);
+        let top_name = top.map(|t| t.name.clone()).unwrap_or_else(|| "Model".into());
         let mut plan = Vec::new();
         let mut used: Vec<ProtoRef> = Vec::new();
+        let tol = drawn::level_thickness().quanta() as f64;
         for (i, t) in sub.things.iter().enumerate() {
-            let Some(level) = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL) else { continue };
+            let level = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL);
+            let framing = match level {
+                Some(level) if top.is_some_and(|x| x.id == level.id) => true,
+                Some(level) if drawn::elevation_of(level).quanta() < top_el => false,
+                Some(_) => continue,
+                None if top.is_none() && free.contains(&i) => boxes[i].1[2] > cut + tol,
+                None => continue,
+            };
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
             if let Some(made) = self.made_from(node)?
                 && !used.contains(&made.proto)
@@ -877,7 +982,7 @@ impl DraftService {
             let size = t.body.sizes().map(|v| v.quanta() as f64);
             let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
             let flat = |lo: [f64; 3], hi: [f64; 3]| ([lo[0] / qin, lo[1] / qin], [hi[0] / qin, hi[1] / qin]);
-            if level.id == top.id {
+            if framing {
                 let (l, h) = flat(lo, hi);
                 plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline });
                 for m in members.get(t.id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
@@ -887,7 +992,7 @@ impl DraftService {
                     let (l, h) = flat(mlo, mhi);
                     plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Member });
                 }
-            } else if drawn::elevation_of(level).quanta() < top_el {
+            } else {
                 let (l, h) = flat(lo, hi);
                 plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::WallBelow });
             }
@@ -953,12 +1058,27 @@ impl DraftService {
                 }
             }
         }
+        // Kept sizes (ADR 0110): the drawn one, then the builder's options.
+        for t in &sub.things {
+            let kept = drawn::kept_sizes(&t.props);
+            if kept.is_empty() {
+                continue;
+            }
+            let d: usize = t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse().ok()).unwrap_or(0);
+            let shown = kept.get(d).map(|o| o.label.clone()).unwrap_or_default();
+            let others: Vec<String> = kept.iter().enumerate().filter(|(i, _)| *i != d).map(|(_, o)| o.label.clone()).collect();
+            notes.push(if others.is_empty() {
+                format!("{}: {shown}.", t.name)
+            } else {
+                format!("{}: {shown} as drawn. Builder's options, any one: {}.", t.name, others.join("; "))
+            });
+        }
         let project_name = self.work.summary(project).map(|x| x.name).unwrap_or_default();
         Ok(crate::drawn::sheet::svg(&Sheet {
             project: project_name,
             number: "S1".into(),
-            title: format!("{} framing plan and details", top.name),
-            plan_title: format!("{} framing plan", top.name),
+            title: format!("{top_name} framing plan and details"),
+            plan_title: format!("{top_name} framing plan"),
             plan,
             callouts,
             details,
@@ -1039,7 +1159,149 @@ impl DraftService {
             values,
             alternatives,
             family,
+            loads: self.loads_on(project, &saved, thing)?,
+            sizing: self.sizing_of(project, &saved, thing, &r)?,
         })
+    }
+
+    /// What the member calculators offer for a drafted beam or column from
+    /// its loads, and the options kept on it (ADR 0110).
+    fn sizing_of(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str, r: &ses_system::Resolved) -> SesResult<Option<crate::dto::SizingDto>> {
+        use crate::drawn::size::{self, End};
+        let Some(model) = Self::model_id(saved) else { return Ok(None) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        let Some(t) = sub.get(&ThingId::new(thing)) else { return Ok(None) };
+        let kind = t.kind.as_str();
+        let is_beam = kind.contains("beam");
+        let is_column = kind.contains("column") || kind.contains("post");
+        if !is_beam && !is_column {
+            return Ok(None);
+        }
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let areas = self.areas_of(project)?;
+        let l = drawn::loads::loads(&sub, &solved, &areas, &t.id);
+        let steel = r.chain.iter().any(|c| c.as_str().contains("steel"));
+        let mut s = if steel {
+            size::Sizing { notes: vec!["Steel has no calculator yet: size it by hand and keep it here".into()], ..Default::default() }
+        } else if is_beam {
+            let end = |id: &ThingId| {
+                let k = sub.get(id).map(|x| x.kind.as_str().to_string()).unwrap_or_default();
+                if k.contains("column") || k.contains("post") {
+                    End::Post
+                } else if k.contains("wall") && !k.contains("icf") && !k.contains("concrete") {
+                    End::Wall
+                } else {
+                    End::Hard
+                }
+            };
+            let ends: Vec<End> = l.supports.iter().map(end).collect();
+            let a = ends.first().copied().unwrap_or(End::Hard);
+            let b = ends.last().copied().unwrap_or(a);
+            size::beam(&l, [a, b])
+        } else {
+            size::column(&l)
+        };
+        s.notes.extend(l.notes.iter().cloned());
+        let offer = |o: &size::Offer| crate::dto::SizeOfferDto { family: o.family.clone(), label: o.label.clone(), width_in: o.width_in, depth_in: o.depth_in, ratio: o.ratio, governs: o.governs.clone() };
+        let kept = drawn::kept_sizes(&t.props);
+        let signature = drawn::loads_signature(&l);
+        let recheck = !kept.is_empty() && t.props.get(drawn::SIZE_LOADS).is_some_and(|x| *x != signature);
+        Ok(Some(crate::dto::SizingDto {
+            method: s.method.clone(),
+            offers: s.offers.iter().map(offer).collect(),
+            drawn: t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse().ok()).filter(|&i: &usize| i < kept.len()),
+            kept,
+            recheck,
+            notes: s.notes,
+        }))
+    }
+
+    fn areas_of(&self, project: NodeRef) -> SesResult<Vec<drawn::loads::Area>> {
+        Ok(self
+            .building
+            .surface_loads(project)?
+            .into_iter()
+            .map(|a| drawn::loads::Area { kind: a.kind, name: a.name, psf: a.psf })
+            .collect())
+    }
+
+    /// Keep size options on a drafted thing (builder options): the drawn
+    /// one sets its box (thickness across, height up; a column's width
+    /// too), the others print as alternates (ADR 0110).
+    pub fn keep_sizes(&self, p: &Principal, project: NodeRef, thing: &str, body: crate::dto::KeepSizesRequest) -> SesResult<DrawnDto> {
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let saved = self.system().load(p, project)?;
+            if saved.revision != body.revision {
+                return Err(SesError::Conflict("The model changed since you opened it. Reload.".into()));
+            }
+            if !body.keep.is_empty() && body.drawn >= body.keep.len() {
+                return Err(bad("Pick which kept option is drawn"));
+            }
+            let model_id = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+            let sub = drawn::sub_model(&saved.model, &model_id);
+            let id = ThingId::new(thing);
+            let t0 = sub.get(&id).ok_or_else(|| bad(format!("{thing} is not drawn")))?;
+            let column = t0.kind.as_str().contains("column") || t0.kind.as_str().contains("post");
+            let solved = ses_system::solve(&sub, &self.kind_library());
+            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &id);
+            let mut model = saved.model.clone();
+            let t = model.things.iter_mut().find(|t| t.id == id).ok_or_else(|| bad("Not drawn"))?;
+            t.props.retain(|k, _| !k.starts_with(drawn::SIZE));
+            for (i, o) in body.keep.iter().enumerate() {
+                t.props.insert(format!("{}{i}", drawn::SIZE_OPTION), drawn::kept_text(o));
+            }
+            if !body.keep.is_empty() {
+                t.props.insert(drawn::SIZE_DRAWN.into(), body.drawn.to_string());
+                t.props.insert(drawn::SIZE_LOADS.into(), drawn::loads_signature(&l));
+            }
+            let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+            let Some(o) = body.keep.get(body.drawn) else { return self.drawn_of(project, &done) };
+            let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
+            let names: Vec<String> = self.values_of(node)?.into_iter().map(|v| v.name).collect();
+            let inch = |x: f64| format!("{x:.3}\"");
+            let mut set: Vec<(String, Option<String>)> = Vec::new();
+            for (name, v) in [("thickness", o.width_in), (if column { "width" } else { "height" }, o.depth_in)] {
+                if names.iter().any(|n| n == name) {
+                    set.push((name.to_string(), Some(inch(v))));
+                }
+            }
+            if !set.is_empty() {
+                protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, done.revision, &id, &set)?;
+            }
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(project, &saved)
+        })
+    }
+
+    /// What a drawn thing carries, from its links and the project's
+    /// Building criteria (ADR 0110).
+    pub(crate) fn loads_on(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str) -> SesResult<Option<crate::dto::ThingLoadsDto>> {
+        let Some(model) = Self::model_id(saved) else { return Ok(None) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        if sub.index(&ThingId::new(thing)).is_none() {
+            return Ok(None);
+        }
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &ThingId::new(thing));
+        if l.supports.is_empty() && l.uniform.is_empty() && l.points.is_empty() {
+            return Ok(None);
+        }
+        let name = |id: &ThingId| sub.get(id).map(|t| t.name.clone()).unwrap_or_else(|| id.as_str().to_string());
+        let mut lines: Vec<crate::dto::LoadLineDto> = l
+            .uniform
+            .iter()
+            .map(|u| crate::dto::LoadLineDto { load: u.load.clone(), plf: Some(u.plf), lb: None, at_in: None, from: name(&u.from), why: u.why.clone() })
+            .collect();
+        lines.extend(l.points.iter().map(|q| crate::dto::LoadLineDto { load: q.load.clone(), plf: None, lb: Some(q.lb), at_in: Some(q.at_in), from: name(&q.from), why: q.why.clone() }));
+        Ok(Some(crate::dto::ThingLoadsDto {
+            span_in: l.span_in,
+            length_in: l.length_in,
+            supports: l.supports.iter().map(name).collect(),
+            lines,
+            totals: l.totals().into_iter().collect(),
+            notes: l.notes.clone(),
+        }))
     }
 
     /// Set or clear values on a drawn thing; its body follows.
@@ -1168,6 +1430,11 @@ impl DraftService {
         }
         let mut model = saved.model.clone();
         model.things.retain(|t| !gone.contains(&t.id));
+        // Links to what went go too (a floor that bore on a deleted wall
+        // now bears on nothing there; ADR 0110).
+        for t in &mut model.things {
+            t.rels.retain(|r| !gone.contains(&r.to));
+        }
         let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
         self.drawn_of(project, &done)
     }
@@ -1384,7 +1651,20 @@ impl DraftService {
                 "This project has no drawn model yet: add a level first.".into(),
             ));
         };
-        let sub = drawn::sub_model(&saved.model, &model);
+        let mut sub = drawn::sub_model(&saved.model, &model);
+        // Generic elements show as see-through boxes (ADR 0110).
+        for t in sub.things.iter_mut() {
+            let generic = t
+                .id
+                .as_str()
+                .parse::<NodeRef>()
+                .ok()
+                .and_then(|n| self.made_from(n).ok().flatten())
+                .is_some_and(|m| is_generic(&m.proto));
+            if generic {
+                t.props.insert(crate::scene::GENERIC.into(), "yes".into());
+            }
+        }
         let members: BTreeMap<String, Vec<Made>> = self
             .members_of(project, &sub)?
             .into_iter()
@@ -1403,6 +1683,11 @@ impl DraftService {
             &members,
         ))
     }
+}
+
+/// A generic element's prototype (ADR 0110): drafted with no system yet.
+pub(crate) fn is_generic(proto: &ProtoRef) -> bool {
+    proto.as_str().starts_with("generic/")
 }
 
 /// A body as a box in the section's coordinates.
