@@ -1,5 +1,5 @@
 //! Every suite's parts as one [`GraphModel`] for the 3D graph editor
-//! (ADR 0110): what is there, never where it goes. The editor lays it out.
+//! (ADR 0111): what is there, never where it goes. The editor lays it out.
 
 use std::collections::{BTreeMap, BTreeSet};
 

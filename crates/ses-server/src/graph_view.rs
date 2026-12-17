@@ -55,7 +55,7 @@ async fn scene(
 }
 
 /// The project's graph as places and links, for the 3D graph editor
-/// (ADR 0110): the same request as the scene, no layout in the reply.
+/// (ADR 0111): the same request as the scene, no layout in the reply.
 async fn model(
     State(hub): State<Arc<GraphHub>>,
     Extension(p): Extension<Principal>,
