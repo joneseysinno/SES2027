@@ -168,3 +168,93 @@ fn copies_go_between_projects_and_back_to_the_office_on_purpose() {
     assert_eq!(office.from, Some(p("wall/wood-2x6-16")));
     assert!(!came_from(&g, &var).unwrap().unwrap().changed());
 }
+
+#[test]
+fn a_projects_graph_is_edited_on_its_own_copy() {
+    use ses_system_store::library::{Edit, edit};
+    let (_d, g, a, b) = graph();
+    let wall = p("wall/wood-2x6-16");
+    let lib = library(&g, a).unwrap();
+    let pattern = lib.protos.resolve(&wall).unwrap().gens[0].item.name.clone();
+    edit(
+        &g,
+        a,
+        &wall,
+        &Edit::SetValue {
+            name: "spacing".into(),
+            text: "12\"".into(),
+        },
+    )
+    .unwrap();
+    edit(
+        &g,
+        a,
+        &wall,
+        &Edit::CopyPattern {
+            name: pattern.clone(),
+            new_name: "extra".into(),
+        },
+    )
+    .unwrap();
+    edit(
+        &g,
+        a,
+        &wall,
+        &Edit::SetPattern {
+            name: "extra".into(),
+            field: "size".into(),
+            text: "2x8 DF-L No. 2".into(),
+        },
+    )
+    .unwrap();
+    let r = library(&g, a).unwrap().protos.resolve(&wall).unwrap();
+    assert_eq!(r.param("spacing").unwrap().item.text, "12\"");
+    assert_eq!(
+        r.gens
+            .iter()
+            .find(|x| x.item.name == "extra")
+            .unwrap()
+            .item
+            .size,
+        "2x8 DF-L No. 2"
+    );
+    assert!(!r.checked, "changed: unchecked until checked again");
+    // The office and the other project are untouched.
+    let theirs = library(&g, b).unwrap().protos.resolve(&wall).unwrap();
+    assert!(theirs.gens.iter().all(|x| x.item.name != "extra"));
+    assert_ne!(theirs.param("spacing").unwrap().item.text, "12\"");
+    // A bad rule is refused; an inherited value cannot be removed.
+    assert!(
+        edit(
+            &g,
+            a,
+            &wall,
+            &Edit::SetPattern {
+                name: "extra".into(),
+                field: "rule".into(),
+                text: "sometimes".into()
+            }
+        )
+        .is_err()
+    );
+    edit(
+        &g,
+        a,
+        &wall,
+        &Edit::RemovePattern {
+            name: "extra".into(),
+        },
+    )
+    .unwrap();
+    assert!(
+        edit(
+            &g,
+            a,
+            &wall,
+            &Edit::RemovePattern {
+                name: "extra".into()
+            }
+        )
+        .is_err()
+    );
+}

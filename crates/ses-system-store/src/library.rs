@@ -384,3 +384,110 @@ pub fn adopt_things(
     }
     Ok(n)
 }
+
+pub use ses_system::bigraph::Edit;
+
+/// Make `edit` on project `project`'s own `base_id` (copied in first when
+/// the project has none). Refuses what would not read back (a bad rule,
+/// an unknown kind is checked by the caller). Answers the new version.
+pub fn edit(graph: &dyn Graph, project: NodeRef, base_id: &ProtoRef, edit: &Edit) -> SesResult<u64> {
+    use ses_system::{Generator, KindRef, Param, Rule};
+    let id = adopt(graph, project, base_id)?;
+    let all = load_protos(graph)?;
+    let mut p = all
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| invalid(format!("This project has no {base_id}")))?;
+    let r = all.resolve(&id).map_err(invalid)?;
+    let own_gen = |p: &mut Prototype, name: &str| -> SesResult<usize> {
+        if let Some(i) = p.gens.iter().position(|g| g.name == name) {
+            return Ok(i);
+        }
+        let inherited: Generator = r
+            .gens
+            .iter()
+            .find(|g| g.item.name == name)
+            .map(|g| g.item.clone())
+            .ok_or_else(|| invalid(format!("{base_id} has no pattern {name}")))?;
+        p.gens.push(inherited);
+        Ok(p.gens.len() - 1)
+    };
+    match edit {
+        Edit::SetValue { name, text } => {
+            if r.param(name).is_none() {
+                return Err(invalid(format!("{base_id} has no value {name}; add it instead")));
+            }
+            match p.params.iter_mut().find(|x| &x.name == name) {
+                Some(x) => x.text = text.trim().to_string(),
+                None => p.params.push(Param { name: name.clone(), text: text.trim().to_string() }),
+            }
+        }
+        Edit::AddValue { name, text } => {
+            let name = name.trim();
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                return Err(invalid("A value's name is letters, digits and _"));
+            }
+            if r.param(name).is_some() {
+                return Err(invalid(format!("{base_id} already has {name}")));
+            }
+            p.params.push(Param { name: name.to_string(), text: text.trim().to_string() });
+        }
+        Edit::RemoveValue { name } => {
+            if !p.params.iter().any(|x| &x.name == name) {
+                return Err(invalid(format!("{name} is inherited, not {base_id}'s own: set it instead")));
+            }
+            p.params.retain(|x| &x.name != name);
+        }
+        Edit::SetPattern { name, field, text } => {
+            let i = own_gen(&mut p, name)?;
+            let g = &mut p.gens[i];
+            let text = text.trim().to_string();
+            match field.as_str() {
+                "rule" => g.rule = Rule::parse(&text).map_err(invalid)?,
+                "size" => g.size = text,
+                "runs" => g.runs = text,
+                "at" => g.at = text,
+                "length" => g.length = text,
+                "section" => g.section = text,
+                "role" => g.role = text,
+                "flat" => g.flat = !text.is_empty() && text != "false",
+                "kind" => g.kind = KindRef::new(text),
+                _ => return Err(invalid(format!("A pattern has no {field}"))),
+            }
+        }
+        Edit::CopyPattern { name, new_name } => {
+            let new_name = new_name.trim();
+            if new_name.is_empty() || r.gens.iter().any(|g| g.item.name == new_name) {
+                return Err(invalid(format!("Pick a new name, not {new_name:?}")));
+            }
+            let i = own_gen(&mut p, name)?;
+            let mut g = p.gens[i].clone();
+            g.name = new_name.to_string();
+            p.gens.push(g);
+        }
+        Edit::RemovePattern { name } => {
+            if !p.gens.iter().any(|g| &g.name == name) {
+                return Err(invalid(format!("{name} is inherited, not {base_id}'s own")));
+            }
+            p.gens.retain(|g| &g.name != name);
+        }
+        Edit::SetPortKind { name, kind } => {
+            match p.ports.iter_mut().find(|x| &x.name == name) {
+                Some(x) => x.kind = KindRef::new(kind.trim()),
+                None => {
+                    let mut port = r
+                        .ports
+                        .iter()
+                        .find(|x| &x.item.name == name)
+                        .map(|x| x.item.clone())
+                        .ok_or_else(|| invalid(format!("{base_id} has no port {name}")))?;
+                    port.kind = KindRef::new(kind.trim());
+                    p.ports.push(port);
+                }
+            }
+        }
+    }
+    // A changed prototype is unchecked until an engineer checks it again.
+    p.checked = false;
+    save_proto(graph, &p)
+}

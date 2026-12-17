@@ -8,6 +8,7 @@ publish.workspace = true
 description = "The system core: things, kinds, relationships, flows, types, roles and views"
 
 [dependencies]
+ses-bigraph = { workspace = true }
 minicbor = { workspace = true }
 serde = { workspace = true }
 ses-ports = { workspace = true }

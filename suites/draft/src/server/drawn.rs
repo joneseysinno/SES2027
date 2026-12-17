@@ -18,7 +18,7 @@ use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
-    NewVariation, ProtoAction, ProtoSourceDto, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
+    NewVariation, ProtoAction, ProtoEditRequest, ProtoSourceDto, SplitRequest, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -517,10 +517,9 @@ impl DraftService {
                 continue;
             };
             let values = self.values_of(node)?;
-            out.insert(
-                t.id.as_str().to_string(),
-                drawn::members(&r, &values, &t.body),
-            );
+            let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
+            flags.extend(drawn::apply_splits(&mut made, &drawn::splits_of(t)));
+            out.insert(t.id.as_str().to_string(), (made, flags));
         }
         Ok(out)
     }
@@ -619,7 +618,7 @@ impl DraftService {
             // A piece of a drawn thing (a stud of a wall) stands for the thing.
             let started = body.on.split('#').next().unwrap_or_default().to_string();
             let sub = drawn::sub_model(&saved.model, &model);
-            let mut free = started.is_empty();
+            let free = started.is_empty();
             let mut on = if free { model.clone() } else { ThingId::new(started.clone()) };
             if sub.index(&on).is_none() {
                 return Err(bad(format!("{started} is not in the drawn model")));
@@ -642,7 +641,6 @@ impl DraftService {
                         // Not on one of its faces (a sloped face, or the plane
                         // was moved off it): drawn free, related later.
                         Err(_) if !free => {
-                            free = true;
                             on = model.clone();
                             let m = sub.index(&on).ok_or_else(|| bad("Not in the drawn model"))?;
                             drawn::on_face(&solved.poses[m], &solved.bodies[m], plane, &points, false).map_err(bad)?
@@ -688,7 +686,6 @@ impl DraftService {
     /// members standing on the lower one, its values as notes.
     pub fn section(&self, p: &Principal, project: NodeRef, q: JunctionQuery) -> SesResult<SectionDto> {
         self.access(p, project)?;
-        let graph = self.graph.as_ref();
         let saved = self.system().load(p, project)?;
         let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
         let sub = drawn::sub_model(&saved.model, &model);
@@ -1227,6 +1224,109 @@ impl DraftService {
             library::copy_from_project(self.graph.as_ref(), project, source, &proto)?;
         }
         self.project_protos(p, project)
+    }
+
+    /// One prototype of the project's library as a bigraph (ADR 0102),
+    /// what it holds nested `depth` deep.
+    pub fn proto_graph(&self, p: &Principal, project: NodeRef, proto: &str, depth: usize) -> SesResult<ses_bigraph::Bigraph> {
+        self.access(p, project)?;
+        let all = self.protos_of(project)?;
+        ses_system::bigraph::of_proto(&all, &ProtoRef::new(proto.trim()), depth.min(4)).map_err(bad)
+    }
+
+    /// Change one prototype of the project's library through its graph:
+    /// on the project's own copy (copied in first), never the office's.
+    pub fn edit_proto(&self, p: &Principal, project: NodeRef, body: ProtoEditRequest) -> SesResult<Vec<ProtoDto>> {
+        self.edit_access(p, project)?;
+        let proto = ProtoRef::new(body.proto.trim());
+        use ses_system::bigraph::Edit;
+        let kind = match &body.edit {
+            Edit::SetPortKind { kind, .. } => Some(kind),
+            Edit::SetPattern { field, text, .. } if field == "kind" => Some(text),
+            _ => None,
+        };
+        if let Some(k) = kind
+            && self.kind_library().get(&ses_system::KindRef::new(k.trim())).is_none()
+        {
+            return Err(bad(format!("There is no kind {k}")));
+        }
+        library::edit(self.graph.as_ref(), project, &proto, &body.edit)?;
+        // It must still resolve and lay out.
+        self.protos_of(project)?.resolve(&proto).map_err(bad)?;
+        self.project_protos(p, project)
+    }
+
+    /// A drawn thing as a bigraph: its prototype's graph with the thing's
+    /// own values, each pattern's member count, and the members split out
+    /// of it as nodes of their own.
+    pub fn thing_graph(&self, p: &Principal, project: NodeRef, thing: &str) -> SesResult<ses_bigraph::Bigraph> {
+        self.access(p, project)?;
+        let saved = self.system().load(p, project)?;
+        let t = saved.model.get(&ThingId::new(thing)).ok_or_else(|| bad(format!("{thing} is not drawn")))?.clone();
+        let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a thing")))?;
+        let made = self.made_from(node)?.ok_or_else(|| bad(format!("{} is not made from a prototype", t.name)))?;
+        let all = self.protos_of(project)?;
+        let mut g = ses_system::bigraph::of_proto(&all, &made.proto, 2).map_err(bad)?;
+        g.nodes[0].id = thing.to_string();
+        g.nodes[0].label = t.name.clone();
+        for v in self.values_of(node)? {
+            if let Some(i) = g.find(&format!("value:{}", v.name)) {
+                g.nodes[i].fields.insert("text".into(), v.text.clone());
+                if matches!(v.source, ses_system::Source::Here) {
+                    g.nodes[i].fields.insert("by".into(), "here".into());
+                }
+            }
+        }
+        let r = all.resolve(&made.proto).map_err(bad)?;
+        let values = self.values_of(node)?;
+        let (members, _) = drawn::members(&r, &values, &t.body);
+        let mut count: BTreeMap<String, usize> = BTreeMap::new();
+        for m in &members {
+            *count.entry(m.maker.clone()).or_default() += 1;
+        }
+        for (name, n) in &count {
+            if let Some(i) = g.find(&format!("pattern:{name}")) {
+                g.nodes[i].fields.insert(ses_bigraph::COUNT.into(), n.to_string());
+            }
+        }
+        for ((pattern, index), size) in drawn::splits_of(&t) {
+            if let Some(i) = g.find(&format!("pattern:{pattern}")) {
+                g.split(i, index, [("size".to_string(), size)].into()).map_err(bad)?;
+            }
+        }
+        Ok(g)
+    }
+
+    /// Split one member out of a drawn thing's pattern with a size of its
+    /// own (an empty size puts it back with the rest).
+    pub fn split_member(&self, p: &Principal, project: NodeRef, thing: &str, body: SplitRequest) -> SesResult<DrawnDto> {
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let saved = self.system().load(p, project)?;
+            if saved.revision != body.revision {
+                return Err(SesError::Conflict("The model changed since you opened it. Reload.".into()));
+            }
+            let graph = self.thing_graph(p, project, thing)?;
+            let pattern = graph.find(&format!("pattern:{}", body.pattern)).ok_or_else(|| bad(format!("It has no pattern {}", body.pattern)))?;
+            let count: usize = graph.nodes[pattern].fields.get(ses_bigraph::COUNT).and_then(|c| c.parse().ok()).unwrap_or(0);
+            if body.index >= count {
+                return Err(bad(format!("{} has {count} members", body.pattern)));
+            }
+            let size = body.size.trim();
+            if !size.is_empty() && drawn::section_size(size).is_none() {
+                return Err(bad(format!("\"{size}\" is not a size the drawing knows (2x8, 1 3/4\" x 11 7/8\" LVL)")));
+            }
+            let mut model = saved.model.clone();
+            let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad("Not drawn"))?;
+            let key = format!("{}{}.{}", drawn::SPLIT, body.pattern, body.index);
+            if size.is_empty() {
+                t.props.remove(&key);
+            } else {
+                t.props.insert(key, size.to_string());
+            }
+            let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+            self.drawn_of(project, &done)
+        })
     }
 
     /// Other projects the person may open that own prototypes, each with

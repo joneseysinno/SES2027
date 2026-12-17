@@ -494,6 +494,24 @@ pub struct ProtoAction {
     pub from_project: String,
 }
 
+/// A change to one prototype of the project's library, through its
+/// graph (ADR 0102).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoEditRequest {
+    pub proto: String,
+    pub edit: ses_system::bigraph::Edit,
+}
+
+/// Split member `index` (from 0) of pattern `pattern` out of a drawn
+/// thing with a size of its own; an empty size puts it back.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SplitRequest {
+    pub revision: u64,
+    pub pattern: String,
+    pub index: usize,
+    pub size: String,
+}
+
 /// Another project a prototype can be copied from, with its own ids.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ProtoSourceDto {

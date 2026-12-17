@@ -475,17 +475,25 @@ impl Protos {
         a: &KindRef,
         b: &KindRef,
     ) -> Vec<(ProtoRef, String, String)> {
+        // Each two-ended connection is a reaction rule (ADR 0102); the two
+        // ports are a tiny bigraph joined by a `meets` link, a first.
+        use crate::bigraph::{controls, links, rule_of};
+        let mut g = ses_bigraph::Bigraph::new();
+        let pa = g.add(ses_bigraph::Node::new("a", controls::PORT, "a").sort(a.as_str()), None);
+        let pb = g.add(ses_bigraph::Node::new("b", controls::PORT, "b").sort(b.as_str()), None);
+        g.link(ses_bigraph::Link::new(links::MEETS).at(pa, "").at(pb, ""));
+        let is_a = |x: &str, y: &str| kinds.is_a(&KindRef::new(x), &KindRef::new(y));
         let mut out = Vec::new();
         for id in self.protos.keys() {
             let Ok(r) = self.resolve(id) else { continue };
-            if r.joins.len() != 2 {
-                continue;
-            }
-            let (j0, j1) = (&r.joins[0].item, &r.joins[1].item);
-            if kinds.is_a(a, &j0.port) && kinds.is_a(b, &j1.port) {
-                out.push((id.clone(), j0.role.clone(), j1.role.clone()));
-            } else if kinds.is_a(a, &j1.port) && kinds.is_a(b, &j0.port) {
-                out.push((id.clone(), j1.role.clone(), j0.role.clone()));
+            let Some(rule) = rule_of(&r) else { continue };
+            if let Some(m) = rule.matches(&g, &is_a).first() {
+                let (ra, rb) = if m.ends[0] == pa {
+                    (rule.ends[0].role.clone(), rule.ends[1].role.clone())
+                } else {
+                    (rule.ends[1].role.clone(), rule.ends[0].role.clone())
+                };
+                out.push((id.clone(), ra, rb));
             }
         }
         out

@@ -9,6 +9,7 @@
 //! graph port ([`import`], [`import_seeds`]). The store of things is a later
 //! step. See `docs/architecture/system.md` and decision 0037.
 
+pub mod bigraph;
 mod catalog;
 mod flow;
 mod flowrule;

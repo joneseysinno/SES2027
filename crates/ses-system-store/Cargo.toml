@@ -9,6 +9,7 @@ description = "Things on the graph: one node for life, relationships and flows a
 
 [dependencies]
 minicbor = { workspace = true }
+serde = { workspace = true }
 ses-ports = { workspace = true }
 ses-system = { workspace = true }
 ses-units = { workspace = true }

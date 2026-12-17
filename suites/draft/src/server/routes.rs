@@ -41,6 +41,10 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/protos/variations", post(new_variation))
         .route("/projects/{id}/protos/copy", post(copy_proto))
         .route("/projects/{id}/protos/sources", get(proto_sources))
+        .route("/projects/{id}/protos/graph", get(proto_graph))
+        .route("/projects/{id}/protos/edit", post(edit_proto))
+        .route("/projects/{id}/drawn/things/{thing}/graph", get(thing_graph))
+        .route("/projects/{id}/drawn/things/{thing}/split", post(split_member))
         .route("/projects/{id}/protos/take", post(take_proto_update))
         .route("/projects/{id}/protos/to-office", post(proto_to_office))
         .route("/projects/{id}/drawn", get(drawn))
@@ -271,6 +275,48 @@ async fn project_protos(State(s): S, Extension(p): Who, Path(project): Path<Node
 
 async fn proto_sources(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>) -> Result<Json<Vec<ProtoSourceDto>>, SesError> {
     blocking(s, move |svc| svc.proto_sources(&p, project)).await
+}
+
+#[derive(Deserialize)]
+struct GraphQuery {
+    proto: String,
+    #[serde(default)]
+    depth: Option<usize>,
+}
+
+async fn proto_graph(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Query(q): Query<GraphQuery>,
+) -> Result<Json<ses_bigraph::Bigraph>, SesError> {
+    blocking(s, move |svc| svc.proto_graph(&p, project, &q.proto, q.depth.unwrap_or(2))).await
+}
+
+async fn edit_proto(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProtoEditRequest>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.edit_proto(&p, project, body)).await
+}
+
+async fn thing_graph(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+) -> Result<Json<ses_bigraph::Bigraph>, SesError> {
+    blocking(s, move |svc| svc.thing_graph(&p, project, &thing)).await
+}
+
+async fn split_member(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<SplitRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.split_member(&p, project, &thing, body)).await
 }
 
 async fn copy_proto(

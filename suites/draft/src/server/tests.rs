@@ -3021,3 +3021,70 @@ fn each_project_owns_its_library_and_never_sees_anothers() {
         }
     }
 }
+
+/// ADR 0102: a drawn wall is a bigraph: its studs are one pattern node
+/// with a count; one stud split out is a node of its own with its own
+/// size, drawn so; the project's wall is changed through its graph and
+/// only the project sees it.
+#[test]
+fn a_wall_is_a_bigraph_whose_studs_are_a_pattern_and_one_can_be_split_out() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let flat = ses_view::DrawPlane {
+        zero: ses_view::lvec::LVec3::from_q(glam::DVec3::new(0.0, 0.0, ses_units::length::Q_PER_IN as f64 / 16.0)),
+        u: [1.0, 0.0, 0.0],
+        v: [0.0, 1.0, 0.0],
+    };
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w
+        .draft
+        .draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: String::new(), outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: Some(flat) })
+        .unwrap();
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().clone();
+    let g = w.draft.thing_graph(&dft, project, &wall.id).unwrap();
+    let studs = g.find("pattern:studs").expect("the studs are one pattern node");
+    assert_eq!(g.nodes[studs].control, ses_bigraph::PATTERN);
+    assert_eq!(g.nodes[studs].fields[ses_bigraph::COUNT], "19");
+    // The row reads the wall's spacing.
+    let spacing = g.find("value:spacing").unwrap();
+    assert!(g.links_at(studs).iter().any(|l| g.links[*l].kind == "reads" && g.links[*l].nodes().contains(&spacing)));
+    // Split the third stud out as a 2x8: its own node and its own size.
+    let d = w
+        .draft
+        .split_member(&dft, project, &wall.id, SplitRequest { revision: d.revision, pattern: "studs".into(), index: 2, size: "2x8 DF-L No. 2".into() })
+        .unwrap();
+    let g = w.draft.thing_graph(&dft, project, &wall.id).unwrap();
+    let one = g.find("pattern:studs#2").expect("the split stud is a node");
+    assert_eq!(g.nodes[one].fields["size"], "2x8 DF-L No. 2");
+    assert_eq!(g.split_members(studs).len(), 1);
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().members, 19 + 3, "still one stud each");
+    assert!(w.draft.split_member(&dft, project, &wall.id, SplitRequest { revision: d.revision, pattern: "studs".into(), index: 99, size: "2x8".into() }).is_err());
+    // Put it back.
+    let d = w
+        .draft
+        .split_member(&dft, project, &wall.id, SplitRequest { revision: d.revision, pattern: "studs".into(), index: 2, size: String::new() })
+        .unwrap();
+    assert!(w.draft.thing_graph(&dft, project, &wall.id).unwrap().find("pattern:studs#2").is_none());
+    // Change the project's wall through its graph: studs at 12".
+    let lib = w
+        .draft
+        .edit_proto(&dft, project, ProtoEditRequest { proto: "wall/wood-2x6-16".into(), edit: ses_system::bigraph::Edit::SetValue { name: "spacing".into(), text: "12\"".into() } })
+        .unwrap();
+    assert!(lib.iter().any(|p| p.id == "wall/wood-2x6-16" && p.own && !p.checked));
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().members, 25 + 3, "288 / 12 + 1 studs");
+    // The office's wall is unchanged.
+    let office = w.draft.protos().unwrap();
+    let ow = office.iter().find(|p| p.id == "wall/wood-2x6-16").unwrap();
+    assert_eq!(ow.values.iter().find(|v| v.name == "spacing").unwrap().text, "16\"");
+    // The prototype's own graph reads back.
+    let pg = w.draft.proto_graph(&dft, project, "wall/wood-2x6-16", 2).unwrap();
+    assert_eq!(pg.nodes[pg.find("value:spacing").unwrap()].fields["text"], "12\"");
+    // A kind that is not in the library is refused.
+    assert!(w
+        .draft
+        .edit_proto(&dft, project, ProtoEditRequest { proto: "wall/wood-2x6-16".into(), edit: ses_system::bigraph::Edit::SetPattern { name: "studs".into(), field: "kind".into(), text: "nothing/at-all".into() } })
+        .is_err());
+}

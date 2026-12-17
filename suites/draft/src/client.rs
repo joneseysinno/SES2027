@@ -342,6 +342,27 @@ pub fn project_protos(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/protos")
 }
 
+/// One prototype of the project's library as a bigraph (ADR 0102).
+pub fn proto_graph(project: impl Display, proto: &str) -> String {
+    format!("{BASE}/projects/{project}/protos/graph?proto={}&depth=2", proto.replace('/', "%2F"))
+}
+
+/// A drawn thing as a bigraph: its prototype's, with its own values and
+/// split members.
+pub fn thing_graph(project: impl Display, thing: &str) -> String {
+    format!("{BASE}/projects/{project}/drawn/things/{thing}/graph")
+}
+
+/// Change a prototype of the project's library through its graph.
+pub async fn edit_proto(api: &ApiClient, project: NodeRef, body: &ProtoEditRequest) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/edit", project_protos(project)), body).await
+}
+
+/// Split one member out of a drawn thing's pattern.
+pub async fn split_member(api: &ApiClient, project: NodeRef, thing: &str, body: &SplitRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/split", drawn_thing(project, thing)), body).await
+}
+
 /// Other projects a prototype can be copied from.
 pub fn proto_sources(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/protos/sources")

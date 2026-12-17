@@ -5358,6 +5358,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-bigraph"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ses-book"
 version = "0.1.0"
 dependencies = [
@@ -5695,6 +5702,7 @@ dependencies = [
  "minicbor",
  "serde",
  "serde_json",
+ "ses-bigraph",
  "ses-building",
  "ses-graph",
  "ses-ports",
@@ -5707,6 +5715,7 @@ name = "ses-system-store"
 version = "0.1.0"
 dependencies = [
  "minicbor",
+ "serde",
  "ses-graph",
  "ses-ports",
  "ses-system",
@@ -6164,6 +6173,7 @@ dependencies = [
  "minicbor",
  "serde",
  "serde_json",
+ "ses-bigraph",
  "ses-building",
  "ses-criteria",
  "ses-framing",
