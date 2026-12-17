@@ -191,6 +191,8 @@ pub struct Renderer {
     pub parts: PartsPass,
     pub lines: LinesPass,
     pub graph: GraphPass,
+    /// Draw the work-plane grid (the graph editor turns it off).
+    pub grid_on: bool,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
@@ -214,6 +216,7 @@ impl Renderer {
             parts,
             lines,
             graph,
+            grid_on: true,
             depth: None,
         }
     }
@@ -312,7 +315,9 @@ impl Renderer {
             // Parts first, then the grid tests against their depth.
             self.parts.draw(&mut pass);
             self.graph.draw(&mut pass);
-            self.grid.draw(&mut pass);
+            if self.grid_on {
+                self.grid.draw(&mut pass);
+            }
             // Glass over the parts and grid, then lines over all.
             self.parts.draw_hulls(&mut pass);
             self.lines.draw(&mut pass);

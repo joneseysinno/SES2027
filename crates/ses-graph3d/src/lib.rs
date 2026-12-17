@@ -17,6 +17,8 @@
 
 pub mod layout;
 pub mod model;
+pub mod travel;
+pub use travel::{Step, Trail, Travel, search};
 pub use layout::{Hints, Layered, Layout, Layouter, Place, Spacing, lay_out};
 
 pub use model::{Badge, End, GraphKind, GraphModel, Link, Node, Port, Region, Word};

@@ -24,6 +24,7 @@ pub mod camera;
 pub mod controls;
 pub mod frame;
 pub mod graph;
+pub mod graph3d;
 pub mod grid;
 pub mod handles;
 pub mod lvec;

@@ -115,3 +115,21 @@ the same name and a save from an older version), `delete`. One CBOR node
 per view in space 46 `graph_view`, edge `graph_view.of` (view, project).
 A view is view state: anyone who can read the project may keep one.
 Change-feed key `graph/views/{project}`.
+
+## The 3D graph editor
+
+The node editor's 3D mode (ADRs 0111–0114) does not draw the scene above.
+It asks for the graph itself, `POST /api/graph/projects/{id}/model` →
+`ses_graph3d::GraphModel` (place tree, regions, links with any number of
+ends and roles, ports; no positions), and lays it out in the editor:
+
+* `ses_graph3d::layout`: plates by nesting depth (z), columns by flow (x),
+  rows by closeness (y), ties by key so it is stable, pins win.
+* `ses_graph3d::travel`: steps, upstream/downstream, shortest path,
+  search, trail.
+* `ses_view::graph3d::Editor`: camera, picking, flights, keys.
+* `ses_wgpu::graph3d`: the GPU pass (two instanced draws) and `pack`.
+* `ses-wgpu-web` `start_graph3d`, and `ses_graph_ui::editor3d` for the
+  screen and side panel.
+
+The flat 2D editor stays behind a toggle until linking moves to 3D.

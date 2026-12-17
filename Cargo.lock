@@ -5776,7 +5776,9 @@ version = "0.1.0"
 dependencies = [
  "glam",
  "serde",
+ "serde_json",
  "ses-building",
+ "ses-graph3d",
  "ses-units",
 ]
 
@@ -5803,6 +5805,7 @@ dependencies = [
  "glam",
  "js-sys",
  "serde_json",
+ "ses-graph3d",
  "ses-graphview",
  "ses-units",
  "ses-view",

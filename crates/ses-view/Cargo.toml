@@ -10,5 +10,9 @@ description = "Drafting window math without a GPU: frames, camera, work-plane gr
 [dependencies]
 ses-building = { workspace = true }
 ses-units = { workspace = true }
+ses-graph3d = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

@@ -19,6 +19,7 @@
 //!
 //! Not a suite: it shows every suite's nodes and imports none of them.
 
+pub mod editor3d;
 pub mod space;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,6 +49,11 @@ pub mod paths {
 
     pub fn scene(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/scene")
+    }
+
+    /// The graph itself, no layout (the 3D graph editor, ADR 0111).
+    pub fn model(project: impl Display) -> String {
+        format!("/api/graph/projects/{project}/model")
     }
 
     pub fn offers(project: impl Display) -> String {
@@ -531,6 +537,23 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
             }
         }
     };
+
+    // 3D: the 3D graph editor (ADR 0114), on the graph model with its
+    // own layout and travel. 2D stays until editing moves over (stage 6).
+    if three() {
+        return rsx! {
+            style { {CSS} }
+            editor3d::Graph3dEditor {
+                project,
+                scope: scope(),
+                on_flat: move |_| {
+                    started.set(false);
+                    status.set(Status::Loading);
+                    three.set(false);
+                },
+            }
+        };
+    }
 
     rsx! {
         style { {CSS} }
