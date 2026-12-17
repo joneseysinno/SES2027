@@ -10,6 +10,8 @@ use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 use ses_check::CalcError;
 use ses_wood::shear_transfer::{TransferCheck, TransferInput, check};
 
+pub mod page;
+
 pub const ID: &str = "wood.shear_transfer";
 
 pub struct ShearTransferCalc;
@@ -52,6 +54,16 @@ impl Method for ShearTransferCalc {
             .map(|i| Governing::new(&i.name, i.ratio, i.ratio <= 1.0))
             .collect();
         Ok(Outcome::of(&r)?.governing(gov))
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: TransferInput = serde_json::from_value(input.clone()).ok()?;
+        let r: TransferCheck = serde_json::from_value(outcome.result.clone()).ok()?;
+        Some(page::kernels(&i, &r))
     }
 
     fn work(&self, input: &Value, outcome: &Outcome) -> Work {
