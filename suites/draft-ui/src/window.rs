@@ -123,6 +123,18 @@ const TOOLS: [(&str, &str, &str); 8] = [
     ("member", "Member", "W"),
 ];
 
+/// The Draft toolbar (ADR 0110): each draws a generic element, a box at
+/// the office's default size with no system yet, by its own gesture:
+/// prototype, label, the window's tool, and the hint shown while drawing.
+const DRAFT: [(&str, &str, &str, &str); 6] = [
+    ("generic/wall", "Wall", "path", "Click the corners along the wall; click the last again or Enter to finish"),
+    ("generic/beam", "Beam", "line", "Click where the beam starts and where it ends: on wall tops, column tops, anywhere"),
+    ("generic/column", "Column", "point", "Click where the column stands; it reaches up to what is above it"),
+    ("generic/floor", "Floor", "outline", "Click the floor's corners; back to the first closes it"),
+    ("generic/roof", "Roof", "outline", "Click the roof's corners; back to the first closes it (pitch comes later)"),
+    ("generic/footing", "Footing", "path", "Click along the footing; click the last again or Enter to finish"),
+];
+
 pub(crate) fn design_spec(id: NodeRef) -> DocSpec<DesignDto> {
     DocSpec::new(
         move |api| async move {
@@ -420,6 +432,23 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                 ses_ui::EngineerInput { compact: true, placeholder: "New design name", text: format!("{}", new_name), style: "width: 150px; font-size: 12px;", on_text: move |__t: String| new_name.set(__t.clone()) }
                 RibbonButton { label: "+ New design".to_string(), disabled: action.busy(), onclick: start_design }
             }
+            RibbonGroup { label: "Draft",
+                for (proto, label, t, hint) in DRAFT {
+                    RibbonButton {
+                        key: "{proto}",
+                        label: label.to_string(),
+                        active: drawing().as_deref() == Some(proto) && tool() != "look",
+                        disabled: !running || source() != Source::Drawn,
+                        onclick: move |_| {
+                            document::eval(&win_js(&format!("set_tool('{t}')")));
+                            tool.set(if t == "line" || t == "point" { "path".to_string() } else { t.to_string() });
+                            drawing.set(Some(proto.to_string()));
+                            said.set(format!("{label}: {hint}. Esc ends."));
+                        },
+                    }
+                }
+            }
+            if is_design {
             RibbonGroup { label: "Tools",
                 for (name, label, key) in TOOLS {
                     RibbonButton {
@@ -450,6 +479,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         }
                     }
                 }
+            }
             }
             RibbonGroup { label: "View",
                 RibbonButton {
@@ -697,9 +727,9 @@ fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<Draw
     let (on, plane, pts, outline) = match made {
         Made::Path { on, plane, pts } => (on, plane, pts, false),
         Made::Outline { on, plane, pts } => (on, plane, pts, true),
-        _ => return Err("In the model, pick a wall or floor on the right, then draw it".into()),
+        _ => return Err("In the model, pick Wall, Beam, Column, Floor, Roof or Footing in the Draft toolbar, then draw it".into()),
     };
-    let proto = proto.ok_or("Pick a wall or floor on the right first")?;
+    let proto = proto.ok_or("Pick Wall, Beam, Column, Floor, Roof or Footing in the Draft toolbar first")?;
     // On the face it was started on, or free on the work plane (ADR 0099).
     let on = on.unwrap_or_default();
     Ok(DrawRequest {
