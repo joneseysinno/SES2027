@@ -5,6 +5,7 @@
 //! [`ses_concrete::column::optimize`].
 
 mod describe;
+pub mod page;
 pub mod work;
 
 pub use describe::{GOVERNING, interaction_view, schema, section_view, views};
@@ -86,6 +87,15 @@ impl Method for ConcreteColumnCalc {
 
     fn work(&self, input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
         work::work(input, outcome)
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, _outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: ses_concrete::column::ConcreteColumnInput = serde_json::from_value(input.clone()).ok()?;
+        Some(page::kernels(&i))
     }
 
     /// A spiral column is round in practice; ties take #3 at 12 in to start.
