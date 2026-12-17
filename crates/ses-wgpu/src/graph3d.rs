@@ -287,6 +287,107 @@ impl GraphPass {
     }
 }
 
+/// The 3D graph editor's whole picture this frame: every shown node and
+/// every link, lit or dimmed as the editor says (ADR 0113).
+pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
+    use ses_view::graph3d::mm_to_l;
+    let cam = &e.camera;
+    let m = &e.model;
+    let l = &e.layout;
+    // A node something computes in is a hex prism: any link end landing
+    // on it plays a "compute" role.
+    let mut hex = vec![false; m.nodes.len()];
+    for k in &m.links {
+        for end in &k.ends {
+            if let Some(n) = end.node
+                && end.role.contains("compute")
+            {
+                hex[n as usize] = true;
+            }
+        }
+    }
+    let calm = e.calm();
+    let dim = |c: [f32; 4], lit: bool| -> [f32; 4] {
+        if lit { c } else { [c[0] * 0.32 + 0.04, c[1] * 0.32 + 0.04, c[2] * 0.32 + 0.05, c[3]] }
+    };
+    let mut nodes = Vec::with_capacity(m.nodes.len() + 16);
+    for (i, p) in l.nodes.iter().enumerate() {
+        if !p.shown {
+            continue;
+        }
+        let i32_ = i as u32;
+        let lit = e.is_lit(i32_);
+        let nd = &m.nodes[i];
+        let mut color = if p.plate {
+            [0.30, 0.33, 0.40, if lit { 0.75 } else { 0.35 }]
+        } else if hex[i] {
+            [0.30, 0.72, 0.62, 1.0]
+        } else {
+            match nd.badge.as_ref().map(|b| b.tone.as_str()) {
+                Some("good") => [0.35, 0.72, 0.40, 1.0],
+                Some("bad") => [0.90, 0.35, 0.30, 1.0],
+                _ => [0.30, 0.50, 0.85, 1.0],
+            }
+        };
+        if !p.plate {
+            color = dim(color, lit);
+        }
+        if e.hover == Some(i32_) {
+            color = [color[0] * 1.2 + 0.05, color[1] * 1.2 + 0.05, color[2] * 1.2 + 0.05, color[3]];
+        }
+        let shape = if hex[i] && !p.plate { Shape::Hex } else { Shape::Box };
+        let picked = e.here == Some(i32_) || e.second == Some(i32_);
+        nodes.push(NodeGpu::new(cam, mm_to_l(p.at), shape, DVec3::from(p.half), color, picked));
+    }
+    let mut links = Vec::with_capacity(m.links.len() * 2);
+    let side = |n: u32, right: bool| {
+        let p = &l.nodes[n as usize];
+        let x = if right { p.at[0] + p.half[0] } else { p.at[0] - p.half[0] };
+        mm_to_l([x, p.at[1], p.at[2]])
+    };
+    let top = |n: u32| {
+        let p = &l.nodes[n as usize];
+        mm_to_l([p.at[0], p.at[1], p.at[2] + p.half[2]])
+    };
+    for (j, k) in m.links.iter().enumerate() {
+        let lit = e.link_lit(j as u32);
+        let base = ses_view::graph::kind_color(&k.word);
+        let (color, px) = if lit {
+            ([base[0], base[1], base[2], 1.0], 3.5)
+        } else if calm {
+            ([base[0], base[1], base[2], 0.55], 1.6)
+        } else {
+            ([base[0], base[1], base[2], 0.10], 1.2)
+        };
+        let ends: Vec<u32> = k.ends.iter().filter_map(|en| l.end_at(m, en.node)).collect();
+        if let Some(h) = l.hubs.get(j).copied().flatten() {
+            let hub = mm_to_l(h);
+            let c = if lit || calm { [0.95, 0.68, 0.22, 1.0] } else { dim([0.95, 0.68, 0.22, 1.0], false) };
+            nodes.push(NodeGpu::new(cam, hub, Shape::Sphere, DVec3::splat(170.0), c, false));
+            for &n in &ends {
+                let a = top(n);
+                let z = ses_units::Length::ZERO;
+                let lift = LVec3::new(z, z, ses_units::Length::from_quanta((hub.z - a.z).quanta() / 2));
+                links.push(LinkGpu::curve(cam, [a, a + lift, hub - lift, hub], px, color));
+            }
+            continue;
+        }
+        let [a, b] = ends[..] else { continue };
+        if a == b {
+            continue;
+        }
+        if k.directed {
+            links.push(LinkGpu::flow(cam, side(a, true), side(b, false), px, color));
+        } else {
+            let (pa, pb) = (top(a), top(b));
+            let z = ses_units::Length::ZERO;
+            let up = LVec3::new(z, z, ses_units::Length::mm(600));
+            links.push(LinkGpu::curve(cam, [pa, pa + up, pb + up, pb], px, color));
+        }
+    }
+    (nodes, links)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

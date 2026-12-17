@@ -19,10 +19,14 @@
 #[cfg(target_arch = "wasm32")]
 mod graph;
 #[cfg(target_arch = "wasm32")]
+mod graph3d;
+#[cfg(target_arch = "wasm32")]
 mod web;
 
 #[cfg(target_arch = "wasm32")]
 pub use graph::*;
+#[cfg(target_arch = "wasm32")]
+pub use graph3d::*;
 
 #[cfg(target_arch = "wasm32")]
 pub use web::*;
