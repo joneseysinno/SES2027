@@ -1,6 +1,6 @@
-# 0111 The 3D graph editor's GPU pass (stage 2)
+# 0112 The 3D graph editor's GPU pass (stage 2)
 
-Status: Proposed 2026-12-17. Stage 2 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy), after the model of [ADR 0110](0110-graph-model-for-the-3d-editor.md).
+Status: Proposed 2026-12-17. Stage 2 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy), after the model of [ADR 0111](0111-graph-model-for-the-3d-editor.md).
 
 Context: the 3D mode of ADR 0109 draws cards as parts (ray-marched glass) and edges as tool lines. Tool lines are drawn over everything, so an edge behind a card still shows through it and a busy graph turns into a web. Every card is also a part with its own field, which is far more than a node needs. The plan asks for 5,000 nodes and 20,000 links at 60 frames a second.
 

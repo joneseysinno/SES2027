@@ -1,4 +1,4 @@
-//! The 3D graph editor's pass (ADR 0111): every node and every link of a
+//! The 3D graph editor's pass (ADR 0112): every node and every link of a
 //! graph in two instanced draws, depth tested against each other and the
 //! drafting window's parts and grid.
 //!
