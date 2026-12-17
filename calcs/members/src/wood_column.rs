@@ -9,6 +9,7 @@
 //! `$trimmer`, `$post` are `checked-by wood.column`).
 
 mod describe;
+pub mod page;
 pub mod work;
 
 pub use describe::{GOVERNING, capacity, elevation, schema, section, views};
@@ -75,6 +76,16 @@ impl Method for WoodColumnCalc {
 
     fn schema(&self) -> Option<ses_calc::Schema> {
         Some(describe::schema())
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: WoodColumnInput = serde_json::from_value(input.clone()).ok()?;
+        let r: WoodColumnResult = serde_json::from_value(outcome.result.clone()).ok()?;
+        Some(page::kernels(&i, &r))
     }
 
     fn views(&self, input: &Value) -> Vec<ses_calc::sketch::View> {
