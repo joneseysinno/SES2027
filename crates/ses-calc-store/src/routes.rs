@@ -24,6 +24,7 @@ pub fn router(store: Arc<CalcStore>) -> Router {
         .route("/projects/{id}/nodes", get(list).post(create))
         .route("/nodes/{id}", get(get_node).put(save).delete(delete))
         .route("/nodes/{id}/history", get(history))
+        .route("/nodes/{id}/page", get(page))
         .route("/nodes/{id}/upgrade", get(upgrade_preview).post(upgrade))
         .route("/nodes/{id}/issue", post(issue))
         .route("/nodes/{id}/links", get(get_links).put(set_links))
@@ -178,6 +179,16 @@ async fn get_node(
     Path(id): Path<NodeRef>,
 ) -> Result<Json<CalcNodeDto>, SesError> {
     blocking(s, move |st| st.get(&p, id)).await
+}
+
+/// The calc's page as a bigraph with its dual run (ADR 0100); `null` when
+/// the method does not describe its page yet.
+async fn page(
+    State(s): S,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+) -> Result<Json<Option<crate::dto::PageDto>>, SesError> {
+    blocking(s, move |st| st.page(&p, id)).await
 }
 
 async fn save(

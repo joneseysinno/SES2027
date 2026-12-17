@@ -130,6 +130,21 @@ pub trait Method: Send + Sync {
         crate::work::Work::from_result(&outcome.result)
     }
 
+    /// The page as a bigraph: pods holding values and the compute nodes
+    /// that make them (ADR 0100). Built from a stored result, so it never
+    /// changes a number. `None`: the method does not describe its page yet,
+    /// and the node editor shows the calc as one card.
+    fn page(&self, _input: &Value, _outcome: &Outcome) -> Option<crate::page::Page> {
+        None
+    }
+
+    /// The Rust inside the page's sealed nodes (ADR 0105), so the page can
+    /// run as a graph: from its inputs, wave by wave. A method that has a
+    /// page must have these; the page run must give every number again.
+    fn kernels(&self, _input: &Value, _outcome: &Outcome) -> Option<crate::evaluate::Kernels> {
+        None
+    }
+
     /// Apply one field edit from a generated form. The default writes the
     /// value at `path`; a method overrides it when an edit implies others
     /// (switching wall type changes the usual earth pressure; editing a soil

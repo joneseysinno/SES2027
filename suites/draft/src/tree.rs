@@ -913,7 +913,7 @@ impl Tree {
     pub fn names_in(formula: &str) -> Vec<String> {
         let mut out = Vec::new();
         if let Ok(e) = crate::expr::Expr::parse(formula) {
-            e.names(&mut out);
+            e.names_into(&mut out);
         }
         out
     }

@@ -665,7 +665,8 @@ fn look(loc: &str, keys: &[&str], out: &str) -> Result<f64, String> {
         .ok_or_else(|| format!("{NDS} {loc} has no {out} for {}", keys.join(" ")))
 }
 
-fn section_of(i: &WoodBeamInput) -> Result<(Section, Option<&'static Product>), String> {
+/// The section the input names (with the product, for glulam and SCL).
+pub fn section_of(i: &WoodBeamInput) -> Result<(Section, Option<&'static Product>), String> {
     let n = i.plies_n();
     let (label, b, d, product, density) = match i.member {
         MemberKind::Sawn => {
@@ -723,7 +724,9 @@ fn fmt_in(x: f64) -> String {
     if whole == 0 { format!("{num}/{den}") } else { format!("{whole} {num}/{den}") }
 }
 
-fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64) -> Result<Factors, String> {
+/// Reference values and the adjustment factors that do not depend on the
+/// load combination, for `sec` over `span_ft`.
+pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64) -> Result<Factors, String> {
     let mut cites = vec![nds("4.3", "Adjustment of reference design values")];
     let ct = 1.0;
     let kcr = look("3.5.2", &[if i.wet { "wet" } else { "dry" }], "Kcr")?;
@@ -852,7 +855,7 @@ fn beam_stability(f: &Factors, fb_star: f64) -> f64 {
 }
 
 /// Loads by case, and the full-span part (plf) of them.
-fn case_loads(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<([SpanLoads; 4], [f64; 4]), String> {
+pub fn case_loads(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<([SpanLoads; 4], [f64; 4]), String> {
     let entered = entered_loads(i, l);
     let mut uniform = entered.uniform;
     if i.self_weight {
@@ -1132,152 +1135,28 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     let (cases, uniform) = case_loads(i, &sec, l)?;
     let mut notes = Vec::new();
 
-    // Shear: loads within d of the support face are left out (3.4.3.1(a)).
-    let a = shear_skip_ft(g, sec.d);
-    let near: Vec<SpanLoads> = cases.iter().map(|c| c.without_ends(l, a)).collect();
-
-    let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb;
-    let mut combos = Vec::new();
-    let mut gov_stations = Vec::new();
-    let mut gov_bend = -1.0;
-    let mut gov_name = String::new();
-    // ASCE 7 2.4.1 in the project's edition, gravity rows only, each with
-    // the load duration of its shortest load (NDS 2.3.2).
-    let table: Vec<(String, [f64; 4], &str)> = crate::combos::asd(&i.asce7, false)?
-        .into_iter()
-        .map(|c| (c.name, [c.k[0], c.k[1], c.k[2], c.k[3]], c.duration))
-        .collect();
-    for (name, k, dur) in &table {
-        let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
-        if name != "D" && transient == 0.0 {
-            continue;
-        }
-        let combo: statics::Combo<'_> = cases.iter().zip(k).map(|(c, f)| (c, *f)).collect();
-        let st = statics::stations(l, &combo);
-        let (m, x_m) = statics::max_moment(&st);
-        let combo_near: statics::Combo<'_> = near.iter().zip(k).map(|(c, f)| (c, *f)).collect();
-        let v_design = statics::max_shear(&statics::stations(l, &combo_near));
-        let (mut rl, mut rr) = (0.0, 0.0);
-        for (c, fk) in cases.iter().zip(k) {
-            let (a, b) = c.reactions(l);
-            rl += fk * a;
-            rr += fk * b;
-        }
-        let cd = look("Table 2.3.2", &[dur], "CD")?;
-        let fb_star = f.fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr;
-        let cl = beam_stability(&f, fb_star);
-        // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
-        let fb_adj = match i.member {
-            MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
-            _ => fb_star * cl.min(f.cv),
-        };
-        let fv_adj = fv_base * cd;
-        let fb_actual = m * 12.0 / sec.s;
-        let fv_actual = 1.5 * v_design / sec.area;
-        let bending_ratio = if fb_adj > 0.0 { fb_actual / fb_adj } else { f64::INFINITY };
-        let shear_ratio = if fv_adj > 0.0 { fv_actual / fv_adj } else { f64::INFINITY };
-        if bending_ratio > gov_bend {
-            gov_bend = bending_ratio;
-            gov_stations = st;
-            gov_name = name.to_string();
-        }
-        combos.push(ComboCheck {
-            name: name.to_string(), k: *k, cd, m, x_m, v_design, r_left: rl, r_right: rr,
-            fb_star, cl, fb_adj, fv_adj, fb_actual, fv_actual, bending_ratio, shear_ratio,
-        });
-    }
+    let (combos, gi) = combo_checks(i, &sec, &f, g.face_in, l)?;
+    let gov_name = combos[gi].name.clone();
+    let gov_stations = {
+        let combo: statics::Combo<'_> = cases.iter().zip(&combos[gi].k).map(|(c, f)| (c, *f)).collect();
+        statics::stations(l, &combo)
+    };
     let worst = |key: fn(&ComboCheck) -> f64| -> &ComboCheck {
         combos.iter().max_by(|a, b| key(a).total_cmp(&key(b))).expect("D is always checked")
     };
     let cb = worst(|c| c.bending_ratio).clone();
     let cv_ = worst(|c| c.shear_ratio).clone();
 
-    // Bearing (3.10) at each end: Cb = 1 at the end of a member; CD does
-    // not apply.
-    let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct;
-    let cm_support = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
-    let ends = i.ends();
-    let mut bearings = Vec::new();
-    for e in 0..2 {
-        let end = &ends[e];
-        let at = |c: &ComboCheck| if e == 0 { c.r_left } else { c.r_right };
-        let c = combos.iter().max_by(|a, b| at(a).total_cmp(&at(b))).expect("D is always checked");
-        let support = support_fc_perp(end);
-        let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
-        let fc_min = fc_beam.min(fc_support);
-        let reaction = at(c);
-        let required_in = reaction / (fc_min * sec.b);
-        let jacks = if end.on == BearsOn::JackStuds { ((required_in / 1.5).ceil() as u32).max(1) } else { 0 };
-        let on = match end.on {
-            BearsOn::JackStuds => format!("{} {} jack stud(s)", g.studs[e], end.species.short()),
-            BearsOn::Plate => format!("a {} plate", end.species.short()),
-            other => other.label().to_string(),
-        };
-        bearings.push(Bearing {
-            end: ["A", "B"][e].into(),
-            on,
-            combo: c.name.clone(),
-            reaction,
-            fc_perp_beam: fc_beam,
-            fc_perp_support: fc_support,
-            fc_perp: fc_min,
-            required_in,
-            provided_in: g.bearing_in[e],
-            jacks,
-        });
-    }
+    let bearings = bearings_at(i, &sec, &f, &combos, g)?;
     let bearing = bearings.iter().max_by(|a, b| a.ratio().total_cmp(&b.ratio())).expect("two ends").clone();
 
-    // Deflection (3.5): superpose each case's shape.
     let ei = f.e * f.cm_e * f.ct * f.ci_e * sec.i;
-    let mut shapes: Vec<Vec<(f64, f64)>> = cases.iter().map(|c| statics::unit_deflection(l, c)).collect();
-    // SCL with a published shear modulus: E is the bending E, so add shear
-    // deflection. For a simple span the shear deflection at x is
-    // M(x) / (κ G A) (unit-load method), κ = 5/6 for a rectangle.
+    let (deflection, dead_factor, total_combo) = deflection_of(i, &sec, product, f.kcr, ei, l)?;
+    let live_in = deflection.live_in;
+    let total_in = deflection.total_in;
+    let live_combo = deflection.live_combo.clone();
     let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
-    if let Some(g) = shear_g {
-        let kga = 5.0 / 6.0 * g * sec.area;
-        for (c, shape) in cases.iter().zip(shapes.iter_mut()) {
-            for pt in shape.iter_mut() {
-                pt.1 += c.moment(l, pt.0) * 12.0 * ei / kga;
-            }
-        }
-    }
-    let peak = |k: [f64; 4]| -> f64 {
-        (0..shapes[0].len())
-            .map(|j| (0..4).map(|c| k[c] * shapes[c][j].1).sum::<f64>() / ei)
-            .fold(0.0, f64::max)
-    };
-    let mut live_in = 0.0;
-    let mut live_combo = "none".to_string();
-    let mut live_k = [0.0; 4];
-    for (name, k, _) in table.iter().skip(1) {
-        let kt = [0.0, k[1], k[2], k[3]];
-        let d = peak(kt);
-        if d > live_in {
-            live_in = d;
-            live_combo = name.replace("D + ", "");
-            live_k = kt;
-        }
-    }
-    let dead_in = peak([1.0, 0.0, 0.0, 0.0]);
-    let dead_factor = match i.total_basis {
-        TotalBasis::DeadPlusLive => 1.0,
-        TotalBasis::HalfDead => 0.5,
-        TotalBasis::Creep => f.kcr,
-    };
-    let total_k = [dead_factor, live_k[1], live_k[2], live_k[3]];
-    let total_in = peak(total_k);
-    let total_combo = format!("{}D + {live_combo}", if dead_factor == 1.0 { String::new() } else { format!("{dead_factor}") });
-    let shape = (0..shapes[0].len())
-        .step_by(10)
-        .map(|j| (shapes[0][j].0, (0..4).map(|c| total_k[c] * shapes[c][j].1).sum::<f64>() / ei))
-        .collect();
-    let deflection = Deflection {
-        ei, live_in, live_limit_in: l * 12.0 / i.live_limit, live_combo: live_combo.clone(),
-        dead_in, total_in, total_limit_in: l * 12.0 / i.total_limit, shape,
-    };
-
+    let ends = i.ends();
     let item = |name: &str, demand: f64, capacity: f64, unit: &str, combo: &str| {
         let ratio = if capacity > 0.0 { demand / capacity } else { f64::INFINITY };
         BeamItem { name: name.into(), demand, capacity, unit: unit.into(), ratio, combo: combo.into() }
@@ -1366,6 +1245,207 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         passes: ratio <= 1.0,
         notes,
     })
+}
+
+
+/// Every ASD gravity combination of the adopted ASCE 7 (2.4.1, gravity
+/// rows, each with the load duration of its shortest load), checked for
+/// bending and shear; and which one governs bending (the first with the
+/// largest ratio). The Rust inside the page's "ASD load combinations"
+/// node and inside `check_beam`: one function, so they cannot drift.
+pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, face_in: [f64; 2], l: f64) -> Result<(Vec<ComboCheck>, usize), String> {
+    // Shear: loads within d of the support face are left out (3.4.3.1(a)).
+    let (cases, _) = case_loads(i, sec, l)?;
+    let a = (face_in[0].min(face_in[1]) + sec.d) / 12.0;
+    let near: Vec<SpanLoads> = cases.iter().map(|c| c.without_ends(l, a)).collect();
+
+    let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb;
+    let mut combos = Vec::new();
+    let mut gov_bend = -1.0;
+    let mut gov = 0;
+    // ASCE 7 2.4.1 in the project's edition, gravity rows only, each with
+    // the load duration of its shortest load (NDS 2.3.2).
+    let table: Vec<(String, [f64; 4], &str)> = crate::combos::asd(&i.asce7, false)?
+        .into_iter()
+        .map(|c| (c.name, [c.k[0], c.k[1], c.k[2], c.k[3]], c.duration))
+        .collect();
+    for (name, k, dur) in &table {
+        let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
+        if name != "D" && transient == 0.0 {
+            continue;
+        }
+        let combo: statics::Combo<'_> = cases.iter().zip(k).map(|(c, f)| (c, *f)).collect();
+        let st = statics::stations(l, &combo);
+        let (m, x_m) = statics::max_moment(&st);
+        let combo_near: statics::Combo<'_> = near.iter().zip(k).map(|(c, f)| (c, *f)).collect();
+        let v_design = statics::max_shear(&statics::stations(l, &combo_near));
+        let (mut rl, mut rr) = (0.0, 0.0);
+        for (c, fk) in cases.iter().zip(k) {
+            let (a, b) = c.reactions(l);
+            rl += fk * a;
+            rr += fk * b;
+        }
+        let cd = look("Table 2.3.2", &[dur], "CD")?;
+        let fb_star = f.fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr;
+        let cl = beam_stability(f, fb_star);
+        // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
+        let fb_adj = match i.member {
+            MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
+            _ => fb_star * cl.min(f.cv),
+        };
+        let fv_adj = fv_base * cd;
+        let fb_actual = m * 12.0 / sec.s;
+        let fv_actual = 1.5 * v_design / sec.area;
+        let bending_ratio = if fb_adj > 0.0 { fb_actual / fb_adj } else { f64::INFINITY };
+        let shear_ratio = if fv_adj > 0.0 { fv_actual / fv_adj } else { f64::INFINITY };
+        if bending_ratio > gov_bend {
+            gov_bend = bending_ratio;
+            gov = combos.len();
+        }
+        combos.push(ComboCheck {
+            name: name.to_string(), k: *k, cd, m, x_m, v_design, r_left: rl, r_right: rr,
+            fb_star, cl, fb_adj, fv_adj, fb_actual, fv_actual, bending_ratio, shear_ratio,
+        });
+    }
+    if combos.is_empty() {
+        return Err("no load combination to check".into());
+    }
+    Ok((combos, gov))
+}
+
+/// Bearing at each end (NDS 3.10): the largest reaction of any combination
+/// there, against the smaller of the beam's and the support's Fc⊥.
+pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[ComboCheck], g: &Geometry) -> Result<Vec<Bearing>, String> {
+    // Bearing (3.10) at each end: Cb = 1 at the end of a member; CD does
+    // not apply.
+    let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct;
+    let cm_support = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
+    let ends = i.ends();
+    let mut bearings = Vec::new();
+    for e in 0..2 {
+        let end = &ends[e];
+        let at = |c: &ComboCheck| if e == 0 { c.r_left } else { c.r_right };
+        let c = combos.iter().max_by(|a, b| at(a).total_cmp(&at(b))).expect("D is always checked");
+        let support = support_fc_perp(end);
+        let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
+        let fc_min = fc_beam.min(fc_support);
+        let reaction = at(c);
+        let required_in = reaction / (fc_min * sec.b);
+        let jacks = if end.on == BearsOn::JackStuds { ((required_in / 1.5).ceil() as u32).max(1) } else { 0 };
+        let on = match end.on {
+            BearsOn::JackStuds => format!("{} {} jack stud(s)", g.studs[e], end.species.short()),
+            BearsOn::Plate => format!("a {} plate", end.species.short()),
+            other => other.label().to_string(),
+        };
+        bearings.push(Bearing {
+            end: ["A", "B"][e].into(),
+            on,
+            combo: c.name.clone(),
+            reaction,
+            fc_perp_beam: fc_beam,
+            fc_perp_support: fc_support,
+            fc_perp: fc_min,
+            required_in,
+            provided_in: g.bearing_in[e],
+            jacks,
+        });
+    }
+    Ok(bearings)
+}
+
+/// Deflection (NDS 3.5): each case's shape superposed along the span, the
+/// worst transient combination, and the total on the chosen basis. Returns
+/// the deflection, the dead load factor of the total, and the total's
+/// combination in words.
+pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, kcr: f64, ei: f64, l: f64) -> Result<(Deflection, f64, String), String> {
+    // Deflection (3.5): superpose each case's shape.
+    let (cases, _) = case_loads(i, sec, l)?;
+    let table = crate::combos::asd(&i.asce7, false)?;
+    let mut shapes: Vec<Vec<(f64, f64)>> = cases.iter().map(|c| statics::unit_deflection(l, c)).collect();
+    // SCL with a published shear modulus: E is the bending E, so add shear
+    // deflection. For a simple span the shear deflection at x is
+    // M(x) / (κ G A) (unit-load method), κ = 5/6 for a rectangle.
+    let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
+    if let Some(g) = shear_g {
+        let kga = 5.0 / 6.0 * g * sec.area;
+        for (c, shape) in cases.iter().zip(shapes.iter_mut()) {
+            for pt in shape.iter_mut() {
+                pt.1 += c.moment(l, pt.0) * 12.0 * ei / kga;
+            }
+        }
+    }
+    let peak = |k: [f64; 4]| -> f64 {
+        (0..shapes[0].len())
+            .map(|j| (0..4).map(|c| k[c] * shapes[c][j].1).sum::<f64>() / ei)
+            .fold(0.0, f64::max)
+    };
+    let mut live_in = 0.0;
+    let mut live_combo = "none".to_string();
+    let mut live_k = [0.0; 4];
+    for c in table.iter().skip(1) {
+        let (name, k) = (&c.name, c.k);
+        let kt = [0.0, k[1], k[2], k[3]];
+        let d = peak(kt);
+        if d > live_in {
+            live_in = d;
+            live_combo = name.replace("D + ", "");
+            live_k = kt;
+        }
+    }
+    let dead_in = peak([1.0, 0.0, 0.0, 0.0]);
+    let dead_factor = match i.total_basis {
+        TotalBasis::DeadPlusLive => 1.0,
+        TotalBasis::HalfDead => 0.5,
+        TotalBasis::Creep => kcr,
+    };
+    let total_k = [dead_factor, live_k[1], live_k[2], live_k[3]];
+    let total_in = peak(total_k);
+    let total_combo = format!("{}D + {live_combo}", if dead_factor == 1.0 { String::new() } else { format!("{dead_factor}") });
+    let shape = (0..shapes[0].len())
+        .step_by(10)
+        .map(|j| (shapes[0][j].0, (0..4).map(|c| total_k[c] * shapes[c][j].1).sum::<f64>() / ei))
+        .collect();
+    let deflection = Deflection {
+        ei, live_in, live_limit_in: l * 12.0 / i.live_limit, live_combo: live_combo.clone(),
+        dead_in, total_in, total_limit_in: l * 12.0 / i.total_limit, shape,
+    };
+
+    Ok((deflection, dead_factor, total_combo))
+}
+
+
+/// The largest reaction of any combination at each end (A, B), lb, and
+/// the combination: what `bearings_at` bears, without the bending check.
+pub fn end_reactions(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<[(f64, String); 2], String> {
+    let (cases, _) = case_loads(i, sec, l)?;
+    let mut best = [(f64::NEG_INFINITY, String::new()), (f64::NEG_INFINITY, String::new())];
+    for c in crate::combos::asd(&i.asce7, false)? {
+        let k = c.k;
+        let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
+        if c.name != "D" && transient == 0.0 {
+            continue;
+        }
+        let (mut rl, mut rr) = (0.0, 0.0);
+        for (case, fk) in cases.iter().zip(k) {
+            let (a, b) = case.reactions(l);
+            rl += fk * a;
+            rr += fk * b;
+        }
+        // `max_by` keeps the last of equals, as `bearings_at` does.
+        for (e, r) in [rl, rr].into_iter().enumerate() {
+            if r >= best[e].0 {
+                best[e] = (r, c.name.clone());
+            }
+        }
+    }
+    Ok(best)
+}
+
+/// Fc⊥ of what end `e` (0 = A) bears on, adjusted for wet service and
+/// temperature, when it is softer wood (jack studs or a plate).
+pub fn support_fc(i: &WoodBeamInput, e: usize, ct: f64) -> Result<Option<f64>, String> {
+    let cm = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
+    Ok(support_fc_perp(&i.ends()[e]).map(|(v, _)| v * cm * ct))
 }
 
 /// Reactions of the combination that governs bending, from the reactions

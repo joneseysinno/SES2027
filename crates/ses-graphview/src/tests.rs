@@ -341,6 +341,42 @@ mod hub {
         };
         assert!(hub.scene(&who(), n(50), &only_broken).is_err());
     }
+
+    /// A source that has something inside card 1 (a calc's page).
+    struct Deep;
+
+    impl GraphSource for Deep {
+        fn suite(&self) -> &'static str {
+            "deep"
+        }
+        fn part(&self, _: &Principal, _: ses_ports::NodeRef) -> SesResult<GraphPart> {
+            let mut p = GraphPart::default();
+            p.nodes.insert(n(1), NodeInfo::new("Calc", "deep"));
+            Ok(p)
+        }
+        fn inside(&self, _: &Principal, _: ses_ports::NodeRef, node: ses_ports::NodeRef) -> SesResult<Option<GraphPart>> {
+            if node != n(1) {
+                return Ok(None);
+            }
+            let mut p = GraphPart::default();
+            p.nodes.insert(n(2), NodeInfo::new("Pod", "deep"));
+            p.nodes.insert(n(3), NodeInfo::new("x = 2", "deep"));
+            p.nests.push((n(2), n(1)));
+            p.nests.push((n(3), n(2)));
+            Ok(Some(p))
+        }
+    }
+
+    #[test]
+    fn looking_into_a_card_asks_its_source_what_is_inside() {
+        let hub = GraphHub::new().with(Arc::new(Deep));
+        let top = hub.scene(&who(), n(50), &SceneRequest::default()).unwrap();
+        assert_eq!(top.scene.cards.len(), 1, "only built when asked");
+        let inside = SceneRequest { scope: Some(n(1)), ..SceneRequest::default() };
+        let reply = hub.scene(&who(), n(50), &inside).unwrap();
+        let titles: Vec<_> = reply.scene.cards.iter().map(|c| c.title.as_str()).collect();
+        assert!(titles.contains(&"Pod"), "{titles:?}");
+    }
 }
 
 mod drawing {

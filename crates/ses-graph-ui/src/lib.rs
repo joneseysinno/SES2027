@@ -144,8 +144,16 @@ enum Status {
 
 /// A button that opens the node editor in a window of its own (or, where
 /// there are no windows, says so).
+///
+/// `focus`: open the editor looking into that card (a calculation opens
+/// into its page: pods, values and the compute nodes that make them;
+/// ADR 0100). `label` replaces "Graph".
 #[component]
-pub fn OpenGraphButton(project: NodeRef) -> Element {
+pub fn OpenGraphButton(
+    project: NodeRef,
+    #[props(default)] focus: Option<NodeRef>,
+    #[props(default)] label: Option<String>,
+) -> Element {
     let windows = use_windows();
     let Some(windows) = windows else {
         return rsx! {};
@@ -156,7 +164,7 @@ pub fn OpenGraphButton(project: NodeRef) -> Element {
             title: "Every suite's part of this project on one graph (WebGPU)",
             onclick: move |_| {
                 let body: std::rc::Rc<dyn Fn() -> Element> =
-                    std::rc::Rc::new(move || rsx! { GraphWindow { project } });
+                    std::rc::Rc::new(move || rsx! { GraphWindow { project, focus } });
                 windows.open(WindowRequest {
                     title: "SES graph".into(),
                     width: 1500.0,
@@ -164,28 +172,31 @@ pub fn OpenGraphButton(project: NodeRef) -> Element {
                     body,
                 });
             },
-            "Graph"
+            {label.clone().unwrap_or_else(|| "Graph".into())}
         }
     }
 }
 
 /// The editor as a window's whole content.
 #[component]
-pub fn GraphWindow(project: NodeRef) -> Element {
+pub fn GraphWindow(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -> Element {
     rsx! {
         style { {CSS} }
-        div { class: "ge-window", GraphEditor { project } }
+        div { class: "ge-window", GraphEditor { project, focus } }
     }
 }
 
 #[component]
-pub fn GraphEditor(project: NodeRef) -> Element {
+pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -> Element {
+    // The card looked into: a calc shows its page (None: the whole project).
+    let mut scope = use_signal(move || focus);
     let api = use_api();
     let api_base = api.base_url();
     let store = use_doc_store();
     let mut status = use_signal(|| Status::Loading);
     let mut started = use_signal(|| false);
-    let mut x = use_signal(|| "containment".to_string());
+    // Looking into a page: inputs on the left, results on the right.
+    let mut x = use_signal(move || if focus.is_some() { "flow_order" } else { "containment" }.to_string());
     let mut y = use_signal(String::new);
     let mut plane = use_signal(|| "suite".to_string());
     let mut view_name = use_signal(String::new);
@@ -225,6 +236,7 @@ pub fn GraphEditor(project: NodeRef) -> Element {
             let api = api.clone();
             let req = SceneRequest {
                 axes: axes(),
+                scope: scope(),
                 open: open(),
                 hide: hide(),
                 ..SceneRequest::default()
@@ -444,6 +456,24 @@ pub fn GraphEditor(project: NodeRef) -> Element {
                             },
                         }
                         "{s}"
+                    }
+                }
+                if scope().is_some() {
+                    button {
+                        class: "dw-chip",
+                        title: "Leave this card and show the whole project",
+                        onclick: move |_| scope.set(None),
+                        "Whole project"
+                    }
+                }
+                if let Some(p) = picked() {
+                    if scope() != Some(p) {
+                        button {
+                            class: "dw-chip",
+                            title: "Show what is inside the picked card (a calculation opens into its page)",
+                            onclick: move |_| scope.set(Some(p)),
+                            "Look inside"
+                        }
                     }
                 }
                 span { class: "muted", "{counts}" }

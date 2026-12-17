@@ -347,6 +347,13 @@ pub trait GraphSource: Send + Sync {
     }
     /// Its part of `project`'s graph, as `p` may see it.
     fn part(&self, p: &Principal, project: NodeRef) -> SesResult<GraphPart>;
+    /// What is inside `node` when a person looks into it or opens it (a
+    /// calculation's page: pods, values, compute nodes; ADR 0100). Only
+    /// asked for the card being looked into and the open cards, so a
+    /// source may build it on demand. `None`: nothing more inside.
+    fn inside(&self, _p: &Principal, _project: NodeRef, _node: NodeRef) -> SesResult<Option<GraphPart>> {
+        Ok(None)
+    }
     /// A person drew a link of `kind` (one this source declares) from the
     /// `from_role` end to the `to_role` end. The source applies its own
     /// rule (who may, what may be linked) and writes it, or refuses.

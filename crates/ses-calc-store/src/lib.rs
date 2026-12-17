@@ -124,6 +124,16 @@ pub mod kinds {
     /// tries (role `tries`) - family (role `family`), attr `rank` (0
     /// first): the sizing table tries that family.
     pub const SIZE_TRIES: &str = "size.tries";
+    /// Page links (ADR 0100), never stored: drawn in the node editor
+    /// inside a calc. value (role `value`) - compute node (role `compute`).
+    pub const PAGE_FEEDS: &str = "page.feeds";
+    /// compute node (role `compute`) - value (role `value`).
+    pub const PAGE_MAKES: &str = "page.makes";
+    /// compute node (role `compute`) - code provision (role `provision`).
+    pub const PAGE_CITES: &str = "page.cites";
+    /// compute node (role `compute`) - library equation (role `provision`):
+    /// the node is that equation, and is checked against it.
+    pub const PAGE_IS: &str = "page.is";
 }
 
 /// Inputs larger than this are refused: calc inputs are a small set of

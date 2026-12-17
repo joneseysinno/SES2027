@@ -378,8 +378,13 @@ pub mod spaces {
 
     // A value set on one thing made from a prototype (an override).
     // Content-addressed by (thing, name); `value.on` ties it to the thing.
-    // Next free id: 77.
     pub const VALUE_SET: SpaceDecl = SpaceDecl::new(76, "value_set");
+
+    // One item inside a calculation page (ADR 0100): a pod, a value or a
+    // compute node. NEVER STORED: a page is derived from its calc on read,
+    // and these ids (a hash of the calc and the item) only name its items
+    // in the node editor's scene. Next free id: 78.
+    pub const PAGE_ITEM: SpaceDecl = SpaceDecl::new(77, "page_item");
 }
 
 #[cfg(test)]
