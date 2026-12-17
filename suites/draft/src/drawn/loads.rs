@@ -105,7 +105,9 @@ const Q_PER_IN: f64 = ses_units::length::Q_PER_IN as f64;
 /// The loads on `thing` from its links.
 pub fn loads(sub: &Model, solved: &Solved, areas: &[Area], thing: &ThingId) -> Loads {
     let w = World::new(sub, solved, areas);
-    let Some(i) = sub.index(thing) else { return Loads::default() };
+    let Some(i) = sub.index(thing) else {
+        return Loads::default();
+    };
     let mut seen = BTreeSet::new();
     w.of(i, &mut seen)
 }
@@ -128,7 +130,13 @@ impl<'a> World<'a> {
                 let area = k.starts_with("floor") || k.starts_with("roof");
                 let column = k.contains("column");
                 let axis = (!area && !column).then(|| if d[0] >= d[1] { 0 } else { 1 });
-                Some(Shape { lo, hi, axis, column, area })
+                Some(Shape {
+                    lo,
+                    hi,
+                    axis,
+                    column,
+                    area,
+                })
             })
             .collect();
         let bears_on = sub
@@ -144,17 +152,28 @@ impl<'a> World<'a> {
                     .collect()
             })
             .collect();
-        World { sub, shapes, bears_on, areas }
+        World {
+            sub,
+            shapes,
+            bears_on,
+            areas,
+        }
     }
 
     fn name(&self, i: usize) -> String {
         let t = &self.sub.things[i];
-        if t.name.is_empty() { t.id.as_str().to_string() } else { t.name.clone() }
+        if t.name.is_empty() {
+            t.id.as_str().to_string()
+        } else {
+            t.name.clone()
+        }
     }
 
     /// The things that bear on `i`.
     fn carried(&self, i: usize) -> Vec<usize> {
-        (0..self.sub.things.len()).filter(|&s| self.bears_on[s].contains(&i)).collect()
+        (0..self.sub.things.len())
+            .filter(|&s| self.bears_on[s].contains(&i))
+            .collect()
     }
 
     /// The criteria surface a drawn area stands for.
@@ -167,14 +186,19 @@ impl<'a> World<'a> {
         } else {
             "floor"
         };
-        self.areas.iter().find(|a| a.kind == want).or_else(|| (want == "deck").then(|| self.areas.iter().find(|a| a.kind == "floor")).flatten())
+        self.areas.iter().find(|a| a.kind == want).or_else(|| {
+            (want == "deck")
+                .then(|| self.areas.iter().find(|a| a.kind == "floor"))
+                .flatten()
+        })
     }
 
     fn of(&self, i: usize, seen: &mut BTreeSet<usize>) -> Loads {
         let mut out = Loads::default();
         let Some(me) = self.shapes[i] else { return out };
         if !seen.insert(i) {
-            out.notes.push(format!("{} is carried in a circle; left out", self.name(i)));
+            out.notes
+                .push(format!("{} is carried in a circle; left out", self.name(i)));
             return out;
         }
         let tol = level_thickness().quanta() as f64;
@@ -184,12 +208,21 @@ impl<'a> World<'a> {
             Some(a) => (me.hi[a] - me.lo[a]) / Q_PER_IN,
             None => (me.hi[2] - me.lo[2]) / Q_PER_IN,
         };
-        out.supports = self.bears_on[i].iter().map(|&s| self.sub.things[s].id.clone()).collect();
+        out.supports = self.bears_on[i]
+            .iter()
+            .map(|&s| self.sub.things[s].id.clone())
+            .collect();
         out.span_in = match axis {
             Some(a) => {
-                let mids: Vec<f64> = self.bears_on[i].iter().filter_map(|&s| self.shapes[s]).map(|s| s.mid(a).clamp(me.lo[a], me.hi[a])).collect();
+                let mids: Vec<f64> = self.bears_on[i]
+                    .iter()
+                    .filter_map(|&s| self.shapes[s])
+                    .map(|s| s.mid(a).clamp(me.lo[a], me.hi[a]))
+                    .collect();
                 if mids.len() >= 2 {
-                    let (lo, hi) = mids.iter().fold((f64::MAX, f64::MIN), |(a, b), &m| (a.min(m), b.max(m)));
+                    let (lo, hi) = mids
+                        .iter()
+                        .fold((f64::MAX, f64::MIN), |(a, b), &m| (a.min(m), b.max(m)));
                     (hi - lo) / Q_PER_IN
                 } else {
                     out.length_in
@@ -198,7 +231,11 @@ impl<'a> World<'a> {
             None => out.length_in,
         };
         if axis.is_some() && self.bears_on[i].len() < 2 && !me.area {
-            out.notes.push(format!("{} bears on {} thing(s): span taken as its length", self.name(i), self.bears_on[i].len()));
+            out.notes.push(format!(
+                "{} bears on {} thing(s): span taken as its length",
+                self.name(i),
+                self.bears_on[i].len()
+            ));
         }
         let start = axis.map(|a| me.lo[a]).unwrap_or(0.0);
         for s in self.carried(i) {
@@ -206,7 +243,10 @@ impl<'a> World<'a> {
             let from = self.sub.things[s].id.clone();
             if sh.area {
                 let Some(area) = self.area_of(s) else {
-                    out.notes.push(format!("{} bears on it, but the Building criteria have no surface for it", self.name(s)));
+                    out.notes.push(format!(
+                        "{} bears on it, but the Building criteria have no surface for it",
+                        self.name(s)
+                    ));
                     continue;
                 };
                 // Tributary across this support, from the area's other
@@ -220,10 +260,24 @@ impl<'a> World<'a> {
                         .filter(|u| u.axis.is_none_or(|ua| ua != k))
                         .map(|u| u.mid(k))
                         .collect();
-                    let left = others.iter().filter(|&&o| o < c - tol).fold(f64::MIN, |a, &b| a.max(b));
-                    let right = others.iter().filter(|&&o| o > c + tol).fold(f64::MAX, |a, &b| a.min(b));
-                    let l = if left > f64::MIN { (c - left) / 2.0 } else { c - sh.lo[k] };
-                    let r = if right < f64::MAX { (right - c) / 2.0 } else { sh.hi[k] - c };
+                    let left = others
+                        .iter()
+                        .filter(|&&o| o < c - tol)
+                        .fold(f64::MIN, |a, &b| a.max(b));
+                    let right = others
+                        .iter()
+                        .filter(|&&o| o > c + tol)
+                        .fold(f64::MAX, |a, &b| a.min(b));
+                    let l = if left > f64::MIN {
+                        (c - left) / 2.0
+                    } else {
+                        c - sh.lo[k]
+                    };
+                    let r = if right < f64::MAX {
+                        (right - c) / 2.0
+                    } else {
+                        sh.hi[k] - c
+                    };
                     (l.max(0.0) + r.max(0.0)) / Q_PER_IN
                 };
                 match axis {
@@ -238,7 +292,12 @@ impl<'a> World<'a> {
                                 load: load.clone(),
                                 plf: psf * t_in / 12.0,
                                 from: from.clone(),
-                                why: format!("{} ({}), {} tributary × {psf} psf", self.name(s), area.name, ft_in(t_in)),
+                                why: format!(
+                                    "{} ({}), {} tributary × {psf} psf",
+                                    self.name(s),
+                                    area.name,
+                                    ft_in(t_in)
+                                ),
                             });
                         }
                     }
@@ -254,7 +313,13 @@ impl<'a> World<'a> {
                                 lb: psf * sf,
                                 at_in: out.length_in,
                                 from: from.clone(),
-                                why: format!("{} ({}), {} × {} = {sf:.1} sf × {psf} psf", self.name(s), area.name, ft_in(tx), ft_in(ty)),
+                                why: format!(
+                                    "{} ({}), {} × {} = {sf:.1} sf × {psf} psf",
+                                    self.name(s),
+                                    area.name,
+                                    ft_in(tx),
+                                    ft_in(ty)
+                                ),
                             });
                         }
                     }
@@ -268,11 +333,21 @@ impl<'a> World<'a> {
             if parallel && (sh.hi[2] - sh.lo[2]) > 0.0 && !sh.column {
                 // Lengthwise on it: its line loads come straight down.
                 for u in &theirs.uniform {
-                    out.uniform.push(Uniform { why: format!("from {}: {}", self.name(s), u.why), from: from.clone(), ..u.clone() });
+                    out.uniform.push(Uniform {
+                        why: format!("from {}: {}", self.name(s), u.why),
+                        from: from.clone(),
+                        ..u.clone()
+                    });
                 }
                 for p in &theirs.points {
-                    let at = sh.axis.map(|b| sh.lo[b]).unwrap_or(0.0) / Q_PER_IN + p.at_in - start / Q_PER_IN;
-                    out.points.push(Point { at_in: at, why: format!("from {}: {}", self.name(s), p.why), from: from.clone(), ..p.clone() });
+                    let at = sh.axis.map(|b| sh.lo[b]).unwrap_or(0.0) / Q_PER_IN + p.at_in
+                        - start / Q_PER_IN;
+                    out.points.push(Point {
+                        at_in: at,
+                        why: format!("from {}: {}", self.name(s), p.why),
+                        from: from.clone(),
+                        ..p.clone()
+                    });
                 }
                 continue;
             }
@@ -290,7 +365,10 @@ impl<'a> World<'a> {
                     lb: lb / n,
                     at_in: at,
                     from: from.clone(),
-                    why: format!("{}: {load} {lb:.0} lb shared by its {n} supports", self.name(s)),
+                    why: format!(
+                        "{}: {load} {lb:.0} lb shared by its {n} supports",
+                        self.name(s)
+                    ),
                 });
             }
         }

@@ -9,11 +9,11 @@
 //! values each time the scene is drawn.
 
 pub mod handles;
+pub mod loads;
 #[cfg(feature = "server")]
 pub mod pdf;
-pub mod loads;
-pub mod size;
 pub mod section;
+pub mod size;
 
 pub mod sheet;
 
@@ -616,7 +616,10 @@ pub fn section_size(text: &str) -> Option<(Length, Length)> {
         && !matches!(sec.outline, ses_shapes::Outline::Rect { .. })
     {
         let (w, d) = sec.outline.size();
-        return Some((Length::from_quanta(Length::from_in_f64(w).quanta() * plies), Length::from_in_f64(d)));
+        return Some((
+            Length::from_quanta(Length::from_in_f64(w).quanta() * plies),
+            Length::from_in_f64(d),
+        ));
     }
     let (a, b) = word
         .to_ascii_lowercase()
@@ -732,7 +735,15 @@ pub const SIZE_LOADS: &str = "size.loads";
 /// One kept option as a prop value: family, label, width, depth, ratio,
 /// governs, split by a unit separator.
 pub fn kept_text(o: &crate::dto::SizeOfferDto) -> String {
-    [o.family.clone(), o.label.clone(), o.width_in.to_string(), o.depth_in.to_string(), o.ratio.to_string(), o.governs.clone()].join("\u{1f}")
+    [
+        o.family.clone(),
+        o.label.clone(),
+        o.width_in.to_string(),
+        o.depth_in.to_string(),
+        o.ratio.to_string(),
+        o.governs.clone(),
+    ]
+    .join("\u{1f}")
 }
 
 /// The kept options in order.
@@ -743,7 +754,17 @@ pub fn kept_sizes(props: &BTreeMap<String, String>) -> Vec<crate::dto::SizeOffer
             let i: usize = k.strip_prefix(SIZE_OPTION)?.parse().ok()?;
             let f: Vec<&str> = v.split('\u{1f}').collect();
             let num = |j: usize| f.get(j).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
-            Some((i, crate::dto::SizeOfferDto { family: f.first()?.to_string(), label: f.get(1)?.to_string(), width_in: num(2), depth_in: num(3), ratio: num(4), governs: f.get(5).unwrap_or(&"").to_string() }))
+            Some((
+                i,
+                crate::dto::SizeOfferDto {
+                    family: f.first()?.to_string(),
+                    label: f.get(1)?.to_string(),
+                    width_in: num(2),
+                    depth_in: num(3),
+                    ratio: num(4),
+                    governs: f.get(5).unwrap_or(&"").to_string(),
+                },
+            ))
         })
         .collect();
     out.sort_by_key(|(i, _)| *i);
@@ -753,7 +774,11 @@ pub fn kept_sizes(props: &BTreeMap<String, String>) -> Vec<crate::dto::SizeOffer
 /// The loads a thing carries, rounded to the pound, as one line: kept
 /// sizes remember it so a change in what bears on it asks for a re-check.
 pub fn loads_signature(l: &loads::Loads) -> String {
-    let mut parts: Vec<String> = l.totals().into_iter().map(|(k, v)| format!("{k}={v:.0}")).collect();
+    let mut parts: Vec<String> = l
+        .totals()
+        .into_iter()
+        .map(|(k, v)| format!("{k}={v:.0}"))
+        .collect();
     parts.push(format!("span={:.0}", l.span_in));
     parts.join(";")
 }
@@ -837,7 +862,10 @@ mod tests {
         assert_eq!(section_size("18\" round"), Some((i(18, 1), i(18, 1))));
         // Steel by its AISC name (ADR 0110): W8x18 is 5.25" wide, 8.14" deep.
         let (w, d) = section_size("W8x18").unwrap();
-        assert!((w.to_in_f64() - 5.25).abs() < 0.01 && (d.to_in_f64() - 8.14).abs() < 0.01, "{w:?} {d:?}");
+        assert!(
+            (w.to_in_f64() - 5.25).abs() < 0.01 && (d.to_in_f64() - 8.14).abs() < 0.01,
+            "{w:?} {d:?}"
+        );
         assert!(section_size("HSS6x6x1/4").is_some());
         assert_eq!(
             section_size("6x6 DF-L No. 2 (treated)"),
