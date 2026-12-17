@@ -635,15 +635,8 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         active_level.set(Some(id));
                     },
                     on_tool: move |(id, outline): (String, bool)| {
-                        // No level picked yet: draw on the lowest.
-                        if active_level.peek().is_none()
-                            && let Some(Ok(d)) = &*drawn.peek()
-                            && let Some(l) = d.levels.first()
-                        {
-                            let lit = serde_json::to_string(&l.id).unwrap_or_default();
-                            document::eval(&win_js(&format!("hook({lit})")));
-                            active_level.set(Some(l.id.clone()));
-                        }
+                        // Nothing to pick first: draw on any face or on the
+                        // grid wherever it is (ADR 0099).
                         let t = if outline { "outline" } else { "path" };
                         document::eval(&win_js(&format!("set_tool('{t}')")));
                         tool.set(t.to_string());
@@ -692,14 +685,15 @@ fn draw_request(json: &str, proto: Option<String>, revision: u64) -> Result<Draw
     let (on, plane, pts, outline) = match made {
         Made::Path { on, plane, pts } => (on, plane, pts, false),
         Made::Outline { on, plane, pts } => (on, plane, pts, true),
-        _ => return Err("In the model, pick a wall or floor on the right, then draw it on a level".into()),
+        _ => return Err("In the model, pick a wall or floor on the right, then draw it".into()),
     };
     let proto = proto.ok_or("Pick a wall or floor on the right first")?;
-    let level = on.ok_or("Start on the top of a level")?;
+    // On the face it was started on, or free on the work plane (ADR 0099).
+    let on = on.unwrap_or_default();
     Ok(DrawRequest {
         revision,
         proto,
-        level,
+        on,
         outline,
         points: pts.iter().map(|p| [p[0].to_in_f64(), p[1].to_in_f64()]).collect(),
         plane: Some(plane),

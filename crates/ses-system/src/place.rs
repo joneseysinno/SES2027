@@ -108,7 +108,11 @@ fn extents(body: &Body) -> (I3, I3) {
     ([0; 3], body.sizes().map(|l| l.quanta()))
 }
 
-fn face_frame(body: &Body, name: &str) -> Option<FaceFrame> {
+/// Face `name` of `body` (`top`, `bottom`, `left`, `right`, `front`,
+/// `back`) in the body's own frame: its corner, its two directions and
+/// its outward normal. A thing placed on it sits at `at` along `u` and
+/// `v` from the corner, `gap` along `n`.
+pub fn face_frame(body: &Body, name: &str) -> Option<FaceFrame> {
     let (lo, hi) = extents(body);
     let (x, y, z) = ([1, 0, 0], [0, 1, 0], [0, 0, 1]);
     let neg = |v: I3| scale(v, -1);

@@ -2015,7 +2015,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
             DrawRequest {
                 revision: two.revision,
                 proto: "wall/wood-2x6-16".into(),
-                level: l1.clone(),
+                on: l1.clone(),
                 outline: false,
                 points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0]],
                 plane: None,
@@ -2041,7 +2041,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
             DrawRequest {
                 revision: walls.revision,
                 proto: "floor/wood-diaphragm".into(),
-                level: l2.clone(),
+                on: l2.clone(),
                 outline: true,
                 points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]],
                 plane: None,
@@ -2069,7 +2069,7 @@ fn a_wall_and_a_floor_drawn_from_prototypes_show_their_members() {
             DrawRequest {
                 revision: floor.revision,
                 proto: "wall/wood-2x6-16".into(),
-                level: l1.clone(),
+                on: l1.clone(),
                 outline: false,
                 points: pts.iter().map(|p| [p[0].to_in_f64(), p[1].to_in_f64()]).collect(),
                 plane: Some(plane),
@@ -2116,7 +2116,7 @@ fn a_floor_on_walls_offers_the_floor_to_wall_detail_and_connects() {
             .draw(
                 &dft,
                 project,
-                DrawRequest { revision: rev, proto: proto.into(), level: level.into(), outline, points, plane: None },
+                DrawRequest { revision: rev, proto: proto.into(), on: level.into(), outline, points, plane: None },
             )
             .unwrap()
     };
@@ -2250,7 +2250,7 @@ fn a_drawn_walls_values_change_its_size_and_members_and_its_prototype_can_change
     let l1 = d.levels[0].id.clone();
     let d = w
         .draft
-        .draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None })
+        .draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None })
         .unwrap();
     let wall = d.things.iter().find(|t| t.proto.is_some()).unwrap().clone();
     assert_eq!(wall.members, 19 + 3);
@@ -2338,8 +2338,8 @@ fn deleting_a_joined_wall_takes_its_connection_with_it() {
         d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
     }
     let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
-    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
-    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), level: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), on: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
     let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
     let d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
     let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
@@ -2362,8 +2362,8 @@ fn undo_brings_back_a_deleted_wall_with_its_id_values_and_connection_and_redo_ta
         d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
     }
     let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
-    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
-    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), level: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), on: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
     let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
     let d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
     let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
@@ -2415,7 +2415,7 @@ fn a_drawn_walls_end_handle_stretches_it_and_its_middle_moves_it() {
     let d = w.draft.drawn_model(&dft, project).unwrap();
     let d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "Level 1".into(), elevation_in: 0.0 }).unwrap();
     let l1 = d.levels[0].id.clone();
-    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), on: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
     let wall = d.things.iter().find(|t| t.kind == "wall").unwrap().clone();
     let names: Vec<&str> = wall.handles.iter().map(|h| h.name.as_str()).collect();
     assert_eq!(names, ["start", "move", "end"]);
@@ -2602,7 +2602,7 @@ fn the_new_systems_offer_the_details_made_for_where_they_meet() {
                 DrawRequest {
                     revision: rev,
                     proto: proto.into(),
-                    level: level.into(),
+                    on: level.into(),
                     outline,
                     points,
                     plane: None,
@@ -2812,4 +2812,124 @@ fn the_new_systems_offer_the_details_made_for_where_they_meet() {
         .clone();
     let s = w.draft.section(&dft, project, q(&seat)).unwrap();
     assert!(s.cut >= 1, "{} cut", s.cut);
+}
+
+/// ADR 0099: nothing has to exist before drawing. A floor drawn free on
+/// the work plane, a wall drawn on the floor's top, a second run free on
+/// a raised plane; the levels are read off the tops, and they move when
+/// the floor does.
+#[test]
+fn things_draw_on_any_face_or_free_and_levels_come_from_the_drawing() {
+    use ses_view::lvec::LVec3;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let plane = |x: f64, y: f64, z: f64, u: [f64; 3], v: [f64; 3]| ses_view::DrawPlane {
+        zero: LVec3::from_q(glam::DVec3::new(x * q, y * q, z * q)),
+        u,
+        v,
+    };
+    let flat = |z: f64| plane(0.0, 0.0, z, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]);
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    assert!(d.levels.is_empty() && d.tops.is_empty());
+    // No model yet: the first drawing makes one? It needs a model; ask
+    // for it the way the window does, by drawing free.
+    let d = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: d.revision,
+                proto: "floor/wood-diaphragm".into(),
+                on: String::new(),
+                outline: true,
+                points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]],
+                plane: Some(flat(1.0 / 16.0)),
+            },
+        )
+        .unwrap();
+    let floor = d.things.iter().find(|t| t.proto.as_deref() == Some("floor/wood-diaphragm")).unwrap().clone();
+    assert_eq!(d.tops.len(), 1, "{:?}", d.tops);
+    let floor_top = d.tops[0].elevation_in;
+    assert!((floor_top - 12.59375).abs() < 1e-6, "{floor_top}");
+    // A wall on the floor's top: the window hands the floor's face.
+    let d = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: d.revision,
+                proto: "wall/wood-2x6-16".into(),
+                on: floor.id.clone(),
+                outline: false,
+                points: vec![[24.0, 24.0], [264.0, 24.0]],
+                plane: Some(flat(floor_top + 1.0 / 16.0)),
+            },
+        )
+        .unwrap();
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().clone();
+    assert_eq!(wall.on.as_deref(), Some(floor.id.as_str()), "placed on the floor");
+    let names: Vec<_> = d.tops.iter().map(|t| (t.elevation_in, t.name.clone())).collect();
+    assert_eq!(d.tops.len(), 2, "{names:?}");
+    assert!((d.tops[1].elevation_in - (floor_top + 109.125)).abs() < 1e-6, "{names:?}");
+    assert!(d.tops[1].name.contains("Wall"), "{names:?}");
+    // The wall sits on the floor: its run starts 24" in, on the floor's top.
+    let start = wall.handles.iter().find(|h| h.name == "start").unwrap().at_in;
+    assert!((start[0] - 24.0).abs() < 1e-6 && (start[2] - (floor_top + 1.0 / 16.0)).abs() < 0.1, "{start:?}");
+    // Free on a raised plane, 4 ft up: placed off the model, tied to
+    // nothing else.
+    let d = w
+        .draft
+        .draw(
+            &dft,
+            project,
+            DrawRequest {
+                revision: d.revision,
+                proto: "beam/sawn-4x12".into(),
+                on: String::new(),
+                outline: false,
+                points: vec![[0.0, 300.0], [120.0, 300.0]],
+                plane: Some(flat(48.0)),
+            },
+        )
+        .unwrap();
+    let beam = d.things.iter().find(|t| t.proto.as_deref() == Some("beam/sawn-4x12")).unwrap().clone();
+    assert_eq!(beam.on.as_deref(), d.model.as_deref());
+    assert!(d.tops.iter().any(|t| (t.elevation_in - (48.0 + 11.25)).abs() < 0.1), "{:?}", d.tops);
+    // The wall's end handle drags on the floor's top.
+    let d = w
+        .draft
+        .drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: [276.0, 26.75, floor_top] })
+        .unwrap();
+    let wall = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    let end = wall.handles.iter().find(|h| h.name == "end").unwrap().at_in;
+    assert!((end[0] - 276.0).abs() < 1e-6, "{end:?}");
+    // Make the floor deeper: the wall rides up, and so does its level.
+    let deeper = w
+        .draft
+        .set_thing_values(&dft, project, &floor.id, SetValuesRequest { revision: d.revision, set: vec![("depth".into(), Some("14\"".into()))] })
+        .unwrap();
+    let wall_top = deeper.tops.iter().find(|t| t.things.contains(&wall.id)).unwrap().elevation_in;
+    assert!((wall_top - (14.0 + 109.125)).abs() < 1e-6, "{:?}", deeper.tops);
+    // Started on the floor but on a plane off its faces: drawn free,
+    // placed off the model rather than refused.
+    let d = w.draft.draw(
+        &dft,
+        project,
+        DrawRequest {
+            revision: deeper.revision,
+            proto: "wall/wood-2x6-16".into(),
+            on: floor.id.clone(),
+            outline: false,
+            points: vec![[0.0, 0.0], [48.0, 0.0]],
+            plane: Some(flat(60.0)),
+        },
+    )
+    .unwrap();
+    let loose = d.things.iter().filter(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).find(|t| t.id != wall.id).unwrap();
+    assert_eq!(loose.on.as_deref(), d.model.as_deref());
 }

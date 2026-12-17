@@ -496,6 +496,14 @@ impl Controls {
             "l" | "L" => self.loupe = !self.loupe,
             "f" | "F" | "Home" => self.home(),
             "n" | "N" => self.nodes_view = !self.nodes_view,
+            "PageUp" => {
+                let step = self.snap_step();
+                self.grid.raise(step);
+            }
+            "PageDown" => {
+                let step = self.snap_step();
+                self.grid.raise(-step);
+            }
             _ => return false,
         }
         true
@@ -696,6 +704,21 @@ mod tests {
         // Straight down: the plane's normal points at the eye.
         assert!(c.camera.forward().dot(DVec3::NEG_Z) > 0.999);
         assert!(!c.key("q"));
+    }
+
+    #[test]
+    fn page_keys_raise_and_lower_a_free_work_plane() {
+        let mut c = controls();
+        let before = c.grid.plane;
+        let step = c.snap_step();
+        assert!(c.key("PageUp"));
+        let n = before.normal();
+        let moved = (c.grid.plane.zero.q() - before.zero.q()).dot(n);
+        assert!((moved - step.quanta() as f64).abs() < 1.0, "moved {moved} q, step {step:?}");
+        assert_eq!(c.grid.plane.reference, None);
+        assert_eq!(c.grid.mode, crate::grid::ZeroMode::Pinned);
+        c.key("PageDown");
+        assert!((c.grid.plane.zero.q() - before.zero.q()).length() < 1.0);
     }
 
     #[test]
