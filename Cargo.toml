@@ -6,6 +6,7 @@ members = [
     "crates/ses-system",
     "crates/ses-system-store",
     "crates/ses-graphview",
+    "crates/ses-graph3d",
     "crates/ses-units",
     "crates/ses-shapes",
     "crates/ses-view",
@@ -82,6 +83,7 @@ ses-ports = { path = "crates/ses-ports" }
 ses-system = { path = "crates/ses-system" }
 ses-system-store = { path = "crates/ses-system-store" }
 ses-graphview = { path = "crates/ses-graphview" }
+ses-graph3d = { path = "crates/ses-graph3d" }
 ses-units = { path = "crates/ses-units" }
 ses-view = { path = "crates/ses-view" }
 ses-wgpu = { path = "crates/ses-wgpu" }

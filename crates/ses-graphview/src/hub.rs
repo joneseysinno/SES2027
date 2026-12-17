@@ -104,6 +104,43 @@ impl GraphHub {
         req: &SceneRequest,
     ) -> SesResult<SceneReply> {
         let (axes, links) = self.declarations();
+        let (parts, mut follow, missing) = self.gather(p, project, req)?;
+        let all = assemble(&parts);
+        let scene = build(&Input {
+            view: &all.view,
+            nodes: &all.nodes,
+            links: &links,
+            scope: req.scope,
+            axes: &req.axes,
+            pins: &req.pins,
+            open: &req.open,
+        });
+        follow.sort();
+        follow.dedup();
+        Ok(SceneReply {
+            scene,
+            axes,
+            links,
+            follow,
+            missing,
+        })
+    }
+
+    /// One project's graph for the 3D graph editor (ADR 0111): the same
+    /// parts as [`Self::scene`], as places and links with no layout.
+    pub fn model(&self, p: &Principal, project: NodeRef, req: &SceneRequest) -> SesResult<ses_graph3d::GraphModel> {
+        let (_, links) = self.declarations();
+        let (parts, _, missing) = self.gather(p, project, req)?;
+        let all = assemble(&parts);
+        let mut m = crate::model::model(&all, &links, req.scope);
+        m.missing.extend(missing);
+        Ok(m)
+    }
+
+    /// Every source's part (and what is inside the scope and the open
+    /// cards), what to follow for changes, and what could not be read.
+    #[allow(clippy::type_complexity)]
+    fn gather(&self, p: &Principal, project: NodeRef, req: &SceneRequest) -> SesResult<(Vec<GraphPart>, Vec<String>, Vec<String>)> {
         let mut parts = Vec::new();
         let mut follow = Vec::new();
         let mut missing = Vec::new();
@@ -154,25 +191,7 @@ impl GraphHub {
         if asked > 0 && parts.is_empty() {
             return Err(first.expect("a source failed"));
         }
-        let all = assemble(&parts);
-        let scene = build(&Input {
-            view: &all.view,
-            nodes: &all.nodes,
-            links: &links,
-            scope: req.scope,
-            axes: &req.axes,
-            pins: &req.pins,
-            open: &req.open,
-        });
-        follow.sort();
-        follow.dedup();
-        Ok(SceneReply {
-            scene,
-            axes,
-            links,
-            follow,
-            missing,
-        })
+        Ok((parts, follow, missing))
     }
 
     fn parts(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<GraphPart>> {

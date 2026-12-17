@@ -25,6 +25,8 @@ axum = { workspace = true, optional = true }
 tracing = { workspace = true, optional = true }
 
 [dev-dependencies]
+ses-graphview = { workspace = true }
+ses-graph3d = { workspace = true }
 calc-members = { workspace = true }
 calc-wood-lateral = { workspace = true }
 ses-graph = { workspace = true }

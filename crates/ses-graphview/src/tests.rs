@@ -375,6 +375,23 @@ mod hub {
     }
 
     #[test]
+    fn the_3d_model_holds_what_the_scene_shows_with_no_layout() {
+        let hub = GraphHub::new().with(Arc::new(Deep));
+        let req = SceneRequest { scope: Some(n(1)), open: [n(2), n(3)].into(), ..SceneRequest::default() };
+        let m = hub.model(&who(), n(50), &req).unwrap();
+        assert!(m.problems().is_empty(), "{:?}", m.problems());
+        let titles: Vec<_> = m.nodes.iter().map(|x| x.title.as_str()).collect();
+        assert_eq!(titles, vec!["Pod", "x = 2", "Grade No.2"], "containers first, all the way in");
+        let grade = m.index(&n(4).to_string()).unwrap();
+        assert_eq!(m.chain(grade).len(), 3);
+        // The model is the same parts the scene draws.
+        let scene = hub.scene(&who(), n(50), &req).unwrap().scene;
+        for c in &scene.cards {
+            assert!(m.index(&c.node.to_string()).is_some(), "{} is in the scene but not the model", c.title);
+        }
+    }
+
+    #[test]
     fn looking_into_a_card_asks_its_source_what_is_inside() {
         let hub = GraphHub::new().with(Arc::new(Deep));
         let top = hub.scene(&who(), n(50), &SceneRequest::default()).unwrap();
