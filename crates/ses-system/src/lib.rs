@@ -27,22 +27,25 @@ mod thing;
 mod typefile;
 mod vocab;
 
-pub use catalog::{IS_A, builtin, builtin_flow_rules, builtin_protos, builtin_types, import, import_seeds, kind_node, load};
+pub use catalog::{
+    IS_A, builtin, builtin_flow_rules, builtin_protos, builtin_types, import, import_seeds,
+    kind_node, load,
+};
 pub use flow::{Flow, Port, Quantity, Share, WavePlan, waves};
-pub use group::{Group, GroupRule, Member, Number, Tolerance, group};
 pub use flowrule::{FlowRule, derive_flows, parse_flow_rules};
+pub use group::{Group, GroupRule, Member, Number, Tolerance, group};
 pub use kind::{Kind, KindRef, Library, RECT_FACES};
 pub use kindfile::parse;
 pub use layout::{MAX_MEMBERS, Made, Run, axis_of, generate, place_run, prism, runs};
 pub use level::Level;
+pub use place::{FaceFrame, I3, M3, Pose, Solved, face_frame, solve};
 pub use proto::{
     Generator, Join, Param, PortDef, ProtoRef, Protos, Prototype, Resolved, Rule, Said, Source,
     Use, ValueOf, Worth, inner_overrides, read_text, values_of,
 };
 pub use protofile::parse_protos;
-pub use place::{I3, M3, Pose, Solved, solve};
 pub use reading::{Read, Reading, read};
 pub use spec::{Feed, Role, Type, ViewQuery, Worst, select};
-pub use typefile::parse_types;
 pub use thing::{Body, Constraint, Flag, Model, Place, Thing, ThingId};
+pub use typefile::parse_types;
 pub use vocab::{Legacy, Meaning, legacy, lookup};
