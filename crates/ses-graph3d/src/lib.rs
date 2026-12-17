@@ -15,6 +15,8 @@
 //!
 //! Pure data and maths, like `ses_view`.
 
+pub mod layout;
 pub mod model;
+pub use layout::{Hints, Layered, Layout, Layouter, Place, Spacing, lay_out};
 
 pub use model::{Badge, End, GraphKind, GraphModel, Link, Node, Port, Region, Word};
