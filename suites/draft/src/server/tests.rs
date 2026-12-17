@@ -3109,3 +3109,158 @@ fn a_wall_is_a_bigraph_whose_studs_are_a_pattern_and_one_can_be_split_out() {
         .edit_proto(&dft, project, ProtoEditRequest { proto: "wall/wood-2x6-16".into(), edit: ses_system::bigraph::Edit::SetPattern { name: "studs".into(), field: "kind".into(), text: "nothing/at-all".into() } })
         .is_err());
 }
+
+/// ADR 0110: generic elements drafted first. Two walls, a beam from one
+/// wall's top to the other's, a column under the beam: each is a box at
+/// the office's default size with no system, and where it lands it is
+/// linked. Moving the far wall moves the beam's end with it.
+#[test]
+fn generic_elements_are_drafted_anywhere_and_what_they_land_on_is_linked() {
+    use ses_view::lvec::LVec3;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let draw = |rev: u64, proto: &str, on: &str, points: Vec<[f64; 2]>, z: f64| {
+        w.draft
+            .draw(&dft, project, DrawRequest { revision: rev, proto: proto.into(), on: on.into(), outline: false, points, plane: Some(flat(z)) })
+            .unwrap()
+    };
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    // Two walls 16' apart, free on the ground.
+    let d = draw(d.revision, "generic/wall", "", vec![[0.0, 0.0], [0.0, 144.0]], 0.0);
+    let a = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/wall")).unwrap().clone();
+    assert_eq!(a.members, 0, "generic: no members, only its box");
+    let d = draw(d.revision, "generic/wall", "", vec![[192.0, 0.0], [192.0, 144.0]], 0.0);
+    let b = d.things.iter().filter(|t| t.proto.as_deref() == Some("generic/wall")).find(|t| t.id != a.id).unwrap().clone();
+    let top = d.tops.iter().map(|t| t.elevation_in).fold(0.0, f64::max);
+    assert!((top - 108.0).abs() < 0.1, "9' wall by default: {:?}", d.tops);
+    // A beam on wall A's top, from near its outer face to 2" short of
+    // wall B's outer face (a wall's 6" lies to the left of its path: A
+    // is x -6..0, B is 186..192).
+    let d = draw(d.revision, "generic/beam", &a.id, vec![[-5.0, 72.0], [190.0, 72.0]], top);
+    let beam = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/beam")).unwrap().clone();
+    let words: Vec<_> = beam.links.iter().map(|l| (l.word.clone(), l.to.clone())).collect();
+    assert!(words.contains(&("Bears on".into(), a.id.clone())), "{words:?}");
+    assert!(words.contains(&("Bears on".into(), b.id.clone())), "{words:?}");
+    assert!(words.contains(&("Up to".into(), b.id.clone())), "the far end follows wall B: {words:?}");
+    let wb = d.things.iter().find(|t| t.id == b.id).unwrap();
+    assert!(wb.links.iter().any(|l| l.word == "Carries" && l.to == beam.id), "{:?}", wb.links);
+    let end = |d: &DrawnDto| d.things.iter().find(|t| t.id == beam.id).unwrap().handles.iter().find(|h| h.name == "end").unwrap().at_in;
+    let e0 = end(&d);
+    // Move wall B 2' further out: the beam's end goes with it.
+    let mv = d.things.iter().find(|t| t.id == b.id).unwrap().handles.iter().find(|h| h.name == "move").unwrap().at_in;
+    let d = w.draft.drag_handle(&dft, project, &b.id, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();
+    let e1 = end(&d);
+    assert!((e1[0] - e0[0] - 24.0).abs() < 0.1, "end {e0:?} -> {e1:?}");
+    // A column under the beam's middle reaches up to the beam and carries it.
+    let d = draw(d.revision, "generic/column", "", vec![[96.0, 72.0]], 0.0);
+    let col = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/column")).unwrap().clone();
+    assert!(col.links.iter().any(|l| l.word == "Up to" && l.to == beam.id), "{:?}", col.links);
+    let beam_now = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert!(beam_now.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", beam_now.links);
+    let colt = d.tops.iter().find(|t| t.things.contains(&col.id)).map(|t| t.elevation_in);
+    assert!(colt.is_some_and(|z| (z - top).abs() < 0.1), "column top at the beam's underside: {colt:?} vs {top}");
+
+    // Step 2: link systems to them in the System slot. The beam offers
+    // the beam systems (and generic), the column the column systems.
+    let props = w.draft.thing_props(&dft, project, &beam.id).unwrap();
+    let offered: Vec<&str> = props.alternatives.iter().map(|a| a.proto.as_str()).collect();
+    assert!(offered.contains(&"beam/lvl-2-1.75x11.875") && offered.contains(&"beam/steel-w8x18"), "{offered:?}");
+    assert!(!offered.iter().any(|p| p.starts_with("wall/") || p.starts_with("column/")), "{offered:?}");
+    let d = w.draft.change_thing_proto(&dft, project, &beam.id, ChangeProtoRequest { revision: d.revision, proto: "beam/lvl-2-1.75x11.875".into() }).unwrap();
+    let linked = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert_eq!(linked.proto.as_deref(), Some("beam/lvl-2-1.75x11.875"));
+    assert!(linked.members >= 1, "the system's members are laid out");
+    assert!(linked.links.iter().any(|l| l.word == "Up to" && l.to == b.id), "links stay: {:?}", linked.links);
+    let col_offered: Vec<String> = w.draft.thing_props(&dft, project, &col.id).unwrap().alternatives.into_iter().map(|a| a.proto).collect();
+    assert!(col_offered.iter().any(|p| p == "column/wood-6x6") && col_offered.iter().any(|p| p == "column/steel-hss4x4"), "{col_offered:?}");
+    let d = w.draft.change_thing_proto(&dft, project, &col.id, ChangeProtoRequest { revision: d.revision, proto: "column/steel-hss4x4".into() }).unwrap();
+    assert!(d.things.iter().find(|t| t.id == col.id).unwrap().members >= 1, "an HSS post is drawn");
+    // Back to generic: a box again, links kept.
+    let d = w.draft.change_thing_proto(&dft, project, &beam.id, ChangeProtoRequest { revision: d.revision, proto: "generic/beam".into() }).unwrap();
+    let back = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert_eq!(back.members, 0);
+    assert!(back.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", back.links);
+}
+
+/// Building criteria with one floor surface: 15 psf dead, 40 psf live.
+struct OneFloor;
+
+impl ses_ports::BuildingSource for OneFloor {
+    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+    fn surface_loads(&self, _: NodeRef) -> ses_ports::SesResult<Vec<ses_ports::SurfaceLoads>> {
+        Ok(vec![ses_ports::SurfaceLoads { kind: "floor".into(), name: "Main floor".into(), psf: vec![("D".into(), 15.0), ("L".into(), 40.0)] }])
+    }
+}
+
+#[test]
+fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(OneFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let draw = |rev: u64, proto: &str, points: Vec<[f64; 2]>, z: f64| {
+        w.draft
+            .draw(&dft, project, DrawRequest { revision: rev, proto: proto.into(), on: String::new(), outline: proto == "generic/floor", points, plane: Some(flat(z)) })
+            .unwrap()
+    };
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    // Walls A (x -6..0) and B (186..192), 12' long, 9' tall.
+    let d = draw(d.revision, "generic/wall", vec![[0.0, 0.0], [0.0, 144.0]], 0.0);
+    let a = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/wall")).unwrap().id.clone();
+    let d = draw(d.revision, "generic/wall", vec![[192.0, 0.0], [192.0, 144.0]], 0.0);
+    let b = d.things.iter().filter(|t| t.proto.as_deref() == Some("generic/wall")).find(|t| t.id != a).unwrap().id.clone();
+    // A floor on their tops.
+    let d = draw(d.revision, "generic/floor", vec![[-6.0, 0.0], [192.0, 0.0], [192.0, 144.0], [-6.0, 144.0]], 108.0);
+    let floor = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/floor")).unwrap().clone();
+    assert!(floor.links.iter().any(|l| l.word == "Bears on" && l.to == a), "{:?}", floor.links);
+    let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.expect("wall A carries the floor");
+    let plf = |l: &crate::dto::ThingLoadsDto, load: &str| l.lines.iter().filter(|x| x.load == load).filter_map(|x| x.plf).sum::<f64>();
+    // A's tributary: its 3" outside half plus half the 16' to B = 8'-3".
+    assert!((plf(&la, "L") - 40.0 * 99.0 / 12.0).abs() < 1.0, "{la:?}");
+    assert!((plf(&la, "D") - 15.0 * 99.0 / 12.0).abs() < 1.0, "{la:?}");
+    // A column under the middle of the floor takes a share by area and
+    // A's tributary shrinks.
+    let d = draw(d.revision, "generic/column", vec![[96.0, 72.0]], 0.0);
+    let col = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/column")).unwrap().clone();
+    assert!(col.links.iter().any(|l| l.word == "Up to" && l.to == floor.id), "{:?}", col.links);
+    let lc = w.draft.thing_props(&dft, project, &col.id).unwrap().loads.expect("the column carries the floor");
+    let lb: f64 = lc.lines.iter().filter(|x| x.load == "L").filter_map(|x| x.lb).sum();
+    // 8' across (half to each wall) by the floor's 12' = 96 sf.
+    assert!((lb - 40.0 * 96.0).abs() < 20.0, "{lc:?}");
+    let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.unwrap();
+    assert!((plf(&la, "L") - 40.0 * 52.5 / 12.0).abs() < 1.0, "{la:?}");
+
+    // Step 4: the post calculator offers sections for the column's load;
+    // keep two as builder options, draw the second.
+    let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.expect("a column is sized");
+    assert_eq!(z.method, "wood.column");
+    assert!(z.offers.len() >= 2, "{z:?}");
+    let keep = vec![z.offers[0].clone(), z.offers[1].clone()];
+    let d = w.draft.keep_sizes(&dft, project, &col.id, crate::dto::KeepSizesRequest { revision: d.revision, keep: keep.clone(), drawn: 1 }).unwrap();
+    let props = w.draft.thing_props(&dft, project, &col.id).unwrap();
+    let z = props.sizing.unwrap();
+    assert_eq!(z.kept, keep);
+    assert_eq!(z.drawn, Some(1));
+    assert!(!z.recheck);
+    let thick = props.values.iter().find(|v| v.name == "thickness").unwrap();
+    assert_eq!(thick.from, "here", "the drawn option sets its box: {:?}", props.values);
+    let n = |t: &str| ses_units::parse(t, ses_units::System::Imperial).map(|l| l.to_in_f64()).unwrap_or(0.0);
+    assert!((n(&thick.text) - keep[1].width_in).abs() < 0.01, "{} vs {}", thick.text, keep[1].width_in);
+    let sheet = w.draft.sheet(&dft, project).unwrap();
+    assert!(sheet.contains("Builder") && sheet.contains("as drawn"), "the sheet lists the builder's options");
+    // Move wall B out 2': the column's share grows, so it asks for a re-check.
+    let mv = d.things.iter().find(|t| t.id == b).unwrap().handles.iter().find(|h| h.name == "move").unwrap().at_in;
+    let _d = w.draft.drag_handle(&dft, project, &b, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();
+    let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.unwrap();
+    assert!(z.recheck, "{z:?}");
+}
