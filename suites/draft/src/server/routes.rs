@@ -60,6 +60,7 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/things/{thing}/place", post(place_thing))
         .route("/projects/{id}/drawn/things/{thing}/delete", post(delete_thing))
         .route("/projects/{id}/drawn/things/{thing}/handle", post(drag_handle))
+        .route("/projects/{id}/drawn/things/{thing}/sizes", post(keep_sizes))
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
         .route("/projects/{id}/drawn/propose", post(propose_scan))
         .route("/projects/{id}/drawn/underlay", get(drawn_underlay))
@@ -438,6 +439,15 @@ async fn thing_props(
     Path((project, thing)): Path<(NodeRef, String)>,
 ) -> Result<Json<ThingPropsDto>, SesError> {
     blocking(s, move |svc| svc.thing_props(&p, project, &thing)).await
+}
+
+async fn keep_sizes(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<crate::dto::KeepSizesRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.keep_sizes(&p, project, &thing, body)).await
 }
 
 async fn set_thing_values(

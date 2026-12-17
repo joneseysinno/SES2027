@@ -1111,6 +1111,117 @@ impl DraftService {
             alternatives,
             family,
             loads: self.loads_on(project, &saved, thing)?,
+            sizing: self.sizing_of(project, &saved, thing, &r)?,
+        })
+    }
+
+    /// What the member calculators offer for a drafted beam or column from
+    /// its loads, and the options kept on it (ADR 0106).
+    fn sizing_of(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str, r: &ses_system::Resolved) -> SesResult<Option<crate::dto::SizingDto>> {
+        use crate::drawn::size::{self, End};
+        let Some(model) = Self::model_id(saved) else { return Ok(None) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        let Some(t) = sub.get(&ThingId::new(thing)) else { return Ok(None) };
+        let kind = t.kind.as_str();
+        let is_beam = kind.contains("beam");
+        let is_column = kind.contains("column") || kind.contains("post");
+        if !is_beam && !is_column {
+            return Ok(None);
+        }
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let areas = self.areas_of(project)?;
+        let l = drawn::loads::loads(&sub, &solved, &areas, &t.id);
+        let steel = r.chain.iter().any(|c| c.as_str().contains("steel"));
+        let mut s = if steel {
+            size::Sizing { notes: vec!["Steel has no calculator yet: size it by hand and keep it here".into()], ..Default::default() }
+        } else if is_beam {
+            let end = |id: &ThingId| {
+                let k = sub.get(id).map(|x| x.kind.as_str().to_string()).unwrap_or_default();
+                if k.contains("column") || k.contains("post") {
+                    End::Post
+                } else if k.contains("wall") && !k.contains("icf") && !k.contains("concrete") {
+                    End::Wall
+                } else {
+                    End::Hard
+                }
+            };
+            let ends: Vec<End> = l.supports.iter().map(end).collect();
+            let a = ends.first().copied().unwrap_or(End::Hard);
+            let b = ends.last().copied().unwrap_or(a);
+            size::beam(&l, [a, b])
+        } else {
+            size::column(&l)
+        };
+        s.notes.extend(l.notes.iter().cloned());
+        let offer = |o: &size::Offer| crate::dto::SizeOfferDto { family: o.family.clone(), label: o.label.clone(), width_in: o.width_in, depth_in: o.depth_in, ratio: o.ratio, governs: o.governs.clone() };
+        let kept = drawn::kept_sizes(&t.props);
+        let signature = drawn::loads_signature(&l);
+        let recheck = !kept.is_empty() && t.props.get(drawn::SIZE_LOADS).is_some_and(|x| *x != signature);
+        Ok(Some(crate::dto::SizingDto {
+            method: s.method.clone(),
+            offers: s.offers.iter().map(offer).collect(),
+            drawn: t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse().ok()).filter(|&i: &usize| i < kept.len()),
+            kept,
+            recheck,
+            notes: s.notes,
+        }))
+    }
+
+    fn areas_of(&self, project: NodeRef) -> SesResult<Vec<drawn::loads::Area>> {
+        Ok(self
+            .building
+            .surface_loads(project)?
+            .into_iter()
+            .map(|a| drawn::loads::Area { kind: a.kind, name: a.name, psf: a.psf })
+            .collect())
+    }
+
+    /// Keep size options on a drafted thing (builder options): the drawn
+    /// one sets its box (thickness across, height up; a column's width
+    /// too), the others print as alternates (ADR 0106).
+    pub fn keep_sizes(&self, p: &Principal, project: NodeRef, thing: &str, body: crate::dto::KeepSizesRequest) -> SesResult<DrawnDto> {
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let saved = self.system().load(p, project)?;
+            if saved.revision != body.revision {
+                return Err(SesError::Conflict("The model changed since you opened it. Reload.".into()));
+            }
+            if !body.keep.is_empty() && body.drawn >= body.keep.len() {
+                return Err(bad("Pick which kept option is drawn"));
+            }
+            let model_id = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+            let sub = drawn::sub_model(&saved.model, &model_id);
+            let id = ThingId::new(thing);
+            let t0 = sub.get(&id).ok_or_else(|| bad(format!("{thing} is not drawn")))?;
+            let column = t0.kind.as_str().contains("column") || t0.kind.as_str().contains("post");
+            let solved = ses_system::solve(&sub, &self.kind_library());
+            let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &id);
+            let mut model = saved.model.clone();
+            let t = model.things.iter_mut().find(|t| t.id == id).ok_or_else(|| bad("Not drawn"))?;
+            t.props.retain(|k, _| !k.starts_with(drawn::SIZE));
+            for (i, o) in body.keep.iter().enumerate() {
+                t.props.insert(format!("{}{i}", drawn::SIZE_OPTION), drawn::kept_text(o));
+            }
+            if !body.keep.is_empty() {
+                t.props.insert(drawn::SIZE_DRAWN.into(), body.drawn.to_string());
+                t.props.insert(drawn::SIZE_LOADS.into(), drawn::loads_signature(&l));
+            }
+            let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+            let Some(o) = body.keep.get(body.drawn) else { return self.drawn_of(project, &done) };
+            let node: NodeRef = thing.parse().map_err(|_| bad(format!("{thing} is not a saved thing")))?;
+            let names: Vec<String> = self.values_of(node)?.into_iter().map(|v| v.name).collect();
+            let inch = |x: f64| format!("{x:.3}\"");
+            let mut set: Vec<(String, Option<String>)> = Vec::new();
+            for (name, v) in [("thickness", o.width_in), (if column { "width" } else { "height" }, o.depth_in)] {
+                if names.iter().any(|n| n == name) {
+                    set.push((name.to_string(), Some(inch(v))));
+                }
+            }
+            if !set.is_empty() {
+                protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, done.revision, &id, &set)?;
+            }
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(project, &saved)
         })
     }
 
@@ -1123,13 +1234,7 @@ impl DraftService {
             return Ok(None);
         }
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let areas: Vec<drawn::loads::Area> = self
-            .building
-            .surface_loads(project)?
-            .into_iter()
-            .map(|a| drawn::loads::Area { kind: a.kind, name: a.name, psf: a.psf })
-            .collect();
-        let l = drawn::loads::loads(&sub, &solved, &areas, &ThingId::new(thing));
+        let l = drawn::loads::loads(&sub, &solved, &self.areas_of(project)?, &ThingId::new(thing));
         if l.supports.is_empty() && l.uniform.is_empty() && l.points.is_empty() {
             return Ok(None);
         }

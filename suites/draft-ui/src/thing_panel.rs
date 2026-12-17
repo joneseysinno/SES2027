@@ -162,6 +162,20 @@ pub fn ThingPanel(
             });
         }
     };
+    let keep = {
+        let api = api.clone();
+        let thing = thing.clone();
+        move |keep: Vec<suite_draft::dto::SizeOfferDto>, drawn: usize| {
+            let Some(pid) = pid else { return };
+            let api = api.clone();
+            let thing = thing.clone();
+            action.run(async move {
+                client::keep_sizes(&api, pid, &thing, &suite_draft::dto::KeepSizesRequest { revision: rev, keep, drawn }).await?;
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
     let delete = {
         let api = api.clone();
         let thing = thing.clone();
@@ -311,6 +325,80 @@ pub fn ThingPanel(
             }
             if p.family.len() > 1 {
                 div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
+            }
+            if let Some(z) = p.sizing.as_ref() {
+                div { class: "dw3-head", span { "Size" } span { class: "dw3-note", if z.method.is_empty() { "by hand" } else { "{z.method}" } } }
+                if z.recheck {
+                    div { class: "dw3-flag", "What bears on it changed since these were kept: check them again" }
+                }
+                for (k, o) in z.kept.iter().enumerate() {
+                    div { key: "k{k}", class: "dw3-row", title: "{o.family}: {o.governs}, ratio {o.ratio:.2}",
+                        span { if z.drawn == Some(k) { "● " } else { "○ " } "{o.label}" }
+                        span { class: "dw3-note", {if z.drawn == Some(k) { "drawn".to_string() } else { "builder option".to_string() }} }
+                        if z.drawn != Some(k) {
+                            button { class: "dw-chip", title: "Draw this one; the others print as alternates", disabled: action.busy(),
+                                onclick: {
+                                    let keep = keep.clone();
+                                    let kept = z.kept.clone();
+                                    move |_| keep(kept.clone(), k)
+                                },
+                                "Draw this"
+                            }
+                        }
+                        button { class: "dw-chip", title: "Drop this option", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let d = z.drawn.unwrap_or(0);
+                                move |_| {
+                                    kept.remove(k);
+                                    let d = if d > k { d - 1 } else if d == k { 0 } else { d };
+                                    keep(kept.clone(), d.min(kept.len().saturating_sub(1)))
+                                }
+                            },
+                            "✕"
+                        }
+                    }
+                }
+                if !z.offers.is_empty() {
+                    div { class: "dw3-note", "Offered from its loads (lightest that passes in each family):" }
+                }
+                for (k, o) in z.offers.iter().enumerate() {
+                    div { key: "o{k}", class: "dw3-row", title: "{o.governs} governs",
+                        span { "{o.label}" }
+                        span { class: "dw3-note", "{o.family} · {o.ratio:.2}" }
+                        button { class: "dw-chip", title: "Keep it and draw it", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let o = o.clone();
+                                move |_| {
+                                    let i = kept.iter().position(|x| x.label == o.label).unwrap_or_else(|| { kept.push(o.clone()); kept.len() - 1 });
+                                    keep(kept.clone(), i)
+                                }
+                            },
+                            "Use"
+                        }
+                        button { class: "dw-chip", title: "Keep it as a builder option; what is drawn stays", disabled: action.busy(),
+                            onclick: {
+                                let keep = keep.clone();
+                                let mut kept = z.kept.clone();
+                                let o = o.clone();
+                                let d = z.drawn.unwrap_or(0);
+                                move |_| {
+                                    if !kept.iter().any(|x| x.label == o.label) {
+                                        kept.push(o.clone());
+                                    }
+                                    keep(kept.clone(), d)
+                                }
+                            },
+                            "+ Option"
+                        }
+                    }
+                }
+                for (k, n) in z.notes.iter().enumerate() {
+                    div { key: "zn{k}", class: "dw3-note", "{n}" }
+                }
             }
             if let Some(l) = p.loads.as_ref() {
                 div { class: "dw3-head", span { "Loads (from what bears on it)" } }

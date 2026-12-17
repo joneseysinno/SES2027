@@ -448,6 +448,43 @@ pub struct ThingPropsDto {
     /// thing nothing bears on and that bears on nothing.
     #[serde(default)]
     pub loads: Option<ThingLoadsDto>,
+    /// What a calculator offers for it, and the options kept (ADR 0106).
+    #[serde(default)]
+    pub sizing: Option<SizingDto>,
+}
+
+/// A drafted thing's sizing: the calculator's offers from its loads, and
+/// the options the engineer kept (one drawn, the rest builder alternates).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct SizingDto {
+    /// `wood.beam`, `wood.column`; empty when no calculator sizes it.
+    pub method: String,
+    pub offers: Vec<SizeOfferDto>,
+    pub kept: Vec<SizeOfferDto>,
+    /// Which kept option is drawn.
+    pub drawn: Option<usize>,
+    /// Its loads changed since the options were kept: check them again.
+    pub recheck: bool,
+    pub notes: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SizeOfferDto {
+    pub family: String,
+    pub label: String,
+    pub width_in: f64,
+    pub depth_in: f64,
+    pub ratio: f64,
+    pub governs: String,
+}
+
+/// Keep size options on a drafted thing; `drawn` is the one it takes.
+/// An empty list clears them.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct KeepSizesRequest {
+    pub revision: u64,
+    pub keep: Vec<SizeOfferDto>,
+    pub drawn: usize,
 }
 
 /// Loads on a drawn thing, read from what bears on it (ADR 0106).

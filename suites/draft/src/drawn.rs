@@ -12,6 +12,7 @@ pub mod handles;
 #[cfg(feature = "server")]
 pub mod pdf;
 pub mod loads;
+pub mod size;
 pub mod section;
 
 pub mod sheet;
@@ -718,6 +719,43 @@ pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec
     }
     flags.retain(|f| !f.contains("is not in the catalog"));
     (kept, flags)
+}
+
+/// Thing props for kept size options (ADR 0106): `size.option.<n>` holds
+/// one option, `size.drawn` which is drawn, `size.loads` the loads they
+/// were kept for (a change asks for a re-check).
+pub const SIZE: &str = "size.";
+pub const SIZE_OPTION: &str = "size.option.";
+pub const SIZE_DRAWN: &str = "size.drawn";
+pub const SIZE_LOADS: &str = "size.loads";
+
+/// One kept option as a prop value: family, label, width, depth, ratio,
+/// governs, split by a unit separator.
+pub fn kept_text(o: &crate::dto::SizeOfferDto) -> String {
+    [o.family.clone(), o.label.clone(), o.width_in.to_string(), o.depth_in.to_string(), o.ratio.to_string(), o.governs.clone()].join("\u{1f}")
+}
+
+/// The kept options in order.
+pub fn kept_sizes(props: &BTreeMap<String, String>) -> Vec<crate::dto::SizeOfferDto> {
+    let mut out: Vec<(usize, crate::dto::SizeOfferDto)> = props
+        .iter()
+        .filter_map(|(k, v)| {
+            let i: usize = k.strip_prefix(SIZE_OPTION)?.parse().ok()?;
+            let f: Vec<&str> = v.split('\u{1f}').collect();
+            let num = |j: usize| f.get(j).and_then(|x| x.parse::<f64>().ok()).unwrap_or(0.0);
+            Some((i, crate::dto::SizeOfferDto { family: f.first()?.to_string(), label: f.get(1)?.to_string(), width_in: num(2), depth_in: num(3), ratio: num(4), governs: f.get(5).unwrap_or(&"").to_string() }))
+        })
+        .collect();
+    out.sort_by_key(|(i, _)| *i);
+    out.into_iter().map(|(_, o)| o).collect()
+}
+
+/// The loads a thing carries, rounded to the pound, as one line: kept
+/// sizes remember it so a change in what bears on it asks for a re-check.
+pub fn loads_signature(l: &loads::Loads) -> String {
+    let mut parts: Vec<String> = l.totals().into_iter().map(|(k, v)| format!("{k}={v:.0}")).collect();
+    parts.push(format!("span={:.0}", l.span_in));
+    parts.join(";")
 }
 
 #[cfg(test)]

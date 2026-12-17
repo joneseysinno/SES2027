@@ -3239,5 +3239,26 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     assert!((lb - 40.0 * 96.0).abs() < 20.0, "{lc:?}");
     let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.unwrap();
     assert!((plf(&la, "L") - 40.0 * 52.5 / 12.0).abs() < 1.0, "{la:?}");
-    let _ = b;
+
+    // Step 4: the post calculator offers sections for the column's load;
+    // keep two as builder options, draw the second.
+    let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.expect("a column is sized");
+    assert_eq!(z.method, "wood.column");
+    assert!(z.offers.len() >= 2, "{z:?}");
+    let keep = vec![z.offers[0].clone(), z.offers[1].clone()];
+    let d = w.draft.keep_sizes(&dft, project, &col.id, crate::dto::KeepSizesRequest { revision: d.revision, keep: keep.clone(), drawn: 1 }).unwrap();
+    let props = w.draft.thing_props(&dft, project, &col.id).unwrap();
+    let z = props.sizing.unwrap();
+    assert_eq!(z.kept, keep);
+    assert_eq!(z.drawn, Some(1));
+    assert!(!z.recheck);
+    let thick = props.values.iter().find(|v| v.name == "thickness").unwrap();
+    assert_eq!(thick.from, "here", "the drawn option sets its box: {:?}", props.values);
+    let n = |t: &str| ses_units::parse(t, ses_units::System::Imperial).map(|l| l.to_in_f64()).unwrap_or(0.0);
+    assert!((n(&thick.text) - keep[1].width_in).abs() < 0.01, "{} vs {}", thick.text, keep[1].width_in);
+    // Move wall B out 2': the column's share grows, so it asks for a re-check.
+    let mv = d.things.iter().find(|t| t.id == b).unwrap().handles.iter().find(|h| h.name == "move").unwrap().at_in;
+    let _d = w.draft.drag_handle(&dft, project, &b, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();
+    let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.unwrap();
+    assert!(z.recheck, "{z:?}");
 }
