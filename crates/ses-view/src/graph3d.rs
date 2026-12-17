@@ -907,6 +907,38 @@ impl Editor {
         self.refresh();
     }
 
+    /// Where the camera stands and looks, mm (saved with a view).
+    pub fn eye_target(&self) -> ([f64; 3], [f64; 3]) {
+        (l_to_mm(self.camera.eye).to_array(), self.target.to_array())
+    }
+
+    /// Containers folded by hand, by graph key (saved with a view).
+    pub fn folded(&self) -> Vec<String> {
+        self.hints.folded.iter().cloned().collect()
+    }
+
+    /// Put back a saved look: drags, hand folds, and the camera, which
+    /// flies there. Keys the model no longer has are kept but do nothing.
+    pub fn set_look(
+        &mut self,
+        pins: std::collections::BTreeMap<String, [f64; 3]>,
+        folded: Vec<String>,
+        eye: [f64; 3],
+        target: [f64; 3],
+    ) {
+        self.hints.pins = pins;
+        self.hints.folded = folded.into_iter().collect();
+        self.layout = lay_out(&self.model, &self.hints);
+        self.relight();
+        self.refresh();
+        self.flight = Some(Flight {
+            from: (l_to_mm(self.camera.eye), self.target),
+            to: (DVec3::from(eye), DVec3::from(target)),
+            t: 0.0,
+        });
+        self.said = true;
+    }
+
     /// Per-pixel size at the target, for widths that read the same.
     pub fn per_px(&self) -> Length {
         self.camera.per_px_at(mm_to_l(self.target.to_array()))
@@ -1150,5 +1182,34 @@ mod tests {
         e.pointer_up((2.0, 2.0));
         assert_eq!(e.here, None);
         assert!(e.calm() && e.is_lit(5));
+    }
+
+    #[test]
+    fn a_saved_look_comes_back_pins_folds_and_camera() {
+        let mut a = ed();
+        land(&mut a);
+        a.go(1);
+        land(&mut a);
+        assert!(a.key("o"));
+        land(&mut a);
+        let mut pins = std::collections::BTreeMap::new();
+        pins.insert("far".to_string(), [5000.0, 0.0, 0.0]);
+        a.set_pins(pins.clone());
+        let (eye, target) = a.eye_target();
+        let folded = a.folded();
+        assert_eq!(folded, vec!["pod".to_string()]);
+
+        let mut b = ed();
+        land(&mut b);
+        b.set_look(pins.clone(), folded.clone(), eye, target);
+        land(&mut b);
+        assert_eq!(b.pins(), &pins);
+        assert_eq!(b.folded(), folded);
+        let (e2, t2) = b.eye_target();
+        for k in 0..3 {
+            assert!((e2[k] - eye[k]).abs() < 1.0, "eye {e2:?} vs {eye:?}");
+            assert!((t2[k] - target[k]).abs() < 1.0);
+        }
+        assert_eq!(b.layout.nodes[5].at, a.layout.nodes[5].at);
     }
 }

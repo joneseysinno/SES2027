@@ -349,6 +349,31 @@ impl Graph3dView {
         }
     }
 
+    /// The look a saved view keeps: `{pins, folded, eye, target}` (mm).
+    pub fn look(&self) -> String {
+        let st = self.state.borrow();
+        let e = &st.editor;
+        let (eye, target) = e.eye_target();
+        json!({ "pins": e.pins(), "folded": e.folded(), "eye": eye, "target": target }).to_string()
+    }
+
+    /// Put back a look from `look()`; the camera flies there.
+    pub fn set_look(&self, json: &str) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return };
+        let pins = serde_json::from_value(v["pins"].clone()).unwrap_or_default();
+        let folded = serde_json::from_value(v["folded"].clone()).unwrap_or_default();
+        let three = |k: &str| serde_json::from_value::<[f64; 3]>(v[k].clone()).ok();
+        let (Some(eye), Some(target)) = (three("eye"), three("target")) else { return };
+        self.state.borrow_mut().editor.set_look(pins, folded, eye, target);
+        queue(&self.state);
+    }
+
+    /// The flat cut for paper: what is shown now, seen from above, as SVG.
+    pub fn flat_svg(&self, title: &str) -> String {
+        let st = self.state.borrow();
+        ses_graph3d::print::flat_svg(&st.editor.model, &st.editor.layout, title)
+    }
+
     pub fn destroy(&mut self) {
         self.state.borrow_mut().alive = false;
         if let Some(ro) = self.observer.take() {

@@ -461,4 +461,57 @@ mod tests {
         // Generous for debug builds on a shared CI box.
         assert!(took.as_millis() < 200, "packing took {took:?}");
     }
+
+    #[test]
+    fn a_five_thousand_node_model_lays_out_views_and_packs() {
+        // The plan's scale test, end to end on the CPU: 50 pods of 100
+        // nodes, 20 000 links, laid out, viewed (folds and bundles) and
+        // packed. Layout runs once per edit; view and pack run per frame.
+        use ses_graph3d::{End, GraphModel, Link, Node};
+        let mut nodes = Vec::new();
+        for p in 0..50u32 {
+            nodes.push(Node { key: format!("p{p}"), title: format!("pod {p}"), ..Default::default() });
+            for k in 0..99u32 {
+                nodes.push(Node {
+                    key: format!("p{p}n{k}"),
+                    title: format!("n{k}"),
+                    parent: Some(p * 100),
+                    ..Default::default()
+                });
+            }
+        }
+        let n = nodes.len() as u32;
+        let leaf = |i: u32| if i % 100 == 0 { i + 1 } else { i };
+        let links: Vec<Link> = (0..20000u32)
+            .map(|i| {
+                let a = leaf(i % n);
+                let b = leaf((a + 1 + (i * 37) % 400).min(n - 1));
+                Link {
+                    key: format!("{i:032x}"),
+                    kind: "feeds".into(),
+                    word: "feeds".into(),
+                    ends: [a, b]
+                        .iter()
+                        .map(|&x| End { node: Some(x), ..Default::default() })
+                        .collect(),
+                    directed: true,
+                }
+            })
+            .collect();
+        let model = GraphModel { nodes, links, ..Default::default() };
+        let mut e = ses_view::graph3d::Editor::new((1600.0, 900.0));
+        let t = std::time::Instant::now();
+        e.set_model(model, true);
+        let laid = t.elapsed();
+        while e.tick(0.1) {}
+        let t = std::time::Instant::now();
+        e.refresh();
+        let (ns, ls) = pack(&e);
+        let frame = t.elapsed();
+        assert!(!ns.is_empty() && !ls.is_empty());
+        eprintln!("5000 nodes / 20000 links: layout {laid:?}, view+pack {frame:?}");
+        // Debug build bounds; release is several times faster.
+        assert!(laid.as_millis() < 3000, "layout took {laid:?}");
+        assert!(frame.as_millis() < 1000, "view and pack took {frame:?}");
+    }
 }

@@ -16,6 +16,7 @@
 //! Pure data and maths, like `ses_view`.
 
 pub mod layout;
+pub mod print;
 pub mod model;
 pub mod travel;
 pub use travel::{Step, Trail, Travel, search};

@@ -669,10 +669,17 @@ mod saved_views {
             request: request.clone(),
             cut: Cut::Flat { plane: 2 },
             version: 0,
+            look: Some(crate::views::Look3d {
+                pins: [("ab".to_string(), [1.0, 2.0, 3.0])].into(),
+                folded: vec!["cd".into()],
+                eye: [0.0, -9000.0, 12000.0],
+                target: [10.0, 20.0, 0.0],
+            }),
         };
         let saved = save(&graph, &NoChanges, project, &new).unwrap();
         assert_eq!(saved.name, "Schedule across suites");
         assert_eq!(saved.request, request);
+        assert_eq!(saved.look, new.look);
         assert_eq!(list(&graph, project).unwrap(), vec![saved.clone()]);
         // A second view with the same name is refused.
         assert!(save(&graph, &NoChanges, project, &new).is_err());

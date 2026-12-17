@@ -11,6 +11,8 @@
 use dioxus::document;
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use ses_graphview::draw::Cut;
+use ses_graphview::views::{Look3d, SavedView};
 use ses_graphview::{DrawnLink, LinkDecl, SceneRequest};
 use ses_ports::{EdgeId, NodeRef};
 use ses_ui::{ApiClient as Api, EngineerInput, use_api, use_doc_store};
@@ -33,6 +35,10 @@ pub const CSS: &str = r#"
 .g3-keys { position: absolute; left: 8px; bottom: 6px; color: #8a93a6; font: 11px system-ui, sans-serif; pointer-events: none; }
 .g3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #c8cfdb; }
 .g3-panel { width: 300px; flex: none; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; font-size: 13px; }
+.g3-flat { position: absolute; inset: 12px; background: #fff; color: #222; border-radius: 6px; display: flex; flex-direction: column; z-index: 5; }
+.g3-flat .bar { display: flex; gap: 6px; padding: 6px; border-bottom: 1px solid #ddd; }
+.g3-flat .sheet { flex: 1; overflow: auto; padding: 8px; }
+.g3-flat .sheet svg { width: 100%; height: auto; }
 .g3-panel h3 { margin: 4px 0 0; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: #8a93a6; }
 .g3-here-card { border: 1px solid #ffd75e; border-radius: 6px; padding: 8px; }
 .g3-here-card .t { font-weight: 600; font-size: 14px; }
@@ -179,6 +185,17 @@ struct Found {
     subtitle: String,
 }
 
+/// Print the flat cut alone, in a frame of its own.
+const PRINT_JS: &str = r#"(function(){
+  var el = document.getElementById("ses-graph3d-flat"); if (!el) return;
+  var f = document.createElement("iframe");
+  f.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0";
+  document.body.appendChild(f);
+  var d = f.contentWindow.document;
+  d.open(); d.write("<!doctype html><style>@page{size:landscape;margin:10mm}svg{width:100%;height:auto}</style>" + el.innerHTML); d.close();
+  setTimeout(function(){ f.contentWindow.focus(); f.contentWindow.print(); setTimeout(function(){ f.remove(); }, 1000); }, 50);
+})();"#;
+
 fn call(js: &str) -> String {
     format!("window.sesGraph3d && window.sesGraph3d.{js};")
 }
@@ -235,6 +252,11 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
     let mut undo = use_signal(Vec::<Op>::new);
     let mut redo = use_signal(Vec::<Op>::new);
     let mut scope_now = use_signal(move || scope);
+    // Saved views (ADR 0117): the name being typed, a look waiting for its
+    // scope's model, and the flat cut being shown.
+    let mut view_name = use_signal(String::new);
+    let mut pending_look = use_signal(|| None::<String>);
+    let mut flat = use_signal(|| None::<String>);
     use_effect(use_reactive!(|scope| {
         if *scope_now.peek() != scope {
             scope_now.set(scope);
@@ -261,6 +283,10 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
             let fit = !*fitted.peek();
             document::eval(&call(&format!("set_model({lit}, {fit})")));
             fitted.set(true);
+            if let Some(look) = pending_look.write().take() {
+                let lit = serde_json::to_string(&look).unwrap_or_default();
+                document::eval(&call(&format!("set_look({lit})")));
+            }
         }
     });
     use_drop(|| {
@@ -372,6 +398,99 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
         document::eval(&call(&format!("key('{k}')")));
     };
 
+    let mut views = {
+        let api = api.clone();
+        use_resource(move || {
+            let api = api.clone();
+            async move { api.get::<Vec<SavedView>>(&paths::views(project)).await }
+        })
+    };
+    let save_view = {
+        let api = api.clone();
+        move |_| {
+            let name = view_name.peek().trim().to_string();
+            if name.is_empty() {
+                note.set("Name the view first.".into());
+                return;
+            }
+            let api = api.clone();
+            let existing = match &*views.peek() {
+                Some(Ok(list)) => list.iter().find(|v| v.name.eq_ignore_ascii_case(&name)).cloned(),
+                _ => None,
+            };
+            spawn(async move {
+                let mut ev = document::eval(
+                    "dioxus.send(window.sesGraph3d ? window.sesGraph3d.look() : '');",
+                );
+                let look = ev
+                    .recv::<String>()
+                    .await
+                    .ok()
+                    .and_then(|j| serde_json::from_str::<Look3d>(&j).ok());
+                let view = SavedView {
+                    id: existing.as_ref().and_then(|v| v.id),
+                    name: name.clone(),
+                    request: SceneRequest { scope: *scope_now.peek(), ..SceneRequest::default() },
+                    cut: Cut::Stacked { tilt: 1.0 },
+                    version: existing.map_or(0, |v| v.version),
+                    look,
+                };
+                match api.post::<_, SavedView>(&paths::views(project), &view).await {
+                    Ok(_) => note.set(format!("View \u{201c}{name}\u{201d} saved.")),
+                    Err(e) => note.set(e.to_string()),
+                }
+                views.restart();
+            });
+        }
+    };
+    let mut apply_view = move |v: SavedView| {
+        view_name.set(v.name.clone());
+        let Some(look) = v.look.as_ref().and_then(|l| serde_json::to_string(l).ok()) else {
+            note.set("This view was saved by the old 2D editor: it keeps no 3D look.".into());
+            return;
+        };
+        if v.request.scope != *scope_now.peek() {
+            // The model for that scope comes first; the look follows it.
+            pending_look.set(Some(look));
+            fitted.set(true);
+            scope_now.set(v.request.scope);
+        } else {
+            let lit = serde_json::to_string(&look).unwrap_or_default();
+            document::eval(&call(&format!("set_look({lit})")));
+        }
+    };
+    let delete_view = {
+        let api = api.clone();
+        move |id: NodeRef| {
+            let api = api.clone();
+            spawn(async move {
+                if let Err(e) = api.delete(&paths::view(project, id)).await {
+                    note.set(e.to_string());
+                }
+                views.restart();
+            });
+        }
+    };
+    let saved: Vec<SavedView> = match &*views.read() {
+        Some(Ok(list)) => list.clone(),
+        _ => Vec::new(),
+    };
+    let show_flat = move |_| {
+        spawn(async move {
+            let title = view_name.peek().trim().to_string();
+            let title = if title.is_empty() { "Graph (flat cut)".to_string() } else { title };
+            let lit = serde_json::to_string(&title).unwrap_or_default();
+            let mut ev = document::eval(&format!(
+                "dioxus.send(window.sesGraph3d ? window.sesGraph3d.flat_svg({lit}) : '');"
+            ));
+            if let Ok(svg) = ev.recv::<String>().await
+                && !svg.is_empty()
+            {
+                flat.set(Some(svg));
+            }
+        });
+    };
+
     let s = said();
     let error = match &*model.read() {
         Some(Err(e)) => Some(e.to_string()),
@@ -421,6 +540,16 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
                     },
                 }
                 div { id: LABELS, class: "g3-labels" }
+                if let Some(svg) = flat() {
+                    div { class: "g3-flat",
+                        div { class: "bar",
+                            button { class: "dw-chip", onclick: move |_| { document::eval(PRINT_JS); }, "Print" }
+                            button { class: "dw-chip", onclick: move |_| flat.set(None), "Close" }
+                            span { style: "align-self:center;color:#666", "What is shown now, from above. Drags and folds print as they are." }
+                        }
+                        div { id: "ses-graph3d-flat", class: "sheet", dangerous_inner_html: "{svg}" }
+                    }
+                }
                 div { class: "g3-keys",
                     "click: stand on it · 1–9: step · Backspace: back · U: what it depends on · D: what depends on it · Shift-click a second, P: the way between, N: next · O: fold or open this pod · L: link tool · Ctrl+Z: undo · zoom out: pods fold, links bundle · drag: orbit · right-drag: pan · wheel: zoom · F: fit · Esc: let go"
                 }
@@ -434,6 +563,40 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
                 div { class: "g3-row",
                     button { class: "dw-chip", onclick: move |_| key("f"), "Fit" }
                     span { style: "color:#8a93a6;align-self:center", "{s.nodes} nodes · {s.links} links" }
+                    button { class: "dw-chip", title: "The layout from above, for paper", onclick: show_flat, "Flat cut (print)" }
+                }
+                h3 { "Views" }
+                div { class: "g3-row",
+                    EngineerInput {
+                        text: view_name(),
+                        placeholder: "Name this view",
+                        on_text: move |t: String| view_name.set(t),
+                    }
+                    button { class: "dw-chip", title: "Keep drags, folds and the camera under this name", onclick: save_view, "Save" }
+                }
+                for v in saved.into_iter() {
+                    div { key: "{v.name}", class: "g3-row",
+                        button {
+                            class: "dw-chip",
+                            style: "flex:1;text-align:left",
+                            onclick: {
+                                let v = v.clone();
+                                move |_| apply_view(v.clone())
+                            },
+                            "{v.name}"
+                        }
+                        if let Some(id) = v.id {
+                            button {
+                                class: "dw-chip",
+                                title: "Delete this view",
+                                onclick: {
+                                    let delete_view = delete_view.clone();
+                                    move |_| delete_view(id)
+                                },
+                                "✕"
+                            }
+                        }
+                    }
                 }
                 if let Some(e) = error {
                     div { class: "ge-msg", "{e}" }

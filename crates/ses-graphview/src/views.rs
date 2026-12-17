@@ -36,6 +36,24 @@ pub struct SavedView {
     /// one is refused.
     #[serde(default)]
     pub version: u64,
+    /// How the 3D graph editor stood when saved: drags, folds, camera
+    /// (ADR 0117). Absent in views saved before it.
+    #[serde(default)]
+    pub look: Option<Look3d>,
+}
+
+/// The 3D graph editor's view data: never the graph itself.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct Look3d {
+    /// Dragged nodes by graph key, mm.
+    #[serde(default)]
+    pub pins: BTreeMap<String, [f64; 3]>,
+    /// Containers folded by hand, by graph key.
+    #[serde(default)]
+    pub folded: Vec<String>,
+    /// Camera eye and target, mm.
+    pub eye: [f64; 3],
+    pub target: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -67,6 +85,21 @@ struct Rec {
     /// Cards moved in the 3D editor (absent in views saved before it).
     #[n(11)]
     moves: Option<Vec<Move>>,
+    /// The 3D editor's look (ADR 0117).
+    #[n(12)]
+    look: Option<LookRec>,
+}
+
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct LookRec {
+    #[n(0)]
+    pins: Vec<Move>,
+    #[n(1)]
+    folded: Vec<String>,
+    #[n(2)]
+    eye: [f64; 3],
+    #[n(3)]
+    target: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -149,6 +182,16 @@ impl Rec {
             moves: (!r.moves.is_empty()).then(|| {
                 r.moves.iter().map(|(n, by)| Move { node: n.to_string(), by: *by }).collect()
             }),
+            look: v.look.as_ref().map(|l| LookRec {
+                pins: l
+                    .pins
+                    .iter()
+                    .map(|(k, at)| Move { node: k.clone(), by: *at })
+                    .collect(),
+                folded: l.folded.clone(),
+                eye: l.eye,
+                target: l.target,
+            }),
         }
     }
 
@@ -202,6 +245,12 @@ impl Rec {
             request,
             cut,
             version,
+            look: self.look.map(|l| Look3d {
+                pins: l.pins.into_iter().map(|m| (m.node, m.by)).collect(),
+                folded: l.folded,
+                eye: l.eye,
+                target: l.target,
+            }),
         })
     }
 }
