@@ -24,3 +24,4 @@ wgpu = { workspace = true, features = ["vulkan", "metal", "dx12"] }
 ses-ports = { workspace = true }
 pollster = { workspace = true }
 serde_json = { workspace = true }
+ses-graph3d = { workspace = true }
