@@ -12,7 +12,7 @@ pub mod page;
 mod work;
 
 pub use describe::{GOVERNING, diagrams, elevation, free_body, schema, section, views};
-pub use work::{work_of, work_steps};
+pub use work::{page_steps, work_of, work_steps};
 use serde_json::{Value, json};
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;

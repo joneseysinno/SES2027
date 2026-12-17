@@ -95,3 +95,43 @@ fn write_a_sample_textbook_when_asked() {
     });
     std::fs::write(out, html).unwrap();
 }
+
+/// The wood beam sheet is drawn from its page graph (ADR 0107): each
+/// step's printed substitution, read back by the independent reader, gives
+/// the printed result, and every step a topic of the book explains is still
+/// explained.
+#[test]
+fn the_wood_beam_sheet_from_its_page_reads_back_true() {
+    use ses_calc::Method;
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ses-calcs/goldens/wood.beam");
+    let book = ses_book::parse::release();
+    let book = book.book("wood.beam").expect("wood beam book");
+    let m = calc_members::wood_beam::WoodBeamCalc;
+    let mut read = 0;
+    let mut wrong = Vec::new();
+    let mut unexplained = std::collections::BTreeSet::new();
+    for f in std::fs::read_dir(&dir).unwrap() {
+        let g: Value = serde_json::from_str(&std::fs::read_to_string(f.unwrap().path()).unwrap()).unwrap();
+        let input = g["input"].clone();
+        let Ok(out) = m.run(&input, &[]) else { continue };
+        let i: calc_members::wood_beam::WoodBeamInput = serde_json::from_value(input).unwrap();
+        let r: calc_members::wood_beam::WoodBeamResult = serde_json::from_value(out.result.clone()).unwrap();
+        for s in calc_members::wood_beam::page_steps(&i, &r) {
+            if !s.n.contains('.') || s.n.matches('.').count() > 1 {
+                continue; // a sealed node's inside: the method's own steps
+            }
+            for c in ses_report::verify::recheck(&s.subst, &s.result) {
+                read += 1;
+                if !c.agrees {
+                    wrong.push(format!("{} {}: {} = {} printed {}", s.n, s.title, c.expr, c.computed, c.printed));
+                }
+            }
+            if !s.group.eq("Result") && !book.topics.iter().any(|tp| step_matches(&s, &tp.steps)) {
+                unexplained.insert(s.title.clone());
+            }
+        }
+    }
+    assert!(read > 100, "only {read} lines read back");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(unexplained.is_empty(), "steps no topic explains: {unexplained:?}");
+}

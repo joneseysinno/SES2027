@@ -65,8 +65,57 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
     work_of(&i, &r)
 }
 
+/// The Rust steps that show the inside of a sealed node of the page (ADR
+/// 0107): printed right under the node, numbered under it.
+fn inside_of(node: &str) -> &'static [&'static str] {
+    match node {
+        "reactions_at" => &["Span and bearing"],
+        "line_loads" => &["Uniform loads by case"],
+        "combos" => &["Reactions,"],
+        "factors" => &["Adjustment factors"],
+        "shape" => &["Deflection"],
+        _ => &[],
+    }
+}
+
+/// The sheet's steps, drawn from the page graph (ADR 0107): one step per
+/// compute node, its formula, numbers and result read from the node; a
+/// sealed node's step is followed by the method's own steps that show its
+/// inside.
+pub fn page_steps(i: &WoodBeamInput, r: &WoodBeamResult) -> Vec<WorkStep> {
+    let page = super::page::page_of(i, r);
+    let rust = work_steps(r);
+    let mut out = Vec::new();
+    let ids: Vec<(String, bool)> = {
+        // The page's steps come pod by pod in run order; recover which node
+        // each one is, in the same order.
+        let depth = page.depths();
+        let mut v = Vec::new();
+        for pod in &page.pods {
+            let mut here: Vec<_> = page.computes.iter().filter(|c| c.pod == pod.id).collect();
+            here.sort_by_key(|c| depth.get(&format!("@{}", c.id)).copied().unwrap_or(0));
+            v.extend(here.into_iter().map(|c| (c.id.clone(), c.expr.is_none())));
+        }
+        v
+    };
+    for (step, (id, sealed)) in page.work_steps().into_iter().zip(ids) {
+        let n = step.n.clone();
+        let group = step.group.clone();
+        out.push(step);
+        if !sealed {
+            continue;
+        }
+        let mut j = 0;
+        for s in rust.iter().filter(|s| inside_of(&id).iter().any(|p| s.title.starts_with(p))) {
+            j += 1;
+            out.push(WorkStep { n: format!("{n}.{j}"), group: group.clone(), ..s.clone() });
+        }
+    }
+    out
+}
+
 pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
-    let steps = work_steps(r);
+    let steps = page_steps(i, r);
     let inputs = describe::views(i);
     let find = |id: &str| inputs.iter().find(|v| v.id == id).cloned();
     let combo = |name: &str| r.combos.iter().find(|c| c.name == name);
@@ -83,36 +132,46 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     };
     let fbd = |c: &ComboCheck| view(format!("fbd-{}", c.name), format!("Free body, {} (factored)", c.name), free_body(i, r, c));
 
+    // Pictures by pod: every step of a pod shows the pictures it works
+    // from (the place graph of the page is the sheet's layout).
+    let cv = r.combos.iter().max_by(|a, b| a.shear_ratio.total_cmp(&b.shear_ratio));
     for (k, s) in steps.iter().enumerate() {
         let n = s.number(k);
         let t = s.title.as_str();
         let after = |p: &str| t.strip_prefix(p).map(str::trim);
-        if t == "Span and bearing" {
-            add(&n, find("supports"));
-        } else if t == "Section" {
-            add(&n, Some(view("section", "Section", section(i, Some(r)))));
-        } else if t == "Uniform loads by case" {
-            add(&n, find("elevation"));
-        } else if let Some(name) = after("Reactions,") {
+        if let Some(name) = after("Reactions,") {
             add(&n, combo(name).map(fbd));
-        } else if t == "Adjustment factors" {
-            add(&n, find("factors"));
-        } else if t == "Beam stability" {
-            add(&n, Some(stability(i, r)));
-        } else if let Some(name) = after("Bending,") {
-            add(&n, combo(name).map(fbd));
-            add(&n, Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))));
-        } else if let Some(name) = after("Shear,") {
-            if let Some(c) = combo(name) {
-                add(&n, Some(fbd(c)));
-                add(&n, Some(shear_picture(i, r, c)));
+            continue;
+        }
+        match s.group.as_str() {
+            "Span and bearing" => add(&n, find("supports")),
+            "Section" => add(&n, Some(view("section", "Section", section(i, Some(r))))),
+            "Loads" => {
+                add(&n, find("elevation"));
+                add(&n, combo(&r.governing_combo).map(fbd));
             }
-        } else if t == "Bearing" {
-            for (e, b) in r.bearings.iter().enumerate() {
-                add(&n, Some(bearing_picture(i, r, e, b)));
+            "Material" => add(&n, find("factors")),
+            "Bending" => {
+                add(&n, Some(stability(i, r)));
+                add(&n, combo(&r.governing_combo).map(fbd));
+                add(&n, Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))));
             }
-        } else if t == "Deflection" {
-            add(&n, find("deflected"));
+            "Shear" => {
+                if let Some(c) = cv {
+                    add(&n, Some(fbd(c)));
+                    add(&n, Some(shear_picture(i, r, c)));
+                }
+            }
+            "Bearing" => {
+                for (e, b) in r.bearings.iter().enumerate() {
+                    add(&n, Some(bearing_picture(i, r, e, b)));
+                }
+            }
+            "Deflection" => add(&n, find("deflected")),
+            _ => {
+                add(&n, find("elevation"));
+                add(&n, Some(view("diagrams", "Shear, moment, and deflection", diagrams(i, Some(r)))));
+            }
         }
     }
 
