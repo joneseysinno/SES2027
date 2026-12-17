@@ -75,6 +75,29 @@ opt-level = 3
 # Drafting samples and probes signed distance fields millions of times.
 [profile.dev.package.suite-draft]
 opt-level = 3
+# Drafting's every click reads the prototype library from the graph,
+# solves placements and lays out members: optimize the crates that do it
+# (and every outside crate) even in a dev build, so drawing feels instant.
+[profile.dev.package."*"]
+opt-level = 2
+[profile.dev.package.ses-graph]
+opt-level = 3
+[profile.dev.package.ses-system]
+opt-level = 3
+[profile.dev.package.ses-system-store]
+opt-level = 3
+[profile.dev.package.ses-bigraph]
+opt-level = 3
+[profile.dev.package.ses-units]
+opt-level = 3
+[profile.dev.package.ses-shapes]
+opt-level = 3
+[profile.dev.package.ses-wood]
+opt-level = 3
+[profile.dev.package.ses-ports]
+opt-level = 3
+[profile.dev.package.ses-framing]
+opt-level = 3
 
 [workspace.dependencies]
 # Internal crates

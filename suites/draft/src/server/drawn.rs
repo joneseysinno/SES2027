@@ -97,6 +97,20 @@ impl DraftService {
             .collect())
     }
 
+    /// Every value of drawn thing `node` made from `r` (already resolved
+    /// from the project's library): no library read per thing.
+    pub(super) fn values_in(&self, r: &ses_system::Resolved, node: NodeRef) -> SesResult<Vec<ses_system::ValueOf>> {
+        Ok(ses_system::values_of(r, &protos::overrides(self.graph.as_ref(), node)?)
+            .into_iter()
+            .map(|mut v| {
+                if let ses_system::Source::Proto(p) = &v.source {
+                    v.source = ses_system::Source::Proto(library::base(p));
+                }
+                v
+            })
+            .collect())
+    }
+
     /// The office library, systems first (what a project may copy in).
     pub fn protos(&self) -> SesResult<Vec<ProtoDto>> {
         let all = protos::load_protos(self.graph.as_ref())?;
@@ -323,16 +337,26 @@ impl DraftService {
             let Some(pose) = solved.poses.get(i) else {
                 continue;
             };
-            faces.push((node, drawn::port_faces(t, pose, &r)));
+            let size = solved.bodies.get(i).map(|b| b.sizes().map(|l| l.quanta() as f64)).unwrap_or_else(|| t.body.sizes().map(|l| l.quanta() as f64));
+            faces.push((node, drawn::port_faces(t, pose, &r), drawn::world_box(pose, [0.0; 3], size)));
         }
         // The details that fit two port kinds, worked out once per pair
         // of kinds: every port pair asks, and the library is resolved
         // whole for each answer (ADR 0098).
         let mut fits: BTreeMap<(String, String), Vec<(ProtoRef, String, String)>> = BTreeMap::new();
         let mut out = Vec::new();
-        for (i, (an, af)) in faces.iter().enumerate() {
+        // Only things whose boxes come within touching distance can meet:
+        // the rest are skipped before any port or library work.
+        let near = |a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])| (0..3).all(|k| a.0[k] <= b.1[k] + TOUCH_Q as f64 && b.0[k] <= a.1[k] + TOUCH_Q as f64);
+        for (i, (an, af, abox)) in faces.iter().enumerate() {
+            if !faces[i + 1..].iter().any(|(_, _, bbox)| near(abox, bbox)) {
+                continue;
+            }
             let joined = protos::connections_at(graph, *an)?;
-            for (bn, bf) in &faces[i + 1..] {
+            for (bn, bf, bbox) in &faces[i + 1..] {
+                if !near(abox, bbox) {
+                    continue;
+                }
                 let mut pair: Vec<(bool, JunctionDto)> = Vec::new();
                 for pa in af {
                     for pb in bf {
@@ -517,7 +541,7 @@ impl DraftService {
             let Ok(r) = all.resolve(&made.proto) else {
                 continue;
             };
-            let values = self.values_of(node)?;
+            let values = self.values_in(&r, node)?;
             let (mut made, mut flags) = drawn::members(&r, &values, &t.body);
             flags.extend(drawn::apply_splits(&mut made, &drawn::splits_of(t)));
             out.insert(t.id.as_str().to_string(), (made, flags));
