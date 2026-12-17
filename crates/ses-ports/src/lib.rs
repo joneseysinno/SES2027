@@ -31,7 +31,7 @@ pub mod client;
 pub mod http;
 
 pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
-pub use building::{BuildingSource, NoBuilding};
+pub use building::{BuildingSource, NoBuilding, SurfaceLoads};
 pub use catalog::{CatalogProduct, CatalogQuantity, CatalogRead};
 #[cfg(feature = "server")]
 pub use changes::ChangeFeed;
