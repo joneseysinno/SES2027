@@ -343,6 +343,9 @@ finds each covers (`scan::notes`).
 | Propose a drawing set into the drawn model | `scan::propose` (plan), `server::propose` (`propose_scan`, `check_proposed`, `drawn_underlay`, prototype learner), `scan.drawn` edge; `POST /drawn/propose`, `/drawn/things/{thing}/check`, `GET /drawn/underlay`; `ses_view::underlay` (ADR 0096) |
 | More systems and details | `kinds/building.protos` (ICF wall, footing, beams, slab, deck, 12 details), `kinds/framing.protos` (old details), port kinds in `kinds/connections.kind`; generator `at` per axis, `section`, `host_*` sizes; `drawn::ANY_CONTACT` (ADR 0098) |
 | Draw anywhere | `drawn::on_face`, `drawn::face_pose`, `drawn::tops` (`DrawnDto.tops`), `protos::draw_at` (gap off a face), `DrawRequest.on`, `Grid::raise` (Page Up / Page Down) (ADR 0099) |
+| Project-owned library | `ses_system_store::library` (`owned`, `adopt`, `library`, `take_update`, `copy_from_project`, `save_to_office`, `adopt_things`), edge `proto.came_from`; `DraftService::own`/`protos_of`; routes `/projects/{id}/protos{,/copy,/take,/to-office,/sources,/variations}` (ADR 0101) |
+| Systems as bigraphs | `crates/ses-bigraph`; `ses_system::bigraph` (`of_proto`, `rule_of`, `Edit`); `library::edit`; `drawn::{SPLIT, splits_of, apply_splits}`; routes `/projects/{id}/protos/{graph,edit}`, `/drawn/things/{t}/{graph,split}`; `suite_draft_ui::graph_panel` (ADR 0102) |
+| Drawing sets in 3D | `DraftService::{drawn_sheets, move_sheet}` (`suite_draft::server::propose`, prop `sheet.<id>` on the level), `SheetDto`/`MoveSheetRequest`, routes `/projects/{id}/drawn/sheets{,/move}`; `ses_view::Controls::look_square` + wasm `look_square`; Model panel Read a PDF set here, Sheets in the model (ADR 0103) |
 | The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 

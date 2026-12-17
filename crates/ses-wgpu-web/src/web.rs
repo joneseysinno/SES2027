@@ -435,6 +435,17 @@ impl DraftWindow {
         done
     }
 
+    /// Look square at a sheet hung in the model (ADR 0103): the work plane
+    /// becomes the sheet's plane. Inches; `u`, `v` its across and up.
+    #[allow(clippy::too_many_arguments)]
+    pub fn look_square(&self, cx: f64, cy: f64, cz: f64, ux: f64, uy: f64, uz: f64, vx: f64, vy: f64, vz: f64, w: f64, h: f64) -> bool {
+        let done = self.state.borrow_mut().controls.look_square([cx, cy, cz], [ux, uy, uz], [vx, vy, vz], [w, h]);
+        if done {
+            queue(&self.state);
+        }
+        done
+    }
+
     /// The points that can be dragged (ADR 0095): JSON
     /// `[{key, name, at_in: [x, y, z], along?: [x, y, z]}]`, inches in the
     /// scene's frame. A drag ends as a `made: "handle"` for `on_made`.

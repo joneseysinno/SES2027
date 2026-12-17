@@ -24,6 +24,7 @@ pub fn ThingPanel(
     let action = use_action();
     let mut var_id = use_signal(String::new);
     let mut var_name = use_signal(String::new);
+    let mut show_graph = use_signal(|| false);
     let props = {
         let api = api.clone();
         let (project, thing) = (project.clone(), thing.clone());
@@ -287,7 +288,7 @@ pub fn ThingPanel(
                 }
             }
             if changed > 0 {
-                div { class: "dw3-note", "{changed} changed here. Save them as a variation in the library, so other projects can draw with it:" }
+                div { class: "dw3-note", "{changed} changed here. Save them as a variation in this project's library (Save to office library there shares it with other jobs):" }
                 div { class: "dw3-row",
                     span { "Id" }
                     ses_ui::EngineerInput { compact: true, placeholder: "{p.proto}-v", text: var_id(), on_text: move |t: String| var_id.set(t) }
@@ -300,6 +301,16 @@ pub fn ThingPanel(
             }
             if p.family.len() > 1 {
                 div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
+            }
+            button { class: "dw-chip", title: "See and change what it is made of: its parts, patterns, values and how they join",
+                onclick: move |_| show_graph.toggle(), if show_graph() { "Hide graph" } else { "Open graph" } }
+            if show_graph() {
+                crate::graph_panel::GraphPanel {
+                    project: project.clone(),
+                    of: crate::graph_panel::GraphOf::Thing { id: thing.clone(), proto: p.proto.clone(), revision: rev },
+                    on_changed: move |_| on_changed.call(()),
+                    on_close: move |_| show_graph.set(false),
+                }
             }
             {action.error()}
         }

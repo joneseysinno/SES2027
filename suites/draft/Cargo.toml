@@ -16,6 +16,7 @@ client = ["ses-ports/client"]
 ses-building = { workspace = true }
 ses-ports = { workspace = true }
 ses-system = { workspace = true }
+ses-bigraph = { workspace = true }
 ses-system-store = { workspace = true, optional = true }
 ses-plan-read = { workspace = true, optional = true }
 ses-learn = { workspace = true }

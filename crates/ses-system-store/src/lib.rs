@@ -14,6 +14,7 @@
 //! Screens arrive with a later step. The key they will open is
 //! [`keys::of_project`].
 
+pub mod library;
 pub mod protos;
 mod record;
 mod store;

@@ -514,6 +514,45 @@ fn leading_inches(text: &str) -> Option<Length> {
 /// The members `r` lays out inside a thing of body `host`, with its
 /// values. Members whose size is not a section (sheathing, hardware) are
 /// left out of the drawing; the flags say which.
+/// A thing's prop naming one member split out of a pattern and its own
+/// size: `split.<pattern>.<index>` = size (ADR 0102).
+pub const SPLIT: &str = "split.";
+
+/// The members split out of `t`'s patterns, by (pattern, index).
+pub fn splits_of(t: &Thing) -> BTreeMap<(String, usize), String> {
+    t.props
+        .iter()
+        .filter_map(|(k, v)| {
+            let rest = k.strip_prefix(SPLIT)?;
+            let (pattern, index) = rest.rsplit_once('.')?;
+            Some(((pattern.to_string(), index.parse().ok()?), v.clone()))
+        })
+        .collect()
+}
+
+/// Give each split-out member its own size, keeping which way it lies.
+/// Answers a flag for a size that is not drawn.
+pub fn apply_splits(made: &mut [Made], splits: &BTreeMap<(String, usize), String>) -> Vec<String> {
+    let mut flags = Vec::new();
+    for m in made.iter_mut() {
+        let Some(size) = splits.get(&(m.maker.clone(), m.index)) else {
+            continue;
+        };
+        let Body::Section { shape, w, d, .. } = &mut m.body else {
+            continue;
+        };
+        let Some((nw, nd)) = section_size(size) else {
+            flags.push(format!("{} {}: \"{size}\" is not drawn as a member", m.maker, m.index + 1));
+            continue;
+        };
+        // Lying as the pattern's size lay: flat when it was.
+        let flat = section_size(shape).is_some_and(|(ow, od)| ow == *d && od == *w && ow != od);
+        (*w, *d) = if flat { (nd, nw) } else { (nw, nd) };
+        *shape = size.clone();
+    }
+    flags
+}
+
 pub fn members(r: &Resolved, values: &[ValueOf], host: &Body) -> (Vec<Made>, Vec<String>) {
     let (made, mut flags) = ses_system::generate(r, values, host, &BTreeMap::new(), &section_size);
     // A generator that gives its own section (a wall's core) is drawn

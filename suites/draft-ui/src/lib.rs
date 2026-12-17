@@ -18,6 +18,7 @@ mod library_panel;
 mod ledger;
 mod node_card;
 mod node_editor;
+mod graph_panel;
 mod scan;
 mod sections;
 mod thing_panel;

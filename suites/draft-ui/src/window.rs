@@ -190,12 +190,14 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         Source::Drawn => client::drawn_scene(project()),
     });
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
-    // The plans' lines under the levels they were proposed on (ADR 0096).
-    let mut underlay = use_get::<Vec<[f64; 6]>>(move || client::drawn_underlay(project()));
-    let mut protos = use_get::<Vec<ProtoDto>>(client::protos);
+    // The drawing sets hung in the model (ADR 0103): plans under the
+    // levels they were proposed on, elevations hinged on the plan edge
+    // they look at. Their lines are the window's underlay.
+    let mut underlay = use_get::<Vec<suite_draft::dto::SheetDto>>(move || client::drawn_sheets(project()));
+    let mut protos = use_get::<Vec<ProtoDto>>(move || client::project_protos(project()));
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
-    let takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
+    let mut takeoffs = use_get::<Vec<suite_draft::scan::ScanSummary>>(move || client::scans(project()));
     // Whether the open thing is this project's: `None` while its list
     // loads. A path naming another project's thing shows nothing of it.
     let belongs = move |src: Source| -> Option<bool> {
@@ -294,7 +296,7 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
         let running = status() == Status::Running;
         let on = source() == Source::Drawn;
         let lines: Vec<[f64; 6]> = match (&*underlay.read(), on) {
-            (Some(Ok(v)), true) => v.clone(),
+            (Some(Ok(v)), true) => v.iter().flat_map(|s| s.lines.iter().copied()).collect(),
             _ => Vec::new(),
         };
         if running {
@@ -647,8 +649,18 @@ pub fn DraftWindow(project: ReadSignal<String>, view: ReadSignal<DraftView>) -> 
                         protos.restart();
                         scene.restart();
                         underlay.restart();
+                        takeoffs.restart();
                     },
                     picked: picked(),
+                    sheets: match &*underlay.read() { Some(Ok(v)) => v.clone(), _ => Vec::new() },
+                    on_look: move |sh: suite_draft::dto::SheetDto| {
+                        let [c, u, v, z] = [sh.corner_in, sh.u, sh.v, [sh.size_in[0], sh.size_in[1], 0.0]];
+                        document::eval(&win_js(&format!(
+                            "look_square({},{},{},{},{},{},{},{},{},{},{})",
+                            c[0], c[1], c[2], u[0], u[1], u[2], v[0], v[1], v[2], z[0], z[1]
+                        )));
+                        active_level.set(None);
+                    },
                     sets: match &*takeoffs.read() {
                         Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
                         _ => Vec::new(),

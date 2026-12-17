@@ -1,0 +1,11 @@
+[package]
+name = "ses-bigraph"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Bigraphs as plain data: a place graph (what is inside what), a link graph of kinded hyperedges with open names, pattern nodes for repeats, and reaction rules that match and rewrite (no domain)"
+
+[dependencies]
+serde = { workspace = true }
