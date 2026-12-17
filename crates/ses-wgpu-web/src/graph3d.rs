@@ -462,6 +462,7 @@ fn draw(s: &Shared) {
         let dt = st.last.map_or(1.0 / 60.0, |t| ((now - t) / 1000.0).clamp(0.001, 0.1));
         let moving = st.editor.tick(dt);
         st.last = moving.then_some(now);
+        st.editor.refresh();
         let (nodes, links) = ses_wgpu::graph3d::pack(&st.editor);
         st.window.renderer.set_graph(&nodes, &links);
         st.window.renderer.set_instances(&[]);
@@ -485,7 +486,13 @@ fn draw(s: &Shared) {
             let html: String = tags
                 .iter()
                 .map(|t| {
-                    let class = if t.here { "g3-here" } else if t.lit { "g3-lit" } else { "g3-name" };
+                    let class = match (t.here, t.lit, t.bundle) {
+                        (true, ..) => "g3-here",
+                        (_, true, true) => "g3-count g3-lit",
+                        (_, _, true) => "g3-count",
+                        (_, true, _) => "g3-lit",
+                        _ => "g3-name",
+                    };
                     format!(
                         r#"<span class="{class}" style="left:{:.0}px;top:{:.0}px">{}</span>"#,
                         t.at.0,

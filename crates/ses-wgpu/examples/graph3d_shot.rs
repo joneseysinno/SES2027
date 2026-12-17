@@ -30,6 +30,8 @@ fn main() {
         e.key(k);
     }
     while e.tick(0.1) {}
+    e.refresh();
+    e.refresh();
     let (nodes, links) = ses_wgpu::graph3d::pack(&e);
 
     let instance = ses_wgpu::instance();
