@@ -13,8 +13,13 @@
 
 use serde_json::Value;
 use ses_calc::Outcome;
+use ses_calc::evaluate::{Kernels, Reads};
 use ses_calc::page::{CodeRef, Compute, Page};
-use ses_wood::beam::{Cite, MemberKind, SpanRule, WoodBeamInput, WoodBeamResult};
+use ses_wood::beam::{
+    BearsOn, Cite, Factors, MemberKind, Section, SpanRule, WoodBeamInput, WoodBeamResult, combo_checks,
+    deflection_of, end_reactions, support_fc,
+};
+use ses_wood::beam::products::Product;
 use ses_wood::joist::NDS;
 
 use super::ID;
@@ -108,6 +113,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
             &["lbA", "lbB"],
             &format!("Each reaction acts {rule}; a hanger end adds no length."),
         )
+        .uses("the span rule and what each end bears on")
         .cite(nds("3.2.1")),
     );
     p.worked("span", "L", "L", "Design span", g.span_ft, "ft");
@@ -185,9 +191,11 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Line loads by case",
         "loads",
         &["wD", "wL", "wS", "wLr"],
-        &["L"],
+        &["L", "b", "d"],
         "Each entered load times its width, by case, plus the beam's own weight on dead. Partial and point loads are carried to the stations, not to these totals.",
-    ));
+    )
+    .uses("the entered loads")
+    .uses("the material's density"));
     let combo = |name: &str| r.combos.iter().find(|c| c.name == name);
     let worst = |key: fn(&ses_wood::beam::ComboCheck) -> f64| {
         r.combos.iter().max_by(|a, b| key(a).total_cmp(&key(b)))
@@ -221,15 +229,29 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         .note(cv.name.clone());
     }
     let asce = ses_codes::combos::edition_id(&i.asce7).unwrap_or_else(|| i.asce7.clone());
+    let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+    let braced = f.le_in <= 0.0;
+    let mut combo_reads = vec![
+        "L", "b", "d", "aA", "aB", "Fb", "CMb", "Ct", "CF", "Cib", "Cr", "Fv", "CMv",
+    ];
+    if has_cv {
+        combo_reads.push("CV");
+    }
+    if !braced {
+        combo_reads.extend(["le", "FbE"]);
+    }
     p.compute(
         Compute::sealed(
             "combos",
             "ASD load combinations",
             "loads",
             &["M", "CD", "V", "CDv"],
-            &["wD", "wL", "wS", "wLr", "L", "d"],
+            &combo_reads,
             "Runs every ASD gravity combination of the adopted ASCE 7 as beam stations, each with the load duration of its shortest load. The combination with the largest bending ratio gives M and CD; the one with the largest shear ratio gives V and its CD.",
         )
+        .uses("the entered loads")
+        .uses("the adopted ASCE 7 edition")
+        .uses("the member kind (CV for glulam and SCL)")
         .cite(CodeRef::new(asce, "2.4.1"))
         .cite(nds("Table 2.3.2"))
         .cite(nds("3.4.3")),
@@ -298,7 +320,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     if let Some(v) = p.values.iter_mut().find(|v| v.id == "CMb") {
         v.note = format!("{wet}, {inc}, {rep}");
     }
-    let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+    p.worked("material", "Kcr", "Kcr", "Creep factor", f.kcr, "");
     if has_cv {
         p.worked("material", "CV", "CV", "Volume or depth factor", f.cv, "");
     }
@@ -311,15 +333,18 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         &["Fb", "Fv", "Fcp", "E", "Emin"],
         &[],
         "Looks up the species, grade and size (or the product) in the NDS supplement tables or the maker's report.",
-    );
+    )
+    .uses("species, grade and size, or the product");
     let mut adjust = Compute::sealed(
         "factors",
         "Adjustment factors",
         "material",
-        &["CMb", "CMv", "CMc", "CMe", "Ct", "CF", "Cib", "Cie", "Cr"],
-        &[],
+        &["CMb", "CMv", "CMc", "CMe", "Ct", "CF", "Cib", "Cie", "Cr", "Kcr"],
+        &["L", "b", "d"],
         "Reads each factor for the service condition (wet or dry, temperature, incised, repetitive) and the size from the tables that apply.",
-    );
+    )
+    .uses("wet or dry, incised, repetitive")
+    .uses("species, grade and size, or the product");
     if has_cv {
         adjust.makes.push("CV".into());
     }
@@ -347,7 +372,6 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
     ));
 
     // Bending: beam stability, then Fb′ against fb.
-    let braced = f.le_in <= 0.0;
     if let Some(cb) = cb {
         p.worked(
             "bending",
@@ -367,16 +391,10 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         ));
         p.worked("bending", "CL", "CL", "Beam stability factor", cb.cl, "");
         if braced {
+            // Braced along its length: CL = 1.0, a formula with no reads.
             p.compute(
-                Compute::sealed(
-                    "cl_braced",
-                    "Beam stability factor CL",
-                    "bending",
-                    &["CL"],
-                    &[],
-                    "The compression edge is braced along its length, so CL = 1.0.",
-                )
-                .cite(nds("3.3.3")),
+                Compute::formula("cl_braced", "Beam stability factor CL (braced)", "bending", "CL", &[], "1")
+                    .cite(nds("3.3.3")),
             );
         } else {
             p.input(
@@ -553,81 +571,64 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         ));
     }
 
-    // Bearing at the governing end (NDS 3.10).
-    let be = &r.bearing;
-    p.worked(
-        "bearing",
-        "R",
-        "R",
-        &format!("Largest reaction at end {}", be.end),
-        be.reaction,
-        "lb",
-    )
-    .note(be.combo.clone());
-    p.compute(Compute::sealed(
-        "reaction",
-        "Largest reaction at the governing end",
-        "bearing",
-        &["R"],
-        &["wD", "wL", "wS", "wLr", "L"],
-        "The largest reaction of any ASD combination at the end whose bearing ratio is largest.",
-    ));
-    p.worked(
-        "bearing",
-        "Fcpp",
-        "Fc⊥′",
-        &format!("Allowed bearing stress, beam or {}", be.on),
-        be.fc_perp,
-        "psi",
-    );
+    // Bearing at each end (NDS 3.10); the larger ratio governs.
+    let mut ratios = Vec::new();
+    for (e, be) in r.bearings.iter().enumerate().take(2) {
+        let x = ["A", "B"][e];
+        let (rid, fid, lid, qid, lb) = (
+            format!("Rx{x}"),
+            format!("Fcpp{x}"),
+            format!("lreq{x}"),
+            format!("bear{x}"),
+            format!("lb{x}"),
+        );
+        p.worked("bearing", &rid, &format!("R,{x}"), &format!("Largest reaction at {x}"), be.reaction, "lb")
+            .note(be.combo.clone());
+        p.worked(
+            "bearing",
+            &fid,
+            "Fc⊥′",
+            &format!("Allowed bearing stress at {x}, beam or {}", be.on),
+            be.fc_perp,
+            "psi",
+        );
+        p.worked("bearing", &lid, "ℓb,req", &format!("Bearing length required at {x}"), be.required_in, "in");
+        p.worked("bearing", &qid, "ℓreq/ℓb", &format!("Bearing ratio at {x}"), be.ratio(), "");
+        p.compute(
+            Compute::sealed(
+                &format!("fc_perp{x}"),
+                &format!("Allowed bearing stress at {x}"),
+                "bearing",
+                &[&fid],
+                &["Fcp", "CMc", "Ct"],
+                "The smaller of the beam's Fc⊥·CM·Ct and what the end bears on (jack studs or a plate, wet service and Ct applied). CD does not apply.",
+            )
+            .uses(&format!("what end {x} bears on"))
+            .cite(nds("3.10")),
+        );
+        p.compute(
+            Compute::formula(&format!("lreq{x}"), &format!("Bearing length required at {x}"), "bearing", &lid, &[&rid, &fid, "b"], &format!("{rid}/({fid}*b)"))
+                .cite(nds("3.10")),
+        );
+        p.compute(Compute::formula(&format!("bear{x}"), &format!("Bearing check at {x}"), "bearing", &qid, &[&lid, &lb], &format!("{lid}/{lb}")));
+        ratios.push(qid);
+    }
     p.compute(
         Compute::sealed(
-            "fc_perp",
-            "Allowed bearing stress",
+            "reactions",
+            "Largest reaction at each end",
             "bearing",
-            &["Fcpp"],
-            &["Fcp", "CMc", "Ct"],
-            "The smaller of the beam's Fc⊥·CM·Ct and what it bears on (jack studs, plate or the maker's value). CD does not apply.",
+            &["RxA", "RxB"],
+            &["L", "b", "d"],
+            "Each end's reaction under every ASD combination, by statics on the beam's loads; the largest at each end.",
         )
-        .cite(nds("3.10")),
+        .uses("the entered loads")
+        .uses("the adopted ASCE 7 edition"),
     );
-    p.worked(
-        "bearing",
-        "lreq",
-        "ℓb,req",
-        "Bearing length required",
-        be.required_in,
-        "in",
-    );
-    p.compute(
-        Compute::formula(
-            "lreq",
-            "Bearing length required",
-            "bearing",
-            "lreq",
-            &["R", "Fcpp", "b"],
-            "R/(Fcpp*b)",
-        )
-        .cite(nds("3.10")),
-    );
-    let lprov = if be.end == "B" { "lbB" } else { "lbA" };
-    p.result(
-        "bearing",
-        "bear_ratio",
-        "ℓreq/ℓb",
-        "Bearing ratio",
-        be.ratio(),
-        "",
-    );
-    p.compute(Compute::formula(
-        "bear_ratio",
-        "Bearing check",
-        "bearing",
-        "bear_ratio",
-        &["lreq", lprov],
-        &format!("lreq/{lprov}"),
-    ));
-
+    p.result("bearing", "bear_ratio", "ℓreq/ℓb", "Bearing ratio", r.bearing.ratio(), "")
+        .note(format!("end {} governs", r.bearing.end));
+    let reads: Vec<&str> = ratios.iter().map(String::as_str).collect();
+    p.compute(Compute::formula("bear_ratio", "Bearing check", "bearing", "bear_ratio", &reads, &format!("max({})", reads.join(", "))));
     // Deflection (NDS 3.5).
     let d = &r.deflection;
     p.worked("deflection", "EI", "EI", "Stiffness", d.ei, "lb·in²");
@@ -664,9 +665,12 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "Deflected shape",
         "deflection",
         &["dL", "dT"],
-        &["EI", "wD", "wL", "wS", "wLr", "L"],
-        "Superposes each load case's deflected shape along the span (plus shear deflection for SCL with a published G), and takes the peak.",
-    ));
+        &["EI", "L", "b", "d", "Kcr"],
+        "Superposes each load case's deflected shape along the span (plus shear deflection for SCL with a published G), and takes the peak. The total uses the dead load factor of the chosen basis (1, 0.5 or Kcr).",
+    )
+    .uses("the entered loads")
+    .uses("the adopted ASCE 7 edition")
+    .uses("the total deflection basis"));
     p.input(
         "deflection",
         "nL",
@@ -758,12 +762,20 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
 
     // The answer.
     p.result("result", "ratio", "ratio", "Governing ratio", r.ratio, "");
+    if !braced {
+        p.result("bending", "stab_ratio", "RB/50", "Slenderness over the limit of 50", if f.rb > 50.0 { f.rb / 50.0 } else { 0.0 }, "");
+        p.compute(
+            Compute::formula("stab_ratio", "Slenderness limit RB ≤ 50", "bending", "stab_ratio", &["RB"], "if(RB > 50, RB/50, 0)")
+                .cite(nds("3.3.3.7")),
+        );
+    }
     let reads: Vec<&str> = [
         "bend_ratio",
         "shear_ratio",
         "bear_ratio",
         "live_ratio",
         "total_ratio",
+        "stab_ratio",
     ]
     .into_iter()
     .filter(|id| p.get(id).is_some())
@@ -778,4 +790,146 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         &expr,
     ));
     p
+}
+
+/// The section `i` names, resized to `b` by `d` (the page's own numbers):
+/// what a kernel works with, so a what-if on `b` or `d` reaches it.
+fn sized(i: &WoodBeamInput, b: f64, d: f64) -> Result<(Section, Option<&'static Product>), String> {
+    let (mut s, p) = ses_wood::beam::section_of(i)?;
+    let density_plf_per_in2 = if s.area > 0.0 { s.weight_plf / s.area } else { 0.0 };
+    s.b = b;
+    s.d = d;
+    s.area = b * d;
+    s.s = b * d * d / 6.0;
+    s.i = b * d.powi(3) / 12.0;
+    s.weight_plf = s.area * density_plf_per_in2;
+    Ok((s, p))
+}
+
+/// Factors from the page's numbers (what `combo_checks` reads of them).
+fn factors_from(r: &Reads) -> Result<Factors, String> {
+    Ok(Factors {
+        fb: r.get("Fb")?,
+        fv: r.get("Fv")?,
+        fc_perp: 0.0,
+        e: 0.0,
+        e_min: 0.0,
+        cm_fb: r.get("CMb")?,
+        cm_fv: r.get("CMv")?,
+        cm_fc_perp: 1.0,
+        cm_e: 1.0,
+        ct: r.get("Ct")?,
+        ci_fb: r.get("Cib")?,
+        ci_e: 1.0,
+        cf: r.get("CF")?,
+        cv: r.maybe("CV").unwrap_or(1.0),
+        cr: r.get("Cr")?,
+        le_in: r.maybe("le").unwrap_or(0.0),
+        rb: 0.0,
+        e_min_adj: 0.0,
+        fbe: r.maybe("FbE").unwrap_or(0.0),
+        kcr: 0.0,
+        cites: Vec::new(),
+    })
+}
+
+/// The Rust inside the wood beam page's sealed nodes (ADR 0105). Each is
+/// the same `ses_wood::beam` function `check_beam` runs, fed the page's
+/// numbers through the node's edges; what is not a number on the page
+/// (the load list, species, the span rule) comes from the input and is
+/// named on the node (`uses`).
+pub fn kernels(i: &WoodBeamInput, r: &WoodBeamResult) -> Kernels {
+    let mut k = Kernels::new();
+    let i = std::sync::Arc::new(i.clone());
+    let settled = r.geometry.face_in;
+    {
+        let i = i.clone();
+        k.add("reactions_at", move |r| {
+            let ends = i.ends();
+            let mut out = Vec::new();
+            for (e, lb) in [r.get("lbA")?, r.get("lbB")?].into_iter().enumerate() {
+                out.push(if ends[e].on == BearsOn::Hanger {
+                    0.0
+                } else {
+                    match i.span_rule {
+                        SpanRule::CenterOfBearing => lb / 2.0,
+                        // Half the bearing *required*, which the method
+                        // settles by running the check again: the settled
+                        // value, as the method left it.
+                        SpanRule::HalfRequired => settled[e],
+                    }
+                });
+            }
+            Ok(out)
+        });
+    }
+    {
+        let i = i.clone();
+        k.add("line_loads", move |r| {
+            let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let (_, uniform) = ses_wood::beam::case_loads(&i, &sec, r.get("L")?)?;
+            Ok(uniform.to_vec())
+        });
+    }
+    {
+        let i = i.clone();
+        k.add("combos", move |r| {
+            let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let f = factors_from(r)?;
+            let (combos, gov) = combo_checks(&i, &sec, &f, [r.get("aA")?, r.get("aB")?], r.get("L")?)?;
+            let cb = &combos[gov];
+            let cv = combos
+                .iter()
+                .max_by(|a, b| a.shear_ratio.total_cmp(&b.shear_ratio))
+                .expect("not empty");
+            Ok(vec![cb.m, cb.cd, cv.v_design, cv.cd])
+        });
+    }
+    {
+        let i = i.clone();
+        k.add("reference", move |_| {
+            let (sec, p) = ses_wood::beam::section_of(&i)?;
+            let f = ses_wood::beam::factors(&i, &sec, p, 1.0)?;
+            Ok(vec![f.fb, f.fv, f.fc_perp, f.e, f.e_min])
+        });
+    }
+    {
+        let i = i.clone();
+        let has_cv = !matches!(i.member, MemberKind::Sawn | MemberKind::Timber);
+        k.add("factors", move |r| {
+            let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let f = ses_wood::beam::factors(&i, &sec, p, r.get("L")?)?;
+            let mut out = vec![f.cm_fb, f.cm_fv, f.cm_fc_perp, f.cm_e, f.ct, f.cf, f.ci_fb, f.ci_e, f.cr, f.kcr];
+            if has_cv {
+                out.push(f.cv);
+            }
+            Ok(out)
+        });
+    }
+    for (e, x) in ["A", "B"].into_iter().enumerate() {
+        let i = i.clone();
+        k.add(&format!("fc_perp{x}"), move |r| {
+            let ct = r.get("Ct")?;
+            let beam = r.get("Fcp")? * r.get("CMc")? * ct;
+            let support = support_fc(&i, e, ct)?.unwrap_or(beam);
+            Ok(vec![beam.min(support)])
+        });
+    }
+    {
+        let i = i.clone();
+        k.add("reactions", move |r| {
+            let (sec, _) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let [a, b] = end_reactions(&i, &sec, r.get("L")?)?;
+            Ok(vec![a.0, b.0])
+        });
+    }
+    {
+        let i = i.clone();
+        k.add("shape", move |r| {
+            let (sec, p) = sized(&i, r.get("b")?, r.get("d")?)?;
+            let (d, _, _) = deflection_of(&i, &sec, p, r.get("Kcr")?, r.get("EI")?, r.get("L")?)?;
+            Ok(vec![d.live_in, d.total_in])
+        });
+    }
+    k
 }

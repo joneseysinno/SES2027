@@ -145,6 +145,12 @@ impl Method for WoodBeamCalc {
         page::page(input, outcome)
     }
 
+    fn kernels(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: WoodBeamInput = serde_json::from_value(input.clone()).ok()?;
+        let r: ses_wood::beam::WoodBeamResult = serde_json::from_value(outcome.result.clone()).ok()?;
+        Some(page::kernels(&i, &r))
+    }
+
     /// Picking an SCL product sets its usual ply: PSL is one 3.5 in ply,
     /// LVL and LSL 1.75 in plies.
     fn edit(&self, input: &mut Value, path: &str, value: Value) {

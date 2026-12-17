@@ -67,6 +67,23 @@ fn gaps(m: &dyn Method) -> (usize, Vec<String>) {
         for p in page.problems() {
             out.push(format!("{name}: {p}"));
         }
+        // Stage C (ADR 0105): the page runs as a graph from its inputs and
+        // gives every number the Rust gave.
+        match m.kernels(&case.input, &outcome) {
+            None => out.push(format!("{name}: page has no kernels, it cannot run")),
+            Some(k) => {
+                for n in page.missing_kernels(&k) {
+                    out.push(format!("{name}: sealed node {n} has no kernel"));
+                }
+                let run = page.run(&k, &BTreeMap::new());
+                for (n, why) in &run.failed {
+                    out.push(format!("{name}: {n} did not run: {why}"));
+                }
+                for d in page.differs(&run) {
+                    out.push(format!("{name}: running the graph gives {} = {:?}, Rust gave {}", d.value, d.run, d.page));
+                }
+            }
+        }
         for a in ses_codes::page_check::check_page(&page) {
             if !a.agrees {
                 out.push(format!(
@@ -140,4 +157,49 @@ fn the_wood_beam_cites_nds_equations_the_library_has() {
     // RB (3.3-5), FbE and CL (3.3-6) and fv (3.4-2), each against the library.
     assert_eq!(library.len(), 4, "{library:?}");
     assert!(library.iter().all(|a| a.agrees), "{library:?}");
+}
+
+/// The page is the calculation, not a picture of one (ADR 0105): change an
+/// input on the page, run the graph, and it must give what the Rust gives
+/// for the changed input, every value on the page.
+#[test]
+fn a_what_if_on_the_wood_beam_page_matches_running_the_method_again() {
+    let m = registry().find("wood.beam").expect("registered");
+    // Page input, input field, how to change it.
+    let whatifs: [(&str, &str, fn(f64) -> f64); 3] = [
+        ("nL", "live_limit", |x| x * 2.0),
+        ("nT", "total_limit", |x| x * 0.75),
+        ("opening", "opening_ft", |x| x + 1.5),
+    ];
+    let mut tried = 0;
+    let mut report = Vec::new();
+    for case in crate::goldens::cases("wood.beam", m.blank()) {
+        let Ok(before) = m.run(&case.input, &[]) else { continue };
+        let page = m.page(&case.input, &before).expect("page");
+        let k = m.kernels(&case.input, &before).expect("kernels");
+        for (id, field, change) in whatifs {
+            let Some(old) = page.get(id).map(|v| v.value) else { continue };
+            let new = change(old);
+            let mut input = case.input.clone();
+            input[field] = serde_json::json!(new);
+            let Ok(after) = m.run(&input, &[]) else { continue };
+            let again = m.page(&input, &after).expect("page");
+            // The layout must not settle differently (auto jack studs, the
+            // half-required span rule): those are inputs of the next pass.
+            let inputs_moved = again.values.iter().filter(|v| v.role == ses_calc::page::ValueRole::Input && v.id != id).any(|v| {
+                page.get(&v.id).is_none_or(|w| !ses_calc::evaluate::close(w.value, v.value))
+            });
+            if inputs_moved || input["span_rule"] == "half_required" {
+                continue;
+            }
+            tried += 1;
+            let run = page.run(&k, &[(id.to_string(), new)].into());
+            let d = again.differs(&run);
+            if !d.is_empty() {
+                report.push(format!("{} {id} -> {new}: {d:?}", case.name));
+            }
+        }
+    }
+    assert!(tried >= 10, "only {tried} what-ifs could be compared");
+    assert!(report.is_empty(), "{}", report.join("\n"));
 }

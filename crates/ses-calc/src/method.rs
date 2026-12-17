@@ -138,6 +138,13 @@ pub trait Method: Send + Sync {
         None
     }
 
+    /// The Rust inside the page's sealed nodes (ADR 0105), so the page can
+    /// run as a graph: from its inputs, wave by wave. A method that has a
+    /// page must have these; the page run must give every number again.
+    fn kernels(&self, _input: &Value, _outcome: &Outcome) -> Option<crate::evaluate::Kernels> {
+        None
+    }
+
     /// Apply one field edit from a generated form. The default writes the
     /// value at `path`; a method overrides it when an edit implies others
     /// (switching wall type changes the usual earth pressure; editing a soil

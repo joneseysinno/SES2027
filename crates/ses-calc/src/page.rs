@@ -113,6 +113,11 @@ pub struct Compute {
     /// Why this node is more than a formula, when it is.
     #[serde(default)]
     pub sealed: Option<String>,
+    /// What a sealed node uses that is not a number on the page, in plain
+    /// words (`the entered loads`, `species and grade`). Numbers it uses
+    /// must be `reads`: the evaluator shows it nothing else.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub uses: Vec<String>,
 }
 
 impl Compute {
@@ -135,6 +140,7 @@ impl Compute {
             implements: None,
             cites: Vec::new(),
             sealed: None,
+            uses: Vec::new(),
         }
     }
 
@@ -157,12 +163,19 @@ impl Compute {
             implements: None,
             cites: Vec::new(),
             sealed: Some(why.into()),
+            uses: Vec::new(),
         }
     }
 
     pub fn implements(mut self, code: CodeRef) -> Self {
         self.cites.push(code.clone());
         self.implements = Some(code);
+        self
+    }
+
+    /// Something not on the page that a sealed node uses.
+    pub fn uses(mut self, what: &str) -> Self {
+        self.uses.push(what.into());
         self
     }
 

@@ -237,6 +237,13 @@ pub fn page_part(dto: &crate::dto::PageDto) -> GraphPart {
         }
         .axis(axes::FLOW_ORDER, step(depth.get(&v.id).copied().unwrap_or(0)))
         .fact("Value", format!("{} {}", v.value, v.unit));
+        if let Some(run) = &dto.run {
+            match run.differs.get(&v.id) {
+                Some(Some(x)) => info = info.fact("Running the graph gives", num(*x)).badge("Run differs", Tone::Bad),
+                Some(None) => info = info.fact("Running the graph gives", "nothing (a node upstream did not run)"),
+                None => {}
+            }
+        }
         info = match v.role {
             ValueRole::Input => info.badge("Input", Tone::Neutral),
             ValueRole::Worked => info,
@@ -260,6 +267,14 @@ pub fn page_part(dto: &crate::dto::PageDto) -> GraphPart {
         if let Some(why) = &c.sealed {
             info = info.fact("What it does", why.clone());
         }
+        for u in &c.uses {
+            info = info.fact("Also uses", u.clone());
+        }
+        let failed = dto.run.as_ref().and_then(|r| r.failed.get(&c.id));
+        if let Some(why) = failed {
+            info = info.fact("Did not run", why.clone());
+        }
+        let ran = dto.run.as_ref().is_some_and(|r| r.waves.iter().any(|w| w.contains(&c.id))) && failed.is_none();
         for code in &c.cites {
             info = info.fact("Cites", code.label());
         }
@@ -283,9 +298,14 @@ pub fn page_part(dto: &crate::dto::PageDto) -> GraphPart {
             info.badge(&format!("Agrees with {}", code.loc), Tone::Good)
         } else if !checks.is_empty() {
             info.badge("Formula checks", Tone::Good)
+        } else if ran {
+            info.badge("Rust inside, runs", Tone::Good)
         } else {
             info.badge("Sealed", Tone::Neutral)
         };
+        if failed.is_some() {
+            info = info.badge("Did not run", Tone::Bad);
+        }
         part.nodes.insert(n, info);
         part.nests.push((n, page_item(calc, "pod", &c.pod)));
         for r in &c.reads {

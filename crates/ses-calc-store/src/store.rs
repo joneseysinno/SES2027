@@ -853,10 +853,22 @@ impl CalcStore {
         let outcome = ses_calc::Outcome::new(rec.result.clone())
             .governing(rec.governing.clone())
             .passes(rec.passes.unwrap_or(true));
-        Ok(method.page(&rec.input, &outcome).map(|page| crate::dto::PageDto {
-            calc: id,
-            checks: ses_codes::page_check::check_page(&page),
-            page,
+        let kernels = method.kernels(&rec.input, &outcome);
+        Ok(method.page(&rec.input, &outcome).map(|page| {
+            let run = kernels.map(|k| {
+                let r = page.run(&k, &Default::default());
+                crate::dto::PageRunDto {
+                    differs: page.differs(&r).into_iter().map(|d| (d.value, d.run)).collect(),
+                    waves: r.waves,
+                    failed: r.failed,
+                }
+            });
+            crate::dto::PageDto {
+                calc: id,
+                checks: ses_codes::page_check::check_page(&page),
+                page,
+                run,
+            }
         }))
     }
 
