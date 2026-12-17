@@ -363,6 +363,16 @@ pub async fn split_member(api: &ApiClient, project: NodeRef, thing: &str, body: 
     api.post(&format!("{}/split", drawn_thing(project, thing)), body).await
 }
 
+/// The drawing sets' sheets hung in the model (ADR 0103).
+pub fn drawn_sheets(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawn/sheets")
+}
+
+/// Move a hung sheet relative to where it hangs.
+pub async fn move_sheet(api: &ApiClient, project: NodeRef, body: &MoveSheetRequest) -> Result<Vec<SheetDto>, ApiError> {
+    api.post(&format!("{}/move", drawn_sheets(project)), body).await
+}
+
 /// Other projects a prototype can be copied from.
 pub fn proto_sources(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/protos/sources")
@@ -384,6 +394,11 @@ pub async fn proto_to_office(api: &ApiClient, project: NodeRef, body: &ProtoActi
 }
 
 /// A project's drawn model: levels and what is drawn on them.
+/// The project's drawn model, now.
+pub async fn drawn_model(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiError> {
+    api.get(&drawn(project)).await
+}
+
 pub fn drawn(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/drawn")
 }

@@ -512,6 +512,36 @@ pub struct SplitRequest {
     pub size: String,
 }
 
+/// A drawing set's sheet hung in the drawn model (ADR 0103): a plan on
+/// its level, an elevation hinged on the plan edge it shows. Model
+/// inches, worked out from how it relates; never stored.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SheetDto {
+    /// `plan:<view>` or `elevation:<set>:<face>`.
+    pub id: String,
+    /// The level it hangs from.
+    pub level: String,
+    pub title: String,
+    /// `plan` or `elevation`.
+    pub kind: String,
+    /// Its lower left corner and its across and up directions.
+    pub corner_in: [f64; 3],
+    pub u: [f64; 3],
+    pub v: [f64; 3],
+    pub size_in: [f64; 2],
+    /// Its lines, `[ax, ay, az, bx, by, bz]`.
+    pub lines: Vec<[f64; 6]>,
+}
+
+/// Move a hung sheet relative to where it hangs, by inches (a plan: x, y
+/// on its level; an elevation: along its edge, up).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MoveSheetRequest {
+    pub revision: u64,
+    pub sheet: String,
+    pub by_in: [f64; 2],
+}
+
 /// Another project a prototype can be copied from, with its own ids.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ProtoSourceDto {

@@ -63,6 +63,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
         .route("/projects/{id}/drawn/propose", post(propose_scan))
         .route("/projects/{id}/drawn/underlay", get(drawn_underlay))
+        .route("/projects/{id}/drawn/sheets", get(drawn_sheets))
+        .route("/projects/{id}/drawn/sheets/move", post(move_sheet))
         .route("/projects/{id}/drawn/things/{thing}/check", post(check_proposed))
         .route("/projects/{id}/drawn/redo", post(drawn_redo))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
@@ -317,6 +319,19 @@ async fn split_member(
     Json(body): Json<SplitRequest>,
 ) -> Result<Json<DrawnDto>, SesError> {
     blocking(s, move |svc| svc.split_member(&p, project, &thing, body)).await
+}
+
+async fn drawn_sheets(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>) -> Result<Json<Vec<SheetDto>>, SesError> {
+    blocking(s, move |svc| svc.drawn_sheets(&p, project)).await
+}
+
+async fn move_sheet(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<MoveSheetRequest>,
+) -> Result<Json<Vec<SheetDto>>, SesError> {
+    blocking(s, move |svc| svc.move_sheet(&p, project, body)).await
 }
 
 async fn copy_proto(

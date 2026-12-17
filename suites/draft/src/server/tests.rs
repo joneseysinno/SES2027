@@ -2499,6 +2499,28 @@ fn a_drawing_set_is_proposed_into_the_drawn_model_and_checked_there() {
         let near = under.iter().any(|l| ((l[0] - a[0] * 12.0 - s[0]).abs() < 12.0 && (l[1] - a[1] * 12.0 - s[1]).abs() < 12.0));
         assert!(near, "a plan line within a foot of W1's start");
     }
+    // The set hangs in the model: its plan on the level it was read for,
+    // as the same lines the underlay draws.
+    let sheets = w.draft.drawn_sheets(&dft, project).unwrap();
+    let plan = sheets.iter().find(|s| s.kind == "plan").expect("a plan sheet");
+    assert_eq!(plan.level, d.levels[0].id);
+    assert_eq!(plan.lines.len(), v.lines.len());
+    assert!(sheets.iter().all(|s| s.kind == "plan" || s.kind == "elevation"));
+    // Nudge it: every line moves by the nudge, relative to where it hung,
+    // and the model keeps the nudge.
+    let before = plan.lines[0];
+    let rev = w.draft.drawn_model(&dft, project).unwrap().revision;
+    let moved = w.draft.move_sheet(&dft, project, MoveSheetRequest { revision: rev, sheet: plan.id.clone(), by_in: [12.0, -6.0] }).unwrap();
+    let after = moved.iter().find(|s| s.id == plan.id).unwrap().lines[0];
+    assert!((after[0] - before[0] - 12.0).abs() < 1e-6 && (after[1] - before[1] + 6.0).abs() < 1e-6, "{before:?} -> {after:?}");
+    assert!((after[2] - before[2]).abs() < 1e-6, "stays on its level");
+    let again = w.draft.drawn_sheets(&dft, project).unwrap();
+    assert_eq!(again.iter().find(|s| s.id == plan.id).unwrap().lines[0], after);
+    // Put it back so the rest of the test reads the plan where it was.
+    let rev = w.draft.drawn_model(&dft, project).unwrap().revision;
+    w.draft.move_sheet(&dft, project, MoveSheetRequest { revision: rev, sheet: plan.id.clone(), by_in: [-12.0, 6.0] }).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+
     let n = d.things.len();
     if std::env::var("SES_PROPOSE_DUMP").is_ok() {
         eprintln!("{:#?}\n{:?}", d.notes, d.things.iter().map(|t| (&t.kind, &t.proto, &t.proposed_from, t.members)).collect::<Vec<_>>());
@@ -3062,8 +3084,7 @@ fn a_wall_is_a_bigraph_whose_studs_are_a_pattern_and_one_can_be_split_out() {
     assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().members, 19 + 3, "still one stud each");
     assert!(w.draft.split_member(&dft, project, &wall.id, SplitRequest { revision: d.revision, pattern: "studs".into(), index: 99, size: "2x8".into() }).is_err());
     // Put it back.
-    let d = w
-        .draft
+    w.draft
         .split_member(&dft, project, &wall.id, SplitRequest { revision: d.revision, pattern: "studs".into(), index: 2, size: String::new() })
         .unwrap();
     assert!(w.draft.thing_graph(&dft, project, &wall.id).unwrap().find("pattern:studs#2").is_none());

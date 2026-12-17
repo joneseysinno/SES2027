@@ -251,6 +251,33 @@ impl Controls {
         true
     }
 
+    /// Look square at a flat rectangle, such as a sheet hung in the model
+    /// (ADR 0103): the work plane becomes the rectangle's plane, pinned,
+    /// and the camera looks straight at it, orthographic, the whole
+    /// rectangle in view. Inches in the scene's frame; `u` and `v` are its
+    /// across and up directions.
+    pub fn look_square(&mut self, corner_in: [f64; 3], u: [f64; 3], v: [f64; 3], size_in: [f64; 2]) -> bool {
+        let (u, v) = (DVec3::from_array(u), DVec3::from_array(v));
+        if u.length() < 1e-9 || v.length() < 1e-9 || u.cross(v).length() < 1e-9 {
+            return false;
+        }
+        let q = ses_units::length::Q_PER_IN as f64;
+        let (u, v) = (u.normalize(), v.normalize());
+        let corner = DVec3::from_array(corner_in);
+        let centre = corner + u * (size_in[0] / 2.0) + v * (size_in[1] / 2.0);
+        let plane = crate::grid::WorkPlane::new(LVec3::from_q(corner * q), u, v, None);
+        self.grid.set_zero(plane);
+        self.grid.mode = crate::grid::ZeroMode::Pinned;
+        let size = self.camera.size;
+        let aspect = size.0 / size.1.max(1.0);
+        let height = (size_in[1].max(size_in[0] / aspect.max(0.1)) * 1.1).max(12.0) * q;
+        let normal = self.grid.plane.normal();
+        let at = LVec3::from_q(centre * q);
+        let depth = height.max(640.0 * 100.0);
+        self.camera = Camera::looking_at(at + LVec3::from_q(normal * depth), at, self.grid.plane.v, Projection::Ortho { height }, size);
+        true
+    }
+
     /// Back to the start: all of the scene in view, or the zero.
     fn home(&mut self) {
         let extent = self.scene.as_ref().and_then(|s| s.extent());
@@ -619,6 +646,21 @@ mod tests {
 
     fn controls() -> Controls {
         Controls::new((1000.0, 800.0), System::Imperial)
+    }
+
+    #[test]
+    fn looking_square_at_an_upright_sheet_puts_the_plane_on_it() {
+        let mut c = controls();
+        // An elevation standing on the x axis, facing -y.
+        assert!(c.look_square([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [480.0, 240.0]));
+        let n = c.grid.plane.normal();
+        assert!(n.y.abs() > 0.999, "{n:?}");
+        assert!(matches!(c.camera.projection, Projection::Ortho { .. }));
+        assert_eq!(c.grid.mode, crate::grid::ZeroMode::Pinned);
+        // The camera looks along the normal at the sheet's middle.
+        let to = (c.pivot().rel(c.camera.eye)).normalize();
+        assert!(to.dot(n).abs() > 0.999, "{to:?}");
+        assert!(!c.look_square([0.0; 3], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0]), "a line is not a sheet");
     }
 
     #[test]
