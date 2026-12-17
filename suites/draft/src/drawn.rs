@@ -10,6 +10,7 @@
 
 #[cfg(feature = "server")]
 pub mod pdf;
+pub mod handles;
 pub mod section;
 pub mod sheet;
 

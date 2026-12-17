@@ -89,6 +89,11 @@ pub struct Controls {
     /// where, in CSS pixels.
     context: Option<(Option<usize>, (f64, f64))>,
     drag: Option<Drag>,
+    /// Points the host says can be dragged, and the one held (ADR 0095).
+    pub handles: Vec<crate::handles::Handle>,
+    pub grab: Option<crate::handles::Grab>,
+    /// Lines laid under the scene (ADR 0096).
+    pub underlay: Vec<crate::make::Seg>,
 }
 
 impl Controls {
@@ -110,6 +115,9 @@ impl Controls {
             nodes_view: false,
             context: None,
             drag: None,
+            handles: Vec::new(),
+            grab: None,
+            underlay: Vec::new(),
         }
     }
 
@@ -332,6 +340,15 @@ impl Controls {
     /// Returns true when the frame must be redrawn.
     pub fn pointer_down(&mut self, px: (f64, f64), button: Button, mods: Mods) -> bool {
         self.cursor = Some(px);
+        if button == Button::Left
+            && !mods.alt
+            && self.maker.tool == Tool::Look
+            && let Some(i) = self.handle_at(px)
+        {
+            self.drag = None;
+            self.grab_handle(i);
+            return true;
+        }
         self.drag = Some(match (button, mods.shift, mods.alt) {
             (Button::Middle, false, _) | (Button::Left, _, true) => Drag::Orbit {
                 pivot: self.under(px),
@@ -354,6 +371,9 @@ impl Controls {
 
     pub fn pointer_move(&mut self, px: (f64, f64)) -> bool {
         self.cursor = Some(px);
+        if self.drag_handle(px) {
+            return true;
+        }
         match self.drag {
             Some(Drag::Orbit { pivot, last }) => {
                 let (dx, dy) = (px.0 - last.0, px.1 - last.1);
@@ -391,6 +411,9 @@ impl Controls {
     }
 
     pub fn pointer_up(&mut self, px: (f64, f64)) -> bool {
+        if self.drop_handle() {
+            return true;
+        }
         let click = matches!(self.drag, Some(Drag::Click { .. }));
         let right_click = matches!(
             self.drag,

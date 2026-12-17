@@ -104,6 +104,8 @@ pub struct DraftService {
     pub(super) building: Arc<dyn ses_ports::BuildingSource>,
     /// Where PDFs read into drawing sets are kept (the project's files).
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
+    /// Undo and redo of drawn-model edits, by project and person (ADR 0094).
+    pub(super) journals: Mutex<HashMap<(NodeRef, NodeRef), super::undo::Journal>>,
 }
 
 /// Point spacing for the field view when the caller does not ask.
@@ -128,6 +130,7 @@ impl DraftService {
             changes: Arc::new(ses_ports::NoChanges),
             building: Arc::new(ses_ports::NoBuilding),
             files: Arc::new(ses_ports::NoFiles),
+            journals: Mutex::new(HashMap::new()),
         }
     }
 

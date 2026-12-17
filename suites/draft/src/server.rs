@@ -4,10 +4,12 @@ mod building;
 mod design;
 mod drawn;
 mod learn;
+mod propose;
 mod routes;
 mod scan;
 mod service;
 mod store;
+mod undo;
 
 pub use legacy::converters;
 mod legacy;

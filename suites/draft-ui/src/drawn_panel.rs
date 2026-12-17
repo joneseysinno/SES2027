@@ -13,7 +13,7 @@ use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{use_action, use_api};
 use suite_draft::client;
-use suite_draft::dto::{ConnectRequest, DrawnDto, JunctionQuery, NewLevel, ProtoDto, SectionDto};
+use suite_draft::dto::{CheckProposedRequest, ConnectRequest, DrawnDto, ProposeRequest, JunctionQuery, NewLevel, ProtoDto, SectionDto};
 
 /// A length as the office writes it (9'-1 1/8").
 fn feet(inches: f64) -> String {
@@ -39,6 +39,9 @@ pub fn DrawnPanel(
     /// What is picked in the window (a thing's id when a drawn thing).
     #[props(default)]
     picked: String,
+    /// The project's drawing sets (id, name), to propose into the model.
+    #[props(default)]
+    sets: Vec<(NodeRef, String)>,
 ) -> Element {
     let api = use_api();
     let action = use_action();
@@ -83,7 +86,34 @@ pub fn DrawnPanel(
     let cut_api = api.clone();
     let sheet_api = api.clone();
     let nothing_drawn = things.is_empty();
+    let (can_undo, can_redo) = drawn.as_ref().map(|d| (d.undo, d.redo)).unwrap_or((0, 0));
+    // Undo (back = true) or redo the last edit (ADR 0094).
+    let step = {
+        let api = api.clone();
+        let project = project.clone();
+        move |back: bool| {
+            let Ok(pid) = project.parse::<NodeRef>() else { return };
+            let api = api.clone();
+            action.run(async move {
+                if back {
+                    client::undo(&api, pid).await?;
+                } else {
+                    client::redo(&api, pid).await?;
+                }
+                on_changed.call(());
+                Ok(())
+            });
+        }
+    };
+    let step_key = step.clone();
+    let step_undo = step.clone();
+    let step_redo = step;
     let mut sheet_note: Signal<Option<String>> = use_signal(|| None);
+    // What the last proposal had to say (ADR 0096).
+    let mut propose_notes: Signal<Vec<String>> = use_signal(Vec::new);
+    let propose_api = api.clone();
+    let check_api = api.clone();
+    let unchecked = things.iter().filter(|t| t.proposed.as_deref() == Some("unchecked")).count();
     // The section shown, with the junction it was cut at.
     let mut shown: Signal<Option<(String, SectionDto)>> = use_signal(|| None);
 
@@ -125,7 +155,31 @@ pub fn DrawnPanel(
     };
 
     rsx! {
-        div { class: "dw3-side",
+        div { class: "dw3-side", tabindex: "0",
+            onkeydown: move |e: KeyboardEvent| {
+                let m = e.modifiers();
+                if !(m.ctrl() || m.meta()) || action.busy() {
+                    return;
+                }
+                match e.key() {
+                    Key::Character(c) if c.eq_ignore_ascii_case("z") && m.shift() => step_key(false),
+                    Key::Character(c) if c.eq_ignore_ascii_case("z") => step_key(true),
+                    Key::Character(c) if c.eq_ignore_ascii_case("y") => step_key(false),
+                    _ => {}
+                }
+            },
+            div { class: "dw3-undo",
+                button { class: "dw-chip", title: "Take back your last edit (Ctrl+Z)",
+                    disabled: action.busy() || can_undo == 0,
+                    onclick: move |_| step_undo(true),
+                    "↶ Undo ({can_undo})"
+                }
+                button { class: "dw-chip", title: "Put back what you undid (Ctrl+Y)",
+                    disabled: action.busy() || can_redo == 0,
+                    onclick: move |_| step_redo(false),
+                    "↷ Redo ({can_redo})"
+                }
+            }
             h4 { "Levels" }
             if levels.is_empty() {
                 p { class: "dw3-note", "Add a level to draw on. Its top is the floor line walls stand on." }
@@ -192,6 +246,41 @@ pub fn DrawnPanel(
                 }
             }
 
+            h4 { "From drawing sets" }
+            if sets.is_empty() {
+                p { class: "dw3-note", "Read a PDF set (Drafting, Read drawings) and its walls and floors can be proposed here." }
+            }
+            for (sid, sname) in sets.iter().cloned() {
+                div { key: "{sid}", class: "dw3-row",
+                    span { class: "dw3-note", "{sname}" }
+                    button { class: "dw-chip",
+                        title: "Draw each wall and floor read from this set with the nearest prototype in the library, pale until you check it. Proposing again keeps what is there and takes out what was rejected.",
+                        disabled: action.busy(),
+                        onclick: {
+                            let api = propose_api.clone();
+                            let project = project_id.clone();
+                            move |_| {
+                                let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                let api = api.clone();
+                                action.run(async move {
+                                    let d = client::propose_scan(&api, pid, &ProposeRequest { revision, scan: sid }).await?;
+                                    propose_notes.set(d.notes);
+                                    on_changed.call(());
+                                    Ok(())
+                                });
+                            }
+                        },
+                        "Propose into the model"
+                    }
+                }
+            }
+            for n in propose_notes() {
+                div { class: "dw3-note", "{n}" }
+            }
+            if unchecked > 0 {
+                p { class: "dw3-note", "{unchecked} proposed things to check: ✓ if right, ✗ if not there." }
+            }
+
             h4 { "Drawn" }
             if things.is_empty() {
                 p { class: "dw3-note", "Nothing drawn yet." }
@@ -211,6 +300,37 @@ pub fn DrawnPanel(
                     }
                     if let Some(p) = &t.proto {
                         div { class: "dw3-note", "from {p}" }
+                    }
+                    if let (Some(st), Some(from)) = (&t.proposed, &t.proposed_from) {
+                        div { class: "dw3-row",
+                            span { class: if st == "unchecked" { "dw3-flag" } else { "dw3-note" }, "{from} ({st})" }
+                            if st == "unchecked" {
+                                span {
+                                    for (right, label, tip) in [(true, "✓", "Right: keep it and mark its find checked"), (false, "✗", "Not there: take it out and reject its find")] {
+                                        button { class: "dw-chip", title: tip,
+                                            disabled: action.busy(),
+                                            onclick: {
+                                                let api = check_api.clone();
+                                                let project = project_id.clone();
+                                                let id = t.id.clone();
+                                                move |e: MouseEvent| {
+                                                    e.stop_propagation();
+                                                    let Ok(pid) = project.parse::<NodeRef>() else { return };
+                                                    let api = api.clone();
+                                                    let id = id.clone();
+                                                    action.run(async move {
+                                                        client::check_proposed(&api, pid, &id, &CheckProposedRequest { revision, right }).await?;
+                                                        on_changed.call(());
+                                                        Ok(())
+                                                    });
+                                                }
+                                            },
+                                            "{label}"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     for f in t.flags.iter() {
                         div { class: "dw3-flag", "{f}" }

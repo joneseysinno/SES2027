@@ -340,6 +340,28 @@ pub struct DrawnDto {
     /// join them there (ADR 0089).
     #[serde(default)]
     pub junctions: Vec<JunctionDto>,
+    /// How many of your edits can be undone and redone (ADR 0094).
+    #[serde(default)]
+    pub undo: usize,
+    #[serde(default)]
+    pub redo: usize,
+    /// What the last edit has to say (a proposal's misses, ADR 0096).
+    #[serde(default)]
+    pub notes: Vec<String>,
+}
+
+/// Propose a drawing set into the drawn model (ADR 0096).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProposeRequest {
+    pub revision: u64,
+    pub scan: ses_ports::NodeRef,
+}
+
+/// Say a proposed thing is right (`right`) or not there.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CheckProposedRequest {
+    pub revision: u64,
+    pub right: bool,
 }
 
 /// Two drawn things whose ports touch, the details in the library whose
@@ -505,6 +527,33 @@ pub struct DrawnThingDto {
     /// Members its prototype lays out and what could not be drawn.
     pub members: usize,
     pub flags: Vec<String>,
+    /// Points the window can drag (ADR 0095).
+    #[serde(default)]
+    pub handles: Vec<HandleDto>,
+    /// Proposed from a drawing set and not checked yet (ADR 0096):
+    /// `unchecked` or `checked`, with the set and the find's key.
+    #[serde(default)]
+    pub proposed: Option<String>,
+    #[serde(default)]
+    pub proposed_from: Option<String>,
+}
+
+/// A point on a drawn thing that can be dragged on its level (ADR 0095):
+/// `start` / `end` stretch a run along `along_in` (a direction), `move`
+/// moves the thing anywhere on its level. Inches in the model's frame.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct HandleDto {
+    pub name: String,
+    pub at_in: [f64; 3],
+    pub along: Option<[f64; 3]>,
+}
+
+/// A handle dragged to a point (inches in the model's frame).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DragRequest {
+    pub revision: u64,
+    pub handle: String,
+    pub to_in: [f64; 3],
 }
 
 /// Add a level to the drawn model (making the model if the project has none).

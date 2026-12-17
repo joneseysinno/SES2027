@@ -245,6 +245,21 @@ impl DraftWindow {
         let win: web_sys::EventTarget = web_sys::window().ok_or_else(|| err("no window"))?.into();
         self.on(&win, "keydown", move |e| {
             let e: KeyboardEvent = e.unchecked_into();
+            let over = {
+                let st = s.borrow();
+                st.controls.cursor.is_some()
+            };
+            // Ctrl+Z / Ctrl+Y over the window: the host's undo (ADR 0094).
+            if (e.ctrl_key() || e.meta_key()) && !e.alt_key() && !typing(&e) && over {
+                let k = e.key().to_lowercase();
+                let redo = k == "y" || (k == "z" && e.shift_key());
+                if k == "z" || k == "y" {
+                    e.prevent_default();
+                    s.borrow_mut().controls.ask_undo(redo);
+                    send_made(&s);
+                }
+                return;
+            }
             if e.ctrl_key() || e.meta_key() || e.alt_key() || typing(&e) {
                 return;
             }
@@ -420,6 +435,27 @@ impl DraftWindow {
         done
     }
 
+    /// The points that can be dragged (ADR 0095): JSON
+    /// `[{key, name, at_in: [x, y, z], along?: [x, y, z]}]`, inches in the
+    /// scene's frame. A drag ends as a `made: "handle"` for `on_made`.
+    pub fn set_handles(&self, json: &str) -> Result<(), JsValue> {
+        let handles: Vec<ses_view::Handle> =
+            serde_json::from_str(json).map_err(|e| err(format!("handles did not read: {e}")))?;
+        self.state.borrow_mut().controls.set_handles(handles);
+        queue(&self.state);
+        Ok(())
+    }
+
+    /// Lines laid under the scene, faint (ADR 0096): JSON
+    /// `[[ax, ay, az, bx, by, bz], ..]`, inches in the scene's frame.
+    pub fn set_underlay(&self, json: &str) -> Result<(), JsValue> {
+        let lines: Vec<[f64; 6]> =
+            serde_json::from_str(json).map_err(|e| err(format!("underlay did not read: {e}")))?;
+        self.state.borrow_mut().controls.set_underlay(&lines);
+        queue(&self.state);
+        Ok(())
+    }
+
     /// The key of the node last clicked, or "".
     pub fn picked(&self) -> String {
         let st = self.state.borrow();
@@ -579,7 +615,9 @@ fn draw(s: &Shared) {
                 v.push(LineGpu::wide(&seg, &c.camera, px));
             }
         }
+        v.extend(c.underlay.iter().map(|l| LineGpu::of(l, &c.camera)));
         v.extend(c.overlay().iter().map(|l| LineGpu::of(l, &c.camera)));
+        v.extend(c.handle_overlay().iter().map(|l| LineGpu::wide(l, &c.camera, 2.0)));
         v
     };
     let labels: Option<String> = st.labels.as_ref().map(|_| {
@@ -616,7 +654,7 @@ fn draw(s: &Shared) {
         reach: c.grid_reach(),
         theme: st.theme,
     });
-    let chip = match c.tool_chip() {
+    let chip = match c.handle_said().or_else(|| c.tool_chip()) {
         Some(t) => Some((t, c.cursor)),
         None => c.readout().map(|r| (crate::chip_text(&r), c.cursor)),
     };

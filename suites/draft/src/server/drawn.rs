@@ -17,7 +17,7 @@ use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
-    NewVariation, PlaceRequest, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
+    NewVariation, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -40,7 +40,7 @@ fn bad(message: impl Into<String>) -> SesError {
 }
 
 impl DraftService {
-    fn kind_library(&self) -> ses_system::Library {
+    pub(super) fn kind_library(&self) -> ses_system::Library {
         ses_system::load(self.graph.as_ref())
             .ok()
             .filter(|l| !l.kinds.is_empty())
@@ -79,7 +79,7 @@ impl DraftService {
         Ok(out)
     }
 
-    fn model_id(saved: &Saved) -> Option<ThingId> {
+    pub(super) fn model_id(saved: &Saved) -> Option<ThingId> {
         saved
             .model
             .things
@@ -92,10 +92,12 @@ impl DraftService {
     pub fn drawn_model(&self, p: &Principal, project: NodeRef) -> SesResult<DrawnDto> {
         self.access(p, project)?;
         let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        let mut dto = self.drawn_of(&saved)?;
+        (dto.undo, dto.redo) = self.steps(p, project);
+        Ok(dto)
     }
 
-    fn drawn_of(&self, saved: &Saved) -> SesResult<DrawnDto> {
+    pub(super) fn drawn_of(&self, saved: &Saved) -> SesResult<DrawnDto> {
         let Some(model) = Self::model_id(saved) else {
             return Ok(DrawnDto {
                 revision: saved.revision,
@@ -115,8 +117,9 @@ impl DraftService {
             .collect();
         levels.sort_by(|a, b| a.elevation_in.total_cmp(&b.elevation_in));
         let members = self.members_of(&sub)?;
+        let solved = ses_system::solve(&sub, &self.kind_library());
         let mut things = Vec::new();
-        for t in &sub.things {
+        for (i, t) in sub.things.iter().enumerate() {
             if t.id == model || t.kind.as_str() == LEVEL {
                 continue;
             }
@@ -136,6 +139,9 @@ impl DraftService {
                 on: t.place.as_ref().map(|pl| pl.on.as_str().to_string()),
                 members: count,
                 flags,
+                handles: Self::handles_at(&sub, &solved, i),
+                proposed: t.props.get(super::propose::PROPOSED).cloned(),
+                proposed_from: t.props.get(super::propose::FROM).cloned(),
             });
         }
         let junctions = self.junctions_of(&sub)?;
@@ -145,7 +151,68 @@ impl DraftService {
             levels,
             things,
             junctions,
+            ..DrawnDto::default()
         })
+    }
+
+    /// The handles of thing `i` when it is placed on a level (ADR 0095).
+    fn handles_at(sub: &ses_system::Model, solved: &ses_system::Solved, i: usize) -> Vec<HandleDto> {
+        let t = &sub.things[i];
+        let on_level = t
+            .place
+            .as_ref()
+            .and_then(|pl| sub.get(&pl.on))
+            .is_some_and(|l| l.kind.as_str() == LEVEL);
+        let (Some(body), Some(pose)) = (solved.bodies.get(i), solved.poses.get(i)) else {
+            return Vec::new();
+        };
+        if !on_level {
+            return Vec::new();
+        }
+        let q = ses_units::length::Q_PER_IN as f64;
+        drawn::handles::handles(body, pose)
+            .into_iter()
+            .map(|h| HandleDto {
+                name: h.name.to_string(),
+                at_in: h.at.map(|v| v / q),
+                along: h.along,
+            })
+            .collect()
+    }
+
+    /// Drag a handle of a drawn thing to a point (ADR 0095): stretch a run
+    /// from either end or move the thing on its level. One edit: undo
+    /// takes it back.
+    pub fn drag_handle(&self, p: &Principal, project: NodeRef, thing: &str, body: DragRequest) -> SesResult<DrawnDto> {
+        self.edit_access(p, project)?;
+        let saved = self.system().load(p, project)?;
+        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+        let sub = drawn::sub_model(&saved.model, &model);
+        let i = sub
+            .things
+            .iter()
+            .position(|t| t.id.as_str() == thing)
+            .ok_or_else(|| bad(format!("{thing} is not in the drawn model")))?;
+        let t = &sub.things[i];
+        let on = t.place.as_ref().map(|pl| pl.on.clone()).ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
+        let l = sub.things.iter().position(|x| x.id == on && x.kind.as_str() == LEVEL).ok_or_else(|| bad(format!("{} is not on a level", t.name)))?;
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let (Some(b), Some(pose), Some(level)) = (solved.bodies.get(i), solved.poses.get(i), solved.poses.get(l)) else {
+            return Err(bad(format!("{} could not be placed", t.name)));
+        };
+        let q = ses_units::length::Q_PER_IN as f64;
+        let d = drawn::handles::drag(t, b, pose, level, &body.handle, body.to_in.map(|v| v * q)).map_err(bad)?;
+        self.place_thing(
+            p,
+            project,
+            thing,
+            PlaceRequest {
+                revision: body.revision,
+                at_in: Some(d.at.map(|l| l.to_in_f64())),
+                length_in: d.length.map(|l| l.to_in_f64()),
+                turn: None,
+            },
+        )
     }
 
     /// Where drawn things' ports touch and a detail in the library fits
@@ -258,83 +325,85 @@ impl DraftService {
         project: NodeRef,
         body: ConnectRequest,
     ) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let graph = self.graph.as_ref();
-        let saved = self.system().load(p, project)?;
-        let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
-        let sub = drawn::sub_model(&saved.model, &model);
-        let detail = ProtoRef::new(body.detail.as_str());
-        let here = self
-            .junctions_of(&sub)?
-            .into_iter()
-            .find(|j| {
-                let same = |a: &str, ap: &str, b: &str, bp: &str| {
-                    j.a == a && j.a_port == ap && j.b == b && j.b_port == bp
-                };
-                same(&body.a, &body.a_port, &body.b, &body.b_port)
-                    || same(&body.b, &body.b_port, &body.a, &body.a_port)
-            })
-            .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
-        if let Some(c) = &here.connected {
-            return Err(SesError::Conflict(format!(
-                "They are already joined by {}",
-                c.id
-            )));
-        }
-        if !here.details.iter().any(|d| d.proto == body.detail) {
-            return Err(bad(format!("{} does not fit this junction", body.detail)));
-        }
-        let all = protos::load_protos(graph)?;
-        let kinds = self.kind_library();
-        let kind_of = |thing: &str, port: &str| -> SesResult<ses_system::KindRef> {
-            let node: NodeRef = thing
-                .parse()
-                .map_err(|_| bad(format!("{thing} is not a thing")))?;
-            let made = protos::made_from(graph, node)?
-                .ok_or_else(|| bad(format!("{thing} is not made from a prototype")))?;
-            let r = all.resolve(&made.proto).map_err(bad)?;
-            r.ports
-                .iter()
-                .find(|x| x.item.name == port)
-                .map(|x| x.item.kind.clone())
-                .ok_or_else(|| bad(format!("{thing} has no port {port}")))
-        };
-        let (ka, kb) = (
-            kind_of(&here.a, &here.a_port)?,
-            kind_of(&here.b, &here.b_port)?,
-        );
-        let (_, ra, rb) = all
-            .connections_for(&kinds, &ka, &kb)
-            .into_iter()
-            .find(|(proto, _, _)| *proto == detail)
-            .ok_or_else(|| bad(format!("{} does not fit this junction", body.detail)))?;
-        let ends = [
-            protos::End {
-                role: ra,
-                thing: ThingId::new(here.a.clone()),
-                port: here.a_port.clone(),
-            },
-            protos::End {
-                role: rb,
-                thing: ThingId::new(here.b.clone()),
-                port: here.b_port.clone(),
-            },
-        ];
-        let (rev, conn) = protos::connect(
-            &self.system(),
-            graph,
-            p,
-            project,
-            body.revision,
-            &detail,
-            Some(model),
-            &ends,
-        )?;
-        // The detail's own role (its check, ADR 0091) is played by the
-        // connection.
-        protos::play_own_role(&self.system(), graph, p, project, rev, &conn, &detail)?;
-        let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let graph = self.graph.as_ref();
+            let saved = self.system().load(p, project)?;
+            let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+            let sub = drawn::sub_model(&saved.model, &model);
+            let detail = ProtoRef::new(body.detail.as_str());
+            let here = self
+                .junctions_of(&sub)?
+                .into_iter()
+                .find(|j| {
+                    let same = |a: &str, ap: &str, b: &str, bp: &str| {
+                        j.a == a && j.a_port == ap && j.b == b && j.b_port == bp
+                    };
+                    same(&body.a, &body.a_port, &body.b, &body.b_port)
+                        || same(&body.b, &body.b_port, &body.a, &body.a_port)
+                })
+                .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
+            if let Some(c) = &here.connected {
+                return Err(SesError::Conflict(format!(
+                    "They are already joined by {}",
+                    c.id
+                )));
+            }
+            if !here.details.iter().any(|d| d.proto == body.detail) {
+                return Err(bad(format!("{} does not fit this junction", body.detail)));
+            }
+            let all = protos::load_protos(graph)?;
+            let kinds = self.kind_library();
+            let kind_of = |thing: &str, port: &str| -> SesResult<ses_system::KindRef> {
+                let node: NodeRef = thing
+                    .parse()
+                    .map_err(|_| bad(format!("{thing} is not a thing")))?;
+                let made = protos::made_from(graph, node)?
+                    .ok_or_else(|| bad(format!("{thing} is not made from a prototype")))?;
+                let r = all.resolve(&made.proto).map_err(bad)?;
+                r.ports
+                    .iter()
+                    .find(|x| x.item.name == port)
+                    .map(|x| x.item.kind.clone())
+                    .ok_or_else(|| bad(format!("{thing} has no port {port}")))
+            };
+            let (ka, kb) = (
+                kind_of(&here.a, &here.a_port)?,
+                kind_of(&here.b, &here.b_port)?,
+            );
+            let (_, ra, rb) = all
+                .connections_for(&kinds, &ka, &kb)
+                .into_iter()
+                .find(|(proto, _, _)| *proto == detail)
+                .ok_or_else(|| bad(format!("{} does not fit this junction", body.detail)))?;
+            let ends = [
+                protos::End {
+                    role: ra,
+                    thing: ThingId::new(here.a.clone()),
+                    port: here.a_port.clone(),
+                },
+                protos::End {
+                    role: rb,
+                    thing: ThingId::new(here.b.clone()),
+                    port: here.b_port.clone(),
+                },
+            ];
+            let (rev, conn) = protos::connect(
+                &self.system(),
+                graph,
+                p,
+                project,
+                body.revision,
+                &detail,
+                Some(model),
+                &ends,
+            )?;
+            // The detail's own role (its check, ADR 0091) is played by the
+            // connection.
+            protos::play_own_role(&self.system(), graph, p, project, rev, &conn, &detail)?;
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(&saved)
+        })
     }
 
     /// The members each thing's prototype lays out, with what could not
@@ -368,6 +437,14 @@ impl DraftService {
         project: NodeRef,
         body: NewLevel,
     ) -> SesResult<DrawnDto> {
+        self.journaled(p, project, || {
+            let size = Length::feet(LEVEL_FT);
+            self.add_level_sized(p, project, body, size, size)
+        })
+    }
+
+    /// Add a level `x` by `y` (not journaled: the caller's edit is).
+    pub(super) fn add_level_sized(&self, p: &Principal, project: NodeRef, body: NewLevel, x: Length, y: Length) -> SesResult<DrawnDto> {
         self.edit_access(p, project)?;
         let name = body.name.trim();
         if name.is_empty() {
@@ -391,14 +468,13 @@ impl DraftService {
             model.things.push(top);
             root = Some(ThingId::new("new:project"));
         }
-        let size = Length::feet(LEVEL_FT);
         let holder = match Self::model_id(&saved) {
             Some(id) => id,
             None => {
                 let id = ThingId::new("new:model");
                 model
                     .things
-                    .push(drawn::model_thing(id.clone(), root.clone(), size, size));
+                    .push(drawn::model_thing(id.clone(), root.clone(), x, y));
                 id
             }
         };
@@ -407,8 +483,8 @@ impl DraftService {
             &holder,
             name,
             Length::from_in_f64(body.elevation_in),
-            size,
-            size,
+            x,
+            y,
         ));
         let done = self.system().save(
             p,
@@ -423,64 +499,66 @@ impl DraftService {
 
     /// Draw with a prototype on a level.
     pub fn draw(&self, p: &Principal, project: NodeRef, body: DrawRequest) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let saved = self.system().load(p, project)?;
-        let level = ThingId::new(body.level.clone());
-        let on = saved
-            .model
-            .get(&level)
-            .filter(|t| t.kind.as_str() == LEVEL)
-            .ok_or_else(|| bad(format!("{} is not a level", body.level)))?;
-        let parent = on.parent.clone();
-        if body.points.len() < 2 || body.points.iter().flatten().any(|v| !v.is_finite()) {
-            return Err(bad("Draw at least two points"));
-        }
-        let points: Vec<[Length; 2]> = body
-            .points
-            .iter()
-            .map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)])
-            .collect();
-        let points = match &body.plane {
-            None => points,
-            Some(plane) => {
-                let model =
-                    Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
-                let sub = drawn::sub_model(&saved.model, &model);
-                let solved = ses_system::solve(&sub, &self.kind_library());
-                let i = sub
-                    .index(&level)
-                    .ok_or_else(|| bad("The level is not in the drawn model"))?;
-                drawn::on_level(&solved.poses[i], plane, &points).map_err(bad)?
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let saved = self.system().load(p, project)?;
+            let level = ThingId::new(body.level.clone());
+            let on = saved
+                .model
+                .get(&level)
+                .filter(|t| t.kind.as_str() == LEVEL)
+                .ok_or_else(|| bad(format!("{} is not a level", body.level)))?;
+            let parent = on.parent.clone();
+            if body.points.len() < 2 || body.points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(bad("Draw at least two points"));
             }
-        };
-        let gesture = if body.outline {
-            Gesture::Outline(points)
-        } else {
-            Gesture::Path(points)
-        };
-        let (mut revision, made) = protos::draw(
-            &self.system(),
-            self.graph.as_ref(),
-            p,
-            project,
-            body.revision,
-            &ProtoRef::new(body.proto.as_str()),
-            &level,
-            "top",
-            parent,
-            &gesture,
-        )?;
-        // Each drawn thing plays its prototype's own role (a wall's shear
-        // wall check), so the check has a slot for it (ADR 0091).
-        let proto = ProtoRef::new(body.proto.as_str());
-        for t in &made {
-            if let Some(r) = protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, revision, t, &proto)? {
-                revision = r;
+            let points: Vec<[Length; 2]> = body
+                .points
+                .iter()
+                .map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)])
+                .collect();
+            let points = match &body.plane {
+                None => points,
+                Some(plane) => {
+                    let model =
+                        Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+                    let sub = drawn::sub_model(&saved.model, &model);
+                    let solved = ses_system::solve(&sub, &self.kind_library());
+                    let i = sub
+                        .index(&level)
+                        .ok_or_else(|| bad("The level is not in the drawn model"))?;
+                    drawn::on_level(&solved.poses[i], plane, &points).map_err(bad)?
+                }
+            };
+            let gesture = if body.outline {
+                Gesture::Outline(points)
+            } else {
+                Gesture::Path(points)
+            };
+            let (mut revision, made) = protos::draw(
+                &self.system(),
+                self.graph.as_ref(),
+                p,
+                project,
+                body.revision,
+                &ProtoRef::new(body.proto.as_str()),
+                &level,
+                "top",
+                parent,
+                &gesture,
+            )?;
+            // Each drawn thing plays its prototype's own role (a wall's shear
+            // wall check), so the check has a slot for it (ADR 0091).
+            let proto = ProtoRef::new(body.proto.as_str());
+            for t in &made {
+                if let Some(r) = protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, revision, t, &proto)? {
+                    revision = r;
+                }
             }
-        }
-        let saved = self.system().load(p, project)?;
-        debug_assert_eq!(saved.revision, revision);
-        self.drawn_of(&saved)
+            let saved = self.system().load(p, project)?;
+            debug_assert_eq!(saved.revision, revision);
+            self.drawn_of(&saved)
+        })
     }
 
     /// A detail's section at a junction (ADR 0090): the two things'
@@ -841,85 +919,100 @@ impl DraftService {
 
     /// Set or clear values on a drawn thing; its body follows.
     pub fn set_thing_values(&self, p: &Principal, project: NodeRef, thing: &str, body: SetValuesRequest) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let set: Vec<(String, Option<String>)> = body
-            .set
-            .into_iter()
-            .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
-            .collect();
-        protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
-        let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let set: Vec<(String, Option<String>)> = body
+                .set
+                .into_iter()
+                .map(|(n, t)| (n, t.map(|x| x.trim().to_string()).filter(|x| !x.is_empty())))
+                .collect();
+            protos::set_values_and_fit(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &set)?;
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(&saved)
+        })
     }
 
     /// Make a drawn thing from another prototype.
     pub fn change_thing_proto(&self, p: &Principal, project: NodeRef, thing: &str, body: ChangeProtoRequest) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let to = ProtoRef::new(body.proto.as_str());
-        let (rev, _) = protos::change_proto(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &to)?;
-        protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?;
-        let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let to = ProtoRef::new(body.proto.as_str());
+            let (rev, _) = protos::change_proto(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &to)?;
+            protos::play_own_role(&self.system(), self.graph.as_ref(), p, project, rev, &ThingId::new(thing), &to)?;
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(&saved)
+        })
     }
 
     /// Take the prototype's newest version on a drawn thing.
     pub fn update_thing(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let id = ThingId::new(thing);
-        let rev = protos::update_pin(&self.system(), self.graph.as_ref(), p, project, revision, &id)?;
-        protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
-        let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let id = ThingId::new(thing);
+            let rev = protos::update_pin(&self.system(), self.graph.as_ref(), p, project, revision, &id)?;
+            protos::fit(&self.system(), self.graph.as_ref(), p, project, rev, &id)?;
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(&saved)
+        })
     }
 
     /// Save what was changed on a thing as a variation of its prototype.
     pub fn save_variation(&self, p: &Principal, project: NodeRef, thing: &str, body: VariationRequest) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let id = body.id.trim();
-        if id.is_empty() || id.contains(char::is_whitespace) {
-            return Err(bad("A variation needs an id with no spaces, like wall/wood-2x6-16-mine"));
-        }
-        let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
-        protos::save_as_variation(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &ProtoRef::new(id), name)?;
-        let saved = self.system().load(p, project)?;
-        self.drawn_of(&saved)
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let id = body.id.trim();
+            if id.is_empty() || id.contains(char::is_whitespace) {
+                return Err(bad("A variation needs an id with no spaces, like wall/wood-2x6-16-mine"));
+            }
+            let name = if body.name.trim().is_empty() { id } else { body.name.trim() };
+            protos::save_as_variation(&self.system(), self.graph.as_ref(), p, project, body.revision, &ThingId::new(thing), &ProtoRef::new(id), name)?;
+            let saved = self.system().load(p, project)?;
+            self.drawn_of(&saved)
+        })
     }
 
     /// Move, stretch or turn a drawn thing on its level.
     pub fn place_thing(&self, p: &Principal, project: NodeRef, thing: &str, body: PlaceRequest) -> SesResult<DrawnDto> {
-        self.edit_access(p, project)?;
-        let saved = self.system().load(p, project)?;
-        if saved.revision != body.revision {
-            return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {}). Reload.", saved.revision, body.revision)));
-        }
-        let mut model = saved.model.clone();
-        let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
-        let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
-        if let Some([u, v]) = body.at_in {
-            if !(u.is_finite() && v.is_finite()) {
-                return Err(bad("A position must be numbers"));
+        self.journaled(p, project, || {
+            self.edit_access(p, project)?;
+            let saved = self.system().load(p, project)?;
+            if saved.revision != body.revision {
+                return Err(SesError::Conflict(format!("The model changed since you opened it (revision {} is newer than {}). Reload.", saved.revision, body.revision)));
             }
-            pl.at = [Length::from_in_f64(u), Length::from_in_f64(v)];
-        }
-        if let Some(turn) = body.turn {
-            pl.turn = turn % 4;
-        }
-        if let Some(l) = body.length_in {
-            if !(l.is_finite() && l > 0.0) {
-                return Err(bad("A length must be more than zero"));
+            let mut model = saved.model.clone();
+            let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
+            let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
+            if let Some([u, v]) = body.at_in {
+                if !(u.is_finite() && v.is_finite()) {
+                    return Err(bad("A position must be numbers"));
+                }
+                pl.at = [Length::from_in_f64(u), Length::from_in_f64(v)];
             }
-            if !matches!(t.body, ses_system::Body::Box { .. }) {
-                return Err(bad(format!("{} is an outline: change its corners, not a length", t.name)));
+            if let Some(turn) = body.turn {
+                pl.turn = turn % 4;
             }
-            t.body = t.body.resized(0, Length::from_in_f64(l)).map_err(bad)?;
-        }
-        let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
-        self.drawn_of(&done)
+            if let Some(l) = body.length_in {
+                if !(l.is_finite() && l > 0.0) {
+                    return Err(bad("A length must be more than zero"));
+                }
+                if !matches!(t.body, ses_system::Body::Box { .. }) {
+                    return Err(bad(format!("{} is an outline: change its corners, not a length", t.name)));
+                }
+                t.body = t.body.resized(0, Length::from_in_f64(l)).map_err(bad)?;
+            }
+            let done = self.system().save(p, project, saved.revision, saved.root.as_ref(), &model, &saved.flows)?;
+            self.drawn_of(&done)
+        })
     }
 
     /// Take a drawn thing out of the model, with what is inside it and
     /// every connection that joins it to something.
     pub fn delete_thing(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
+        self.journaled(p, project, || self.delete_thing_now(p, project, thing, revision))
+    }
+
+    /// Delete without journaling (the caller's edit is).
+    pub(super) fn delete_thing_now(&self, p: &Principal, project: NodeRef, thing: &str, revision: u64) -> SesResult<DrawnDto> {
         self.edit_access(p, project)?;
         let graph = self.graph.as_ref();
         let saved = self.system().load(p, project)?;

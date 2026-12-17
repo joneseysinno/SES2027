@@ -283,6 +283,16 @@ pub enum Made {
         plane: DrawPlane,
         pts: Vec<[Length; 2]>,
     },
+    /// Handle `name` of node `key` dragged to `to_in` (inches in the
+    /// scene's frame) (ADR 0095).
+    Handle {
+        key: String,
+        name: String,
+        to_in: [f64; 3],
+    },
+    /// Ctrl+Z (or Ctrl+Y / Ctrl+Shift+Z: `redo`) over the window: the
+    /// host takes back its last edit (ADR 0094).
+    Undo { redo: bool },
 }
 
 /// A line the window draws over the scene (sketches, rubber bands).
@@ -347,7 +357,7 @@ pub struct Maker {
     /// the path (its corner was squared up, so it may not be under the
     /// cursor).
     last_click: Option<(f64, f64)>,
-    out: Vec<Made>,
+    pub(crate) out: Vec<Made>,
 }
 
 impl Maker {

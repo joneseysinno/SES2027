@@ -433,6 +433,36 @@ pub async fn delete_thing(api: &ApiClient, project: NodeRef, thing: &str, revisi
     api.post(&format!("{}/delete", drawn_thing(project, thing)), &serde_json::json!({ "revision": revision })).await
 }
 
+/// Drag a handle of a drawn thing to a point (ADR 0095).
+pub async fn drag_handle(api: &ApiClient, project: NodeRef, thing: &str, body: &DragRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/handle", drawn_thing(project, thing)), body).await
+}
+
+/// Propose a drawing set into the drawn model (ADR 0096).
+pub async fn propose_scan(api: &ApiClient, project: NodeRef, body: &ProposeRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/propose", drawn(project)), body).await
+}
+
+/// The plans' lines under each proposed level (ADR 0096).
+pub fn drawn_underlay(project: impl Display) -> String {
+    format!("{}/underlay", drawn(project))
+}
+
+/// Say a proposed thing is right or not there (ADR 0096).
+pub async fn check_proposed(api: &ApiClient, project: NodeRef, thing: &str, body: &CheckProposedRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/check", drawn_thing(project, thing)), body).await
+}
+
+/// Take back your last edit to the drawn model (ADR 0094).
+pub async fn undo(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/drawn/undo"), &serde_json::json!({})).await
+}
+
+/// Put back the edit last undone (ADR 0094).
+pub async fn redo(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{BASE}/projects/{project}/drawn/redo"), &serde_json::json!({})).await
+}
+
 /// A new variation of a library prototype (ADR 0093).
 pub async fn new_variation(api: &ApiClient, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
     api.post(&format!("{BASE}/protos/variations"), body).await

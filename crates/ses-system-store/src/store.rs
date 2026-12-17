@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ses_ports::migrate::{content_id, link_id};
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    ChangeLog, Edge, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError,
+    ChangeLog, Edge, EdgeId, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError,
     SesResult, spaces,
 };
 use ses_system::{Constraint, Flow, Meaning, Model, Place, Port, Quantity, Share, Thing, ThingId};
@@ -36,6 +36,8 @@ pub struct Store<'a> {
     graph: &'a dyn Graph,
     changes: Option<&'a dyn ChangeLog>,
     trusted: bool,
+    /// Thing nodes a save may bring back (a restore, ADR 0094).
+    revive: BTreeSet<NodeRef>,
 }
 
 impl<'a> Store<'a> {
@@ -44,6 +46,7 @@ impl<'a> Store<'a> {
             graph,
             changes: None,
             trusted: false,
+            revive: BTreeSet::new(),
         }
     }
 
@@ -55,6 +58,7 @@ impl<'a> Store<'a> {
             graph,
             changes: None,
             trusted: true,
+            revive: BTreeSet::new(),
         }
     }
 
@@ -120,7 +124,13 @@ impl<'a> Store<'a> {
         let previous = members(self.graph, project)?;
         let mut ids: BTreeMap<ThingId, NodeRef> = BTreeMap::new();
         for thing in &model.things {
-            let node = if thing.id.as_str().parse::<NodeRef>().is_ok() {
+            let node = if let Ok(n) = thing.id.as_str().parse::<NodeRef>()
+                && self.revive.contains(&n)
+                && !previous.contains(&n)
+                && n.space == spaces::SYSTEM_THING.id
+            {
+                n
+            } else if thing.id.as_str().parse::<NodeRef>().is_ok() {
                 resolve(thing, &previous)?
             } else {
                 self.graph.alloc_node(spaces::SYSTEM_THING)?
@@ -866,3 +876,96 @@ fn invalid(message: impl Into<String>) -> SesError {
 
 #[cfg(test)]
 mod tests;
+
+/// Everything a project's system was at one revision (ADR 0094): its
+/// things and flows, every edge other suites hung on its things, and the
+/// payloads of the nodes in `owned` spaces those edges reach (values kept
+/// per thing). Restoring one puts all of it back, with the same node ids.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Snapshot {
+    pub root: Option<ThingId>,
+    pub model: Model,
+    pub flows: Vec<Flow>,
+    pub revision: u64,
+    pub edges: Vec<Edge>,
+    pub nodes: Vec<(NodeRef, Vec<u8>)>,
+}
+
+impl<'a> Store<'a> {
+    /// What the project's system is now; see [`Snapshot`].
+    pub fn snapshot(&self, who: &Principal, project: NodeRef, owned: &[u16]) -> SesResult<Snapshot> {
+        let saved = self.load(who, project)?;
+        let (edges, nodes) = self.hung_on(&saved.model, owned)?;
+        Ok(Snapshot {
+            root: saved.root,
+            model: saved.model,
+            flows: saved.flows,
+            revision: saved.revision,
+            edges,
+            nodes,
+        })
+    }
+
+    fn hung_on(&self, model: &Model, owned: &[u16]) -> SesResult<(Vec<Edge>, Vec<(NodeRef, Vec<u8>)>)> {
+        let mut edges: BTreeMap<EdgeId, Edge> = BTreeMap::new();
+        let mut nodes: BTreeMap<NodeRef, Vec<u8>> = BTreeMap::new();
+        for t in &model.things {
+            let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
+            for e in self.graph.edges_at(&node, None)? {
+                if managed(&e.kind) || edges.contains_key(&e.id) {
+                    continue;
+                }
+                for p in &e.endpoints {
+                    if owned.contains(&p.node.space)
+                        && !nodes.contains_key(&p.node)
+                        && let Some(bytes) = self.graph.get(&p.node)?
+                    {
+                        nodes.insert(p.node, bytes);
+                    }
+                }
+                edges.insert(e.id, e);
+            }
+        }
+        Ok((edges.into_values().collect(), nodes.into_iter().collect()))
+    }
+
+    /// Put the project's system back to `to` (made from revision `base`):
+    /// things it had come back with their old ids, things it did not have
+    /// go, and the edges and owned nodes hung on them are as they were.
+    /// Answers the new revision (a restore is a change like any other).
+    pub fn restore(&self, who: &Principal, project: NodeRef, base: u64, to: &Snapshot, owned: &[u16]) -> SesResult<u64> {
+        let now = self.load(who, project)?;
+        let (now_edges, now_nodes) = self.hung_on(&now.model, owned)?;
+        let revive: BTreeSet<NodeRef> = to.model.things.iter().filter_map(|t| t.id.as_str().parse().ok()).collect();
+        let door = Store { graph: self.graph, changes: self.changes, trusted: self.trusted, revive };
+        let saved = door.save(who, project, base, to.root.as_ref(), &to.model, &to.flows)?;
+        // What is live after the save (deleting things unlinked theirs).
+        let (live, _) = self.hung_on(&saved.model, owned)?;
+        let live: BTreeMap<EdgeId, Edge> = live.into_iter().map(|e| (e.id, e)).collect();
+        let want: BTreeSet<EdgeId> = to.edges.iter().map(|e| e.id).collect();
+        let mut ops = Vec::new();
+        for e in now_edges.iter().filter(|e| !want.contains(&e.id) && live.contains_key(&e.id)) {
+            ops.push(Op::Unlink(e.id));
+        }
+        let keep: BTreeSet<NodeRef> = to.nodes.iter().map(|(n, _)| *n).collect();
+        for (n, _) in now_nodes.iter().filter(|(n, _)| !keep.contains(n)) {
+            if self.graph.get(n)?.is_some() {
+                ops.push(Op::Delete { node: *n });
+            }
+        }
+        for (n, bytes) in &to.nodes {
+            if self.graph.get(n)?.as_ref() != Some(bytes) {
+                ops.push(Op::Put { node: *n, payload: bytes.clone(), tags: Vec::new() });
+            }
+        }
+        for e in &to.edges {
+            if live.get(&e.id) != Some(e) {
+                ops.push(Op::LinkAs(e.clone()));
+            }
+        }
+        if ops.is_empty() {
+            return Ok(saved.revision);
+        }
+        self.commit(who, project, saved.revision, ops)
+    }
+}

@@ -2348,3 +2348,210 @@ fn deleting_a_joined_wall_takes_its_connection_with_it() {
     assert!(d.things.iter().all(|t| t.id != conn), "the connection went with the wall");
     assert!(d.junctions.is_empty());
 }
+
+#[test]
+fn undo_brings_back_a_deleted_wall_with_its_id_values_and_connection_and_redo_takes_it_again() {
+    let w = world();
+    let (eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (0, 0));
+    assert!(w.draft.undo(&dft, project).is_err(), "nothing to undo yet");
+    for (name, el) in [("Level 1", 0.0), ("Level 2", 109.125)] {
+        d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: name.into(), elevation_in: el }).unwrap();
+    }
+    let (l1, l2) = (d.levels[0].id.clone(), d.levels[1].id.clone());
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "floor/wood-diaphragm".into(), level: l2, outline: true, points: vec![[0.0, 0.0], [288.0, 0.0], [288.0, 192.0], [0.0, 192.0]], plane: None }).unwrap();
+    let j = d.junctions.iter().find(|j| j.details.iter().any(|x| x.proto == "connection/floor-to-wall-top")).unwrap().clone();
+    let d = w.draft.connect(&dft, project, ConnectRequest { revision: d.revision, detail: "connection/floor-to-wall-top".into(), a: j.a.clone(), a_port: j.a_port.clone(), b: j.b.clone(), b_port: j.b_port.clone() }).unwrap();
+    let conn = d.junctions.iter().find_map(|x| x.connected.clone()).unwrap().id;
+    let wall = d.things.iter().find(|t| t.proto.as_deref() == Some("wall/wood-2x6-16")).unwrap().id.clone();
+    let d = w.draft.set_thing_values(&dft, project, &wall, SetValuesRequest { revision: d.revision, set: vec![("height".into(), Some("10'".into()))] }).unwrap();
+    assert_eq!(d.undo, 6, "two levels, two draws, a join and a value");
+    let joined = d.clone();
+    let d = w.draft.delete_thing(&dft, project, &wall, d.revision).unwrap();
+    assert!(d.things.iter().all(|t| t.id != wall));
+    assert_eq!((d.undo, d.redo), (7, 0));
+
+    // Undo: the same wall, its height and its connection.
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (6, 1));
+    assert_eq!(d.things, joined.things, "every thing back as it was, same ids");
+    assert_eq!(d.junctions, joined.junctions);
+    assert!(d.junctions.iter().any(|j| j.connected.as_ref().is_some_and(|c| c.id == conn)));
+    let props = w.draft.thing_props(&dft, project, &wall).unwrap();
+    let h = props.values.iter().find(|v| v.name == "height").unwrap();
+    assert_eq!(h.text, "10'");
+
+    // Redo takes it out again; undo twice takes the height back off too.
+    let d = w.draft.redo(&dft, project).unwrap();
+    assert!(d.things.iter().all(|t| t.id != wall));
+    assert_eq!((d.undo, d.redo), (7, 0));
+    w.draft.undo(&dft, project).unwrap();
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!((d.undo, d.redo), (5, 2));
+    let props = w.draft.thing_props(&dft, project, &wall).unwrap();
+    assert_ne!(props.values.iter().find(|v| v.name == "height").unwrap().text, "10'");
+
+    // A new edit clears redo.
+    let d = w.draft.place_thing(&dft, project, &wall, PlaceRequest { revision: d.revision, at_in: Some([12.0, 0.0]), length_in: None, turn: None }).unwrap();
+    assert_eq!((d.undo, d.redo), (6, 0));
+
+    // Someone else's save in between: undo refuses and starts again.
+    let o = w.draft.drawn_model(&eng, project).unwrap();
+    w.draft.place_thing(&eng, project, &wall, PlaceRequest { revision: o.revision, at_in: Some([24.0, 0.0]), length_in: None, turn: None }).unwrap();
+    assert!(matches!(w.draft.undo(&dft, project), Err(SesError::Conflict(_))));
+    assert_eq!(w.draft.drawn_model(&dft, project).unwrap().undo, 0);
+}
+
+#[test]
+fn a_drawn_walls_end_handle_stretches_it_and_its_middle_moves_it() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.add_level(&dft, project, NewLevel { revision: d.revision, name: "Level 1".into(), elevation_in: 0.0 }).unwrap();
+    let l1 = d.levels[0].id.clone();
+    let d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: "wall/wood-2x6-16".into(), level: l1, outline: false, points: vec![[0.0, 0.0], [288.0, 0.0]], plane: None }).unwrap();
+    let wall = d.things.iter().find(|t| t.kind == "wall").unwrap().clone();
+    let names: Vec<&str> = wall.handles.iter().map(|h| h.name.as_str()).collect();
+    assert_eq!(names, ["start", "move", "end"]);
+    let (s, e) = (wall.handles[0].at_in, wall.handles[2].at_in);
+    let run = ((e[0] - s[0]).powi(2) + (e[1] - s[1]).powi(2)).sqrt();
+    assert!((run - 288.0).abs() < 0.01, "{s:?} {e:?}");
+    let before = w.draft.thing_props(&dft, project, &wall.id).unwrap().length_in;
+
+    // Drag the end 6 ft further along (and a little off the line).
+    let dir = [(e[0] - s[0]) / run, (e[1] - s[1]) / run];
+    let to = [e[0] + dir[0] * 72.0 - dir[1] * 10.0, e[1] + dir[1] * 72.0 + dir[0] * 10.0, e[2]];
+    let d = w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: to }).unwrap();
+    let props = w.draft.thing_props(&dft, project, &wall.id).unwrap();
+    assert_eq!(props.length_in, Some(360.0), "was {before:?}");
+    let moved = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    assert!((moved.handles[0].at_in[0] - s[0]).abs() < 0.01 && (moved.handles[0].at_in[1] - s[1]).abs() < 0.01, "the start stays");
+    assert!(moved.members > wall.members, "more studs in a longer wall");
+
+    // The middle moves it; undo puts it back.
+    let m = moved.handles[1].at_in;
+    let d = w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "move".into(), to_in: [m[0] + 24.0, m[1] + 48.0, m[2]] }).unwrap();
+    let after = d.things.iter().find(|t| t.id == wall.id).unwrap();
+    assert!((after.handles[0].at_in[0] - s[0] - 24.0).abs() < 0.01);
+    assert!((after.handles[0].at_in[1] - s[1] - 48.0).abs() < 0.01);
+    let d = w.draft.undo(&dft, project).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall.id).unwrap().handles, moved.handles);
+    // Past the other end is refused.
+    assert!(w.draft.drag_handle(&dft, project, &wall.id, DragRequest { revision: d.revision, handle: "end".into(), to_in: s }).is_err());
+}
+
+#[test]
+fn a_drawing_set_is_proposed_into_the_drawn_model_and_checked_there() {
+    use crate::scan::Status;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let scan = w.draft.create_scan(&dft, project, "Sample set", &ses_plan_read::sample::cad_plan_pdf()).unwrap();
+    let v = &scan.views[0];
+    let walls: Vec<_> = v.finds.iter().filter(|f| f.proposed == "wall").collect();
+    assert!(!walls.is_empty());
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    assert!(d.notes[0].starts_with("Proposed"), "{:?}", d.notes);
+    assert_eq!(d.levels.len(), 1);
+    assert_eq!(d.undo, 1, "one undo step for the whole proposal");
+    let proposed: Vec<_> = d.things.iter().filter(|t| t.proposed.as_deref() == Some("unchecked")).collect();
+    let n_walls = proposed.iter().filter(|t| t.kind == "wall").count();
+    assert!(n_walls >= 1, "{:?} {:?}", d.things.iter().map(|t| (&t.kind, &t.proposed)).collect::<Vec<_>>(), d.notes);
+    assert!(proposed.iter().any(|t| t.kind == "floor"), "{:?}", d.notes);
+    assert!(proposed.iter().all(|t| t.proposed_from.as_deref().is_some_and(|f| f.starts_with("Sample set "))));
+    // Each wall sits centred on the line read: its run's middle handle is
+    // the find's middle, shifted the same for every wall.
+    let mut shift: Option<[f64; 2]> = None;
+    for t in d.things.iter().filter(|t| t.kind == "wall") {
+        let key = t.proposed_from.as_deref().unwrap().trim_start_matches("Sample set ");
+        let f = v.finds.iter().find(|f| f.key == key).unwrap();
+        let crate::scan::FindShape::Line { a, b, .. } = f.shape else { panic!() };
+        let mid = [(a[0] + b[0]) * 6.0, (a[1] + b[1]) * 6.0];
+        let m = t.handles.iter().find(|h| h.name == "move").unwrap().at_in;
+        let s = [m[0] - mid[0], m[1] - mid[1]];
+        match shift {
+            None => shift = Some(s),
+            Some(s0) => assert!((s[0] - s0[0]).abs() < 0.07 && (s[1] - s0[1]).abs() < 0.07, "{key}: {s:?} vs {s0:?}"),
+        }
+    }
+    // The plan's lines lie on the level, around the walls.
+    let under = w.draft.drawn_underlay(&dft, project).unwrap();
+    assert_eq!(under.len(), v.lines.len());
+    let top = d.levels[0].elevation_in;
+    assert!(under.iter().all(|l| (l[2] - top).abs() < 1e-6 && (l[5] - top).abs() < 1e-6), "on the level's top");
+    if let (Some(s), Some(f)) = (shift, v.finds.iter().find(|f| f.key == "W1")) {
+        // The find's own line, as the reader read it from those lines, maps
+        // with the same shift as the walls.
+        let crate::scan::FindShape::Line { a, .. } = f.shape else { panic!() };
+        let near = under.iter().any(|l| ((l[0] - a[0] * 12.0 - s[0]).abs() < 12.0 && (l[1] - a[1] * 12.0 - s[1]).abs() < 12.0));
+        assert!(near, "a plan line within a foot of W1's start");
+    }
+    let n = d.things.len();
+    if std::env::var("SES_PROPOSE_DUMP").is_ok() {
+        eprintln!("{:#?}\n{:?}", d.notes, d.things.iter().map(|t| (&t.kind, &t.proto, &t.proposed_from, t.members)).collect::<Vec<_>>());
+    }
+
+    // Proposing again adds nothing.
+    let d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    assert_eq!(d.things.len(), n);
+    assert_eq!(d.levels.len(), 1);
+
+    // Check one wall right, another not there: the review says so too.
+    let wall_ids: Vec<String> = d.things.iter().filter(|t| t.kind == "wall").map(|t| t.id.clone()).collect();
+    let d = w.draft.check_proposed(&dft, project, &wall_ids[0], true, d.revision).unwrap();
+    assert_eq!(d.things.iter().find(|t| t.id == wall_ids[0]).unwrap().proposed.as_deref(), Some("checked"));
+    if wall_ids.len() > 1 {
+        let d2 = w.draft.check_proposed(&dft, project, &wall_ids[1], false, d.revision).unwrap();
+        assert!(d2.things.iter().all(|t| t.id != wall_ids[1]));
+        let review = w.draft.get_review(&dft, scan.summary.id).unwrap().review;
+        assert!(review.finds.iter().any(|f| f.status == Status::Rejected));
+        assert!(review.finds.iter().any(|f| f.status == Status::Confirmed));
+        // Undo puts the wall back (the review keeps what was said).
+        let d3 = w.draft.undo(&dft, project).unwrap();
+        assert!(d3.things.iter().any(|t| t.id == wall_ids[1]));
+        // And proposing again takes it out, since its find is rejected.
+        let d4 = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d3.revision, scan: scan.summary.id }).unwrap();
+        assert!(d4.things.iter().all(|t| t.id != wall_ids[1]));
+    }
+}
+
+#[test]
+fn the_prototype_people_chose_for_finds_is_proposed_next_time() {
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let pdf = ses_plan_read::sample::cad_plan_pdf();
+    let scan = w.draft.create_scan(&dft, project, "First", &pdf).unwrap();
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    let mut d = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: scan.summary.id }).unwrap();
+    // This office frames these walls 2x4: change each and check it.
+    let walls: Vec<(String, String)> = d.things.iter().filter(|t| t.kind == "wall").map(|t| (t.id.clone(), t.proto.clone().unwrap())).collect();
+    assert!(walls.iter().filter(|(_, p)| p == "wall/wood-2x6-16").count() >= 3);
+    for (id, proto) in &walls {
+        if proto != "wall/wood-2x4-16" {
+            d = w.draft.change_thing_proto(&dft, project, id, ChangeProtoRequest { revision: d.revision, proto: "wall/wood-2x4-16".into() }).unwrap();
+        }
+        d = w.draft.check_proposed(&dft, project, id, true, d.revision).unwrap();
+    }
+    // The same plan read again: its walls are proposed 2x4 now.
+    let again = w.draft.create_scan(&dft, project, "Second", &pdf).unwrap();
+    let d2 = w.draft.propose_scan(&dft, project, ProposeRequest { revision: d.revision, scan: again.summary.id }).unwrap();
+    let protos: Vec<&str> = d2
+        .things
+        .iter()
+        .filter(|t| t.kind == "wall" && t.proposed_from.as_deref().is_some_and(|f| f.starts_with("Second ")))
+        .filter_map(|t| t.proto.as_deref())
+        .collect();
+    assert_eq!(protos.len(), walls.len());
+    assert!(protos.iter().all(|p| *p == "wall/wood-2x4-16"), "{protos:?} {:?}", d2.notes);
+    assert!(d2.notes.iter().any(|n| n.contains("as before")), "{:?}", d2.notes);
+}

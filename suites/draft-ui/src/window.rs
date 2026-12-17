@@ -52,6 +52,8 @@ pub(crate) const WINDOW_CSS: &str = r#"
 .dw3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: #cfd6e2; font-size: 14px; text-align: center; }
 .dw3-dev { display: flex; gap: 6px; align-items: center; font-size: 12px; color: var(--muted, #7a8494); }
 .dw3-side { width: 340px; max-height: calc(100vh - 250px); overflow: auto; font-size: 12px; }
+.dw3-undo { display: flex; gap: 6px; margin-bottom: 6px; }
+.dw3-side:focus { outline: none; }
 .dw3-side h4 { margin: 10px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #7a8494); }
 .dw3-part { border: 1px solid var(--line, #d9dde3); border-radius: 6px; padding: 6px 8px; margin-bottom: 6px; }
 .dw3-part.picked { border-color: #f0b545; box-shadow: 0 0 0 1px #f0b545; }
@@ -158,6 +160,8 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
         Source::Drawn => client::drawn_scene(project()),
     });
     let mut drawn = use_get::<DrawnDto>(move || client::drawn(project()));
+    // The plans' lines under the levels they were proposed on (ADR 0096).
+    let mut underlay = use_get::<Vec<[f64; 6]>>(move || client::drawn_underlay(project()));
     let mut protos = use_get::<Vec<ProtoDto>>(client::protos);
     let mut drawing = use_signal(|| None::<String>);
     let mut active_level = use_signal(|| None::<String>);
@@ -193,6 +197,47 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                 document::eval(&win_js(&format!("hook({lit})")));
             }
             sent.set(Some(src));
+        }
+    });
+
+    // The drawn model's handles: the window draws the picked thing's and
+    // lets them be dragged (ADR 0095).
+    use_effect(move || {
+        let running = status() == Status::Running;
+        let on = source() == Source::Drawn;
+        let handles: Vec<ses_view::Handle> = match (&*drawn.read(), on) {
+            (Some(Ok(d)), true) => d
+                .things
+                .iter()
+                .flat_map(|t| {
+                    t.handles.iter().map(|h| ses_view::Handle {
+                        key: t.id.clone(),
+                        name: h.name.clone(),
+                        at_in: h.at_in,
+                        along: h.along,
+                    })
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        if running {
+            let text = serde_json::to_string(&handles).unwrap_or_else(|_| "[]".into());
+            let lit = serde_json::to_string(&text).unwrap_or_default();
+            document::eval(&win_js(&format!("set_handles({lit})")));
+        }
+    });
+
+    use_effect(move || {
+        let running = status() == Status::Running;
+        let on = source() == Source::Drawn;
+        let lines: Vec<[f64; 6]> = match (&*underlay.read(), on) {
+            (Some(Ok(v)), true) => v.clone(),
+            _ => Vec::new(),
+        };
+        if running {
+            let text = serde_json::to_string(&lines).unwrap_or_else(|_| "[]".into());
+            let lit = serde_json::to_string(&text).unwrap_or_default();
+            document::eval(&win_js(&format!("set_underlay({lit})")));
         }
     });
 
@@ -419,6 +464,23 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                                         Some(Ok(d)) => d.revision,
                                         _ => 0,
                                     };
+                                    let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
+                                    // A handle let go, or Ctrl+Z over the window (ADR 0094, 0095).
+                                    if let Some(edit) = drawn_edit(&m, rev) {
+                                        let done = match edit {
+                                            DrawnEdit::Handle(thing, body) => client::drag_handle(&draw_api, pid, &thing, &body).await.map(|_| format!("Moved: {}", body.handle)),
+                                            DrawnEdit::Undo(false) => client::undo(&draw_api, pid).await.map(|_| "Undone".to_string()),
+                                            DrawnEdit::Undo(true) => client::redo(&draw_api, pid).await.map(|_| "Redone".to_string()),
+                                        };
+                                        match done {
+                                            Ok(t) => said.set(t),
+                                            Err(e) => said.set(e.message),
+                                        }
+                                        drawn.restart();
+                                        scene.restart();
+                                        underlay.restart();
+                                        continue;
+                                    }
                                     match draw_request(&m, drawing.peek().clone(), rev) {
                                         Ok(body) => {
                                             let Ok(pid) = project.peek().parse::<NodeRef>() else { continue };
@@ -562,11 +624,35 @@ pub fn DraftWindow(project: ReadSignal<String>) -> Element {
                         drawn.restart();
                         protos.restart();
                         scene.restart();
+                        underlay.restart();
                     },
                     picked: picked(),
+                    sets: match &*takeoffs.read() {
+                        Some(Ok(v)) => v.iter().map(|s| (s.id, s.name.clone())).collect(),
+                        _ => Vec::new(),
+                    },
                 }
             }
         }
+    }
+}
+
+/// What the window asked of the drawn model besides drawing.
+enum DrawnEdit {
+    /// A thing's handle let go somewhere (ADR 0095).
+    Handle(String, suite_draft::dto::DragRequest),
+    /// Ctrl+Z (false) or Ctrl+Y (true) over the window (ADR 0094).
+    Undo(bool),
+}
+
+fn drawn_edit(json: &str, revision: u64) -> Option<DrawnEdit> {
+    match serde_json::from_str::<ses_view::Made>(json).ok()? {
+        ses_view::Made::Handle { key, name, to_in } => Some(DrawnEdit::Handle(
+            key,
+            suite_draft::dto::DragRequest { revision, handle: name, to_in },
+        )),
+        ses_view::Made::Undo { redo } => Some(DrawnEdit::Undo(redo)),
+        _ => None,
     }
 }
 

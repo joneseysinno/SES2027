@@ -299,6 +299,12 @@ impl DraftService {
             .collect())
     }
 
+    /// The drawing set a find is in.
+    pub(super) fn scan_of_find(&self, find: NodeRef) -> SesResult<NodeRef> {
+        let view = self.others(find, kinds::FIND, "find", "view")?.first().map(|(v, _)| *v).ok_or_else(|| SesError::NotFound("That find is in no view".into()))?;
+        self.others(view, kinds::VIEW, "view", "scan")?.first().map(|(s, _)| *s).ok_or_else(|| SesError::NotFound("That view is in no drawing set".into()))
+    }
+
     pub(super) fn scan_project(&self, id: NodeRef) -> SesResult<NodeRef> {
         if id.space != spaces::SCAN.id {
             return Err(bad("That is not a scanned set"));

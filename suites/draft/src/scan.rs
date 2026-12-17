@@ -27,6 +27,7 @@ pub mod fields;
 pub mod notes;
 pub mod frame;
 pub mod pieces;
+pub mod propose;
 pub mod sheets;
 
 use std::collections::BTreeMap;
