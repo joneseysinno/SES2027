@@ -3109,3 +3109,58 @@ fn a_wall_is_a_bigraph_whose_studs_are_a_pattern_and_one_can_be_split_out() {
         .edit_proto(&dft, project, ProtoEditRequest { proto: "wall/wood-2x6-16".into(), edit: ses_system::bigraph::Edit::SetPattern { name: "studs".into(), field: "kind".into(), text: "nothing/at-all".into() } })
         .is_err());
 }
+
+/// ADR 0106: generic elements drafted first. Two walls, a beam from one
+/// wall's top to the other's, a column under the beam: each is a box at
+/// the office's default size with no system, and where it lands it is
+/// linked. Moving the far wall moves the beam's end with it.
+#[test]
+fn generic_elements_are_drafted_anywhere_and_what_they_land_on_is_linked() {
+    use ses_view::lvec::LVec3;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let draw = |rev: u64, proto: &str, on: &str, points: Vec<[f64; 2]>, z: f64| {
+        w.draft
+            .draw(&dft, project, DrawRequest { revision: rev, proto: proto.into(), on: on.into(), outline: false, points, plane: Some(flat(z)) })
+            .unwrap()
+    };
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    // Two walls 16' apart, free on the ground.
+    let d = draw(d.revision, "generic/wall", "", vec![[0.0, 0.0], [0.0, 144.0]], 0.0);
+    let a = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/wall")).unwrap().clone();
+    assert_eq!(a.members, 0, "generic: no members, only its box");
+    let d = draw(d.revision, "generic/wall", "", vec![[192.0, 0.0], [192.0, 144.0]], 0.0);
+    let b = d.things.iter().filter(|t| t.proto.as_deref() == Some("generic/wall")).find(|t| t.id != a.id).unwrap().clone();
+    let top = d.tops.iter().map(|t| t.elevation_in).fold(0.0, f64::max);
+    assert!((top - 108.0).abs() < 0.1, "9' wall by default: {:?}", d.tops);
+    // A beam on wall A's top, from near its outer face to 2" short of
+    // wall B's outer face (a wall's 6" lies to the left of its path: A
+    // is x -6..0, B is 186..192).
+    let d = draw(d.revision, "generic/beam", &a.id, vec![[-5.0, 72.0], [190.0, 72.0]], top);
+    let beam = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/beam")).unwrap().clone();
+    let words: Vec<_> = beam.links.iter().map(|l| (l.word.clone(), l.to.clone())).collect();
+    assert!(words.contains(&("Bears on".into(), a.id.clone())), "{words:?}");
+    assert!(words.contains(&("Bears on".into(), b.id.clone())), "{words:?}");
+    assert!(words.contains(&("Up to".into(), b.id.clone())), "the far end follows wall B: {words:?}");
+    let wb = d.things.iter().find(|t| t.id == b.id).unwrap();
+    assert!(wb.links.iter().any(|l| l.word == "Carries" && l.to == beam.id), "{:?}", wb.links);
+    let end = |d: &DrawnDto| d.things.iter().find(|t| t.id == beam.id).unwrap().handles.iter().find(|h| h.name == "end").unwrap().at_in;
+    let e0 = end(&d);
+    // Move wall B 2' further out: the beam's end goes with it.
+    let mv = d.things.iter().find(|t| t.id == b.id).unwrap().handles.iter().find(|h| h.name == "move").unwrap().at_in;
+    let d = w.draft.drag_handle(&dft, project, &b.id, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();
+    let e1 = end(&d);
+    assert!((e1[0] - e0[0] - 24.0).abs() < 0.1, "end {e0:?} -> {e1:?}");
+    // A column under the beam's middle reaches up to the beam and carries it.
+    let d = draw(d.revision, "generic/column", "", vec![[96.0, 72.0]], 0.0);
+    let col = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/column")).unwrap().clone();
+    assert!(col.links.iter().any(|l| l.word == "Up to" && l.to == beam.id), "{:?}", col.links);
+    let beam_now = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert!(beam_now.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", beam_now.links);
+    let colt = d.tops.iter().find(|t| t.things.contains(&col.id)).map(|t| t.elevation_in);
+    assert!(colt.is_some_and(|z| (z - top).abs() < 0.1), "column top at the beam's underside: {colt:?} vs {top}");
+}

@@ -1,0 +1,94 @@
+# Generic elements (ADR 0106): what the Draft toolbar draws. A generic
+# element is drawn first, anywhere, with no system and no size from
+# engineering: only a box at the office's default size, which the person
+# can change. A system is linked to it afterwards (the right panel's
+# System slot), and analysis can size it. Its ports are the plain kinds,
+# so the generic details fit where generic elements meet.
+#
+# Office default box sizes (aj 2026-12-17): beam 3 1/2" x 11 7/8",
+# column 5 1/2" x 5 1/2" x 9', wall 6" x 9', floor 12" deep.
+
+proto generic/wall
+  name Wall
+  kind wall
+  level system
+  draw-by path
+  source Office default box (generic, no system yet)
+  param height 9'
+  param thickness 6"
+  port top port/support-top at top
+    carries force shear
+  port bottom port/support-bottom at bottom
+    carries force shear
+  port start port/support-end at start
+    carries force
+  port end port/support-end at end
+    carries force
+
+proto generic/beam
+  name Beam
+  kind system/beam
+  level system
+  draw-by path
+  source Office default box (generic, no system yet)
+  param height 11 7/8"
+  param thickness 3 1/2"
+  port top port/member-top at top
+    carries force
+  port seat port/member-seat at bottom (any contact)
+    carries force
+  port end_a port/member-end at start (any contact)
+    carries force
+  port end_b port/member-end at end (any contact)
+    carries force
+
+proto generic/column
+  name Column
+  kind system/column
+  level system
+  draw-by point
+  source Office default box (generic, no system yet)
+  param height 9'
+  param thickness 5 1/2"
+  param width 5 1/2"
+  port top port/post-top at top
+    carries force
+  port base port/post-base at bottom
+    carries force
+
+proto generic/floor
+  name Floor
+  kind floor
+  level system
+  draw-by polygon
+  source Office default box (generic, no system yet)
+  param depth 12"
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  port top port/plane-top at top
+    carries force shear
+
+proto generic/roof
+  name Roof
+  kind roof
+  level system
+  draw-by polygon
+  source Office default box (generic, no system yet)
+  param depth 12"
+  port edge port/plane-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+
+proto generic/footing
+  name Footing
+  kind support/footing
+  level system
+  draw-by path
+  source Office default box (generic, no system yet)
+  param height 10"
+  param thickness 20"
+  port top port/foundation-top at top
+    carries force shear

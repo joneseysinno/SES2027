@@ -922,6 +922,9 @@ pub enum Gesture {
     Path(Vec<[Length; 2]>),
     /// An outline: one thing, a prism as deep as the prototype's `depth`.
     Outline(Vec<[Length; 2]>),
+    /// A point (ADR 0106): one thing standing on it, centred, `width` by
+    /// `thickness` and `height` tall (a column).
+    Point([Length; 2]),
 }
 
 fn length_value(values: &[ValueOf], name: &str, proto: &ProtoRef) -> SesResult<Length> {
@@ -1023,6 +1026,26 @@ pub fn draw_at(
                 t.place = Some(place);
                 made.push(t);
             }
+        }
+        Gesture::Point(at) => {
+            let height = length_value(&vals, "height", proto)?;
+            let thick = length_value(&vals, "thickness", proto)?;
+            let width = length_value(&vals, "width", proto).unwrap_or(thick);
+            let mut t = new(0);
+            t.body = ses_system::Body::new_box(width, thick, height);
+            let half = |l: Length| Length::from_quanta(l.quanta() / 2);
+            let mut place = ses_system::place_run(
+                on,
+                face,
+                &ses_system::Run {
+                    at: [at[0] - half(width), at[1] - half(thick)],
+                    length: Length::ZERO,
+                    turn: 0,
+                },
+            );
+            place.gap = gap;
+            t.place = Some(place);
+            made.push(t);
         }
         Gesture::Outline(points) => {
             let depth = length_value(&vals, "depth", proto)?;

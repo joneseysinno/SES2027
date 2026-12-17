@@ -357,6 +357,9 @@ pub struct Maker {
     /// the path (its corner was squared up, so it may not be under the
     /// cursor).
     last_click: Option<(f64, f64)>,
+    /// The path tool finishes by itself after this many points (ADR 0106):
+    /// 2 for a beam's line, 1 for a column's point; none for a path.
+    pub path_max: Option<usize>,
     pub(crate) out: Vec<Made>,
 }
 
@@ -438,9 +441,27 @@ impl Controls {
             self.maker.shape = "W12x26".into();
         }
         self.maker.tool = tool;
+        self.maker.path_max = None;
         self.maker.reset();
         self.maker.typed.clear();
         self.maker.message = None;
+    }
+
+    /// A tool by name, with the Draft toolbar's two path modes (ADR
+    /// 0106): `line` (a path of two points, a beam) and `point` (one
+    /// point, a column). False for a name no tool has.
+    pub fn set_tool_named(&mut self, name: &str) -> bool {
+        let (tool, max) = match name {
+            "line" => (Tool::Path, Some(2)),
+            "point" => (Tool::Path, Some(1)),
+            other => match Tool::from_name(other) {
+                Some(t) => (t, None),
+                None => return false,
+            },
+        };
+        self.set_tool(tool);
+        self.maker.path_max = max;
+        true
     }
 
     /// Proposals ready for the host, oldest first.
@@ -479,9 +500,50 @@ impl Controls {
                 return Some(*p);
             }
         }
+        if let Some(p) = self.snap_to_things(base, px) {
+            return Some(p);
+        }
         let uv = uv_at(&base.plane, &self.camera, px)?;
         let step = self.snap_step();
         Some([round_to(uv[0], step), round_to(uv[1], step)])
+    }
+
+    /// A point of something drawn near the cursor that lies on the plane
+    /// (ADR 0106): a corner, the middle of an edge or of a face of a
+    /// drawn thing's box, within 1/2" of the plane. A wall's top corner
+    /// or middle, a column's top: where a beam lands.
+    fn snap_to_things(&self, base: &Base, px: (f64, f64)) -> Option<[Length; 2]> {
+        let scene = self.scene.as_ref()?;
+        let plane = &base.plane;
+        let n = plane.normal();
+        let near = Length::from_in_f64(0.5).quanta() as f64;
+        let mut best: Option<(f64, [Length; 2])> = None;
+        for node in &scene.nodes {
+            if node.pieces.is_empty() {
+                continue;
+            }
+            let Some((lo, hi)) = node.bounds() else { continue };
+            for i in 0..27 {
+                let pick = |k: usize, a: f64, b: f64| match (i / 3usize.pow(k as u32)) % 3 {
+                    0 => a,
+                    1 => (a + b) / 2.0,
+                    _ => b,
+                };
+                let local = DVec3::new(pick(0, lo.x, hi.x), pick(1, lo.y, hi.y), pick(2, lo.z, hi.z));
+                let w = node.frame.pos + LVec3::from_q(node.frame.rot * local);
+                let rel = w.rel(plane.zero);
+                if rel.dot(n).abs() > near {
+                    continue;
+                }
+                let Some(s) = self.camera.project(w) else { continue };
+                let d = (s.0 - px.0).hypot(s.1 - px.1);
+                if d <= crate::snap::RADIUS_PX && best.is_none_or(|(b, _)| d < b) {
+                    let uv = [rel.dot(plane.u), rel.dot(plane.v)].map(|q| Length::from_quanta(q.round() as i64));
+                    best = Some((d, uv));
+                }
+            }
+        }
+        best.map(|(_, p)| p)
     }
 
     /// Depth along the plane's normal under the cursor: the point on the
@@ -547,6 +609,7 @@ impl Controls {
                         Step::Idle
                     }
                     Some(base) => match self.snapped(&base, px, &[]) {
+                        Some(p) if tool == Tool::Path && self.maker.path_max == Some(1) => self.path_done(base, vec![p]),
                         Some(p) => {
                             self.maker.hover = Some(p);
                             Step::Outline { base, pts: vec![p] }
@@ -588,7 +651,11 @@ impl Controls {
                     }
                     Some(p) if pts.last() != Some(&p) => {
                         pts.push(p);
-                        Step::Outline { base, pts }
+                        if self.maker.path_max.is_some_and(|m| pts.len() >= m) {
+                            self.path_done(base, pts)
+                        } else {
+                            Step::Outline { base, pts }
+                        }
                     }
                     _ => Step::Outline { base, pts },
                 }
@@ -743,7 +810,7 @@ impl Controls {
 
     /// A path is done: hand its corners over.
     fn path_done(&mut self, base: Base, pts: Vec<[Length; 2]>) -> Step {
-        if pts.len() < 2 {
+        if pts.len() < self.maker.path_max.unwrap_or(2).min(2) {
             self.maker.message = Some("Click where the path goes next".into());
             return Step::Outline { base, pts };
         }
@@ -1454,6 +1521,28 @@ mod tests {
             ]
         );
         assert!(!c.maker.busy());
+    }
+
+    #[test]
+    fn the_draft_line_and_point_modes_finish_by_themselves() {
+        let mut c = controls();
+        assert!(c.set_tool_named("line"));
+        for at in [(Length::ZERO, Length::ZERO), (Length::feet(16), Length::ZERO)] {
+            let p = px(&c, at.0, at.1);
+            click(&mut c, p);
+        }
+        let made = c.take_made();
+        let Made::Path { pts, .. } = &made[0] else { panic!("{made:?}") };
+        assert_eq!(pts, &vec![[Length::ZERO, Length::ZERO], [Length::feet(16), Length::ZERO]], "a beam's line: two clicks");
+        assert!(!c.maker.busy());
+        assert!(c.set_tool_named("point"));
+        let p = px(&c, Length::feet(8), Length::feet(2));
+        click(&mut c, p);
+        let made = c.take_made();
+        let Made::Path { pts, .. } = &made[0] else { panic!("{made:?}") };
+        assert_eq!(pts, &vec![[Length::feet(8), Length::feet(2)]], "a column: one click");
+        assert!(c.set_tool_named("path") && c.maker.path_max.is_none());
+        assert!(!c.set_tool_named("nothing"));
     }
 
     #[test]

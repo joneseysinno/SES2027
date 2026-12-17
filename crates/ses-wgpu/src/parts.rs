@@ -58,6 +58,12 @@ pub fn tone_color(t: Tone) -> [f32; 4] {
         Tone::Wall => [0.82, 0.80, 0.74, 1.0],
         Tone::Roof => [0.52, 0.40, 0.36, 1.0],
         Tone::Other => [0.70, 0.72, 0.76, 1.0],
+        // Generic elements (ADR 0106), one hue per type, seen through.
+        Tone::GenericBeam => [0.20, 0.55, 0.95, 1.0],
+        Tone::GenericColumn => [0.85, 0.30, 0.65, 1.0],
+        Tone::GenericWall => [0.95, 0.60, 0.15, 1.0],
+        Tone::GenericDiaphragm => [0.25, 0.70, 0.45, 1.0],
+        Tone::GenericFooting => [0.55, 0.50, 0.45, 1.0],
     }
 }
 
@@ -192,7 +198,7 @@ impl ScenePack {
     ) -> Vec<InstGpu> {
         drawn
             .iter()
-            .filter(|&&i| self.nodes[i].1 > 0)
+            .filter(|&&i| self.nodes[i].1 > 0 && !scene.nodes[i].tone.glass())
             .map(|&i| {
                 let node = &scene.nodes[i];
                 let (first, count, lo, hi) = self.nodes[i];
@@ -219,6 +225,37 @@ impl ScenePack {
 }
 
 impl ScenePack {
+    /// Generic elements' see-through boxes (ADR 0106): the glass pass, in
+    /// their type's colour, a faint fill and bright edges, not grown.
+    pub fn glass_instances(&self, scene: &Scene, cam: &Camera, drawn: &[usize], picked: Option<usize>) -> Vec<InstGpu> {
+        drawn
+            .iter()
+            .filter(|&&i| scene.nodes[i].tone.glass() && self.nodes[i].1 > 0)
+            .map(|&i| {
+                let node = &scene.nodes[i];
+                let (first, count, lo, hi) = self.nodes[i];
+                let [c0, c1, c2] = axes(node.frame.rot);
+                let pos = node.frame.pos.rte_mm(cam.eye);
+                let [r, g, b, _] = tone_color(node.tone);
+                InstGpu {
+                    c0,
+                    c1,
+                    c2,
+                    pos: [pos.x, pos.y, pos.z, 0.0],
+                    lo: [lo[0], lo[1], lo[2], 0.0],
+                    hi: [hi[0], hi[1], hi[2], 0.16],
+                    color: [r, g, b, 1.0],
+                    info: [
+                        first,
+                        count,
+                        u32::from(picked.is_some_and(|p| under(scene, i, p))),
+                        i as u32,
+                    ],
+                }
+            })
+            .collect()
+    }
+
     /// The nodes view's boundaries this frame, outermost first (as
     /// `Scene::boundaries` orders them), each grown by its level's margin
     /// and given its opacity.

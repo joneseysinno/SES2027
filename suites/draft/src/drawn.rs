@@ -220,6 +220,131 @@ pub fn tops(sub: &Model, solved: &ses_system::Solved, model: &ThingId) -> Vec<To
         .collect()
 }
 
+/// What newly drawn things touch, as links to record (ADR 0106): the
+/// thing that gets each one, and the relationship.
+///
+/// * A new thing whose bottom rests on another thing's top (within 1/16",
+///   overlapping in plan) bears on it; a thing already drawn resting on a
+///   new thing's top bears on the new one.
+/// * A run (a wall, beam or footing: its own x along its length) whose far
+///   end lands on something it bears on, other than what it was drawn on,
+///   goes up to that thing's far face at the same distance, so the end
+///   follows it when it moves.
+/// * A column whose top is under something within 4' goes up to that
+///   thing's underside and carries it.
+///
+/// Levels and the model itself are reference planes, never linked.
+pub fn contact_links(
+    sub: &Model,
+    solved: &ses_system::Solved,
+    made: &[ThingId],
+) -> Vec<(ThingId, ses_system::Constraint)> {
+    use ses_system::{Constraint, Meaning};
+    let tol = level_thickness().quanta() as f64;
+    let reach = Length::feet(4).quanta() as f64;
+    let boxed: Vec<Option<([f64; 3], [f64; 3])>> = sub
+        .things
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            if t.kind.as_str() == LEVEL || t.kind.as_str() == MODEL || t.parent.is_none() {
+                return None;
+            }
+            let (pose, body) = (solved.poses.get(i)?, solved.bodies.get(i)?);
+            let s = body.sizes().map(|l| l.quanta() as f64);
+            Some(world_box(pose, [0.0; 3], s))
+        })
+        .collect();
+    let overlap = |a: &([f64; 3], [f64; 3]), b: &([f64; 3], [f64; 3])| {
+        (0..2).all(|k| a.1[k].min(b.1[k]) - a.0[k].max(b.0[k]) > tol)
+    };
+    let said = || BTreeMap::from([("made".to_string(), "drawn".to_string())]);
+    let rel =
+        |meaning: Meaning, to: &ThingId, own_face: &str, face: &str, offset: f64| Constraint {
+            meaning,
+            own_face: own_face.into(),
+            to: to.clone(),
+            face: face.into(),
+            offset: Length::from_quanta(offset.round() as i64),
+            locked: false,
+            said: said(),
+        };
+    // The name of the face of thing `i` whose outward normal points along
+    // `d` in the model's frame.
+    let face_along = |i: usize, d: [i64; 3]| -> Option<&'static str> {
+        let (pose, body) = (solved.poses.get(i)?, solved.bodies.get(i)?);
+        ["top", "bottom", "front", "back", "left", "right"]
+            .into_iter()
+            .find(|name| {
+                ses_system::face_frame(body, name).is_some_and(|f| {
+                    let w = [0, 1, 2].map(|r| (0..3).map(|k| pose.rot[k][r] * f.n[k]).sum::<i64>());
+                    w == d
+                })
+            })
+    };
+    let mut out: Vec<(ThingId, Constraint)> = Vec::new();
+    for id in made {
+        let Some(n) = sub.index(id) else { continue };
+        let Some(nb) = boxed[n] else { continue };
+        let t = &sub.things[n];
+        let drawn_on = t.place.as_ref().map(|p| p.on.clone());
+        let column = t.kind.as_str().contains("column");
+        let mut above: Option<(f64, usize)> = None;
+        for (s, sb) in boxed.iter().enumerate() {
+            let Some(sb) = sb else { continue };
+            if s == n {
+                continue;
+            }
+            let other = &sub.things[s].id;
+            if !overlap(&nb, sb) {
+                continue;
+            }
+            if (nb.0[2] - sb.1[2]).abs() <= tol {
+                out.push((
+                    id.clone(),
+                    rel(Meaning::BearsOn, other, "bottom", "top", 0.0),
+                ));
+                // A run's far end on it follows it.
+                if !column
+                    && drawn_on.as_ref() != Some(other)
+                    && let Some(pose) = solved.poses.get(n)
+                {
+                    let d = [pose.rot[0][0], pose.rot[0][1], pose.rot[0][2]];
+                    let along = |p: [f64; 3]| (0..3).map(|k| p[k] * d[k] as f64).sum::<f64>();
+                    let end = along(nb.0).max(along(nb.1));
+                    let (s_lo, s_hi) = (along(sb.0).min(along(sb.1)), along(sb.0).max(along(sb.1)));
+                    if end >= s_lo - tol
+                        && end <= s_hi + tol
+                        && let (Some(own), Some(far)) = (face_along(n, d), face_along(s, d))
+                    {
+                        out.push((id.clone(), rel(Meaning::UpTo, other, own, far, end - s_hi)));
+                    }
+                }
+            } else if !column && (sb.0[2] - nb.1[2]).abs() <= tol {
+                out.push((
+                    other.clone(),
+                    rel(Meaning::BearsOn, id, "bottom", "top", 0.0),
+                ));
+            } else if column
+                && sb.0[2] > nb.1[2] - tol
+                && sb.0[2] - nb.1[2] <= reach
+                && above.is_none_or(|(z, _)| sb.0[2] < z)
+            {
+                above = Some((sb.0[2], s));
+            }
+        }
+        if let Some((_, s)) = above {
+            let other = &sub.things[s].id;
+            out.push((id.clone(), rel(Meaning::UpTo, other, "top", "bottom", 0.0)));
+            out.push((
+                other.clone(),
+                rel(Meaning::BearsOn, id, "bottom", "top", 0.0),
+            ));
+        }
+    }
+    out
+}
+
 /// Face `face` of a thing (body `body`, posed at `pose`) as a pose of its
 /// own: at the face's corner, its first two columns the face's two
 /// directions, its third the outward normal. A thing placed on the face
@@ -542,7 +667,11 @@ pub fn apply_splits(made: &mut [Made], splits: &BTreeMap<(String, usize), String
             continue;
         };
         let Some((nw, nd)) = section_size(size) else {
-            flags.push(format!("{} {}: \"{size}\" is not drawn as a member", m.maker, m.index + 1));
+            flags.push(format!(
+                "{} {}: \"{size}\" is not drawn as a member",
+                m.maker,
+                m.index + 1
+            ));
             continue;
         };
         // Lying as the pattern's size lay: flat when it was.

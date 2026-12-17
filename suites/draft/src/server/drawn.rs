@@ -16,7 +16,7 @@ use super::design::PROJECT_ROOT;
 use crate::drawn::section::{self, Piece, Plane, Shown};
 use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
-    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
+    ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto, LinkDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
     NewVariation, ProtoAction, ProtoEditRequest, ProtoSourceDto, SplitRequest, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
@@ -214,6 +214,7 @@ impl DraftService {
                 handles: Self::handles_at(&sub, &solved, i),
                 proposed: t.props.get(super::propose::PROPOSED).cloned(),
                 proposed_from: t.props.get(super::propose::FROM).cloned(),
+                links: Self::links_of(&sub, i),
             });
         }
         let junctions = self.junctions_of(project, &sub)?;
@@ -623,8 +624,16 @@ impl DraftService {
             if sub.index(&on).is_none() {
                 return Err(bad(format!("{started} is not in the drawn model")));
             }
-            if body.points.len() < 2 || body.points.iter().flatten().any(|v| !v.is_finite()) {
-                return Err(bad("Draw at least two points"));
+            // How the prototype is drawn: a column by one point (ADR 0106).
+            let draw_by = self
+                .protos_of(project)?
+                .resolve(&ses_system::ProtoRef::new(body.proto.as_str()))
+                .ok()
+                .and_then(|r| r.draw_by)
+                .unwrap_or_default();
+            let need = if draw_by == "point" { 1 } else { 2 };
+            if body.points.len() < need || body.points.iter().flatten().any(|v| !v.is_finite()) {
+                return Err(bad(if need == 1 { "Click where it stands" } else { "Draw at least two points" }));
             }
             let points: Vec<[Length; 2]> = body
                 .points
@@ -649,7 +658,9 @@ impl DraftService {
                     }
                 }
             };
-            let gesture = if body.outline {
+            let gesture = if draw_by == "point" {
+                Gesture::Point(points[0])
+            } else if body.outline || draw_by == "polygon" {
                 Gesture::Outline(points)
             } else {
                 Gesture::Path(points)
@@ -675,10 +686,70 @@ impl DraftService {
                     revision = r;
                 }
             }
+            // Where it lands on something, or something already drawn rests
+            // on it, that is a link (ADR 0106): bears on, and an end that
+            // follows what it lands on.
             let saved = self.system().load(p, project)?;
             debug_assert_eq!(saved.revision, revision);
+            let saved = self.link_contacts(p, project, saved, &made)?;
             self.drawn_of(project, &saved)
         })
+    }
+
+    /// A drawn thing's links read from its side (ADR 0106): its own
+    /// relationships, then other things' relationships to it (a thing that
+    /// bears on it is one it carries).
+    fn links_of(sub: &ses_system::Model, i: usize) -> Vec<LinkDto> {
+        use ses_system::Meaning;
+        let t = &sub.things[i];
+        let name = |id: &ThingId| sub.get(id).map(|x| if x.name.is_empty() { x.id.as_str().to_string() } else { x.name.clone() }).unwrap_or_else(|| id.as_str().to_string());
+        let mut out: Vec<LinkDto> = t
+            .rels
+            .iter()
+            .map(|r| LinkDto {
+                meaning: r.meaning.id().into(),
+                word: r.meaning.word().into(),
+                to: r.to.as_str().into(),
+                to_name: name(&r.to),
+                own: true,
+                face: r.face.clone(),
+            })
+            .collect();
+        for o in &sub.things {
+            for r in o.rels.iter().filter(|r| r.to == t.id) {
+                let word = match r.meaning {
+                    Meaning::BearsOn => "Carries".to_string(),
+                    Meaning::UpTo => "Reached by".to_string(),
+                    m => format!("{} (from)", m.word()),
+                };
+                out.push(LinkDto { meaning: r.meaning.id().into(), word, to: o.id.as_str().into(), to_name: name(&o.id), own: false, face: r.own_face.clone() });
+            }
+        }
+        out
+    }
+
+    /// Record what the newly drawn things touch as links (ADR 0106): each
+    /// bears on what its bottom rests on, what rests on its top bears on
+    /// it, and a run's far end follows the thing it lands on (up to that
+    /// thing's far face, at the same distance), so moving that thing
+    /// moves the end. Saved in one step with the drawing.
+    pub(crate) fn link_contacts(&self, p: &Principal, project: NodeRef, saved: ses_system_store::Saved, made: &[ThingId]) -> SesResult<ses_system_store::Saved> {
+        let Some(model) = Self::model_id(&saved) else { return Ok(saved) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let links = drawn::contact_links(&sub, &solved, made);
+        if links.is_empty() {
+            return Ok(saved);
+        }
+        let mut next = saved.model.clone();
+        for (on, rel) in links {
+            if let Some(t) = next.things.iter_mut().find(|t| t.id == on)
+                && !t.rels.iter().any(|r| r.same_as(&rel))
+            {
+                t.rels.push(rel);
+            }
+        }
+        self.system().save(p, project, saved.revision, saved.root.as_ref(), &next, &saved.flows)
     }
 
     /// A detail's section at a junction (ADR 0090): the two things'
@@ -1384,7 +1455,20 @@ impl DraftService {
                 "This project has no drawn model yet: add a level first.".into(),
             ));
         };
-        let sub = drawn::sub_model(&saved.model, &model);
+        let mut sub = drawn::sub_model(&saved.model, &model);
+        // Generic elements show as see-through boxes (ADR 0106).
+        for t in sub.things.iter_mut() {
+            let generic = t
+                .id
+                .as_str()
+                .parse::<NodeRef>()
+                .ok()
+                .and_then(|n| self.made_from(n).ok().flatten())
+                .is_some_and(|m| is_generic(&m.proto));
+            if generic {
+                t.props.insert(crate::scene::GENERIC.into(), "yes".into());
+            }
+        }
         let members: BTreeMap<String, Vec<Made>> = self
             .members_of(project, &sub)?
             .into_iter()
@@ -1403,6 +1487,11 @@ impl DraftService {
             &members,
         ))
     }
+}
+
+/// A generic element's prototype (ADR 0106): drafted with no system yet.
+pub(crate) fn is_generic(proto: &ProtoRef) -> bool {
+    proto.as_str().starts_with("generic/")
 }
 
 /// A body as a box in the section's coordinates.

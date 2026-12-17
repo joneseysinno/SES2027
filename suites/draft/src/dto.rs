@@ -631,6 +631,25 @@ pub struct DrawnThingDto {
     pub proposed: Option<String>,
     #[serde(default)]
     pub proposed_from: Option<String>,
+    /// What it is linked to (ADR 0106): bears on, up to, and the rest,
+    /// both what it says about others and what others say about it.
+    #[serde(default)]
+    pub links: Vec<LinkDto>,
+}
+
+/// One link of a drawn thing (ADR 0106), read from its side: `Bears on
+/// Wall 2`, or `Carries Beam 1` when the other thing bears on it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LinkDto {
+    /// The relationship's id (`rel.bears_on`), and whether it is the other
+    /// thing's (`carries`: the other thing bears on this one).
+    pub meaning: String,
+    pub word: String,
+    pub to: String,
+    pub to_name: String,
+    /// Kept on the thing itself (true) or on the other thing.
+    pub own: bool,
+    pub face: String,
 }
 
 /// A point on a drawn thing that can be dragged on its level (ADR 0095):
