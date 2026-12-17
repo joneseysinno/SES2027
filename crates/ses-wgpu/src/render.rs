@@ -5,6 +5,7 @@
 use std::fmt;
 
 use crate::frame::FrameGpu;
+use crate::graph3d::{GraphPass, LinkGpu, NodeGpu};
 use crate::lines::{LineGpu, LinesPass};
 use crate::parts::{InstGpu, PartsPass, ScenePack};
 
@@ -189,6 +190,7 @@ pub struct Renderer {
     grid: GridPass,
     pub parts: PartsPass,
     pub lines: LinesPass,
+    pub graph: GraphPass,
     depth: Option<(wgpu::TextureView, (u32, u32))>,
 }
 
@@ -202,6 +204,7 @@ impl Renderer {
         let grid = GridPass::new(&device, &frame.layout, color_format);
         let parts = PartsPass::new(&device, &frame.layout, color_format);
         let lines = LinesPass::new(&device, &frame.layout, color_format);
+        let graph = GraphPass::new(&device, &frame.layout, color_format);
         Renderer {
             device,
             queue,
@@ -210,6 +213,7 @@ impl Renderer {
             grid,
             parts,
             lines,
+            graph,
             depth: None,
         }
     }
@@ -260,6 +264,11 @@ impl Renderer {
         self.lines.set(&self.device, &self.queue, lines);
     }
 
+    /// This frame's graph (the 3D graph editor; empty elsewhere).
+    pub fn set_graph(&mut self, nodes: &[NodeGpu], links: &[LinkGpu]) {
+        self.graph.set(&self.device, &self.queue, nodes, links);
+    }
+
     /// Clear to the theme's background and draw the parts, the grid and
     /// a tool's lines.
     pub fn render(
@@ -302,6 +311,7 @@ impl Renderer {
             pass.set_bind_group(0, &self.frame.bind_group, &[]);
             // Parts first, then the grid tests against their depth.
             self.parts.draw(&mut pass);
+            self.graph.draw(&mut pass);
             self.grid.draw(&mut pass);
             // Glass over the parts and grid, then lines over all.
             self.parts.draw_hulls(&mut pass);

@@ -12,10 +12,12 @@
 //! lines a tool is drawing (ADR 0027).
 //!
 //! The node editor (ADR 0038) draws here too: [`graph`] takes the shapes
-//! `ses_graphview::draw` makes from a scene.
+//! `ses_graphview::draw` makes from a scene. The 3D graph editor (ADR 0111)
+//! draws with [`graph3d`]: nodes and links in two instanced draws.
 
 pub mod frame;
 pub mod graph;
+pub mod graph3d;
 pub mod lines;
 pub mod parts;
 pub mod render;
@@ -24,6 +26,7 @@ pub use frame::{FrameGpu, FrameInputs, Loupe, Theme, finer_step};
 pub use lines::{LineGpu, LinesPass};
 pub use parts::{InstGpu, PieceGpu, ScenePack, tone_color};
 pub use graph::{GraphRenderer, GraphWindow};
+pub use graph3d::{GraphPass, LinkGpu, NodeGpu, Shape};
 pub use render::{
     DEPTH_FORMAT, Error, FrameBlock, GridPass, OFFSCREEN_FORMAT, Offscreen, Renderer, Window,
     instance, open, read_back, surface_config,
