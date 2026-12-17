@@ -144,6 +144,12 @@ const TWO_MONTHS: usize = 2;
 const SEVEN_DAYS: usize = 3;
 const TEN_MINUTES: usize = 4;
 
+/// CF on Fc and Fb and Cr for a stud of `nom`, from the code library.
+pub fn size_factors(nom: Nominal, repetitive: bool) -> Result<(f64, f64, f64), String> {
+    let f = factors(nom, repetitive)?;
+    Ok((f.cf_fc, f.cf_fb, f.cr))
+}
+
 fn factors(nom: Nominal, repetitive: bool) -> Result<Factors, String> {
     let ed = ses_codes::catalog()
         .edition(NDS)
@@ -204,6 +210,68 @@ struct Run {
     p_max: f64,
 }
 
+/// The numbers one pass over the combinations reads. A page's sealed
+/// combinations node fills them from its own reads (ADR 0105), so the
+/// page and `check_stud` run the same Rust.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StudNumbers {
+    /// Stud height, ft.
+    pub height_ft: f64,
+    /// Tributary width, ft.
+    pub trib_ft: f64,
+    /// Line loads on the wall, plf: D, L, Lr, S; and wind on the face, psf.
+    pub lines: [f64; 4],
+    pub wind_psf: f64,
+    pub area: f64,
+    pub s: f64,
+    pub fc: f64,
+    pub fb: f64,
+    pub cm: f64,
+    pub ct: f64,
+    pub cf_fc: f64,
+    pub cf_fb: f64,
+    pub cr: f64,
+    /// FcE about the axis that buckles, and about the strong axis.
+    pub fce: f64,
+    pub fce1: f64,
+}
+
+/// The ASD combinations of `i`'s ASCE 7 edition that carry a load this
+/// wall has, each with its load duration factor CD: (name, factors on D,
+/// L, Lr, S, W, CD).
+pub fn combo_rows(i: &StudInput) -> Result<Vec<(String, [f64; 5], f64)>, String> {
+    let f = factors(i.nominal, i.spacing_in <= 24.0)?;
+    Ok(combos(i)?.into_iter().map(|(n, k, dur)| (n, k, f.cd[dur])).collect())
+}
+
+/// One pass over the combinations at the numbers given.
+pub fn combos_at(rows: &[(String, [f64; 5], f64)], n: &StudNumbers) -> Vec<StudCombo> {
+    let mut out = Vec::new();
+    for (name, k, cd) in rows.iter().cloned() {
+        let line = k[0] * n.lines[0] + k[1] * n.lines[1] + k[2] * n.lines[2] + k[3] * n.lines[3];
+        let p = line * n.trib_ft;
+        let w = k[4] * n.wind_psf * n.trib_ft; // plf
+        let m = w * n.height_ft * n.height_ft / 8.0 * 12.0; // in·lb
+        let fc_star = n.fc * cd * n.cm * n.ct * n.cf_fc;
+        let cp = column_stability(n.fce, fc_star, 0.8);
+        let fc_adj = fc_star * cp;
+        let fc = p / n.area;
+        let fb_adj = n.fb * cd * n.cm * n.ct * n.cf_fb * n.cr;
+        let fb = m / n.s;
+        let ratio = if m > 0.0 {
+            if fc >= n.fce1 {
+                f64::INFINITY
+            } else {
+                (fc / fc_adj).powi(2) + fb / (fb_adj * (1.0 - fc / n.fce1))
+            }
+        } else {
+            fc / fc_adj
+        };
+        out.push(StudCombo { name, cd, p_lb: p, m_in_lb: m, fc, fc_adj, cp, fb, fb_adj, ratio });
+    }
+    out
+}
+
 fn run(i: &StudInput, f: &Factors, table: &[(String, [f64; 5], usize)], height_ft: f64) -> Run {
     let s = SawnSection::from_nominal(i.nominal);
     let v = values(i.species, i.grade);
@@ -213,53 +281,29 @@ fn run(i: &StudInput, f: &Factors, table: &[(String, [f64; 5], usize)], height_f
     let le_d = le / d;
     let emin_adj = v.e_min * v.cm * v.ct;
     let fce = 0.822 * emin_adj / (le_d * le_d);
-    let trib = i.spacing_in / 12.0;
     // Strong-axis wind FcE for the moment magnifier (eq. 3.9-3).
     let fce1 = 0.822 * emin_adj / ((le / s.d) * (le / s.d));
-    let mut out = Vec::new();
-    let mut p_max: f64 = 0.0;
-    for (name, k, dur) in table.iter().cloned() {
-        let cd = f.cd[dur];
-        let line =
-            k[0] * i.dead_plf + k[1] * i.live_plf + k[2] * i.roof_live_plf + k[3] * i.snow_plf;
-        let p = line * trib;
-        p_max = p_max.max(p);
-        let w = k[4] * i.wind_psf * trib; // plf
-        let m = w * height_ft * height_ft / 8.0 * 12.0; // in·lb
-        let fc_star = v.fc * cd * v.cm * v.ct * f.cf_fc;
-        let cp = column_stability(fce, fc_star, 0.8);
-        let fc_adj = fc_star * cp;
-        let fc = p / s.area;
-        let fb_adj = v.fb * cd * v.cm * v.ct * f.cf_fb * f.cr;
-        let fb = m / s.s;
-        let ratio = if m > 0.0 {
-            if fc >= fce1 {
-                f64::INFINITY
-            } else {
-                (fc / fc_adj).powi(2) + fb / (fb_adj * (1.0 - fc / fce1))
-            }
-        } else {
-            fc / fc_adj
-        };
-        out.push(StudCombo {
-            name,
-            cd,
-            p_lb: p,
-            m_in_lb: m,
-            fc,
-            fc_adj,
-            cp,
-            fb,
-            fb_adj,
-            ratio,
-        });
-    }
-    Run {
-        le_d,
+    let n = StudNumbers {
+        height_ft,
+        trib_ft: i.spacing_in / 12.0,
+        lines: [i.dead_plf, i.live_plf, i.roof_live_plf, i.snow_plf],
+        wind_psf: i.wind_psf,
+        area: s.area,
+        s: s.s,
+        fc: v.fc,
+        fb: v.fb,
+        cm: v.cm,
+        ct: v.ct,
+        cf_fc: f.cf_fc,
+        cf_fb: f.cf_fb,
+        cr: f.cr,
         fce,
-        combos: out,
-        p_max,
-    }
+        fce1,
+    };
+    let rows: Vec<_> = table.iter().map(|(nm, k, dur)| (nm.clone(), *k, f.cd[*dur])).collect();
+    let combos = combos_at(&rows, &n);
+    let p_max = combos.iter().map(|c| c.p_lb).fold(0.0, f64::max);
+    Run { le_d, fce, combos, p_max }
 }
 
 fn deflection(i: &StudInput, height_ft: f64) -> (f64, f64) {

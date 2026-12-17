@@ -411,6 +411,15 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
     })
 }
 
+/// The factored moment Mu (lb-in), the factored shear Vu at the critical
+/// section (lb), and the equivalent uniform service and sustained loads
+/// (plf) for effective depth `d`: what `check_beam` works out before the
+/// section is checked. A page's demand node runs this (ADR 0108).
+pub fn demands(input: &ConcreteBeamInput, d: f64) -> Result<[f64; 4], String> {
+    let p = demand(input, d)?;
+    Ok([p.mu, p.vu, p.w_service, p.w_sustained])
+}
+
 pub fn check_beam(input: &ConcreteBeamInput) -> Result<ConcreteBeamResult, String> {
     if !(input.b_in > 0.0 && input.h_in > 0.0) {
         return Err("Width and height must be greater than zero.".into());

@@ -10,6 +10,8 @@ use ses_calc::fbd::{Diagram, FreeBody, Role, num};
 use ses_calc::sketch::Fill;
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
+pub mod page;
+
 pub const ID: &str = "foundation";
 /// 2 (2026-12-15): load combinations from the code library in the
 /// project's ASCE 7 edition, every row (was 1.2D + 1.6L only).
@@ -280,6 +282,15 @@ impl Method for FoundationCalc {
             Governing::ratio("Shear", result.shear_ratio),
         ];
         Ok(Outcome::of(&result)?.governing(gov).passes(passes))
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, _outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: FoundationInput = serde_json::from_value(input.clone()).ok()?;
+        Some(page::kernels(&i))
     }
 
     fn work(&self, _input: &Value, outcome: &Outcome) -> ses_calc::work::Work {

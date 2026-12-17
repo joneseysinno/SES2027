@@ -32,14 +32,6 @@ const NOT_YET: &[&str] = &[
     "design_criteria",
     "crane_pad_bearing",
     "retaining_wall",
-    "column",
-    "beam",
-    "foundation",
-    "floor_joist",
-    "wall_stud",
-    "wood.shear_transfer",
-    "concrete.beam",
-    "concrete.column",
     "wood_diaphragm",
     "wood_shearwall",
     "concrete.special_shearwall",
@@ -201,4 +193,34 @@ fn a_what_if_on_the_wood_beam_page_matches_running_the_method_again() {
     }
     assert!(tried >= 10, "only {tried} what-ifs could be compared");
     assert!(report.is_empty(), "{}", report.join("\n"));
+}
+
+/// The concrete beam's code equations are checked against the library's
+/// own encoding, not only cited (ADR 0108).
+#[test]
+fn the_concrete_pages_check_aci_equations_against_the_library() {
+    // Column: Ec, EIeff, Pc.
+    let m = registry().find("concrete.column").expect("registered");
+    for case in crate::goldens::cases("concrete.column", m.blank()) {
+        let Ok(out) = m.run(&case.input, &[]) else { continue };
+        let page = m.page(&case.input, &out).expect("page");
+        let library: Vec<_> = ses_codes::page_check::check_page(&page)
+            .into_iter()
+            .filter(|a| matches!(a.against, ses_codes::page_check::Against::Library { .. }))
+            .collect();
+        assert_eq!(library.len(), 3, "{}: {library:?}", case.name);
+        assert!(library.iter().all(|a| a.agrees), "{}: {library:?}", case.name);
+    }
+    let m = registry().find("concrete.beam").expect("registered");
+    for case in crate::goldens::cases("concrete.beam", m.blank()) {
+        let Ok(out) = m.run(&case.input, &[]) else { continue };
+        let page = m.page(&case.input, &out).expect("page");
+        let library: Vec<_> = ses_codes::page_check::check_page(&page)
+            .into_iter()
+            .filter(|a| matches!(a.against, ses_codes::page_check::Against::Library { .. }))
+            .collect();
+        // Ec, fr, Mcr, Ie, Av,min/s, smax.
+        assert_eq!(library.len(), 6, "{}: {library:?}", case.name);
+        assert!(library.iter().all(|a| a.agrees), "{}: {library:?}", case.name);
+    }
 }

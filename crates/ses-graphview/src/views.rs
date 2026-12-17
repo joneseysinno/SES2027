@@ -64,6 +64,17 @@ struct Rec {
     /// The flat plane, or the stacked tilt.
     #[n(10)]
     cut_value: f64,
+    /// Cards moved in the 3D editor (absent in views saved before it).
+    #[n(11)]
+    moves: Option<Vec<Move>>,
+}
+
+#[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
+struct Move {
+    #[n(0)]
+    node: String,
+    #[n(1)]
+    by: [f64; 3],
 }
 
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -135,6 +146,9 @@ impl Rec {
             hide: r.hide.iter().cloned().collect(),
             cut: cut.into(),
             cut_value,
+            moves: (!r.moves.is_empty()).then(|| {
+                r.moves.iter().map(|(n, by)| Move { node: n.to_string(), by: *by }).collect()
+            }),
         }
     }
 
@@ -166,6 +180,12 @@ impl Rec {
                 .map(|s| node(s))
                 .collect::<SesResult<_>>()?,
             hide: self.hide.into_iter().collect(),
+            moves: self
+                .moves
+                .unwrap_or_default()
+                .iter()
+                .map(|m| Ok((node(&m.node)?, m.by)))
+                .collect::<SesResult<_>>()?,
         };
         let cut = if self.cut == "flat" {
             Cut::Flat {
