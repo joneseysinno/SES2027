@@ -1,4 +1,4 @@
-# 0110 One graph model for the 3D graph editor (stage 1)
+# 0111 One graph model for the 3D graph editor (stage 1)
 
 Status: Proposed 2026-12-17. This is stage 1 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy), which aj accepted on 2026-12-17 along with all seven of its recommendations ("lets build it").
 

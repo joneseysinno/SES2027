@@ -12,7 +12,7 @@
 //! lines a tool is drawing (ADR 0027).
 //!
 //! The node editor (ADR 0038) draws here too: [`graph`] takes the shapes
-//! `ses_graphview::draw` makes from a scene. The 3D graph editor (ADR 0111)
+//! `ses_graphview::draw` makes from a scene. The 3D graph editor (ADR 0112)
 //! draws with [`graph3d`]: nodes and links in two instanced draws.
 
 pub mod frame;

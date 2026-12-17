@@ -3,8 +3,8 @@
 //! `cargo run -p ses-wgpu --example graph3d_shot -- model.json out.ppm`
 //!
 //! The model is what `POST /api/graph/projects/{id}/model` answers
-//! (ADR 0110). Layout is `ses_graph3d::lay_out` (ADR 0112); drawing is the
-//! graph pass (ADR 0111). A check by eye of the two together before the
+//! (ADR 0111). Layout is `ses_graph3d::lay_out` (ADR 0113); drawing is the
+//! graph pass (ADR 0112). A check by eye of the two together before the
 //! editor window uses them.
 
 use glam::DVec3;

@@ -1,6 +1,6 @@
-# 0112 Layout for the 3D graph editor (stage 3)
+# 0113 Layout for the 3D graph editor (stage 3)
 
-Status: Proposed 2026-12-17. Stage 3 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy). It builds on the model of [ADR 0110](0110-graph-model-for-the-3d-editor.md) and the GPU pass of [ADR 0111](0111-graph-pass-in-ses-wgpu.md).
+Status: Proposed 2026-12-17. Stage 3 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy). It builds on the model of [ADR 0111](0111-graph-model-for-the-3d-editor.md) and the GPU pass of [ADR 0112](0112-graph-pass-in-ses-wgpu.md).
 
 Context: aj accepted these points of the plan:
 * the layout runs in the editor, not on the server, and sits behind a trait;
