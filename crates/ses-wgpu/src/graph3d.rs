@@ -1,4 +1,4 @@
-//! The 3D graph editor's pass (ADR 0111): every node and every link of a
+//! The 3D graph editor's pass (ADR 0112): every node and every link of a
 //! graph in two instanced draws, depth tested against each other and the
 //! drafting window's parts and grid.
 //!
@@ -288,8 +288,8 @@ impl GraphPass {
 }
 
 /// The 3D graph editor's whole picture this frame: every shown node and
-/// every link, lit or dimmed as the editor says (ADR 0113), folded and
-/// bundled as its view says (ADR 0114). Call `Editor::refresh` first.
+/// every link, lit or dimmed as the editor says (ADR 0114), folded and
+/// bundled as its view says (ADR 0115). Call `Editor::refresh` first.
 pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
     use ses_view::graph3d::mm_to_l;
     use ses_view::graph3d::view::Look;

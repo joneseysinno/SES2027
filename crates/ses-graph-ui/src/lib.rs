@@ -1,5 +1,5 @@
 //! The node editor window: every suite's part of one project as one graph,
-//! in 3D (ADRs 0110–0115), drawn on WebGPU by the wasm package the server
+//! in 3D (ADRs 0111–0116), drawn on WebGPU by the wasm package the server
 //! hands out (`start_graph3d` in `ses-wgpu-web`).
 //!
 //! The screen asks the server for the graph itself
@@ -10,7 +10,7 @@
 //! applies its own rule (`links`, `unlink`).
 //!
 //! Not a suite: it shows every suite's nodes and imports none of them.
-//! The flat 2D editor (ADR 0038) retired with stage 6 (ADR 0115).
+//! The flat 2D editor (ADR 0038) retired with stage 6 (ADR 0116).
 
 pub mod editor3d;
 
@@ -31,7 +31,7 @@ pub mod paths {
         format!("/api/graph/projects/{project}/scene")
     }
 
-    /// The graph itself, no layout (the 3D graph editor, ADR 0110).
+    /// The graph itself, no layout (the 3D graph editor, ADR 0111).
     pub fn model(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/model")
     }

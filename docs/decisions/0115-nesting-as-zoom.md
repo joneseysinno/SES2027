@@ -1,6 +1,6 @@
-# 0114 Nesting as zoom in the 3D graph editor (stage 5)
+# 0115 Nesting as zoom in the 3D graph editor (stage 5)
 
-Status: Proposed 2026-12-17. Stage 5 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy), after travel ([ADR 0113](0113-travel-in-the-3d-graph-editor.md)).
+Status: Proposed 2026-12-17. Stage 5 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy), after travel ([ADR 0114](0114-travel-in-the-3d-graph-editor.md)).
 
 Context: aj nests nodes inside nodes, and a real page or project holds far more than a screen can show. The plan calls for nesting to work like zoom: a container you are far from reads as one thing, and opens as you come close. Links that land inside it should arrive as one bundle that says how many links it carries.
 
@@ -12,7 +12,7 @@ Context: aj nests nodes inside nodes, and a real page or project holds far more 
   * An open container narrower than 150 CSS px on screen draws as one solid block over its plate, labelled "Title · N inside". It opens again above 210 px. Because the two thresholds differ, a container at the edge does not flicker.
   * Zoom folding never moves anything: the layout stays the open one, so zooming does not shuffle the picture.
   * The containers that hold where you stand, and your second pick, always stay open.
-* **Fold by hand (O, or "Fold / open").** This folds the pod you stand on, or the one holding the node you stand on. It packs the layout tight around the pod (`Hints::folded`, ADR 0112), and you are left standing on the pod.
+* **Fold by hand (O, or "Fold / open").** This folds the pod you stand on, or the one holding the node you stand on. It packs the layout tight around the pod (`Hints::folded`, ADR 0113), and you are left standing on the pod.
 * **Bundles with counts.**
   * Every link is drawn between what is shown, so a link into a folded container lands on the block.
   * Links that land on the same two shown things become one wire, its width growing with the log of its count, with "×N" printed at its middle.

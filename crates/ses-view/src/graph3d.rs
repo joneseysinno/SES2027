@@ -1,4 +1,4 @@
-//! The 3D graph editor's window maths (stage 4, ADR 0113): camera, picking,
+//! The 3D graph editor's window maths (stage 4, ADR 0114): camera, picking,
 //! and travel. No GPU here: `ses_wgpu::graph3d` draws what this decides,
 //! and the browser crate wires the DOM to it.
 //!
@@ -58,7 +58,7 @@ enum Drag {
 }
 
 /// What the editor asks its host to do: the graph changes only through
-/// the suite that owns a link (ADR 0115), never here.
+/// the suite that owns a link (ADR 0116), never here.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Draw a link from one node to another (keys); the host asks which

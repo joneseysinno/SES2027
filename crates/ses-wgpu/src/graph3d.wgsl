@@ -1,4 +1,4 @@
-// The 3D graph editor's pass (ADR 0111): nodes and links in two draws.
+// The 3D graph editor's pass (ADR 0112): nodes and links in two draws.
 //
 // Nodes: one instance each, a box, a sphere or a hex prism, placed
 // relative to the eye, lit by a light that rides with the camera, depth

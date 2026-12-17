@@ -1,4 +1,4 @@
-//! Nesting as zoom (stage 5, ADR 0114): what the editor shows this frame.
+//! Nesting as zoom (stage 5, ADR 0115): what the editor shows this frame.
 //!
 //! * **Fold far, open near.** A container too small on screen to read
 //!   draws as one solid block that says how much is inside; fly close and
