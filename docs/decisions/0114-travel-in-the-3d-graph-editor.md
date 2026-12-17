@@ -1,6 +1,6 @@
-# 0113 Travel in the 3D graph editor (stage 4)
+# 0114 Travel in the 3D graph editor (stage 4)
 
-Status: Proposed 2026-12-17. This is stage 4 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy). With it, the model (ADR 0110), the GPU pass (ADR 0111) and the layout (ADR 0112) come together in the node editor window.
+Status: Proposed 2026-12-17. This is stage 4 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy). With it, the model (ADR 0111), the GPU pass (ADR 0112) and the layout (ADR 0113) come together in the node editor window.
 
 Context: aj asked for a 3D editor that "should make it simple to navigate complex graphs", where "the 3d should make traveling edges more friendly". In the plan, travel means four things:
 * stand on a node and step along its links;

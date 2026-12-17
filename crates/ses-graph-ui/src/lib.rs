@@ -51,7 +51,7 @@ pub mod paths {
         format!("/api/graph/projects/{project}/scene")
     }
 
-    /// The graph itself, no layout (the 3D graph editor, ADR 0110).
+    /// The graph itself, no layout (the 3D graph editor, ADR 0111).
     pub fn model(project: impl Display) -> String {
         format!("/api/graph/projects/{project}/model")
     }
@@ -538,7 +538,7 @@ pub fn GraphEditor(project: NodeRef, #[props(default)] focus: Option<NodeRef>) -
         }
     };
 
-    // 3D: the 3D graph editor (ADR 0113), on the graph model with its
+    // 3D: the 3D graph editor (ADR 0114), on the graph model with its
     // own layout and travel. 2D stays until editing moves over (stage 6).
     if three() {
         return rsx! {

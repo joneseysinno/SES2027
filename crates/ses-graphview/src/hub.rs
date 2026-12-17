@@ -126,7 +126,7 @@ impl GraphHub {
         })
     }
 
-    /// One project's graph for the 3D graph editor (ADR 0110): the same
+    /// One project's graph for the 3D graph editor (ADR 0111): the same
     /// parts as [`Self::scene`], as places and links with no layout.
     pub fn model(&self, p: &Principal, project: NodeRef, req: &SceneRequest) -> SesResult<ses_graph3d::GraphModel> {
         let (_, links) = self.declarations();

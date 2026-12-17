@@ -2021,7 +2021,7 @@ fn a_calc_opens_into_its_page_in_the_node_editor() {
     assert!(part.links.iter().any(|e| e.kind == kinds::PAGE_MAKES && e.role("value") == Some(y)));
     // Same ids every time, so pinned cards stay put.
     assert_eq!(store.inside(&eng, project, calc.id).unwrap().unwrap(), part);
-    // The 3D editor's model of the page (ADR 0110): every node and link,
+    // The 3D editor's model of the page (ADR 0111): every node and link,
     // pods before what they hold, and a bigraph (links cross the pods).
     let all = ses_graphview::assemble(&[part.clone()]);
     let model = ses_graphview::model::model(&all, &store.link_kinds(), Some(calc.id));
