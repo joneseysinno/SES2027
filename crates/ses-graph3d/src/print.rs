@@ -1,5 +1,5 @@
 //! The flat cut: the 3D layout seen from straight above, as SVG for
-//! paper (ADR 0116). Nesting reads as plates inside plates; flow still
+//! paper (ADR 0117). Nesting reads as plates inside plates; flow still
 //! runs left to right; each link is a curve from the right side of where
 //! it starts to the left side of where it ends. A link with more than two
 //! ends in view meets at its hub, drawn as a dot.

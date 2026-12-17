@@ -1,4 +1,4 @@
-//! Getting around a graph (stage 4, ADR 0113): what is one step from a
+//! Getting around a graph (stage 4, ADR 0114): what is one step from a
 //! node, everything a result depends on or feeds, the shortest way between
 //! two nodes, finding a node by name, and the trail of where you have been.
 //!

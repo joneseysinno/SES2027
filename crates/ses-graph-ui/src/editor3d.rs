@@ -1,11 +1,11 @@
-//! The 3D graph editor screen (ADR 0113): the window, and a panel that
-//! says where you stand and where you can go. Editing (ADR 0115): the
+//! The 3D graph editor screen (ADR 0114): the window, and a panel that
+//! says where you stand and where you can go. Editing (ADR 0116): the
 //! link tool, taking a link away, undo and redo, each through the suite
 //! that owns the link.
 //!
-//! It asks the server for the graph itself (`POST .../model`, ADR 0110)
+//! It asks the server for the graph itself (`POST .../model`, ADR 0111)
 //! and hands it to `start_graph3d` in the wasm package, which lays it out
-//! (ADR 0112) and draws it (ADR 0111). Asked again on every save, so an
+//! (ADR 0113) and draws it (ADR 0112). Asked again on every save, so an
 //! edit elsewhere shows here; where you stand and your trail survive it.
 
 use dioxus::document;
@@ -252,7 +252,7 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
     let mut undo = use_signal(Vec::<Op>::new);
     let mut redo = use_signal(Vec::<Op>::new);
     let mut scope_now = use_signal(move || scope);
-    // Saved views (ADR 0116): the name being typed, a look waiting for its
+    // Saved views (ADR 0117): the name being typed, a look waiting for its
     // scope's model, and the flat cut being shown.
     let mut view_name = use_signal(String::new);
     let mut pending_look = use_signal(|| None::<String>);

@@ -1,4 +1,4 @@
-# 0116 Views, print and scale for the 3D graph editor (stage 7)
+# 0117 Views, print and scale for the 3D graph editor (stage 7)
 
 Status: Proposed 2026-12-17. This is stage 7, the last stage, of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy).
 
@@ -25,7 +25,7 @@ Context: stages 1–6 made the 3D editor the node editor. Three things were left
 * **Scale.**
   * A test builds 50 pods of 100 nodes with 20,000 links, then runs layout, view and pack.
   * In a debug build, layout takes about 130 ms (once per edit), and view plus pack take about 50 ms (per frame). A release build is several times faster.
-  * The GPU side is two instanced draws (ADR 0111). It was not measured here, because this container has no real GPU.
+  * The GPU side is two instanced draws (ADR 0112). It was not measured here, because this container has no real GPU.
 
 ## Not done
 

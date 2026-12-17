@@ -1,4 +1,4 @@
-# 0115 Editing in the 3D graph editor; the 2D editor retires (stage 6)
+# 0116 Editing in the 3D graph editor; the 2D editor retires (stage 6)
 
 Status: Proposed 2026-12-17. This is stage 6 of the plan "3D graph editor: plan and theory" (https://claude.ai/artifact/3DKxfcyWJxgdAUBx6XQrxy).
 

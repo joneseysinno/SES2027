@@ -37,7 +37,7 @@ pub struct SavedView {
     #[serde(default)]
     pub version: u64,
     /// How the 3D graph editor stood when saved: drags, folds, camera
-    /// (ADR 0116). Absent in views saved before it.
+    /// (ADR 0117). Absent in views saved before it.
     #[serde(default)]
     pub look: Option<Look3d>,
 }
@@ -85,7 +85,7 @@ struct Rec {
     /// Cards moved in the 3D editor (absent in views saved before it).
     #[n(11)]
     moves: Option<Vec<Move>>,
-    /// The 3D editor's look (ADR 0116).
+    /// The 3D editor's look (ADR 0117).
     #[n(12)]
     look: Option<LookRec>,
 }

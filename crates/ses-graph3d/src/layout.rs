@@ -1,4 +1,4 @@
-//! Where every node of a [`GraphModel`] goes in 3D (stage 3, ADR 0112).
+//! Where every node of a [`GraphModel`] goes in 3D (stage 3, ADR 0113).
 //!
 //! The rules come from the plan aj accepted:
 //!
