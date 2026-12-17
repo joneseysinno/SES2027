@@ -943,6 +943,38 @@ pub fn draw(
     parent: Option<ThingId>,
     gesture: &Gesture,
 ) -> SesResult<(u64, Vec<ThingId>)> {
+    draw_at(
+        store,
+        graph,
+        who,
+        project,
+        base,
+        proto,
+        on,
+        face,
+        Length::ZERO,
+        parent,
+        gesture,
+    )
+}
+
+/// [`draw`] on a plane `gap` off face `face` of `on`, along its outward
+/// normal: a work plane anywhere, placed relative to what it is off
+/// (ADR 0099).
+#[allow(clippy::too_many_arguments)]
+pub fn draw_at(
+    store: &Store<'_>,
+    graph: &dyn Graph,
+    who: &Principal,
+    project: NodeRef,
+    base: u64,
+    proto: &ProtoRef,
+    on: &ThingId,
+    face: &str,
+    gap: Length,
+    parent: Option<ThingId>,
+    gesture: &Gesture,
+) -> SesResult<(u64, Vec<ThingId>)> {
     graph.declare(SPACES)?;
     let protos = load_protos(graph)?;
     let r = protos.resolve(proto).map_err(invalid)?;
@@ -974,7 +1006,9 @@ pub fn draw(
             {
                 let mut t = new(k);
                 t.body = ses_system::Body::new_box(run.length, thick, height);
-                t.place = Some(ses_system::place_run(on, face, run));
+                let mut place = ses_system::place_run(on, face, run);
+                place.gap = gap;
+                t.place = Some(place);
                 made.push(t);
             }
         }
@@ -983,7 +1017,7 @@ pub fn draw(
             let (at, body) = ses_system::prism(points, depth).map_err(invalid)?;
             let mut t = new(0);
             t.body = body;
-            t.place = Some(ses_system::place_run(
+            let mut place = ses_system::place_run(
                 on,
                 face,
                 &ses_system::Run {
@@ -991,7 +1025,9 @@ pub fn draw(
                     length: Length::ZERO,
                     turn: 0,
                 },
-            ));
+            );
+            place.gap = gap;
+            t.place = Some(place);
             made.push(t);
         }
     }

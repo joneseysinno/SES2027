@@ -334,7 +334,13 @@ pub struct DrawnDto {
     pub revision: u64,
     /// The model's thing, once the project has one.
     pub model: Option<String>,
+    /// Reference planes someone pinned (a named height to draw on or snap
+    /// to). The drawing does not need them (ADR 0099).
     pub levels: Vec<LevelDto>,
+    /// The levels read from the drawing: the heights where drawn things'
+    /// tops line up, lowest first (ADR 0099).
+    #[serde(default)]
+    pub tops: Vec<TopDto>,
     pub things: Vec<DrawnThingDto>,
     /// Where two drawn things' ports meet and the details that could
     /// join them there (ADR 0089).
@@ -509,6 +515,17 @@ pub struct ConnectRequest {
     pub b_port: String,
 }
 
+/// A level read from the drawing (ADR 0099): a height where the tops
+/// of drawn things line up, within 1/16".
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct TopDto {
+    pub elevation_in: f64,
+    /// "Top of Wall, 2x6 @ 16 (3)", what lines up there.
+    pub name: String,
+    /// The things whose tops are there.
+    pub things: Vec<String>,
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct LevelDto {
     pub id: String,
@@ -572,7 +589,11 @@ pub struct NewLevel {
 pub struct DrawRequest {
     pub revision: u64,
     pub proto: String,
-    pub level: String,
+    /// The drawn thing whose face it is drawn on (a level, a floor, a
+    /// wall); empty when drawn on a free plane anywhere in the model
+    /// (ADR 0099).
+    #[serde(alias = "level", default)]
+    pub on: String,
     pub outline: bool,
     pub points: Vec<[f64; 2]>,
     #[serde(default)]

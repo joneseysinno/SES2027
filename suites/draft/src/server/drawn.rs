@@ -17,7 +17,7 @@ use crate::drawn::{self, LEVEL, MODEL};
 use crate::dto::{
     ConnectRequest, ConnectionDto, DetailOfferDto, DrawRequest, DrawnDto, DrawnThingDto,
     ChangeProtoRequest, JunctionDto, JunctionQuery, SetValuesRequest, ThingPropsDto, ThingValueDto,
-    NewVariation, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, ProtoDto, ProtoValueDto, SectionDto,
+    NewVariation, PlaceRequest, DragRequest, HandleDto, VariationRequest, LevelDto, NewLevel, TopDto, ProtoDto, ProtoValueDto, SectionDto,
 };
 
 /// Each thing's members and what could not be drawn, by thing id.
@@ -145,10 +145,19 @@ impl DraftService {
             });
         }
         let junctions = self.junctions_of(&sub)?;
+        let tops = drawn::tops(&sub, &solved, &model)
+            .into_iter()
+            .map(|t| TopDto {
+                elevation_in: t.elevation.to_in_f64(),
+                name: t.name,
+                things: t.things.iter().map(|x| x.as_str().to_string()).collect(),
+            })
+            .collect();
         Ok(DrawnDto {
             revision: saved.revision,
             model: Some(model.as_str().to_string()),
             levels,
+            tops,
             things,
             junctions,
             ..DrawnDto::default()
@@ -158,15 +167,11 @@ impl DraftService {
     /// The handles of thing `i` when it is placed on a level (ADR 0095).
     fn handles_at(sub: &ses_system::Model, solved: &ses_system::Solved, i: usize) -> Vec<HandleDto> {
         let t = &sub.things[i];
-        let on_level = t
-            .place
-            .as_ref()
-            .and_then(|pl| sub.get(&pl.on))
-            .is_some_and(|l| l.kind.as_str() == LEVEL);
         let (Some(body), Some(pose)) = (solved.bodies.get(i), solved.poses.get(i)) else {
             return Vec::new();
         };
-        if !on_level {
+        // Anything placed on a face can be dragged on it (ADR 0099).
+        if t.place.as_ref().is_none_or(|pl| sub.index(&pl.on).is_none()) {
             return Vec::new();
         }
         let q = ses_units::length::Q_PER_IN as f64;
@@ -194,12 +199,17 @@ impl DraftService {
             .position(|t| t.id.as_str() == thing)
             .ok_or_else(|| bad(format!("{thing} is not in the drawn model")))?;
         let t = &sub.things[i];
-        let on = t.place.as_ref().map(|pl| pl.on.clone()).ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
-        let l = sub.things.iter().position(|x| x.id == on && x.kind.as_str() == LEVEL).ok_or_else(|| bad(format!("{} is not on a level", t.name)))?;
+        let place = t.place.clone().ok_or_else(|| bad(format!("{} is not placed on anything", t.name)))?;
+        let l = sub.index(&place.on).ok_or_else(|| bad(format!("{} is not placed in the drawn model", t.name)))?;
         let solved = ses_system::solve(&sub, &self.kind_library());
-        let (Some(b), Some(pose), Some(level)) = (solved.bodies.get(i), solved.poses.get(i), solved.poses.get(l)) else {
+        let (Some(b), Some(pose), Some(on_pose), Some(on_body)) =
+            (solved.bodies.get(i), solved.poses.get(i), solved.poses.get(l), solved.bodies.get(l))
+        else {
             return Err(bad(format!("{} could not be placed", t.name)));
         };
+        // The face it sits on, as a frame of its own (ADR 0099).
+        let level = &drawn::face_pose(on_pose, on_body, &place.face)
+            .ok_or_else(|| bad(format!("{} sits on no face {}", t.name, place.face)))?;
         let q = ses_units::length::Q_PER_IN as f64;
         let d = drawn::handles::drag(t, b, pose, level, &body.handle, body.to_in.map(|v| v * q)).map_err(bad)?;
         self.place_thing(
@@ -474,23 +484,7 @@ impl DraftService {
             )));
         }
         let mut model = saved.model.clone();
-        let mut root = saved.root.clone();
-        if root.is_none() {
-            let mut top = Thing::new("new:project", PROJECT_ROOT, Level::System);
-            top.body = ses_system::Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO);
-            model.things.push(top);
-            root = Some(ThingId::new("new:project"));
-        }
-        let holder = match Self::model_id(&saved) {
-            Some(id) => id,
-            None => {
-                let id = ThingId::new("new:model");
-                model
-                    .things
-                    .push(drawn::model_thing(id.clone(), root.clone(), x, y));
-                id
-            }
-        };
+        let (root, holder) = Self::with_model(&saved, &mut model, x, y);
         model.things.push(drawn::level_thing(
             ThingId::new("new:level"),
             &holder,
@@ -510,18 +504,54 @@ impl DraftService {
         self.drawn_of(&done)
     }
 
-    /// Draw with a prototype on a level.
-    pub fn draw(&self, p: &Principal, project: NodeRef, body: DrawRequest) -> SesResult<DrawnDto> {
+    /// The project root and drawn model, added to `model` when the project
+    /// has none yet.
+    fn with_model(saved: &Saved, model: &mut ses_system::Model, x: Length, y: Length) -> (Option<ThingId>, ThingId) {
+        let mut root = saved.root.clone();
+        if root.is_none() {
+            let mut top = Thing::new("new:project", PROJECT_ROOT, Level::System);
+            top.body = ses_system::Body::new_box(Length::ZERO, Length::ZERO, Length::ZERO);
+            model.things.push(top);
+            root = Some(ThingId::new("new:project"));
+        }
+        let holder = match Self::model_id(saved) {
+            Some(id) => id,
+            None => {
+                let id = ThingId::new("new:model");
+                model.things.push(drawn::model_thing(id.clone(), root.clone(), x, y));
+                id
+            }
+        };
+        (root, holder)
+    }
+
+    /// Draw with a prototype on any face of a drawn thing, or free on a
+    /// work plane anywhere (ADR 0099). The first drawing makes the model.
+    pub fn draw(&self, p: &Principal, project: NodeRef, mut body: DrawRequest) -> SesResult<DrawnDto> {
         self.journaled(p, project, || {
             self.edit_access(p, project)?;
-            let saved = self.system().load(p, project)?;
-            let level = ThingId::new(body.level.clone());
-            let on = saved
-                .model
-                .get(&level)
-                .filter(|t| t.kind.as_str() == LEVEL)
-                .ok_or_else(|| bad(format!("{} is not a level", body.level)))?;
-            let parent = on.parent.clone();
+            let mut saved = self.system().load(p, project)?;
+            if Self::model_id(&saved).is_none() {
+                if saved.revision != body.revision {
+                    return Err(SesError::Conflict("The model changed since you opened it. Reload.".into()));
+                }
+                let mut model = saved.model.clone();
+                let size = Length::from_in_f64(480.0);
+                let (root, _) = Self::with_model(&saved, &mut model, size, size);
+                saved = self.system().save(p, project, saved.revision, root.as_ref(), &model, &saved.flows)?;
+                body.revision = saved.revision;
+            }
+            let model = Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
+            // On the face of the thing it was started on, or free on a
+            // work plane anywhere, placed off the model (ADR 0099).
+            // A piece of a drawn thing (a stud of a wall) stands for the thing.
+            let started = body.on.split('#').next().unwrap_or_default().to_string();
+            let sub = drawn::sub_model(&saved.model, &model);
+            let mut free = started.is_empty();
+            let mut on = if free { model.clone() } else { ThingId::new(started.clone()) };
+            if sub.index(&on).is_none() {
+                return Err(bad(format!("{started} is not in the drawn model")));
+            }
             if body.points.len() < 2 || body.points.iter().flatten().any(|v| !v.is_finite()) {
                 return Err(bad("Draw at least two points"));
             }
@@ -530,17 +560,23 @@ impl DraftService {
                 .iter()
                 .map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)])
                 .collect();
-            let points = match &body.plane {
-                None => points,
+            let (face, gap, points) = match &body.plane {
+                None => ("top".to_string(), Length::ZERO, points),
                 Some(plane) => {
-                    let model =
-                        Self::model_id(&saved).ok_or_else(|| bad("This project has no drawn model"))?;
-                    let sub = drawn::sub_model(&saved.model, &model);
                     let solved = ses_system::solve(&sub, &self.kind_library());
-                    let i = sub
-                        .index(&level)
-                        .ok_or_else(|| bad("The level is not in the drawn model"))?;
-                    drawn::on_level(&solved.poses[i], plane, &points).map_err(bad)?
+                    let i = sub.index(&on).ok_or_else(|| bad("Not in the drawn model"))?;
+                    match drawn::on_face(&solved.poses[i], &solved.bodies[i], plane, &points, !free) {
+                        Ok(f) => f,
+                        // Not on one of its faces (a sloped face, or the plane
+                        // was moved off it): drawn free, related later.
+                        Err(_) if !free => {
+                            free = true;
+                            on = model.clone();
+                            let m = sub.index(&on).ok_or_else(|| bad("Not in the drawn model"))?;
+                            drawn::on_face(&solved.poses[m], &solved.bodies[m], plane, &points, false).map_err(bad)?
+                        }
+                        Err(e) => return Err(bad(e)),
+                    }
                 }
             };
             let gesture = if body.outline {
@@ -548,16 +584,17 @@ impl DraftService {
             } else {
                 Gesture::Path(points)
             };
-            let (mut revision, made) = protos::draw(
+            let (mut revision, made) = protos::draw_at(
                 &self.system(),
                 self.graph.as_ref(),
                 p,
                 project,
                 body.revision,
                 &ProtoRef::new(body.proto.as_str()),
-                &level,
-                "top",
-                parent,
+                &on,
+                &face,
+                gap,
+                Some(model.clone()),
                 &gesture,
             )?;
             // Each drawn thing plays its prototype's own role (a wall's shear
@@ -999,7 +1036,7 @@ impl DraftService {
             }
             let mut model = saved.model.clone();
             let t = model.things.iter_mut().find(|t| t.id.as_str() == thing).ok_or_else(|| bad(format!("{thing} is not in this project")))?;
-            let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on a level", t.name)))?;
+            let pl = t.place.as_mut().ok_or_else(|| bad(format!("{} is not placed on anything", t.name)))?;
             if let Some([u, v]) = body.at_in {
                 if !(u.is_finite() && v.is_finite()) {
                     return Err(bad("A position must be numbers"));

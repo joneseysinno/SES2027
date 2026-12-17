@@ -57,6 +57,7 @@ pub fn DrawnPanel(
     let mut elevation = use_signal(String::new);
     let revision = drawn.as_ref().map(|d| d.revision).unwrap_or(0);
     let levels = drawn.as_ref().map(|d| d.levels.clone()).unwrap_or_default();
+    let tops = drawn.as_ref().map(|d| d.tops.clone()).unwrap_or_default();
     let things = drawn.as_ref().map(|d| d.things.clone()).unwrap_or_default();
     let systems: Vec<ProtoDto> = protos
         .iter()
@@ -180,10 +181,32 @@ pub fn DrawnPanel(
                     "↷ Redo ({can_redo})"
                 }
             }
-            h4 { "Levels" }
-            if levels.is_empty() {
-                p { class: "dw3-note", "Add a level to draw on. Its top is the floor line walls stand on." }
+            h4 { "Levels (from the drawing)" }
+            if tops.is_empty() {
+                p { class: "dw3-note", "Nothing drawn yet. Draw anywhere: levels are read from the tops of what you draw." }
             }
+            for t in tops.iter() {
+                {
+                    let first = t.things.first().cloned().unwrap_or_default();
+                    let on = active.as_deref() == Some(first.as_str());
+                    let count = t.things.len();
+                    rsx! {
+                        div { key: "{t.name}{t.elevation_in}", class: if on { "dw3-part picked" } else { "dw3-part" },
+                            div { class: "dw3-head",
+                                span { strong { "{feet(t.elevation_in)}" } " · {t.name}" }
+                                button { class: if on { "dw-chip on" } else { "dw-chip" },
+                                    title: "Draw on top of it: the window's grid sits on this top ({count} things)",
+                                    disabled: first.is_empty(),
+                                    onclick: move |_| on_level.call(first.clone()),
+                                    if on { "Drawing here" } else { "Draw on top" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            h4 { "Reference planes" }
+            p { class: "dw3-note", "Optional named heights (an architect's T.O. plate). Things are not tied to them unless you draw on one. Page Up / Page Down moves a free grid up or down one step." }
             for l in levels.iter() {
                 {
                     let id = l.id.clone();
@@ -193,7 +216,7 @@ pub fn DrawnPanel(
                             div { class: "dw3-head",
                                 span { strong { "{l.name}" } " · {feet(l.elevation_in)}" }
                                 button { class: if on { "dw-chip on" } else { "dw-chip" },
-                                    title: "Draw on this level: the window's grid sits on its top",
+                                    title: "Draw on this reference plane: the window's grid sits on its top",
                                     onclick: move |_| on_level.call(id.clone()),
                                     if on { "Drawing here" } else { "Draw here" }
                                 }
@@ -210,12 +233,12 @@ pub fn DrawnPanel(
                 span { "Elevation" }
                 ses_ui::EngineerInput { compact: true, placeholder: "0, or 9'-1 1/8\"", text: elevation(), on_text: move |t: String| elevation.set(t) }
             }
-            button { class: "dw-chip", disabled: action.busy(), onclick: add, "+ Add level" }
+            button { class: "dw-chip", disabled: action.busy(), onclick: add, "+ Add reference plane" }
             {action.error()}
 
             h4 { "Draw" }
             p { class: "dw3-note",
-                "Pick a level (Draw here) and a system, then click in the window. Walls: click each corner, click the last one again (or Enter) to finish. Floors: click the corners and close the outline."
+                "Pick a system, then click in the window: on the face of anything drawn, or on the grid anywhere (Page Up / Page Down raise or lower it). Walls: click each corner, click the last one again (or Enter) to finish. Floors: click the corners and close the outline."
             }
             for p in systems {
                 {
@@ -229,7 +252,7 @@ pub fn DrawnPanel(
                             div { class: "dw3-head",
                                 strong { "{p.name}" }
                                 button { class: "dw-chip",
-                                    title: "Draw it by {how} on a level",
+                                    title: "Draw it by {how} on a face or the grid",
                                     onclick: move |_| on_tool.call((id.clone(), outline)),
                                     if on { "Drawing…" } else { "Draw" }
                                 }

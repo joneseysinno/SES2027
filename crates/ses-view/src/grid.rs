@@ -131,6 +131,17 @@ impl Grid {
         self.plane = plane;
     }
 
+    /// Move the work plane along its own normal by `by` (PageUp/PageDown).
+    /// It is free afterwards: no longer hooked to a face, and it stays put
+    /// when something is picked, so things drawn on it are placed by their
+    /// distance off what they are relative to, not by where it is (ADR 0099).
+    pub fn raise(&mut self, by: Length) {
+        let n = self.plane.normal();
+        self.plane.zero = self.plane.zero + LVec3::from_q(n * by.quanta() as f64);
+        self.plane.reference = None;
+        self.mode = ZeroMode::Pinned;
+    }
+
     /// The cursor on the plane, or `None` when the ray runs parallel to it
     /// or meets it behind the camera.
     pub fn hit(&self, cam: &Camera, px: (f64, f64)) -> Option<PlanePoint> {

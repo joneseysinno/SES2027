@@ -284,6 +284,10 @@ kind model
   is thing
   face top
   face bottom
+  face left
+  face right
+  face front
+  face back
 
 # A level of a drawn model: a thin datum whose top face is at its
 # elevation. Walls and floors are drawn on that face.
@@ -293,6 +297,10 @@ kind level
   is thing
   face top
   face bottom
+  face left
+  face right
+  face front
+  face back
 
 # What was read off a drawing set (ADR 0051): it holds the floors, walls,
 # openings and footings a person confirmed, each placed by dimensions from
@@ -306,6 +314,12 @@ kind system/beam
   name Beam system
   level system
   is thing
+  face top
+  face bottom
+  face left
+  face right
+  face front
+  face back
 
 kind system/post-line
   name Post line

@@ -152,6 +152,153 @@ pub fn on_level(
         .collect())
 }
 
+/// A level read from the drawing (ADR 0099).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Top {
+    /// Above where the model starts (its datum).
+    pub elevation: Length,
+    pub name: String,
+    pub things: Vec<ThingId>,
+}
+
+/// The levels of a drawn model, read from what is drawn: the heights
+/// where things' tops line up (within 1/16"), lowest first. Levels are
+/// not stored; move what is drawn and they move with it. The model, its
+/// pinned reference planes and things inside other things are left out.
+pub fn tops(sub: &Model, solved: &ses_system::Solved, model: &ThingId) -> Vec<Top> {
+    let datum = sub
+        .index(model)
+        .and_then(|i| Some(solved.poses.get(i)?.pos[2] + solved.bodies.get(i)?.sizes()[2].quanta()))
+        .unwrap_or(0);
+    let mut at: Vec<(i64, &Thing)> = Vec::new();
+    for (i, t) in sub.things.iter().enumerate() {
+        if &t.id == model || t.kind.as_str() == LEVEL || t.parent.as_ref() != Some(model) {
+            continue;
+        }
+        let (Some(pose), Some(body)) = (solved.poses.get(i), solved.bodies.get(i)) else {
+            continue;
+        };
+        let s = body.sizes().map(|l| l.quanta() as f64);
+        let (_, hi) = world_box(pose, [0.0; 3], s);
+        at.push((hi[2].round() as i64 - datum, t));
+    }
+    at.sort_by_key(|(z, _)| *z);
+    let tol = level_thickness().quanta();
+    let mut out: Vec<(i64, Vec<&Thing>)> = Vec::new();
+    for (z, t) in at {
+        match out.last_mut() {
+            Some((z0, ts)) if z - *z0 <= tol => ts.push(t),
+            _ => out.push((z, vec![t])),
+        }
+    }
+    out.into_iter()
+        .map(|(z, ts)| {
+            let mut names: Vec<(String, usize)> = Vec::new();
+            for t in &ts {
+                match names.iter_mut().find(|(n, _)| *n == t.name) {
+                    Some((_, c)) => *c += 1,
+                    None => names.push((t.name.clone(), 1)),
+                }
+            }
+            let what = names
+                .iter()
+                .map(|(n, c)| {
+                    if *c > 1 {
+                        format!("{n} ({c})")
+                    } else {
+                        n.clone()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            Top {
+                elevation: Length::from_quanta(z),
+                name: format!("Top of {what}"),
+                things: ts.iter().map(|t| t.id.clone()).collect(),
+            }
+        })
+        .collect()
+}
+
+/// Face `face` of a thing (body `body`, posed at `pose`) as a pose of its
+/// own: at the face's corner, its first two columns the face's two
+/// directions, its third the outward normal. A thing placed on the face
+/// sits at `at` in that frame (ADR 0099).
+pub fn face_pose(pose: &ses_system::Pose, body: &Body, face: &str) -> Option<ses_system::Pose> {
+    let f = ses_system::face_frame(body, face)?;
+    let world = |v: [i64; 3]| -> [i64; 3] {
+        [0, 1, 2].map(|i| pose.rot[0][i] * v[0] + pose.rot[1][i] * v[1] + pose.rot[2][i] * v[2])
+    };
+    Some(ses_system::Pose {
+        rot: [world(f.u), world(f.v), world(f.n)],
+        pos: pose.apply(f.corner),
+    })
+}
+
+/// Where points drawn on the window's plane land on a thing (ADR 0099):
+/// the face of `body` (posed at `pose`) the plane is square to, how far
+/// off that face the plane is along its outward normal, and the points
+/// from the face's corner. `snapped`: the plane was a face of the thing
+/// itself, so it must lie on that face (within 1/16"); otherwise it is a
+/// work plane anywhere, placed by its distance off the thing.
+pub fn on_face(
+    pose: &ses_system::Pose,
+    body: &Body,
+    plane: &ses_view::DrawPlane,
+    pts: &[[Length; 2]],
+    snapped: bool,
+) -> Result<(String, Length, Vec<[Length; 2]>), String> {
+    let rot = |v: [i64; 3]| -> [f64; 3] {
+        let c = |k: usize| pose.rot[k].map(|x| x as f64);
+        let (c0, c1, c2) = (c(0), c(1), c(2));
+        [0, 1, 2].map(|i| c0[i] * v[0] as f64 + c1[i] * v[1] as f64 + c2[i] * v[2] as f64)
+    };
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let (u, v) = (plane.u, plane.v);
+    let n = [
+        u[1] * v[2] - u[2] * v[1],
+        u[2] * v[0] - u[0] * v[2],
+        u[0] * v[1] - u[1] * v[0],
+    ];
+    let z = plane.zero;
+    let zero = [z.x.quanta(), z.y.quanta(), z.z.quanta()].map(|q| q as f64);
+    let tol = level_thickness().quanta() as f64;
+    for name in ["top", "bottom", "front", "back", "left", "right"] {
+        let Some(f) = ses_system::face_frame(body, name) else {
+            continue;
+        };
+        let fn_ = rot(f.n);
+        if dot(n, fn_) < 0.999 {
+            continue;
+        }
+        let corner = pose.apply(f.corner).map(|q| q as f64);
+        let d = [0, 1, 2].map(|k| zero[k] - corner[k]);
+        let gap = dot(d, fn_);
+        if snapped && gap.abs() > tol {
+            continue;
+        }
+        let (fu, fv) = (rot(f.u), rot(f.v));
+        let out = pts
+            .iter()
+            .map(|p| {
+                let (a, b) = (p[0].quanta() as f64, p[1].quanta() as f64);
+                let w = [0, 1, 2].map(|k| d[k] + u[k] * a + v[k] * b);
+                [
+                    Length::from_quanta(dot(w, fu).round() as i64),
+                    Length::from_quanta(dot(w, fv).round() as i64),
+                ]
+            })
+            .collect();
+        let gap = if snapped { 0 } else { gap.round() as i64 };
+        return Ok((name.to_string(), Length::from_quanta(gap), out));
+    }
+    Err(if snapped {
+        "Draw on a flat face of it".into()
+    } else {
+        "Draw on a plane square to the model for now".into()
+    })
+}
+
 /// Where a port of a drawn thing is, in the model's frame: one or more
 /// flat boxes (min and max corners, quanta), one per face the port's `at`
 /// names (ADR 0089). `top`, `bottom` (or `underside`), `start` and `end`
