@@ -96,6 +96,78 @@ kind port/post-base
   is port/bearing
   is port/uplift
 
+# Material-specific ports (ADR 0097): a detail made for wood meeting wood
+# is not offered where wood meets concrete.
+
+kind port/wood-top
+  name Top of a wood wall
+  level part
+  is port/support-top
+
+kind port/wood-bottom
+  name Bottom of a wood wall
+  level part
+  is port/support-bottom
+
+kind port/wood-face
+  name Face of a wood wall
+  level part
+  is port/ledger-line
+
+kind port/wood-edge
+  name Edge of a wood floor or roof
+  level part
+  is port/plane-edge
+
+kind port/plane-top
+  name Top of a horizontal plane
+  level part
+  is port/bearing
+
+kind port/concrete-top
+  name Top of a concrete wall
+  level part
+  is port/support-top
+
+kind port/concrete-base
+  name Base of a concrete wall
+  level part
+  is port/support-bottom
+
+kind port/concrete-face
+  name Face of a concrete wall
+  level part
+  is port/ledger-line
+
+kind port/slab-edge
+  name Edge of a concrete slab
+  level part
+  is port/plane-edge
+
+kind port/member-top
+  name Top of a member (what bears on it)
+  level part
+  is port/bearing
+
+kind port/member-end
+  name End of a member (in a pocket)
+  level part
+  is port/bearing
+
+kind port/deck-ledger
+  name Ledger side of a deck
+  level part
+  is port/bearing
+  is port/out-of-plane
+
+# The faces of pieces inside an assembly (sheathing on a joist, a rim on
+# a joist's end). Systems never have these, so the small connections
+# between pieces are not offered where systems meet.
+kind port/part
+  name Face of a piece inside an assembly
+  level part
+  is port
+
 kind connection
   name Connection
   level assembly
@@ -153,5 +225,10 @@ kind hardware/post-cap
 
 kind hardware/post-base
   name Post base
+  level element
+  is hardware
+
+kind hardware/strap
+  name Strap or tie
   level element
   is hardware

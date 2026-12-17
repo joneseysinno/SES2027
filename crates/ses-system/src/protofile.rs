@@ -159,6 +159,7 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                     flat: false,
                     at: String::new(),
                     length: String::new(),
+                    section: String::new(),
                 });
                 last = Last::Gen;
             }
@@ -177,10 +178,24 @@ pub fn parse_protos(text: &str) -> Result<Vec<Prototype>, String> {
                             "line {at}: at takes up, across or along and a value"
                         ));
                     }
-                    g.at = rest.to_string();
+                    if g.at.is_empty() {
+                        g.at = rest.to_string();
+                    } else {
+                        g.at = format!("{}; {rest}", g.at);
+                    }
                 } else {
                     g.length = rest.to_string();
                 }
+            }
+            "section" if last == Last::Gen => {
+                let g = p.gens.last_mut().expect("a generator");
+                if rest
+                    .split_once(" by ")
+                    .is_none_or(|(a, b)| a.trim().is_empty() || b.trim().is_empty())
+                {
+                    return Err(format!("line {at}: section takes <width> by <depth>"));
+                }
+                g.section = rest.to_string();
             }
             "makes" | "size" | "runs" if last == Last::Gen => {
                 let g = p.gens.last_mut().expect("a generator");

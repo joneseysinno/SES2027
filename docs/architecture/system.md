@@ -341,6 +341,7 @@ finds each covers (`scan::notes`).
 | Undo / redo drawn edits | `Store::snapshot` / `Store::restore` (ses-system-store), `DraftService::journaled` / `undo` / `redo` (suite-draft `server::undo`); `POST /drawn/{undo,redo}` (ADR 0094) |
 | Drag handles on drawn things | `drawn::handles` (suite-draft), `ses_view::handles` + `Made::Handle` / `Made::Undo`, `set_handles` (ses-wgpu-web); `POST /drawn/things/{thing}/handle` (ADR 0095) |
 | Propose a drawing set into the drawn model | `scan::propose` (plan), `server::propose` (`propose_scan`, `check_proposed`, `drawn_underlay`, prototype learner), `scan.drawn` edge; `POST /drawn/propose`, `/drawn/things/{thing}/check`, `GET /drawn/underlay`; `ses_view::underlay` (ADR 0096) |
+| More systems and details | `kinds/building.protos` (ICF wall, footing, beams, slab, deck, 12 details), `kinds/framing.protos` (old details), port kinds in `kinds/connections.kind`; generator `at` per axis, `section`, `host_*` sizes; `drawn::ANY_CONTACT` (ADR 0097) |
 | The members a prototype makes | `ses_system::generate` (in the host's frame; give it the features and a size lookup) |
 | Join things | `protos::connect` (a `conn.joins` hyperedge and the connection's own thing); `protos::connections_at` |
 

@@ -13,7 +13,11 @@
 #
 # A generator may say `flat` (the section lies on its wide face), `at
 # <axis> <value>` (where the first member starts) and `length <value>`
-# (each member's own length) (ADR 0086).
+# (each member's own length) (ADR 0086). Since ADR 0097 it may say `at`
+# once per axis, give its own `section <width> by <depth>`, and its
+# formulas may use the host's sizes: host_length, host_width,
+# host_height. A port whose `at` ends `(any contact)` meets whatever
+# touches it, however small.
 
 # ---- inner connections, used inside details -------------------------
 
@@ -64,14 +68,18 @@ proto wall/wood-2x6-16
   param sheathing 7/16" OSB
   param edge_nailing 8d @ 6"
   param field_nailing 8d @ 12"
-  port top port/support-top at top
+  port top port/wood-top at top
     carries force shear
-  port bottom port/support-bottom at bottom
+  port bottom port/wood-bottom at bottom
     carries force shear uplift
   port start port/support-end at start
     carries uplift
   port end port/support-end at end
     carries uplift
+  port face_in port/wood-face at front
+    carries force
+  port face_out port/wood-face at back
+    carries force
   gen studs $stud member/column/stud
     makes repeat along path every spacing
     size stud
@@ -144,10 +152,12 @@ proto floor/wood-diaphragm
   param joist 11 7/8" TJI 210
   param spacing 16"
   param depth 12 19/32"
-  port edge port/plane-edge at each edge
+  port edge port/wood-edge at each edge
     carries shear
   port bearing port/plane-bearing at underside
     carries force
+  port top port/plane-top at top
+    carries force shear
   gen joists $joist member/beam/joist
     makes repeat along span every spacing
     size joist
@@ -162,6 +172,290 @@ proto floor/wood-diaphragm
     checked-by wood_diaphragm
   note Floor sheathing: 23/32" plywood, glued and nailed, 10d common @ 6" o.c. at panel edges, 12" o.c. in the field.
 
+# ---- more systems (ADR 0097) ----------------------------------------------
+
+proto wall/icf-6
+  name Wall, 6" ICF (special reinforced concrete)
+  kind wall
+  level system
+  draw-by path
+  source Office default: 6" ICF core, f'c 2500 psi, #4 @ 16" each way (ADR 0041)
+  param height 9'-1 1/8"
+  param core 6"
+  param foam 2 5/8"
+  param thickness = core + 2 * foam
+  param fc 2500 psi
+  param bar #4
+  param vertical_spacing 16"
+  param horizontal_spacing 16"
+  port top port/concrete-top at top
+    carries force shear
+  port base port/concrete-base at bottom
+    carries force shear uplift
+  port start port/support-end at start
+    carries uplift
+  port end port/support-end at end
+    carries uplift
+  port face_in port/concrete-face at front
+    carries force
+  port face_out port/concrete-face at back
+    carries force
+  gen core $core plate/core
+    makes run along path
+    size concrete core
+    section core by height
+    at across foam
+  gen foam_in $form covering/form
+    makes run along path
+    size EPS form
+    section foam by height
+  gen foam_out $form covering/form
+    makes run along path
+    size EPS form
+    section foam by height
+    at across foam + core
+  gen verticals $bar member/bar
+    makes repeat along path every vertical_spacing
+    runs up
+    size bar
+    at along 8
+    at across foam + core / 2 - 0.25
+  gen horizontals $bar member/bar
+    makes repeat along up every horizontal_spacing
+    runs along
+    size bar
+    at up 8
+    at across foam + core / 2 + 0.25
+  gen lintels $lintel member/beam/lintel
+    makes at each opening
+    runs along
+  role $core plate/core
+  role $form covering/form
+  role $bar member/bar
+  role $lintel member/beam/lintel
+    checked-by concrete.beam
+    feed /span_ft span
+  role $wall wall
+    checked-by concrete.special_shearwall
+  note Concrete: f'c = 2500 psi minimum at 28 days (office minimum).
+  note Reinforcing: ASTM A615 Grade 60. #4 @ 16" o.c. each way, centred in the core, unless noted.
+  note Boundary elements only where ACI 318-19 18.10.6 calls for them (the wall's check says).
+
+proto footing/strip-20x10
+  name Footing, continuous 20" x 10"
+  kind support/footing
+  level system
+  draw-by path
+  source Office default
+  param height 10"
+  param thickness 20"
+  param fc 2500 psi
+  param bar #4
+  param cover 3"
+  port top port/foundation-top at top
+    carries force shear uplift
+  gen bar_a $bar member/bar
+    makes run along path
+    size bar
+    at across cover
+    at up cover
+  gen bar_b $bar member/bar
+    makes run along path
+    size bar
+    at across thickness - cover - 0.5
+    at up cover
+  role $bar member/bar
+  role $footing support/footing
+    checked-by foundation
+    feed /loads flow.force
+  note Footings bear on undisturbed soil or engineered fill, below frost depth.
+
+proto footing/strip-24x12
+  name Footing, continuous 24" x 12"
+  from footing/strip-20x10
+  source Office variation
+  param height 12"
+  param thickness 24"
+
+proto beam/lvl-2-1.75x11.875
+  name Beam, (2) 1 3/4" x 11 7/8" LVL
+  kind system/beam
+  level system
+  draw-by path
+  source Office default (Weyerhaeuser 2.0E LVL in the wood library)
+  param member (2) 1 3/4" x 11 7/8" 2.0E LVL
+  param height 11 7/8"
+  param thickness 3 1/2"
+  port top port/member-top at top
+    carries force
+  port seat port/member-seat at bottom (any contact)
+    carries force
+  port end_a port/member-end at start (any contact)
+    carries force
+  port end_b port/member-end at end (any contact)
+    carries force
+  port side_a port/member-side at front
+    carries force
+  port side_b port/member-side at back
+    carries force
+  gen beam $beam member/beam
+    makes run along path
+    size member
+  role $beam member/beam
+    checked-by wood.beam
+    feed /opening_ft span
+  note Engineered lumber: install per the maker's guide; plies nailed or bolted per the maker.
+
+proto beam/glulam-5.125x12
+  name Beam, 5 1/8" x 12" glulam
+  from beam/lvl-2-1.75x11.875
+  source Office variation
+  param member 5 1/8" x 12" GLB 24F-V4
+  param height 12"
+  param thickness 5 1/8"
+
+proto beam/sawn-4x12
+  name Beam, 4x12 sawn
+  from beam/lvl-2-1.75x11.875
+  source Office variation
+  param member 4x12 DF-L No. 1
+  param height 11 1/4"
+  param thickness 3 1/2"
+
+proto floor/concrete-slab-6
+  name Floor, 6" concrete slab (diaphragm)
+  kind floor
+  level system
+  draw-by polygon
+  source Office default: f'c 2500 psi, #4 @ 12" each way at mid-depth
+  param depth 6"
+  param fc 2500 psi
+  param bar #4
+  param spacing 12"
+  param chord #5
+  port edge port/slab-edge at each edge
+    carries shear
+  port bearing port/plane-bearing at underside
+    carries force
+  port top port/plane-top at top
+    carries force shear
+  gen slab $slab plate/slab
+    makes run along outline
+    size concrete
+    section host_width by depth
+  gen bars_x $bar member/bar
+    makes repeat along across every spacing
+    runs along
+    size bar
+    at across 3
+    at up depth / 2 - 0.25
+  gen bars_y $bar member/bar
+    makes repeat along along every spacing
+    runs across
+    size bar
+    at along 3
+    at up depth / 2 + 0.25
+  gen chord_front $chord member/bar
+    makes run along along
+    size chord
+    at across 1.5
+    at up depth / 2
+  gen chord_back $chord member/bar
+    makes run along along
+    size chord
+    at across host_width - 2.125
+    at up depth / 2
+  role $slab plate/slab
+  role $bar member/bar
+  role $chord member/bar
+  role $floor floor
+  note Slab: f'c = 2500 psi minimum, #4 @ 12" o.c. each way at mid-depth, (1) #5 chord bar continuous at each edge, lap 30" min.
+  note The concrete diaphragm's check comes with Phase 5; until then the engineer checks it by hand.
+
+proto deck/wood-2x10-16
+  name Deck, 2x10 @ 16" on a dropped beam and 6x6 posts
+  kind floor/deck
+  level system
+  draw-by polygon
+  source Office default (IRC R507 shapes; sizes checked by the engineer)
+  param joist 2x10 DF-L No. 2 (treated)
+  param spacing 16"
+  param depth 9 1/4"
+  param ledger 2x10 DF-L No. 2 (treated)
+  param beam (3) 2x10 DF-L No. 2 (treated)
+  param beam_depth 9 1/4"
+  param cantilever 2'-0"
+  param post 6x6 DF-L No. 2 (treated)
+  param post_spacing 8'-0"
+  param elevation 8'-0"
+  param footing 18" round
+  param footing_depth 12"
+  param decking 5/4x6 treated or composite decking
+  port ledger port/deck-ledger at front
+    carries force
+  gen ledger $ledger member/beam/ledger
+    makes run along along
+    size ledger
+  gen joists $joist member/beam/joist
+    makes repeat along along every spacing
+    runs across
+    size joist
+    at across 1.5
+    length host_width - 3
+  gen rim $rim member/beam/rim
+    makes run along along
+    size joist
+    at across host_width - 1.5
+  gen beam $beam member/beam
+    makes run along along
+    size beam
+    at across host_width - cantilever - 2.25
+    at up -beam_depth
+  gen posts $post member/column/post
+    makes repeat along along every post_spacing
+    runs up
+    size post
+    at across host_width - cantilever - 2.75
+    at up depth - elevation
+    length elevation - depth - beam_depth
+  gen footings $footing support/footing
+    makes repeat along along every post_spacing
+    runs up
+    size footing
+    at along -6.25
+    at across host_width - cantilever - 9
+    at up depth - elevation - footing_depth
+    length footing_depth
+  use $joist_hangers connection/framing/hanger-face-mount
+    end $a $joist
+    end $b $ledger
+  use $joists_on_beam connection/joist-on-beam
+    end $joists $joist
+    end $beam $beam
+  use $post_caps connection/post-cap
+    end $post $post
+    end $beam $beam
+  use $post_bases connection/post-base
+    end $post $post
+    end $footing $footing
+  role $ledger member/beam/ledger
+  role $joist member/beam/joist
+    checked-by floor_joist
+  role $rim member/beam/rim
+  role $beam member/beam
+    checked-by wood.beam
+    feed /opening_ft span
+  role $post member/column/post
+    checked-by wood.column
+    feed /loads flow.force
+    feed /height_ft size.z
+  role $footing support/footing
+    checked-by foundation
+    feed /loads flow.force
+  role $deck floor/deck
+  note Deck framing: preservative treated DF-L No. 2 (or better), hot-dip galvanized or stainless fasteners and connectors.
+  note "elevation" is the top of the joists above the top of the footings.
+
 # ---- details (connections between systems) -----------------------------
 
 proto connection/floor-to-wall-top
@@ -174,8 +468,8 @@ proto connection/floor-to-wall-top
   param clip A35
   param clip_spacing 16"
   param edge_nailing 10d @ 6"
-  joins $floor port/plane-edge
-  joins $wall port/support-top
+  joins $floor port/wood-edge
+  joins $wall port/wood-top
   gen blocks $blocking member/blocking
     makes at each bay
     size blocking
@@ -199,3 +493,305 @@ proto connection/floor-to-wall-top-ltp4
   from connection/floor-to-wall-top
   source Office variation
   param clip LTP4
+
+# ---- more details (ADR 0097) ------------------------------------------------
+# Each joins two ports by kind; the drafting window offers it wherever two
+# drawn things meet at ports of those kinds. Checks for the details that
+# have none yet come with Phase 5; until then the engineer checks them.
+
+proto connection/anchors
+  name Anchors (a row of bolts or screws)
+  kind connection/fastening
+  level element
+  source Office standard
+  param fastener 5/8" anchor bolt, 7" embedment
+  param spacing 48"
+  joins $a port
+  joins $b port
+  gen bolts $bolt fastener/bolt
+    makes repeat along line every spacing
+    size fastener
+  role $bolt fastener/bolt
+
+proto connection/straps
+  name Straps or ties (a row)
+  kind connection/hardware
+  level element
+  source Maker's catalog (product picked on the detail)
+  param product PA51
+  param spacing 48"
+  joins $a port
+  joins $b port
+  gen straps $strap hardware/strap
+    makes repeat along line every spacing
+    size product
+  role $strap hardware/strap
+
+proto connection/floor-to-icf-ledger
+  name Wood floor to ICF wall, ledger + anchors + straps
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param ledger 2x12 DF-L No. 2 (treated)
+  param anchor 5/8" A307 bolt through the core, 7" embedment
+  param anchor_spacing 24"
+  param tie PA51 embedded strap to blocking
+  param tie_spacing 48"
+  joins $floor port/wood-edge
+  joins $wall port/concrete-face
+  gen ledger $ledger member/beam/ledger
+    makes run along line
+    size ledger
+  use $ledger_to_wall connection/anchors
+    set fastener from anchor
+    set spacing from anchor_spacing
+    end $a $ledger
+    end $b $wall
+  use $skin_to_ledger connection/nailing
+    set fastener 10d common
+    set spacing 6"
+    end $a $floor
+    end $b $ledger
+  use $wall_ties connection/straps
+    set product from tie
+    set spacing from tie_spacing
+    end $a $floor
+    end $b $wall
+  role $ledger member/beam/ledger
+  role $joint connection
+  note Ledger bolts staggered top and bottom; straps tie the wall to the floor out of plane (ASCE 7 12.11), engineer to confirm.
+
+proto connection/floor-on-icf-top
+  name Wood floor on ICF wall top, sill + anchor bolts
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param sill 2x8 DF-L No. 2 (treated)
+  param anchor 5/8" anchor bolt, 7" embedment
+  param anchor_spacing 32"
+  param clip A35
+  param clip_spacing 16"
+  joins $floor port/wood-edge
+  joins $wall port/concrete-top
+  gen sill $sill member/plate
+    makes run along line
+    size sill
+    flat
+  use $sill_to_wall connection/anchors
+    set fastener from anchor
+    set spacing from anchor_spacing
+    end $a $sill
+    end $b $wall
+  use $floor_to_sill connection/clip
+    set product from clip
+    set spacing from clip_spacing
+    end $a $floor
+    end $b $sill
+  role $sill member/plate
+  role $joint connection
+
+proto connection/wall-on-floor
+  name Wood wall on wood floor, sole plate nailing
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param nailing 16d common
+  param spacing 6"
+  joins $wall port/wood-bottom
+  joins $floor port/plane-top
+  use $sole_to_floor connection/nailing
+    set fastener from nailing
+    set spacing from spacing
+    end $a $wall
+    end $b $floor
+  role $joint connection
+  note Sole plate nailed through the sheathing into the rim or blocking below.
+
+proto connection/wall-on-footing
+  name Wood wall on footing, sill anchorage
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail (IRC R403.1.6 shapes; spacing per the shear wall check)
+  param sill 2x6 DF-L No. 2 (treated)
+  param anchor 5/8" anchor bolt, 7" embedment, 3"x3"x0.229" washer
+  param anchor_spacing 48"
+  joins $wall port/wood-bottom
+  joins $footing port/foundation-top
+  gen sill $sill member/plate
+    makes run along line
+    size sill
+    flat
+  use $sill_to_footing connection/anchors
+    set fastener from anchor
+    set spacing from anchor_spacing
+    end $a $sill
+    end $b $footing
+  role $sill member/plate
+  role $joint connection
+
+proto connection/wall-on-footing-holdowns
+  name Wood shear wall on footing, sill anchorage + hold-downs
+  from connection/wall-on-footing
+  source Office variation
+  param holdown HDU5-SDS2.5 with SSTB anchor
+  gen holdown_a $holdown hardware/hold-down
+    makes once
+    size holdown
+    at along 3
+  gen holdown_b $holdown hardware/hold-down
+    makes once
+    size holdown
+    at along host_length - 6
+  role $holdown hardware/hold-down
+  note Hold-downs at each end of the shear wall, sized from its check.
+
+proto connection/post-cap
+  name Beam on post, post cap
+  kind connection/hardware
+  level element
+  source Maker's catalog
+  param product BC6
+  joins $post port/post-top
+  joins $beam port/member-seat
+  gen cap $cap hardware/post-cap
+    makes once
+    size product
+  role $cap hardware/post-cap
+
+proto connection/post-base
+  name Post on footing, post base
+  kind connection/hardware
+  level element
+  source Maker's catalog
+  param product ABU66Z
+  joins $post port/post-base
+  joins $footing port/foundation-top
+  gen base $base hardware/post-base
+    makes once
+    size product
+  role $base hardware/post-base
+
+proto connection/joist-on-beam
+  name Joists on a beam, clips
+  kind connection/hardware
+  level element
+  source Maker's catalog
+  param product H2.5A
+  param spacing 16"
+  joins $joists port/plane-bearing
+  joins $beam port/member-top
+  gen clips $clip hardware/clip
+    makes repeat along line every spacing
+    size product
+  role $clip hardware/clip
+
+proto connection/deck-ledger
+  name Deck ledger to house wall, lag screws
+  kind connection
+  level assembly
+  draw-by ports
+  source IRC R507.9.1 shapes; spacing per IRC Table R507.9.1.3(1), engineer to confirm
+  param fastener 1/2" lag screws, staggered
+  param spacing 16"
+  param flashing Z-flashing over the ledger
+  joins $deck port/deck-ledger
+  joins $wall port/wood-face
+  use $ledger_to_rim connection/anchors
+    set fastener from fastener
+    set spacing from spacing
+    end $a $deck
+    end $b $wall
+  role $joint connection
+  note Ledger to the house rim, never to brick veneer or through siding; flash over the ledger.
+
+proto connection/deck-ledger-lateral
+  name Deck ledger to house wall, lag screws + lateral ties
+  from connection/deck-ledger
+  source IRC R507.9.2 (two 750 lb hold-downs within 24" of the deck's ends)
+  param tie DTT2Z
+  gen tie_a $tie hardware/hold-down
+    makes once
+    size tie
+    at along 12
+  gen tie_b $tie hardware/hold-down
+    makes once
+    size tie
+    at along host_length - 14
+  role $tie hardware/hold-down
+
+proto connection/beam-on-wood-wall
+  name Beam on wood wall, bearing studs
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param bearing_studs (2) 2x6 DF-L No. 2
+  param strap LSTA24
+  joins $beam port/member-seat
+  joins $wall port/wood-top
+  gen jacks $jack member/column/post
+    makes once
+    size bearing_studs
+    runs up
+  role $jack member/column/post
+    checked-by wood.column
+    feed /loads flow.force
+  role $joint connection
+  note Bearing studs under the beam down to the foundation; strap the beam to the top plates.
+
+proto connection/beam-pocket-icf
+  name Beam in an ICF wall pocket
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param bearing 3" minimum
+  param gap 1/2" air space at sides and end
+  param plate 1/4" steel bearing plate, 2 5/8" wide, set in grout
+  joins $beam port/member-end
+  joins $wall port/concrete-face
+  role $joint connection
+  note Beam end treated or wrapped in the pocket; keep the air space around it. Bearing check comes with Phase 5.
+
+proto connection/slab-on-icf
+  name Concrete slab on ICF wall, dowels
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param dowel #4
+  param spacing 16"
+  param embed 24" lap into the slab
+  joins $slab port/slab-edge
+  joins $wall port/concrete-top
+  gen dowels $dowel member/bar
+    makes repeat along line every spacing
+    runs up
+    size dowel
+  role $dowel member/bar
+  role $joint connection
+  note Dowels match the wall's verticals; shear friction check comes with Phase 5.
+
+proto connection/icf-on-footing
+  name ICF wall on footing, dowels
+  kind connection
+  level assembly
+  draw-by ports
+  source Office standard detail
+  param dowel #4
+  param spacing 16"
+  param lap 24"
+  param hook standard 90 degree hook in the footing
+  joins $wall port/concrete-base
+  joins $footing port/foundation-top
+  gen dowels $dowel member/bar
+    makes repeat along line every spacing
+    runs up
+    size dowel
+  role $dowel member/bar
+  role $joint connection
+  note Dowels match the wall's verticals and lap them 24" (#4).

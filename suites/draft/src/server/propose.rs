@@ -33,17 +33,21 @@ fn bad(m: impl Into<String>) -> SesError {
 impl DraftService {
     /// What the library can make a find into.
     fn candidates(&self) -> SesResult<Vec<Candidate>> {
+        let all = ses_system_store::protos::load_protos(self.graph.as_ref())?;
+        // A thickness may be a formula (`= core + 2 * foam`): worked out.
+        let thickness = |id: &str| -> Option<f64> {
+            let r = all.resolve(&ses_system::ProtoRef::new(id)).ok()?;
+            ses_system::values_of(&r, &BTreeMap::new())
+                .into_iter()
+                .find(|v| v.name == "thickness")
+                .and_then(|v| v.number())
+        };
         Ok(self
             .protos()?
             .into_iter()
             .filter(|p| !p.connection && !p.draw_by.is_empty())
             .map(|p| Candidate {
-                thickness_in: p
-                    .values
-                    .iter()
-                    .find(|v| v.name == "thickness")
-                    .and_then(|v| ses_units::parse(&v.text, ses_units::System::Imperial).ok())
-                    .map(|l| l.to_in_f64()),
+                thickness_in: thickness(&p.id),
                 variation: p.from.is_some(),
                 proto: p.id,
                 kind: p.kind,

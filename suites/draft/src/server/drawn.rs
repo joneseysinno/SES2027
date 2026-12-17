@@ -242,6 +242,10 @@ impl DraftService {
             };
             faces.push((node, drawn::port_faces(t, pose, &r)));
         }
+        // The details that fit two port kinds, worked out once per pair
+        // of kinds: every port pair asks, and the library is resolved
+        // whole for each answer (ADR 0097).
+        let mut fits: BTreeMap<(String, String), Vec<(ProtoRef, String, String)>> = BTreeMap::new();
         let mut out = Vec::new();
         for (i, (an, af)) in faces.iter().enumerate() {
             let joined = protos::connections_at(graph, *an)?;
@@ -249,11 +253,16 @@ impl DraftService {
                 let mut pair: Vec<(bool, JunctionDto)> = Vec::new();
                 for pa in af {
                     for pb in bf {
-                        let offers = all.connections_for(&kinds, &pa.kind, &pb.kind);
+                        let key = (pa.kind.as_str().to_string(), pb.kind.as_str().to_string());
+                        let offers = fits
+                            .entry(key)
+                            .or_insert_with(|| all.connections_for(&kinds, &pa.kind, &pb.kind))
+                            .clone();
                         if offers.is_empty() {
                             continue;
                         }
-                        let Some(at) = drawn::touching(pa, pb, TOUCH_Q, ALONG_Q) else {
+                        let along = if pa.any || pb.any { 0.0 } else { ALONG_Q };
+                        let Some(at) = drawn::touching(pa, pb, TOUCH_Q, along) else {
                             continue;
                         };
                         // A detail made for these port kinds, not one that
@@ -306,10 +315,14 @@ impl DraftService {
                 // Where two things meet at several ports (a floor's edge and
                 // its underside both on a wall's top), the ports a detail is
                 // made for name the junction; the rest are the same meeting.
+                // Where only the general details fit (a corner, where one
+                // wall's end meets the next one's start and face), the
+                // first pair of ports names it (ADR 0097).
                 let any_specific = pair.iter().any(|(s, _)| *s);
                 out.extend(
                     pair.into_iter()
                         .filter(|(s, _)| *s || !any_specific)
+                        .take(if any_specific { usize::MAX } else { 1 })
                         .map(|(_, j)| j),
                 );
             }
@@ -614,7 +627,12 @@ impl DraftService {
                 parts.push(Piece { thing: id.clone(), label, lo, hi });
             }
         }
-        let meet = drawn::meeting(&faces[0], &faces[1], TOUCH_Q, ALONG_Q)
+        let along = if faces[0].any || faces[1].any {
+            0.0
+        } else {
+            ALONG_Q
+        };
+        let meet = drawn::meeting(&faces[0], &faces[1], TOUCH_Q, along)
             .ok_or_else(|| bad("Those two ports do not meet in the drawn model"))?;
         let plane = Plane::across(&meet);
         let mut shown = section::slice(&plane, &parts, &bodies, 24.0 * qin);

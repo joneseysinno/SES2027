@@ -123,7 +123,11 @@ pub fn axis_of(word: &str) -> Option<usize> {
 /// The most members one generator makes before it stops and flags.
 pub const MAX_MEMBERS: usize = 2000;
 
-fn number_of(text: &str, values: &[ValueOf]) -> Result<f64, String> {
+/// The names a generator's formulas may use for the host's own sizes, in
+/// inches, besides the thing's values (ADR 0097): its x, y and z.
+pub const HOST_SIZES: [&str; 3] = ["host_length", "host_width", "host_height"];
+
+fn number_of(text: &str, values: &[ValueOf], host: [Length; 3]) -> Result<f64, String> {
     if let Some(v) = values.iter().find(|v| v.name == text.trim()) {
         return v.number().ok_or_else(|| format!("{text} is not a number"));
     }
@@ -132,10 +136,13 @@ fn number_of(text: &str, values: &[ValueOf]) -> Result<f64, String> {
         Worth::Length(l) => return Ok(l.to_in_f64()),
         _ => {}
     }
-    let env: formula::Env = values
+    let mut env: formula::Env = values
         .iter()
         .filter_map(|v| v.number().map(|n| (v.name.clone(), n)))
         .collect();
+    for (name, size) in HOST_SIZES.iter().zip(host) {
+        env.entry((*name).to_string()).or_insert(size.to_in_f64());
+    }
     formula::eval(text.trim_start_matches('='), &env)
 }
 
@@ -172,7 +179,31 @@ pub fn generate(
             Rule::Run { .. } | Rule::Once => 0,
         });
         let text = size_text(&g.size, values);
-        let (w, d) = match size_of(&text) {
+        let own_section = if g.section.is_empty() {
+            None
+        } else {
+            let (a, b) = g
+                .section
+                .split_once(" by ")
+                .unwrap_or((g.section.as_str(), ""));
+            match (number_of(a, values, sizes), number_of(b, values, sizes)) {
+                (Ok(a), Ok(b)) if a > 0.0 && b > 0.0 => {
+                    Some((Length::from_in_f64(a), Length::from_in_f64(b)))
+                }
+                (Err(e), _) | (_, Err(e)) => {
+                    flags.push(format!("{}: section {e}", g.name));
+                    None
+                }
+                _ => {
+                    flags.push(format!(
+                        "{}: section must be more than zero each way",
+                        g.name
+                    ));
+                    None
+                }
+            }
+        };
+        let (w, d) = match own_section.or_else(|| size_of(&text)) {
             Some(s) => s,
             None => {
                 if !g.size.is_empty() {
@@ -187,9 +218,9 @@ pub fn generate(
         let (w, d) = if g.flat { (d, w) } else { (w, d) };
         // Where the first member starts, off the host's origin.
         let mut start = [Length::ZERO; 3];
-        if !g.at.is_empty() {
-            let (axis, how) = g.at.trim().split_once(' ').unwrap_or((g.at.trim(), ""));
-            match (axis_of(axis), number_of(how, values)) {
+        for one in g.at.split(';').map(str::trim).filter(|a| !a.is_empty()) {
+            let (axis, how) = one.split_once(' ').unwrap_or((one, ""));
+            match (axis_of(axis), number_of(how, values, sizes)) {
                 (Some(ax), Ok(n)) => start[ax] = Length::from_in_f64(n),
                 (None, _) => flags.push(format!("{}: at names no axis", g.name)),
                 (_, Err(e)) => flags.push(format!("{}: at {e}", g.name)),
@@ -198,7 +229,7 @@ pub fn generate(
         let own_length = if g.length.is_empty() {
             None
         } else {
-            match number_of(&g.length, values) {
+            match number_of(&g.length, values, sizes) {
                 Ok(n) if n > 0.0 => Some(Length::from_in_f64(n)),
                 Ok(_) => {
                     flags.push(format!("{}: length must be more than zero", g.name));
@@ -239,7 +270,7 @@ pub fn generate(
             }
             Rule::Repeat { along, every } => {
                 let ax = axis_of(along).unwrap_or(0);
-                let step = match number_of(every, values) {
+                let step = match number_of(every, values, sizes) {
                     Ok(n) if n > 0.0 => Length::from_in_f64(n),
                     Ok(_) => {
                         flags.push(format!("{}: spacing must be more than zero", g.name));
@@ -252,7 +283,11 @@ pub fn generate(
                 };
                 let total = sizes[ax];
                 let thick = if ax == 0 { w } else { d.min(w) };
-                let last = Length::from_quanta((total.quanta() - thick.quanta()).max(0));
+                // A row that starts outside the host (a negative `at`, a
+                // wider piece centred under a narrower one) ends as far
+                // outside its far end (ADR 0097).
+                let over = start[ax].quanta().min(0);
+                let last = Length::from_quanta((total.quanta() - thick.quanta() - over).max(over));
                 let mut k = 0;
                 let mut pos = start[ax];
                 while pos.quanta() < last.quanta() {

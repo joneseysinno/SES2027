@@ -85,6 +85,16 @@ kind member/column/stud
   level element
   is member/column
 
+kind member/beam/ledger
+  name Ledger
+  level element
+  is member/beam
+
+kind member/bar
+  name Reinforcing bar
+  level part
+  is member
+
 kind member/blocking
   name Blocking
   level element
@@ -119,6 +129,16 @@ kind plate/sheathing
 kind plate/ply
   name Ply
   level part
+  is plate
+
+kind plate/core
+  name Concrete core (of a wall)
+  level element
+  is plate
+
+kind plate/slab
+  name Concrete slab
+  level element
   is plate
 
 kind plate/crane-mat
@@ -187,6 +207,11 @@ kind covering/insulation
   name Insulation
   level element
   is covering
+
+kind covering/form
+  name Stay-in-place form (ICF foam)
+  level element
+  is covering/insulation
 
 kind covering/ceiling
   name Ceiling
