@@ -3185,3 +3185,59 @@ fn generic_elements_are_drafted_anywhere_and_what_they_land_on_is_linked() {
     assert_eq!(back.members, 0);
     assert!(back.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", back.links);
 }
+
+/// Building criteria with one floor surface: 15 psf dead, 40 psf live.
+struct OneFloor;
+
+impl ses_ports::BuildingSource for OneFloor {
+    fn building(&self, _: NodeRef) -> ses_ports::SesResult<Option<serde_json::Value>> {
+        Ok(None)
+    }
+    fn surface_loads(&self, _: NodeRef) -> ses_ports::SesResult<Vec<ses_ports::SurfaceLoads>> {
+        Ok(vec![ses_ports::SurfaceLoads { kind: "floor".into(), name: "Main floor".into(), psf: vec![("D".into(), 15.0), ("L".into(), 40.0)] }])
+    }
+}
+
+#[test]
+fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
+    use ses_view::lvec::LVec3;
+    let mut w = world();
+    let (_eng, dft, project) = job(&w);
+    w.draft = DraftService::new(w.graph.clone(), w.project.clone(), w.project.clone()).with_building(Arc::new(OneFloor));
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let draw = |rev: u64, proto: &str, points: Vec<[f64; 2]>, z: f64| {
+        w.draft
+            .draw(&dft, project, DrawRequest { revision: rev, proto: proto.into(), on: String::new(), outline: proto == "generic/floor", points, plane: Some(flat(z)) })
+            .unwrap()
+    };
+    let d = w.draft.drawn_model(&dft, project).unwrap();
+    // Walls A (x -6..0) and B (186..192), 12' long, 9' tall.
+    let d = draw(d.revision, "generic/wall", vec![[0.0, 0.0], [0.0, 144.0]], 0.0);
+    let a = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/wall")).unwrap().id.clone();
+    let d = draw(d.revision, "generic/wall", vec![[192.0, 0.0], [192.0, 144.0]], 0.0);
+    let b = d.things.iter().filter(|t| t.proto.as_deref() == Some("generic/wall")).find(|t| t.id != a).unwrap().id.clone();
+    // A floor on their tops.
+    let d = draw(d.revision, "generic/floor", vec![[-6.0, 0.0], [192.0, 0.0], [192.0, 144.0], [-6.0, 144.0]], 108.0);
+    let floor = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/floor")).unwrap().clone();
+    assert!(floor.links.iter().any(|l| l.word == "Bears on" && l.to == a), "{:?}", floor.links);
+    let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.expect("wall A carries the floor");
+    let plf = |l: &crate::dto::ThingLoadsDto, load: &str| l.lines.iter().filter(|x| x.load == load).filter_map(|x| x.plf).sum::<f64>();
+    // A's tributary: its 3" outside half plus half the 16' to B = 8'-3".
+    assert!((plf(&la, "L") - 40.0 * 99.0 / 12.0).abs() < 1.0, "{la:?}");
+    assert!((plf(&la, "D") - 15.0 * 99.0 / 12.0).abs() < 1.0, "{la:?}");
+    // A column under the middle of the floor takes a share by area and
+    // A's tributary shrinks.
+    let d = draw(d.revision, "generic/column", vec![[96.0, 72.0]], 0.0);
+    let col = d.things.iter().find(|t| t.proto.as_deref() == Some("generic/column")).unwrap().clone();
+    assert!(col.links.iter().any(|l| l.word == "Up to" && l.to == floor.id), "{:?}", col.links);
+    let lc = w.draft.thing_props(&dft, project, &col.id).unwrap().loads.expect("the column carries the floor");
+    let lb: f64 = lc.lines.iter().filter(|x| x.load == "L").filter_map(|x| x.lb).sum();
+    // 8' across (half to each wall) by the floor's 12' = 96 sf.
+    assert!((lb - 40.0 * 96.0).abs() < 20.0, "{lc:?}");
+    let la = w.draft.thing_props(&dft, project, &a).unwrap().loads.unwrap();
+    assert!((plf(&la, "L") - 40.0 * 52.5 / 12.0).abs() < 1.0, "{la:?}");
+    let _ = b;
+}

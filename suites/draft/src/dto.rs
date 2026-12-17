@@ -444,6 +444,34 @@ pub struct ThingPropsDto {
     pub alternatives: Vec<DetailOfferDto>,
     /// Its prototype's family: the chain up, then variations of it.
     pub family: Vec<String>,
+    /// What it carries, read from its links (ADR 0106); `None` for a
+    /// thing nothing bears on and that bears on nothing.
+    #[serde(default)]
+    pub loads: Option<ThingLoadsDto>,
+}
+
+/// Loads on a drawn thing, read from what bears on it (ADR 0106).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ThingLoadsDto {
+    pub span_in: f64,
+    pub length_in: f64,
+    /// Names of what it bears on.
+    pub supports: Vec<String>,
+    pub lines: Vec<LoadLineDto>,
+    /// Totals by load type, pounds.
+    pub totals: Vec<(String, f64)>,
+    pub notes: Vec<String>,
+}
+
+/// One load on a thing: spread (`plf`) or at a place (`lb` at `at_in`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LoadLineDto {
+    pub load: String,
+    pub plf: Option<f64>,
+    pub lb: Option<f64>,
+    pub at_in: Option<f64>,
+    pub from: String,
+    pub why: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

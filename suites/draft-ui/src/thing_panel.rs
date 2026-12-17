@@ -312,6 +312,28 @@ pub fn ThingPanel(
             if p.family.len() > 1 {
                 div { class: "dw3-note", "Family: {p.family.join(\" · \")}" }
             }
+            if let Some(l) = p.loads.as_ref() {
+                div { class: "dw3-head", span { "Loads (from what bears on it)" } }
+                div { class: "dw3-note", "Span {ft(l.span_in)} · length {ft(l.length_in)}" }
+                if !l.supports.is_empty() {
+                    div { class: "dw3-note", "Bears on {l.supports.join(\", \")}" }
+                }
+                for (k, x) in l.lines.iter().enumerate() {
+                    div { key: "{k}", class: "dw3-row", title: "{x.why}",
+                        span { "{x.load}" }
+                        span { {load_text(x)} }
+                        span { class: "dw3-note", "from {x.from}" }
+                    }
+                }
+                if !l.totals.is_empty() {
+                    div { class: "dw3-note",
+                        {format!("In all: {}", l.totals.iter().map(|(k, v)| format!("{k} {v:.0} lb")).collect::<Vec<_>>().join(", "))}
+                    }
+                }
+                for (k, n) in l.notes.iter().enumerate() {
+                    div { key: "n{k}", class: "dw3-note", "{n}" }
+                }
+            }
             button { class: "dw-chip", title: "See and change what it is made of: its parts, patterns, values and how they join",
                 onclick: move |_| show_graph.toggle(), if show_graph() { "Hide graph" } else { "Open graph" } }
             if show_graph() {
@@ -324,5 +346,21 @@ pub fn ThingPanel(
             }
             {action.error()}
         }
+    }
+}
+
+fn ft(inches: f64) -> String {
+    ses_units::Format::default_for(ses_units::System::Imperial).format(ses_units::Length::from_in_f64(inches))
+}
+
+/// One load line: a spread load in plf, or a point load in lb and where.
+fn load_text(x: &suite_draft::dto::LoadLineDto) -> String {
+    match (x.plf, x.lb) {
+        (Some(w), _) => format!("{w:.0} plf"),
+        (None, Some(p)) => match x.at_in {
+            Some(at) => format!("{p:.0} lb at {}", ft(at)),
+            None => format!("{p:.0} lb"),
+        },
+        _ => String::new(),
     }
 }

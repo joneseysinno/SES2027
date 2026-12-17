@@ -11,7 +11,9 @@
 pub mod handles;
 #[cfg(feature = "server")]
 pub mod pdf;
+pub mod loads;
 pub mod section;
+
 pub mod sheet;
 
 use std::collections::BTreeMap;

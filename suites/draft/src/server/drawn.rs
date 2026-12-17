@@ -1110,7 +1110,44 @@ impl DraftService {
             values,
             alternatives,
             family,
+            loads: self.loads_on(project, &saved, thing)?,
         })
+    }
+
+    /// What a drawn thing carries, from its links and the project's
+    /// Building criteria (ADR 0106).
+    pub(crate) fn loads_on(&self, project: NodeRef, saved: &ses_system_store::Saved, thing: &str) -> SesResult<Option<crate::dto::ThingLoadsDto>> {
+        let Some(model) = Self::model_id(saved) else { return Ok(None) };
+        let sub = drawn::sub_model(&saved.model, &model);
+        if sub.index(&ThingId::new(thing)).is_none() {
+            return Ok(None);
+        }
+        let solved = ses_system::solve(&sub, &self.kind_library());
+        let areas: Vec<drawn::loads::Area> = self
+            .building
+            .surface_loads(project)?
+            .into_iter()
+            .map(|a| drawn::loads::Area { kind: a.kind, name: a.name, psf: a.psf })
+            .collect();
+        let l = drawn::loads::loads(&sub, &solved, &areas, &ThingId::new(thing));
+        if l.supports.is_empty() && l.uniform.is_empty() && l.points.is_empty() {
+            return Ok(None);
+        }
+        let name = |id: &ThingId| sub.get(id).map(|t| t.name.clone()).unwrap_or_else(|| id.as_str().to_string());
+        let mut lines: Vec<crate::dto::LoadLineDto> = l
+            .uniform
+            .iter()
+            .map(|u| crate::dto::LoadLineDto { load: u.load.clone(), plf: Some(u.plf), lb: None, at_in: None, from: name(&u.from), why: u.why.clone() })
+            .collect();
+        lines.extend(l.points.iter().map(|q| crate::dto::LoadLineDto { load: q.load.clone(), plf: None, lb: Some(q.lb), at_in: Some(q.at_in), from: name(&q.from), why: q.why.clone() }));
+        Ok(Some(crate::dto::ThingLoadsDto {
+            span_in: l.span_in,
+            length_in: l.length_in,
+            supports: l.supports.iter().map(name).collect(),
+            lines,
+            totals: l.totals().into_iter().collect(),
+            notes: l.notes.clone(),
+        }))
     }
 
     /// Set or clear values on a drawn thing; its body follows.
