@@ -18,7 +18,7 @@ use std::rc::Rc;
 
 use ses_graph3d::GraphModel;
 use ses_units::{Length, System};
-use ses_view::graph3d::{Editor, Light};
+use ses_view::graph3d::{Ask, Editor, Light};
 use ses_view::{Button, Grid, LVec3, Mods, WorkPlane};
 use ses_wgpu::{FrameGpu, FrameInputs, Theme, Window};
 use serde_json::json;
@@ -34,6 +34,7 @@ struct State {
     labels: Option<HtmlElement>,
     spans: Vec<HtmlElement>,
     on_said: Option<js_sys::Function>,
+    on_ask: Option<js_sys::Function>,
     theme: Theme,
     dpr: f64,
     last: Option<f64>,
@@ -112,6 +113,7 @@ pub async fn start_graph3d(canvas_id: String, labels_id: String) -> Result<Graph
         labels: (!labels_id.is_empty()).then(|| element(&labels_id)).flatten(),
         spans: Vec::new(),
         on_said: None,
+        on_ask: None,
         theme: Theme::DARK,
         dpr: ratio,
         last: None,
@@ -218,10 +220,19 @@ impl Graph3dView {
         let s = self.state.clone();
         self.on(t, "keydown", move |e| {
             let e: KeyboardEvent = e.unchecked_into();
-            if e.ctrl_key() || e.meta_key() || e.alt_key() || typing(&e) {
+            if typing(&e) || e.alt_key() {
                 return;
             }
-            let key = if e.shift_key() && e.key() == "Backspace" { "ArrowRight".to_string() } else { e.key() };
+            let ctrl = e.ctrl_key() || e.meta_key();
+            let k = e.key().to_lowercase();
+            let key = match (ctrl, k.as_str()) {
+                (true, "z") if e.shift_key() => "redo".to_string(),
+                (true, "z") => "undo".to_string(),
+                (true, "y") => "redo".to_string(),
+                (true, _) => return,
+                _ if e.shift_key() && e.key() == "Backspace" => "ArrowRight".to_string(),
+                _ => e.key(),
+            };
             if s.borrow_mut().editor.key(&key) {
                 e.prevent_default();
                 queue(&s);
@@ -245,6 +256,7 @@ impl Graph3dView {
         queue(&self.state);
         send_said(&self.state);
     }
+
 }
 
 #[wasm_bindgen]
@@ -263,6 +275,19 @@ impl Graph3dView {
     pub fn on_said(&self, f: js_sys::Function) {
         self.state.borrow_mut().on_said = Some(f);
         send_said_now(&self.state);
+    }
+
+    /// `f(json)` hears what the editor asks for: `{"link":{from,to}}`,
+    /// `{"unlink":{edge,kind,word,ends}}`, `{"undo":true}`, `{"redo":true}`.
+    /// The host asks the owning suite; the next model shows the result.
+    pub fn on_ask(&self, f: js_sys::Function) {
+        self.state.borrow_mut().on_ask = Some(f);
+    }
+
+    /// Ask for model link `link` to be taken away.
+    pub fn unlink(&self, link: u32) {
+        self.state.borrow_mut().editor.unlink(link);
+        self.after();
     }
 
     /// Stand on node `i` (a model index).
@@ -365,6 +390,7 @@ fn said(e: &Editor) -> String {
                 "to": s.to,
                 "title": m.nodes[s.to as usize].title,
                 "word": s.word,
+                "link": s.link,
                 "out": s.out,
                 "hub": s.hub,
             })
@@ -393,15 +419,51 @@ fn said(e: &Editor) -> String {
         "nodes": m.nodes.len(),
         "links": m.links.len(),
         "pinned": !e.pins().is_empty(),
+        "link_tool": e.link_tool,
+        "link_from": e.link_from.map(|i| m.nodes[i as usize].title.clone()),
     })
     .to_string()
 }
 
 fn send_said(s: &Shared) {
+    send_asks(s);
     if !s.borrow_mut().editor.take_said() {
         return;
     }
     send_said_now(s);
+}
+
+/// Hand what the editor asks for to the host, which asks the suites.
+fn send_asks(s: &Shared) {
+    let (asks, f, links) = {
+        let mut st = s.borrow_mut();
+        let asks = st.editor.take_asks();
+        let links: Vec<_> = asks
+            .iter()
+            .map(|a| match a {
+                Ask::Link { from, to } => json!({"link": {"from": from, "to": to}}),
+                Ask::Unlink { link } => {
+                    let k = &st.editor.model.links[*link as usize];
+                    json!({"unlink": {
+                        "edge": k.key,
+                        "kind": k.kind,
+                        "word": k.word,
+                        "ends": k.ends.iter().map(|e| e.key.clone()).collect::<Vec<_>>(),
+                    }})
+                }
+                Ask::Undo => json!({"undo": true}),
+                Ask::Redo => json!({"redo": true}),
+            })
+            .collect();
+        (asks, st.on_ask.clone(), links)
+    };
+    if asks.is_empty() {
+        return;
+    }
+    let Some(f) = f else { return };
+    for j in links {
+        let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&j.to_string()));
+    }
 }
 
 fn send_said_now(s: &Shared) {

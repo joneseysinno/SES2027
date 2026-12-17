@@ -22,10 +22,6 @@ struct State {
     on_made: Option<js_sys::Function>,
     /// Called with each right click (JSON: where, and the node's chain).
     on_context: Option<js_sys::Function>,
-    /// Graph mode: called when a click picks a node or an edge (JSON).
-    on_pick: Option<js_sys::Function>,
-    /// Graph mode: called when a dragged node is let go (JSON).
-    on_moved: Option<js_sys::Function>,
     /// Where the nodes view prints its names (an absolutely placed layer
     /// over the canvas), if the host gave one.
     labels: Option<HtmlElement>,
@@ -120,8 +116,6 @@ pub async fn start(
         pack: None,
         on_made: None,
         on_context: None,
-        on_pick: None,
-        on_moved: None,
         labels: None,
         last_six: None,
         dpr,
@@ -221,7 +215,6 @@ impl DraftWindow {
             }
             send_made(&s);
             send_context(&s);
-            send_graph(&s);
         })?;
         let s = self.state.clone();
         self.on(t, "pointerleave", move |_| {
@@ -402,25 +395,6 @@ impl DraftWindow {
     /// `{"x":..,"y":..,"chain":[{key,label,level,node?,facts?},..]}`: where
     /// (CSS px over the canvas) and the clicked node, then each node it
     /// sits in. `chain` is empty when nothing was under the click.
-    /// Make this window a node editor (ses_view::graph): nodes view on,
-    /// grid off, edges clickable, nodes draggable.
-    pub fn set_graph_mode(&self, on: bool) {
-        self.state.borrow_mut().controls.set_graph(on);
-        queue(&self.state);
-    }
-
-    /// Graph mode: `f(json)` after a click, with `{"node": key | null,
-    /// "link": index | null}`.
-    pub fn on_pick(&self, f: js_sys::Function) {
-        self.state.borrow_mut().on_pick = Some(f);
-    }
-
-    /// Graph mode: `f(json)` when a dragged node is let go, with
-    /// `{"node": key, "by": [x, y, z]}`: how far it moved (inches).
-    pub fn on_moved(&self, f: js_sys::Function) {
-        self.state.borrow_mut().on_moved = Some(f);
-    }
-
     pub fn on_context(&self, f: js_sys::Function) {
         self.state.borrow_mut().on_context = Some(f);
     }
@@ -549,30 +523,6 @@ fn send_made(s: &Shared) {
     }
 }
 
-/// Graph mode: hand the host what a click picked and what was dragged.
-fn send_graph(s: &Shared) {
-    let (graph, pick, moved, on_pick, on_moved) = {
-        let mut st = s.borrow_mut();
-        let c = &mut st.controls;
-        let node = c.picked.and_then(|i| Some(c.scene.as_ref()?.nodes.get(i)?.key.clone()));
-        let pick = serde_json::json!({ "node": node, "link": c.picked_link });
-        let moved = c.take_moved();
-        (c.graph, pick, moved, st.on_pick.clone(), st.on_moved.clone())
-    };
-    if !graph {
-        return;
-    }
-    if let Some(f) = on_pick {
-        let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&pick.to_string()));
-    }
-    if let Some(f) = on_moved {
-        for (key, at) in moved {
-            let json = serde_json::json!({ "node": key, "by": at });
-            let _ = f.call1(&JsValue::NULL, &JsValue::from_str(&json.to_string()));
-        }
-    }
-}
-
 /// Hand the host the last right click, if there was one.
 fn send_context(s: &Shared) {
     let (ctx, f) = {
@@ -664,13 +614,7 @@ fn draw(s: &Shared) {
     let lines: Vec<LineGpu> = {
         let c = &st.controls;
         let mut v: Vec<LineGpu> = Vec::new();
-        if let (Some(scene), true) = (&c.scene, c.graph) {
-            for seg in scene.graph_lines(&shown, c.picked, c.picked_link, &c.camera) {
-                let lit = seg.color == ses_view::graph::LIT;
-                let px = if seg.a == seg.b { 9.0 } else if lit { 3.5 } else { 1.6 };
-                v.push(LineGpu::wide(&seg, &c.camera, px));
-            }
-        } else if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
+        if let (Some(scene), false) = (&c.scene, shown.is_empty()) {
             for seg in scene.node_lines(&shown, c.picked) {
                 let px = if seg.a == seg.b {
                     9.0
@@ -690,33 +634,6 @@ fn draw(s: &Shared) {
     let labels: Option<String> = st.labels.as_ref().map(|_| {
         let c = &st.controls;
         match &c.scene {
-            Some(scene) if c.graph => {
-                let shown = c.graph_shown();
-                let mut html: String = scene
-                    .graph_labels(&c.camera, &shown, c.picked, c.picked_link, c.cursor.and_then(|px| c.node_at(px)))
-                    .iter()
-                    .map(|l| {
-                        let lit = c.picked == Some(l.node);
-                        format!(
-                            r#"<span class="lv-{:?}{}" style="left:{:.0}px;top:{:.0}px">{}</span>"#,
-                            l.level,
-                            if lit { " lv-lit" } else { "" },
-                            l.at.0 + 8.0,
-                            l.at.1 - 8.0,
-                            escape(&l.text)
-                        )
-                    })
-                    .collect();
-                if let Some(l) = c.picked_link.and_then(|k| scene.link_label(&c.camera, k)) {
-                    html.push_str(&format!(
-                        r#"<span class="lv-link" style="left:{:.0}px;top:{:.0}px">{}</span>"#,
-                        l.at.0 + 8.0,
-                        l.at.1 - 22.0,
-                        escape(&l.text)
-                    ));
-                }
-                html
-            }
             Some(scene) if !shown.is_empty() => scene
                 .node_labels(&c.camera, &shown, 60)
                 .iter()
@@ -748,7 +665,7 @@ fn draw(s: &Shared) {
         reach: c.grid_reach(),
         theme: st.theme,
     });
-    let chip = match c.handle_said().or_else(|| c.tool_chip()).or_else(|| c.link_said().filter(|_| c.graph)) {
+    let chip = match c.handle_said().or_else(|| c.tool_chip()) {
         Some(t) => Some((t, c.cursor)),
         None => c.readout().map(|r| (crate::chip_text(&r), c.cursor)),
     };

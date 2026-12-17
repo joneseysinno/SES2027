@@ -338,7 +338,7 @@ pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
         nodes.push(NodeGpu::new(cam, mm_to_l(s.at), shape, DVec3::from(s.half), color, picked));
     }
     let style = |lit: bool, count: usize, word: &str| {
-        let base = ses_view::graph::kind_color(word);
+        let base = ses_view::graph3d::kind_color(word);
         let wide = 1.0 + (count as f32).log2() * 1.1;
         if lit {
             ([base[0], base[1], base[2], 1.0], 3.0 + wide)
@@ -387,6 +387,13 @@ pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
             let lift = LVec3::new(z, z, ses_units::Length::from_quanta((hub.z - a.z).quanta() / 2));
             links.push(LinkGpu::curve(cam, [a, a + lift, hub - lift, hub], px, color));
         }
+    }
+    // The link tool's rubber band.
+    if let Some((from, to)) = e.rubber()
+        && let Some(a) = v.get(from)
+    {
+        let pa = mm_to_l([a.at[0] + a.half[0], a.at[1], a.at[2]]);
+        links.push(LinkGpu::flow(cam, pa, mm_to_l(to.to_array()), 3.0, [1.0, 0.84, 0.37, 1.0]));
     }
     (nodes, links)
 }

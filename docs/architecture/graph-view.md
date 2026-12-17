@@ -132,4 +132,4 @@ ends and roles, ports; no positions), and lays it out in the editor:
 * `ses-wgpu-web` `start_graph3d`, and `ses_graph_ui::editor3d` for the
   screen and side panel.
 
-The flat 2D editor stays behind a toggle until linking moves to 3D.
+Editing (ADR 0115): the link tool (L), taking a link away and undo/redo all go through `offers`, `links` and `unlink` above, so the owning suite decides. The flat 2D editor and the ADR 0109 graph mode of the drafting window retired with it.

@@ -1,5 +1,7 @@
 //! The 3D graph editor screen (ADR 0113): the window, and a panel that
-//! says where you stand and where you can go.
+//! says where you stand and where you can go. Editing (ADR 0115): the
+//! link tool, taking a link away, undo and redo, each through the suite
+//! that owns the link.
 //!
 //! It asks the server for the graph itself (`POST .../model`, ADR 0110)
 //! and hands it to `start_graph3d` in the wasm package, which lays it out
@@ -8,10 +10,10 @@
 
 use dioxus::document;
 use dioxus::prelude::*;
-use serde::Deserialize;
-use ses_graphview::SceneRequest;
-use ses_ports::NodeRef;
-use ses_ui::{EngineerInput, use_api, use_doc_store};
+use serde::{Deserialize, Serialize};
+use ses_graphview::{DrawnLink, LinkDecl, SceneRequest};
+use ses_ports::{EdgeId, NodeRef};
+use ses_ui::{ApiClient as Api, EngineerInput, use_api, use_doc_store};
 
 use crate::paths;
 
@@ -65,6 +67,74 @@ struct Said {
     nodes: usize,
     #[serde(default)]
     links: usize,
+    #[serde(default)]
+    link_tool: bool,
+    link_from: Option<String>,
+}
+
+/// What the window asks for (see `send_asks` in ses-wgpu-web).
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum AskSaid {
+    Link { from: String, to: String },
+    Unlink { kind: String, ends: Vec<String> },
+    Undo(serde::de::IgnoredAny),
+    Redo(serde::de::IgnoredAny),
+}
+
+#[derive(Serialize)]
+struct Ends {
+    from: NodeRef,
+    to: NodeRef,
+}
+
+#[derive(Serialize)]
+struct Unlink {
+    edge: EdgeId,
+}
+
+/// One change, to undo or redo: a link drawn or taken away.
+#[derive(Clone, Debug, PartialEq)]
+enum Op {
+    Linked { kind: String, from: NodeRef, to: NodeRef },
+    Unlinked { kind: String, from: NodeRef, to: NodeRef },
+}
+
+impl Op {
+    fn inverse(&self) -> Op {
+        match self.clone() {
+            Op::Linked { kind, from, to } => Op::Unlinked { kind, from, to },
+            Op::Unlinked { kind, from, to } => Op::Linked { kind, from, to },
+        }
+    }
+}
+
+/// The edge of the link `kind` from `from` to `to` in a model (JSON).
+fn edge_in(model: &serde_json::Value, kind: &str, from: NodeRef, to: NodeRef) -> Option<EdgeId> {
+    let (f, t) = (from.to_string(), to.to_string());
+    model["links"].as_array()?.iter().find_map(|l| {
+        let ends: Vec<&str> = l["ends"].as_array()?.iter().filter_map(|e| e["key"].as_str()).collect();
+        (l["kind"] == kind && ends.first() == Some(&f.as_str()) && ends.get(1) == Some(&t.as_str()))
+            .then(|| u128::from_str_radix(l["key"].as_str()?, 16).ok().map(EdgeId))
+            .flatten()
+    })
+}
+
+/// Make the change `op` through the owning suite.
+async fn apply(api: &Api, project: NodeRef, model: Option<serde_json::Value>, op: &Op) -> Result<(), String> {
+    match op {
+        Op::Linked { kind, from, to } => api
+            .post_unit(&paths::links(project), &DrawnLink { kind: kind.clone(), from: *from, to: *to })
+            .await
+            .map_err(|e| e.to_string()),
+        Op::Unlinked { kind, from, to } => {
+            let edge = model
+                .as_ref()
+                .and_then(|m| edge_in(m, kind, *from, *to))
+                .ok_or_else(|| "that link is no longer there".to_string())?;
+            api.post_unit(&paths::unlink(project), &Unlink { edge }).await.map_err(|e| e.to_string())
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -88,6 +158,7 @@ struct Badge {
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct StepSaid {
     n: usize,
+    link: u32,
     title: String,
     word: String,
     out: bool,
@@ -124,6 +195,7 @@ try {{
   await m.default();
   g = await m.start_graph3d("{CANVAS}", "{LABELS}");
   window.sesGraph3d = g;
+  g.on_ask(function (json) {{ dioxus.send("ask:" + json); }});
 }} catch (e) {{
   dioxus.send(String(e && e.message || e));
 }}
@@ -144,10 +216,9 @@ enum Status {
 }
 
 /// The 3D graph editor for `project`, looking into `scope` (a card such as
-/// a calculation's page) or at everything. `on_flat` switches to the 2D
-/// editor.
+/// a calculation's page) or at everything.
 #[component]
-pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHandler<()>) -> Element {
+pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>) -> Element {
     let api = use_api();
     let api_base = api.base_url();
     let store = use_doc_store();
@@ -157,6 +228,12 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
     let mut said = use_signal(Said::default);
     let mut query = use_signal(String::new);
     let mut found = use_signal(Vec::<Found>::new);
+    // Said to the person about a change: what was linked, or why not.
+    let mut note = use_signal(String::new);
+    // A link with more than one kind it could be: (from, to, kinds).
+    let mut choices = use_signal(Vec::<(NodeRef, NodeRef, LinkDecl)>::new);
+    let mut undo = use_signal(Vec::<Op>::new);
+    let mut redo = use_signal(Vec::<Op>::new);
     let mut scope_now = use_signal(move || scope);
     use_effect(use_reactive!(|scope| {
         if *scope_now.peek() != scope {
@@ -190,6 +267,88 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
         document::eval("if (window.sesGraph3d) { window.sesGraph3d.destroy(); delete window.sesGraph3d; }");
     });
 
+    // Run a change, then remember it for undo.
+    let run = {
+        let api = api.clone();
+        move |op: Op, record: bool| {
+            let api = api.clone();
+            spawn(async move {
+                let m = model.peek().as_ref().and_then(|r| r.as_ref().ok().cloned());
+                match apply(&api, project, m, &op).await {
+                    Ok(()) => {
+                        if record {
+                            undo.write().push(op.clone());
+                            redo.write().clear();
+                        }
+                        note.set(match &op {
+                            Op::Linked { kind, .. } => format!("Linked ({kind})."),
+                            Op::Unlinked { kind, .. } => format!("Link taken away ({kind})."),
+                        });
+                    }
+                    Err(e) => note.set(e),
+                }
+            });
+        }
+    };
+    let ask = {
+        let api = api.clone();
+        let run = run.clone();
+        move |a: AskSaid| {
+            let api = api.clone();
+            let run = run.clone();
+            match a {
+                AskSaid::Link { from, to } => {
+                    let (Ok(from), Ok(to)) = (from.parse::<NodeRef>(), to.parse::<NodeRef>()) else {
+                        note.set("Those two are not nodes a suite can link.".into());
+                        return;
+                    };
+                    spawn(async move {
+                        // Either way round: the suites say what fits.
+                        let mut found = Vec::new();
+                        for (x, y) in [(from, to), (to, from)] {
+                            if let Ok(list) = api.post::<_, Vec<LinkDecl>>(&paths::offers(project), &Ends { from: x, to: y }).await {
+                                found.extend(list.into_iter().map(|d| (x, y, d)));
+                            }
+                        }
+                        match found.len() {
+                            0 => note.set("No suite declares a link between those two.".into()),
+                            1 => {
+                                let (x, y, d) = found.remove(0);
+                                run(Op::Linked { kind: d.kind, from: x, to: y }, true);
+                            }
+                            _ => {
+                                note.set("Pick the link:".into());
+                                choices.set(found);
+                            }
+                        }
+                    });
+                }
+                AskSaid::Unlink { kind, ends, .. } => {
+                    let (Some(Ok(from)), Some(Ok(to))) = (ends.first().map(|e| e.parse::<NodeRef>()), ends.get(1).map(|e| e.parse::<NodeRef>())) else {
+                        note.set("Only a link with two ends can be taken away here.".into());
+                        return;
+                    };
+                    run(Op::Unlinked { kind, from, to }, true);
+                }
+                AskSaid::Undo(_) => {
+                    let Some(op) = undo.write().pop() else {
+                        note.set("Nothing to undo.".into());
+                        return;
+                    };
+                    redo.write().push(op.clone());
+                    run(op.inverse(), false);
+                }
+                AskSaid::Redo(_) => {
+                    let Some(op) = redo.write().pop() else {
+                        note.set("Nothing to redo.".into());
+                        return;
+                    };
+                    undo.write().push(op.clone());
+                    run(op, false);
+                }
+            }
+        }
+    };
     let search = move |q: String| {
         query.set(q.clone());
         if q.trim().is_empty() {
@@ -233,6 +392,7 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                         }
                         started.set(true);
                         let base = api_base.clone();
+                        let mut ask = ask.clone();
                         spawn(async move {
                             let mut ev = document::eval(&start_js(&base));
                             match ev.recv::<String>().await {
@@ -251,6 +411,10 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                                     && let Ok(v) = serde_json::from_str::<Said>(json)
                                 {
                                     said.set(v);
+                                } else if let Some(json) = m.strip_prefix("ask:")
+                                    && let Ok(a) = serde_json::from_str::<AskSaid>(json)
+                                {
+                                    ask(a);
                                 }
                             }
                         });
@@ -258,7 +422,7 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                 }
                 div { id: LABELS, class: "g3-labels" }
                 div { class: "g3-keys",
-                    "click: stand on it · 1–9: step · Backspace: back · U: what it depends on · D: what depends on it · Shift-click a second, P: the way between, N: next · O: fold or open this pod · zoom out: pods fold, links bundle · drag: orbit · right-drag: pan · wheel: zoom · F: fit · Esc: let go"
+                    "click: stand on it · 1–9: step · Backspace: back · U: what it depends on · D: what depends on it · Shift-click a second, P: the way between, N: next · O: fold or open this pod · L: link tool · Ctrl+Z: undo · zoom out: pods fold, links bundle · drag: orbit · right-drag: pan · wheel: zoom · F: fit · Esc: let go"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "g3-msg", "Starting the 3D graph editor…" } },
@@ -268,12 +432,42 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
             }
             div { class: "g3-panel",
                 div { class: "g3-row",
-                    button { class: "dw-chip", title: "The flat editor (draw wires by dragging)", onclick: move |_| on_flat.call(()), "3D ▸ 2D" }
                     button { class: "dw-chip", onclick: move |_| key("f"), "Fit" }
                     span { style: "color:#8a93a6;align-self:center", "{s.nodes} nodes · {s.links} links" }
                 }
                 if let Some(e) = error {
                     div { class: "ge-msg", "{e}" }
+                }
+                div { class: "g3-row",
+                    button {
+                        class: if s.link_tool { "dw-chip on" } else { "dw-chip" },
+                        title: "Draw a link: drag from one node to another, or click each (L). The suites say which links fit.",
+                        onclick: move |_| key("l"),
+                        if s.link_tool { "Linking… (Esc)" } else { "Link" }
+                    }
+                    button { class: "dw-chip", disabled: undo().is_empty(), title: "Ctrl+Z", onclick: move |_| key("undo"), "Undo" }
+                    button { class: "dw-chip", disabled: redo().is_empty(), title: "Ctrl+Shift+Z", onclick: move |_| key("redo"), "Redo" }
+                }
+                if let Some(f) = s.link_from.clone() {
+                    div { style: "color:#ffd75e", "From {f}: click the other end." }
+                }
+                if !note().is_empty() {
+                    div { style: "color:#c8cfdb", "{note}" }
+                }
+                for (k, (x, y, d)) in choices().into_iter().enumerate() {
+                    button {
+                        key: "{k}",
+                        class: "g3-step",
+                        onclick: {
+                            let run = run.clone();
+                            move |_| {
+                                choices.set(Vec::new());
+                                run(Op::Linked { kind: d.kind.clone(), from: x, to: y }, true);
+                            }
+                        },
+                        "{d.label}"
+                        div { class: "w", "{d.suite} · {d.kind}" }
+                    }
                 }
                 EngineerInput {
                     compact: true,
@@ -331,16 +525,25 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                         }
                         h3 { "Where you can go ({s.steps.len()})" }
                         for st in s.steps.clone() {
-                            button {
-                                key: "{st.n}",
-                                class: "g3-step",
-                                onclick: move |_| { document::eval(&call(&format!("step({})", st.n))); },
-                                if st.n < 9 { b { "{st.n + 1} " } }
-                                "{st.title}"
-                                div { class: "w",
-                                    if st.out { "→ " } else { "← " }
-                                    "{st.word}"
-                                    if st.hub { " · through a hub" }
+                            div { key: "{st.n}", style: "display:flex;gap:4px;align-items:stretch",
+                                button {
+                                    class: "g3-step",
+                                    onclick: move |_| { document::eval(&call(&format!("step({})", st.n))); },
+                                    if st.n < 9 { b { "{st.n + 1} " } }
+                                    "{st.title}"
+                                    div { class: "w",
+                                        if st.out { "→ " } else { "← " }
+                                        "{st.word}"
+                                        if st.hub { " · through a hub" }
+                                    }
+                                }
+                                if !st.hub {
+                                    button {
+                                        class: "dw-chip",
+                                        title: "Take this link away (the suite that owns it decides)",
+                                        onclick: move |_| { document::eval(&call(&format!("unlink({})", st.link))); },
+                                        "✕"
+                                    }
                                 }
                             }
                         }
