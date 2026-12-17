@@ -28,6 +28,7 @@ pub fn router(hub: Arc<GraphHub>) -> Router {
     Router::new()
         .route("/declarations", get(declarations))
         .route("/projects/{id}/scene", post(scene))
+        .route("/projects/{id}/model", post(model))
         .route("/projects/{id}/offers", post(offers))
         .route("/projects/{id}/links", post(link))
         .route("/projects/{id}/unlink", post(unlink))
@@ -51,6 +52,17 @@ async fn scene(
     Json(req): Json<SceneRequest>,
 ) -> Result<Json<SceneReply>, SesError> {
     blocking(hub, move |hub| hub.scene(&p, id, &req)).await
+}
+
+/// The project's graph as places and links, for the 3D graph editor
+/// (ADR 0110): the same request as the scene, no layout in the reply.
+async fn model(
+    State(hub): State<Arc<GraphHub>>,
+    Extension(p): Extension<Principal>,
+    Path(id): Path<NodeRef>,
+    Json(req): Json<SceneRequest>,
+) -> Result<Json<ses_graph3d::GraphModel>, SesError> {
+    blocking(hub, move |hub| hub.model(&p, id, &req)).await
 }
 
 /// One node and everything one step from it (the drafting window's right

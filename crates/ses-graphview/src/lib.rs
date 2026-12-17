@@ -27,6 +27,7 @@ pub mod draw;
 pub mod views;
 mod hub;
 mod layout;
+pub mod model;
 mod scene;
 #[cfg(test)]
 mod tests;

@@ -5408,6 +5408,8 @@ dependencies = [
  "ses-check",
  "ses-codes",
  "ses-graph",
+ "ses-graph3d",
+ "ses-graphview",
  "ses-ports",
  "ses-system",
  "ses-system-store",
@@ -5585,6 +5587,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-graph3d"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "ses-graphview"
 version = "0.1.0"
 dependencies = [
@@ -5592,6 +5602,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-graph",
+ "ses-graph3d",
  "ses-ports",
  "tempfile",
 ]
@@ -5660,6 +5671,7 @@ dependencies = [
  "ses-calcs",
  "ses-codes",
  "ses-graph",
+ "ses-graph3d",
  "ses-graphview",
  "ses-ports",
  "ses-system",

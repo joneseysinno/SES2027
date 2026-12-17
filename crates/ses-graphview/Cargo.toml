@@ -11,6 +11,7 @@ description = "The node editor's scene: any lens of the graph laid out by axes t
 minicbor = { workspace = true }
 serde = { workspace = true }
 ses-ports = { workspace = true }
+ses-graph3d = { workspace = true }
 
 [dev-dependencies]
 ses-graph = { workspace = true }
