@@ -18,6 +18,7 @@
 //! | `proto.of` | thing (`thing`) | the prototype it is made from (`proto`), attr `version` |
 //! | `value.on` | override value (`value`) | the thing (`thing`), attr `name` |
 //! | `conn.joins` | connection thing (`conn`) | each thing it joins (role = join role), attrs `<role>.port` |
+//! | `proto.came_from` | a project's copy (`proto`) | what it was copied from (`from`), attr `version` |
 //!
 //! A thing made from a prototype pins the version it was made from. A
 //! prototype changed later never rewrites its things: [`out_of_date`]
@@ -53,6 +54,10 @@ pub mod kinds {
     pub const OF: &str = "proto.of";
     pub const VALUE_ON: &str = "value.on";
     pub const JOINS: &str = "conn.joins";
+    /// A project's copy (`proto`) to what it was copied from (`from`),
+    /// attr `version` = the source's version when copied or last taken
+    /// (ADR 0101). Provenance only: nothing acts through it.
+    pub const CAME_FROM: &str = "proto.came_from";
 }
 
 /// The graph spaces this module writes.
@@ -382,7 +387,7 @@ pub fn save_proto(graph: &dyn Graph, p: &Prototype) -> SesResult<u64> {
         if e.subject() != Some(node) {
             continue;
         }
-        if wanted.contains_key(&e.id) {
+        if wanted.contains_key(&e.id) || e.kind == kinds::CAME_FROM {
             continue;
         }
         if e.kind == kinds::ITEM
@@ -625,6 +630,13 @@ pub fn seed(graph: &dyn Graph) -> SesResult<usize> {
     Ok(n)
 }
 
+/// The id of the prototype at node `node`.
+pub(crate) fn proto_id_of(graph: &dyn Graph, node: NodeRef) -> SesResult<Option<ProtoRef>> {
+    Ok(graph
+        .get_cbor::<ProtoRec>(&node)?
+        .map(|r| ProtoRef::new(r.id)))
+}
+
 /// What a thing is made from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MadeFrom {
@@ -649,7 +661,7 @@ pub fn made_from(graph: &dyn Graph, thing: NodeRef) -> SesResult<Option<MadeFrom
     Ok(None)
 }
 
-fn of_edge(thing: NodeRef, proto: &ProtoRef, version: u64) -> Edge {
+pub(crate) fn of_edge(thing: NodeRef, proto: &ProtoRef, version: u64) -> Edge {
     let new = NewEdge::new(
         kinds::OF,
         vec![

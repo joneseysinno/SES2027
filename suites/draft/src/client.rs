@@ -330,12 +330,75 @@ pub async fn edit_profile(api: &ApiClient, id: NodeRef, body: &crate::learn::Edi
 
 // --- a model drawn from prototypes (ADR 0086, 0088) -------------------------
 
-/// The prototype library (systems a tool can draw, then connections).
+/// The office prototype library (systems a tool can draw, then
+/// connections).
 pub fn protos() -> String {
     format!("{BASE}/protos")
 }
 
+/// A project's library (ADR 0101): its own copies, then the office's it
+/// may copy in.
+pub fn project_protos(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/protos")
+}
+
+/// One prototype of the project's library as a bigraph (ADR 0102).
+pub fn proto_graph(project: impl Display, proto: &str) -> String {
+    format!("{BASE}/projects/{project}/protos/graph?proto={}&depth=2", proto.replace('/', "%2F"))
+}
+
+/// A drawn thing as a bigraph: its prototype's, with its own values and
+/// split members.
+pub fn thing_graph(project: impl Display, thing: &str) -> String {
+    format!("{BASE}/projects/{project}/drawn/things/{thing}/graph")
+}
+
+/// Change a prototype of the project's library through its graph.
+pub async fn edit_proto(api: &ApiClient, project: NodeRef, body: &ProtoEditRequest) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/edit", project_protos(project)), body).await
+}
+
+/// Split one member out of a drawn thing's pattern.
+pub async fn split_member(api: &ApiClient, project: NodeRef, thing: &str, body: &SplitRequest) -> Result<DrawnDto, ApiError> {
+    api.post(&format!("{}/split", drawn_thing(project, thing)), body).await
+}
+
+/// The drawing sets' sheets hung in the model (ADR 0103).
+pub fn drawn_sheets(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/drawn/sheets")
+}
+
+/// Move a hung sheet relative to where it hangs.
+pub async fn move_sheet(api: &ApiClient, project: NodeRef, body: &MoveSheetRequest) -> Result<Vec<SheetDto>, ApiError> {
+    api.post(&format!("{}/move", drawn_sheets(project)), body).await
+}
+
+/// Other projects a prototype can be copied from.
+pub fn proto_sources(project: impl Display) -> String {
+    format!("{BASE}/projects/{project}/protos/sources")
+}
+
+/// Copy a prototype into the project (from the office, or another project).
+pub async fn copy_proto(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/copy", project_protos(project)), body).await
+}
+
+/// Take the newer version of what the project's copy came from.
+pub async fn take_proto_update(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/take", project_protos(project)), body).await
+}
+
+/// Save the project's copy to the office library.
+pub async fn proto_to_office(api: &ApiClient, project: NodeRef, body: &ProtoAction) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/to-office", project_protos(project)), body).await
+}
+
 /// A project's drawn model: levels and what is drawn on them.
+/// The project's drawn model, now.
+pub async fn drawn_model(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiError> {
+    api.get(&drawn(project)).await
+}
+
 pub fn drawn(project: impl Display) -> String {
     format!("{BASE}/projects/{project}/drawn")
 }
@@ -464,6 +527,6 @@ pub async fn redo(api: &ApiClient, project: NodeRef) -> Result<DrawnDto, ApiErro
 }
 
 /// A new variation of a library prototype (ADR 0093).
-pub async fn new_variation(api: &ApiClient, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
-    api.post(&format!("{BASE}/protos/variations"), body).await
+pub async fn new_variation(api: &ApiClient, project: NodeRef, body: &NewVariation) -> Result<Vec<ProtoDto>, ApiError> {
+    api.post(&format!("{}/variations", project_protos(project)), body).await
 }

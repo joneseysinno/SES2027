@@ -5358,6 +5358,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-bigraph"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "ses-book"
 version = "0.1.0"
 dependencies = [
@@ -5701,6 +5708,7 @@ dependencies = [
  "minicbor",
  "serde",
  "serde_json",
+ "ses-bigraph",
  "ses-building",
  "ses-formula",
  "ses-graph",
@@ -5714,6 +5722,7 @@ name = "ses-system-store"
 version = "0.1.0"
 dependencies = [
  "minicbor",
+ "serde",
  "ses-graph",
  "ses-ports",
  "ses-system",
@@ -6172,6 +6181,7 @@ dependencies = [
  "minicbor",
  "serde",
  "serde_json",
+ "ses-bigraph",
  "ses-building",
  "ses-criteria",
  "ses-framing",
@@ -6197,11 +6207,13 @@ dependencies = [
  "dioxus",
  "serde",
  "serde_json",
+ "ses-bigraph",
  "ses-criteria",
  "ses-framing",
  "ses-graph-ui",
  "ses-ports",
  "ses-shapes",
+ "ses-system",
  "ses-ui",
  "ses-units",
  "ses-view",

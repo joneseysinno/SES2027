@@ -112,7 +112,7 @@ impl DraftService {
         let redo = j.redo.len();
         drop(all);
         let saved = store.load(p, project)?;
-        let mut dto = self.drawn_of(&saved)?;
+        let mut dto = self.drawn_of(project, &saved)?;
         dto.undo = undo;
         dto.redo = redo;
         Ok(dto)

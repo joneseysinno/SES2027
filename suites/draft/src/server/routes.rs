@@ -37,7 +37,16 @@ pub fn router(service: Arc<DraftService>) -> Router {
             axum::routing::put(save_library_item).delete(delete_library_item),
         )
         .route("/protos", get(list_protos))
-        .route("/protos/variations", post(new_variation))
+        .route("/projects/{id}/protos", get(project_protos))
+        .route("/projects/{id}/protos/variations", post(new_variation))
+        .route("/projects/{id}/protos/copy", post(copy_proto))
+        .route("/projects/{id}/protos/sources", get(proto_sources))
+        .route("/projects/{id}/protos/graph", get(proto_graph))
+        .route("/projects/{id}/protos/edit", post(edit_proto))
+        .route("/projects/{id}/drawn/things/{thing}/graph", get(thing_graph))
+        .route("/projects/{id}/drawn/things/{thing}/split", post(split_member))
+        .route("/projects/{id}/protos/take", post(take_proto_update))
+        .route("/projects/{id}/protos/to-office", post(proto_to_office))
         .route("/projects/{id}/drawn", get(drawn))
         .route("/projects/{id}/drawn/levels", post(add_level))
         .route("/projects/{id}/drawn/draw", post(draw))
@@ -54,6 +63,8 @@ pub fn router(service: Arc<DraftService>) -> Router {
         .route("/projects/{id}/drawn/undo", post(drawn_undo))
         .route("/projects/{id}/drawn/propose", post(propose_scan))
         .route("/projects/{id}/drawn/underlay", get(drawn_underlay))
+        .route("/projects/{id}/drawn/sheets", get(drawn_sheets))
+        .route("/projects/{id}/drawn/sheets/move", post(move_sheet))
         .route("/projects/{id}/drawn/things/{thing}/check", post(check_proposed))
         .route("/projects/{id}/drawn/redo", post(drawn_redo))
         .route("/projects/{id}/drawn/sheet.svg", get(drawn_sheet_svg))
@@ -254,9 +265,100 @@ async fn list_protos(State(s): S) -> Result<Json<Vec<ProtoDto>>, SesError> {
 async fn new_variation(
     State(s): S,
     Extension(p): Who,
+    Path(project): Path<NodeRef>,
     Json(body): Json<NewVariation>,
 ) -> Result<Json<Vec<ProtoDto>>, SesError> {
-    blocking(s, move |svc| svc.new_variation(&p, body)).await
+    blocking(s, move |svc| svc.new_variation(&p, project, body)).await
+}
+
+async fn project_protos(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.project_protos(&p, project)).await
+}
+
+async fn proto_sources(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>) -> Result<Json<Vec<ProtoSourceDto>>, SesError> {
+    blocking(s, move |svc| svc.proto_sources(&p, project)).await
+}
+
+#[derive(Deserialize)]
+struct GraphQuery {
+    proto: String,
+    #[serde(default)]
+    depth: Option<usize>,
+}
+
+async fn proto_graph(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Query(q): Query<GraphQuery>,
+) -> Result<Json<ses_bigraph::Bigraph>, SesError> {
+    blocking(s, move |svc| svc.proto_graph(&p, project, &q.proto, q.depth.unwrap_or(2))).await
+}
+
+async fn edit_proto(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProtoEditRequest>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.edit_proto(&p, project, body)).await
+}
+
+async fn thing_graph(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+) -> Result<Json<ses_bigraph::Bigraph>, SesError> {
+    blocking(s, move |svc| svc.thing_graph(&p, project, &thing)).await
+}
+
+async fn split_member(
+    State(s): S,
+    Extension(p): Who,
+    Path((project, thing)): Path<(NodeRef, String)>,
+    Json(body): Json<SplitRequest>,
+) -> Result<Json<DrawnDto>, SesError> {
+    blocking(s, move |svc| svc.split_member(&p, project, &thing, body)).await
+}
+
+async fn drawn_sheets(State(s): S, Extension(p): Who, Path(project): Path<NodeRef>) -> Result<Json<Vec<SheetDto>>, SesError> {
+    blocking(s, move |svc| svc.drawn_sheets(&p, project)).await
+}
+
+async fn move_sheet(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<MoveSheetRequest>,
+) -> Result<Json<Vec<SheetDto>>, SesError> {
+    blocking(s, move |svc| svc.move_sheet(&p, project, body)).await
+}
+
+async fn copy_proto(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProtoAction>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.copy_proto(&p, project, body)).await
+}
+
+async fn take_proto_update(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProtoAction>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.take_proto_update(&p, project, body)).await
+}
+
+async fn proto_to_office(
+    State(s): S,
+    Extension(p): Who,
+    Path(project): Path<NodeRef>,
+    Json(body): Json<ProtoAction>,
+) -> Result<Json<Vec<ProtoDto>>, SesError> {
+    blocking(s, move |svc| svc.proto_to_office(&p, project, body)).await
 }
 
 async fn drawn(

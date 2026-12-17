@@ -304,6 +304,16 @@ pub struct SaveDesign {
 /// A prototype in the library, as a drawing tool offers it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct ProtoDto {
+    /// The project owns a copy; false: offered from the office library,
+    /// copied in on first use (ADR 0101).
+    #[serde(default)]
+    pub own: bool,
+    /// Where the project's copy came from.
+    #[serde(default)]
+    pub came_from: Option<String>,
+    /// What it came from has changed since: an update is offered.
+    #[serde(default)]
+    pub office_changed: bool,
     pub id: String,
     pub name: String,
     pub kind: String,
@@ -471,6 +481,74 @@ pub struct NewVariation {
     pub id: String,
     pub name: String,
     pub set: Vec<(String, String)>,
+}
+
+/// A step on one prototype of a project's library (ADR 0101): copy in,
+/// take an update, save to the office.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ProtoAction {
+    /// Its plain id.
+    pub proto: String,
+    /// Copy from this project instead of the office library.
+    #[serde(default)]
+    pub from_project: String,
+}
+
+/// A change to one prototype of the project's library, through its
+/// graph (ADR 0102).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoEditRequest {
+    pub proto: String,
+    pub edit: ses_system::bigraph::Edit,
+}
+
+/// Split member `index` (from 0) of pattern `pattern` out of a drawn
+/// thing with a size of its own; an empty size puts it back.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SplitRequest {
+    pub revision: u64,
+    pub pattern: String,
+    pub index: usize,
+    pub size: String,
+}
+
+/// A drawing set's sheet hung in the drawn model (ADR 0103): a plan on
+/// its level, an elevation hinged on the plan edge it shows. Model
+/// inches, worked out from how it relates; never stored.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SheetDto {
+    /// `plan:<view>` or `elevation:<set>:<face>`.
+    pub id: String,
+    /// The level it hangs from.
+    pub level: String,
+    pub title: String,
+    /// `plan` or `elevation`.
+    pub kind: String,
+    /// Its lower left corner and its across and up directions.
+    pub corner_in: [f64; 3],
+    pub u: [f64; 3],
+    pub v: [f64; 3],
+    pub size_in: [f64; 2],
+    /// Its lines, `[ax, ay, az, bx, by, bz]`.
+    pub lines: Vec<[f64; 6]>,
+}
+
+/// Move a hung sheet relative to where it hangs, by inches (a plan: x, y
+/// on its level; an elevation: along its edge, up).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MoveSheetRequest {
+    pub revision: u64,
+    pub sheet: String,
+    pub by_in: [f64; 2],
+}
+
+/// Another project a prototype can be copied from, with its own ids.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ProtoSourceDto {
+    pub project: String,
+    pub code: String,
+    pub name: String,
+    pub protos: Vec<String>,
 }
 
 /// Save what was changed on a thing as a variation in the library.

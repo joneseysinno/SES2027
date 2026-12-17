@@ -12,7 +12,7 @@ use ses_units::Length;
 
 use super::DraftService;
 use crate::drawn::{self, LEVEL};
-use crate::dto::{DrawnDto, NewLevel, ProposeRequest};
+use crate::dto::{DrawnDto, MoveSheetRequest, NewLevel, ProposeRequest, SheetDto};
 use crate::scan::propose::{self, Candidate};
 use crate::scan::{FindPick, Status};
 
@@ -32,8 +32,8 @@ fn bad(m: impl Into<String>) -> SesError {
 
 impl DraftService {
     /// What the library can make a find into.
-    fn candidates(&self) -> SesResult<Vec<Candidate>> {
-        let all = ses_system_store::protos::load_protos(self.graph.as_ref())?;
+    fn candidates(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<Candidate>> {
+        let all = self.protos_of(project)?;
         // A thickness may be a formula (`= core + 2 * foam`): worked out.
         let thickness = |id: &str| -> Option<f64> {
             let r = all.resolve(&ses_system::ProtoRef::new(id)).ok()?;
@@ -43,7 +43,7 @@ impl DraftService {
                 .and_then(|v| v.number())
         };
         Ok(self
-            .protos()?
+            .project_protos(p, project)?
             .into_iter()
             .filter(|p| !p.connection && !p.draw_by.is_empty())
             .map(|p| Candidate {
@@ -83,7 +83,7 @@ impl DraftService {
                 let s = model.suggest(&case(String::new(), group.clone(), kind, thick, guess));
                 (!s.agrees && s.sure >= LEARNT_SURE && s.lessons > 0).then_some(s.label)
             };
-            let plan = propose::plan(&dto.views, &picks, &dto.facts.floors(), &self.candidates()?, &is_a, &learnt);
+            let plan = propose::plan(&dto.views, &picks, &dto.facts.floors(), &self.candidates(p, project)?, &is_a, &learnt);
             notes.extend(plan.notes.iter().cloned());
             let graph = self.graph.as_ref();
             let drawn_of = |find: NodeRef| -> SesResult<Option<NodeRef>> {
@@ -173,7 +173,7 @@ impl DraftService {
                 let parent = saved.model.get(level).and_then(|t| t.parent.clone());
                 let pts: Vec<[Length; 2]> = w.points_in.iter().map(|[x, y]| [Length::from_in_f64(*x), Length::from_in_f64(*y)]).collect();
                 let gesture = if w.outline { Gesture::Outline(pts) } else { Gesture::Path(pts) };
-                let proto = ses_system::ProtoRef::new(w.proto.as_str());
+                let proto = self.own(project, w.proto.as_str())?;
                 let (rev, made) = match protos::draw(&self.system(), graph, p, project, revision, &proto, level, "top", parent, &gesture) {
                     Ok(x) => x,
                     Err(SesError::Invalid(why)) => {
@@ -216,7 +216,7 @@ impl DraftService {
             }
             notes.insert(0, format!("Proposed {drawn_n} new things on {} levels from \"{}\"; {} were there already.", plan.levels.len(), dto.summary.name, kept.len()));
             let saved = self.system().load(p, project)?;
-            self.drawn_of(&saved)
+            self.drawn_of(project, &saved)
         })?;
         out.notes = notes;
         Ok(out)
@@ -292,7 +292,7 @@ impl DraftService {
                     &model,
                     &saved.flows,
                 )?;
-                self.drawn_of(&done)
+                self.drawn_of(project, &done)
             } else {
                 self.delete_thing_now(p, project, thing, revision)
             }
@@ -304,6 +304,22 @@ impl DraftService {
     /// The lines of the plans each level was proposed from, laid on the
     /// level's top: `[ax, ay, az, bx, by, bz]` inches in the model's frame.
     pub fn drawn_underlay(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<[f64; 6]>> {
+        Ok(self
+            .drawn_sheets(p, project)?
+            .into_iter()
+            .flat_map(|s| s.lines)
+            .collect())
+    }
+
+    /// The drawing sets' sheets hung in the model (ADR 0103), placed by
+    /// how they relate, never by sheet coordinates: each plan lies on the
+    /// level it was proposed on (plans of one set already line up, walls
+    /// over walls); each elevation stands hinged on the edge of the
+    /// lowest plan that faces its way, its floor on that plan, its
+    /// heights from the set's level marks. A person's nudges
+    /// (`sheet.<id>` = along, up / x, y inches) move a sheet relative to
+    /// where it is hung.
+    pub fn drawn_sheets(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<SheetDto>> {
         self.access(p, project)?;
         let saved = self.system().load(p, project)?;
         let Some(m) = Self::model_id(&saved) else {
@@ -312,7 +328,9 @@ impl DraftService {
         let sub = drawn::sub_model(&saved.model, &m);
         let solved = ses_system::solve(&sub, &self.kind_library());
         let q = ses_units::length::Q_PER_IN as f64;
-        let mut out = Vec::new();
+        let mut out: Vec<SheetDto> = Vec::new();
+        // Per set: the lowest level it lies on, with that plan's footprint.
+        let mut lowest: BTreeMap<NodeRef, (f64, usize, [f64; 4])> = BTreeMap::new();
         for (i, t) in sub.things.iter().enumerate() {
             let (Some(u), Some(pose)) = (t.props.get(UNDERLAY), solved.poses.get(i)) else {
                 continue;
@@ -334,31 +352,254 @@ impl DraftService {
                 continue;
             };
             let top = drawn::level_thickness().quanta() as f64;
-            let col = |k: usize| pose.rot[k].map(|v| v as f64);
-            let world = |x_in: f64, y_in: f64| -> [f64; 3] {
-                let l = [x_in * q, y_in * q, top];
-                let (c0, c1, c2) = (col(0), col(1), col(2));
-                [0, 1, 2]
-                    .map(|k| (pose.pos[k] as f64 + c0[k] * l[0] + c1[k] * l[1] + c2[k] * l[2]) / q)
-            };
+            let world = frame_of(pose, q);
+            let mut foot = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
             for v in dto
                 .views
                 .iter()
                 .filter(|v| want.contains(&v.id.to_string().as_str()))
             {
+                let id = format!("plan:{}", v.id);
+                let nudge = nudge_of(t, &id);
+                let mut lines = Vec::new();
+                let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
                 for ln in &v.lines {
                     let at = |x: f32, y: f32| {
-                        world(
-                            (x as f64 + v.offset[0]) * 12.0 + shift[0],
-                            (y as f64 + v.offset[1]) * 12.0 + shift[1],
-                        )
+                        let lx = (x as f64 + v.offset[0]) * 12.0 + shift[0] + nudge[0];
+                        let ly = (y as f64 + v.offset[1]) * 12.0 + shift[1] + nudge[1];
+                        (lx, ly)
                     };
-                    let (a, b) = (at(ln[0], ln[1]), at(ln[2], ln[3]));
-                    out.push([a[0], a[1], a[2], b[0], b[1], b[2]]);
+                    let (a, c) = (at(ln[0], ln[1]), at(ln[2], ln[3]));
+                    for (x, y) in [a, c] {
+                        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                    }
+                    let (wa, wc) = (world([a.0, a.1, top / q]), world([c.0, c.1, top / q]));
+                    lines.push([wa[0], wa[1], wa[2], wc[0], wc[1], wc[2]]);
                 }
+                if lines.is_empty() {
+                    continue;
+                }
+                foot = [
+                    foot[0].min(b[0]),
+                    foot[1].min(b[1]),
+                    foot[2].max(b[2]),
+                    foot[3].max(b[3]),
+                ];
+                let corner = world([b[0], b[1], top / q]);
+                let o = world([0.0, 0.0, 0.0]);
+                let ux = world([1.0, 0.0, 0.0]);
+                let vy = world([0.0, 1.0, 0.0]);
+                out.push(SheetDto {
+                    id,
+                    level: t.id.as_str().to_string(),
+                    title: format!("{} ({})", v.title, v.sheet),
+                    kind: "plan".into(),
+                    corner_in: corner,
+                    u: [0, 1, 2].map(|k| ux[k] - o[k]),
+                    v: [0, 1, 2].map(|k| vy[k] - o[k]),
+                    size_in: [b[2] - b[0], b[3] - b[1]],
+                    lines,
+                });
+            }
+            let z = pose.pos[2] as f64;
+            if foot[0] < foot[2] && lowest.get(&scan).is_none_or(|(lz, _, _)| z < *lz) {
+                lowest.insert(scan, (z, i, foot));
+            }
+        }
+        // Elevations, hinged on the lowest plan of their set.
+        for (scan, (_, i, foot)) in lowest {
+            let Ok(dto) = self.scan_dto(scan, false) else {
+                continue;
+            };
+            let facts = &dto.facts;
+            let t = &sub.things[i];
+            let world = frame_of(&solved.poses[i], q);
+            let floors: Vec<f64> = facts
+                .levels
+                .iter()
+                .filter(|l| l.name.to_ascii_uppercase().contains("FLOOR"))
+                .map(|l| l.elev_ft)
+                .collect();
+            let base = floors.iter().copied().fold(f64::MAX, f64::min);
+            let base = if base.is_finite() {
+                base
+            } else {
+                facts
+                    .levels
+                    .iter()
+                    .map(|l| l.elev_ft)
+                    .fold(f64::MAX, f64::min)
+            };
+            if !base.is_finite() {
+                continue;
+            }
+            let mut faces: Vec<char> = facts.roofs.iter().map(|r| r.face).collect();
+            faces.sort();
+            faces.dedup();
+            let th = (facts.north_deg as f64).to_radians();
+            let north = (th.sin(), th.cos());
+            for face in faces {
+                let d = match face {
+                    'N' => north,
+                    'S' => (-north.0, -north.1),
+                    'E' => (north.1, -north.0),
+                    _ => (-north.1, north.0),
+                };
+                let id = format!("elevation:{scan}:{face}");
+                let nudge = nudge_of(t, &id);
+                // The footprint's edge that faces this way, and the
+                // viewer's right along it.
+                let edges = [
+                    ((1.0, 0.0), [foot[2], foot[1]], [foot[2], foot[3]]),
+                    ((-1.0, 0.0), [foot[0], foot[1]], [foot[0], foot[3]]),
+                    ((0.0, 1.0), [foot[0], foot[3]], [foot[2], foot[3]]),
+                    ((0.0, -1.0), [foot[0], foot[1]], [foot[2], foot[1]]),
+                ];
+                let (n, a, b) = edges
+                    .iter()
+                    .max_by(|x, y| {
+                        (x.0.0 * d.0 + x.0.1 * d.1).total_cmp(&(y.0.0 * d.0 + y.0.1 * d.1))
+                    })
+                    .copied()
+                    .unwrap();
+                let right = (-n.1, n.0);
+                let (left, len) = {
+                    let da = a[0] * right.0 + a[1] * right.1;
+                    let db = b[0] * right.0 + b[1] * right.1;
+                    (
+                        if da <= db { a } else { b },
+                        ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt(),
+                    )
+                };
+                let top = drawn::level_thickness().quanta() as f64 / q;
+                // A point on the face: `f` across (0 = viewer's left), `elev` ft.
+                let at = |f: f64, elev: f64| -> [f64; 3] {
+                    let along = f * len + nudge[0];
+                    world([
+                        left[0] + right.0 * along,
+                        left[1] + right.1 * along,
+                        top + (elev - base) * 12.0 + nudge[1],
+                    ])
+                };
+                let mut lines = Vec::new();
+                let mut seg =
+                    |a: [f64; 3], b: [f64; 3]| lines.push([a[0], a[1], a[2], b[0], b[1], b[2]]);
+                let mut high = facts.levels.iter().map(|l| l.elev_ft).fold(base, f64::max);
+                for r in facts.roofs.iter().filter(|r| r.face == face) {
+                    high = high.max(r.high);
+                    // A slope rising toward the face's middle (a gable's
+                    // rake) unless it sits wholly past it.
+                    let rises_right = (r.from + r.to) / 2.0 < 0.5;
+                    let (lo, hi) = if rises_right {
+                        (r.from, r.to)
+                    } else {
+                        (r.to, r.from)
+                    };
+                    seg(at(lo, r.low), at(hi, r.high));
+                }
+                for l in &facts.levels {
+                    seg(at(0.0, l.elev_ft), at(1.0, l.elev_ft));
+                }
+                seg(at(0.0, base), at(0.0, high));
+                seg(at(1.0, base), at(1.0, high));
+                let corner = at(0.0, base);
+                let ux = at(1.0, base);
+                let up = at(0.0, base + 1.0 / 12.0);
+                let unit = |p: [f64; 3]| {
+                    let d = [p[0] - corner[0], p[1] - corner[1], p[2] - corner[2]];
+                    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt().max(1e-9);
+                    d.map(|x| x / l)
+                };
+                let name = match face {
+                    'N' => "North",
+                    'S' => "South",
+                    'E' => "East",
+                    _ => "West",
+                };
+                out.push(SheetDto {
+                    id,
+                    level: t.id.as_str().to_string(),
+                    title: format!("{name} elevation ({})", dto.summary.name),
+                    kind: "elevation".into(),
+                    corner_in: corner,
+                    u: unit(ux),
+                    v: unit(up),
+                    size_in: [len, (high - base) * 12.0],
+                    lines,
+                });
             }
         }
         Ok(out)
+    }
+
+    /// Move a hung sheet relative to where it hangs: a plan by `dx`, `dy`
+    /// on its level, an elevation along its edge and up (inches). Kept as
+    /// a nudge on the level it hangs from, never as a position.
+    pub fn move_sheet(
+        &self,
+        p: &Principal,
+        project: NodeRef,
+        body: MoveSheetRequest,
+    ) -> SesResult<Vec<SheetDto>> {
+        self.edit_access(p, project)?;
+        let sheets = self.drawn_sheets(p, project)?;
+        let sheet = sheets
+            .iter()
+            .find(|s| s.id == body.sheet)
+            .ok_or_else(|| bad("No such sheet in the model"))?;
+        let saved = self.system().load(p, project)?;
+        if saved.revision != body.revision {
+            return Err(SesError::Conflict(
+                "The model changed since you opened it. Reload.".into(),
+            ));
+        }
+        let mut model = saved.model.clone();
+        let t = model
+            .things
+            .iter_mut()
+            .find(|t| t.id.as_str() == sheet.level)
+            .ok_or_else(|| bad("Its level is gone"))?;
+        let key = format!("{SHEET}{}", body.sheet);
+        let now = nudge_of(t, &body.sheet);
+        let next = [now[0] + body.by_in[0], now[1] + body.by_in[1]];
+        if !next.iter().all(|v| v.is_finite()) {
+            return Err(bad("Move it by a number of inches"));
+        }
+        if next == [0.0, 0.0] {
+            t.props.remove(&key);
+        } else {
+            t.props.insert(key, format!("{},{}", next[0], next[1]));
+        }
+        self.system().save(
+            p,
+            project,
+            saved.revision,
+            saved.root.as_ref(),
+            &model,
+            &saved.flows,
+        )?;
+        self.drawn_sheets(p, project)
+    }
+}
+
+/// A level's prop holding a person's nudge to a sheet hung from it.
+pub const SHEET: &str = "sheet.";
+
+fn nudge_of(t: &ses_system::Thing, id: &str) -> [f64; 2] {
+    t.props
+        .get(&format!("{SHEET}{id}"))
+        .and_then(|v| v.split_once(','))
+        .and_then(|(a, b)| Some([a.parse().ok()?, b.parse().ok()?]))
+        .unwrap_or([0.0, 0.0])
+}
+
+/// A thing's frame: a point in its own inches to the model's inches.
+fn frame_of(pose: &ses_system::Pose, q: f64) -> impl Fn([f64; 3]) -> [f64; 3] + '_ {
+    move |l: [f64; 3]| {
+        let col = |k: usize| pose.rot[k].map(|v| v as f64);
+        let (c0, c1, c2) = (col(0), col(1), col(2));
+        [0, 1, 2]
+            .map(|k| (pose.pos[k] as f64 + (c0[k] * l[0] + c1[k] * l[1] + c2[k] * l[2]) * q) / q)
     }
 }
 
@@ -417,7 +658,7 @@ impl DraftService {
                     if graph.get(&thing)?.is_none() {
                         continue;
                     }
-                    let Some(made) = protos::made_from(graph, thing)? else {
+                    let Some(made) = self.made_from(thing)? else {
                         continue;
                     };
                     let thick = e.attr("thick_in").and_then(|t| t.parse().ok());
