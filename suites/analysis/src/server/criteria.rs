@@ -1397,6 +1397,31 @@ impl ses_ports::BuildingSource for CriteriaSource {
             .map_err(|e| SesError::Internal(format!("building did not serialize: {e}")))?;
         Ok(Some(value))
     }
+
+    /// Each Building criteria surface and its loads (ADR 0110), for the
+    /// drawn model's loads.
+    fn surface_loads(&self, project: NodeRef) -> SesResult<Vec<ses_ports::SurfaceLoads>> {
+        if self
+            .graph
+            .follow(&project, kinds::CRITERIA, "criteria")?
+            .is_none()
+        {
+            return Ok(Vec::new());
+        }
+        let criteria = load_criteria(self.graph.as_ref(), project)?;
+        Ok(criteria
+            .surfaces
+            .iter()
+            .filter_map(|s| {
+                let (name, psf) = ses_criteria::loads::surface_amounts(&criteria, &s.id)?;
+                let kind = serde_json::to_value(s.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_ascii_lowercase))
+                    .unwrap_or_default();
+                Some(ses_ports::SurfaceLoads { kind, name, psf })
+            })
+            .collect())
+    }
 }
 
 /// The drawing view changes the building through this (ADR 0020): the same
@@ -1405,6 +1430,10 @@ impl ses_ports::BuildingSource for CriteriaSource {
 impl ses_ports::BuildingSource for AnalysisService {
     fn building(&self, project: NodeRef) -> SesResult<Option<serde_json::Value>> {
         CriteriaSource::new(self.graph.clone()).building(project)
+    }
+
+    fn surface_loads(&self, project: NodeRef) -> SesResult<Vec<ses_ports::SurfaceLoads>> {
+        CriteriaSource::new(self.graph.clone()).surface_loads(project)
     }
 
     fn set_building(

@@ -795,3 +795,78 @@ proto connection/icf-on-footing
   role $dowel member/bar
   role $joint connection
   note Dowels match the wall's verticals and lap them 24" (#4).
+
+# ---- columns and steel (ADR 0110) -----------------------------------------
+# Systems a generic column or beam can be linked to. Steel has no
+# calculator yet: its members draw, an engineer checks them by hand.
+
+proto column/wood-6x6
+  name Column, 6x6 DF-L No. 1
+  kind system/column
+  level system
+  draw-by point
+  source Office default
+  param member 6x6 DF-L No. 1
+  param height 9'
+  param thickness 5 1/2"
+  param width 5 1/2"
+  port top port/post-top at top
+    carries force
+  port base port/post-base at bottom
+    carries force
+  gen post $post member/column/post
+    makes once
+    size member
+    runs up
+  role $post member/column/post
+    checked-by wood.column
+
+proto column/wood-4x4
+  name Column, 4x4 DF-L No. 2
+  from column/wood-6x6
+  source Office variation
+  param member 4x4 DF-L No. 2
+  param thickness 3 1/2"
+  param width 3 1/2"
+
+proto column/steel-hss4x4
+  name Column, HSS4x4x1/4
+  kind system/column
+  level system
+  draw-by point
+  source Office default (no steel calculator yet: check by hand)
+  param member HSS4x4x1/4
+  param height 9'
+  param thickness 4"
+  param width 4"
+  port top port/post-top at top
+    carries force
+  port base port/post-base at bottom
+    carries force
+  gen post $post member/column/post
+    makes once
+    size member
+    runs up
+  role $post member/column/post
+
+proto beam/steel-w8x18
+  name Beam, W8x18
+  kind system/beam
+  level system
+  draw-by path
+  source Office default (no steel calculator yet: check by hand)
+  param member W8x18
+  param height 8 1/8"
+  param thickness 5 1/4"
+  port top port/member-top at top
+    carries force
+  port seat port/member-seat at bottom (any contact)
+    carries force
+  port end_a port/member-end at start (any contact)
+    carries force
+  port end_b port/member-end at end (any contact)
+    carries force
+  gen beam $beam member/beam
+    makes run along path
+    size member
+  role $beam member/beam

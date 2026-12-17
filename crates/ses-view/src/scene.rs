@@ -56,6 +56,27 @@ pub enum Tone {
     Roof,
     #[default]
     Other,
+    /// A generic element (ADR 0110): drafted with no system yet, drawn as
+    /// a see-through box, one colour per type.
+    GenericBeam,
+    GenericColumn,
+    GenericWall,
+    GenericDiaphragm,
+    GenericFooting,
+}
+
+impl Tone {
+    /// A generic element's see-through box (ADR 0110).
+    pub fn glass(self) -> bool {
+        matches!(
+            self,
+            Tone::GenericBeam
+                | Tone::GenericColumn
+                | Tone::GenericWall
+                | Tone::GenericDiaphragm
+                | Tone::GenericFooting
+        )
+    }
 }
 
 /// A primitive in a piece's own frame. Exact sizes.
