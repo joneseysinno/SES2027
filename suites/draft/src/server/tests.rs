@@ -2496,7 +2496,7 @@ fn a_drawing_set_is_proposed_into_the_drawn_model_and_checked_there() {
         // The find's own line, as the reader read it from those lines, maps
         // with the same shift as the walls.
         let crate::scan::FindShape::Line { a, .. } = f.shape else { panic!() };
-        let near = under.iter().any(|l| ((l[0] - a[0] * 12.0 - s[0]).abs() < 12.0 && (l[1] - a[1] * 12.0 - s[1]).abs() < 12.0));
+        let near = under.iter().any(|l| (l[0] - a[0] * 12.0 - s[0]).abs() < 12.0 && (l[1] - a[1] * 12.0 - s[1]).abs() < 12.0);
         assert!(near, "a plan line within a foot of W1's start");
     }
     // The set hangs in the model: its plan on the level it was read for,

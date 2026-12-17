@@ -682,7 +682,7 @@ pub fn values_of(r: &Resolved, overrides: &BTreeMap<String, String>) -> Vec<Valu
                 }
                 Ok(expr) => {
                     let mut names = Vec::new();
-                    expr.names(&mut names);
+                    expr.names_into(&mut names);
                     let waiting = names.iter().any(|n| {
                         !env.contains_key(n)
                             && typed

@@ -223,7 +223,16 @@ pub fn CalcStatus(save: PageSave) -> Element {
 
     rsx! {
         style { {CSS} }
-        div { class: "calc-status", {strip} }
+        div { class: "calc-status",
+            {strip}
+            // The page as a graph: pods, values and the compute nodes that
+            // make them, each formula checked again (ADR 0100).
+            ses_graph_ui::OpenGraphButton {
+                project: r.project,
+                focus: Some(r.id),
+                label: Some("Open graph".to_string()),
+            }
+        }
         if !links.is_empty() {
             LinkedInputs { doc, id: id.clone(), project, links, frozen }
         }

@@ -11,6 +11,7 @@ description = "The code graph's SES slice: kind/tag registry, quantity concepts,
 ses-ports = { workspace = true }
 ses-calc = { workspace = true }
 ses-check = { workspace = true }
+ses-formula = { workspace = true }
 minicbor = { workspace = true }
 serde = { workspace = true }
 

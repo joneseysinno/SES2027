@@ -842,6 +842,36 @@ impl CalcStore {
         self.dto(id, project, &rec, &mut Currents::new())
     }
 
+    /// The calc's page as a bigraph, with every formula on it computed
+    /// again (ADR 0100). `None` when its method does not describe its page.
+    pub fn page(&self, p: &Principal, id: NodeRef) -> SesResult<Option<crate::dto::PageDto>> {
+        let (project, rec) = self.load(id)?;
+        check_project_access(self.graph.as_ref(), p, project, false)?;
+        let Ok(method) = self.registry.find(&rec.calculator) else {
+            return Ok(None);
+        };
+        let outcome = ses_calc::Outcome::new(rec.result.clone())
+            .governing(rec.governing.clone())
+            .passes(rec.passes.unwrap_or(true));
+        let kernels = method.kernels(&rec.input, &outcome);
+        Ok(method.page(&rec.input, &outcome).map(|page| {
+            let run = kernels.map(|k| {
+                let r = page.run(&k, &Default::default());
+                crate::dto::PageRunDto {
+                    differs: page.differs(&r).into_iter().map(|d| (d.value, d.run)).collect(),
+                    waves: r.waves,
+                    failed: r.failed,
+                }
+            });
+            crate::dto::PageDto {
+                calc: id,
+                checks: ses_codes::page_check::check_page(&page),
+                page,
+                run,
+            }
+        }))
+    }
+
     /// A project's calcs, most recently saved first.
     pub fn list(&self, p: &Principal, project: NodeRef) -> SesResult<Vec<CalcNodeDto>> {
         check_project_access(self.graph.as_ref(), p, project, false)?;

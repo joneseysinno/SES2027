@@ -5390,6 +5390,7 @@ dependencies = [
  "serde",
  "serde_json",
  "ses-check",
+ "ses-formula",
  "sha2",
 ]
 
@@ -5475,6 +5476,7 @@ dependencies = [
  "serde",
  "ses-calc",
  "ses-check",
+ "ses-formula",
  "ses-graph",
  "ses-ports",
  "tempfile",
@@ -5533,6 +5535,10 @@ dependencies = [
  "tempfile",
  "tokio",
 ]
+
+[[package]]
+name = "ses-formula"
+version = "0.1.0"
 
 [[package]]
 name = "ses-framing"
@@ -5704,6 +5710,7 @@ dependencies = [
  "serde_json",
  "ses-bigraph",
  "ses-building",
+ "ses-formula",
  "ses-graph",
  "ses-ports",
  "ses-units",
@@ -6152,6 +6159,7 @@ dependencies = [
  "ses-check",
  "ses-criteria",
  "ses-framing",
+ "ses-graph-ui",
  "ses-plan-read",
  "ses-ports",
  "ses-report",

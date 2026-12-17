@@ -95,7 +95,7 @@ fn flat_roof_snow_follows_the_adopted_edition() {
         c.snow.snow_ct = 1.1;
         c.snow.snow_is = 1.1;
         let f = &catalog().edition(edition).unwrap().provision("Eq. 7.3-1").unwrap().formulas[0];
-        let vars = [("Ce", 1.0), ("Ct", 1.1), ("Is", 1.1), ("pg", 40.0)]
+        let vars: std::collections::HashMap<String, f64> = [("Ce", 1.0), ("Ct", 1.1), ("Is", 1.1), ("pg", 40.0)]
             .map(|(k, v)| (k.to_string(), v))
             .into();
         let lib = f.formula.expr.eval(&vars).unwrap();

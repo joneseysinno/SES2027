@@ -51,3 +51,5 @@ mod crosscheck;
 mod goldens;
 #[cfg(test)]
 mod levels;
+#[cfg(test)]
+mod pages;

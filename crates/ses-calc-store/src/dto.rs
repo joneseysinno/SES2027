@@ -504,3 +504,27 @@ pub struct ScheduleGroupDto {
 pub struct ScheduleDto {
     pub groups: Vec<ScheduleGroupDto>,
 }
+
+/// A calc's page as a bigraph (ADR 0100), and every formula on it
+/// computed again (the dual run). Derived on read; never stored.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageDto {
+    pub calc: NodeRef,
+    pub page: ses_calc::page::Page,
+    pub checks: Vec<ses_codes::page_check::Agreement>,
+    /// The page run as a graph from its inputs (ADR 0105), when the method
+    /// has kernels for its sealed nodes.
+    #[serde(default)]
+    pub run: Option<PageRunDto>,
+}
+
+/// What running the page graph gave.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PageRunDto {
+    /// Compute node ids, wave by wave (each wave runs side by side).
+    pub waves: Vec<Vec<String>>,
+    /// Node -> why it did not run.
+    pub failed: std::collections::BTreeMap<String, String>,
+    /// Value -> what the run gave, where it is not what the Rust gave.
+    pub differs: std::collections::BTreeMap<String, Option<f64>>,
+}

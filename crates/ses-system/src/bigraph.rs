@@ -48,7 +48,7 @@ fn names_in(text: &str) -> Vec<String> {
     let t = text.trim().trim_start_matches('=');
     let mut out = Vec::new();
     if let Ok(e) = Expr::parse(t) {
-        e.names(&mut out);
+        e.names_into(&mut out);
     } else if !t.is_empty()
         && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
         && t.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
