@@ -6,7 +6,7 @@
 
 use calc_members::wood_beam::{
     ID, SizeOption, SizeTry, WoodBeamCalc, WoodBeamInput, WoodBeamResult, check_beam, choice_of, diagrams,
-    governing, schema, size_options, suggested, views, work_steps,
+    governing, page_steps, schema, size_options, suggested, views,
 };
 use ses_calc_store::dto::{AlternatesState, SetTries, TriesState};
 use ses_ui::{Doc, DocSpec, Stored, use_doc};
@@ -138,7 +138,8 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
         }
     });
 
-    let work: Vec<WorkStep> = live_result.as_ref().map(work_steps).unwrap_or_default();
+    // The worked steps are drawn from the page graph (ADR 0107).
+    let work: Vec<WorkStep> = live_result.as_ref().map(|r| page_steps(&i, r)).unwrap_or_default();
     let engineer = use_principal().name;
     let alts = super::alternates::use_alternates((save.run_id)());
     let own_choice = choice_of(&i, &i.pick());

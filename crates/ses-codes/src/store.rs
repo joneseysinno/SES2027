@@ -136,6 +136,41 @@ pub enum LibRec {
         #[n(0)]
         hash: u64,
     },
+    /// A table key (ADR 0106): one value of one axis, shared by every
+    /// table that keys on it (`species` `DF-L`, `property` `Fb`, `duration`
+    /// `ten_years`). What a material higraph is drawn over.
+    #[n(8)]
+    Key {
+        #[n(0)]
+        axis: String,
+        #[n(1)]
+        text: String,
+    },
+    /// One table cell (ADR 0106). Its keys and its table are the
+    /// `code.cell` hyperedge, not fields: the record holds the number.
+    #[n(9)]
+    Cell {
+        #[n(0)]
+        edition: String,
+        #[n(1)]
+        loc: String,
+        #[n(2)]
+        index: u16,
+        /// Identity of the row within the table (a hash of its keys).
+        #[n(3)]
+        ident: u64,
+        /// Printed order of the row.
+        #[n(4)]
+        seq: u32,
+        /// The column (an output symbol).
+        #[n(5)]
+        output: String,
+        #[n(6)]
+        value: Option<f64>,
+        /// Still to be checked against the printed copy.
+        #[n(7)]
+        verify: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
@@ -182,6 +217,15 @@ impl LibRec {
             } => format!("l:{edition}/{loc}#{index}"),
             LibRec::Bundle { id, .. } => format!("b:{id}"),
             LibRec::Stamp { .. } => "stamp".into(),
+            LibRec::Key { axis, text } => format!("k:{axis}/{text}"),
+            LibRec::Cell {
+                edition,
+                loc,
+                index,
+                ident,
+                output,
+                ..
+            } => format!("c:{edition}/{loc}#{index}/{ident:016x}/{output}"),
         }
     }
 }

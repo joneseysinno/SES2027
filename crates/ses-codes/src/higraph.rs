@@ -65,6 +65,8 @@ impl CodeHigraph {
                 recs.insert(node, rec);
             }
         }
+        // Tables as printed, pivoted from their cells (ADR 0106).
+        crate::cells::fill_rows(graph, &mut recs)?;
         Ok(Self { view, recs, by_key })
     }
 

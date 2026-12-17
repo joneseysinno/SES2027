@@ -355,6 +355,13 @@ mod hub {
             Ok(p)
         }
         fn inside(&self, _: &Principal, _: ses_ports::NodeRef, node: ses_ports::NodeRef) -> SesResult<Option<GraphPart>> {
+            if node == n(3) {
+                // A card inside the page opens too (a material).
+                let mut p = GraphPart::default();
+                p.nodes.insert(n(4), NodeInfo::new("Grade No.2", "deep"));
+                p.nests.push((n(4), n(3)));
+                return Ok(Some(p));
+            }
             if node != n(1) {
                 return Ok(None);
             }
@@ -376,6 +383,12 @@ mod hub {
         let reply = hub.scene(&who(), n(50), &inside).unwrap();
         let titles: Vec<_> = reply.scene.cards.iter().map(|c| c.title.as_str()).collect();
         assert!(titles.contains(&"Pod"), "{titles:?}");
+        assert!(!titles.contains(&"Grade No.2"), "{titles:?}");
+        // Open the page and, inside it, a card of the page.
+        let deeper = SceneRequest { scope: Some(n(1)), open: [n(2), n(3)].into(), ..SceneRequest::default() };
+        let reply = hub.scene(&who(), n(50), &deeper).unwrap();
+        let titles: Vec<_> = reply.scene.cards.iter().map(|c| c.title.as_str()).collect();
+        assert!(titles.contains(&"Grade No.2"), "{titles:?}");
     }
 }
 

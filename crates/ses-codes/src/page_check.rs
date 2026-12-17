@@ -42,7 +42,8 @@ pub struct Agreement {
 }
 
 fn close(a: f64, b: f64) -> bool {
-    (a - b).abs() <= TOLERANCE * a.abs().max(b.abs()) + 1e-9
+    // Equal, including the same infinity (a sheathed axis never buckles).
+    a == b || (a - b).abs() <= TOLERANCE * a.abs().max(b.abs()) + 1e-9
 }
 
 fn run(

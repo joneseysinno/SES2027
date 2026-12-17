@@ -42,7 +42,7 @@ hand
   Opening + half of each bearing length = L; opening + each bearing length = the beam to cut. For a 6 ft opening on two jack studs each end: L = 6 + 2 × 1.5 in / 12 = 6.25 ft and the beam is 6 ft 6 in.
 
 topic loads | Loads on the beam: tributary width, cases and self-weight
-steps Uniform loads by case
+steps Uniform loads by case; Loads, Line loads by case
 views elevation
 eq w = trib × q
 eq w_self = A / 144 × γ
@@ -79,7 +79,7 @@ hand
   Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
 topic combos | ASD load combinations and load duration (CD)
-steps Adjustment factors
+steps Adjustment factors; Loads, ASD load combinations
 cite asce-7-22 @ 2.4.1 | The basic ASD combinations with gravity loads: D; D + L; D + (Lr or 0.7S); D + 0.75L + 0.75(Lr or 0.7S).
 cite asce-7-16 @ 2.4.1 | The same rows under IBC 2021, with snow at 1.0S and 0.75S.
 cite nds-2024 @ 2.3.2 | Load duration factor: wood carries a short load better than a long one; use the CD of the shortest load in the combination.
@@ -112,7 +112,7 @@ hand
   For each combination, add the factored cases and note the shortest load in it. Compare (D + L)/1.0 with D/0.9 and (D + 0.7S)/1.15: the largest of these "load over CD" values is the combination that governs bending and shear when the beam is uniformly loaded.
 
 topic statics | Reactions, shear and moment on a simple span
-steps Reactions; Bending; Shear
+steps Reactions; Bending; Shear; Bearing, Largest reaction
 views elevation diagrams
 eq R_A = Σ P_i (L − a_i) / L
 eq dV/dx = −w;  dM/dx = V
@@ -182,7 +182,7 @@ hand
   b × d, b d² / 6 and b d³ / 12 with the net sizes printed on the sheet.
 
 topic factors | Adjusted design values: what each factor does
-steps Adjustment factors
+steps Adjustment factors; Material
 views factors
 eq Fb′ = Fb × CD × CM × Ct × CL × CF × CV × Ci × Cr
 eq Fv′ = Fv × CD × CM × Ct × Ci
@@ -250,7 +250,7 @@ hand
   With the sheet's L (ft), d and b (in.), compute CV and compare with the printed value; for sawn lumber, compare CF with the Supplement table for the size.
 
 topic stability | Beam stability factor CL (lateral-torsional buckling)
-steps Beam stability
+steps Beam stability; Bending, Effective length; Bending, Slenderness; Bending, Critical buckling; Bending, Beam stability
 views factors
 eq RB = √(ℓe d / b²) ≤ 50
 eq FbE = 1.20 Emin′ / RB²

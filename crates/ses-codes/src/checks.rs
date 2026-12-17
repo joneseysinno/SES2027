@@ -91,9 +91,21 @@ pub fn record_check(
 ) -> GraphResult<CheckRec> {
     let bad = |m: &str| GraphError::Invalid(m.to_string());
     let _lock = graph.command();
-    let rec = graph
+    let stored = graph
         .get_cbor::<LibRec>(&item)?
         .ok_or_else(|| bad("that library item does not exist"))?;
+    // A table's rows are its cells (ADR 0106): check against them.
+    let cells = match &stored {
+        LibRec::Lookup { .. } => crate::cells::cells(graph, &item)?,
+        _ => Vec::new(),
+    };
+    let rec = match stored.clone() {
+        LibRec::Lookup { edition, loc, index, axes, outputs, rows } => {
+            let rows = if cells.is_empty() { rows } else { crate::cells::pivot(&cells, &outputs) };
+            LibRec::Lookup { edition, loc, index, axes, outputs, rows }
+        }
+        other => other,
+    };
     let mut ops = Vec::new();
     if let Some(v) = input.version {
         ops.push(Op::Expect {
@@ -221,8 +233,41 @@ pub fn record_check(
         }
         _ => return Err(bad("that check does not fit this item")),
     };
-    if new != rec {
-        ops.push(Op::put_cbor(item, &new)?);
+    match (&new, cells.is_empty()) {
+        // Write the row's numbers back to its cells; the table record
+        // keeps no rows.
+        (LibRec::Lookup { edition, loc, index, axes, outputs, rows }, false) => {
+            // The table record is written again (without rows) so a check
+            // made against the version before this one is refused.
+            let table = LibRec::Lookup {
+                edition: edition.clone(),
+                loc: loc.clone(),
+                index: *index,
+                axes: axes.clone(),
+                outputs: outputs.clone(),
+                rows: Vec::new(),
+            };
+            ops.push(Op::put_cbor(item, &table)?);
+            for r in rows {
+                for (o, out) in outputs.iter().enumerate() {
+                    let Some(c) = cells.iter().find(|c| c.output == *out && c.keys == r.keys) else {
+                        continue;
+                    };
+                    let value = r.values.get(o).copied().flatten();
+                    if c.value != value || c.verify != r.verify {
+                        let Some(LibRec::Cell { edition, loc, index, ident, seq, output, .. }) =
+                            graph.get_cbor::<LibRec>(&c.cell)?
+                        else {
+                            continue;
+                        };
+                        let cell = LibRec::Cell { edition, loc, index, ident, seq, output, value, verify: r.verify };
+                        ops.push(Op::put_cbor(c.cell, &cell)?);
+                    }
+                }
+            }
+        }
+        _ if new != rec => ops.push(Op::put_cbor(item, &new)?),
+        _ => {}
     }
     let check = CheckRec {
         at,

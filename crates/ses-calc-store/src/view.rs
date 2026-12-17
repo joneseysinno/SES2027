@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use ses_ports::describe::{AxisDecl, AxisValue, GraphPart, GraphSource, LinkDecl, NodeInfo, Tone};
-use ses_ports::{NodeRef, Principal, SesResult};
+use ses_ports::{GraphExt, NodeRef, Principal, SesResult};
 
 use crate::dto::CalcNodeDto;
 use crate::kinds;
@@ -79,6 +79,7 @@ impl GraphSource for CalcStore {
             LinkDecl::new(kinds::PAGE_MAKES, SUITE, "Makes", "compute", "value"),
             LinkDecl::new(kinds::PAGE_CITES, SUITE, "Cites", "compute", "provision"),
             LinkDecl::new(kinds::PAGE_IS, SUITE, "Is", "compute", "provision"),
+            LinkDecl::new(kinds::PAGE_KEYS, SUITE, "Looks up by", "compute", "key"),
         ]
     }
 
@@ -90,6 +91,15 @@ impl GraphSource for CalcStore {
     }
 
     fn inside(&self, p: &Principal, _project: NodeRef, node: NodeRef) -> SesResult<Option<GraphPart>> {
+        // A species key on a page opens into its material higraph (ADR 0106).
+        if node.space == ses_codes::CODE_LIBRARY.id {
+            return Ok(match self.graph().get_cbor::<ses_codes::store::LibRec>(&node)? {
+                Some(ses_codes::store::LibRec::Key { axis, text }) if axis == "species" => {
+                    ses_codes::material::current(self.graph(), &text)?.map(|m| ses_codes::material::part(&m))
+                }
+                _ => None,
+            });
+        }
         if node.space != ses_ports::spaces::ANALYSIS_RUN.id {
             return Ok(None);
         }
@@ -313,6 +323,14 @@ pub fn page_part(dto: &crate::dto::PageDto) -> GraphPart {
         }
         for m in &c.makes {
             part.links.push(edge(kinds::PAGE_MAKES, ("compute", n), ("value", page_item(calc, "value", m))));
+        }
+        for (axis, text) in &c.keys {
+            let key = ses_codes::ids::node(&format!("k:{axis}/{text}"));
+            part.nodes.entry(key).or_insert_with(|| NodeInfo {
+                subtitle: if axis == "species" { "Species: look inside for the material".into() } else { format!("Table key ({axis})") },
+                ..NodeInfo::new(text.clone(), SUITE)
+            });
+            part.links.push(edge(kinds::PAGE_KEYS, ("compute", n), ("key", key)));
         }
         for code in &c.cites {
             let prov = ses_codes::ids::provision(&code.edition, &code.loc);

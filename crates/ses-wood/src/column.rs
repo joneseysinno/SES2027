@@ -542,6 +542,18 @@ struct Built {
 }
 
 fn build(i: &WoodColumnInput) -> Result<Built, String> {
+    build_inner(i)
+}
+
+/// The section as built and the factors that do not change by combination
+/// (the Rust inside the column page's reference and factors nodes), and
+/// Ft without CD for uplift.
+pub fn section_and_factors(i: &WoodColumnInput) -> Result<(ColumnSection, ColumnFactors, f64), String> {
+    let b = build_inner(i)?;
+    Ok((b.sec, b.f, b.ft_base))
+}
+
+fn build_inner(i: &WoodColumnInput) -> Result<Built, String> {
     let ct = 1.0;
     let (label, b, d, density, fc, fb, ft, e_min, e_min_weak, source, c, mut kf, cf_fc, cf_fb);
     let (mut cm_fc, mut cm_fb, mut cm_e) = (1.0, 1.0, 1.0);
@@ -749,7 +761,7 @@ pub fn cp(fce: f64, fc_star: f64, c: f64, kf: f64) -> f64 {
 
 /// Service axial load by case, lb: the flow, the tributary rows, the
 /// column's weight.
-fn by_case(i: &WoodColumnInput, sec: &ColumnSection) -> [f64; 6] {
+pub fn by_case(i: &WoodColumnInput, sec: &ColumnSection) -> [f64; 6] {
     let mut out = [0.0; 6];
     for (k, case) in LOAD_CASES.iter().enumerate() {
         out[k] += i.loads.axial(*case);
@@ -837,6 +849,15 @@ fn run(i: &WoodColumnInput, b: &Built, cases: &[f64; 6]) -> Result<Run, String> 
         }
     }
     Ok(Run { combos, uplift })
+}
+
+/// Every ASD combination checked, and the worst net uplift (lb, negative
+/// when the column is pulled) with its combination: the Rust inside the
+/// column page's combinations node, the same `run` `check_column` uses.
+pub fn combos_of(i: &WoodColumnInput, sec: &ColumnSection, f: &ColumnFactors, cases: &[f64; 6]) -> Result<(Vec<ColumnCombo>, f64, String), String> {
+    let b = Built { sec: sec.clone(), f: f.clone(), ft_base: 0.0 };
+    let r = run(i, &b, cases)?;
+    Ok((r.combos, r.uplift.0, r.uplift.1))
 }
 
 fn worst_ratio(i: &WoodColumnInput, height_ft: f64) -> f64 {
