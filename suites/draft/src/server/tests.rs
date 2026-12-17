@@ -3256,6 +3256,8 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     assert_eq!(thick.from, "here", "the drawn option sets its box: {:?}", props.values);
     let n = |t: &str| ses_units::parse(t, ses_units::System::Imperial).map(|l| l.to_in_f64()).unwrap_or(0.0);
     assert!((n(&thick.text) - keep[1].width_in).abs() < 0.01, "{} vs {}", thick.text, keep[1].width_in);
+    let sheet = w.draft.sheet(&dft, project).unwrap();
+    assert!(sheet.contains("Builder") && sheet.contains("as drawn"), "the sheet lists the builder's options");
     // Move wall B out 2': the column's share grows, so it asks for a re-check.
     let mv = d.things.iter().find(|t| t.id == b).unwrap().handles.iter().find(|h| h.name == "move").unwrap().at_in;
     let _d = w.draft.drag_handle(&dft, project, &b, DragRequest { revision: d.revision, handle: "move".into(), to_in: [mv[0] + 24.0, mv[1], mv[2]] }).unwrap();

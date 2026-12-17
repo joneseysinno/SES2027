@@ -931,13 +931,47 @@ impl DraftService {
             .iter()
             .rev()
             .find(|l| sub.things.iter().any(|t| on(t).as_ref() == Some(&l.id)))
-            .copied()
-            .ok_or_else(|| bad("Nothing is drawn yet"))?;
-        let top_el = drawn::elevation_of(top).quanta();
+            .copied();
+        // Drafted anywhere (ADR 0099, 0106): no level holds them. The plan
+        // is cut under the highest floor or roof drawn: what sits at or
+        // above its underside is the framing, the rest is below.
+        let free: Vec<usize> = sub
+            .things
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.kind.as_str() != LEVEL && t.kind.as_str() != drawn::MODEL && t.parent.is_some())
+            .filter(|(_, t)| on(t).and_then(|l| sub.get(&l)).is_none_or(|l| l.kind.as_str() != LEVEL))
+            .map(|(i, _)| i)
+            .collect();
+        if top.is_none() && free.is_empty() {
+            return Err(bad("Nothing is drawn yet"));
+        }
+        let boxes: Vec<([f64; 3], [f64; 3])> = (0..sub.things.len())
+            .map(|i| drawn::world_box(&solved.poses[i], [0.0; 3], sub.things[i].body.sizes().map(|v| v.quanta() as f64)))
+            .collect();
+        let cut = free
+            .iter()
+            .filter(|&&i| {
+                let k = sub.things[i].kind.as_str();
+                k.starts_with("floor") || k.starts_with("roof")
+            })
+            .map(|&i| boxes[i].0[2])
+            .fold(f64::NEG_INFINITY, f64::max);
+        let cut = if cut.is_finite() { cut } else { free.iter().map(|&i| boxes[i].1[2]).fold(f64::NEG_INFINITY, f64::max) };
+        let top_el = top.map(|t| drawn::elevation_of(t).quanta()).unwrap_or(i64::MAX);
+        let top_name = top.map(|t| t.name.clone()).unwrap_or_else(|| "Model".into());
         let mut plan = Vec::new();
         let mut used: Vec<ProtoRef> = Vec::new();
+        let tol = drawn::level_thickness().quanta() as f64;
         for (i, t) in sub.things.iter().enumerate() {
-            let Some(level) = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL) else { continue };
+            let level = on(t).and_then(|l| sub.get(&l)).filter(|l| l.kind.as_str() == LEVEL);
+            let framing = match level {
+                Some(level) if top.is_some_and(|x| x.id == level.id) => true,
+                Some(level) if drawn::elevation_of(level).quanta() < top_el => false,
+                Some(_) => continue,
+                None if top.is_none() && free.contains(&i) => boxes[i].1[2] > cut + tol,
+                None => continue,
+            };
             let Ok(node) = t.id.as_str().parse::<NodeRef>() else { continue };
             if let Some(made) = self.made_from(node)?
                 && !used.contains(&made.proto)
@@ -948,7 +982,7 @@ impl DraftService {
             let size = t.body.sizes().map(|v| v.quanta() as f64);
             let (lo, hi) = drawn::world_box(pose, [0.0; 3], size);
             let flat = |lo: [f64; 3], hi: [f64; 3]| ([lo[0] / qin, lo[1] / qin], [hi[0] / qin, hi[1] / qin]);
-            if level.id == top.id {
+            if framing {
                 let (l, h) = flat(lo, hi);
                 plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Outline });
                 for m in members.get(t.id.as_str()).map(|(m, _)| m.as_slice()).unwrap_or(&[]) {
@@ -958,7 +992,7 @@ impl DraftService {
                     let (l, h) = flat(mlo, mhi);
                     plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::Member });
                 }
-            } else if drawn::elevation_of(level).quanta() < top_el {
+            } else {
                 let (l, h) = flat(lo, hi);
                 plan.push(PlanBox { lo: l, hi: h, style: PlanStyle::WallBelow });
             }
@@ -1024,12 +1058,27 @@ impl DraftService {
                 }
             }
         }
+        // Kept sizes (ADR 0106): the drawn one, then the builder's options.
+        for t in &sub.things {
+            let kept = drawn::kept_sizes(&t.props);
+            if kept.is_empty() {
+                continue;
+            }
+            let d: usize = t.props.get(drawn::SIZE_DRAWN).and_then(|x| x.parse().ok()).unwrap_or(0);
+            let shown = kept.get(d).map(|o| o.label.clone()).unwrap_or_default();
+            let others: Vec<String> = kept.iter().enumerate().filter(|(i, _)| *i != d).map(|(_, o)| o.label.clone()).collect();
+            notes.push(if others.is_empty() {
+                format!("{}: {shown}.", t.name)
+            } else {
+                format!("{}: {shown} as drawn. Builder's options, any one: {}.", t.name, others.join("; "))
+            });
+        }
         let project_name = self.work.summary(project).map(|x| x.name).unwrap_or_default();
         Ok(crate::drawn::sheet::svg(&Sheet {
             project: project_name,
             number: "S1".into(),
-            title: format!("{} framing plan and details", top.name),
-            plan_title: format!("{} framing plan", top.name),
+            title: format!("{top_name} framing plan and details"),
+            plan_title: format!("{top_name} framing plan"),
             plan,
             callouts,
             details,
