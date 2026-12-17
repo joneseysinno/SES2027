@@ -187,17 +187,27 @@ pub fn ThingPanel(
     };
     let at = p.at_in;
     let changed = p.values.iter().filter(|v| v.from == "here").count();
+    // The System slot (ADR 0106): Generic first, then the systems of its
+    // kind that are drawn the same way. Linking keeps where it is drawn
+    // and its links; only its members and details change.
+    let group = |id: &str| if id.starts_with("generic/") { "Generic (no system)".to_string() } else { "Systems".to_string() };
     let mut choices: Vec<ses_ui::Choice> = vec![ses_ui::Choice {
         id: p.proto.clone(),
         label: p.proto_name.clone(),
-        about: "Made from this now".into(),
-        group: String::new(),
+        about: "Linked now".into(),
+        group: group(&p.proto),
     }];
-    choices.extend(p.alternatives.iter().map(|a| ses_ui::Choice {
+    let mut others: Vec<&suite_draft::dto::DetailOfferDto> = p.alternatives.iter().collect();
+    others.sort_by_key(|a| (!a.proto.starts_with("generic/"), a.name.clone()));
+    choices.extend(others.into_iter().map(|a| ses_ui::Choice {
         id: a.proto.clone(),
         label: a.name.clone(),
-        about: format!("{}: values you changed that it also has are kept", a.proto),
-        group: String::new(),
+        about: if a.proto.starts_with("generic/") {
+            "Back to a generic box: keeps where it is drawn and its links".to_string()
+        } else {
+            format!("{}: keeps where it is drawn and its links; sizes you typed that it also has are kept", a.proto)
+        },
+        group: group(&a.proto),
     }));
 
     rsx! {
@@ -207,7 +217,7 @@ pub fn ThingPanel(
                 span { class: "dw3-note", if p.checked { "checked" } else { "unchecked" } }
             }
             div { class: "dw3-row",
-                span { "Made from" }
+                span { title: "The system linked to it: Generic is a box at the office's default size; a system brings its members, details and checks", "System" }
                 ses_ui::EngineerInput {
                     compact: true,
                     choice: p.proto.clone(),

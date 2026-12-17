@@ -3163,4 +3163,25 @@ fn generic_elements_are_drafted_anywhere_and_what_they_land_on_is_linked() {
     assert!(beam_now.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", beam_now.links);
     let colt = d.tops.iter().find(|t| t.things.contains(&col.id)).map(|t| t.elevation_in);
     assert!(colt.is_some_and(|z| (z - top).abs() < 0.1), "column top at the beam's underside: {colt:?} vs {top}");
+
+    // Step 2: link systems to them in the System slot. The beam offers
+    // the beam systems (and generic), the column the column systems.
+    let props = w.draft.thing_props(&dft, project, &beam.id).unwrap();
+    let offered: Vec<&str> = props.alternatives.iter().map(|a| a.proto.as_str()).collect();
+    assert!(offered.contains(&"beam/lvl-2-1.75x11.875") && offered.contains(&"beam/steel-w8x18"), "{offered:?}");
+    assert!(!offered.iter().any(|p| p.starts_with("wall/") || p.starts_with("column/")), "{offered:?}");
+    let d = w.draft.change_thing_proto(&dft, project, &beam.id, ChangeProtoRequest { revision: d.revision, proto: "beam/lvl-2-1.75x11.875".into() }).unwrap();
+    let linked = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert_eq!(linked.proto.as_deref(), Some("beam/lvl-2-1.75x11.875"));
+    assert!(linked.members >= 1, "the system's members are laid out");
+    assert!(linked.links.iter().any(|l| l.word == "Up to" && l.to == b.id), "links stay: {:?}", linked.links);
+    let col_offered: Vec<String> = w.draft.thing_props(&dft, project, &col.id).unwrap().alternatives.into_iter().map(|a| a.proto).collect();
+    assert!(col_offered.iter().any(|p| p == "column/wood-6x6") && col_offered.iter().any(|p| p == "column/steel-hss4x4"), "{col_offered:?}");
+    let d = w.draft.change_thing_proto(&dft, project, &col.id, ChangeProtoRequest { revision: d.revision, proto: "column/steel-hss4x4".into() }).unwrap();
+    assert!(d.things.iter().find(|t| t.id == col.id).unwrap().members >= 1, "an HSS post is drawn");
+    // Back to generic: a box again, links kept.
+    let d = w.draft.change_thing_proto(&dft, project, &beam.id, ChangeProtoRequest { revision: d.revision, proto: "generic/beam".into() }).unwrap();
+    let back = d.things.iter().find(|t| t.id == beam.id).unwrap();
+    assert_eq!(back.members, 0);
+    assert!(back.links.iter().any(|l| l.word == "Bears on" && l.to == col.id), "{:?}", back.links);
 }

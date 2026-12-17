@@ -607,6 +607,14 @@ pub fn section_size(text: &str) -> Option<(Length, Length)> {
         return Some((Length::from_quanta(flange.quanta() * plies), depth));
     }
     let word = rest.split_whitespace().next()?;
+    // A steel shape by its AISC name, `W8x18`, `HSS6x6x1/4` (ADR 0106):
+    // its flange width across and its depth up.
+    if let Some(sec) = ses_shapes::find(word)
+        && !matches!(sec.outline, ses_shapes::Outline::Rect { .. })
+    {
+        let (w, d) = sec.outline.size();
+        return Some((Length::from_quanta(Length::from_in_f64(w).quanta() * plies), Length::from_in_f64(d)));
+    }
     let (a, b) = word
         .to_ascii_lowercase()
         .split_once('x')
@@ -787,6 +795,10 @@ mod tests {
             Some((i(41, 8), i(12, 1)))
         );
         assert_eq!(section_size("18\" round"), Some((i(18, 1), i(18, 1))));
+        // Steel by its AISC name (ADR 0106): W8x18 is 5.25" wide, 8.14" deep.
+        let (w, d) = section_size("W8x18").unwrap();
+        assert!((w.to_in_f64() - 5.25).abs() < 0.01 && (d.to_in_f64() - 8.14).abs() < 0.01, "{w:?} {d:?}");
+        assert!(section_size("HSS6x6x1/4").is_some());
         assert_eq!(
             section_size("6x6 DF-L No. 2 (treated)"),
             Some((i(11, 2), i(11, 2)))
