@@ -288,12 +288,14 @@ impl GraphPass {
 }
 
 /// The 3D graph editor's whole picture this frame: every shown node and
-/// every link, lit or dimmed as the editor says (ADR 0113).
+/// every link, lit or dimmed as the editor says (ADR 0113), folded and
+/// bundled as its view says (ADR 0114). Call `Editor::refresh` first.
 pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
     use ses_view::graph3d::mm_to_l;
+    use ses_view::graph3d::view::Look;
     let cam = &e.camera;
     let m = &e.model;
-    let l = &e.layout;
+    let v = &e.view;
     // A node something computes in is a hex prism: any link end landing
     // on it plays a "compute" role.
     let mut hex = vec![false; m.nodes.len()];
@@ -310,79 +312,80 @@ pub fn pack(e: &ses_view::graph3d::Editor) -> (Vec<NodeGpu>, Vec<LinkGpu>) {
     let dim = |c: [f32; 4], lit: bool| -> [f32; 4] {
         if lit { c } else { [c[0] * 0.32 + 0.04, c[1] * 0.32 + 0.04, c[2] * 0.32 + 0.05, c[3]] }
     };
-    let mut nodes = Vec::with_capacity(m.nodes.len() + 16);
-    for (i, p) in l.nodes.iter().enumerate() {
-        if !p.shown {
-            continue;
-        }
-        let i32_ = i as u32;
-        let lit = e.is_lit(i32_);
+    let mut nodes = Vec::with_capacity(v.shown.len() + v.hubs.len());
+    for s in &v.shown {
+        let i = s.node as usize;
+        let lit = e.is_lit(s.node);
         let nd = &m.nodes[i];
-        let mut color = if p.plate {
-            [0.30, 0.33, 0.40, if lit { 0.75 } else { 0.35 }]
-        } else if hex[i] {
-            [0.30, 0.72, 0.62, 1.0]
-        } else {
-            match nd.badge.as_ref().map(|b| b.tone.as_str()) {
-                Some("good") => [0.35, 0.72, 0.40, 1.0],
-                Some("bad") => [0.90, 0.35, 0.30, 1.0],
-                _ => [0.30, 0.50, 0.85, 1.0],
-            }
+        let mut color = match s.look {
+            Look::Plate => [0.30, 0.33, 0.40, if lit { 0.75 } else { 0.35 }],
+            Look::Folded { .. } => dim([0.42, 0.46, 0.58, 1.0], lit),
+            Look::Card if hex[i] => dim([0.30, 0.72, 0.62, 1.0], lit),
+            Look::Card => dim(
+                match nd.badge.as_ref().map(|b| b.tone.as_str()) {
+                    Some("good") => [0.35, 0.72, 0.40, 1.0],
+                    Some("bad") => [0.90, 0.35, 0.30, 1.0],
+                    _ => [0.30, 0.50, 0.85, 1.0],
+                },
+                lit,
+            ),
         };
-        if !p.plate {
-            color = dim(color, lit);
-        }
-        if e.hover == Some(i32_) {
+        if e.hover == Some(s.node) {
             color = [color[0] * 1.2 + 0.05, color[1] * 1.2 + 0.05, color[2] * 1.2 + 0.05, color[3]];
         }
-        let shape = if hex[i] && !p.plate { Shape::Hex } else { Shape::Box };
-        let picked = e.here == Some(i32_) || e.second == Some(i32_);
-        nodes.push(NodeGpu::new(cam, mm_to_l(p.at), shape, DVec3::from(p.half), color, picked));
+        let shape = if hex[i] && s.look == Look::Card { Shape::Hex } else { Shape::Box };
+        let picked = e.here == Some(s.node) || e.second == Some(s.node);
+        nodes.push(NodeGpu::new(cam, mm_to_l(s.at), shape, DVec3::from(s.half), color, picked));
     }
-    let mut links = Vec::with_capacity(m.links.len() * 2);
-    let side = |n: u32, right: bool| {
-        let p = &l.nodes[n as usize];
-        let x = if right { p.at[0] + p.half[0] } else { p.at[0] - p.half[0] };
-        mm_to_l([x, p.at[1], p.at[2]])
-    };
-    let top = |n: u32| {
-        let p = &l.nodes[n as usize];
-        mm_to_l([p.at[0], p.at[1], p.at[2] + p.half[2]])
-    };
-    for (j, k) in m.links.iter().enumerate() {
-        let lit = e.link_lit(j as u32);
-        let base = ses_view::graph::kind_color(&k.word);
-        let (color, px) = if lit {
-            ([base[0], base[1], base[2], 1.0], 3.5)
+    let style = |lit: bool, count: usize, word: &str| {
+        let base = ses_view::graph::kind_color(word);
+        let wide = 1.0 + (count as f32).log2() * 1.1;
+        if lit {
+            ([base[0], base[1], base[2], 1.0], 3.0 + wide)
         } else if calm {
-            ([base[0], base[1], base[2], 0.55], 1.6)
+            ([base[0], base[1], base[2], 0.6], 0.6 + wide)
         } else {
-            ([base[0], base[1], base[2], 0.10], 1.2)
-        };
-        let ends: Vec<u32> = k.ends.iter().filter_map(|en| l.end_at(m, en.node)).collect();
-        if let Some(h) = l.hubs.get(j).copied().flatten() {
-            let hub = mm_to_l(h);
-            let c = if lit || calm { [0.95, 0.68, 0.22, 1.0] } else { dim([0.95, 0.68, 0.22, 1.0], false) };
-            nodes.push(NodeGpu::new(cam, hub, Shape::Sphere, DVec3::splat(170.0), c, false));
-            for &n in &ends {
-                let a = top(n);
-                let z = ses_units::Length::ZERO;
-                let lift = LVec3::new(z, z, ses_units::Length::from_quanta((hub.z - a.z).quanta() / 2));
-                links.push(LinkGpu::curve(cam, [a, a + lift, hub - lift, hub], px, color));
-            }
-            continue;
+            ([base[0], base[1], base[2], 0.10], 0.2 + wide)
         }
-        let [a, b] = ends[..] else { continue };
-        if a == b {
-            continue;
-        }
-        if k.directed {
-            links.push(LinkGpu::flow(cam, side(a, true), side(b, false), px, color));
+    };
+    let mut links = Vec::with_capacity(v.wires.len() + v.hubs.len() * 3);
+    let z = ses_units::Length::ZERO;
+    for w in &v.wires {
+        let (Some(a), Some(b)) = (v.get(w.a), v.get(w.b)) else { continue };
+        let lit = w.links.iter().any(|&l| e.link_lit(l));
+        let (color, px) = style(lit, w.links.len(), &w.word);
+        if w.directed {
+            let pa = mm_to_l([a.at[0] + a.half[0], a.at[1], a.at[2]]);
+            let pb = mm_to_l([b.at[0] - b.half[0], b.at[1], b.at[2]]);
+            let curve = match w.gates {
+                [None, None] => LinkGpu::flow(cam, pa, pb, px, color),
+                [ga, gb] => {
+                    // Out through the gates: the handles sit on them, so
+                    // links leaving one pod for another run together.
+                    let ga = ga.map(mm_to_l).unwrap_or(pa);
+                    let gb = gb.map(mm_to_l).unwrap_or(pb);
+                    LinkGpu::curve(cam, [pa, ga, gb, pb], px, color)
+                }
+            };
+            links.push(curve);
         } else {
-            let (pa, pb) = (top(a), top(b));
-            let z = ses_units::Length::ZERO;
+            let pa = mm_to_l([a.at[0], a.at[1], a.at[2] + a.half[2]]);
+            let pb = mm_to_l([b.at[0], b.at[1], b.at[2] + b.half[2]]);
             let up = LVec3::new(z, z, ses_units::Length::mm(600));
             links.push(LinkGpu::curve(cam, [pa, pa + up, pb + up, pb], px, color));
+        }
+    }
+    for h in &v.hubs {
+        let lit = e.link_lit(h.link);
+        let (color, px) = style(lit, 1, &h.word);
+        let hub = mm_to_l(h.at);
+        let c = if lit || calm { [0.95, 0.68, 0.22, 1.0] } else { dim([0.95, 0.68, 0.22, 1.0], false) };
+        nodes.push(NodeGpu::new(cam, hub, Shape::Sphere, DVec3::splat(170.0), c, false));
+        for &n in &h.ends {
+            let Some(s) = v.get(n) else { continue };
+            let a = mm_to_l([s.at[0], s.at[1], s.at[2] + s.half[2]]);
+            let lift = LVec3::new(z, z, ses_units::Length::from_quanta((hub.z - a.z).quanta() / 2));
+            links.push(LinkGpu::curve(cam, [a, a + lift, hub - lift, hub], px, color));
         }
     }
     (nodes, links)

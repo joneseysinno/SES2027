@@ -26,6 +26,7 @@ pub const CSS: &str = r#"
 .g3-labels span { position: absolute; white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; padding: 1px 4px; border-radius: 3px; }
 .g3-labels .g3-name { color: #aab3c5; }
 .g3-labels .g3-lit { color: #f2f5fa; background: rgba(20,22,28,.75); }
+.g3-labels .g3-count { color: #ffd75e; font-weight: 600; font-size: 11px; background: rgba(20,22,28,.7); }
 .g3-labels .g3-here { color: #111318; background: #ffd75e; font-weight: 600; max-width: none; z-index: 2; }
 .g3-keys { position: absolute; left: 8px; bottom: 6px; color: #8a93a6; font: 11px system-ui, sans-serif; pointer-events: none; }
 .g3-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #c8cfdb; }
@@ -257,7 +258,7 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                 }
                 div { id: LABELS, class: "g3-labels" }
                 div { class: "g3-keys",
-                    "click: stand on it · 1–9: step · Backspace: back · U: what it depends on · D: what depends on it · Shift-click a second, P: the way between, N: next · drag: orbit · right-drag: pan · wheel: zoom · F: fit · Esc: let go"
+                    "click: stand on it · 1–9: step · Backspace: back · U: what it depends on · D: what depends on it · Shift-click a second, P: the way between, N: next · O: fold or open this pod · zoom out: pods fold, links bundle · drag: orbit · right-drag: pan · wheel: zoom · F: fit · Esc: let go"
                 }
                 match status() {
                     Status::Loading => rsx! { div { class: "g3-msg", "Starting the 3D graph editor…" } },
@@ -320,6 +321,7 @@ pub fn Graph3dEditor(project: NodeRef, scope: Option<NodeRef>, on_flat: EventHan
                                 onclick: move |_| key("p"),
                                 "Way to second"
                             }
+                            button { class: "dw-chip", title: "Fold or open the pod you stand on (O)", onclick: move |_| key("o"), "Fold / open" }
                             if s.path.is_some() {
                                 button { class: "dw-chip", onclick: move |_| key("n"), "Next on the way" }
                             }
