@@ -12,6 +12,8 @@ use ses_wood::Wood;
 
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome};
 
+pub mod page;
+
 pub const ID: &str = "beam";
 /// 2 (2026-12-15): load combinations from the code library in the
 /// project's ASCE 7 edition, every row (was 1.2D + 1.6L only).
@@ -72,6 +74,32 @@ pub struct BeamResult {
     pub assumptions: Vec<String>,
 }
 
+/// Every material's options for one demand: concrete and wood as each
+/// offers them, the lightest passing steel shape, then cold-formed steel.
+pub fn beam_options(demand: &BeamDemand) -> Vec<BeamOption> {
+    let mut options = Vec::new();
+    options.extend(Concrete.design_beam(demand));
+    options.extend(Wood.design_beam(demand));
+    // Prefer the lightest passing steel shape.
+    let mut steel = Steel.design_beam(demand);
+    steel.sort_by(|a, b| {
+        match (a.option.passes, b.option.passes) {
+            (true, false) => std::cmp::Ordering::Less,
+            (false, true) => std::cmp::Ordering::Greater,
+            _ => a
+                .option
+                .self_weight
+                .partial_cmp(&b.option.self_weight)
+                .unwrap_or(std::cmp::Ordering::Equal),
+        }
+    });
+    if let Some(best) = steel.into_iter().next() {
+        options.push(best);
+    }
+    options.extend(ColdFormed.design_beam(demand));
+    options
+}
+
 pub fn evaluate_beam(input: &BeamInput) -> Result<BeamResult, CalcError> {
     if !(input.span_ft.is_finite() && input.span_ft > 0.0) {
         return Err(CalcError::Invalid("Span must be greater than zero".into()));
@@ -115,26 +143,7 @@ pub fn evaluate_beam(input: &BeamInput) -> Result<BeamResult, CalcError> {
         ));
     }
 
-    let mut options = Vec::new();
-    options.extend(Concrete.design_beam(&demand));
-    options.extend(Wood.design_beam(&demand));
-    // Prefer the lightest passing steel shape.
-    let mut steel = Steel.design_beam(&demand);
-    steel.sort_by(|a, b| {
-        match (a.option.passes, b.option.passes) {
-            (true, false) => std::cmp::Ordering::Less,
-            (false, true) => std::cmp::Ordering::Greater,
-            _ => a
-                .option
-                .self_weight
-                .partial_cmp(&b.option.self_weight)
-                .unwrap_or(std::cmp::Ordering::Equal),
-        }
-    });
-    if let Some(best) = steel.into_iter().next() {
-        options.push(best);
-    }
-    options.extend(ColdFormed.design_beam(&demand));
+    let mut options = beam_options(&demand);
 
     // Each material's own link should match statics; overwrite with the shared one.
     for opt in &mut options {
@@ -216,6 +225,15 @@ impl Method for BeamCalc {
             .map(|o| Governing::new(o.option.material.label(), o.option.ratio, o.option.passes))
             .collect();
         Ok(Outcome::of(&result)?.governing(gov))
+    }
+
+    fn page(&self, input: &Value, outcome: &Outcome) -> Option<ses_calc::page::Page> {
+        page::page(input, outcome)
+    }
+
+    fn kernels(&self, input: &Value, _outcome: &Outcome) -> Option<ses_calc::evaluate::Kernels> {
+        let i: BeamInput = serde_json::from_value(input.clone()).ok()?;
+        Some(page::kernels(&i))
     }
 
     fn work(&self, _input: &Value, outcome: &Outcome) -> ses_calc::work::Work {
