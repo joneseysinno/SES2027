@@ -14,7 +14,7 @@ use suite_analysis_ui::{
     ProjectRunPage, RunPage, provide_analysis_tree_tick, provide_history_open,
     provide_history_restore,
 };
-use suite_draft_ui::{DraftTree, ProjectDraftingPage};
+use suite_draft_ui::{DraftTree, ProjectDraftingPage, ProjectDraftingViewPage};
 use suite_invoice_ui::{
     BillingFrame, BillingTree, InvoicePage, InvoicesPage, ProjectInvoicePage, ProjectInvoicesPage,
     ProjectRatePage, RatesPage,
@@ -88,6 +88,10 @@ pub enum Route {
                 ProjectDraftingPage { id: String },
                 #[route("/drafting/parts")]
                 BuildingPartsPage { id: String },
+                // Every other drafting screen, opened from the project tree
+                // (`suite_draft_ui::DraftView`). After the fixed `parts`.
+                #[route("/drafting/:view")]
+                ProjectDraftingViewPage { id: String, view: String },
                 #[route("/accounting")]
                 AccountingPage { id: String },
                 #[layout(ProjectBillingLayout)]
@@ -167,6 +171,18 @@ fn ProjectLayout(id: ReadSignal<String>) -> Element {
     provide_analysis_tree_tick();
     provide_history_open();
     provide_history_restore();
+    // Keyed by the project: moving to another project makes every screen
+    // again, so nothing one project showed (an open assembly, a 3D scene,
+    // a captured id) is carried into the next (aj 2026-12-17).
+    rsx! {
+        for p in std::iter::once(id()) {
+            ProjectPages { key: "{p}" }
+        }
+    }
+}
+
+#[component]
+fn ProjectPages() -> Element {
     rsx! { Outlet::<Route> {} }
 }
 
@@ -331,6 +347,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/projects/p1/drafting/parts"),
             Ok(Route::BuildingPartsPage { .. })
+        ));
+        assert!(matches!(
+            Route::from_str("/projects/p1/drafting/model"),
+            Ok(Route::ProjectDraftingViewPage { view, .. }) if view == "model"
         ));
         assert!(matches!(
             Route::from_str("/projects/p1/billing"),

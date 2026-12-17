@@ -5,8 +5,8 @@ use dioxus::document;
 use dioxus::prelude::*;
 use ses_ports::NodeRef;
 use ses_ui::{
-    Badge, Banner, Button, Commands, Doc, DocSpec, EmptyState, Page, Pod, SaveState, Stat, Stats,
-    Stored, Tone, show, use_action, use_api, use_doc, use_get,
+    Badge, Banner, Button, Commands, Doc, DocSpec, EmptyState, Page, Pod, Ribbon, RibbonButton,
+    RibbonGroup, SaveState, Stat, Stats, Stored, Tone, show, use_action, use_api, use_doc, use_get,
 };
 use suite_draft::client;
 use suite_draft::dto::{
@@ -16,69 +16,85 @@ use suite_draft::relate::{Relations, Severity};
 use suite_draft::view::joint_keys;
 
 use crate::ledger::{Ledger, Picked, PickedDetail};
+use crate::view::{DraftView, view_path};
 use crate::sections::Sections;
 use crate::{CSS, FIELD_CANVAS, FIELD_JS};
 
-/// The Drafting department: the building's sheets (drawn from its one
-/// relational node tree, edited in the node editor window) and the field
-/// assemblies (fabricated pieces as distance fields).
+/// The Drafting department's home: the building's sheets. Every other
+/// screen has its own path (`/drafting/{view}`, see [`DraftView`]) and is
+/// opened from the project tree, which is the department's navigation;
+/// the top of each screen holds its commands.
 #[component]
 pub fn ProjectDraftingPage(id: ReadSignal<String>) -> Element {
-    let mut mode = use_signal(|| 0u8);
-    let modes = [
-        (0u8, "Sheets"),
-        (3, "Read drawings (PDF)"),
-        (1, "Field assemblies"),
-        (2, "Drafting window (preview)"),
-    ];
+    rsx! { DraftingScreen { project: id(), view: DraftView::Sheets.to_string() } }
+}
+
+/// One drafting screen, named by the last segment of its path.
+#[component]
+pub fn ProjectDraftingViewPage(id: ReadSignal<String>, view: ReadSignal<String>) -> Element {
+    rsx! { DraftingScreen { project: id(), view: view() } }
+}
+
+#[component]
+fn DraftingScreen(project: String, view: String) -> Element {
+    let Ok(view) = view.parse::<DraftView>() else {
+        return rsx! {
+            Page { title: "Drafting".to_string(),
+                EmptyState { message: "That drafting screen does not exist. Pick one in the project tree.".to_string() }
+            }
+        };
+    };
+    // Every screen below is made again when the project changes, so
+    // nothing one project showed (an open assembly, the 3D window's scene)
+    // is carried into another.
     rsx! {
         style { {crate::BUILDING_CSS} }
-        div { class: "dw-mode",
-            for (m, label) in modes {
-                button { key: "{m}", class: if mode() == m { "dw-chip on" } else { "dw-chip" }, onclick: move |_| mode.set(m), "{label}" }
+        for p in std::iter::once(project) {
+            div { key: "{p}", class: "dw-screen",
+                match view {
+                    DraftView::Sheets => rsx! { crate::building::BuildingSheets { project: p.clone() } },
+                    DraftView::Read => rsx! { crate::scan::ScanDrawings { project: p.clone() } },
+                    DraftView::Assemblies => rsx! { FieldAssemblies { id: p.clone(), open: None } },
+                    DraftView::Assembly(a) => rsx! { FieldAssemblies { id: p.clone(), open: Some(a) } },
+                    // One arm for every 3D view: moving between them swaps
+                    // the window's scene instead of starting the GPU again.
+                    w => rsx! { crate::window::DraftWindow { project: p.clone(), view: w } },
+                }
             }
-        }
-        match mode() {
-            0 => rsx! { crate::building::BuildingSheets { project: id() } },
-            1 => rsx! { FieldAssemblies { id } },
-            3 => rsx! { crate::scan::ScanDrawings { project: id() } },
-            _ => rsx! { crate::window::DraftWindow { project: id() } },
         }
     }
 }
 
+/// The field assemblies screen. `open` comes from the path; an assembly
+/// that is not this project's is never shown.
 #[component]
-fn FieldAssemblies(id: ReadSignal<String>) -> Element {
+fn FieldAssemblies(id: ReadSignal<String>, open: ReadSignal<Option<NodeRef>>) -> Element {
     let mut version = use_signal(|| 0u32);
     let list = use_get::<Vec<AssemblySummary>>(move || {
         let _ = version();
         client::assemblies(id())
     });
-    let mut open = use_signal(|| None::<NodeRef>);
 
     let body = show(list, |assemblies| {
+        let project = id();
         if assemblies.is_empty() {
             return rsx! {
-                StartAssembly { project: id(), on_created: move |a: AssemblyDto| {
-                    open.set(Some(a.summary.id));
+                StartAssembly { project: project.clone(), on_created: move |a: AssemblyDto| {
                     version += 1;
+                    navigator().push(view_path(&id.peek(), DraftView::Assembly(a.summary.id)));
                 } }
             };
         }
         let current = open()
             .filter(|o| assemblies.iter().any(|a| a.id == *o))
             .unwrap_or(assemblies[0].id);
-        let choices = assemblies.clone();
         rsx! {
             div { key: "{current}",
-                if choices.len() > 1 {
-                    div { class: "chips", style: "margin-bottom: 10px",
-                        for a in choices {
-                            button { key: "{a.id}",
-                                class: if a.id == current { "chip active" } else { "chip" },
-                                onclick: move |_| open.set(Some(a.id)),
-                                "{a.name}"
-                            }
+                Ribbon {
+                    RibbonGroup { label: "Assembly",
+                        RibbonButton {
+                            label: "Show in the 3D window".to_string(),
+                            onclick: move |_| { navigator().push(view_path(&id.peek(), DraftView::AssemblyIn3d(current))); },
                         }
                     }
                 }

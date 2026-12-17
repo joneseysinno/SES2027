@@ -3,8 +3,7 @@
 
 use dioxus::prelude::*;
 use ses_ui::{
-    Ribbon, RibbonGroup, RibbonLink, Stage, Suite, is_active_path, project_path, use_principal,
-    use_route_path,
+    Ribbon, RibbonGroup, RibbonLink, Stage, Suite, is_active_path, use_principal, use_route_path,
 };
 
 /// A ribbon entry: where it goes, what it says.
@@ -66,30 +65,14 @@ pub fn ProjectsFrame(children: Element) -> Element {
     }
 }
 
-/// Summary, Tasks, Team, Time, and Activity for one project.
+/// One project's overview pages. Summary, Tasks, Team, Time and Activity
+/// are in the project tree, which is the navigation inside a project; the
+/// top bar is kept for commands (aj 2026-12-17), so it holds no links.
 #[component]
 pub fn OverviewFrame(project: ReadSignal<String>, children: Element) -> Element {
-    let path = use_route_path();
-    let id = project();
-
-    let entries: Vec<Entry> = vec![
-        (project_path(&id, ""), "Summary"),
-        (project_path(&id, "tasks"), "Tasks"),
-        (project_path(&id, "team"), "Team"),
-        (project_path(&id, "time"), "Time"),
-        (project_path(&id, "activity"), "Activity"),
-    ];
-    let all: Vec<String> = entries.iter().map(|(to, _)| to.clone()).collect();
-
+    let _ = project;
     rsx! {
         Suite {
-            ribbon: rsx! {
-                Ribbon {
-                    RibbonGroup { label: "Overview",
-                        {links(&path, &entries, &all)}
-                    }
-                }
-            },
             Stage { {children} }
         }
     }
