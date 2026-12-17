@@ -57,6 +57,7 @@ pub fn LibraryPanel(
     let mut typed: Signal<BTreeMap<String, String>> = use_signal(BTreeMap::new);
     let mut new_id = use_signal(String::new);
     let mut new_name = use_signal(String::new);
+    let mut graph_of: Signal<Option<String>> = use_signal(|| None);
 
     // Depth-first: roots, then each one's variations under it.
     let mut rows: Vec<(usize, ProtoDto)> = Vec::new();
@@ -170,6 +171,13 @@ pub fn LibraryPanel(
                             {
                                 let id = of.clone();
                                 rsx! {
+                                    button { class: "dw-chip", title: "See and change its graph: what it holds, its patterns, values and ports",
+                                        onclick: move |_| graph_of.set(Some(id.clone())), "Open graph" }
+                                }
+                            }
+                            {
+                                let id = of.clone();
+                                rsx! {
                                     button { class: "dw-chip", disabled: action.busy(), title: "Save this project's version to the office library, for other jobs to copy in. Projects that copied it before are offered the update.",
                                         onclick: move |_| step.call(("office", ProtoAction { proto: id.clone(), ..Default::default() })), "Save to office library" }
                                 }
@@ -177,6 +185,14 @@ pub fn LibraryPanel(
                         }
                     }
                 }
+            }
+        }
+        if let Some(id) = graph_of() {
+            crate::graph_panel::GraphPanel {
+                project: project.clone(),
+                of: crate::graph_panel::GraphOf::Proto(id),
+                on_changed: move |_| on_changed.call(()),
+                on_close: move |_| graph_of.set(None),
             }
         }
         h4 { "Office library" }
