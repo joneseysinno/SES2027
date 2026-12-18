@@ -3264,3 +3264,33 @@ fn a_drafted_floor_loads_what_it_bears_on_by_tributary_width() {
     let z = w.draft.thing_props(&dft, project, &col.id).unwrap().sizing.unwrap();
     assert!(z.recheck, "{z:?}");
 }
+
+/// Timing of a drafting session (run with --ignored --nocapture).
+#[test]
+#[ignore]
+fn time_drafting() {
+    use ses_view::lvec::LVec3;
+    use std::time::Instant;
+    let w = world();
+    let (_eng, dft, project) = job(&w);
+    ses_system::import_seeds(&*w.graph).unwrap();
+    ses_system_store::protos::seed(&*w.graph).unwrap();
+    let q = ses_units::length::Q_PER_IN as f64;
+    let flat = |z: f64| ses_view::DrawPlane { zero: LVec3::from_q(glam::DVec3::new(0.0, 0.0, z * q)), u: [1.0, 0.0, 0.0], v: [0.0, 1.0, 0.0] };
+    let mut d = w.draft.drawn_model(&dft, project).unwrap();
+    for (k, proto) in ["generic/wall", "wall/wood-2x6-16", "generic/beam", "generic/column"].iter().cycle().take(16).enumerate() {
+        let x = (k as f64) * 48.0;
+        let pts = if proto.ends_with("column") { vec![[x, 300.0]] } else { vec![[x, 0.0], [x, 144.0]] };
+        let t = Instant::now();
+        d = w.draft.draw(&dft, project, DrawRequest { revision: d.revision, proto: (*proto).into(), on: String::new(), outline: false, points: pts, plane: Some(flat(0.0)) }).unwrap();
+        let t_draw = t.elapsed();
+        let t = Instant::now();
+        let _s = w.draft.drawn_scene(&dft, project).unwrap();
+        let t_scene = t.elapsed();
+        let id = d.things.last().unwrap().id.clone();
+        let t = Instant::now();
+        let _ = w.draft.thing_props(&dft, project, &id);
+        let t_props = t.elapsed();
+        eprintln!("#{k:2} {proto:18} things {:3} draw {:>6.0} ms  scene {:>6.0} ms  props {:>6.0} ms", d.things.len(), t_draw.as_secs_f64() * 1e3, t_scene.as_secs_f64() * 1e3, t_props.as_secs_f64() * 1e3);
+    }
+}
