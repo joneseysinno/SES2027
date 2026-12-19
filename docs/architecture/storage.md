@@ -37,7 +37,9 @@ of the same id, and a delete is a tombstone revision.
 | `edges_at(node)` | `incident(node)`, then `fetch_latest` each edge claim |
 | `edge(id)` | `fetch_latest(id)` |
 | `history` | engine `history(id)` |
-| `get_as_of` / `edges_at_as_of` | `cut_for_revision` of that history copy, then the same reads at that cut |
+| `pinned()` | `seal` once; a read-only `Graph` whose every read uses `ReadView::Sealed(&cut)` (`src/pinned.rs`) |
+| `as_of(copy)` | `cut_for_revision` of that history copy, then the same pinned graph at that cut |
+| `get_many` | `fetch_latest` per node, one call |
 | `apply(ops)` | check all, build all claims, assert on the open session, one commit |
 
 Open opens the ledger and one write session. It does not bootstrap every

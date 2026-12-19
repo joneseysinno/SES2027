@@ -920,3 +920,112 @@ fn an_id_stays_with_its_space_even_after_a_delete() {
     assert_eq!(g.version(&a).unwrap(), 1);
     assert!(g.apply(vec![Op::put_test(stolen, &"theirs").unwrap()]).is_err());
 }
+
+#[test]
+fn a_pinned_read_keeps_one_moment() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let hub = put(&g, THING, "hub");
+    let a = put(&g, OTHER, "a");
+    g.apply(vec![Op::Link(NewEdge::new(
+        "has",
+        vec![Endpoint::new("whole", hub), Endpoint::new("part", a)],
+    ))])
+    .unwrap();
+
+    let pinned = g.pinned().unwrap();
+
+    // Later commits: edit a, add b and a second edge, delete hub's payload.
+    g.apply(vec![Op::put_test(a, &"a2").unwrap()]).unwrap();
+    let b = put(&g, OTHER, "b");
+    g.apply(vec![Op::Link(NewEdge::new(
+        "has",
+        vec![Endpoint::new("whole", hub), Endpoint::new("part", b)],
+    ))])
+    .unwrap();
+    g.apply(vec![Op::Delete { node: hub }]).unwrap();
+
+    // The pinned view still sees the first moment.
+    assert_eq!(pinned.get_test::<String>(&a).unwrap().as_deref(), Some("a"));
+    assert_eq!(pinned.version(&a).unwrap(), 1);
+    assert!(pinned.get(&b).unwrap().is_none());
+    assert!(pinned.get(&hub).unwrap().is_some());
+    assert_eq!(pinned.edges_at(&hub, Some("has")).unwrap().len(), 1);
+    assert_eq!(pinned.list(OTHER).unwrap().len(), 1);
+    let parts = ses_ports::GraphExt::neighbors(pinned.as_ref(), &hub, "has", "part").unwrap();
+    assert_eq!(parts.len(), 1);
+    assert_eq!(parts[0].0, a);
+
+    // Live reads see now.
+    assert_eq!(g.version(&a).unwrap(), 2);
+    assert_eq!(g.list(OTHER).unwrap().len(), 2);
+    assert!(g.get(&hub).unwrap().is_none());
+
+    // A pinned view never writes.
+    assert!(pinned.apply(vec![Op::put_test(a, &"no").unwrap()]).is_err());
+    assert!(pinned.alloc_node(THING).is_err());
+}
+
+#[test]
+fn threads_can_share_one_pinned_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let hub = put(&g, THING, "hub");
+    let mut ops = Vec::new();
+    let mut parts = Vec::new();
+    for i in 0..64 {
+        let p = g.alloc_node(OTHER).unwrap();
+        ops.push(Op::put_test(p, &format!("part {i}")).unwrap());
+        ops.push(Op::Link(NewEdge::new(
+            "has",
+            vec![Endpoint::new("whole", hub), Endpoint::new("part", p)],
+        )));
+        parts.push(p);
+    }
+    g.apply(ops).unwrap();
+    let pinned = g.pinned().unwrap();
+    let seen: usize = std::thread::scope(|s| {
+        let handles: Vec<_> = parts
+            .chunks(16)
+            .map(|chunk| {
+                let view = pinned.as_ref();
+                s.spawn(move || {
+                    view.get_many(chunk)
+                        .unwrap()
+                        .into_iter()
+                        .filter(Option::is_some)
+                        .count()
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).sum()
+    });
+    assert_eq!(seen, 64);
+}
+
+#[test]
+fn as_of_reads_everything_at_that_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let hub = put(&g, THING, "v1");
+    let a = put(&g, OTHER, "a");
+    g.apply(vec![Op::Link(NewEdge::new(
+        "has",
+        vec![Endpoint::new("whole", hub), Endpoint::new("part", a)],
+    ))])
+    .unwrap();
+    g.apply(vec![Op::put_test(hub, &"v2").unwrap()]).unwrap();
+    let edge = g.edges_at(&hub, Some("has")).unwrap()[0].id;
+    g.apply(vec![Op::Unlink(edge)]).unwrap();
+
+    let copies = Graph::history_claims(&g, &hub).unwrap();
+    assert_eq!(copies.len(), 2);
+    let first = g.as_of(&copies[0]).unwrap();
+    assert_eq!(first.get_test::<String>(&hub).unwrap().as_deref(), Some("v1"));
+    // The edge came after v1.
+    assert!(first.edges_at(&hub, Some("has")).unwrap().is_empty());
+    let second = g.as_of(&copies[1]).unwrap();
+    assert_eq!(second.get_test::<String>(&hub).unwrap().as_deref(), Some("v2"));
+    assert_eq!(second.edges_at(&hub, Some("has")).unwrap().len(), 1);
+    assert!(g.edges_at(&hub, Some("has")).unwrap().is_empty());
+}

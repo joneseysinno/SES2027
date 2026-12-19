@@ -25,6 +25,7 @@
 mod claims;
 mod lens;
 pub mod migrate;
+mod pinned;
 mod tx;
 
 #[cfg(test)]
@@ -149,7 +150,7 @@ impl GraphDb {
         self.payload_at(node, ReadView::Live)
     }
 
-    fn payload_at(&self, node: &NodeRef, view: ReadView<'_>) -> Option<Vec<u8>> {
+    pub(crate) fn payload_at(&self, node: &NodeRef, view: ReadView<'_>) -> Option<Vec<u8>> {
         let last = self.db.fetch_latest(claims::node_id(node), view)?;
         (last.scope().0 == node.space as u64).then(|| last.payload().to_vec())
     }
@@ -163,8 +164,12 @@ impl GraphDb {
     }
 
     pub(crate) fn history_claims(&self, node: &NodeRef) -> Vec<HistoryClaim> {
+        self.history_claims_at(node, ReadView::Live)
+    }
+
+    pub(crate) fn history_claims_at(&self, node: &NodeRef, view: ReadView<'_>) -> Vec<HistoryClaim> {
         self.db
-            .history(claims::node_id(node), ReadView::Live)
+            .history(claims::node_id(node), view)
             .into_iter()
             .filter(|claim| claim.scope().0 == node.space as u64)
             .map(|claim| HistoryClaim {
@@ -202,7 +207,7 @@ impl GraphDb {
             .revision_count(claims::node_id(node), ReadView::Live, true)
     }
 
-    fn edges_at_view(
+    pub(crate) fn edges_at_view(
         &self,
         node: &NodeRef,
         kind: Option<&str>,
@@ -218,14 +223,7 @@ impl GraphDb {
             if !seen.insert(id) {
                 continue;
             }
-            let edge = match view {
-                ReadView::Live => self.edge(EdgeId(id.raw()))?,
-                ReadView::Sealed(_) => self
-                    .db
-                    .fetch_latest(id, view)
-                    .as_ref()
-                    .and_then(claims::edge_from_claim),
-            };
+            let edge = self.edge_at(EdgeId(id.raw()), view);
             let Some(edge) = edge else {
                 continue;
             };
@@ -236,6 +234,51 @@ impl GraphDb {
         }
         out.sort_by_key(|e| e.id);
         Ok(out)
+    }
+
+    pub(crate) fn edge_at(&self, id: EdgeId, view: ReadView<'_>) -> Option<Edge> {
+        self.db
+            .fetch_latest(infinite_db::NodeId::from_raw(id.0), view)
+            .as_ref()
+            .and_then(claims::edge_from_claim)
+    }
+
+    pub(crate) fn list_at(
+        &self,
+        space: SpaceDecl,
+        view: ReadView<'_>,
+    ) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
+        self.check_declared(space.id)?;
+        let ids = self
+            .db
+            .live_ids(infinite_db::SpaceId(space.id as u64), None, view);
+        Ok(ids
+            .into_iter()
+            .filter_map(|id| {
+                let node = NodeRef::new(space.id, id.raw());
+                self.payload_at(&node, view).map(|p| (node, p))
+            })
+            .collect())
+    }
+
+    pub(crate) fn find_tag_at(
+        &self,
+        space: SpaceDecl,
+        tag: ses_ports::Tag,
+        view: ReadView<'_>,
+    ) -> GraphResult<Vec<NodeRef>> {
+        self.check_declared(space.id)?;
+        let ids = self.db.find_by_tag(
+            infinite_db::SpaceId(space.id as u64),
+            None,
+            infinite_db::TagId(tag.key),
+            tag.value,
+            view,
+        );
+        Ok(ids
+            .into_iter()
+            .map(|id| NodeRef::new(space.id, id.raw()))
+            .collect())
     }
 
     fn cut_of(&self, at: &HistoryClaim) -> GraphResult<infinite_db::SealedCut> {
@@ -328,59 +371,31 @@ impl Graph for GraphDb {
         Ok(GraphDb::history_claims(self, node))
     }
 
-    fn get_as_of(&self, node: &NodeRef, at: &HistoryClaim) -> GraphResult<Option<Vec<u8>>> {
-        self.check_declared(node.space)?;
-        let cut = self.cut_of(at)?;
-        Ok(self.payload_at(node, ReadView::Sealed(&cut)))
+    fn pinned(&self) -> GraphResult<Box<dyn Graph + '_>> {
+        Ok(Box::new(self.pin_now()?))
     }
 
-    fn edges_at_as_of(
-        &self,
-        node: &NodeRef,
-        kind: Option<&str>,
-        at: &HistoryClaim,
-    ) -> GraphResult<Vec<Edge>> {
-        self.check_declared(node.space)?;
+    fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
         let cut = self.cut_of(at)?;
-        self.edges_at_view(node, kind, ReadView::Sealed(&cut))
+        Ok(Box::new(pinned::Pinned { g: self, cut }))
     }
 
-    fn edge_as_of(&self, id: EdgeId, at: &HistoryClaim) -> GraphResult<Option<Edge>> {
-        let cut = self.cut_of(at)?;
-        Ok(self
-            .db
-            .fetch_latest(infinite_db::NodeId::from_raw(id.0), ReadView::Sealed(&cut))
-            .as_ref()
-            .and_then(claims::edge_from_claim))
+    fn get_many(&self, nodes: &[NodeRef]) -> GraphResult<Vec<Option<Vec<u8>>>> {
+        nodes
+            .iter()
+            .map(|node| {
+                self.check_declared(node.space)?;
+                Ok(self.latest_payload(node))
+            })
+            .collect()
     }
 
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
-        self.check_declared(space.id)?;
-        let ids = self
-            .db
-            .live_ids(infinite_db::SpaceId(space.id as u64), None, ReadView::Live);
-        Ok(ids
-            .into_iter()
-            .filter_map(|id| {
-                let node = NodeRef::new(space.id, id.raw());
-                self.latest_payload(&node).map(|p| (node, p))
-            })
-            .collect())
+        self.list_at(space, ReadView::Live)
     }
 
     fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
-        self.check_declared(space.id)?;
-        let ids = self.db.find_by_tag(
-            infinite_db::SpaceId(space.id as u64),
-            None,
-            infinite_db::TagId(tag.key),
-            tag.value,
-            ReadView::Live,
-        );
-        Ok(ids
-            .into_iter()
-            .map(|id| NodeRef::new(space.id, id.raw()))
-            .collect())
+        self.find_tag_at(space, tag, ReadView::Live)
     }
 
     fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>> {
@@ -389,11 +404,7 @@ impl Graph for GraphDb {
     }
 
     fn edge(&self, id: EdgeId) -> GraphResult<Option<Edge>> {
-        Ok(self
-            .db
-            .fetch_latest(infinite_db::NodeId::from_raw(id.0), ReadView::Live)
-            .as_ref()
-            .and_then(claims::edge_from_claim))
+        Ok(self.edge_at(id, ReadView::Live))
     }
 
     fn apply(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
