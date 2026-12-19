@@ -955,11 +955,21 @@ fn contact_saves_are_versioned_and_announced() {
     graph.declare(&[spaces::PERSON]).unwrap();
     graph.declare(ProjectSuite.spaces()).unwrap();
     graph.declare(&[spaces::INVOICE_LINE]).unwrap();
-    let heard = Arc::new(Heard::default());
-    let svc = ProjectService::new(graph.clone()).with_changes(heard.clone());
+    let svc = ProjectService::new(graph.clone());
     let w = World { svc, graph, _dir: dir };
     let eng = person(&w, "eng", &[Role::Engineer]);
     let other = person(&w, "oth", &[Role::Engineer]);
+    // Open screens hear of a contact save from the ledger (ADR 0120).
+    let docs = ses_ports::Documents::default();
+    crate::server::register_documents(&docs);
+    let heard_since = |cursor: &str| {
+        let commits = w.graph.commits_after(Some(cursor)).unwrap();
+        assert!(!commits.reset);
+        docs.changes_of(w.graph.as_ref(), &commits.touched)
+            .into_iter()
+            .map(|c| (c.key, c.revision))
+            .collect::<Vec<_>>()
+    };
 
     let jim = w.svc.create_client(&eng, contact("Heritage Homes", "Jim", "")).unwrap();
     assert_eq!(jim.version, 1);
@@ -968,12 +978,11 @@ fn contact_saves_are_versioned_and_announced() {
     // Two people open version 1; the first save wins ...
     let mut mine = jim.info.clone();
     mine.phone = "8015551234".into();
+    let before = w.graph.commits_after(None).unwrap().cursor;
     let saved = w.svc.update_client_at(&eng, jim.id, mine, at(1)).unwrap();
     assert_eq!(saved.version, 2);
-    assert_eq!(
-        heard.0.lock().unwrap().last().cloned(),
-        Some((crate::keys::contact(jim.id), 2))
-    );
+    assert_eq!(heard_since(&before), vec![(crate::keys::contact(jim.id), 2)]);
+    let after_first = w.graph.commits_after(None).unwrap().cursor;
 
     // ... and the second, still at version 1, is refused and changes nothing.
     let mut theirs = jim.info.clone();
@@ -987,5 +996,6 @@ fn contact_saves_are_versioned_and_announced() {
     theirs.phone = now.info.phone.clone();
     let after = w.svc.update_client_at(&other, jim.id, theirs, at(2)).unwrap();
     assert_eq!((after.version, after.info.city.as_str()), (3, "Ogden"));
-    assert_eq!(heard.0.lock().unwrap().len(), 2);
+    // The refused save committed nothing, so only the third save is heard.
+    assert_eq!(heard_since(&after_first), vec![(crate::keys::contact(jim.id), 3)]);
 }

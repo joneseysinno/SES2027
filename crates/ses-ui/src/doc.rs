@@ -461,10 +461,11 @@ async fn sleep(d: Duration) {
 /// Long-poll the server's change feed and pass each saved key to the
 /// document open under it. Quietly stops against a server without a feed.
 async fn watch_changes(store: DocStore) {
-    let mut after: Option<u64> = None;
+    let mut after: Option<String> = None;
     loop {
-        let path = match after {
-            Some(seq) => format!("/api/changes?after={seq}"),
+        // The cursor is `[0-9a-f.,~]` only, so it needs no escaping.
+        let path = match &after {
+            Some(cursor) => format!("/api/changes?after={cursor}"),
             None => "/api/changes".to_string(),
         };
         match store.api.get::<ses_ports::ChangesDto>(&path).await {
@@ -480,7 +481,7 @@ async fn watch_changes(store: DocStore) {
                         store.bump_changed();
                     }
                 }
-                after = Some(feed.seq);
+                after = Some(feed.cursor);
             }
             Err(e) if e.status == 404 => return,
             Err(_) => {

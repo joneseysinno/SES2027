@@ -34,14 +34,14 @@ pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
 pub use building::{BuildingSource, NoBuilding, SurfaceLoads};
 pub use catalog::{CatalogProduct, CatalogQuantity, CatalogRead};
 #[cfg(feature = "server")]
-pub use changes::ChangeFeed;
-pub use changes::{Change, ChangeLog, ChangesDto, NoChanges};
+pub use changes::{ChangeFeed, LedgerFeed};
+pub use changes::{Change, ChangeLog, ChangesDto, Documents, DocsOf, NoChanges};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
 pub use files::{KeptFile, NoFiles, ProjectFiles};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
-    Op, Record, Stamp, Derived, Tag, at_one_moment,
+    Commits, Op, Record, Stamp, Derived, Tag, at_one_moment,
 };
 pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};

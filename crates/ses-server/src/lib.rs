@@ -93,10 +93,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     }
     let graph: Arc<dyn Graph> = graph;
 
-    // Every suite announces its saves here; open screens long-poll it
-    // (GET /api/changes) and reload what changed.
-    let feed = Arc::new(ses_ports::ChangeFeed::new());
-    let changes: Arc<dyn ses_ports::ChangeLog> = feed.clone();
+    // Open screens long-poll GET /api/changes and reload what changed. The
+    // feed comes from the ledger's commits, mapped to documents by what each
+    // suite registers in `docs` (ADR 0120). Suites not moved yet announce
+    // their saves by hand through `changes`.
+    let docs = Arc::new(ses_ports::Documents::default());
+    let manual = Arc::new(ses_ports::ChangeFeed::new());
+    let changes: Arc<dyn ses_ports::ChangeLog> = manual.clone();
 
     let auth = Arc::new(
         Auth::new(graph.clone())?
@@ -110,6 +113,7 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     let project = Arc::new(
         suite_project::server::ProjectService::new(graph.clone()).with_changes(changes.clone()),
     );
+    suite_project::server::register_documents(&docs);
 
     // Calculations live on the graph as calc nodes. Methods come from the
     // shared registry; each port kind is fed by the suite that owns that
@@ -252,7 +256,11 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     let protected = Router::new()
         .merge(api::private_routes(auth.clone()))
-        .merge(api::change_routes(feed))
+        .merge(api::change_routes(Arc::new(ses_ports::LedgerFeed::new(
+            graph.clone(),
+            docs,
+            manual,
+        ))))
         .nest("/project", suite_project::server::router(project))
         .nest("/calc", ses_calc_store::router(calcs))
         .nest("/analysis", suite_analysis::server::router(analysis))

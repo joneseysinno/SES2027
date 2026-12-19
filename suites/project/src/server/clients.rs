@@ -188,8 +188,7 @@ impl ProjectService {
         let n = self.project_counts()?.get(&id).copied().unwrap_or(0);
         let mut dto = Self::client_dto(id, rec, n);
         dto.version = self.graph.version(&id)?;
-        self.changes
-            .changed(&crate::keys::contact(id), dto.version);
+        // Open screens hear of it from the ledger (`register_documents`).
         Ok(dto)
     }
 

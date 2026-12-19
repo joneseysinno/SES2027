@@ -902,7 +902,7 @@ async fn a_stale_save_is_refused_and_every_save_is_announced() {
     );
     let (status, start) = call(&h, Method::GET, "/api/changes", Some(&t), None).await;
     assert_eq!(status, StatusCode::OK, "{start}");
-    let seq = start["seq"].as_u64().unwrap();
+    let cursor = start["cursor"].as_str().unwrap().to_string();
 
     let (_, schedule) = call(&h, Method::GET, "/api/invoice/rate-schedule", Some(&t), None).await;
     let v = schedule["version"].as_u64().unwrap();
@@ -934,7 +934,7 @@ async fn a_stale_save_is_refused_and_every_save_is_announced() {
     let (status, feed) = call(
         &h,
         Method::GET,
-        &format!("/api/changes?after={seq}"),
+        &format!("/api/changes?after={cursor}"),
         Some(&t),
         None,
     )
@@ -1134,4 +1134,35 @@ async fn a_wire_drawn_in_the_node_editor_goes_through_the_owning_suite() {
     let (_, plan) = call(&h, Method::GET, &format!("/api/plan/projects/{pid}"), Some(&token), None).await;
     let after = plan["tasks"].as_array().unwrap().iter().find(|t| t["id"] == b).unwrap();
     assert!(after["depends_on"].as_array().unwrap().iter().any(|d| d == a), "{after}");
+}
+
+#[tokio::test]
+async fn a_contact_edit_reaches_the_feed_from_the_ledger() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (status, client) = call(&h, Method::POST, "/api/project/clients", Some(&t), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    assert!(status.is_success(), "{status} {client}");
+    let id = client["id"].as_str().unwrap().to_string();
+    let (_, start) = call(&h, Method::GET, "/api/changes", Some(&t), None).await;
+    let cursor = start["cursor"].as_str().unwrap().to_string();
+
+    // No suite code announces this save: the commit itself does.
+    let (status, saved) = call(
+        &h,
+        Method::PUT,
+        &format!("/api/project/clients/{id}"),
+        Some(&t),
+        Some(json!({ "name": "Acme Inc", "email": "", "notes": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (_, feed) = call(&h, Method::GET, &format!("/api/changes?after={cursor}"), Some(&t), None).await;
+    assert_eq!(feed["reset"], json!(false), "{feed}");
+    let changes = feed["changes"].as_array().unwrap();
+    let mine = changes
+        .iter()
+        .find(|c| c["key"] == json!(suite_project::keys::contact(&id)))
+        .unwrap_or_else(|| panic!("contact not on the feed: {feed}"));
+    assert_eq!(mine["revision"], saved["version"]);
 }

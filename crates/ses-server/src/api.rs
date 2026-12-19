@@ -177,17 +177,17 @@ const CHANGES_WAIT: std::time::Duration = std::time::Duration::from_secs(25);
 
 #[derive(serde::Deserialize)]
 struct ChangesQuery {
-    after: Option<u64>,
+    after: Option<String>,
 }
 
 /// Saved-document keys since `after` (see `ses_ports::changes`). Waits up to
 /// 25 s for the next one, so an idle client costs one request per 25 s.
-pub fn change_routes(feed: Arc<ses_ports::ChangeFeed>) -> Router {
+pub fn change_routes(feed: Arc<ses_ports::LedgerFeed>) -> Router {
     Router::new()
         .route(
             "/changes",
             get(
-                |State(feed): State<Arc<ses_ports::ChangeFeed>>,
+                |State(feed): State<Arc<ses_ports::LedgerFeed>>,
                  axum::extract::Query(q): axum::extract::Query<ChangesQuery>| async move {
                     Json(feed.wait(q.after, CHANGES_WAIT).await)
                 },
