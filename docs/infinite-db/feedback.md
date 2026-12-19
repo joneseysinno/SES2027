@@ -16,7 +16,7 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.0` (feature
+Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 `higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
 2026-12-05).
 
@@ -32,18 +32,20 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.0` (feature
 | F-6 | core | Optional index on tag values | `find` becomes an engine query once Phase 1b moves fields to tags | P2 | 0.5.1 |
 | F-7 | core | `WriteSession::discard()` | A failed command is thrown away explicitly | P3 | 0.5.1 |
 | F-8 | core | Faster cold open; bootstrap that can skip payloads | Desktop starts faster with a large ledger | P3 | 0.5.1 |
-| R-1 | reader | Incremental `FeedSource::apply_chunk` | A live view costs per change, not per ledger size | P1 | open |
-| R-2 | reader | A projection index maintained from the feed | QC and department views can share one derived index | P2 | open |
-| R-3 | reader | An app tag namespace SES can reserve | SES's endpoint space tag (TagId 1) cannot collide with reader tags | P2 | open |
+| R-1 | reader | Incremental `FeedSource::apply_chunk` | A live view costs per change, not per ledger size | P1 | 0.1.1, not used yet |
+| R-2 | reader | A projection index maintained from the feed | QC and department views can share one derived index | P2 | 0.1.1, not used yet |
+| R-3 | reader | An app tag namespace SES can reserve | SES's endpoint space tag (TagId 1) cannot collide with reader tags | P2 | 0.1.1, not used yet |
 | F-9 | core | Revision history of one id as a supported read | Lost in-place edits can be listed and restored; it found aj's "criteria don't save" | P2 | 0.5.1 |
 | F-10 | core | Read a set of ids as of one commit | An old criteria revision shows the surfaces it had then, not today's | P2 | 0.5.1 |
-| R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | open |
-| R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | open |
-| R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | open |
-| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | open |
-| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | open |
-| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | open |
-| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | open |
+| R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | 0.1.1, not used yet |
+| R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | 0.1.1, not used yet |
+| R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | 0.1.1, not used yet |
+| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, not used yet |
+| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, not used yet |
+| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, not used yet |
+| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, not used yet |
+| F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
+| F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
 
 ## Core (infinite-db)
 
@@ -213,6 +215,42 @@ SES open no longer bootstraps payloads.
 SES works better because: desktop start time stays flat as an office's
 history grows.
 
+
+### F-11 A commit costs about seven fsyncs (P1)
+
+Evidence, 2026-12-19, `ledger_bench` under `strace -f -c`, Linux container,
+902 commits: 0.5.0 made 4,529 fsyncs (4 on the session WAL and 1 on a shard
+log per commit). 0.5.1 makes 6,332: 5 on the session WAL, 1 on the shard
+log, 1 on `meta/commits.bin`, plus an `ftruncate` of the WAL and a fresh
+open of `commits.bin` and the session's `.retire` marker per commit. The
+WAL writes each claim as three unbuffered `write` calls (length, bytes,
+checksum). Same machine, commit average went from 0.92 ms to 2.05 ms. On
+aj's Windows machine `FlushFileBuffers` is several ms each, so one put is
+34 ms (feedback measurements below).
+
+Proposal: in the embedded profile, make the WAL the only file synced on
+commit (one sync), write the batch's frames as one buffer, and let shard
+logs and `commits.bin` be rebuilt from the WAL on recovery, synced at a
+checkpoint (every N commits or on close). Certify the gates in memory and
+truncate the WAL at the checkpoint, not every commit. Keep `commits.bin`
+and the marker open. On Windows, try a write-through handle
+(`FILE_FLAG_WRITE_THROUGH`) for the WAL instead of `FlushFileBuffers`.
+
+SES works better because: every save, drag, and edit is one `apply`; the
+desktop feels instant only when that is a few ms on Windows.
+
+### F-12 `incident` cannot filter by kind (P2)
+
+Evidence: `Graph::edges_at(node, Some(kind))` reads every edge on the node,
+then fetches and drops the other kinds. A project or code-library hub holds
+hundreds of edges of many kinds; 203 call sites use `edges_at`.
+
+Proposal: `incident(node, polarity, kind: Option<&Kind>, view)` from an
+index keyed `(node, kind)`.
+
+SES works better because: a page that follows one relationship pays for
+that relationship, not for every link on the hub.
+
 ## Reader (infinite-db-reader)
 
 ### R-1 `FeedSource::apply_chunk` is O(ledger) per chunk (P1)
@@ -379,6 +417,26 @@ Change: an `Admitted::from_cut_claims` for claims that came from a
 `CutSource` at that cut. Disappears with R-7.
 
 ## Measurements
+
+Same machine, 2026-12-19, 4-core cloud container (Linux), crates.io
+`=0.5.1` and reader `=0.1.1`, compared with the commit before the bump
+(a2203ce, 0.5.0):
+
+| Operation | 0.5.0 | 0.5.1 |
+| --- | --- | --- |
+| open empty ledger | 6.9 ms | 3.9 ms |
+| apply: put one node | 0.80 ms | 2.04 ms |
+| apply: link a 3-way hyperedge | 1.19 ms (with seal) | 1.93 ms |
+| apply: expect + put | 0.83 ms | 1.97 ms |
+| get | 4 µs | < 1 µs |
+| edges_at, 1 edge | 7 µs | 2 µs |
+| edges_at, hub with 300 edges | 1.58 ms | 0.43 ms |
+| list 300 | 1.10 ms | 0.62 ms |
+| apply: 5,000 puts in one command | 78 ms | 79 ms |
+| commit (average of 902) | 0.92 ms | 2.05 ms |
+| reopen with 5,902 claims | 52 ms | 34 ms |
+
+Reads got 1.5 to 3.7 times faster; a commit got 2.2 times slower (F-11).
 
 `cargo run -p ses-graph --release --example ledger_bench`, Windows,
 2026-12-19, infinite-db 0.5.1:

@@ -157,7 +157,7 @@ suite-library-ui = { path = "suites/library-ui" }
 # bump is a deliberate step recorded in docs/infinite-db/feedback.md.
 infinite-db = { version = "=0.5.1", default-features = false, features = ["embedded"] }
 # Lenses over the ledger (higraph, place forest). Only ses-graph uses it.
-infinite-db-reader = { version = "=0.1.0", features = ["higraph"] }
+infinite-db-reader = { version = "=0.1.1", features = ["higraph"] }
 
 # Shared
 # Vector maths for the drafting window (f64 on the CPU, f32 for the GPU).
@@ -202,9 +202,3 @@ lopdf = { version = "0.31", default-features = false, features = ["pom_parser"] 
 # Scanned drawings (ses-plan-read raster): page images and CCITT fax pages.
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 fax = "0.2"
-
-# 0.5.1 is not on crates.io yet. Path-patch this tree while developing.
-[patch.crates-io]
-infinite-db = { path = "D:/Rust/infinitedb/infinitedb/crates/infinite-db" }
-infinite-db-vkey = { path = "D:/Rust/infinitedb/infinitedb/crates/infinite-db-vkey" }
-
