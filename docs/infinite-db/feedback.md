@@ -40,10 +40,11 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | 0.1.1, not used yet |
 | R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | 0.1.1, not used yet |
 | R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | 0.1.1, not used yet |
-| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, not used yet |
-| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, not used yet |
-| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, not used yet |
-| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, not used yet |
+| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, cannot use yet (R-11) |
+| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, used |
+| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, used |
+| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, used |
+| R-11 | reader | Role polarity per (kind, role), not one map for every kind | `lens.rs` stops rebuilding nest and membership claims | P2 | open |
 | F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
 | F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
 | F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
@@ -440,6 +441,28 @@ get an `Admitted`, which filters claims it already knows the cut admitted.
 
 Change: an `Admitted::from_cut_claims` for claims that came from a
 `CutSource` at that cut. Disappears with R-7.
+
+
+### R-11 Role polarity is one map for every kind (P2)
+
+Evidence, 2026-12-19, reader 0.1.1: `Profile.orient_by_role` (R-7) reads
+`role_polarity`, one `role -> polarity` map for the whole profile. The code
+library's spec names `edition` as the blob of `code.scope` (its symbols)
+and as the member of `code.adopts` (its bundle), so `edition` must be a
+tail on one kind and a head on the other. One map cannot say that, so
+`ses-graph/src/lens.rs` still rebuilds each nest and membership claim with
+two ends before the reader sees it. R-8, R-9 and R-10 are in use: SES's own
+kinds name containment and membership (regions per kind, no renaming), the
+higraph loads only its spaces through `EndScopeSource` (51 nodes in a ledger
+with 2,600 other links: 2,401 claims read and 9.6 ms before, 101 claims and
+2.8 ms after), and `Admitted::from_cut_claims` replaces the second admit.
+
+Proposal: `role_polarity_by_kind: BTreeMap<(String, String), Polarity>`
+(kind, role), checked before `role_polarity`, kept in the stored profile
+encoding.
+
+SES works better because: the lens hands the reader SES's claims as stored,
+and a profile alone says what each relationship means.
 
 ## Measurements
 
