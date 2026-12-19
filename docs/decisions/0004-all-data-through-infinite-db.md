@@ -13,7 +13,7 @@ graph, relationships are links (not payload fields), tables are derived. SES
 is also the test bed for infinite-db 0.5 and infinite-db-reader 0.1, so both
 grow from what SES finds (see [../infinite-db/feedback.md](../infinite-db/feedback.md)).
 
-Decision: `ses-graph` is rewritten on infinite-db `=0.5.0` behind the same
+Decision: `ses-graph` is rewritten on infinite-db `=0.5.1` behind the same
 `Graph` trait, so no suite changed in Phase 1. The eight choices:
 
 1. **Ids.** `NodeRef { space: u16, id: u128 }`; the id *is* the infinite-db
@@ -37,15 +37,13 @@ Decision: `ses-graph` is rewritten on infinite-db `=0.5.0` behind the same
    version is the number of revisions since it was last deleted, counted
    from the ledger; nothing else is stored.
 5. **One intent per apply.** Check every step, build every claim, assert
-   them, commit once. Nothing asserted is visible before the commit and a
-   crash before it leaves nothing (tested). *Changed in execution:* the
-   plan said one write session per apply, but each session leaves its log
-   files behind (feedback F-1), so `ses-graph` keeps one session, commits per
-   apply, rotates the session every 1024 commits, and throws a session away
-   if any assert or commit fails.
-6. **Read your writes.** `fetch` sees a commit at once; the relationship
-   index can lag, so `apply` seals after any command that changes links.
-   Measured: seal is about 1 µs to 0.1 ms, commit about 1 ms.
+   on the process's write session, and commit once. Nothing asserted is
+   visible before the commit and a crash before it leaves nothing
+   (tested). A failed assert or commit calls `discard()` and keeps the
+   session.
+6. **Read your writes.** When `commit` returns, `fetch`, `incident`, and
+   the other reads see that intent. `higraph` still seals: that is a
+   repeatable cut, not read-your-writes.
 7. **Frames.** Not needed for Phase 1 (no frame reads). Register
    `ses.working` when the first frame-based read lands (Phase 2).
 8. **Retention.** Never run `LatestOnly` compaction on SES scopes. History
@@ -60,13 +58,11 @@ Consequences:
   judgments, sealed cuts and the claim feed are now available to build on
   (Phase 2: durable change feed, calc lineage via provenance, QC and issue as
   judgments, reads at a point in time).
-* Harder: `list` and `find` need SES's own in-memory catalog until the
-  engine or reader offers live-ids-by-scope and a projection index
-  (feedback F-3, F-6, R-2). Payload is opaque to the engine until Phase 1b
-  moves findable values into tags.
+* `list` and `find_tag` are engine reads (`live_ids`, `find_by_tag`).
+  Payload stays opaque; findable values live in tags.
 * Left to do: Phase 1b suite remodels (project, invoice, analysis, plan,
   draft); Phase 2 to 4 as in the plan document.
 
-Code: `crates/ses-graph` (mapping in `src/claims.rs`, catalog in
-`src/catalog.rs`, apply in `src/tx.rs`), `crates/ses-ports/src/node.rs`.
+Code: `crates/ses-graph` (mapping in `src/claims.rs`, apply in
+`src/tx.rs`), `crates/ses-ports/src/node.rs`.
 How it works: [../architecture/storage.md](../architecture/storage.md).

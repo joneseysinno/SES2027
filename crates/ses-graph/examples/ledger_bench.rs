@@ -80,7 +80,7 @@ fn main() {
         .unwrap();
     }
     println!(
-        "apply: link 3-way edge     {} (x{n}, includes seal)",
+        "apply: link 3-way edge     {} (x{n})",
         per(t.elapsed(), n)
     );
 

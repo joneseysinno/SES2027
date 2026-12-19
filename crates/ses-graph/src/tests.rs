@@ -564,13 +564,10 @@ fn an_id_belongs_to_one_space() {
 fn session_logs_are_retired_as_commits_pile_up() {
     let dir = tempfile::tempdir().unwrap();
     let g = open(&dir);
-    for i in 0..(SESSION_COMMITS * 3 + 1) {
+    for i in 0..25 {
         put(&g, THING, &i.to_string());
     }
-    assert_eq!(
-        g.list(THING).unwrap().len(),
-        (SESSION_COMMITS * 3 + 1) as usize
-    );
+    assert_eq!(g.list(THING).unwrap().len(), 25);
     let wals = std::fs::read_dir(dir.path().join(LEDGER_DIR).join("sessions"))
         .unwrap()
         .filter(|e| {
@@ -584,10 +581,7 @@ fn session_logs_are_retired_as_commits_pile_up() {
     assert!(wals <= 2, "{wals} live session logs");
     drop(g);
     let g = open(&dir);
-    assert_eq!(
-        g.list(THING).unwrap().len(),
-        (SESSION_COMMITS * 3 + 1) as usize
-    );
+    assert_eq!(g.list(THING).unwrap().len(), 25);
 }
 
 #[test]

@@ -88,9 +88,9 @@ Step 2 (records and tags in the port):
   forever. Text is a stable FNV-1a 64-bit hash of the trimmed, lower-cased
   value, so `find_tag` answers candidates (compare the decoded record when
   exactness matters).
-* `Graph::find_tag(space, tag)` is answered by a tag index in
-  `ses-graph`'s catalog, rebuilt at open from claim tags; it never reads a
-  payload. The JSON `find` stays only until its last caller moves.
+* `Graph::find_tag(space, tag)` is `find_by_tag` on the claims' own tags.
+  It never reads a payload. The JSON `find` stays only until its last
+  caller moves.
 
 Migration engine and step 3a:
 

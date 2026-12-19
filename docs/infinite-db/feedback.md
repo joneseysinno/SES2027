@@ -16,7 +16,7 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.5.0`, infinite-db-reader `=0.1.0` (feature
+Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.0` (feature
 `higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
 2026-12-05).
 
@@ -24,19 +24,19 @@ Versions in use: infinite-db `=0.5.0`, infinite-db-reader `=0.1.0` (feature
 
 | Id | Area | Change | SES gains | Pri | Status |
 | --- | --- | --- | --- | --- | --- |
-| F-1 | core | Session logs retire themselves | No file growth; one session per command becomes free | P1 | open |
-| F-2 | core | A commit that is visible to every read when it returns | Removes the seal-after-commit rule every consumer must know | P2 | open |
-| F-3 | core | Live ids of a scope (and kind), latest revision only | `list` without SES's catalog; fixes a resurrect-after-delete trap in `query` | P2 | open |
-| F-4 | core | `fetch_latest` and a revision count | `get` and `version` stay O(1) as histories grow | P3 | open |
-| F-5 | core | State that a commit is visible all at once, and test it | SES's all-or-nothing promise rests on it | P1 | question |
-| F-6 | core | Optional index on tag values | `find` becomes an engine query once Phase 1b moves fields to tags | P2 | open |
-| F-7 | core | `WriteSession::discard()` | A failed command is thrown away explicitly | P3 | open |
-| F-8 | core | Faster cold open; bootstrap that can skip payloads | Desktop starts faster with a large ledger | P3 | watch |
+| F-1 | core | Session logs retire themselves | No file growth; one session per command becomes free | P1 | 0.5.1 |
+| F-2 | core | A commit that is visible to every read when it returns | Removes the seal-after-commit rule every consumer must know | P2 | 0.5.1 |
+| F-3 | core | Live ids of a scope (and kind), latest revision only | `list` without SES's catalog; fixes a resurrect-after-delete trap in `query` | P2 | 0.5.1 |
+| F-4 | core | `fetch_latest` and a revision count | `get` and `version` stay O(1) as histories grow | P3 | 0.5.1 |
+| F-5 | core | State that a commit is visible all at once, and test it | SES's all-or-nothing promise rests on it | P1 | 0.5.1 |
+| F-6 | core | Optional index on tag values | `find` becomes an engine query once Phase 1b moves fields to tags | P2 | 0.5.1 |
+| F-7 | core | `WriteSession::discard()` | A failed command is thrown away explicitly | P3 | 0.5.1 |
+| F-8 | core | Faster cold open; bootstrap that can skip payloads | Desktop starts faster with a large ledger | P3 | 0.5.1 |
 | R-1 | reader | Incremental `FeedSource::apply_chunk` | A live view costs per change, not per ledger size | P1 | open |
-| R-2 | reader | A projection index maintained from the feed | Replaces `ses-graph/src/catalog.rs`; QC and department views reuse it | P2 | open |
+| R-2 | reader | A projection index maintained from the feed | QC and department views can share one derived index | P2 | open |
 | R-3 | reader | An app tag namespace SES can reserve | SES's endpoint space tag (TagId 1) cannot collide with reader tags | P2 | open |
-| F-9 | core | Revision history of one id as a supported read | Lost in-place edits can be listed and restored; it found aj's "criteria don't save" | P2 | open |
-| F-10 | core | Read a set of ids as of one commit | An old criteria revision shows the surfaces it had then, not today's | P2 | open |
+| F-9 | core | Revision history of one id as a supported read | Lost in-place edits can be listed and restored; it found aj's "criteria don't save" | P2 | 0.5.1 |
+| F-10 | core | Read a set of ids as of one commit | An old criteria revision shows the surfaces it had then, not today's | P2 | 0.5.1 |
 | R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | open |
 | R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | open |
 | R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | open |
@@ -69,6 +69,10 @@ Proposal: in the embedded profile (no replication), `commit` records the
 three marks itself, and `WriteSession` retires its log on drop or on an
 explicit `close()`. Clean up `.retire` markers on open.
 
+Engine change: infinite-db 0.5.1 certifies the embedded gates on `commit`,
+truncates the live WAL, and deletes finished logs on drop, `close`, or
+open. SES pins `=0.5.1`, uses one session per apply, and deleted `rotate`.
+
 SES works better because: the plan's "one session per command" becomes the
 simple, correct choice again, the disk holds each claim once, and no
 consumer has to learn the replication marks to stop a leak.
@@ -85,6 +89,9 @@ SES workaround: `apply` seals after any command that changes relationships.
 Proposal: return what is needed to wait on from `commit` (`IntentCommitOutcome`
 carrying the cut, plus `db.wait_indexed(&outcome)`), or a `commit_visible()`
 that returns only after the indexes hold the intent.
+
+Engine change (D-050-18, amended): `commit` returns only when `fetch`,
+`incident`, and the other reads see the intent. SES deleted `seal_now`.
 
 SES works better because: "durable and visible to the next read" becomes
 one call, and every future reader of SES data (QC, departments) is safe by
@@ -105,6 +112,9 @@ Proposal: `live_ids(scope, kind: Option<&Kind>, view) -> Vec<NodeId>` from
 an index like the incidence index's `latest_live`; rename `query` to
 `query_revisions` (or make it latest-only).
 
+Engine change: `live_ids` is the live-id read. `query` is latest-live.
+SES `list` uses `live_ids` then `fetch_latest`.
+
 SES works better because: `Graph::list` becomes a direct engine read, SES
 memory no longer holds a copy of every id, and nobody can resurrect a
 deleted record by listing a scope.
@@ -118,6 +128,9 @@ revision, so the cost grows with use.
 
 Proposal: `fetch_latest(id, view) -> Option<Claim>` and
 `revision_count(id, view, since_tombstone: bool)`.
+
+Engine change: both reads are on the shard view. SES `get` and `version`
+use them.
 
 SES works better because: the hottest reads stay constant-time however
 long a record's history gets, which matters once history is the audit
@@ -135,6 +148,9 @@ Proposal: state the invariant ("an intent is visible entirely or not at
 all, in memory and after recovery") in SEMANTICS.md, and add a
 fault-injection test that fails one shard mid-commit (there is already
 `testing_fail_next_sync`).
+
+Engine change (D-050-21): a commit is visible entirely or not at all.
+SES keeps the all-or-nothing tests.
 
 SES works better because: SES promises suites "all or nothing" per command
 and rests that on this; with it written down SES can delete its last
@@ -160,6 +176,9 @@ keys from 16 up, text as a stable FNV-1a 64-bit hash) and answers
 tags without reading a payload. An engine `find_by_tag` would replace that
 index one-for-one.
 
+Engine change (D-050-22): `find_by_tag`. SES `find_tag` calls it and
+deleted `catalog.rs`.
+
 ### F-7 No way to discard a session's pending claims (P3)
 
 Evidence: when an assert fails halfway through a command, the session
@@ -168,6 +187,9 @@ SES drops the session and opens a new one.
 
 Proposal: `WriteSession::discard()` that drops the pending intent and
 retires the log.
+
+Engine change: `discard` drops the pending claims and keeps the session.
+SES calls it on a failed apply.
 
 SES works better because: the failure path is explicit and leaves no
 orphan log.
@@ -179,8 +201,14 @@ Evidence: first open of an empty ledger took 359 ms in a cold spike run and
 `bootstrap` hands back every claim with its payload, which SES only needs
 for ids and scopes at open.
 
+Update 2026-12-19, Windows, infinite-db 0.5.1: SES open no longer
+bootstraps. Reopening 5,902 claims takes 170 ms on that bench.
+
 Proposal: none yet. Watch as data grows; a bootstrap that can skip
 payloads, or R-1's persisted cursor, would keep start time flat.
+
+Engine change: open rebuilds latest, live, and tag maps from claims.
+SES open no longer bootstraps payloads.
 
 SES works better because: desktop start time stays flat as an office's
 history grows.
@@ -244,6 +272,9 @@ history panel so a wiped revision can be restored.
 Change: a documented `history(id)` read (revisions since the last delete,
 oldest first, with commit time), instead of SES filtering `fetch`.
 
+Engine change: `history(id)`. SES `history_claims` returns the session
+and revision of each copy.
+
 SES works better because: every auto-saving screen gets undo for free,
 and diagnosing "it didn't save" is one read, not a guess.
 
@@ -254,6 +285,9 @@ revision from history shows today's surfaces, because SES can read the
 criteria node's old payload but not "the surfaces as they were then".
 
 Change: `as_of(commit)` for `get` and `edges_at`.
+
+Engine change: `cut_for_revision`. SES criteria history loads surfaces
+and blocks at that cut.
 
 SES works better because: history entries and issued calcs can show the
 whole picture at a point in time (criteria with their surfaces, a calc with
@@ -346,30 +380,29 @@ Change: an `Admitted::from_cut_claims` for claims that came from a
 
 ## Measurements
 
-`cargo run -p ses-graph --release --example ledger_bench`, 4-core cloud
-container, 2026-12-04, infinite-db 0.5.0:
+`cargo run -p ses-graph --release --example ledger_bench`, Windows,
+2026-12-19, infinite-db 0.5.1:
 
 | Operation | Time |
 | --- | --- |
-| open empty ledger | 6.5 ms |
-| apply: put one node | 0.96 ms |
-| apply: link a 3-way hyperedge (includes seal) | 0.88 ms |
-| apply: expect + put | 0.87 ms |
+| open empty ledger | 54 ms |
+| apply: put one node | 34 ms |
+| apply: link a 3-way hyperedge | 42 ms |
+| apply: expect + put | 34 ms |
 | get | 1 µs |
-| edges_at, 1 edge | 2 µs |
-| edges_at, hub with 300 edges | 0.50 ms |
-| list 300 | 0.39 ms |
-| find, first call (builds index) | 8 µs |
-| find, indexed | < 1 µs |
-| apply: 5,000 puts in one command | 42 ms |
-| commit (average of 902) | 0.93 ms |
-| seal (average of 300) | 1 µs |
-| reopen with 5,902 claims | 32 ms |
+| edges_at, 1 edge | 4 µs |
+| edges_at, hub with 300 edges | 0.80 ms |
+| list 300 | 0.75 ms |
+| find_tag | < 1 µs |
+| apply: 5,000 puts in one command | 428 ms |
+| commit (average of 902) | 37 ms |
+| seal (average of 0) | 0 |
+| reopen with 5,902 claims | 170 ms |
 
-Notes: almost all of an `apply` is the commit's fsyncs. Writes in one
-command are cheap (8.5 µs per claim in the 5,000 case), so Phase 1b's
-"one command per user action, many claims per command" fits the engine
-well.
+Earlier numbers, 4-core cloud container, 2026-12-04, infinite-db 0.5.0:
+open 6.5 ms, apply 0.96 ms, commit 0.93 ms, 5,000 puts 42 ms, reopen
+32 ms. Those runs sealed after links; this run does not. Almost all of an
+`apply` is still the commit's fsyncs.
 
 Code library higraph (2026-12-05, `cargo test --release -p ses-codes`,
 same container): the shipped library is 4,973 claims (about 2,000 records

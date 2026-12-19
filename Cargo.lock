@@ -2818,9 +2818,7 @@ dependencies = [
 
 [[package]]
 name = "infinite-db"
-version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0e8e3bd7b86e623c40462e404515daf5e75bb1b83696254ca44f41a5389691f8"
+version = "0.5.1"
 dependencies = [
  "arc-swap",
  "blake3",
@@ -2841,8 +2839,6 @@ dependencies = [
 [[package]]
 name = "infinite-db-vkey"
 version = "0.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8d6b769518340f7c2c8ce800f8ea59792eb2059910f8a065d78c3ec9e612f8d"
 
 [[package]]
 name = "interpolate_name"

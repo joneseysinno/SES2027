@@ -728,6 +728,26 @@ fn every_auto_save_can_be_restored_from_history() {
 }
 
 #[test]
+fn an_old_criteria_copy_shows_the_surfaces_it_had_then() {
+    let w = world();
+    let eng = person(&w, &[Role::Engineer]);
+    let project = project_with(&w, &[&eng]);
+    save_with(&w, &eng, project, |c| {
+        c.surfaces.push(roof("s1"));
+    });
+    save_with(&w, &eng, project, |c| {
+        c.surfaces.clear();
+        c.surfaces.push(roof("s2"));
+    });
+    let dto = w.svc.get_criteria(&eng, project).unwrap();
+    assert_eq!(dto.criteria.surfaces[0].id, "s2");
+    assert_eq!(dto.history.len(), 1);
+    let old = dto.history[0].input["surfaces"].as_array().unwrap();
+    assert_eq!(old.len(), 1);
+    assert_eq!(old[0]["id"], json!("s1"));
+}
+
+#[test]
 fn criteria_values_are_shared_nodes_and_only_changed_ones_move() {
     let w = world();
     let eng = person(&w, &[Role::Engineer]);

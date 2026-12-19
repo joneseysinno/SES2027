@@ -7,13 +7,7 @@ use std::time::Instant;
 use infinite_db::Claim;
 use ses_ports::{Edge, EdgeId, Endpoint, GraphError, GraphResult, NodeRef, Op};
 
-use crate::{GraphDb, SESSION_COMMITS, claims, storage};
-
-/// What a successful command changes in the in-memory catalog.
-enum Effect {
-    Put(NodeRef, Vec<u8>, Vec<ses_ports::Tag>),
-    Delete(NodeRef),
-}
+use crate::{GraphDb, claims, storage};
 
 impl GraphDb {
     fn validate_endpoints(&self, kind: &str, endpoints: &[Endpoint]) -> GraphResult<()> {
@@ -96,11 +90,9 @@ impl GraphDb {
         // 2. Build the claims. `live` and `edges` overlay this command's own
         //    earlier steps, which the ledger cannot show before the commit.
         let mut out: Vec<Claim> = Vec::new();
-        let mut effects: Vec<Effect> = Vec::new();
         let mut created: Vec<EdgeId> = Vec::new();
         let mut live: HashMap<NodeRef, bool> = HashMap::new();
         let mut edges: HashMap<EdgeId, Option<Edge>> = HashMap::new();
-        let mut links_changed = false;
 
         for op in ops {
             match op {
@@ -113,7 +105,6 @@ impl GraphDb {
                     let name = self.space_name(node.space)?;
                     out.push(claims::node_claim(&node, name, payload.clone(), &tags));
                     live.insert(node, true);
-                    effects.push(Effect::Put(node, payload, tags));
                 }
                 Op::Delete { node } => {
                     let is_live = match live.get(&node) {
@@ -124,7 +115,6 @@ impl GraphDb {
                         let name = self.space_name(node.space)?;
                         out.push(claims::node_tombstone(&node, name));
                         live.insert(node, false);
-                        effects.push(Effect::Delete(node));
                     }
                 }
                 Op::Link(new) => {
@@ -138,7 +128,6 @@ impl GraphDb {
                     out.push(claims::link_claim(&edge));
                     edges.insert(id, Some(edge));
                     created.push(id);
-                    links_changed = true;
                 }
                 Op::LinkAs(edge) => {
                     let prev = match edges.get(&edge.id) {
@@ -158,7 +147,6 @@ impl GraphDb {
                     }
                     out.push(claims::link_claim(&edge));
                     edges.insert(edge.id, Some(edge));
-                    links_changed = true;
                 }
                 Op::UpdateEdge(edge) => {
                     let prev = match edges.get(&edge.id) {
@@ -175,7 +163,6 @@ impl GraphDb {
                     }
                     out.push(claims::link_claim(&edge));
                     edges.insert(edge.id, Some(edge));
-                    links_changed = true;
                 }
                 Op::Unlink(id) => {
                     let prev = match edges.get(&id) {
@@ -185,7 +172,6 @@ impl GraphDb {
                     if let Some(prev) = prev {
                         out.push(claims::link_tombstone(&prev));
                         edges.insert(id, None);
-                        links_changed = true;
                     }
                 }
             }
@@ -197,18 +183,6 @@ impl GraphDb {
 
         // 3. Assert and commit as one intent.
         self.write(out)?;
-        if links_changed {
-            self.seal_now();
-        }
-
-        // 4. Bring the in-memory catalog up to date.
-        let mut catalog = self.catalog.write();
-        for effect in effects {
-            match effect {
-                Effect::Put(node, _payload, tags) => catalog.put(node, &tags),
-                Effect::Delete(node) => catalog.delete(node),
-            }
-        }
         Ok(created)
     }
 
@@ -219,13 +193,11 @@ impl GraphDb {
             let id = EdgeId(rng.r#gen());
             if id.0 != 0
                 && !pending.contains_key(&id)
-                && self
-                    .db
-                    .fetch(
-                        infinite_db::NodeId::from_raw(id.0),
-                        infinite_db::ReadView::Live,
-                    )
-                    .is_empty()
+                && self.db.revision_count(
+                    infinite_db::NodeId::from_raw(id.0),
+                    infinite_db::ReadView::Live,
+                    false,
+                ) == 0
             {
                 return Ok(id);
             }
@@ -235,75 +207,26 @@ impl GraphDb {
         ))
     }
 
-    /// Assert every claim in the long-lived session and commit once. On any
-    /// failure the session (and whatever it had asserted) is thrown away and
-    /// a fresh one opened, so a half-built command can never ride along with
-    /// the next commit.
+    /// One long-lived session. On failure, discard the pending claims and keep it.
     fn write(&self, out: Vec<Claim>) -> GraphResult<()> {
-        let mut writer = self.writer.lock();
+        let session = self.session.lock();
         let count = out.len();
         let started = Instant::now();
         let result: GraphResult<()> = (|| {
             for claim in out {
-                let rev = self
-                    .db
-                    .assert_claim(&writer.session, claim)
+                self.db
+                    .assert_claim(&session, claim)
                     .map_err(storage)?;
-                writer.last = Some(rev);
             }
-            self.db.commit(&writer.session).map_err(storage)?;
+            self.db.commit(&session).map_err(storage)?;
             Ok(())
         })();
         if let Err(e) = result {
-            tracing::error!("ledger write failed, opening a new write session: {e}");
-            writer.session = self.db.open_session().map_err(storage)?;
-            writer.commits = 0;
-            writer.last = None;
+            tracing::error!("ledger write failed, discarding the pending intent: {e}");
+            let _ = session.discard();
             return Err(e);
         }
         self.note_commit(started.elapsed(), count);
-        writer.commits += 1;
-        if writer.commits >= SESSION_COMMITS {
-            self.rotate(&mut writer);
-        }
         Ok(())
-    }
-
-    /// Retire the session log once it is fully applied, then start a new
-    /// session. Without this the session WAL grows for the life of the
-    /// process (feedback F-4).
-    fn rotate(&self, writer: &mut crate::Writer) {
-        let Some(last) = writer.last else { return };
-        let id = writer.session.id();
-        let inner = self.db.inner();
-        let retired = self
-            .db
-            .seal(std::time::Duration::from_secs(5))
-            .map_err(storage)
-            .and_then(|_| inner.mark_session_wal_sealed(id, last).map_err(storage))
-            .and_then(|_| {
-                inner
-                    .mark_session_wal_collision_evaluated_through(id, last)
-                    .map_err(storage)
-            })
-            .and_then(|_| {
-                inner
-                    .mark_session_wal_replication_confirmed_through(id, last)
-                    .map_err(storage)
-            })
-            .and_then(|_| inner.retire_session_wal(id).map_err(storage));
-        match retired {
-            Ok(true) => {}
-            Ok(false) => tracing::warn!("session log {} not retired yet", id.0),
-            Err(e) => tracing::warn!("session log {} not retired: {e}", id.0),
-        }
-        match self.db.open_session() {
-            Ok(session) => {
-                writer.session = session;
-                writer.commits = 0;
-                writer.last = None;
-            }
-            Err(e) => tracing::warn!("could not open a new write session: {e}"),
-        }
     }
 }

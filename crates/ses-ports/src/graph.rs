@@ -26,6 +26,15 @@ pub enum GraphError {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Serialize, Deserialize)]
 pub struct EdgeId(pub u128);
 
+/// One stored copy of a node, with the engine stamp that names its commit.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HistoryClaim {
+    pub session: u32,
+    /// Packed HLC revision (`HlcStamp::pack`).
+    pub revision: u128,
+    pub payload: Vec<u8>,
+}
+
 /// One participant in a relationship, with the role it plays.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Endpoint {
@@ -232,6 +241,48 @@ pub trait Graph: Send + Sync {
     /// replaced. Backends without history answer with the latest only.
     fn history(&self, node: &NodeRef) -> GraphResult<Vec<Vec<u8>>> {
         Ok(self.get(node)?.into_iter().collect())
+    }
+
+    /// History copies with the engine session and packed revision, so a
+    /// restore can name the commit that wrote that copy.
+    fn history_claims(&self, node: &NodeRef) -> GraphResult<Vec<HistoryClaim>> {
+        Ok(self
+            .history(node)?
+            .into_iter()
+            .map(|payload| HistoryClaim {
+                session: 0,
+                revision: 0,
+                payload,
+            })
+            .collect())
+    }
+
+    /// Payload of `node` as of the commit that wrote `at`.
+    fn get_as_of(&self, node: &NodeRef, at: &HistoryClaim) -> GraphResult<Option<Vec<u8>>> {
+        let _ = (node, at);
+        Err(GraphError::Storage(
+            "this graph backend cannot read as of a past commit".into(),
+        ))
+    }
+
+    /// Relationships touching `node` as of the commit that wrote `at`.
+    fn edges_at_as_of(
+        &self,
+        node: &NodeRef,
+        kind: Option<&str>,
+        at: &HistoryClaim,
+    ) -> GraphResult<Vec<Edge>> {
+        let _ = (node, kind, at);
+        Err(GraphError::Storage(
+            "this graph backend cannot read as of a past commit".into(),
+        ))
+    }
+
+    fn edge_as_of(&self, id: EdgeId, at: &HistoryClaim) -> GraphResult<Option<Edge>> {
+        let _ = (id, at);
+        Err(GraphError::Storage(
+            "this graph backend cannot read as of a past commit".into(),
+        ))
     }
 
     /// Every live node in a space. Prefer `edges_at` when a relationship

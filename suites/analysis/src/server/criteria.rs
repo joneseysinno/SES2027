@@ -9,8 +9,58 @@ use std::sync::Arc;
 
 use ses_calc_store::{PortKind, PortSource, Resolved};
 use ses_ports::{
-    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
+    Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
+    NodeRef, Op, Principal, SesError, SesResult, SpaceDecl, now_ms, spaces,
 };
+
+/// Reads `get`, `edges_at`, and `edge` as of one history copy.
+struct AsOf<'a> {
+    inner: &'a dyn Graph,
+    at: HistoryClaim,
+}
+
+impl Graph for AsOf<'_> {
+    fn declare(&self, spaces: &[SpaceDecl]) -> GraphResult<()> {
+        self.inner.declare(spaces)
+    }
+    fn alloc_node(&self, space: SpaceDecl) -> GraphResult<NodeRef> {
+        self.inner.alloc_node(space)
+    }
+    fn get(&self, node: &NodeRef) -> GraphResult<Option<Vec<u8>>> {
+        self.inner.get_as_of(node, &self.at)
+    }
+    fn version(&self, node: &NodeRef) -> GraphResult<u64> {
+        self.inner.version(node)
+    }
+    fn history(&self, node: &NodeRef) -> GraphResult<Vec<Vec<u8>>> {
+        self.inner.history(node)
+    }
+    fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
+        self.inner.list(space)
+    }
+    fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
+        self.inner.find_tag(space, tag)
+    }
+    fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>> {
+        self.inner.edges_at_as_of(node, kind, &self.at)
+    }
+    fn edge(&self, id: EdgeId) -> GraphResult<Option<Edge>> {
+        self.inner.edge_as_of(id, &self.at)
+    }
+    fn apply(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
+        let _ = ops;
+        Err(GraphError::Storage("as-of view is read-only".into()))
+    }
+    fn command(&self) -> Box<dyn Guard + '_> {
+        self.inner.command()
+    }
+    fn higraph(
+        &self,
+        spec: &ses_ports::lens::HigraphSpec,
+    ) -> GraphResult<ses_ports::lens::HigraphView> {
+        self.inner.higraph(spec)
+    }
+}
 
 use crate::dto::{CriteriaDto, SaveCriteria};
 use crate::kinds;
@@ -1803,27 +1853,32 @@ impl AnalysisService {
         skip_latest: bool,
         out: &mut Vec<crate::dto::HistoryEntryDto>,
     ) -> SesResult<()> {
-        // Surfaces and blocks are separate nodes that a save replaces, so an
-        // older copy is shown with the surfaces and blocks the node has now.
-        let surfaces = load_surfaces(self.graph.as_ref(), node)?;
-        let blocks = load_blocks(self.graph.as_ref(), node)?;
+        // Surfaces, blocks, and roofs are separate nodes. Each copy is shown
+        // with the surfaces, blocks, and roofs that commit actually had.
         // The author is not shown here; every copy of one node has the same.
         let author = self.graph.follow(node, record::AUTHOR, "person")?.unwrap_or(*node);
-        let mut copies: Vec<CriteriaRec> = self
-            .graph
-            .history(node)?
-            .iter()
-            .filter_map(|b| record::decode_criteria(*node, b).ok().map(|c| c.view(author)))
-            .collect();
+        let mut copies = self.graph.history_claims(node)?;
         if skip_latest {
             copies.pop();
         }
         let mut last: Option<serde_json::Value> = None;
-        for rec in copies.into_iter().rev() {
+        for claim in copies.into_iter().rev() {
+            let Ok(rec) = record::decode_criteria(*node, &claim.payload).map(|c| c.view(author))
+            else {
+                continue;
+            };
+            let view = AsOf {
+                inner: self.graph.as_ref(),
+                at: claim,
+            };
+            let surfaces = load_surfaces(&view, node)?;
+            let blocks = load_blocks(&view, node)?;
+            let roofs = load_roofs(&view, node)?;
             let updated_at = rec.updated_at;
             let revision = rec.revision;
-            let mut criteria = criteria_from_rec(rec, surfaces.clone());
-            criteria.building = blocks.clone();
+            let mut criteria = criteria_from_rec(rec, surfaces);
+            criteria.building = blocks;
+            criteria.roofs = roofs;
             let mut input = serde_json::to_value(&criteria).unwrap_or(serde_json::Value::Null);
             let mut same = input.clone();
             if let Some(o) = same.as_object_mut() {

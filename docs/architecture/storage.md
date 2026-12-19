@@ -5,7 +5,7 @@ exports), never stored ([ADR 0036](../decisions/0036-json-is-never-a-store.md)).
 The desktop keeps one value outside it, the server URL, in
 `%APPDATA%\SES\server.url`.
 
-Everything SES stores is a claim in one infinite-db 0.5 ledger at
+Everything SES stores is a claim in one infinite-db 0.5.1 ledger at
 `<SES_DATA_DIR>/ledger`. Only `crates/ses-graph` calls infinite-db; suites
 use the `Graph` trait ([graph.md](graph.md)). Why: [ADR 0004](../decisions/0004-all-data-through-infinite-db.md).
 
@@ -30,19 +30,18 @@ of the same id, and a delete is a tombstone revision.
 | Graph call | What happens |
 | --- | --- |
 | `alloc_node` | random u128 not seen in the ledger |
-| `get` | `fetch(id)`, latest revision, unless it is a tombstone or in another scope |
-| `version` | count of revisions since the last tombstone |
-| `list(space)` | live ids from the catalog, then `fetch` each |
-| `find_tag(space, tag)` | catalog tag index, built at open from the claims' own tags (no payload read) |
-| `edges_at(node)` | `incident(node)`, then `fetch` each edge claim |
-| `edge(id)` | `fetch(id)`, latest revision |
-| `apply(ops)` | check all, build all claims, assert, one commit; seal if links changed; update catalog |
+| `get` | `fetch_latest(id)`, unless it is a tombstone or in another scope |
+| `version` | `revision_count(id, since_tombstone: true)` |
+| `list(space)` | `live_ids(space)`, then `fetch_latest` each |
+| `find_tag(space, tag)` | `find_by_tag` on the claims' own tags (no payload read) |
+| `edges_at(node)` | `incident(node)`, then `fetch_latest` each edge claim |
+| `edge(id)` | `fetch_latest(id)` |
+| `history` | engine `history(id)` |
+| `get_as_of` / `edges_at_as_of` | `cut_for_revision` of that history copy, then the same reads at that cut |
+| `apply(ops)` | check all, build all claims, assert on the open session, one commit |
 
-The **catalog** (`src/catalog.rs`) is SES's in-memory view: live ids per
-space and per-field indexes. It is rebuilt at open from one `bootstrap`
-read of the ledger and kept current by `apply`. It exists because the
-engine has no "live ids of a scope" read and the payload is opaque to it;
-see feedback F-3, F-6 and R-2 for what would remove it.
+Open opens the ledger and one write session. It does not bootstrap every
+payload to rebuild a catalog.
 
 ## Guarantees and how they are tested
 

@@ -8,22 +8,20 @@
 //! # How the Graph promises are kept
 //!
 //! * **One command, all or nothing.** `apply` checks every step first, builds
-//!   every claim, asserts them in one write session and commits once.
+//!   every claim, asserts them on the open write session and commits once.
 //!   Nothing asserted is visible before the commit, and a crash before the
 //!   commit leaves nothing behind (tested). There is no undo log.
 //! * **Durable.** `commit` syncs the session log before it returns.
-//! * **Visible to the next read.** `fetch` sees a commit at once. The
-//!   relationship index (`incident`) can lag a commit, so `apply` seals
-//!   after any command that changes relationships (about 0.1 ms).
+//! * **Visible to the next read.** `commit` returns only when `fetch`,
+//!   `incident`, and the other reads see the intent.
 //! * **Versions** are counted from the ledger: the number of stored revisions
 //!   since the node was last deleted. No counter is kept anywhere.
-//! * **list / find / find_tag** come from [`catalog`], SES's in-memory view
-//!   rebuilt from the ledger at open. `find_tag` reads claim tags only.
+//! * **list / find / find_tag** are engine reads: `live_ids`, `fetch_latest`,
+//!   and `find_by_tag`. `find_tag` reads claim tags only.
 //!
 //! Engine behaviour that shaped this crate, and what would make it simpler or
 //! faster, is logged in `docs/infinite-db/feedback.md`.
 
-mod catalog;
 mod claims;
 mod lens;
 pub mod migrate;
@@ -37,22 +35,17 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use infinite_db::{Claim, InfiniteDb, ReadView, RevisionId, WriteSession};
+use infinite_db::{Claim, InfiniteDb, ReadView, WriteSession};
 use parking_lot::{Mutex, ReentrantMutex, RwLock};
 use ses_ports::node::spaces::{MAX_SPACE_ID, RESERVED_SPACE_MIN};
-use ses_ports::{Edge, EdgeId, Graph, GraphError, GraphResult, Guard, NodeRef, Op, SpaceDecl};
-
-use crate::catalog::Catalog;
+use ses_ports::{
+    Edge, EdgeId, Graph, GraphError, GraphResult, Guard, HistoryClaim, NodeRef, Op, SpaceDecl,
+};
 
 /// Folder inside the data directory that holds the ledger.
 pub const LEDGER_DIR: &str = "ledger";
-/// How long `apply` waits for the relationship index to catch up.
+/// How long a sealed read waits for a repeatable cut.
 pub(crate) const SEAL_DEADLINE: Duration = Duration::from_secs(5);
-/// Commits per write session before its log is retired and a new one opened.
-#[cfg(not(test))]
-const SESSION_COMMITS: u32 = 1024;
-#[cfg(test)]
-const SESSION_COMMITS: u32 = 8;
 
 /// Attributes helper for tests and callers building edges by hand.
 pub fn attrs<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, String> {
@@ -73,12 +66,6 @@ pub struct GraphStats {
     pub claims_written: u64,
 }
 
-pub(crate) struct Writer {
-    pub(crate) session: WriteSession,
-    pub(crate) commits: u32,
-    pub(crate) last: Option<RevisionId>,
-}
-
 #[derive(Default)]
 struct Counters {
     commits: AtomicU64,
@@ -91,10 +78,9 @@ struct Counters {
 /// The ledger plus what SES keeps beside it.
 pub struct GraphDb {
     pub(crate) db: InfiniteDb,
-    pub(crate) writer: Mutex<Writer>,
     pub(crate) declared: RwLock<HashMap<u16, SpaceDecl>>,
     pub(crate) lock: ReentrantMutex<()>,
-    pub(crate) catalog: RwLock<Catalog>,
+    pub(crate) session: Mutex<WriteSession>,
     opened_in: Duration,
     counters: Counters,
 }
@@ -107,20 +93,12 @@ impl GraphDb {
         let path = dir.as_ref().join(LEDGER_DIR);
         std::fs::create_dir_all(&path).map_err(storage)?;
         let db = InfiniteDb::open(&path).map_err(storage)?;
-        let cut = db.seal(SEAL_DEADLINE).map_err(storage)?;
-        let (claims, _feed) = db.bootstrap(&cut).map_err(storage)?;
-        let catalog = Catalog::from_claims(&claims);
         let session = db.open_session().map_err(storage)?;
         Ok(Self {
             db,
-            writer: Mutex::new(Writer {
-                session,
-                commits: 0,
-                last: None,
-            }),
             declared: RwLock::new(HashMap::new()),
             lock: ReentrantMutex::new(()),
-            catalog: RwLock::new(catalog),
+            session: Mutex::new(session),
             opened_in: started.elapsed(),
             counters: Counters::default(),
         })
@@ -148,21 +126,6 @@ impl GraphDb {
             .fetch_add(claims as u64, Ordering::Relaxed);
     }
 
-    pub(crate) fn note_seal(&self, took: Duration) {
-        self.counters.seals.fetch_add(1, Ordering::Relaxed);
-        self.counters
-            .seal_ns
-            .fetch_add(took.as_nanos() as u64, Ordering::Relaxed);
-    }
-
-    pub(crate) fn seal_now(&self) {
-        let started = Instant::now();
-        if let Err(e) = self.db.seal(SEAL_DEADLINE) {
-            tracing::warn!("seal after commit failed; relationship reads may lag: {e}");
-        }
-        self.note_seal(started.elapsed());
-    }
-
     pub(crate) fn space_name(&self, space: u16) -> GraphResult<&'static str> {
         self.declared
             .read()
@@ -183,36 +146,91 @@ impl GraphDb {
     /// The live payload, if the latest revision of this id is a node in
     /// `node.space`.
     pub(crate) fn latest_payload(&self, node: &NodeRef) -> Option<Vec<u8>> {
-        let revs = self.revisions(node);
-        let last = revs.last()?;
-        (!last.tombstone() && last.scope().0 == node.space as u64).then(|| last.payload().to_vec())
+        self.payload_at(node, ReadView::Live)
+    }
+
+    fn payload_at(&self, node: &NodeRef, view: ReadView<'_>) -> Option<Vec<u8>> {
+        let last = self.db.fetch_latest(claims::node_id(node), view)?;
+        (last.scope().0 == node.space as u64).then(|| last.payload().to_vec())
     }
 
     /// Payloads since the last delete, oldest first (see [`Graph::history`]).
     pub(crate) fn payload_history(&self, node: &NodeRef) -> Vec<Vec<u8>> {
-        let mut out = Vec::new();
-        for claim in self.revisions(node) {
-            if claim.scope().0 != node.space as u64 {
-                continue;
-            }
-            if claim.tombstone() {
-                out.clear();
-            } else {
-                out.push(claim.payload().to_vec());
-            }
-        }
-        out
+        self.history_claims(node)
+            .into_iter()
+            .map(|claim| claim.payload)
+            .collect()
+    }
+
+    pub(crate) fn history_claims(&self, node: &NodeRef) -> Vec<HistoryClaim> {
+        self.db
+            .history(claims::node_id(node), ReadView::Live)
+            .into_iter()
+            .filter(|claim| claim.scope().0 == node.space as u64)
+            .map(|claim| HistoryClaim {
+                session: claim.session().0,
+                revision: claim.revision().stamp().pack(),
+                payload: claim.payload().to_vec(),
+            })
+            .collect()
     }
 
     pub(crate) fn count_version(&self, node: &NodeRef) -> u64 {
-        let mut version = 0;
-        for claim in self.revisions(node) {
-            if claim.scope().0 != node.space as u64 {
+        if self
+            .db
+            .fetch_latest(claims::node_id(node), ReadView::Live)
+            .is_some_and(|claim| claim.scope().0 != node.space as u64)
+        {
+            return 0;
+        }
+        if self.revisions(node).iter().any(|c| c.scope().0 != node.space as u64) {
+            return 0;
+        }
+        self.db
+            .revision_count(claims::node_id(node), ReadView::Live, true)
+    }
+
+    fn edges_at_view(
+        &self,
+        node: &NodeRef,
+        kind: Option<&str>,
+        view: ReadView<'_>,
+    ) -> GraphResult<Vec<Edge>> {
+        let rows = self
+            .db
+            .incident(claims::node_id(node), None, view)
+            .map_err(storage)?;
+        let mut seen = HashSet::new();
+        let mut out = Vec::new();
+        for (id, _polarity) in rows {
+            if !seen.insert(id) {
                 continue;
             }
-            version = if claim.tombstone() { 0 } else { version + 1 };
+            let edge = match view {
+                ReadView::Live => self.edge(EdgeId(id.raw()))?,
+                ReadView::Sealed(_) => self
+                    .db
+                    .fetch_latest(id, view)
+                    .as_ref()
+                    .and_then(claims::edge_from_claim),
+            };
+            let Some(edge) = edge else {
+                continue;
+            };
+            if kind.is_some_and(|k| edge.kind != k) || !edge.touches(node) {
+                continue;
+            }
+            out.push(edge);
         }
-        version
+        out.sort_by_key(|e| e.id);
+        Ok(out)
+    }
+
+    fn cut_of(&self, at: &HistoryClaim) -> GraphResult<infinite_db::SealedCut> {
+        let revision = infinite_db::RevisionId::from_stamp(infinite_db::HlcStamp::unpack(at.revision));
+        self.db
+            .cut_for_revision(infinite_db::SessionId(at.session), revision)
+            .map_err(storage)
     }
 
     fn declare_spaces(&self, decls: &[SpaceDecl]) -> GraphResult<()> {
@@ -265,7 +283,11 @@ impl Graph for GraphDb {
                 continue;
             }
             let node = NodeRef::new(space.id, id);
-            if self.revisions(&node).is_empty() {
+            if self
+                .db
+                .revision_count(claims::node_id(&node), ReadView::Live, false)
+                == 0
+            {
                 return Ok(node);
             }
         }
@@ -289,49 +311,77 @@ impl Graph for GraphDb {
         Ok(self.payload_history(node))
     }
 
+    fn history_claims(&self, node: &NodeRef) -> GraphResult<Vec<HistoryClaim>> {
+        self.check_declared(node.space)?;
+        Ok(GraphDb::history_claims(self, node))
+    }
+
+    fn get_as_of(&self, node: &NodeRef, at: &HistoryClaim) -> GraphResult<Option<Vec<u8>>> {
+        self.check_declared(node.space)?;
+        let cut = self.cut_of(at)?;
+        Ok(self.payload_at(node, ReadView::Sealed(&cut)))
+    }
+
+    fn edges_at_as_of(
+        &self,
+        node: &NodeRef,
+        kind: Option<&str>,
+        at: &HistoryClaim,
+    ) -> GraphResult<Vec<Edge>> {
+        self.check_declared(node.space)?;
+        let cut = self.cut_of(at)?;
+        self.edges_at_view(node, kind, ReadView::Sealed(&cut))
+    }
+
+    fn edge_as_of(&self, id: EdgeId, at: &HistoryClaim) -> GraphResult<Option<Edge>> {
+        let cut = self.cut_of(at)?;
+        Ok(self
+            .db
+            .fetch_latest(infinite_db::NodeId::from_raw(id.0), ReadView::Sealed(&cut))
+            .as_ref()
+            .and_then(claims::edge_from_claim))
+    }
+
     fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
         self.check_declared(space.id)?;
-        let nodes = self.catalog.read().live(space.id);
-        Ok(nodes
+        let ids = self
+            .db
+            .live_ids(infinite_db::SpaceId(space.id as u64), None, ReadView::Live);
+        Ok(ids
             .into_iter()
-            .filter_map(|n| self.latest_payload(&n).map(|p| (n, p)))
+            .filter_map(|id| {
+                let node = NodeRef::new(space.id, id.raw());
+                self.latest_payload(&node).map(|p| (node, p))
+            })
             .collect())
     }
 
     fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
         self.check_declared(space.id)?;
-        Ok(self.catalog.read().tagged(space.id, tag))
+        let ids = self.db.find_by_tag(
+            infinite_db::SpaceId(space.id as u64),
+            None,
+            infinite_db::TagId(tag.key),
+            tag.value,
+            ReadView::Live,
+        );
+        Ok(ids
+            .into_iter()
+            .map(|id| NodeRef::new(space.id, id.raw()))
+            .collect())
     }
 
     fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>> {
         self.check_declared(node.space)?;
-        let rows = self
-            .db
-            .incident(claims::node_id(node), None, ReadView::Live)
-            .map_err(storage)?;
-        let mut seen = HashSet::new();
-        let mut out = Vec::new();
-        for (id, _polarity) in rows {
-            if !seen.insert(id) {
-                continue;
-            }
-            let Some(edge) = self.edge(EdgeId(id.raw()))? else {
-                continue;
-            };
-            if kind.is_some_and(|k| edge.kind != k) || !edge.touches(node) {
-                continue;
-            }
-            out.push(edge);
-        }
-        out.sort_by_key(|e| e.id);
-        Ok(out)
+        self.edges_at_view(node, kind, ReadView::Live)
     }
 
     fn edge(&self, id: EdgeId) -> GraphResult<Option<Edge>> {
-        let revs = self
+        Ok(self
             .db
-            .fetch(infinite_db::NodeId::from_raw(id.0), ReadView::Live);
-        Ok(revs.last().and_then(claims::edge_from_claim))
+            .fetch_latest(infinite_db::NodeId::from_raw(id.0), ReadView::Live)
+            .as_ref()
+            .and_then(claims::edge_from_claim))
     }
 
     fn apply(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
