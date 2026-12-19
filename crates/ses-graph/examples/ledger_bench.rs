@@ -177,6 +177,34 @@ fn main() {
     }
     println!("list 1 of ~8,000 claims    {} (x100)", per(t.elapsed(), 100));
 
+    // Pinned reads: one sealed cut for a whole page.
+    let t = Instant::now();
+    for _ in 0..100 {
+        let _p = g.pinned().unwrap();
+    }
+    println!("pinned(): take a cut       {} (x100)", per(t.elapsed(), 100));
+    let p = g.pinned().unwrap();
+    let t = Instant::now();
+    for e in &entries {
+        p.get(e).unwrap().unwrap();
+    }
+    println!("pinned get                 {} (x{n})", per(t.elapsed(), n));
+    let t = Instant::now();
+    for e in &entries {
+        assert_eq!(p.edges_at(e, Some("time.logged")).unwrap().len(), 1);
+    }
+    println!("pinned edges_at (1 edge)   {} (x{n})", per(t.elapsed(), n));
+    let t = Instant::now();
+    assert_eq!(p.edges_at(&project, Some("time.logged")).unwrap().len(), n);
+    println!("pinned edges_at hub ({n})   {}", per(t.elapsed(), 1));
+    let t = Instant::now();
+    assert_eq!(p.list(PROJECT).unwrap().len(), 1);
+    println!("pinned list 1 of ~8,000    {}", per(t.elapsed(), 1));
+    let t = Instant::now();
+    assert_eq!(ses_ports::GraphExt::neighbors(&g, &project, "time.logged", "entry").unwrap().len(), n);
+    println!("neighbors hub ({n})         {}", per(t.elapsed(), 1));
+    drop(p);
+
     let s = g.stats();
     println!(
         "commits {} avg {}, seals {} avg {}",

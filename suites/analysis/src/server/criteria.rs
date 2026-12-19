@@ -9,58 +9,9 @@ use std::sync::Arc;
 
 use ses_calc_store::{PortKind, PortSource, Resolved};
 use ses_ports::{
-    Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
-    NodeRef, Op, Principal, SesError, SesResult, SpaceDecl, now_ms, spaces,
+    Endpoint, Graph, GraphExt, NewEdge,
+    NodeRef, Op, Principal, SesError, SesResult, now_ms, spaces,
 };
-
-/// Reads `get`, `edges_at`, and `edge` as of one history copy.
-struct AsOf<'a> {
-    inner: &'a dyn Graph,
-    at: HistoryClaim,
-}
-
-impl Graph for AsOf<'_> {
-    fn declare(&self, spaces: &[SpaceDecl]) -> GraphResult<()> {
-        self.inner.declare(spaces)
-    }
-    fn alloc_node(&self, space: SpaceDecl) -> GraphResult<NodeRef> {
-        self.inner.alloc_node(space)
-    }
-    fn get(&self, node: &NodeRef) -> GraphResult<Option<Vec<u8>>> {
-        self.inner.get_as_of(node, &self.at)
-    }
-    fn version(&self, node: &NodeRef) -> GraphResult<u64> {
-        self.inner.version(node)
-    }
-    fn history(&self, node: &NodeRef) -> GraphResult<Vec<Vec<u8>>> {
-        self.inner.history(node)
-    }
-    fn list(&self, space: SpaceDecl) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
-        self.inner.list(space)
-    }
-    fn find_tag(&self, space: SpaceDecl, tag: ses_ports::Tag) -> GraphResult<Vec<NodeRef>> {
-        self.inner.find_tag(space, tag)
-    }
-    fn edges_at(&self, node: &NodeRef, kind: Option<&str>) -> GraphResult<Vec<Edge>> {
-        self.inner.edges_at_as_of(node, kind, &self.at)
-    }
-    fn edge(&self, id: EdgeId) -> GraphResult<Option<Edge>> {
-        self.inner.edge_as_of(id, &self.at)
-    }
-    fn apply(&self, ops: Vec<Op>) -> GraphResult<Vec<EdgeId>> {
-        let _ = ops;
-        Err(GraphError::Storage("as-of view is read-only".into()))
-    }
-    fn command(&self) -> Box<dyn Guard + '_> {
-        self.inner.command()
-    }
-    fn higraph(
-        &self,
-        spec: &ses_ports::lens::HigraphSpec,
-    ) -> GraphResult<ses_ports::lens::HigraphView> {
-        self.inner.higraph(spec)
-    }
-}
 
 use crate::dto::{CriteriaDto, SaveCriteria};
 use crate::kinds;
@@ -1551,7 +1502,10 @@ impl PortSource for CriteriaSource {
 impl AnalysisService {
     pub fn get_criteria(&self, p: &Principal, project: NodeRef) -> SesResult<CriteriaDto> {
         self.check_project_access(p, project, false)?;
-        let criteria = self.load_criteria(project)?;
+        // The criteria, its surfaces, blocks, roofs, stories and picks are
+        // separate nodes: read them all at one moment, so a save landing
+        // halfway cannot mix two revisions on one page.
+        let criteria = ses_ports::at_one_moment(self.graph.as_ref(), |g| load_criteria(g, project))?;
         // Combined sheet for DTO; per-slice pages evaluate locally. Prefer Ok
         // even when wind/snow are incomplete so Site/Seismic still load.
         let sheet = evaluate_design_criteria(&criteria).unwrap_or_else(|_| soft_sheet(&criteria));
@@ -1867,13 +1821,11 @@ impl AnalysisService {
             else {
                 continue;
             };
-            let view = AsOf {
-                inner: self.graph.as_ref(),
-                at: claim,
-            };
-            let surfaces = load_surfaces(&view, node)?;
-            let blocks = load_blocks(&view, node)?;
-            let roofs = load_roofs(&view, node)?;
+            // Every read for this copy at the commit that wrote it.
+            let view = self.graph.as_of(&claim)?;
+            let surfaces = load_surfaces(view.as_ref(), node)?;
+            let blocks = load_blocks(view.as_ref(), node)?;
+            let roofs = load_roofs(view.as_ref(), node)?;
             let updated_at = rec.updated_at;
             let revision = rec.revision;
             let mut criteria = criteria_from_rec(rec, surfaces);
@@ -1949,7 +1901,10 @@ impl AnalysisService {
         use ses_criteria::uses::{Nudge, moved, variants};
         use ses_ports::describe::UseNode;
         self.check_project_access(p, project, false)?;
-        let criteria = self.load_criteria(project)?;
+        // The criteria, its surfaces, blocks, roofs, stories and picks are
+        // separate nodes: read them all at one moment, so a save landing
+        // halfway cannot mix two revisions on one page.
+        let criteria = ses_ports::at_one_moment(self.graph.as_ref(), |g| load_criteria(g, project))?;
         let mut keys = std::collections::BTreeSet::new();
         let keys_choice = q.choices.as_deref().is_some_and(|c| !c.trim().is_empty());
         let current = q

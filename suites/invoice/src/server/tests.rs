@@ -144,6 +144,9 @@ impl Graph for FlakyGraph {
     fn command(&self) -> Box<dyn Guard + '_> {
         self.inner.command()
     }
+    fn pinned(&self) -> GraphResult<Box<dyn Graph + '_>> {
+        self.inner.pinned()
+    }
     fn higraph(
         &self,
         spec: &ses_ports::lens::HigraphSpec,

@@ -30,6 +30,15 @@ const MEMBER: &str = "member";
 
 pub(crate) fn read(db: &GraphDb, spec: &HigraphSpec) -> GraphResult<HigraphView> {
     let cut = db.db.seal(crate::SEAL_DEADLINE).map_err(crate::storage)?;
+    read_at(db, spec, cut)
+}
+
+/// The same read at a cut the caller already holds (a pinned view).
+pub(crate) fn read_at(
+    db: &GraphDb,
+    spec: &HigraphSpec,
+    cut: infinite_db::SealedCut,
+) -> GraphResult<HigraphView> {
     let mut scopes: Vec<SpaceId> = spec.spaces.iter().map(|s| SpaceId(*s as u64)).collect();
     scopes.push(claims::link_scope());
     let loaded = CutSource {
