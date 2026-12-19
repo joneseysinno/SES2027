@@ -9,20 +9,18 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use ses_ports::{
-    CatalogProduct, CatalogQuantity, CatalogRead, ChangeLog, Graph, GraphExt, NoChanges, NodeRef,
+    CatalogProduct, CatalogQuantity, CatalogRead, Graph, GraphExt, NodeRef,
     Op, Principal, ProjectAccess, ProjectWork, Role, SesError, SesResult, now_ms, spaces,
 };
 
 use super::store::{self, BlobNode, DocNode, FilingNode, ProductNode, UseNode, ValueNode};
 use crate::dto::*;
 use crate::filter::{query_matches, tags_match};
-use crate::keys;
 use crate::kinds;
 
 pub struct LibraryService {
     graph: Arc<dyn Graph>,
     work: Arc<dyn ProjectWork>,
-    changes: Arc<dyn ChangeLog>,
 }
 
 impl LibraryService {
@@ -30,14 +28,9 @@ impl LibraryService {
         Self {
             graph,
             work,
-            changes: Arc::new(NoChanges),
         }
     }
 
-    pub fn with_changes(mut self, changes: Arc<dyn ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     pub fn upload_to_project(
         &self,
@@ -51,7 +44,6 @@ impl LibraryService {
         let doc = self.ensure_doc(p, meta, bytes)?;
         let id = self.write_filing(project, doc, &meta.file_tags, &meta.note, None)?;
         drop(_lock);
-        self.announce_filing(id);
         self.file_dto(p, id)
     }
 
@@ -86,7 +78,6 @@ impl LibraryService {
         let _lock = self.graph.command();
         let id = self.write_filing(project, body.doc, &body.tags, &body.note, None)?;
         drop(_lock);
-        self.announce_filing(id);
         self.file_dto(p, id)
     }
 
@@ -161,7 +152,6 @@ impl LibraryService {
         let _lock = self.graph.command();
         self.write_filing(project, doc, &draft.tags, &draft.note, Some(version))?;
         drop(_lock);
-        self.announce_filing(id);
         self.file_dto(p, id)
     }
 
@@ -176,7 +166,6 @@ impl LibraryService {
         ops.extend(self.drop_node(id)?);
         self.graph.apply(ops)?;
         drop(_lock);
-        self.announce_filing(id);
         Ok(())
     }
 
@@ -227,7 +216,6 @@ impl LibraryService {
             Op::put_record(id, &node)?,
         ])?;
         drop(_lock);
-        self.announce_doc(id);
         self.doc_dto(p, id)
     }
 
@@ -439,7 +427,6 @@ impl LibraryService {
                     return Err(err.into());
                 }
             } else {
-                self.announce_doc(doc);
                 return Ok(doc);
             }
         }
@@ -867,15 +854,6 @@ impl LibraryService {
         Ok(ops)
     }
 
-    fn announce_filing(&self, id: NodeRef) {
-        let version = self.graph.version(&id).unwrap_or(0);
-        self.changes.changed(&keys::filing(id), version);
-    }
-
-    fn announce_doc(&self, id: NodeRef) {
-        let version = self.graph.version(&id).unwrap_or(0);
-        self.changes.changed(&keys::doc(id), version);
-    }
 }
 
 impl CatalogRead for LibraryService {

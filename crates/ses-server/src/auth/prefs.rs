@@ -78,10 +78,14 @@ impl Auth {
             }
         };
         let version = self.graph.version(&node)?;
-        self.changes.changed(&prefs_key(person), version);
         Ok(Prefs {
             hidden_home_dashboards: rec.hidden_home_dashboards,
             version,
         })
     }
+}
+
+/// A person's preferences are one document (ADR 0120).
+pub(crate) fn register_documents(docs: &ses_ports::Documents) {
+    docs.register_owned(ses_ports::spaces::PERSON_PREFS, PREFS_OF, "person", |p| prefs_key(*p));
 }

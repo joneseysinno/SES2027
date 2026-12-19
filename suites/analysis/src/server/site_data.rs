@@ -852,11 +852,6 @@ impl super::AnalysisService {
             let ops = save_ops(self.graph.as_ref(), project, &survey, snow_grid)?;
             self.graph.apply(ops)?;
         }
-        let version = survey_node(self.graph.as_ref(), &project)?
-            .map(|n| self.graph.version(&n))
-            .transpose()?
-            .unwrap_or(0);
-        self.changes.changed(&crate::keys::site_data(project), version);
         self.site_data(p, project, q)
     }
 

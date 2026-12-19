@@ -116,7 +116,6 @@ impl GraphSource for PlanService {
                 self.work_access(p, project)?;
                 self.task_of(p, project, from)?;
                 self.graph.apply(vec![Op::LinkAs(about(from, to))])?;
-                self.announce(project);
                 Ok(())
             }
             kinds::DEPENDS => {
@@ -152,7 +151,6 @@ impl GraphSource for PlanService {
                     .ok_or_else(|| SesError::Invalid("That link names no task".into()))?;
                 self.task_of(p, project, task)?;
                 self.graph.apply(vec![Op::Unlink(edge.id)])?;
-                self.announce(project);
                 Ok(())
             }
             kinds::DEPENDS => {

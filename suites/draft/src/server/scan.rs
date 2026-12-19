@@ -365,8 +365,6 @@ impl DraftService {
         self.keep_pdf(p, project, scan, 0, &file, bytes);
         // Plans of one storey on several sheets: one drawing (ADR 0068).
         self.combine_views(p, scan, None)?;
-        let version = self.graph.version(&scan)?;
-        self.changes.changed(&crate::keys::scan(scan), version);
         self.note(project, p, &format!("Read drawing set \"{name}\": {} plan views", views.len()));
         self.get_scan(p, scan)
     }
@@ -456,8 +454,6 @@ impl DraftService {
         self.keep_pdf(p, project, id, files.len() - 1, &file, bytes);
         // Its plans join the set's plans of the same storeys (ADR 0068).
         self.combine_views(p, id, None)?;
-        let version = self.graph.version(&id)?;
-        self.changes.changed(&crate::keys::scan(id), version);
         self.note(project, p, &format!("Added {file} to a drawing set: {added} more plan views"));
         self.get_scan(p, id)
     }
@@ -715,8 +711,6 @@ impl DraftService {
         ops.push(Op::put_cbor(id, &rec)?);
         self.graph.apply(ops)?;
         drop(_lock);
-        let version = self.graph.version(&id)?;
-        self.changes.changed(&crate::keys::scan(id), version);
         self.note(project, p, &format!("Combined plans in drawing set \"{}\"", rec.name));
         Ok(words)
     }
@@ -1093,7 +1087,6 @@ impl DraftService {
         self.graph.apply(ops)?;
         drop(_lock);
         let out = self.review_of(id)?;
-        self.changes.changed(&crate::keys::scan(id), out.revision);
         Ok(out)
     }
 
@@ -1271,7 +1264,6 @@ impl DraftService {
                     rec.edits += 1;
                     self.graph.apply(vec![Op::put_cbor(id, &rec)?])?;
                     let out = self.review_of(id)?;
-                    self.changes.changed(&crate::keys::scan(id), out.revision);
                     let n = built.things.len().saturating_sub(1);
                     self.note(project, p, &format!("Built {n} things from drawing set \"{}\"", rec.name));
                     let mut notes = built.notes;
@@ -1406,7 +1398,6 @@ impl DraftService {
         ops.insert(0, Op::Expect { node: id, version: now_v });
         self.graph.apply(ops)?;
         let out = self.review_of(id)?;
-        self.changes.changed(&crate::keys::scan(id), out.revision);
         self.note(project, p, &format!("Proposed {} structural pieces for drawing set \"{}\"", fr.proposals.len(), rec.name));
         notes.insert(0, format!("Proposed {} pieces of structure; check them under \"{LAYOUT_TITLE}\".", fr.proposals.len()));
         Ok((out, notes))
@@ -1512,7 +1503,6 @@ impl DraftService {
         ops.push(Op::put_cbor(id, &srec)?);
         self.graph.apply(ops)?;
         let out = self.review_of(id)?;
-        self.changes.changed(&crate::keys::scan(id), out.revision);
         Ok(out)
     }
 
@@ -1608,7 +1598,6 @@ impl DraftService {
         }
         ops.extend(nodes.into_iter().map(|node| Op::Delete { node }));
         self.graph.apply(ops)?;
-        self.changes.changed(&crate::keys::scan(id), 0);
         Ok(())
     }
 }

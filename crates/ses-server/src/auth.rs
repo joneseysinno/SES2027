@@ -13,6 +13,7 @@ mod lockout;
 mod password;
 mod people;
 mod prefs;
+pub(crate) use prefs::register_documents;
 mod session;
 
 #[cfg(test)]
@@ -127,8 +128,6 @@ pub struct Auth {
     pub(super) dummy_hash: String,
     /// Development only: admit every request as the first administrator.
     pub(super) dev_bypass: bool,
-    /// Where saves of a person's prefs are announced.
-    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 impl Auth {
@@ -145,7 +144,6 @@ impl Auth {
             // does not reveal whether an account exists.
             dummy_hash: hash_password(&random_token(16))?,
             dev_bypass: false,
-            changes: Arc::new(ses_ports::changes::NoChanges),
         };
         auth.purge_dead_sessions()?;
         Ok(auth)
@@ -174,11 +172,6 @@ impl Auth {
         }))
     }
 
-    /// Announce prefs saves on the change feed.
-    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     /// Turn the development bypass on or off. See `SES_AUTH_DISABLED`.
     pub fn with_dev_bypass(mut self, on: bool) -> Self {

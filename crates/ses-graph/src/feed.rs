@@ -51,6 +51,7 @@ impl GraphDb {
         let reset = |vector: &VersionVector| Commits {
             cursor: encode(vector),
             touched: Vec::new(),
+            at_ms: 0,
             reset: true,
         };
         let Some(from) = decode(text) else {
@@ -76,7 +77,9 @@ impl GraphDb {
         // stream keeps its own but does not show it: feedback F-15).
         let mut cursor = from;
         let mut touched = BTreeSet::new();
+        let mut at_ms = 0;
         for claim in &chunk {
+            at_ms = at_ms.max(claim.revision().stamp().physical_ms);
             let seen = cursor.get(claim.session()).unwrap_or(RevisionId::ZERO);
             if claim.revision() > seen {
                 cursor.0.insert(claim.session(), claim.revision());
@@ -86,6 +89,7 @@ impl GraphDb {
         Ok(Commits {
             cursor: encode(&cursor),
             touched: touched.into_iter().collect(),
+            at_ms,
             reset: false,
         })
     }

@@ -29,6 +29,16 @@ pub mod view;
 
 #[cfg(feature = "server")]
 pub use routes::router;
+
+/// A calc, its alternates, its sizing tries and a project's member-sheet rule
+/// are each a document (ADR 0120), at the node's version.
+pub fn register_documents(docs: &ses_ports::Documents) {
+    use ses_ports::spaces;
+    docs.register_node(spaces::ANALYSIS_RUN, |n| keys::node(n));
+    docs.register_owned(spaces::CALC_OFFER, kinds::OFFER_OF, "calc", |n| keys::alternates(n));
+    docs.register_owned(spaces::CALC_TRIES, kinds::TRIES_OF, "calc", |n| keys::tries(n));
+    docs.register_owned(spaces::SHEET_RULE, kinds::RULE_OF, "project", |n| keys::sheet_rule(n));
+}
 #[cfg(feature = "server")]
 pub use store::{
     CalcStore, PortSource, Resolved, check_project_access, converters, default_rule, dependents,

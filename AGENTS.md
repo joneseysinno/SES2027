@@ -17,8 +17,10 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
 2. **Rules live on the suite's server**, not in the UI and not in shared
    crates: permissions, validation (accept incomplete input), history. Every
    save endpoint takes `?version=N` (`ses_ports::ExpectVersion`), adds
-   `expect.op(node)` to its `apply`, answers `graph.version(&node)`, and
-   then calls `self.changes.changed(&keys::thing(id), version)`.
+   `expect.op(node)` to its `apply`, and answers `graph.version(&node)`.
+   Nothing announces the save: the change feed comes from the ledger. A
+   new kind of document registers its space in the suite's
+   `register_documents` (node -> key and revision, ADR 0120).
 3. **Buttons use `Action::run`; edits sent per keystroke/change use
    `Action::queue`** (never drops work).
 4. **In a Dioxus effect, never read a signal you also write.** Use `.peek()`.

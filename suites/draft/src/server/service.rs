@@ -100,7 +100,6 @@ pub struct DraftService {
     /// Which revision of each assembly is in the index, under which keys.
     indexed: Mutex<HashMap<NodeRef, (u32, Vec<String>)>>,
     options: Options,
-    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
     pub(super) building: Arc<dyn ses_ports::BuildingSource>,
     /// Where PDFs read into drawing sets are kept (the project's files).
     pub(super) files: Arc<dyn ses_ports::ProjectFiles>,
@@ -127,7 +126,6 @@ impl DraftService {
             derived: Mutex::new(HashMap::new()),
             indexed: Mutex::new(HashMap::new()),
             options: Options::default(),
-            changes: Arc::new(ses_ports::NoChanges),
             building: Arc::new(ses_ports::NoBuilding),
             files: Arc::new(ses_ports::NoFiles),
             journals: Mutex::new(HashMap::new()),
@@ -147,11 +145,6 @@ impl DraftService {
         self
     }
 
-    /// Announce saves on the server's change feed (see `ses_ports::changes`).
-    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     /// Use another vector index (ruvector, for one). It starts empty and
     /// fills as assemblies are related, so nothing has to be migrated.
@@ -344,8 +337,6 @@ impl DraftService {
         rec.updated_at = now_ms();
         self.graph.apply(vec![store::put(id, &rec)?])?;
         self.forget(id);
-        self.changes
-            .changed(&crate::keys::assembly(id), rec.revision as u64);
         let a = self.access(p, rec.project)?;
         Ok(self.dto(p, id, rec, a))
     }
@@ -678,4 +669,14 @@ impl DraftService {
 
 pub(super) fn legacy_converters() -> Vec<ses_ports::migrate::Converter> {
     vec![super::legacy::of::<AssemblyRec>()]
+}
+
+pub(super) fn register_documents(docs: &ses_ports::Documents) {
+    docs.register(spaces::DRAFT_ASSEMBLY, |g, node, _| {
+        Ok(store::read::<AssemblyRec>(g, *node)
+            .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
+            .map(|rec| (crate::keys::assembly(node), rec.revision as u64))
+            .into_iter()
+            .collect())
+    });
 }

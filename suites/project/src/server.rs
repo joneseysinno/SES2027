@@ -21,9 +21,7 @@ pub use service::ProjectService;
 /// What the project suite's nodes mean to open screens (ADR 0120): a
 /// contact node is the contact document, at the contact's graph version.
 pub fn register_documents(docs: &ses_ports::Documents) {
-    docs.register(ses_ports::spaces::CLIENT, |graph, node| {
-        Ok(vec![(crate::keys::contact(node), graph.version(node)?)])
-    });
+    docs.register_node(ses_ports::spaces::CLIENT, |n| crate::keys::contact(n));
 }
 
 #[cfg(test)]

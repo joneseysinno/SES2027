@@ -33,7 +33,7 @@ use ses_ports::{
 use super::sheets::{name_of, natural};
 use super::{CalcStore, Rec, calc_error, check_project_access, engineer, not_issued};
 use crate::dto::*;
-use crate::{keys, kinds};
+use crate::kinds;
 
 /// An option node's record. Field numbers are forever.
 #[derive(Debug, Clone, PartialEq, minicbor::Encode, minicbor::Decode)]
@@ -176,7 +176,6 @@ impl CalcStore {
         self.graph.apply(ops)?;
         self.record(project, p, &format!("offered {} alternate(s) on {}", wanted.len(), rec.title));
         let state = self.alternates(p, id)?;
-        self.changes.changed(&keys::alternates(id), state.revision);
         Ok(state)
     }
 

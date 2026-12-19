@@ -117,7 +117,6 @@ pub struct InvoiceService {
     pub(super) people: Arc<dyn PersonDirectory>,
     pub(super) activity: Arc<dyn ActivityLog>,
     pub(super) company: Company,
-    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 impl InvoiceService {
@@ -136,15 +135,9 @@ impl InvoiceService {
             people,
             activity,
             company,
-            changes: Arc::new(ses_ports::NoChanges),
         }
     }
 
-    /// Announce saves on the server's change feed (see `ses_ports::changes`).
-    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     pub(super) fn require_manage(p: &Principal) -> SesResult<()> {
         if p.can_manage_billing() {

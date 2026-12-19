@@ -33,6 +33,7 @@ mod scene;
 mod tests;
 
 pub use around::around;
+pub use views::register_documents;
 pub use assemble::{Assembled, assemble};
 pub use axis::{AxisMap, AxisValue, SUITE_AXIS};
 pub use build::{Input, build};

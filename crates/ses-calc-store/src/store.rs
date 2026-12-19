@@ -10,7 +10,7 @@ use ses_calc::{
 };
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    ActivityLog, ChangeLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op, Principal,
+    ActivityLog, Endpoint, ExpectVersion, Graph, NewEdge, NodeRef, Op, Principal,
     SesError, SesResult, now_ms, spaces,
 };
 
@@ -36,7 +36,7 @@ pub(crate) fn tries_node_for_tests(calc: NodeRef) -> NodeRef {
 pub use legacy::converters;
 
 use crate::dto::*;
-use crate::{MAX_INPUT_BYTES, SESSION_GAP_MS, keys, kinds};
+use crate::{MAX_INPUT_BYTES, SESSION_GAP_MS, kinds};
 
 /// A port's current value for a project, as the suite that owns it sees it.
 pub struct Resolved {
@@ -156,7 +156,6 @@ pub struct CalcStore {
     registry: Arc<Registry>,
     sources: Vec<Arc<dyn PortSource>>,
     activity: Arc<dyn ActivityLog>,
-    changes: Arc<dyn ChangeLog>,
     /// Reads things for checks (system-core step 7). None: a check that
     /// reads a thing is refused.
     things: Option<Arc<dyn ses_ports::ThingReader>>,
@@ -173,7 +172,6 @@ impl CalcStore {
             registry,
             sources: Vec::new(),
             activity,
-            changes: Arc::new(ses_ports::NoChanges),
             things: None,
         }
     }
@@ -195,10 +193,6 @@ impl CalcStore {
         self.graph.as_ref()
     }
 
-    pub fn with_changes(mut self, changes: Arc<dyn ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     pub fn registry(&self) -> &Registry {
         &self.registry
@@ -465,7 +459,6 @@ impl CalcStore {
         input_links(id, &rec.bindings, &mut ops);
         self.graph.apply(ops)?;
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
-        self.changes.changed(&keys::node(id), dto.revision);
         Ok(dto)
     }
 
@@ -554,7 +547,6 @@ impl CalcStore {
             ),
         );
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
-        self.changes.changed(&keys::node(id), dto.revision);
         Ok(dto)
     }
 
@@ -593,7 +585,6 @@ impl CalcStore {
         let verb = if body.issued { "issued" } else { "reopened" };
         self.record(project, p, &format!("{verb} {}", rec.title));
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
-        self.changes.changed(&keys::node(id), dto.revision);
         Ok(dto)
     }
 
@@ -671,7 +662,6 @@ impl CalcStore {
         self.graph.apply(ops)?;
         self.record(project, p, &format!("linked inputs of {}", rec.title));
         let dto = self.dto(id, project, &rec, &mut Currents::new())?;
-        self.changes.changed(&keys::node(id), dto.revision);
         Ok(dto)
     }
 

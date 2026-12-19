@@ -20,8 +20,8 @@ Decisions: [0001 One save path](../decisions/0001-one-save-path.md),
                                               status        ▲              ▼
                                                             │       suite server: rules,
                                          GET /api/changes ──┘       Op::Expect{node, N},
-                                         (long-poll: "key K is      apply, then
-                                          now at revision M")       changes.changed(K, M)
+                                         (long-poll: "key K is      apply (the commit
+                                          now at revision M")       itself is the news)
 ```
 
 * **One copy per document.** Every screen that opens the same key gets the
@@ -180,10 +180,15 @@ The server for each suite decides:
   with no revision field in the suite's record. Answer `graph.version(&node)`
   in the DTO (`version` / `revision`). Older suites (criteria, drafting) keep
   their own revision numbers; that is fine, the client does not care.
-* **Announce the save**: `self.changes.changed(&keys::thing(id), revision)`
-  after `apply` succeeds. Services get the feed from the composition root
-  with `.with_changes(...)`; tests can use `ses_ports::NoChanges` or a
-  recorder.
+* **Saves announce themselves** (ADR 0120). `GET /api/changes` reads the
+  ledger's own commit feed: each commit names the nodes it touched, and each
+  suite's `register_documents` says which document keys a node of a space
+  belongs to, at the revision its GET answers (`Documents::register_node`
+  for a node that is its own document, `register_owned` for one reached over
+  an edge, `register` for anything else). Over-naming is fine: a screen
+  already at that revision ignores it. The cursor is the ledger's, so a
+  server restart does not reload anyone. Tests read
+  `graph.commits_after(cursor)` and `Documents::changes_of`.
 * **History.** Auto-save sends every few seconds, so do not snapshot every
   save. The analysis suite starts a new history row only when the last save
   is older than `SESSION_GAP_MS` (10 min) or came from someone else; inside a

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ses_ports::migrate::{content_id, link_id};
 use ses_ports::shared::kinds as shared_kinds;
 use ses_ports::{
-    ChangeLog, Edge, EdgeId, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError,
+    Edge, EdgeId, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, Principal, SesError,
     SesResult, spaces,
 };
 use ses_system::{Constraint, Flow, Meaning, Model, Place, Port, Quantity, Share, Thing, ThingId};
@@ -34,7 +34,6 @@ pub struct Saved {
 /// The door a suite uses. It does not own the things.
 pub struct Store<'a> {
     graph: &'a dyn Graph,
-    changes: Option<&'a dyn ChangeLog>,
     trusted: bool,
     /// Thing nodes a save may bring back (a restore, ADR 0094).
     revive: BTreeSet<NodeRef>,
@@ -44,7 +43,6 @@ impl<'a> Store<'a> {
     pub fn new(graph: &'a dyn Graph) -> Self {
         Self {
             graph,
-            changes: None,
             trusted: false,
             revive: BTreeSet::new(),
         }
@@ -56,17 +54,11 @@ impl<'a> Store<'a> {
     pub fn trusted(graph: &'a dyn Graph) -> Self {
         Self {
             graph,
-            changes: None,
             trusted: true,
             revive: BTreeSet::new(),
         }
     }
 
-    /// Announce every save on this feed (`keys::of_project`).
-    pub fn announcing(mut self, changes: &'a dyn ChangeLog) -> Self {
-        self.changes = Some(changes);
-        self
-    }
 
     /// The system's current revision (0 when it was never saved).
     pub fn revision(&self, project: NodeRef) -> SesResult<u64> {
@@ -217,11 +209,6 @@ impl<'a> Store<'a> {
             self.graph.apply(all)?;
         }
         let revision = self.graph.version(&head)?;
-        if writes > 0
-            && let Some(changes) = self.changes
-        {
-            changes.changed(&keys::of_project(project), revision);
-        }
         let (model, flows, root) = rewrite(model, &ids, flows, root)?;
         dropped.sort_by_key(|e| e.id);
         Ok(Saved {
@@ -272,9 +259,6 @@ impl<'a> Store<'a> {
         all.push(Op::put_cbor(head, &HeadRec { saves: saves + 1 })?);
         self.graph.apply(all)?;
         let revision = self.graph.version(&head)?;
-        if let Some(changes) = self.changes {
-            changes.changed(&keys::of_project(project), revision);
-        }
         Ok(revision)
     }
 
@@ -937,7 +921,7 @@ impl<'a> Store<'a> {
         let now = self.load(who, project)?;
         let (now_edges, now_nodes) = self.hung_on(&now.model, owned)?;
         let revive: BTreeSet<NodeRef> = to.model.things.iter().filter_map(|t| t.id.as_str().parse().ok()).collect();
-        let door = Store { graph: self.graph, changes: self.changes, trusted: self.trusted, revive };
+        let door = Store { graph: self.graph, trusted: self.trusted, revive };
         let saved = door.save(who, project, base, to.root.as_ref(), &to.model, &to.flows)?;
         // What is live after the save (deleting things unlinked theirs).
         let (live, _) = self.hung_on(&saved.model, owned)?;
@@ -968,4 +952,32 @@ impl<'a> Store<'a> {
         }
         self.commit(who, project, saved.revision, ops)
     }
+}
+
+/// A thing's own properties as stored, without reading its project (for the
+/// change feed: a design's `revision`). `None` for a node with no thing.
+pub fn thing_props(graph: &dyn Graph, node: NodeRef) -> SesResult<Option<BTreeMap<String, String>>> {
+    let Some(rec) = graph.get_cbor::<ThingRec>(&node)? else {
+        return Ok(None);
+    };
+    Ok(Some(rec.into_thing(thing_id(node)).map_err(invalid)?.props))
+}
+
+/// A project's system is one document, at its head's version (ADR 0120). A
+/// thing names its project; a removed thing's last `has` edge touches the
+/// project itself.
+pub fn register_documents(docs: &ses_ports::Documents) {
+    docs.register(spaces::SYSTEM_THING, |g, node, _| {
+        let Ok(project) = project_of(g, *node) else {
+            return Ok(Vec::new());
+        };
+        Ok(vec![(keys::of_project(project), g.version(&head_node(project))?)])
+    });
+    docs.register(spaces::PROJECT, |g, project, _| {
+        let head = head_node(*project);
+        Ok(match g.version(&head)? {
+            0 => Vec::new(),
+            v => vec![(keys::of_project(project), v)],
+        })
+    });
 }

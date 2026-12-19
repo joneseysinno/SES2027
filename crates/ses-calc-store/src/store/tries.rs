@@ -23,7 +23,7 @@ use ses_ports::{Endpoint, ExpectVersion, GraphExt, NewEdge, NodeRef, Op, Princip
 
 use super::{CalcStore, calc_error, check_project_access, engineer, not_issued};
 use crate::dto::*;
-use crate::{keys, kinds};
+use crate::kinds;
 
 /// A sheet tries at most this many families.
 pub const MAX_TRIES: usize = 8;
@@ -136,7 +136,6 @@ impl CalcStore {
         self.graph.apply(ops)?;
         self.record(project, p, &format!("chose {} famil(ies) to size on {}", wanted.len(), rec.title));
         let state = self.tries(p, id)?;
-        self.changes.changed(&keys::tries(id), state.revision);
         Ok(state)
     }
 
