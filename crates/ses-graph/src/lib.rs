@@ -84,6 +84,12 @@ pub struct GraphDb {
     pub(crate) session: Mutex<WriteSession>,
     opened_in: Duration,
     counters: Counters,
+    /// `Graph::stamp`: this handle's id, a commit counter, and the counter
+    /// value at each space's last change. In memory only: a reopened ledger
+    /// is a new handle, so nothing derived before survives it.
+    instance: u64,
+    seq: AtomicU64,
+    stamps: RwLock<HashMap<u16, u64>>,
 }
 
 impl GraphDb {
@@ -102,6 +108,9 @@ impl GraphDb {
             session: Mutex::new(session),
             opened_in: started.elapsed(),
             counters: Counters::default(),
+            instance: rand::random(),
+            seq: AtomicU64::new(0),
+            stamps: RwLock::new(HashMap::new()),
         })
     }
 
@@ -125,6 +134,17 @@ impl GraphDb {
         self.counters
             .claims
             .fetch_add(claims as u64, Ordering::Relaxed);
+    }
+
+    pub(crate) fn bump_stamps(&self, spaces: &std::collections::HashSet<u16>) {
+        if spaces.is_empty() {
+            return;
+        }
+        let seq = self.seq.fetch_add(1, Ordering::SeqCst) + 1;
+        let mut stamps = self.stamps.write();
+        for space in spaces {
+            stamps.insert(*space, seq);
+        }
     }
 
     pub(crate) fn space_name(&self, space: u16) -> GraphResult<&'static str> {
@@ -378,6 +398,13 @@ impl Graph for GraphDb {
     fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
         let cut = self.cut_of(at)?;
         Ok(Box::new(pinned::Pinned { g: self, cut }))
+    }
+
+    fn stamp(&self, space: u16) -> Option<ses_ports::Stamp> {
+        Some(ses_ports::Stamp {
+            graph: self.instance,
+            seq: self.stamps.read().get(&space).copied().unwrap_or(0),
+        })
     }
 
     fn get_many(&self, nodes: &[NodeRef]) -> GraphResult<Vec<Option<Vec<u8>>>> {

@@ -41,7 +41,7 @@ pub use error::{SesError, SesResult};
 pub use files::{KeptFile, NoFiles, ProjectFiles};
 pub use graph::{
     Edge, EdgeId, Endpoint, Graph, GraphError, GraphExt, GraphResult, Guard, HistoryClaim, NewEdge,
-    Op, Record, Tag, at_one_moment,
+    Op, Record, Stamp, Derived, Tag, at_one_moment,
 };
 pub use node::{NodeRef, SpaceDecl, spaces};
 pub use roles::{Principal, Role};

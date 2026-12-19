@@ -54,7 +54,21 @@ pub struct CodeHigraph {
     by_key: HashMap<String, NodeRef>,
 }
 
+/// The last reading, kept until the code library changes (`Graph::stamp`).
+static CACHED: ses_ports::Derived<CodeHigraph> = ses_ports::Derived::new();
+
 impl CodeHigraph {
+    /// The library as it stands now, read once per change of the library
+    /// and shared. A browse click no longer reads every claim of it.
+    pub fn cached(graph: &dyn Graph) -> GraphResult<std::sync::Arc<Self>> {
+        CACHED.get(graph, &[CODE_LIBRARY.id], Self::read)
+    }
+
+    /// Every record of the library with its node.
+    pub fn records(&self) -> impl Iterator<Item = (&NodeRef, &LibRec)> {
+        self.recs.iter()
+    }
+
     pub fn read(graph: &dyn Graph) -> GraphResult<Self> {
         let view = graph.higraph(&spec())?;
         let mut recs = HashMap::new();
@@ -263,6 +277,28 @@ mod tests {
             h.view.claims_read
         );
         (dir, g, h)
+    }
+
+    #[test]
+    fn the_cached_library_is_shared_until_the_library_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let g = GraphDb::open(dir.path()).unwrap();
+        g.declare(&[CODE_LIBRARY]).unwrap();
+        seed_document(&g).unwrap();
+        let t = std::time::Instant::now();
+        let first = CodeHigraph::cached(&g).unwrap();
+        let cold = t.elapsed();
+        let t = std::time::Instant::now();
+        let second = CodeHigraph::cached(&g).unwrap();
+        eprintln!("code higraph cached: cold {cold:?}, warm {:?}", t.elapsed());
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+        // Any change to the library makes the next call read it again.
+        let ed = first.editions()[0];
+        let bytes = g.get(&ed).unwrap().unwrap();
+        g.apply(vec![ses_ports::Op::Put { node: ed, payload: bytes, tags: Vec::new() }])
+            .unwrap();
+        let third = CodeHigraph::cached(&g).unwrap();
+        assert!(!std::sync::Arc::ptr_eq(&first, &third));
     }
 
     #[test]

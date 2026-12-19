@@ -48,6 +48,7 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
 | F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
 | F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
+| F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
 
 ## Core (infinite-db)
 
@@ -276,6 +277,20 @@ ledger grows, so no SES-side catalog ever has to come back.
 Also seen, cause not traced yet: `expect + put` on a node with 400+
 revisions takes 2.8 ms against 1.7 ms on a fresh node, after SES stopped
 reading history on that path (step 2). The extra time is inside `commit`.
+
+
+### F-14 No "last change to this scope" read (P3)
+
+Evidence, 2026-12-19: SES caches the code library's derived reading (157 ms
+to rebuild) until the library changes (ADR 0119). To know when it changed,
+`ses-graph` counts commits per space in memory, so the count resets on every
+open and cannot see another writer.
+
+Proposal: `last_commit(scope) -> Option<VersionVector>` (or a per-scope
+sequence) kept with the shard views' latest maps.
+
+SES works better because: derived values can be checked against the ledger
+itself, also across a restart or a second writer (sync in 0.5.2).
 
 ## Reader (infinite-db-reader)
 

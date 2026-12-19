@@ -268,24 +268,27 @@ impl LibraryIndex {
     }
 }
 
-/// The library index, seeded into the graph on first use and kept for the
-/// life of the process. One per service that writes values.
+/// The library index, seeded into the graph on first use, then kept until
+/// the code library changes (`Graph::stamp`), so quantities a later
+/// document import adds are seen without a restart. One per service that
+/// writes values.
 #[derive(Default)]
-pub struct LibraryCache(std::sync::Mutex<Option<std::sync::Arc<LibraryIndex>>>);
+pub struct LibraryCache {
+    seeded: std::sync::atomic::AtomicBool,
+    index: ses_ports::Derived<LibraryIndex>,
+}
 
 impl LibraryCache {
     pub fn get(&self, graph: &dyn Graph) -> GraphResult<std::sync::Arc<LibraryIndex>> {
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(index) = slot.as_ref() {
-            return Ok(index.clone());
+        use std::sync::atomic::Ordering;
+        if !self.seeded.load(Ordering::Acquire) {
+            seed(graph, &crate::LIBRARY)?;
+            self.seeded.store(true, Ordering::Release);
         }
-        seed(graph, &crate::LIBRARY)?;
         // Read back everything stored, so quantities the document library
         // added (`quantities.code`: wind.kzt, soil.lateral_bearing...) are
         // known too, not only the Rust seed's.
-        let index = std::sync::Arc::new(LibraryIndex::load(graph)?);
-        *slot = Some(index.clone());
-        Ok(index)
+        self.index.get(graph, &[CODE_LIBRARY.id], LibraryIndex::load)
     }
 }
 

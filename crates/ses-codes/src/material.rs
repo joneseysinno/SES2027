@@ -96,8 +96,10 @@ pub fn wood(graph: &dyn Graph, edition: &str, species: &str) -> GraphResult<Opti
     // Factor tables of the edition: every lookup of the edition that does
     // not key on species and gives factors.
     let mut regions = Vec::new();
-    for (node, bytes) in graph.list(crate::CODE_LIBRARY)? {
-        let Ok(LibRec::Lookup { edition: ed, axes, outputs, .. }) = ses_ports::cbor::decode::<LibRec>(&bytes) else {
+    let library = crate::higraph::CodeHigraph::cached(graph)?;
+    for (node, rec) in library.records() {
+        let node = *node;
+        let LibRec::Lookup { edition: ed, axes, outputs, .. } = rec else {
             continue;
         };
         if ed != edition || axes.iter().any(|a| a == "species") || !outputs.iter().all(|o| is_factor(o)) {
