@@ -135,6 +135,48 @@ fn main() {
     g.apply(ops).unwrap();
     println!("apply: 5000 puts, one cmd  {}", per(t.elapsed(), 1));
 
+    // A record edited many times: Put and version must not read its history.
+    let busy = g.alloc_node(ENTRY).unwrap();
+    for i in 0..400 {
+        g.apply(vec![rec(busy, serde_json::json!({"i": i}), vec![])]).unwrap();
+    }
+    let t = Instant::now();
+    for i in 0..100 {
+        let v = g.version(&busy).unwrap();
+        g.apply(vec![
+            Op::Expect { node: busy, version: v },
+            rec(busy, serde_json::json!({"i": i}), vec![]),
+        ])
+        .unwrap();
+    }
+    println!("expect + put, 400+ revs    {} (x100)", per(t.elapsed(), 100));
+    let t = Instant::now();
+    for _ in 0..1000 {
+        g.version(&busy).unwrap();
+    }
+    println!("version, 500 revs          {} (x1000)", per(t.elapsed(), 1000));
+
+    // A hub with many kinds of edge, read for one kind.
+    let ops: Vec<Op> = (0..2000)
+        .map(|i| {
+            Op::Link(NewEdge::new(
+                ["a.one", "b.two", "c.three", "d.four"][i % 4],
+                vec![Endpoint::new("hub", person), Endpoint::new("entry", entries[i % n])],
+            ))
+        })
+        .collect();
+    g.apply(ops).unwrap();
+    let t = Instant::now();
+    assert_eq!(g.edges_at(&person, Some("a.one")).unwrap().len(), 500);
+    println!("edges_at hub, 1 of 4 kinds {} (2000+300 edges)", per(t.elapsed(), 1));
+
+    // A small space in a big ledger: list should cost the space, not the ledger.
+    let t = Instant::now();
+    for _ in 0..100 {
+        assert_eq!(g.list(PROJECT).unwrap().len(), 1);
+    }
+    println!("list 1 of ~8,000 claims    {} (x100)", per(t.elapsed(), 100));
+
     let s = g.stats();
     println!(
         "commits {} avg {}, seals {} avg {}",
@@ -152,7 +194,7 @@ fn main() {
         t.elapsed().as_secs_f64() * 1000.0
     );
     g.declare(&[PROJECT, PERSON, ENTRY]).unwrap();
-    assert_eq!(g.list(ENTRY).unwrap().len(), n + 5000);
+    assert_eq!(g.list(ENTRY).unwrap().len(), n + 5001);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

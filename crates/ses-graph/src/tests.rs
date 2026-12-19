@@ -898,3 +898,25 @@ fn a_conversion_that_would_lose_data_stops_the_migration() {
     .unwrap_err();
     assert!(err.to_string().contains("would change the record"), "{err}");
 }
+
+#[test]
+fn an_id_stays_with_its_space_even_after_a_delete() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let a = put(&g, THING, "mine");
+    let stolen = NodeRef::new(OTHER.id, a.id);
+
+    // Live in THING: OTHER may not take the id, and reads it as version 0.
+    assert!(g.apply(vec![Op::put_test(stolen, &"theirs").unwrap()]).is_err());
+    assert_eq!(g.version(&stolen).unwrap(), 0);
+
+    // Deleted in THING: still THING's for life.
+    g.apply(vec![Op::Delete { node: a }]).unwrap();
+    assert!(g.apply(vec![Op::put_test(stolen, &"theirs").unwrap()]).is_err());
+    assert_eq!(g.version(&stolen).unwrap(), 0);
+
+    // THING itself may bring it back, and counts from the delete.
+    g.apply(vec![Op::put_test(a, &"back").unwrap()]).unwrap();
+    assert_eq!(g.version(&a).unwrap(), 1);
+    assert!(g.apply(vec![Op::put_test(stolen, &"theirs").unwrap()]).is_err());
+}
