@@ -24,6 +24,7 @@ fn rec(node: NodeRef, value: serde_json::Value, tags: Vec<Tag>) -> Op {
 const PROJECT: SpaceDecl = SpaceDecl::new(4, "project");
 const PERSON: SpaceDecl = SpaceDecl::new(1, "person");
 const ENTRY: SpaceDecl = SpaceDecl::new(6, "time_entry");
+const BOOK: SpaceDecl = SpaceDecl::new(7, "book");
 
 fn per(total: Duration, n: usize) -> String {
     format!("{:>9.3} ms", total.as_secs_f64() * 1000.0 / n as f64)
@@ -37,7 +38,7 @@ fn main() {
         "open empty ledger          {:>9.3} ms",
         t.elapsed().as_secs_f64() * 1000.0
     );
-    g.declare(&[PROJECT, PERSON, ENTRY]).unwrap();
+    g.declare(&[PROJECT, PERSON, ENTRY, BOOK]).unwrap();
 
     let project = g.alloc_node(PROJECT).unwrap();
     let person = g.alloc_node(PERSON).unwrap();
@@ -205,6 +206,28 @@ fn main() {
     println!("neighbors hub ({n})         {}", per(t.elapsed(), 1));
     drop(p);
 
+    // A small higraph (one book, 50 sections) in a ledger full of other links.
+    let book = g.alloc_node(BOOK).unwrap();
+    let mut ops = vec![rec(book, serde_json::json!({"t": "book"}), vec![])];
+    for i in 0..50 {
+        let sec = g.alloc_node(BOOK).unwrap();
+        ops.push(rec(sec, serde_json::json!({"t": i}), vec![]));
+        ops.push(Op::Link(NewEdge::new(
+            "contains",
+            vec![Endpoint::new("in", book), Endpoint::new("item", sec)],
+        )));
+    }
+    g.apply(ops).unwrap();
+    let spec = ses_ports::lens::HigraphSpec {
+        spaces: vec![BOOK.id],
+        ..Default::default()
+    }
+    .nest("contains", "in", "item");
+    let t = Instant::now();
+    let v = g.higraph(&spec).unwrap();
+    assert_eq!(v.children.get(&book).map(|c| c.len()), Some(50));
+    println!("higraph 51 nodes, 2,6k other links {} ({} claims read)", per(t.elapsed(), 1), v.claims_read);
+
     let s = g.stats();
     println!(
         "commits {} avg {}, seals {} avg {}",
@@ -221,7 +244,7 @@ fn main() {
         s.claims_written,
         t.elapsed().as_secs_f64() * 1000.0
     );
-    g.declare(&[PROJECT, PERSON, ENTRY]).unwrap();
+    g.declare(&[PROJECT, PERSON, ENTRY, BOOK]).unwrap();
     assert_eq!(g.list(ENTRY).unwrap().len(), n + 5001);
     let _ = std::fs::remove_dir_all(&dir);
 }

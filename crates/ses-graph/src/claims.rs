@@ -27,7 +27,7 @@ use ses_ports::{Edge, EdgeId, Endpoint, GraphError, GraphResult, NodeRef};
 pub(crate) const TAG_SPACE: TagId = TagId(1);
 
 const NODE_KIND_PREFIX: &str = "ses.";
-const LINK_KIND_PREFIX: &str = "ses.link.";
+pub(crate) const LINK_KIND_PREFIX: &str = "ses.link.";
 /// First byte of a relationship payload. Bump when the layout changes.
 const ATTRS_V1: u8 = 1;
 
