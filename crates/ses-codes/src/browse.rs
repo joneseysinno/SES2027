@@ -196,7 +196,7 @@ fn provisions_of(h: &CodeHigraph, edition: &NodeRef) -> Vec<(usize, NodeRef)> {
 }
 
 pub fn library(graph: &dyn Graph) -> GraphResult<LibrarySummary> {
-    let h = CodeHigraph::read(graph)?;
+    let h = CodeHigraph::cached(graph)?;
     let done = crate::checks::checked_items(graph)?;
     let mut editions = Vec::new();
     for ed in h.editions() {
@@ -267,7 +267,7 @@ fn bundle_nodes(h: &CodeHigraph) -> Vec<(u32, NodeRef)> {
 }
 
 pub fn outline(graph: &dyn Graph, edition: &str) -> GraphResult<Vec<OutlineRow>> {
-    let h = CodeHigraph::read(graph)?;
+    let h = CodeHigraph::cached(graph)?;
     let done = crate::checks::checked_items(graph)?;
     let ed = h
         .edition(edition)
@@ -334,7 +334,7 @@ fn related(
 /// A provision with everything the verify screen shows. A formula or table
 /// node opens its provision.
 pub fn item(graph: &dyn Graph, node: NodeRef) -> GraphResult<ItemView> {
-    let h = CodeHigraph::read(graph)?;
+    let h = CodeHigraph::cached(graph)?;
     let node = match h.record(&node) {
         Some(LibRec::Formula { .. } | LibRec::Lookup { .. }) => h.parent(&node).unwrap_or(node),
         _ => node,
@@ -530,7 +530,7 @@ pub fn item(graph: &dyn Graph, node: NodeRef) -> GraphResult<ItemView> {
 
 /// Everything still marked `?`, edition by edition in printed order.
 pub fn flagged(graph: &dyn Graph, edition: Option<&str>) -> GraphResult<Vec<FlaggedItem>> {
-    let h = CodeHigraph::read(graph)?;
+    let h = CodeHigraph::cached(graph)?;
     let mut out = Vec::new();
     for ed in h.editions() {
         let id = h.label(&ed);

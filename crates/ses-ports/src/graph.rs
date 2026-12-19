@@ -279,6 +279,16 @@ pub trait Graph: Send + Sync {
         ))
     }
 
+    /// Where `space` stands: changes every time a command that touches it
+    /// (a node in it, or a relationship with an end in it) commits. Equal
+    /// stamps mean nothing in the space changed in between, so something
+    /// derived from the space can be kept ([`crate::Derived`]). `None`
+    /// means this backend cannot tell; derive afresh every time.
+    fn stamp(&self, space: u16) -> Option<Stamp> {
+        let _ = space;
+        None
+    }
+
     /// `get` for several nodes, answers in the same order. A backend that
     /// reads over a wire overrides this to make one round trip.
     fn get_many(&self, nodes: &[NodeRef]) -> GraphResult<Vec<Option<Vec<u8>>>> {
@@ -310,6 +320,62 @@ pub trait Graph: Send + Sync {
     /// spaces, at a sealed cut. Derived on every call; nothing is stored.
     /// See [`crate::lens`].
     fn higraph(&self, spec: &crate::lens::HigraphSpec) -> GraphResult<crate::lens::HigraphView>;
+}
+
+/// See [`Graph::stamp`]. `graph` tells two graph handles apart (each open
+/// gets its own), `seq` counts commits that touched the space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Stamp {
+    pub graph: u64,
+    pub seq: u64,
+}
+
+/// Something built from the graph and kept until the spaces it reads
+/// change. The graph stays the only truth: the value is rebuilt from it at
+/// one moment whenever a stamp moves, and a backend without stamps rebuilds
+/// it on every call.
+pub struct Derived<T> {
+    slot: std::sync::Mutex<Option<(Vec<Stamp>, std::sync::Arc<T>)>>,
+}
+
+impl<T> Default for Derived<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T> Derived<T> {
+    pub const fn new() -> Self {
+        Self {
+            slot: std::sync::Mutex::new(None),
+        }
+    }
+
+    /// The value for `spaces` as they stand, built with `build` (at one
+    /// moment) only when one of them changed since the last build.
+    pub fn get(
+        &self,
+        graph: &dyn Graph,
+        spaces: &[u16],
+        build: impl FnOnce(&dyn Graph) -> GraphResult<T>,
+    ) -> GraphResult<std::sync::Arc<T>> {
+        let stamps: Option<Vec<Stamp>> = spaces.iter().map(|s| graph.stamp(*s)).collect();
+        let Some(stamps) = stamps else {
+            return at_one_moment(graph, build).map(std::sync::Arc::new);
+        };
+        // Held while building, so two callers never build the same value.
+        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((held, value)) = slot.as_ref()
+            && *held == stamps
+        {
+            return Ok(value.clone());
+        }
+        // Stamps are read before the build: a commit landing during it only
+        // makes the next call rebuild, never keeps an old value.
+        let value = std::sync::Arc::new(at_one_moment(graph, build)?);
+        *slot = Some((stamps, value.clone()));
+        Ok(value)
+    }
 }
 
 /// Run `read` against one consistent moment of `graph`: a [`Graph::pinned`]

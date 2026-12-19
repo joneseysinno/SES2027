@@ -88,6 +88,11 @@ impl GraphDb {
         let mut created: Vec<EdgeId> = Vec::new();
         let mut live: HashMap<NodeRef, bool> = HashMap::new();
         let mut edges: HashMap<EdgeId, Option<Edge>> = HashMap::new();
+        // Spaces this command changes, for `Graph::stamp`.
+        let mut touched: std::collections::HashSet<u16> = Default::default();
+        let ends = |t: &mut std::collections::HashSet<u16>, e: &Edge| {
+            t.extend(e.endpoints.iter().map(|ep| ep.node.space));
+        };
 
         for op in ops {
             match op {
@@ -99,6 +104,7 @@ impl GraphDb {
                 } => {
                     let name = self.space_name(node.space)?;
                     out.push(claims::node_claim(&node, name, payload.clone(), &tags));
+                    touched.insert(node.space);
                     live.insert(node, true);
                 }
                 Op::Delete { node } => {
@@ -109,6 +115,7 @@ impl GraphDb {
                     if is_live {
                         let name = self.space_name(node.space)?;
                         out.push(claims::node_tombstone(&node, name));
+                        touched.insert(node.space);
                         live.insert(node, false);
                     }
                 }
@@ -121,6 +128,7 @@ impl GraphDb {
                         attrs: new.attrs,
                     };
                     out.push(claims::link_claim(&edge));
+                    ends(&mut touched, &edge);
                     edges.insert(id, Some(edge));
                     created.push(id);
                 }
@@ -141,6 +149,7 @@ impl GraphDb {
                         None => created.push(edge.id),
                     }
                     out.push(claims::link_claim(&edge));
+                    ends(&mut touched, &edge);
                     edges.insert(edge.id, Some(edge));
                 }
                 Op::UpdateEdge(edge) => {
@@ -157,6 +166,7 @@ impl GraphDb {
                         ));
                     }
                     out.push(claims::link_claim(&edge));
+                    ends(&mut touched, &edge);
                     edges.insert(edge.id, Some(edge));
                 }
                 Op::Unlink(id) => {
@@ -166,6 +176,7 @@ impl GraphDb {
                     };
                     if let Some(prev) = prev {
                         out.push(claims::link_tombstone(&prev));
+                        ends(&mut touched, &prev);
                         edges.insert(id, None);
                     }
                 }
@@ -178,6 +189,7 @@ impl GraphDb {
 
         // 3. Assert and commit as one intent.
         self.write(out)?;
+        self.bump_stamps(&touched);
         Ok(created)
     }
 

@@ -1029,3 +1029,61 @@ fn as_of_reads_everything_at_that_copy() {
     assert_eq!(second.edges_at(&hub, Some("has")).unwrap().len(), 1);
     assert!(g.edges_at(&hub, Some("has")).unwrap().is_empty());
 }
+
+#[test]
+fn stamps_move_only_when_their_space_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    let t0 = g.stamp(THING.id).unwrap();
+    let o0 = g.stamp(OTHER.id).unwrap();
+
+    let a = put(&g, THING, "a");
+    let t1 = g.stamp(THING.id).unwrap();
+    assert_ne!(t1, t0);
+    assert_eq!(g.stamp(OTHER.id).unwrap(), o0, "a Put in THING leaves OTHER alone");
+
+    // A relationship moves the stamp of every space it has an end in.
+    let b = put(&g, OTHER, "b");
+    let o1 = g.stamp(OTHER.id).unwrap();
+    g.apply(vec![Op::Link(NewEdge::new(
+        "has",
+        vec![Endpoint::new("whole", a), Endpoint::new("part", b)],
+    ))])
+    .unwrap();
+    let t2 = g.stamp(THING.id).unwrap();
+    assert_ne!(t2, t1);
+    assert_ne!(g.stamp(OTHER.id).unwrap(), o1);
+
+    // A failed command and a no-op leave stamps as they were.
+    let _ = g.apply(vec![Op::Expect { node: a, version: 99 }]);
+    g.apply(vec![Op::Delete { node: g.alloc_node(THING).unwrap() }]).unwrap();
+    assert_eq!(g.stamp(THING.id).unwrap(), t2);
+
+    // Another handle on the same ledger never shares stamps.
+    drop(g);
+    let again = open(&dir);
+    assert_ne!(again.stamp(THING.id).unwrap().graph, t2.graph);
+    // A pinned view cannot promise anything about later commits.
+    assert!(again.pinned().unwrap().stamp(THING.id).is_none());
+}
+
+#[test]
+fn derived_values_rebuild_only_after_their_space_changes() {
+    let dir = tempfile::tempdir().unwrap();
+    let g = open(&dir);
+    put(&g, THING, "one");
+    let cache: ses_ports::Derived<usize> = ses_ports::Derived::new();
+    let builds = std::sync::atomic::AtomicUsize::new(0);
+    let count = |graph: &dyn ses_ports::Graph| {
+        builds.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(graph.list(THING)?.len())
+    };
+    assert_eq!(*cache.get(&g, &[THING.id], count).unwrap(), 1);
+    assert_eq!(*cache.get(&g, &[THING.id], count).unwrap(), 1);
+    put(&g, OTHER, "elsewhere");
+    assert_eq!(*cache.get(&g, &[THING.id], count).unwrap(), 1);
+    assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 1);
+    put(&g, THING, "two");
+    assert_eq!(*cache.get(&g, &[THING.id], count).unwrap(), 2);
+    assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
