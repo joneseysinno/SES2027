@@ -20,6 +20,7 @@ serde_json = { workspace = true }
 minicbor = { workspace = true }
 thiserror = { workspace = true }
 rust_decimal = { workspace = true }
+tracing = { workspace = true }
 axum = { workspace = true, optional = true }
-tokio = { workspace = true, optional = true, features = ["time"] }
+tokio = { workspace = true, optional = true, features = ["time", "macros", "sync"] }
 reqwest = { version = "0.12", features = ["json"], optional = true }

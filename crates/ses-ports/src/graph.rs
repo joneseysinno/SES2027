@@ -289,6 +289,25 @@ pub trait Graph: Send + Sync {
         None
     }
 
+    /// The nodes that commits after `cursor` touched: every node put or
+    /// deleted, and every end of a relationship linked, updated or
+    /// unlinked. `None` answers only the current position. The cursor is
+    /// the backend's own text and stays valid across a restart; `reset`
+    /// means it is too old or not this graph's, so a follower must reload
+    /// everything. See [`crate::changes`].
+    fn commits_after(&self, cursor: Option<&str>) -> GraphResult<Commits> {
+        let _ = cursor;
+        Err(GraphError::Storage(
+            "this graph backend has no commit feed".into(),
+        ))
+    }
+
+    /// Call `wake` after every commit (from the committing thread; keep it
+    /// short). A backend without a feed never calls it.
+    fn on_commit(&self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        let _ = wake;
+    }
+
     /// `get` for several nodes, answers in the same order. A backend that
     /// reads over a wire overrides this to make one round trip.
     fn get_many(&self, nodes: &[NodeRef]) -> GraphResult<Vec<Option<Vec<u8>>>> {
@@ -320,6 +339,14 @@ pub trait Graph: Send + Sync {
     /// spaces, at a sealed cut. Derived on every call; nothing is stored.
     /// See [`crate::lens`].
     fn higraph(&self, spec: &crate::lens::HigraphSpec) -> GraphResult<crate::lens::HigraphView>;
+}
+
+/// See [`Graph::commits_after`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Commits {
+    pub cursor: String,
+    pub touched: Vec<NodeRef>,
+    pub reset: bool,
 }
 
 /// See [`Graph::stamp`]. `graph` tells two graph handles apart (each open

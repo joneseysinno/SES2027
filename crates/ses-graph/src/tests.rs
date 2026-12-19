@@ -1087,3 +1087,48 @@ fn derived_values_rebuild_only_after_their_space_changes() {
     assert_eq!(*cache.get(&g, &[THING.id], count).unwrap(), 2);
     assert_eq!(builds.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
+
+#[test]
+fn the_commit_feed_names_touched_nodes_and_survives_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, cursor);
+    {
+        let g = open(&dir);
+        a = put(&g, THING, "a");
+        cursor = g.commits_after(None).unwrap().cursor;
+        b = put(&g, OTHER, "b");
+        let since = g.commits_after(Some(&cursor)).unwrap();
+        assert!(!since.reset);
+        assert_eq!(since.touched, vec![b]);
+        // Nothing new after the new cursor.
+        assert!(g.commits_after(Some(&since.cursor)).unwrap().touched.is_empty());
+    }
+    // A new server on the same ledger reads on from the old cursor.
+    let g = open(&dir);
+    let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let w = woke.clone();
+    g.on_commit(std::sync::Arc::new(move || {
+        w.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }));
+    let id = g
+        .apply(vec![Op::Link(NewEdge::new(
+            "has",
+            vec![Endpoint::new("whole", a), Endpoint::new("part", b)],
+        ))])
+        .unwrap()[0];
+    let since = g.commits_after(Some(&cursor)).unwrap();
+    assert!(!since.reset, "an old cursor must keep reading after a reopen");
+    let mut want = vec![a, b];
+    want.sort();
+    assert_eq!(since.touched, want);
+    // An unlink names the ends it had.
+    let before = since.cursor;
+    g.apply(vec![Op::Unlink(id)]).unwrap();
+    let mut got = g.commits_after(Some(&before)).unwrap().touched;
+    got.sort();
+    assert_eq!(got, want);
+    assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 2);
+    // Garbage or another ledger's cursor resets.
+    assert!(g.commits_after(Some("nonsense")).unwrap().reset);
+    assert!(g.commits_after(Some("ffff.ffffffffffffffffffff")).unwrap().reset);
+}

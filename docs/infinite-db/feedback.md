@@ -49,6 +49,7 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
 | F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
 | F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
+| F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open |
 
 ## Core (infinite-db)
 
@@ -291,6 +292,22 @@ sequence) kept with the shard views' latest maps.
 
 SES works better because: derived values can be checked against the ledger
 itself, also across a restart or a second writer (sync in 0.5.2).
+
+### F-15 A feed stream does not show where it has reached (P3)
+
+Evidence, 2026-12-19: SES's change feed (ADR 0120) keeps a client's place as
+a version vector and calls `subscribe(&from).next_chunk(n)`. The stream tracks
+its own position but has no getter, so `ses-graph::feed` rebuilds the vector
+from each claim's session and revision. A catch-up longer than 20,000 claims
+is answered with a reset (the client reloads), because a chunk cannot say
+"stopped here, more to come" in a form SES can hand back as a cursor.
+
+Proposal: `FeedStream::cursor() -> VersionVector`, valid after each
+`next_chunk`, so a long catch-up can be paged.
+
+SES works better because: the cursor comes from the engine, not from SES's
+reading of claim stamps, and a client that was away a long time catches up in
+pages instead of reloading every open screen.
 
 ## Reader (infinite-db-reader)
 

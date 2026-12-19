@@ -3,3 +3,6 @@
 *.log
 .env
 /data.broken
+
+# Local-only Cargo settings, such as a [patch] to an unpublished infinite-db (docs/infinite-db/dev-builds.md)
+/.cargo/config.toml

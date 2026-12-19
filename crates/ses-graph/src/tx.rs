@@ -190,6 +190,7 @@ impl GraphDb {
         // 3. Assert and commit as one intent.
         self.write(out)?;
         self.bump_stamps(&touched);
+        self.wake_followers();
         Ok(created)
     }
 

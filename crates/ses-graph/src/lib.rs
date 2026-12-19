@@ -23,6 +23,7 @@
 //! faster, is logged in `docs/infinite-db/feedback.md`.
 
 mod claims;
+mod feed;
 mod lens;
 pub mod migrate;
 mod pinned;
@@ -90,6 +91,8 @@ pub struct GraphDb {
     instance: u64,
     seq: AtomicU64,
     stamps: RwLock<HashMap<u16, u64>>,
+    /// Woken after every commit (`Graph::on_commit`).
+    pub(crate) on_commit: RwLock<Vec<std::sync::Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl GraphDb {
@@ -111,6 +114,7 @@ impl GraphDb {
             instance: rand::random(),
             seq: AtomicU64::new(0),
             stamps: RwLock::new(HashMap::new()),
+            on_commit: RwLock::new(Vec::new()),
         })
     }
 
@@ -398,6 +402,14 @@ impl Graph for GraphDb {
     fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
         let cut = self.cut_of(at)?;
         Ok(Box::new(pinned::Pinned { g: self, cut }))
+    }
+
+    fn commits_after(&self, cursor: Option<&str>) -> GraphResult<ses_ports::Commits> {
+        self.commits_after_cursor(cursor)
+    }
+
+    fn on_commit(&self, wake: std::sync::Arc<dyn Fn() + Send + Sync>) {
+        self.on_commit.write().push(wake);
     }
 
     fn stamp(&self, space: u16) -> Option<ses_ports::Stamp> {
