@@ -175,15 +175,27 @@ impl GraphDb {
             .collect()
     }
 
-    pub(crate) fn count_version(&self, node: &NodeRef) -> u64 {
-        if self
-            .db
-            .fetch_latest(claims::node_id(node), ReadView::Live)
-            .is_some_and(|claim| claim.scope().0 != node.space as u64)
-        {
-            return 0;
+    /// Does any stored revision of this id belong to another space (or to a
+    /// relationship)? `apply` refuses such a Put, so for every id it wrote
+    /// itself the latest revision tells the whole story: a live latest in
+    /// this space means every earlier revision is in this space too. Only an
+    /// id whose latest revision is a delete (or is not visible) needs its
+    /// history read, and that is rare.
+    pub(crate) fn owned_elsewhere(&self, node: &NodeRef) -> bool {
+        let id = claims::node_id(node);
+        if let Some(latest) = self.db.fetch_latest(id, ReadView::Live) {
+            return latest.scope().0 != node.space as u64;
         }
-        if self.revisions(node).iter().any(|c| c.scope().0 != node.space as u64) {
+        if self.db.revision_count(id, ReadView::Live, false) == 0 {
+            return false;
+        }
+        self.revisions(node)
+            .iter()
+            .any(|c| c.scope().0 != node.space as u64)
+    }
+
+    pub(crate) fn count_version(&self, node: &NodeRef) -> u64 {
+        if self.owned_elsewhere(node) {
             return 0;
         }
         self.db

@@ -46,6 +46,7 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, not used yet |
 | F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
 | F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
+| F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
 
 ## Core (infinite-db)
 
@@ -251,6 +252,30 @@ index keyed `(node, kind)`.
 SES works better because: a page that follows one relationship pays for
 that relationship, not for every link on the hub.
 
+
+### F-13 `live_ids` reads the whole ledger (P1)
+
+Evidence: in 0.5.1, `live_ids(scope, ..)` clones the latest claim of every
+id in every shard (payload included) and then keeps the ones in `scope`.
+`find_by_tag` walks every tag key of every shard to find one key. A
+`ReadView::Sealed` read of `live_ids`, `revision_count`, or `fetch_latest`
+scans every claim snapshot. Bench, 2026-12-19: `list` of a space holding one
+record, in a ledger of about 8,000 claims, takes 1.9 ms; the cost grows with
+the ledger, not the space. SES calls `list` 22 times outside tests, six of
+them on the code library.
+
+Proposal: keep a per-shard `scope -> set of live ids` map beside `latest`
+(maintained where `latest` is), answer `find_by_tag` with a `HashMap::get`
+on `(scope, tag, value)` (kind as a filter after), and give sealed reads the
+same maps as of the cut, or a per-id revision list so they can binary-search.
+
+SES works better because: `list` and `find_tag` stay constant as the office's
+ledger grows, so no SES-side catalog ever has to come back.
+
+Also seen, cause not traced yet: `expect + put` on a node with 400+
+revisions takes 2.8 ms against 1.7 ms on a fresh node, after SES stopped
+reading history on that path (step 2). The extra time is inside `commit`.
+
 ## Reader (infinite-db-reader)
 
 ### R-1 `FeedSource::apply_chunk` is O(ledger) per chunk (P1)
@@ -437,6 +462,13 @@ Same machine, 2026-12-19, 4-core cloud container (Linux), crates.io
 | reopen with 5,902 claims | 52 ms | 34 ms |
 
 Reads got 1.5 to 3.7 times faster; a commit got 2.2 times slower (F-11).
+
+Step 2 (2026-12-19, same container): SES's `version` and Put checks no longer
+read a node's history. `version` on a node with 500 revisions went from
+76 µs to under 1 µs. New bench rows: `expect + put` on 400+ revisions
+2.8 ms (engine side, F-13 note), `edges_at` for one of four kinds on a hub
+of 2,300 edges 2.9 ms (F-12), `list` of one record in about 8,000 claims
+1.9 ms (F-13).
 
 `cargo run -p ses-graph --release --example ledger_bench`, Windows,
 2026-12-19, infinite-db 0.5.1:

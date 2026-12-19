@@ -33,14 +33,9 @@ impl GraphDb {
     /// An id belongs to one space for life. Refuse a Put that would reuse
     /// another space's id (or a relationship's).
     fn check_id_owner(&self, node: &NodeRef) -> GraphResult<()> {
-        if let Some(other) = self
-            .revisions(node)
-            .iter()
-            .find(|c| c.scope().0 != node.space as u64)
-        {
+        if self.owned_elsewhere(node) {
             return Err(GraphError::Invalid(format!(
-                "{node} reuses an id that already belongs to scope {}",
-                other.scope().0
+                "{node} reuses an id that already belongs to another scope"
             )));
         }
         Ok(())
@@ -213,11 +208,7 @@ impl GraphDb {
         let count = out.len();
         let started = Instant::now();
         let result: GraphResult<()> = (|| {
-            for claim in out {
-                self.db
-                    .assert_claim(&session, claim)
-                    .map_err(storage)?;
-            }
+            self.db.assert_claims(&session, out).map_err(storage)?;
             self.db.commit(&session).map_err(storage)?;
             Ok(())
         })();
