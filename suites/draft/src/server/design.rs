@@ -229,7 +229,7 @@ impl DraftService {
     // --- designs as things (system-core plan, step 4) ------------------------
 
     pub(super) fn system(&self) -> Store<'_> {
-        Store::trusted(self.graph.as_ref()).announcing(self.changes.as_ref())
+        Store::trusted(self.graph.as_ref())
     }
 
     /// The project a thing belongs to.
@@ -473,9 +473,6 @@ impl DraftService {
                 (UPDATED_AT, now_ms().to_string()),
             ],
         )?;
-        let node = node_of(&id)?;
-        self.changes
-            .changed(&crate::keys::design(node), next as u64);
         self.design_dto(p, project, &id, &saved)
     }
 
@@ -778,4 +775,18 @@ impl DraftService {
         .unwrap();
         id
     }
+}
+
+pub(super) fn register_documents(docs: &ses_ports::Documents) {
+    // A design is the system thing that carries a `revision`; every save
+    // writes it.
+    docs.register(spaces::SYSTEM_THING, |g, node, _| {
+        let props = ses_system_store::thing_props(g, *node)
+            .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?;
+        Ok(props
+            .and_then(|p| p.get(REVISION)?.parse::<u64>().ok())
+            .map(|r| (crate::keys::design(node), r))
+            .into_iter()
+            .collect())
+    });
 }

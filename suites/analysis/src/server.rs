@@ -7,6 +7,17 @@ mod service;
 mod site_data;
 
 pub use criteria::{CriteriaSource, converters, move_buildings};
+
+/// A project's design criteria and its site data fill (ADR 0120).
+pub fn register_documents(docs: &ses_ports::Documents) {
+    criteria::register_documents(docs);
+    docs.register_owned(
+        ses_ports::spaces::SITE_SURVEY,
+        crate::kinds::SITE_SURVEY,
+        "project",
+        |n| crate::keys::site_data(n),
+    );
+}
 pub use seismic::HttpGet;
 pub use routes::router;
 pub use service::AnalysisService;

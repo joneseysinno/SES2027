@@ -7,9 +7,7 @@ use ses_system::{
 };
 use ses_units::Length;
 
-use std::sync::Mutex;
 
-use ses_ports::ChangeLog;
 
 use super::{Saved, Store};
 
@@ -322,13 +320,22 @@ fn a_part_cannot_hold_a_system_and_a_missing_end_is_refused() {
     );
 }
 
-#[derive(Default)]
-struct Heard(Mutex<Vec<(String, u64)>>);
+/// What open screens of `project`'s system hear from the ledger after
+/// `cursor` (ADR 0120).
+fn heard(graph: &GraphDb, project: NodeRef, cursor: &str) -> Vec<(String, u64)> {
+    let docs = ses_ports::Documents::default();
+    crate::register_documents(&docs);
+    let commits = graph.commits_after(Some(cursor)).unwrap();
+    assert!(!commits.reset);
+    docs.changes_of(graph, &commits.touched, commits.at_ms)
+        .into_iter()
+        .filter(|c| c.key == crate::keys::of_project(project))
+        .map(|c| (c.key, c.revision))
+        .collect()
+}
 
-impl ChangeLog for Heard {
-    fn changed(&self, key: &str, revision: u64) {
-        self.0.lock().unwrap().push((key.to_string(), revision));
-    }
+fn cursor(graph: &GraphDb) -> String {
+    graph.commits_after(None).unwrap().cursor
 }
 
 #[test]
@@ -337,18 +344,15 @@ fn a_stale_save_is_refused_and_deletes_nothing() {
     let project = project(&graph);
     let person = who(Role::Engineer);
     join(&graph, project, person.person);
-    let heard = Heard::default();
-    let store = Store::new(&graph).announcing(&heard);
+    let start = cursor(&graph);
+    let store = Store::new(&graph);
     let (root, model, flows) = sample();
     let first = store
         .save(&person, project, 0, Some(&root), &model, &flows)
         .unwrap();
     assert_eq!(first.revision, 1);
     assert_eq!(store.revision(project).unwrap(), 1);
-    assert_eq!(
-        heard.0.lock().unwrap().as_slice(),
-        &[(crate::keys::of_project(project), 1)]
-    );
+    assert_eq!(heard(&graph, project, &start), [(crate::keys::of_project(project), 1)]);
 
     // Two people open revision 1. One adds a thing and saves.
     let mine = store.load(&person, project).unwrap();
@@ -369,6 +373,7 @@ fn a_stale_save_is_refused_and_deletes_nothing() {
         .unwrap();
     assert_eq!(after.revision, 2);
     assert_eq!(after.model.things.len(), 3);
+    let at_two = cursor(&graph);
 
     // The other saves from revision 1, without the new thing: refused.
     let err = store
@@ -397,7 +402,7 @@ fn a_stale_save_is_refused_and_deletes_nothing() {
         .unwrap();
     assert_eq!(same.writes, 0);
     assert_eq!(same.revision, 2);
-    assert_eq!(heard.0.lock().unwrap().len(), 2);
+    assert!(heard(&graph, project, &at_two).is_empty());
 }
 
 #[test]

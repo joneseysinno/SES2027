@@ -8,8 +8,11 @@
 //! it touched ([`crate::Graph::commits_after`]), and each suite registers,
 //! per space, which documents a node of that space belongs to
 //! ([`Documents::register`]). Nothing has to remember to announce a save,
-//! and the cursor survives a server restart. Suites not moved yet still
-//! call [`ChangeLog::changed`]; the server merges both.
+//! and the cursor survives a server restart.
+//!
+//! A resolver may name a document that did not change (a commit touched a
+//! project node for another reason): it answers the document's true
+//! revision, and a screen already at that revision ignores it.
 //!
 //! The feed carries only keys and revisions, never content: a client that
 //! sees a change reloads through the suite's normal endpoint, which applies
@@ -20,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, RwLock};
 
-use crate::graph::{Graph, GraphResult};
+use crate::graph::{Graph, GraphExt, GraphResult};
 use crate::node::{NodeRef, SpaceDecl};
 
 /// One saved document.
@@ -44,16 +47,12 @@ pub struct ChangesDto {
     pub reset: bool,
 }
 
-/// What a suite's server is handed to announce saves.
-pub trait ChangeLog: Send + Sync {
-    fn changed(&self, key: &str, revision: u64);
-}
-
 /// Which documents a node belongs to, with each one's revision as its
-/// screens see it. Answer nothing for a node that belongs to none (or no
-/// longer exists and names nothing).
+/// screens see it. `at_ms` is the newest commit time in the batch, for a
+/// document with no revision of its own. Answer nothing for a node that
+/// belongs to none (or no longer exists and names nothing).
 pub type DocsOf =
-    Arc<dyn Fn(&dyn Graph, &NodeRef) -> GraphResult<Vec<(String, u64)>> + Send + Sync>;
+    Arc<dyn Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<(String, u64)>> + Send + Sync>;
 
 /// Per space, what each suite says a touched node means to open screens.
 #[derive(Default)]
@@ -66,7 +65,7 @@ impl Documents {
     pub fn register(
         &self,
         space: SpaceDecl,
-        docs_of: impl Fn(&dyn Graph, &NodeRef) -> GraphResult<Vec<(String, u64)>>
+        docs_of: impl Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<(String, u64)>>
             + Send
             + Sync
             + 'static,
@@ -79,15 +78,44 @@ impl Documents {
             .push(Arc::new(docs_of));
     }
 
+    /// Each node of `space` is a document of its own, at the node's version.
+    pub fn register_node(
+        &self,
+        space: SpaceDecl,
+        key: impl Fn(&NodeRef) -> String + Send + Sync + 'static,
+    ) {
+        self.register(space, move |g, node, _| {
+            Ok(vec![(key(node), g.version(node)?)])
+        });
+    }
+
+    /// A node of `space` is the document of the node it reaches over a
+    /// `kind` edge at `role` (a person's preferences, a project's rule), at
+    /// the node's own version. A node with no such edge names nothing.
+    pub fn register_owned(
+        &self,
+        space: SpaceDecl,
+        kind: &'static str,
+        role: &'static str,
+        key: impl Fn(&NodeRef) -> String + Send + Sync + 'static,
+    ) {
+        self.register(space, move |g, node, _| {
+            Ok(match g.follow(node, kind, role)? {
+                Some(owner) => vec![(key(&owner), g.version(node)?)],
+                None => Vec::new(),
+            })
+        });
+    }
+
     /// The documents `nodes` belong to, one entry per key (highest
     /// revision), sorted by key. A resolver that fails is logged and skipped:
     /// a missed key costs a stale screen, never a failed save.
-    pub fn changes_of(&self, graph: &dyn Graph, nodes: &[NodeRef]) -> Vec<Change> {
+    pub fn changes_of(&self, graph: &dyn Graph, nodes: &[NodeRef], at_ms: u64) -> Vec<Change> {
         let by_space = self.by_space.read().unwrap_or_else(|e| e.into_inner());
         let mut out: BTreeMap<String, u64> = BTreeMap::new();
         for node in nodes {
             for docs_of in by_space.get(&node.space).into_iter().flatten() {
-                match docs_of(graph, node) {
+                match docs_of(graph, node, at_ms) {
                     Ok(keys) => {
                         for (key, revision) in keys {
                             let held = out.entry(key).or_insert(revision);
@@ -104,165 +132,42 @@ impl Documents {
     }
 }
 
-/// For tests and for services built without a feed.
-pub struct NoChanges;
-
-impl ChangeLog for NoChanges {
-    fn changed(&self, _: &str, _: u64) {}
-}
-
 #[cfg(feature = "server")]
-pub use feed::{ChangeFeed, LedgerFeed};
+pub use feed::LedgerFeed;
 
 #[cfg(feature = "server")]
 mod feed {
-    use std::collections::VecDeque;
-    use std::sync::Mutex;
+    use std::sync::Arc;
     use std::time::Duration;
 
-    use std::sync::Arc;
-
-    use super::{Change, ChangeLog, ChangesDto, Documents};
+    use super::{ChangesDto, Documents};
     use crate::graph::Graph;
 
-    /// How many recent changes a slow client can catch up on.
-    const KEEP: usize = 2048;
-
-    /// The server's in-memory feed. Sequence numbers restart with the
-    /// server; `epoch` (start time) tells clients when that happened.
-    pub struct ChangeFeed {
-        state: Mutex<State>,
-        notify: tokio::sync::Notify,
-        epoch: u64,
-    }
-
-    struct State {
-        seq: u64,
-        recent: VecDeque<(u64, Change)>,
-    }
-
-    /// The hand-announced part of a feed position (see [`ChangeFeed::since`]).
-    pub(super) struct Manual {
-        pub seq: u64,
-        pub changes: Vec<Change>,
-        pub reset: bool,
-    }
-
-    impl Default for ChangeFeed {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-
-    impl ChangeFeed {
-        pub fn new() -> Self {
-            // Start sequence numbers at the boot time so a client holding a
-            // number from before a restart is always behind, never ahead.
-            let epoch = crate::now_ms().max(0) as u64;
-            Self {
-                state: Mutex::new(State {
-                    seq: epoch,
-                    recent: VecDeque::new(),
-                }),
-                notify: tokio::sync::Notify::new(),
-                epoch,
-            }
-        }
-
-        /// Hand-announced changes after `after`, without waiting. `None`
-        /// answers only the current position.
-        pub(super) fn since(&self, after: Option<u64>) -> Manual {
-            let state = self.state.lock().unwrap();
-            let Some(after) = after else {
-                return Manual {
-                    seq: state.seq,
-                    changes: Vec::new(),
-                    reset: false,
-                };
-            };
-            let oldest_kept = state.recent.front().map(|c| c.0).unwrap_or(state.seq + 1);
-            let reset = after > state.seq || after < self.epoch || after + 1 < oldest_kept;
-            if reset {
-                return Manual {
-                    seq: state.seq,
-                    changes: Vec::new(),
-                    reset: true,
-                };
-            }
-            Manual {
-                seq: state.seq,
-                changes: state
-                    .recent
-                    .iter()
-                    .filter(|c| c.0 > after)
-                    .map(|c| c.1.clone())
-                    .collect(),
-                reset: false,
-            }
-        }
-    }
-
-    impl ChangeLog for ChangeFeed {
-        fn changed(&self, key: &str, revision: u64) {
-            {
-                let mut state = self.state.lock().unwrap();
-                state.seq += 1;
-                let seq = state.seq;
-                state.recent.push_back((
-                    seq,
-                    Change {
-                        key: key.to_string(),
-                        revision,
-                    },
-                ));
-                while state.recent.len() > KEEP {
-                    state.recent.pop_front();
-                }
-            }
-            self.notify.notify_waiters();
-        }
-    }
-
     /// The server's feed: commits from the ledger, mapped to documents by
-    /// [`Documents`], merged with what suites not moved yet announce by
-    /// hand. The cursor is `<ledger cursor>~<hand seq>`.
+    /// [`Documents`]. The cursor is the ledger's (see
+    /// [`Graph::commits_after`]), so it survives a restart.
     pub struct LedgerFeed {
         graph: Arc<dyn Graph>,
         docs: Arc<Documents>,
-        manual: Arc<ChangeFeed>,
         notify: Arc<tokio::sync::Notify>,
     }
 
     impl LedgerFeed {
-        pub fn new(graph: Arc<dyn Graph>, docs: Arc<Documents>, manual: Arc<ChangeFeed>) -> Self {
+        pub fn new(graph: Arc<dyn Graph>, docs: Arc<Documents>) -> Self {
             let notify = Arc::new(tokio::sync::Notify::new());
             let wake = notify.clone();
             graph.on_commit(Arc::new(move || wake.notify_waiters()));
             Self {
                 graph,
                 docs,
-                manual,
                 notify,
             }
         }
 
-        /// Changes after `after`, without waiting.
+        /// Changes after `after`, without waiting. `None` answers only the
+        /// current position.
         pub fn since(&self, after: Option<&str>) -> ChangesDto {
-            let (ledger_at, manual_at) = match after.and_then(|a| a.split_once('~')) {
-                Some((l, m)) => (Some(l), m.parse::<u64>().ok()),
-                None => (None, None),
-            };
-            let first = after.is_none();
-            let manual = self.manual.since(if first {
-                None
-            } else {
-                Some(manual_at.unwrap_or(0))
-            });
-            let commits = match self.graph.commits_after(if first {
-                None
-            } else {
-                Some(ledger_at.unwrap_or("?"))
-            }) {
+            let commits = match self.graph.commits_after(after) {
                 Ok(c) => c,
                 Err(e) => {
                     tracing::warn!("change feed: {e}");
@@ -272,26 +177,18 @@ mod feed {
                     }
                 }
             };
-            let cursor = format!("{}~{}", commits.cursor, manual.seq);
-            if first {
+            if after.is_none() || commits.reset {
                 return ChangesDto {
-                    cursor,
+                    cursor: commits.cursor,
                     changes: Vec::new(),
-                    reset: false,
+                    reset: after.is_some(),
                 };
             }
-            if commits.reset || manual.reset {
-                return ChangesDto {
-                    cursor,
-                    changes: Vec::new(),
-                    reset: true,
-                };
-            }
-            let mut changes = self.docs.changes_of(self.graph.as_ref(), &commits.touched);
-            changes.extend(manual.changes);
             ChangesDto {
-                cursor,
-                changes,
+                changes: self
+                    .docs
+                    .changes_of(self.graph.as_ref(), &commits.touched, commits.at_ms),
+                cursor: commits.cursor,
                 reset: false,
             }
         }
@@ -304,7 +201,6 @@ mod feed {
             loop {
                 // Register before reading, so a commit in between still wakes us.
                 let ledger = self.notify.notified();
-                let manual = self.manual.notify.notified();
                 let now = self.since(after.as_deref());
                 if after.is_none() || now.reset || !now.changes.is_empty() {
                     return now;
@@ -313,41 +209,9 @@ mod feed {
                 after = Some(now.cursor.clone());
                 tokio::select! {
                     _ = ledger => {}
-                    _ = manual => {}
                     _ = tokio::time::sleep_until(deadline) => return now,
                 }
             }
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn hand_announced_changes_catch_up_from_where_they_were() {
-            let feed = ChangeFeed::new();
-            let start = feed.since(None).seq;
-            feed.changed("a/x/1", 2);
-            feed.changed("a/x/2", 5);
-            let got = feed.since(Some(start));
-            assert!(!got.reset);
-            assert_eq!(got.changes.len(), 2);
-            assert_eq!(got.changes[1].key, "a/x/2");
-            let none = feed.since(Some(got.seq));
-            assert!(none.changes.is_empty() && !none.reset);
-        }
-
-        #[test]
-        fn a_stale_or_foreign_hand_position_resets() {
-            let feed = ChangeFeed::new();
-            assert!(feed.since(Some(3)).reset);
-            let now = feed.since(None).seq;
-            assert!(feed.since(Some(now + 10)).reset);
-            for i in 0..(KEEP as u64 + 5) {
-                feed.changed("k", i);
-            }
-            assert!(feed.since(Some(now)).reset);
         }
     }
 }

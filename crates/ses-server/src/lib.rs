@@ -95,25 +95,21 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
 
     // Open screens long-poll GET /api/changes and reload what changed. The
     // feed comes from the ledger's commits, mapped to documents by what each
-    // suite registers in `docs` (ADR 0120). Suites not moved yet announce
-    // their saves by hand through `changes`.
+    // suite registers in `docs` (ADR 0120); no save announces itself.
     let docs = Arc::new(ses_ports::Documents::default());
-    let manual = Arc::new(ses_ports::ChangeFeed::new());
-    let changes: Arc<dyn ses_ports::ChangeLog> = manual.clone();
+    register_documents(&docs);
 
     let auth = Arc::new(
         Auth::new(graph.clone())?
-            .with_dev_bypass(auth_disabled)
-            .with_changes(changes.clone()),
+            .with_dev_bypass(auth_disabled),
     );
 
     // --- suites, in dependency order --------------------------------------
     // The project suite comes first: later suites receive it as a port
     // (BillableTime, ProjectLookup, ActivityLog) and never see its types.
     let project = Arc::new(
-        suite_project::server::ProjectService::new(graph.clone()).with_changes(changes.clone()),
+        suite_project::server::ProjectService::new(graph.clone()),
     );
-    suite_project::server::register_documents(&docs);
 
     // Calculations live on the graph as calc nodes. Methods come from the
     // shared registry; each port kind is fed by the suite that owns that
@@ -130,13 +126,11 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         )))
         .with_source(Arc::new(suite_analysis::server::CriteriaSource::new(
             graph.clone(),
-        )))
-        .with_changes(changes.clone()),
+        ))),
     );
 
     let analysis = Arc::new(
-        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone())
-            .with_changes(changes.clone()),
+        suite_analysis::server::AnalysisService::new(graph.clone(), project.clone(), calcs.clone()),
     );
 
     let invoice = Arc::new(
@@ -147,15 +141,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
             auth.clone(),
             project.clone(),
             company,
-        )
-        .with_changes(changes.clone()),
+        ),
     );
 
     // Planning drives projects and tasks through the project suite's rules
     // (ProjectWork) and reports to the project feed (ActivityLog).
     let plan = Arc::new(
-        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone())
-            .with_changes(changes.clone()),
+        suite_plan::server::PlanService::new(graph.clone(), project.clone(), project.clone()),
     );
     let seeded = plan.seed_starters()?;
     if seeded > 0 {
@@ -215,15 +207,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
     // Outside documents live once. A project files a document; it does not
     // keep a second copy of the bytes.
     let library = Arc::new(
-        suite_library::server::LibraryService::new(graph.clone(), project.clone())
-            .with_changes(changes.clone()),
+        suite_library::server::LibraryService::new(graph.clone(), project.clone()),
     );
 
     // Drafting keeps each assembly's fields; relations, clouds and the
     // similarity index are derived on demand. Access follows the project.
     let draft = Arc::new(
         suite_draft::server::DraftService::new(graph.clone(), project.clone(), project.clone())
-            .with_changes(changes.clone())
             .with_building(analysis.clone())
             .with_files(library.clone()),
     );
@@ -259,7 +249,6 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .merge(api::change_routes(Arc::new(ses_ports::LedgerFeed::new(
             graph.clone(),
             docs,
-            manual,
         ))))
         .nest("/project", suite_project::server::router(project))
         .nest("/calc", ses_calc_store::router(calcs))
@@ -274,7 +263,6 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
                 graph_view::Views {
                     hub: graph_hub,
                     graph: graph.clone(),
-                    changes: changes.clone(),
                 },
             ))),
         )
@@ -294,4 +282,19 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .layer(TraceLayer::new_for_http());
 
     Ok(App { router, auth })
+}
+
+/// Every suite's answer to "which open documents does this node belong to"
+/// (ADR 0120). A suite that keeps documents registers here.
+fn register_documents(docs: &ses_ports::Documents) {
+    auth::register_documents(docs);
+    suite_project::server::register_documents(docs);
+    suite_invoice::server::register_documents(docs);
+    suite_library::server::register_documents(docs);
+    suite_plan::server::register_documents(docs);
+    suite_analysis::server::register_documents(docs);
+    suite_draft::server::register_documents(docs);
+    ses_calc_store::register_documents(docs);
+    ses_system_store::register_documents(docs);
+    ses_graphview::register_documents(docs);
 }

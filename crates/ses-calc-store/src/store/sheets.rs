@@ -285,7 +285,6 @@ impl CalcStore {
         }
         self.graph.apply(ops)?;
         let v = self.graph.version(&node)?;
-        self.changes.changed(&crate::keys::sheet_rule(project), v);
         Ok((rule_to_dto(&rule), v))
     }
 

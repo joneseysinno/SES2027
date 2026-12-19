@@ -15,7 +15,6 @@ pub struct AnalysisService {
     pub(crate) graph: Arc<dyn Graph>,
     pub(crate) activity: Arc<dyn ActivityLog>,
     pub(crate) http: Arc<dyn HttpGet>,
-    pub(crate) changes: Arc<dyn ses_ports::ChangeLog>,
     pub(crate) calcs: Arc<CalcStore>,
     /// Code library ids (quantities), seeded into the graph on first use.
     library: ses_codes::LibraryCache,
@@ -31,7 +30,6 @@ impl AnalysisService {
             graph,
             activity,
             http: Arc::new(ReqwestGet),
-            changes: Arc::new(ses_ports::NoChanges),
             calcs,
             library: ses_codes::LibraryCache::default(),
         }
@@ -50,11 +48,6 @@ impl AnalysisService {
         self
     }
 
-    /// Announce saves on the server's change feed (see `ses_ports::changes`).
-    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     pub fn calculators(&self) -> Vec<CalculatorInfo> {
         self.calcs.methods()

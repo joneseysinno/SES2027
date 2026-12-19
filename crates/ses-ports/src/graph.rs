@@ -346,6 +346,8 @@ pub trait Graph: Send + Sync {
 pub struct Commits {
     pub cursor: String,
     pub touched: Vec<NodeRef>,
+    /// The newest commit time (Unix ms) among them, 0 when none.
+    pub at_ms: u64,
     pub reset: bool,
 }
 

@@ -1166,3 +1166,37 @@ async fn a_contact_edit_reaches_the_feed_from_the_ledger() {
         .unwrap_or_else(|| panic!("contact not on the feed: {feed}"));
     assert_eq!(mine["revision"], saved["version"]);
 }
+
+#[tokio::test]
+async fn a_restart_keeps_the_feed_cursor() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = |dir: &std::path::Path| {
+        let graph = Arc::new(GraphDb::open(dir).unwrap());
+        let app = ses_server::build(graph, ses_server::Company::default(), false).unwrap();
+        app.auth
+            .ensure_admin("admin@ses.test", Some("admin password 1".into()))
+            .unwrap();
+        app.router
+    };
+    let first = Harness { router: open(dir.path()), _dir: tempfile::tempdir().unwrap() };
+    let admin = login(&first, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, start) = call(&first, Method::GET, "/api/changes", Some(&t), None).await;
+    let cursor = start["cursor"].as_str().unwrap().to_string();
+    drop(first);
+
+    // The server comes back on the same ledger: the screen's cursor still
+    // holds, and a save made after the restart reaches it.
+    let again = Harness { router: open(dir.path()), _dir: dir };
+    let admin = login(&again, "admin@ses.test", "admin password 1").await;
+    let t = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (status, client) = call(&again, Method::POST, "/api/project/clients", Some(&t), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    assert!(status.is_success(), "{status} {client}");
+    let id = client["id"].as_str().unwrap().to_string();
+    let (_, feed) = call(&again, Method::GET, &format!("/api/changes?after={cursor}"), Some(&t), None).await;
+    assert_eq!(feed["reset"], json!(false), "{feed}");
+    assert!(
+        feed["changes"].as_array().unwrap().iter().any(|c| c["key"] == json!(suite_project::keys::contact(&id))),
+        "{feed}"
+    );
+}

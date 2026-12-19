@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use ses_graphview::views::{self, SavedView};
 use ses_graphview::{AxisDecl, DrawnLink, GraphHub, LinkDecl, SceneReply, SceneRequest};
 use ses_ports::http::{blocking, blocking_raw};
-use ses_ports::{ChangeLog, EdgeId, Graph, NodeRef, Principal, SesError};
+use ses_ports::{EdgeId, Graph, NodeRef, Principal, SesError};
 
 #[derive(Serialize)]
 struct Declarations {
@@ -122,7 +122,6 @@ async fn unlink(
 pub struct Views {
     pub hub: Arc<GraphHub>,
     pub graph: Arc<dyn Graph>,
-    pub changes: Arc<dyn ChangeLog>,
 }
 
 /// `/api/graph/projects/{id}/views`: list and save; `.../views/{view}`:
@@ -154,7 +153,7 @@ async fn save_view(
 ) -> Result<Json<SavedView>, SesError> {
     blocking(s, move |s| {
         s.hub.readable(&p, id)?;
-        views::save(s.graph.as_ref(), s.changes.as_ref(), id, &view)
+        views::save(s.graph.as_ref(), id, &view)
     })
     .await
 }
@@ -166,7 +165,7 @@ async fn delete_view(
 ) -> Result<StatusCode, SesError> {
     blocking_raw(s, move |s| {
         s.hub.readable(&p, id)?;
-        views::delete(s.graph.as_ref(), s.changes.as_ref(), id, view)
+        views::delete(s.graph.as_ref(), id, view)
     })
     .await?;
     Ok(StatusCode::NO_CONTENT)

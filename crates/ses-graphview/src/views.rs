@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use ses_ports::{
-    ChangeLog, Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, spaces,
+    Endpoint, Graph, GraphExt, NewEdge, NodeRef, Op, SesError, SesResult, spaces,
 };
 
 use crate::axis::{AxisMap, AxisValue};
@@ -283,7 +283,6 @@ fn ours(graph: &dyn Graph, project: NodeRef, id: NodeRef) -> SesResult<bool> {
 /// Save `view` (new when it has no id). Answers it as stored.
 pub fn save(
     graph: &dyn Graph,
-    changes: &dyn ChangeLog,
     project: NodeRef,
     view: &SavedView,
 ) -> SesResult<SavedView> {
@@ -327,14 +326,12 @@ pub fn save(
     ops.insert(0, Op::put_cbor(id, &rec)?);
     graph.apply(ops)?;
     let version = graph.version(&id)?;
-    changes.changed(&key(project), version);
     rec.into_view(id, version)
 }
 
 /// Delete one of `project`'s views.
 pub fn delete(
     graph: &dyn Graph,
-    changes: &dyn ChangeLog,
     project: NodeRef,
     id: NodeRef,
 ) -> SesResult<()> {
@@ -351,6 +348,17 @@ pub fn delete(
         .collect();
     ops.push(Op::Delete { node: id });
     graph.apply(ops)?;
-    changes.changed(&key(project), ses_ports::now_ms().max(0) as u64);
     Ok(())
+}
+
+/// A project's saved views are one document (ADR 0120), at the commit time.
+/// A removed view has no edge left to name its project; no screen follows
+/// the views list yet, so that is not announced.
+pub fn register_documents(docs: &ses_ports::Documents) {
+    docs.register(spaces::GRAPH_VIEW, |g, node, at| {
+        Ok(g.follow(node, VIEW_OF, "project")?
+            .map(|p| (key(p), at))
+            .into_iter()
+            .collect())
+    });
 }

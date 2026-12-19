@@ -66,7 +66,6 @@ impl PlanService {
         };
         ops.extend(extra);
         self.graph.apply(ops)?;
-        self.announce(project);
         Ok(node)
     }
 

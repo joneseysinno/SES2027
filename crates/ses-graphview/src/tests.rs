@@ -633,7 +633,7 @@ mod controls {
 
 mod saved_views {
     use ses_graph::GraphDb;
-    use ses_ports::{Graph, NoChanges, Op, SesError, spaces};
+    use ses_ports::{Graph, Op, SesError, spaces};
 
     use crate::draw::Cut;
     use crate::views::{SavedView, delete, list, save};
@@ -676,23 +676,23 @@ mod saved_views {
                 target: [10.0, 20.0, 0.0],
             }),
         };
-        let saved = save(&graph, &NoChanges, project, &new).unwrap();
+        let saved = save(&graph, project, &new).unwrap();
         assert_eq!(saved.name, "Schedule across suites");
         assert_eq!(saved.request, request);
         assert_eq!(saved.look, new.look);
         assert_eq!(list(&graph, project).unwrap(), vec![saved.clone()]);
         // A second view with the same name is refused.
-        assert!(save(&graph, &NoChanges, project, &new).is_err());
+        assert!(save(&graph, project, &new).is_err());
         // Edit from the saved copy; then the old copy is stale.
         let mut edit = saved.clone();
         edit.cut = Cut::Stacked { tilt: 0.5 };
-        let edited = save(&graph, &NoChanges, project, &edit).unwrap();
+        let edited = save(&graph, project, &edit).unwrap();
         assert!(edited.version > saved.version);
         assert!(matches!(
-            save(&graph, &NoChanges, project, &saved),
+            save(&graph, project, &saved),
             Err(SesError::Conflict(_))
         ));
-        delete(&graph, &NoChanges, project, edited.id.unwrap()).unwrap();
+        delete(&graph, project, edited.id.unwrap()).unwrap();
         assert!(list(&graph, project).unwrap().is_empty());
     }
 }

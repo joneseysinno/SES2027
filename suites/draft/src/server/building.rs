@@ -475,7 +475,6 @@ impl DraftService {
             Op::Link(store::edge(&store::CREATED_BY, id, p.person)),
             Op::Link(store::edge(&store::UPDATED_BY, id, p.person)),
         ])?;
-        self.changes.changed(crate::keys::LIBRARY, now as u64);
         Ok(LibraryEntry {
             id: Some(id),
             builtin: false,
@@ -518,8 +517,6 @@ impl DraftService {
         let mut ops = vec![store::put(id, &rec)?];
         store::set(self.graph.as_ref(), &store::UPDATED_BY, id, Some(p.person), &mut ops)?;
         self.graph.apply(ops)?;
-        self.changes
-            .changed(crate::keys::LIBRARY, rec.updated_at as u64);
         Ok(LibraryEntry {
             id: Some(id),
             builtin: false,
@@ -544,7 +541,6 @@ impl DraftService {
             .collect();
         ops.push(Op::Delete { node: id });
         self.graph.apply(ops)?;
-        self.changes.changed(crate::keys::LIBRARY, now_ms() as u64);
         Ok(())
     }
 
@@ -1095,8 +1091,6 @@ impl DraftService {
         ops.push(store::put(id, &rec)?);
         store::set(self.graph.as_ref(), &store::UPDATED_BY, id, Some(p.person), &mut ops)?;
         self.graph.apply(ops)?;
-        self.changes
-            .changed(&crate::keys::tree(project), rec.revision as u64);
         if rec.revision == 1 {
             self.note(project, p, "Started the building tree");
         }
@@ -1188,4 +1182,17 @@ pub(super) fn legacy_converters() -> Vec<ses_ports::migrate::Converter> {
         of::<DetailRec>(),
         of::<ViewRec>(),
     ]
+}
+
+pub(super) fn register_documents(docs: &ses_ports::Documents) {
+    // Every tree save rewrites the tree record with its new revision.
+    docs.register(spaces::BUILDING_TREE, |g, node, _| {
+        Ok(store::read::<TreeRec>(g, *node)
+            .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
+            .map(|rec| (crate::keys::tree(rec.project), rec.revision as u64))
+            .into_iter()
+            .collect())
+    });
+    // The library has no revision of its own: the commit time.
+    docs.register(spaces::DRAFT_LIBRARY, |_, _, at| Ok(vec![(crate::keys::LIBRARY.to_string(), at)]));
 }

@@ -938,16 +938,6 @@ fn a_timer_switches_pauses_and_saves_tagged_time() {
     w.svc.delete_task(&boss, task.id).unwrap();
 }
 
-/// Records what the service announces on the change feed.
-#[derive(Default)]
-struct Heard(std::sync::Mutex<Vec<(String, u64)>>);
-
-impl ses_ports::ChangeLog for Heard {
-    fn changed(&self, key: &str, revision: u64) {
-        self.0.lock().unwrap().push((key.to_string(), revision));
-    }
-}
-
 #[test]
 fn contact_saves_are_versioned_and_announced() {
     let dir = tempfile::tempdir().unwrap();
@@ -965,7 +955,7 @@ fn contact_saves_are_versioned_and_announced() {
     let heard_since = |cursor: &str| {
         let commits = w.graph.commits_after(Some(cursor)).unwrap();
         assert!(!commits.reset);
-        docs.changes_of(w.graph.as_ref(), &commits.touched)
+        docs.changes_of(w.graph.as_ref(), &commits.touched, commits.at_ms)
             .into_iter()
             .map(|c| (c.key, c.revision))
             .collect::<Vec<_>>()

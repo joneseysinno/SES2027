@@ -252,8 +252,6 @@ impl InvoiceService {
         ops.push(link(refs::UPDATED_BY, "schedule", node, "person", p.person));
         self.graph.apply(ops)?;
         let dto = self.schedule_now()?;
-        self.changes
-            .changed(&crate::keys::rate_schedule(), dto.version);
         Ok(dto)
     }
 

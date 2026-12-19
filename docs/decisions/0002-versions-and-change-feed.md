@@ -21,7 +21,7 @@ but three things were left:
    if the node moved. A save endpoint takes `?version=N`
    (`ses_ports::ExpectVersion`) and adds the op. No suite record needs a
    revision field.
-2. **Saves are announced on one feed.** `ses_ports::ChangeLog` is handed to
+2. **Saves are announced on one feed.** (Superseded by ADR 0120: the feed now comes from the ledger and nothing calls `changed`.) `ses_ports::ChangeLog` is handed to
    each service (`with_changes`); after a successful save it calls
    `changed(key, revision)` with the same key screens open the document
    under (each suite's `keys` module). The server keeps the recent changes in

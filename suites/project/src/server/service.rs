@@ -20,7 +20,6 @@ pub(super) use super::store::{ActivityRec, ClientRec, ProjectRec, Stored, TaskRe
 
 pub struct ProjectService {
     pub(super) graph: Arc<dyn Graph>,
-    pub(super) changes: Arc<dyn ses_ports::ChangeLog>,
 }
 
 pub(super) fn link(kind: &str, r1: &str, n1: NodeRef, r2: &str, n2: NodeRef) -> Op {
@@ -68,15 +67,9 @@ impl ProjectService {
     pub fn new(graph: Arc<dyn Graph>) -> Self {
         Self {
             graph,
-            changes: Arc::new(ses_ports::NoChanges),
         }
     }
 
-    /// Announce saves on the server's change feed (see `ses_ports::changes`).
-    pub fn with_changes(mut self, changes: Arc<dyn ses_ports::ChangeLog>) -> Self {
-        self.changes = changes;
-        self
-    }
 
     pub(super) fn load<T: Stored>(&self, node: NodeRef, space: SpaceDecl, what: &str) -> SesResult<T> {
         if node.space != space.id || T::SPACE.id != space.id {

@@ -1724,8 +1724,6 @@ impl AnalysisService {
                         &follows,
                         &on,
                     )?;
-                    self.changes
-                        .changed(&crate::keys::criteria(project), revision as u64);
                     return self.get_criteria(p, project);
                 }
             }
@@ -1792,8 +1790,6 @@ impl AnalysisService {
         ) {
             tracing::warn!("could not record criteria activity: {e}");
         }
-        self.changes
-            .changed(&crate::keys::criteria(project), revision as u64);
 
         self.get_criteria(p, project)
     }
@@ -2044,4 +2040,18 @@ pub(crate) fn value_dto(
         cites,
         version: v.version,
     }
+}
+
+/// The criteria record is rewritten on every save, with the revision screens
+/// hold (ADR 0120).
+pub(super) fn register_documents(docs: &ses_ports::Documents) {
+    docs.register(spaces::ANALYSIS_CRITERIA, |g, node, _| {
+        let Some(project) = g.follow(node, kinds::CRITERIA, "project")? else {
+            return Ok(Vec::new());
+        };
+        let revision = read_criteria(g, *node)
+            .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
+            .map_or(0, |r| r.revision);
+        Ok(vec![(crate::keys::criteria(project), revision as u64)])
+    });
 }
