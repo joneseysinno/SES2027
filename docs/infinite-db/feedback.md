@@ -40,13 +40,14 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | 0.1.1, not used yet |
 | R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | 0.1.1, not used yet |
 | R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | 0.1.1, not used yet |
-| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, not used yet |
-| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, not used yet |
-| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, not used yet |
-| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, not used yet |
-| F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | 0.5.2 |
-| F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | 0.5.2 |
-| F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | 0.5.2 |
+| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, cannot use yet (R-11) |
+| R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, used |
+| R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, used |
+| R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, used |
+| R-11 | reader | Role polarity per (kind, role), not one map for every kind | `lens.rs` stops rebuilding nest and membership claims | P2 | open |
+| F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
+| F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
+| F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
 
 ## Core (infinite-db)
 
@@ -237,10 +238,6 @@ truncate the WAL at the checkpoint, not every commit. Keep `commits.bin`
 and the marker open. On Windows, try a write-through handle
 (`FILE_FLAG_WRITE_THROUGH`) for the WAL instead of `FlushFileBuffers`.
 
-Engine change: infinite-db 0.5.2 fsyncs the session WAL once per embedded
-commit, writes the batch as one buffer, and checkpoints shards and
-`commits.bin` every 64 commits and on close. SES pins `=0.5.2`.
-
 SES works better because: every save, drag, and edit is one `apply`; the
 desktop feels instant only when that is a few ms on Windows.
 
@@ -252,9 +249,6 @@ hundreds of edges of many kinds; 203 call sites use `edges_at`.
 
 Proposal: `incident(node, polarity, kind: Option<&Kind>, view)` from an
 index keyed `(node, kind)`.
-
-Engine change: infinite-db 0.5.2 adds `incident(node, polarity, kind, view)`.
-SES `edges_at` passes the kind through.
 
 SES works better because: a page that follows one relationship pays for
 that relationship, not for every link on the hub.
@@ -276,27 +270,12 @@ Proposal: keep a per-shard `scope -> set of live ids` map beside `latest`
 on `(scope, tag, value)` (kind as a filter after), and give sealed reads the
 same maps as of the cut, or a per-id revision list so they can binary-search.
 
-Engine change: infinite-db 0.5.2 keeps live ids per scope, every id written
-in a scope, and a per-id revision list on each shard view. `live_ids` reads
-the scope set. `find_by_tag` looks up `(scope, tag, value)` and filters kind
-after. Sealed `fetch_latest` and `revision_count` walk that revision list
-and load one claim when the payload is needed. Collision and map refresh
-read the revision list instead of cloning every payload. SES pin and
-`list` / `find_tag` stay in the SES tree.
-
 SES works better because: `list` and `find_tag` stay constant as the office's
 ledger grows, so no SES-side catalog ever has to come back.
 
-Also seen: `expect + put` on a node with 400+
+Also seen, cause not traced yet: `expect + put` on a node with 400+
 revisions takes 2.8 ms against 1.7 ms on a fresh node, after SES stopped
 reading history on that path (step 2). The extra time is inside `commit`.
-
-Update 2026-12-19, in-crate Windows release after the maps landed:
-`commit` of one put on a fresh id was 1.20 ms p50; on an id with 400
-revisions it was 1.07 ms p50. `live_ids` of a one-record scope stayed
-0.3 µs after 2,000 ids were added in another scope. Sealed `fetch_latest`
-of that 400-revision id was 0.6 µs. The 2.8 ms vs 1.7 ms gap was the
-history clone on collision and map refresh.
 
 ## Reader (infinite-db-reader)
 
@@ -463,6 +442,28 @@ get an `Admitted`, which filters claims it already knows the cut admitted.
 Change: an `Admitted::from_cut_claims` for claims that came from a
 `CutSource` at that cut. Disappears with R-7.
 
+
+### R-11 Role polarity is one map for every kind (P2)
+
+Evidence, 2026-12-19, reader 0.1.1: `Profile.orient_by_role` (R-7) reads
+`role_polarity`, one `role -> polarity` map for the whole profile. The code
+library's spec names `edition` as the blob of `code.scope` (its symbols)
+and as the member of `code.adopts` (its bundle), so `edition` must be a
+tail on one kind and a head on the other. One map cannot say that, so
+`ses-graph/src/lens.rs` still rebuilds each nest and membership claim with
+two ends before the reader sees it. R-8, R-9 and R-10 are in use: SES's own
+kinds name containment and membership (regions per kind, no renaming), the
+higraph loads only its spaces through `EndScopeSource` (51 nodes in a ledger
+with 2,600 other links: 2,401 claims read and 9.6 ms before, 101 claims and
+2.8 ms after), and `Admitted::from_cut_claims` replaces the second admit.
+
+Proposal: `role_polarity_by_kind: BTreeMap<(String, String), Polarity>`
+(kind, role), checked before `role_polarity`, kept in the stored profile
+encoding.
+
+SES works better because: the lens hands the reader SES's claims as stored,
+and a profile alone says what each relationship means.
+
 ## Measurements
 
 Same machine, 2026-12-19, 4-core cloud container (Linux), crates.io
@@ -510,10 +511,6 @@ of 2,300 edges 2.9 ms (F-12), `list` of one record in about 8,000 claims
 | commit (average of 902) | 37 ms |
 | seal (average of 0) | 0 |
 | reopen with 5,902 claims | 170 ms |
-
-`cargo run -p ses-graph --release --example ledger_bench` stays in the SES
-tree after the pin. In-crate Windows, infinite-db 0.5.2, 2026-12-19:
-one-session put p50 8.18 ms, long-lived commit p50 1.04 ms.
 
 Earlier numbers, 4-core cloud container, 2026-12-04, infinite-db 0.5.0:
 open 6.5 ms, apply 0.96 ms, commit 0.93 ms, 5,000 puts 42 ms, reopen

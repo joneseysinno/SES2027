@@ -257,32 +257,32 @@ pub trait Graph: Send + Sync {
             .collect())
     }
 
-    /// Payload of `node` as of the commit that wrote `at`.
-    fn get_as_of(&self, node: &NodeRef, at: &HistoryClaim) -> GraphResult<Option<Vec<u8>>> {
-        let _ = (node, at);
+    /// A read-only graph pinned to one consistent moment: now. Every read
+    /// through it (`get`, `version`, `list`, `find_tag`, `edges_at`, `edge`,
+    /// `history`, `higraph`) sees the same commits, however long the caller
+    /// takes, and later commits stay out. Build a page from one pinned view
+    /// and it can never show half of someone else's save. A pinned view is
+    /// immutable, so threads may read it at the same time. `apply` on it is
+    /// refused.
+    fn pinned(&self) -> GraphResult<Box<dyn Graph + '_>> {
+        Err(GraphError::Storage(
+            "this graph backend cannot pin a read".into(),
+        ))
+    }
+
+    /// Like [`Graph::pinned`], at the commit that wrote the history copy
+    /// `at` (from [`Graph::history_claims`]).
+    fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
+        let _ = at;
         Err(GraphError::Storage(
             "this graph backend cannot read as of a past commit".into(),
         ))
     }
 
-    /// Relationships touching `node` as of the commit that wrote `at`.
-    fn edges_at_as_of(
-        &self,
-        node: &NodeRef,
-        kind: Option<&str>,
-        at: &HistoryClaim,
-    ) -> GraphResult<Vec<Edge>> {
-        let _ = (node, kind, at);
-        Err(GraphError::Storage(
-            "this graph backend cannot read as of a past commit".into(),
-        ))
-    }
-
-    fn edge_as_of(&self, id: EdgeId, at: &HistoryClaim) -> GraphResult<Option<Edge>> {
-        let _ = (id, at);
-        Err(GraphError::Storage(
-            "this graph backend cannot read as of a past commit".into(),
-        ))
+    /// `get` for several nodes, answers in the same order. A backend that
+    /// reads over a wire overrides this to make one round trip.
+    fn get_many(&self, nodes: &[NodeRef]) -> GraphResult<Vec<Option<Vec<u8>>>> {
+        nodes.iter().map(|node| self.get(node)).collect()
     }
 
     /// Every live node in a space. Prefer `edges_at` when a relationship
@@ -310,6 +310,17 @@ pub trait Graph: Send + Sync {
     /// spaces, at a sealed cut. Derived on every call; nothing is stored.
     /// See [`crate::lens`].
     fn higraph(&self, spec: &crate::lens::HigraphSpec) -> GraphResult<crate::lens::HigraphView>;
+}
+
+/// Run `read` against one consistent moment of `graph`: a [`Graph::pinned`]
+/// view when the backend has one, the live graph when it does not. Use it
+/// for a page or answer built from several reads, so a save that lands
+/// halfway cannot mix old and new. Never write through it.
+pub fn at_one_moment<R>(graph: &dyn Graph, read: impl FnOnce(&dyn Graph) -> R) -> R {
+    match graph.pinned() {
+        Ok(view) => read(view.as_ref()),
+        Err(_) => read(graph),
+    }
 }
 
 /// Typed helpers over any [`Graph`], including `dyn Graph`.
@@ -350,6 +361,45 @@ pub trait GraphExt: Graph {
         Ok(out)
     }
 
+
+    /// Every node playing `role` on the edges of `kind` at `node` (never
+    /// `node` itself), with its payload, in edge order. Deleted ends are
+    /// left out. One `edges_at` and one `get_many`.
+    fn neighbors(
+        &self,
+        node: &NodeRef,
+        kind: &str,
+        role: &str,
+    ) -> GraphResult<Vec<(NodeRef, Vec<u8>)>> {
+        let ends: Vec<NodeRef> = self
+            .edges_at(node, Some(kind))?
+            .into_iter()
+            .filter_map(|e| e.role(role).filter(|n| n != node))
+            .collect();
+        let bodies = self.get_many(&ends)?;
+        Ok(ends
+            .into_iter()
+            .zip(bodies)
+            .filter_map(|(n, b)| b.map(|b| (n, b)))
+            .collect())
+    }
+
+    /// [`GraphExt::neighbors`], decoded as records.
+    fn neighbor_records<T: Record>(
+        &self,
+        node: &NodeRef,
+        kind: &str,
+        role: &str,
+    ) -> GraphResult<Vec<(NodeRef, T)>> {
+        self.neighbors(node, kind, role)?
+            .into_iter()
+            .map(|(n, bytes)| {
+                crate::cbor::decode(&bytes)
+                    .map(|v| (n, v))
+                    .map_err(|e| GraphError::Codec(format!("{n}: {e}")))
+            })
+            .collect()
+    }
 
     /// The node playing `role` on the first edge of `kind` that touches `node`,
     /// never `node` itself. (On a chain such as newer -> older, the edge that
