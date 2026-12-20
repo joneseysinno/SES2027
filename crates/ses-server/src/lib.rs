@@ -249,6 +249,13 @@ pub fn build(graph: Arc<GraphDb>, company: Company, auth_disabled: bool) -> SesR
         .merge(api::change_routes(Arc::new(ses_ports::LedgerFeed::new(
             graph.clone(),
             docs,
+            {
+                // A person hears only of documents in projects they may read.
+                let project = project.clone();
+                Arc::new(move |p: &ses_ports::Principal, id| {
+                    ses_ports::ProjectWork::access(project.as_ref(), p, id).is_ok_and(|a| a.read)
+                })
+            },
         ))))
         .nest("/project", suite_project::server::router(project))
         .nest("/calc", ses_calc_store::router(calcs))

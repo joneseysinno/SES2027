@@ -87,5 +87,5 @@ impl Auth {
 
 /// A person's preferences are one document (ADR 0120).
 pub(crate) fn register_documents(docs: &ses_ports::Documents) {
-    docs.register_owned(ses_ports::spaces::PERSON_PREFS, PREFS_OF, "person", |p| prefs_key(*p));
+    docs.register_owned(ses_ports::spaces::PERSON_PREFS, PREFS_OF, "person", ses_ports::Scope::Person, |p| prefs_key(*p));
 }

@@ -7,7 +7,7 @@ alwaysApply: false
 See @docs/architecture/saving.md ("Rules stay on the server") and @docs/architecture/graph.md. For `crates/ses-graph`, also @docs/architecture/storage.md and @docs/infinite-db/feedback.md.
 
 - Check permissions, validate, then one `graph.apply(ops)` that starts with `expect.op(node)` (`Query<ses_ports::ExpectVersion>`); the graph answers 409 if the node moved. Return `graph.version(&node)` in the DTO.
-- Do not announce saves: the change feed comes from the ledger. A new kind of document registers its space in the suite's `register_documents` (`Documents::register_node` / `register_owned` / `register`; ADR 0120), answering the same revision its GET returns.
+- Do not announce saves: the change feed comes from the ledger. A new kind of document registers its space in the suite's `register_documents` (`Documents::register_node` / `register_owned` / `register`; ADR 0120), answering the same revision its GET returns and the `Scope` (office, project, person) of who may read it.
 - Checks that read other stored data (uniqueness, totals) still go under `let _lock = graph.command();`.
 - Accept incomplete input; refuse only values that are wrong.
 - History: one row per editing session (`SESSION_GAP_MS`), never in place once another node links to that revision.

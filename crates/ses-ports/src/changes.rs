@@ -47,12 +47,43 @@ pub struct ChangesDto {
     pub reset: bool,
 }
 
-/// Which documents a node belongs to, with each one's revision as its
-/// screens see it. `at_ms` is the newest commit time in the batch, for a
-/// document with no revision of its own. Answer nothing for a node that
-/// belongs to none (or no longer exists and names nothing).
-pub type DocsOf =
-    Arc<dyn Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<(String, u64)>> + Send + Sync>;
+/// Who may hear that a document changed. The feed carries only keys, but a
+/// key names a record, so a person hears only of documents they could open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Scope {
+    /// Anyone signed in (the office's contacts, rates, libraries).
+    Office,
+    /// People who may read this project.
+    Project(NodeRef),
+    /// This person only (their preferences).
+    Person(NodeRef),
+}
+
+/// One document a node belongs to: its key, its revision as its screens see
+/// it, and who may hear of it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Doc {
+    pub key: String,
+    pub revision: u64,
+    pub scope: Scope,
+}
+
+impl Doc {
+    pub fn office(key: String, revision: u64) -> Self {
+        Self { key, revision, scope: Scope::Office }
+    }
+    pub fn project(project: NodeRef, key: String, revision: u64) -> Self {
+        Self { key, revision, scope: Scope::Project(project) }
+    }
+    pub fn person(person: NodeRef, key: String, revision: u64) -> Self {
+        Self { key, revision, scope: Scope::Person(person) }
+    }
+}
+
+/// Which documents a node belongs to. `at_ms` is the newest commit time in
+/// the batch, for a document with no revision of its own. Answer nothing for
+/// a node that belongs to none (or no longer exists and names nothing).
+pub type DocsOf = Arc<dyn Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<Doc>> + Send + Sync>;
 
 /// Per space, what each suite says a touched node means to open screens.
 #[derive(Default)]
@@ -65,10 +96,7 @@ impl Documents {
     pub fn register(
         &self,
         space: SpaceDecl,
-        docs_of: impl Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<(String, u64)>>
-            + Send
-            + Sync
-            + 'static,
+        docs_of: impl Fn(&dyn Graph, &NodeRef, u64) -> GraphResult<Vec<Doc>> + Send + Sync + 'static,
     ) {
         self.by_space
             .write()
@@ -78,30 +106,28 @@ impl Documents {
             .push(Arc::new(docs_of));
     }
 
-    /// Each node of `space` is a document of its own, at the node's version.
-    pub fn register_node(
-        &self,
-        space: SpaceDecl,
-        key: impl Fn(&NodeRef) -> String + Send + Sync + 'static,
-    ) {
-        self.register(space, move |g, node, _| {
-            Ok(vec![(key(node), g.version(node)?)])
-        });
+    /// Each node of `space` is an office-wide document of its own, at the
+    /// node's version.
+    pub fn register_node(&self, space: SpaceDecl, key: impl Fn(&NodeRef) -> String + Send + Sync + 'static) {
+        self.register(space, move |g, node, _| Ok(vec![Doc::office(key(node), g.version(node)?)]));
     }
 
     /// A node of `space` is the document of the node it reaches over a
     /// `kind` edge at `role` (a person's preferences, a project's rule), at
-    /// the node's own version. A node with no such edge names nothing.
+    /// the node's own version, heard by `scope` of that owner
+    /// (`Scope::Project`, `Scope::Person`). A node with no such edge names
+    /// nothing.
     pub fn register_owned(
         &self,
         space: SpaceDecl,
         kind: &'static str,
         role: &'static str,
+        scope: fn(NodeRef) -> Scope,
         key: impl Fn(&NodeRef) -> String + Send + Sync + 'static,
     ) {
         self.register(space, move |g, node, _| {
             Ok(match g.follow(node, kind, role)? {
-                Some(owner) => vec![(key(&owner), g.version(node)?)],
+                Some(owner) => vec![Doc { key: key(&owner), revision: g.version(node)?, scope: scope(owner) }],
                 None => Vec::new(),
             })
         });
@@ -110,38 +136,47 @@ impl Documents {
     /// The documents `nodes` belong to, one entry per key (highest
     /// revision), sorted by key. A resolver that fails is logged and skipped:
     /// a missed key costs a stale screen, never a failed save.
-    pub fn changes_of(&self, graph: &dyn Graph, nodes: &[NodeRef], at_ms: u64) -> Vec<Change> {
+    pub fn changes_of(&self, graph: &dyn Graph, nodes: &[NodeRef], at_ms: u64) -> Vec<Doc> {
         let by_space = self.by_space.read().unwrap_or_else(|e| e.into_inner());
-        let mut out: BTreeMap<String, u64> = BTreeMap::new();
+        let mut out: BTreeMap<String, Doc> = BTreeMap::new();
         for node in nodes {
             for docs_of in by_space.get(&node.space).into_iter().flatten() {
                 match docs_of(graph, node, at_ms) {
-                    Ok(keys) => {
-                        for (key, revision) in keys {
-                            let held = out.entry(key).or_insert(revision);
-                            *held = (*held).max(revision);
+                    Ok(docs) => {
+                        for doc in docs {
+                            match out.get_mut(&doc.key) {
+                                Some(held) => held.revision = held.revision.max(doc.revision),
+                                None => {
+                                    out.insert(doc.key.clone(), doc);
+                                }
+                            }
                         }
                     }
                     Err(e) => tracing::warn!("change feed: documents of {node}: {e}"),
                 }
             }
         }
-        out.into_iter()
-            .map(|(key, revision)| Change { key, revision })
-            .collect()
+        out.into_values().collect()
     }
 }
 
 #[cfg(feature = "server")]
-pub use feed::LedgerFeed;
+pub use feed::{LedgerFeed, MayRead};
 
 #[cfg(feature = "server")]
 mod feed {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use super::{ChangesDto, Documents};
+    use std::collections::HashMap;
+
+    use super::{Change, ChangesDto, Documents, Scope};
     use crate::graph::Graph;
+    use crate::node::NodeRef;
+    use crate::roles::Principal;
+
+    /// May this person read this project? (The project suite's rule.)
+    pub type MayRead = Arc<dyn Fn(&Principal, NodeRef) -> bool + Send + Sync>;
 
     /// The server's feed: commits from the ledger, mapped to documents by
     /// [`Documents`]. The cursor is the ledger's (see
@@ -149,24 +184,26 @@ mod feed {
     pub struct LedgerFeed {
         graph: Arc<dyn Graph>,
         docs: Arc<Documents>,
+        may_read: MayRead,
         notify: Arc<tokio::sync::Notify>,
     }
 
     impl LedgerFeed {
-        pub fn new(graph: Arc<dyn Graph>, docs: Arc<Documents>) -> Self {
+        pub fn new(graph: Arc<dyn Graph>, docs: Arc<Documents>, may_read: MayRead) -> Self {
             let notify = Arc::new(tokio::sync::Notify::new());
             let wake = notify.clone();
             graph.on_commit(Arc::new(move || wake.notify_waiters()));
             Self {
                 graph,
                 docs,
+                may_read,
                 notify,
             }
         }
 
-        /// Changes after `after`, without waiting. `None` answers only the
-        /// current position.
-        pub fn since(&self, after: Option<&str>) -> ChangesDto {
+        /// What `p` may hear of changes after `after`, without waiting.
+        /// `None` answers only the current position.
+        pub fn since(&self, p: &Principal, after: Option<&str>) -> ChangesDto {
             let commits = match self.graph.commits_after(after) {
                 Ok(c) => c,
                 Err(e) => {
@@ -184,10 +221,25 @@ mod feed {
                     reset: after.is_some(),
                 };
             }
+            let mut asked: HashMap<NodeRef, bool> = HashMap::new();
+            let changes = self
+                .docs
+                .changes_of(self.graph.as_ref(), &commits.touched, commits.at_ms)
+                .into_iter()
+                .filter(|d| match d.scope {
+                    Scope::Office => true,
+                    Scope::Person(person) => person == p.person,
+                    Scope::Project(project) => {
+                        *asked.entry(project).or_insert_with(|| (self.may_read)(p, project))
+                    }
+                })
+                .map(|d| Change {
+                    key: d.key,
+                    revision: d.revision,
+                })
+                .collect();
             ChangesDto {
-                changes: self
-                    .docs
-                    .changes_of(self.graph.as_ref(), &commits.touched, commits.at_ms),
+                changes,
                 cursor: commits.cursor,
                 reset: false,
             }
@@ -195,13 +247,13 @@ mod feed {
 
         /// Like [`LedgerFeed::since`], but waits up to `wait` for a change
         /// when there is none yet (long polling).
-        pub async fn wait(&self, after: Option<String>, wait: Duration) -> ChangesDto {
+        pub async fn wait(&self, p: &Principal, after: Option<String>, wait: Duration) -> ChangesDto {
             let deadline = tokio::time::Instant::now() + wait;
             let mut after = after;
             loop {
                 // Register before reading, so a commit in between still wakes us.
                 let ledger = self.notify.notified();
-                let now = self.since(after.as_deref());
+                let now = self.since(p, after.as_deref());
                 if after.is_none() || now.reset || !now.changes.is_empty() {
                     return now;
                 }

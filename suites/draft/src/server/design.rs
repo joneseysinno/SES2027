@@ -783,10 +783,12 @@ pub(super) fn register_documents(docs: &ses_ports::Documents) {
     docs.register(spaces::SYSTEM_THING, |g, node, _| {
         let props = ses_system_store::thing_props(g, *node)
             .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?;
-        Ok(props
-            .and_then(|p| p.get(REVISION)?.parse::<u64>().ok())
-            .map(|r| (crate::keys::design(node), r))
-            .into_iter()
-            .collect())
+        let Some(revision) = props.and_then(|p| p.get(REVISION)?.parse::<u64>().ok()) else {
+            return Ok(Vec::new());
+        };
+        let Ok(project) = ses_system_store::project_of(g, *node) else {
+            return Ok(Vec::new());
+        };
+        Ok(vec![ses_ports::Doc::project(project, crate::keys::design(node), revision)])
     });
 }

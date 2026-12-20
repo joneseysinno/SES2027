@@ -1189,10 +1189,10 @@ pub(super) fn register_documents(docs: &ses_ports::Documents) {
     docs.register(spaces::BUILDING_TREE, |g, node, _| {
         Ok(store::read::<TreeRec>(g, *node)
             .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
-            .map(|rec| (crate::keys::tree(rec.project), rec.revision as u64))
+            .map(|rec| ses_ports::Doc::project(rec.project, crate::keys::tree(rec.project), rec.revision as u64))
             .into_iter()
             .collect())
     });
     // The library has no revision of its own: the commit time.
-    docs.register(spaces::DRAFT_LIBRARY, |_, _, at| Ok(vec![(crate::keys::LIBRARY.to_string(), at)]));
+    docs.register(spaces::DRAFT_LIBRARY, |_, _, at| Ok(vec![ses_ports::Doc::office(crate::keys::LIBRARY.to_string(), at)]));
 }

@@ -23,7 +23,14 @@ pub fn register_documents(docs: &ses_ports::Documents) {
     service::register_documents(docs);
     building::register_documents(docs);
     design::register_documents(docs);
-    docs.register_node(ses_ports::spaces::SCAN, |n| crate::keys::scan(n));
+    // A scanned set is heard by those who may read its project (`scan.of`).
+    docs.register(ses_ports::spaces::SCAN, |g, scan, _| {
+        use ses_ports::GraphExt;
+        Ok(match g.follow(scan, scan::kinds::OF, "project")? {
+            Some(project) => vec![ses_ports::Doc::project(project, crate::keys::scan(scan), g.version(scan)?)],
+            None => Vec::new(),
+        })
+    });
 }
 
 #[cfg(test)]

@@ -34,8 +34,8 @@ pub use billing::{ActivityLog, BillableLine, BillableTime, Draw};
 pub use building::{BuildingSource, NoBuilding, SurfaceLoads};
 pub use catalog::{CatalogProduct, CatalogQuantity, CatalogRead};
 #[cfg(feature = "server")]
-pub use changes::LedgerFeed;
-pub use changes::{Change, ChangesDto, Documents, DocsOf};
+pub use changes::{LedgerFeed, MayRead};
+pub use changes::{Change, ChangesDto, Doc, DocsOf, Documents, Scope};
 pub use directory::{PersonDirectory, ProjectInfo, ProjectLookup};
 pub use error::{SesError, SesResult};
 pub use files::{KeptFile, NoFiles, ProjectFiles};

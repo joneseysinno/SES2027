@@ -15,6 +15,7 @@ pub fn register_documents(docs: &ses_ports::Documents) {
         ses_ports::spaces::SITE_SURVEY,
         crate::kinds::SITE_SURVEY,
         "project",
+        ses_ports::Scope::Project,
         |n| crate::keys::site_data(n),
     );
 }

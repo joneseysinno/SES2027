@@ -188,8 +188,9 @@ pub fn change_routes(feed: Arc<ses_ports::LedgerFeed>) -> Router {
             "/changes",
             get(
                 |State(feed): State<Arc<ses_ports::LedgerFeed>>,
+                 Extension(p): Extension<Principal>,
                  axum::extract::Query(q): axum::extract::Query<ChangesQuery>| async move {
-                    Json(feed.wait(q.after, CHANGES_WAIT).await)
+                    Json(feed.wait(&p, q.after, CHANGES_WAIT).await)
                 },
             ),
         )

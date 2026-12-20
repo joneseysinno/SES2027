@@ -185,7 +185,10 @@ The server for each suite decides:
   suite's `register_documents` says which document keys a node of a space
   belongs to, at the revision its GET answers (`Documents::register_node`
   for a node that is its own document, `register_owned` for one reached over
-  an edge, `register` for anything else). Over-naming is fine: a screen
+  an edge, `register` for anything else). Each answer carries a `Scope`
+  (`Office`, `Project`, `Person`); the feed passes on only what the caller
+  may open, so a key from a project they are not on never reaches them.
+  Over-naming is fine: a screen
   already at that revision ignores it. The cursor is the ledger's, so a
   server restart does not reload anyone. Tests read
   `graph.commits_after(cursor)` and `Documents::changes_of`.

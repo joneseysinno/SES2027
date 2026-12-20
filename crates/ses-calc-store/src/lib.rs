@@ -34,10 +34,32 @@ pub use routes::router;
 /// are each a document (ADR 0120), at the node's version.
 pub fn register_documents(docs: &ses_ports::Documents) {
     use ses_ports::spaces;
-    docs.register_node(spaces::ANALYSIS_RUN, |n| keys::node(n));
-    docs.register_owned(spaces::CALC_OFFER, kinds::OFFER_OF, "calc", |n| keys::alternates(n));
-    docs.register_owned(spaces::CALC_TRIES, kinds::TRIES_OF, "calc", |n| keys::tries(n));
-    docs.register_owned(spaces::SHEET_RULE, kinds::RULE_OF, "project", |n| keys::sheet_rule(n));
+    use ses_ports::{Doc, GraphExt, Scope};
+    // A calc is heard by those who may read its project (`calc.about`).
+    docs.register(spaces::ANALYSIS_RUN, |g, calc, _| {
+        Ok(match g.follow(calc, kinds::ABOUT, "project")? {
+            Some(project) => vec![Doc::project(project, keys::node(calc), g.version(calc)?)],
+            None => Vec::new(),
+        })
+    });
+    // Alternates and tries belong to their calc, and so to its project.
+    fn of_calc(
+        kind: &'static str,
+        key: fn(&ses_ports::NodeRef) -> String,
+    ) -> impl Fn(&dyn ses_ports::Graph, &ses_ports::NodeRef, u64) -> ses_ports::GraphResult<Vec<Doc>> {
+        move |g, node, _| {
+            let Some(calc) = g.follow(node, kind, "calc")? else {
+                return Ok(Vec::new());
+            };
+            let Some(project) = g.follow(&calc, kinds::ABOUT, "project")? else {
+                return Ok(Vec::new());
+            };
+            Ok(vec![Doc::project(project, key(&calc), g.version(node)?)])
+        }
+    }
+    docs.register(spaces::CALC_OFFER, of_calc(kinds::OFFER_OF, |c| keys::alternates(c)));
+    docs.register(spaces::CALC_TRIES, of_calc(kinds::TRIES_OF, |c| keys::tries(c)));
+    docs.register_owned(spaces::SHEET_RULE, kinds::RULE_OF, "project", Scope::Project, |n| keys::sheet_rule(n));
 }
 #[cfg(feature = "server")]
 pub use store::{
