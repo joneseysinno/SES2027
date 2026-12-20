@@ -18,7 +18,7 @@ Context: open screens learn of other people's saves from `GET /api/changes` (ADR
 * A server restart no longer resets anyone (`a_restart_keeps_the_feed_cursor`).
 * A removed graph view is not announced: its node has no edge left to name its project, and no screen follows the views list yet.
 * Resolvers run per poll. They are point reads (a version, one record, one edge), so this is cheap; a cache keyed by cursor can come later if many screens poll.
-* Next: filter the feed by project access (a person hears only of documents they can open).
+* Filtered by access: each resolver answers a `Doc` with a `Scope` (`Office`, `Project(p)`, `Person(p)`), and `LedgerFeed` passes on only what the caller may open: the project suite's `access(p, project).read` (asked once per project per poll), or the person themself (`people_hear_only_of_documents_they_may_open`). Contacts, rates, the library's documents and the drafting library are office-wide.
 * Engine wish F-15: the feed stream should show its own cursor, so long catch-ups can page instead of resetting.
 
 Code: `crates/ses-graph/src/feed.rs`, `crates/ses-ports/src/changes.rs`, `crates/ses-server/src/lib.rs`, `suites/project/src/server.rs`.

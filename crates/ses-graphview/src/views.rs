@@ -357,7 +357,7 @@ pub fn delete(
 pub fn register_documents(docs: &ses_ports::Documents) {
     docs.register(spaces::GRAPH_VIEW, |g, node, at| {
         Ok(g.follow(node, VIEW_OF, "project")?
-            .map(|p| (key(p), at))
+            .map(|p| ses_ports::Doc::project(p, key(p), at))
             .into_iter()
             .collect())
     });

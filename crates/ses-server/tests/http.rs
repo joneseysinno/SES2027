@@ -1200,3 +1200,60 @@ async fn a_restart_keeps_the_feed_cursor() {
         "{feed}"
     );
 }
+
+#[tokio::test]
+async fn people_hear_only_of_documents_they_may_open() {
+    let h = harness();
+    let admin = login(&h, "admin@ses.test", "admin password 1").await;
+    let token = admin["tokens"]["access"].as_str().unwrap().to_string();
+    let (_, templates) = call(&h, Method::GET, "/api/plan/templates", Some(&token), None).await;
+    let wood = templates[0]["id"].as_str().unwrap();
+    let (_, client) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Heritage Homes", "code": "HH" }))).await;
+    let (_, plan) = call(
+        &h,
+        Method::POST,
+        "/api/plan/projects",
+        Some(&token),
+        Some(json!({
+            "project": { "code": "HH104", "name": "Private job", "client": client["id"], "category": "Wood" },
+            "template": wood,
+            "start": "2027-01-04",
+            "leads": []
+        })),
+    )
+    .await;
+    let pid = plan["project"]["id"].as_str().unwrap().to_string();
+    let (_, _) = call(&h, Method::POST, "/api/people", Some(&token), Some(json!({ "name": "Rae", "email": "rae@ses.test", "password": "rae password 12", "roles": ["engineer"] }))).await;
+    let rae = login(&h, "rae@ses.test", "rae password 12").await;
+    let rae_token = rae["tokens"]["access"].as_str().unwrap().to_string();
+
+    let cursor = |t: String| {
+        let h = &h;
+        async move {
+            let (_, start) = call(h, Method::GET, "/api/changes", Some(&t), None).await;
+            start["cursor"].as_str().unwrap().to_string()
+        }
+    };
+    let (mine, hers) = (cursor(token.clone()).await, cursor(rae_token.clone()).await);
+
+    // A view of the project (project-only) and a new contact (office-wide).
+    let view = json!({ "name": "Schedule", "request": { "axes": { "x": "schedule" } }, "cut": { "cut": "stacked", "tilt": 1.0 } });
+    let (status, saved) = call(&h, Method::POST, &format!("/api/graph/projects/{pid}/views"), Some(&token), Some(view)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, acme) = call(&h, Method::POST, "/api/project/clients", Some(&token), Some(json!({ "name": "Acme", "email": "", "notes": "" }))).await;
+    assert!(status.is_success(), "{acme}");
+
+    let keys = |feed: &Value| -> Vec<String> {
+        assert_eq!(feed["reset"], json!(false), "{feed}");
+        feed["changes"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap().to_string()).collect()
+    };
+    let view_key = ses_graphview::views::key(&pid);
+    let contact = suite_project::keys::contact(acme["id"].as_str().unwrap());
+    let (_, feed) = call(&h, Method::GET, &format!("/api/changes?after={mine}"), Some(&token), None).await;
+    let heard = keys(&feed);
+    assert!(heard.contains(&view_key) && heard.contains(&contact), "{feed}");
+    let (_, feed) = call(&h, Method::GET, &format!("/api/changes?after={hers}"), Some(&rae_token), None).await;
+    let heard = keys(&feed);
+    assert!(heard.contains(&contact), "an office contact is everyone's: {feed}");
+    assert!(heard.iter().all(|k| !k.contains(&pid)), "nothing of a project Rae is not on: {feed}");
+}

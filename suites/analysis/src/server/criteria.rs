@@ -2052,6 +2052,6 @@ pub(super) fn register_documents(docs: &ses_ports::Documents) {
         let revision = read_criteria(g, *node)
             .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
             .map_or(0, |r| r.revision);
-        Ok(vec![(crate::keys::criteria(project), revision as u64)])
+        Ok(vec![ses_ports::Doc::project(project, crate::keys::criteria(project), revision as u64)])
     });
 }

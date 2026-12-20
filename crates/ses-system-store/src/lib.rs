@@ -21,7 +21,7 @@ mod store;
 pub mod types;
 mod view;
 
-pub use store::{Saved, Snapshot, Store, register_documents, thing_props};
+pub use store::{Saved, Snapshot, Store, project_of, register_documents, thing_props};
 pub use view::{SystemGraph, axes};
 
 use ses_ports::{SpaceDecl, spaces};

@@ -675,7 +675,7 @@ pub(super) fn register_documents(docs: &ses_ports::Documents) {
     docs.register(spaces::DRAFT_ASSEMBLY, |g, node, _| {
         Ok(store::read::<AssemblyRec>(g, *node)
             .map_err(|e| ses_ports::GraphError::Codec(e.to_string()))?
-            .map(|rec| (crate::keys::assembly(node), rec.revision as u64))
+            .map(|rec| ses_ports::Doc::project(rec.project, crate::keys::assembly(node), rec.revision as u64))
             .into_iter()
             .collect())
     });

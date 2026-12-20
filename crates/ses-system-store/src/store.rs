@@ -319,7 +319,7 @@ fn head_node(project: NodeRef) -> NodeRef {
 }
 
 /// The project a thing belongs to.
-pub(crate) fn project_of(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
+pub fn project_of(graph: &dyn Graph, thing: NodeRef) -> SesResult<NodeRef> {
     for edge in graph.edges_at(&thing, Some(kinds::HAS))? {
         if edge.role("thing") == Some(thing)
             && let Some(project) = edge.role("project")
@@ -971,13 +971,13 @@ pub fn register_documents(docs: &ses_ports::Documents) {
         let Ok(project) = project_of(g, *node) else {
             return Ok(Vec::new());
         };
-        Ok(vec![(keys::of_project(project), g.version(&head_node(project))?)])
+        Ok(vec![ses_ports::Doc::project(project, keys::of_project(project), g.version(&head_node(project))?)])
     });
     docs.register(spaces::PROJECT, |g, project, _| {
         let head = head_node(*project);
         Ok(match g.version(&head)? {
             0 => Vec::new(),
-            v => vec![(keys::of_project(project), v)],
+            v => vec![ses_ports::Doc::project(*project, keys::of_project(project), v)],
         })
     });
 }

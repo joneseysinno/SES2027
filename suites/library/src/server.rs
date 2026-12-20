@@ -9,7 +9,14 @@ pub use service::LibraryService;
 
 /// A filing and a stored document are each a document of their own (ADR 0120).
 pub fn register_documents(docs: &ses_ports::Documents) {
-    docs.register_node(ses_ports::spaces::LIBRARY_FILING, |n| crate::keys::filing(n));
+    use ses_ports::GraphExt;
+    // A filing is heard by those who may read the project it is filed on.
+    docs.register(ses_ports::spaces::LIBRARY_FILING, |g, filing, _| {
+        Ok(match g.follow(filing, crate::kinds::FILED, "project")? {
+            Some(project) => vec![ses_ports::Doc::project(project, crate::keys::filing(filing), g.version(filing)?)],
+            None => Vec::new(),
+        })
+    });
     docs.register_node(ses_ports::spaces::LIBRARY_DOC, |n| crate::keys::doc(n));
 }
 
