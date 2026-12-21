@@ -3,6 +3,7 @@
 //! the shell changes.
 
 use dioxus::prelude::*;
+use ses_calc_ui::ComponentLab;
 use ses_ports::SuiteMeta;
 use ses_ui::{
     Ribbon, RibbonGroup, RibbonLink, Stage, Suite, UiGallery, is_active_path, use_principal,
@@ -156,6 +157,9 @@ pub enum Route {
             // Every shared ses-ui component on one page (linked in debug builds).
             #[route("/dev/ui")]
             UiGallery {},
+            // The sheet components on a sample sheet, to try as they are built.
+            #[route("/dev/components")]
+            ComponentLab {},
         #[end_layout]
     #[end_layout]
     #[route("/:..segments")]
@@ -230,6 +234,7 @@ fn AdminLayout() -> Element {
     entries.push(("/account", "Account"));
     if cfg!(debug_assertions) {
         entries.push(("/dev/ui", "UI gallery"));
+        entries.push(("/dev/components", "Component lab"));
     }
     let all: Vec<String> = entries.iter().map(|(to, _)| to.to_string()).collect();
 
@@ -412,6 +417,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/dev/ui"),
             Ok(Route::UiGallery {})
+        ));
+        assert!(matches!(
+            Route::from_str("/dev/components"),
+            Ok(Route::ComponentLab {})
         ));
     }
 }
