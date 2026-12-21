@@ -49,7 +49,7 @@ pub const LEDGER_DIR: &str = "ledger";
 /// How long a sealed read waits for a repeatable cut.
 pub(crate) const SEAL_DEADLINE: Duration = Duration::from_secs(5);
 /// Last-copy fallback: same-session claims this close still belong to one
-/// save when `commits.bin` cannot name the commit (ADR 0121). Session 1
+/// save when `commits.bin` cannot name the commit (ADR 0122). Session 1
 /// of the live ledger stalled 505 ms between claims of one save.
 const LAST_COPY_GAP_MS: u64 = 750;
 
@@ -356,7 +356,7 @@ impl GraphDb {
                 if msg.contains("no commit published") {
                     // `commits.bin` lost the record (WAL already retired, so
                     // open cannot rebuild it). Approximate the commit from
-                    // later claims of the same session; see ADR 0121.
+                    // later claims of the same session; see ADR 0122.
                     Ok(infinite_db::SealedCut::at_ceiling(
                         self.ceiling_without_commit(at, revision),
                     ))

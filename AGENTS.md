@@ -109,6 +109,14 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     `uses: save.uses()` to `CalcForm`. See
     [ADR 0033](docs/decisions/0033-one-input-component.md) and
     [ADR 0062](docs/decisions/0062-dropdowns-used-by-tree-and-stage-order.md).
+    **Every engineering number is an `EngineerInput`** (anywhere a person
+    may want math); where the page keeps expressions it passes `expr`,
+    `on_expr`, `names` and `invalid` (`CalcForm` does this from
+    `ses_calc_ui::ExprStore`). Text, choices and non-engineering numbers
+    (counts, money, page numbers) use `TextEntry`, `ChoiceEntry` and
+    `NumberEntry`, which skip the parser. Minus is always minus in an
+    expression (`8'-6"` is 7.5 ft). See
+    [ADR 0121](docs/decisions/0121-engineer-expressions-kept.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply

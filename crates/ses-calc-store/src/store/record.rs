@@ -122,6 +122,9 @@ pub(crate) struct CalcBody {
     ports: Vec<PortRead>,
     #[n(14)]
     issued_at: Option<i64>,
+    /// Expressions typed into number inputs: (input path, expression).
+    #[n(15)]
+    exprs: Option<Vec<(String, String)>>,
 }
 
 impl Record for CalcBody {
@@ -163,6 +166,7 @@ impl CalcBody {
                 })
                 .collect(),
             issued_at: rec.issued_at,
+            exprs: (!rec.exprs.is_empty()).then(|| rec.exprs.clone().into_iter().collect()),
         }
     }
 
@@ -189,6 +193,7 @@ impl CalcBody {
             method_version: self.method_version.map(MethodVersion::from),
             title: self.title,
             input: self.input.0,
+            exprs: self.exprs.unwrap_or_default().into_iter().collect(),
             result: self.result.0,
             author,
             created_at: self.created_at,

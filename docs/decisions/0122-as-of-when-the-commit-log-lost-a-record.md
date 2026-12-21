@@ -1,4 +1,4 @@
-# 0121 as_of when the commit log lost a record
+# 0122 as_of when the commit log lost a record
 
 Status: Accepted 2026-12-21
 

@@ -27,6 +27,9 @@ pub struct SaveRun {
     #[serde(default)]
     pub title: String,
     pub input: Value,
+    /// Expressions typed into number inputs, by input path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: std::collections::BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -46,6 +49,9 @@ pub struct RunDto {
     pub needs_upgrade: bool,
     pub title: String,
     pub input: Value,
+    /// Expressions typed into number inputs, by input path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: std::collections::BTreeMap<String, String>,
     /// What the server computed. Always the server's number, never the client's.
     pub result: Value,
     pub author: NodeRef,
@@ -93,6 +99,7 @@ impl From<ses_calc_store::dto::CalcNodeDto> for RunDto {
             needs_upgrade: n.needs_upgrade,
             title: n.title,
             input: n.input,
+            exprs: n.exprs,
             result: n.result,
             author: n.author,
             created_at: n.created_at,

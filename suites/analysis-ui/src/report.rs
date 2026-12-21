@@ -34,6 +34,9 @@ pub struct SheetDoc {
     pub warnings: Vec<String>,
     /// Inputs read from the project: path and where from.
     pub linked: Vec<(String, String)>,
+    /// Expressions the numbers were worked from, by path (printed under
+    /// each input).
+    pub exprs: std::collections::BTreeMap<String, String>,
 }
 
 impl SheetDoc {
@@ -56,6 +59,13 @@ impl SheetDoc {
             schema: Some(method.schema().unwrap_or_default()),
             input,
             views,
+            // The page's expressions, when it keeps them.
+            exprs: dioxus::prelude::try_consume_context::<ses_calc_ui::ExprStore>()
+                .map(|s| {
+                    use dioxus::prelude::*;
+                    s.exprs.peek().clone()
+                })
+                .unwrap_or_default(),
             governing: Vec::new(),
             passes: None,
             steps: Vec::new(),
@@ -135,7 +145,7 @@ impl SheetDoc {
         r.ratios(&self.governing);
         body(&mut r);
         if let Some(schema) = &self.schema {
-            r.inputs(schema, &self.input, &self.views);
+            r.inputs_with(schema, &self.input, &self.views, &self.exprs);
         } else {
             for v in &self.views {
                 r.figure(v);
@@ -177,7 +187,7 @@ impl SheetDoc {
         r.verdict(self.passes, &self.failing());
         r.ratios(&self.governing);
         if let Some(schema) = &self.schema {
-            r.inputs(schema, &self.input, &self.views);
+            r.inputs_with(schema, &self.input, &self.views, &self.exprs);
         }
         r.detailed_steps(&self.detail_work());
         r.notes("Notes", &self.warnings);

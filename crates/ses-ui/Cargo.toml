@@ -11,6 +11,7 @@ description = "Shared Dioxus pieces for the desktop shell and every suite's UI: 
 serde = { workspace = true }
 rust_decimal = { workspace = true }
 ses-ports = { workspace = true, features = ["client"] }
+ses-formula = { workspace = true }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "router", "document"] }
 serde_json = { workspace = true }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

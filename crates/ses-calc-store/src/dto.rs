@@ -122,6 +122,10 @@ pub struct SaveNode {
     #[serde(default)]
     pub title: String,
     pub input: Value,
+    /// Expressions typed into number inputs, by input path. The server
+    /// works them out into `input` before running (`ses_calc::exprs`).
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: ses_calc::exprs::Exprs,
 }
 
 /// One port as this calc last read it, and whether that is still current.
@@ -159,6 +163,9 @@ pub struct CalcNodeDto {
     pub needs_upgrade: bool,
     pub title: String,
     pub input: Value,
+    /// Expressions typed into number inputs, by input path.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub exprs: ses_calc::exprs::Exprs,
     /// What the server computed. Always the server's number.
     pub result: Value,
     #[serde(default)]

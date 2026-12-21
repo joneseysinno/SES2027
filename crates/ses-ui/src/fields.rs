@@ -5,6 +5,7 @@ mod checkbox;
 mod cite;
 mod engineer_input;
 mod engineer_output;
+mod entries;
 mod field;
 mod number_field;
 mod project_select;
@@ -14,7 +15,8 @@ mod usage;
 
 pub use checkbox::Checkbox;
 pub use cite::{Citation, InfoTable};
-pub use engineer_input::{Choice, EngineerInput, read_number};
+pub use engineer_input::{Choice, EngineerInput, NameValue, read_number, read_plain, read_with};
+pub use entries::{ChoiceEntry, NumberEntry, TextEntry};
 pub use engineer_output::EngineerOutput;
 pub use field::Field;
 pub use number_field::NumberField;

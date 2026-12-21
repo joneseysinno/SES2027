@@ -119,6 +119,14 @@ pub fn ResultsPage(
     children: Element,
 ) -> Element {
     let mut book = use_signal(|| false);
+    let exprs = try_use_context::<ses_calc_ui::ExprStore>();
+    let (invalid, first) = match exprs {
+        Some(x) if !(x.problems)().is_empty() => {
+            let all = (x.problems)();
+            (Some(ses_calc::exprs::summary(&all)), all.first().map(|p| p.path.clone()))
+        }
+        _ => (None, None),
+    };
     let switch = rsx! {
         div { class: "view-tabs",
             button { class: if !book() { "on" } else { "" }, onclick: move |_| book.set(false), "Results" }
@@ -142,13 +150,41 @@ pub fn ResultsPage(
             status,
             commands,
             notices,
-            if book() {
+            if let Some(why) = invalid {
+                // An input's expression cannot be worked: the sheet stops
+                // instead of showing results from an old value (aj,
+                // 2026-12-21).
+                div { class: "banner bad sheet-invalid",
+                    strong { "The sheet is not run. " }
+                    "{why}"
+                    if let Some(path) = first {
+                        button {
+                            class: "link",
+                            onclick: move |_| jump_to_input(&path),
+                            "Show the input"
+                        }
+                    }
+                }
+            } else if book() {
                 super::textbook::SheetTextbook { method, steps }
             } else {
                 {children}
             }
         }
     }
+}
+
+/// Scroll to and focus the input at `path` (`CalcForm` gives each input
+/// row an id from its path).
+fn jump_to_input(path: &str) {
+    let id = format!("cf{}", path.replace('/', "-"));
+    let js = format!(
+        "const r = document.getElementById({0}); if (r) {{ r.scrollIntoView({{block: 'center'}}); const b = r.querySelector('input'); if (b) b.focus(); }}",
+        serde_json::to_string(&id).unwrap_or_default()
+    );
+    spawn(async move {
+        let _ = document::eval(&js).await;
+    });
 }
 
 /// Three view buttons for the results header center.

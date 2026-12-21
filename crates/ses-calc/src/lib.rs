@@ -41,6 +41,7 @@ mod outcome;
 pub mod page;
 pub mod page_sheet;
 pub mod evaluate;
+pub mod exprs;
 mod port;
 mod registry;
 pub mod schema;

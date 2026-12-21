@@ -168,6 +168,19 @@ impl Report {
 
     /// Every input, by its form group, each group with its picture.
     pub fn inputs(&mut self, schema: &Schema, value: &Value, views: &[View]) -> &mut Self {
+        self.inputs_with(schema, value, views, &std::collections::BTreeMap::new())
+    }
+
+    /// [`Self::inputs`], with the expression each number was worked from
+    /// printed under it (`= L/2 + 3"`): the paper trail of how the engineer
+    /// got the number (EngineerInput plan, 2026-12-21).
+    pub fn inputs_with(
+        &mut self,
+        schema: &Schema,
+        value: &Value,
+        views: &[View],
+        exprs: &std::collections::BTreeMap<String, String>,
+    ) -> &mut Self {
         self.h2("Inputs");
         if schema.groups.is_empty() {
             // A method whose form is hand-built: list the stored input as it is.
@@ -188,11 +201,19 @@ impl Report {
             if !simple.is_empty() {
                 self.h.push_str(r#"<table class="kv"><tbody>"#);
                 for spec in simple {
+                    let worked = match exprs.get(&spec.path) {
+                        Some(e) => format!(
+                            r#"<br><span class="fx">= {}</span>"#,
+                            esc(&e.replace(" - ", " \u{2212} "))
+                        ),
+                        None => String::new(),
+                    };
                     let _ = write!(
                         self.h,
-                        "<tr><td>{}</td><td>{}</td></tr>",
+                        "<tr><td>{}</td><td>{}{}</td></tr>",
                         esc(&label_of(spec)),
-                        esc(&shown_value(spec, value.pointer(&spec.path)))
+                        esc(&shown_value(spec, value.pointer(&spec.path))),
+                        worked
                     );
                 }
                 self.h.push_str("</tbody></table>");
@@ -465,6 +486,25 @@ mod tests {
         assert_eq!(num(18050.0), "18,050");
         assert_eq!(num(0.3636), "0.364");
         assert_eq!(num(-12.5), "−12.5");
+    }
+
+    #[test]
+    fn printed_inputs_show_the_expression_under_the_number() {
+        use ses_calc::schema::{Group, InputSpec};
+        use ses_calc::units::Dim;
+        let schema = Schema {
+            groups: vec![Group::new("g", "Opening")],
+            inputs: vec![InputSpec::new("/opening_ft", "Opening", "g", Kind::number(Dim::Length, "ft"))],
+            ..Schema::default()
+        };
+        let value = serde_json::json!({"opening_ft": 7.5});
+        let exprs: std::collections::BTreeMap<String, String> =
+            [("/opening_ft".to_string(), "8' - 6\"".to_string())].into_iter().collect();
+        let mut r = Report::new("Calculation", &Meta::default());
+        r.inputs_with(&schema, &value, &[], &exprs);
+        let html = r.finish();
+        assert!(html.contains("class=\"fx\""), "{html}");
+        assert!(html.contains("8&#39; \u{2212} 6") || html.contains("8' \u{2212} 6"), "{html}");
     }
 }
 

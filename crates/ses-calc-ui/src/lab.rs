@@ -1,0 +1,312 @@
+//! A page to try the sheet components on as they are built (aj,
+//! 2026-12-21). The desktop mounts it at `/dev/components`, linked under
+//! Administration in debug builds.
+//!
+//! The left page is a small sample sheet drawn by the real [`CalcForm`]
+//! from a hand-made schema, inside a real [`ExprStore`], so expressions,
+//! names, Tab, the solver bubble and "invalid stops the sheet" behave
+//! exactly as on a calculator page (nothing is saved). The right page
+//! shows its results, or the "not run" banner, and what the sheet would
+//! store. Below the sheet, every input state stands on its own, plus the
+//! plain entries.
+
+use dioxus::prelude::*;
+use serde_json::{Value, json};
+use ses_calc::schema::{Group, InputSpec, Kind, Schema};
+use ses_calc::units::Dim;
+use ses_ui::{
+    Banner, Choice, ChoiceEntry, EngineerInput, EngineerOutput, KeyValue, NameValue, NumberEntry,
+    Page, Pod, Row, TextEntry, Tone, format_number,
+};
+
+use crate::{CalcForm, use_expr_store};
+
+/// The sample sheet: a simple beam with named numbers.
+pub fn sample_schema() -> Schema {
+    let n = |path: &str, label: &str, group: &str, dim: Dim, unit: &str| {
+        InputSpec::new(path, label, group, Kind::number(dim, unit))
+    };
+    Schema {
+        groups: vec![
+            Group::new("geom", "Geometry"),
+            Group::new("loads", "Loads"),
+            Group::new("member", "Member"),
+        ],
+        inputs: vec![
+            n("/span_ft", "Span", "geom", Dim::Length, "ft")
+                .symbol("L")
+                .help("Clear span. Try 8' 6\", 8'6\", 8'-6\" (that one is 7.5 ft: minus is minus), or 102 in."),
+            n("/bearing_in", "Bearing length", "geom", Dim::Length, "in")
+                .help("Try L/20 (follows the span), or 3 1/2\"."),
+            n("/trib_ft", "Tributary width", "geom", Dim::Length, "ft")
+                .symbol("trib")
+                .help("Try 12'/2 + 1'."),
+            n("/dead_psf", "Dead load", "loads", Dim::Pressure, "psf").symbol("D"),
+            n("/live_psf", "Live load", "loads", Dim::Pressure, "psf")
+                .symbol("Lr")
+                .help("Try 0.7*30 psf, or a name that does not exist (Lspan) to see the sheet stop."),
+            n("/w_plf", "Line load", "loads", Dim::LineLoad, "plf")
+                .symbol("w")
+                .help("Try (D + Lr)*trib: pressure times width is plf."),
+            InputSpec::new(
+                "/species",
+                "Species",
+                "member",
+                Kind::choice(&[("df", "Douglas Fir-Larch"), ("hf", "Hem-Fir"), ("spf", "Spruce-Pine-Fir")]),
+            )
+            .help("A choice: a ChoiceEntry, no parser."),
+            n("/plies", "Plies", "member", Dim::Ratio, "").help("A count. Try 3."),
+            InputSpec::new("/note", "Note", "member", Kind::Text { multiline: false })
+                .help("Text: a TextEntry, no parser."),
+        ],
+        ..Schema::default()
+    }
+}
+
+/// The sample sheet's first input.
+pub fn sample_input() -> Value {
+    json!({
+        "span_ft": 12.0,
+        "bearing_in": 3.5,
+        "trib_ft": 7.0,
+        "dead_psf": 15.0,
+        "live_psf": 40.0,
+        "w_plf": 385.0,
+        "species": "df",
+        "plies": 2.0,
+        "note": "",
+    })
+}
+
+fn num(v: &Value, path: &str) -> f64 {
+    v.pointer(path).and_then(Value::as_f64).unwrap_or(0.0)
+}
+
+#[component]
+pub fn ComponentLab() -> Element {
+    let store = use_expr_store();
+    let schema = use_hook(sample_schema);
+    let mut input = use_signal(sample_input);
+
+    // Standalone states.
+    let mut plain = use_signal(|| Some(12.5_f64));
+    let mut optional = use_signal(|| None::<f64>);
+    let mut count = use_signal(|| Some(4.0_f64));
+    let mut slope = use_signal(|| Some(6.0_f64));
+    let mut kept = use_signal(|| Some(6.0_f64));
+    let mut kept_expr = use_signal(|| Some("L/2".to_string()));
+    let mut broken_expr = use_signal(|| Some("Lspan/2".to_string()));
+    let mut cell = use_signal(|| Some(3.0_f64));
+    let mut text = use_signal(|| "Garage header B-2".to_string());
+    let mut choice = use_signal(|| "C".to_string());
+    let mut money = use_signal(|| Some(1250.0_f64));
+    let mut pages = use_signal(|| Some(12.0_f64));
+    let names = vec![NameValue { name: "L".into(), label: "Span".into(), value: 12.0, unit: "ft".into() }];
+
+    let now = input();
+    let exprs = (store.exprs)();
+    let problems = (store.problems)();
+    let w = num(&now, "/w_plf");
+    let l = num(&now, "/span_ft");
+    let stored: Vec<(String, String)> = schema
+        .inputs
+        .iter()
+        .map(|s| {
+            let v = now.pointer(&s.path).cloned().unwrap_or(Value::Null);
+            let shown = match (&v, exprs.get(&s.path)) {
+                (Value::Number(n), Some(e)) => format!("{}   = {e}", format_number(n.as_f64().unwrap_or(0.0))),
+                (Value::Number(n), None) => format_number(n.as_f64().unwrap_or(0.0)),
+                (Value::String(t), _) => format!("\"{t}\""),
+                (other, _) => other.to_string(),
+            };
+            (s.label.clone(), shown)
+        })
+        .collect();
+
+    // The desktop's admin layout gives the stage; the two pages sit in it.
+    rsx! {
+            Page {
+                title: "Component lab",
+                subtitle: "Try the sheet components as they are built. Nothing here is saved.",
+                notices: rsx! {
+                    Banner {
+                        tone: Tone::Info,
+                        message: "Type an expression and leave the box: it is kept (ƒ). Click back in to see it. Tab completes a name. Esc puts the stored value back.",
+                    }
+                },
+                CalcForm {
+                    schema: schema.clone(),
+                    value: now.clone(),
+                    on_edit: move |(path, v): (String, Value)| {
+                        let mut next = input.peek().clone();
+                        if let Some(slot) = next.pointer_mut(&path) {
+                            *slot = v;
+                            input.set(next);
+                        }
+                    },
+                }
+                Row {
+                    Pod { title: "Every input state", note: "Each EngineerInput on its own.",
+                        EngineerInput {
+                            label: "Plain number with units",
+                            unit: "ft",
+                            value: plain(),
+                            summary: "Try 25', 300 in, 10ft+6in, 8' 6\".",
+                            on_value: move |v| plain.set(v),
+                        }
+                        EngineerInput {
+                            label: "Optional",
+                            unit: "psf",
+                            value: optional(),
+                            optional: true,
+                            placeholder: "default",
+                            summary: "Clear it to go back to the default.",
+                            on_value: move |v| optional.set(v),
+                        }
+                        EngineerInput {
+                            label: "Whole number",
+                            value: count(),
+                            integer: true,
+                            summary: "2.5 is refused, not rounded to 0.",
+                            on_value: move |v| count.set(v),
+                        }
+                        EngineerInput {
+                            label: "Roof slope",
+                            unit: ses_ui::SLOPE_UNIT,
+                            value: slope(),
+                            summary: "Try 6:12, 3:4, 6, or 26.57deg.",
+                            on_value: move |v| slope.set(v),
+                        }
+                        EngineerInput {
+                            label: "Kept expression (L = 12 ft)",
+                            unit: "ft",
+                            value: kept(),
+                            expr: kept_expr(),
+                            names: names.clone(),
+                            summary: "Stored as L/2. Open the info part for the Worked block.",
+                            on_value: move |v| kept.set(v),
+                            on_expr: move |e| kept_expr.set(e),
+                        }
+                        EngineerInput {
+                            label: "Invalid expression",
+                            unit: "ft",
+                            value: None,
+                            expr: broken_expr(),
+                            names: names.clone(),
+                            invalid: broken_expr().filter(|e| e.contains("Lspan")).map(|_| "no value for Lspan".to_string()),
+                            summary: "How an input the sheet cannot work looks. Type L/2 to fix it.",
+                            on_value: move |_| {},
+                            on_expr: move |e| broken_expr.set(e),
+                        }
+                        EngineerInput {
+                            label: "Linked (locked)",
+                            unit: "psf",
+                            value: Some(30.0),
+                            locked: Some("Read from the project criteria: ground snow load.".to_string()),
+                            on_value: move |_| {},
+                        }
+                        table { class: "cf-table",
+                            tr { th { "Table cell (compact)" } }
+                            tr {
+                                td {
+                                    EngineerInput {
+                                        compact: true,
+                                        unit: "in",
+                                        value: cell(),
+                                        on_value: move |v| cell.set(v),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Pod { title: "Plain entries", note: "Not engineering numbers: no parser.",
+                        TextEntry {
+                            label: "TextEntry",
+                            text: text(),
+                            on_text: move |t| text.set(t),
+                        }
+                        ChoiceEntry {
+                            label: "ChoiceEntry",
+                            choice: choice(),
+                            choices: vec![
+                                Choice::new("B", "B").about("Urban, suburban and wooded terrain."),
+                                Choice::new("C", "C").about("Open terrain with scattered obstructions."),
+                                Choice::new("D", "D").about("Flat, unobstructed areas and water."),
+                            ],
+                            summary: "What each option means is in the info part.",
+                            on_choice: move |c| choice.set(c),
+                        }
+                        NumberEntry {
+                            label: "NumberEntry (money)",
+                            unit: "$",
+                            value: money(),
+                            summary: "Try $1,250.50. 2+3 and 12 ft are refused: no math here.",
+                            on_value: move |v| money.set(v),
+                        }
+                        NumberEntry {
+                            label: "NumberEntry (pages)",
+                            value: pages(),
+                            integer: true,
+                            on_value: move |v| pages.set(v),
+                        }
+                        KeyValue {
+                            rows: vec![
+                                ("Text".into(), text()),
+                                ("Choice".into(), choice()),
+                                ("Money".into(), money().map(format_number).unwrap_or("—".into())),
+                                ("Pages".into(), pages().map(format_number).unwrap_or("—".into())),
+                            ],
+                        }
+                    }
+                }
+            }
+            Page {
+                title: "Results",
+                subtitle: "From the sample sheet",
+                if !problems.is_empty() {
+                    div { class: "banner bad sheet-invalid",
+                        strong { "The sheet is not run. " }
+                        "{ses_calc::exprs::summary(&problems)}"
+                    }
+                } else {
+                    Pod { title: "Simple span",
+                        EngineerOutput {
+                            label: "Maximum moment, M = w L² / 8",
+                            unit: "lb-ft",
+                            value: w * l * l / 8.0,
+                        }
+                        EngineerOutput {
+                            label: "End reaction, R = w L / 2",
+                            unit: "lb",
+                            value: w * l / 2.0,
+                        }
+                    }
+                }
+                Pod { title: "What the sheet stores", note: "Numbers, and the expression each was worked from.",
+                    KeyValue { rows: stored }
+                }
+            }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sample_sheet_works_its_expressions() {
+        let s = sample_schema();
+        let mut input = sample_input();
+        let exprs: ses_calc::exprs::Exprs = [
+            ("/bearing_in".to_string(), "L/20".to_string()),
+            ("/w_plf".to_string(), "(D + Lr)*trib".to_string()),
+        ]
+        .into_iter()
+        .collect();
+        ses_calc::exprs::apply(&s, &mut input, &exprs).unwrap();
+        assert!((num(&input, "/bearing_in") - 7.2).abs() < 1e-9);
+        assert!((num(&input, "/w_plf") - 385.0).abs() < 1e-9);
+        let bad: ses_calc::exprs::Exprs = [("/live_psf".to_string(), "Lspan".to_string())].into_iter().collect();
+        assert!(ses_calc::exprs::apply(&s, &mut input, &bad).is_err());
+    }
+}

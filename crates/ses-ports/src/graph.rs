@@ -277,7 +277,7 @@ pub trait Graph: Send + Sync {
     /// Like [`Graph::pinned`], at the commit that wrote the history copy
     /// `at` (from [`Graph::history_claims`]). When the ledger has lost that
     /// commit record, the view is the same save rebuilt from claim stamps
-    /// (ADR 0121).
+    /// (ADR 0122).
     fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
         let _ = at;
         Err(GraphError::Storage(

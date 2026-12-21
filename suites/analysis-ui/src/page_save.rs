@@ -5,8 +5,11 @@
 //! saves on its own after a quiet moment, at once on page focus-out
 //! ([`PageSave::commit`]), and keeps going when you leave the page.
 
+use std::collections::BTreeMap;
+
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use ses_calc_ui::ExprStore;
 use serde_json::Value;
 use ses_ports::NodeRef;
 use ses_ports::client::ApiClient;
@@ -19,12 +22,15 @@ use suite_analysis::dto::{NewRun, RunDto, SaveRun};
 use super::tree::{AnalysisTreeTick, bump_analysis_tree};
 use super::{calculator_path, engineering_path, run_path};
 
-/// What a saved run stores from the page: its title and inputs. The server
-/// computes the result.
+/// What a saved run stores from the page: its title, inputs, and the
+/// expressions typed into its number inputs (by path). The server works
+/// the expressions in and computes the result.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct RunDraft {
     pub title: String,
     pub input: Value,
+    #[serde(default)]
+    pub exprs: BTreeMap<String, String>,
 }
 
 impl From<RunDto> for RunDraft {
@@ -32,6 +38,7 @@ impl From<RunDto> for RunDraft {
         Self {
             title: r.title,
             input: r.input,
+            exprs: r.exprs,
         }
     }
 }
@@ -56,6 +63,7 @@ fn run_spec(id: String) -> DocSpec<RunDraft> {
                 let body = SaveRun {
                     title: draft.title,
                     input: draft.input,
+                    exprs: draft.exprs,
                 };
                 // Refused (409) if someone else saved the run first; the
                 // store then reloads and merges.
@@ -86,6 +94,10 @@ pub struct PageSave {
     /// Linked inputs and the address of their "used by" graph tree (the
     /// project value they read, and every other sheet reading it).
     pub uses: Signal<Vec<(String, String)>>,
+    /// The page's expressions and the ones that cannot be worked. While
+    /// any is invalid nothing is saved and the results give way to a
+    /// banner naming them (aj, 2026-12-21).
+    pub exprs: ExprStore,
     pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
@@ -111,21 +123,31 @@ impl PageSave {
         let mut live = self.live;
         if *live.peek() == input {
             if let (Some(doc), Some(input)) = (self.doc, input.as_ref()) {
-                // The title alone may have changed.
+                // The title or an expression alone may have changed.
                 let title = self.title.peek().clone();
-                if doc.peek().map(|d| d.title != title).unwrap_or(false) {
+                let exprs = self.exprs.exprs.peek().clone();
+                if doc.peek().map(|d| d.title != title || d.exprs != exprs).unwrap_or(false)
+                    && self.exprs.problems.peek().is_empty()
+                {
                     doc.set(RunDraft {
                         title,
                         input: input.clone(),
+                        exprs,
                     });
                 }
             }
             return;
         }
         live.set(input.clone());
+        // An expression that cannot be worked stops the sheet: nothing is
+        // saved until it is fixed.
+        if !self.exprs.problems.peek().is_empty() {
+            return;
+        }
         if let (Some(doc), Some(input)) = (self.doc, input) {
             let title = self.title.peek().clone();
-            doc.set(RunDraft { title, input });
+            let exprs = self.exprs.exprs.peek().clone();
+            doc.set(RunDraft { title, input, exprs });
         }
     }
 
@@ -177,15 +199,21 @@ impl PageSave {
                     doc.set(RunDraft {
                         title: d.title,
                         input,
+                        exprs: d.exprs,
                     });
                 }
                 // Send now rather than after the quiet time: the page is gone.
                 doc.flush();
             });
         }
+        let mut exprs = self.exprs.exprs;
         use_effect(use_reactive!(|doc| {
             let Some(doc) = doc else { return };
             let Some(draft) = doc.get() else { return };
+            // Expressions follow the document too (another save, a restore).
+            if *exprs.peek() != draft.exprs {
+                exprs.set(draft.exprs.clone());
+            }
             let Some(theirs) = normalize::<T>(&draft.input) else {
                 return;
             };
@@ -348,7 +376,8 @@ impl PageSave {
         title_sig.set(title.clone());
         live.set(Some(input.clone()));
         if let Some(doc) = self.doc {
-            doc.set(RunDraft { title, input });
+            let exprs = doc.peek().map(|d| d.exprs).unwrap_or_default();
+            doc.set(RunDraft { title, input, exprs });
         }
     }
 }
@@ -370,6 +399,7 @@ pub fn use_page_save(
     let linked = use_signal(Vec::<(String, String)>::new);
     let uses = use_signal(Vec::<(String, String)>::new);
     let mut seeded_key = use_signal(|| None::<Option<String>>);
+    let mut exprs = ses_calc_ui::use_expr_store();
 
     let seed_id = seed.map(|r| r.id.to_string());
     if *seeded_key.peek() != Some(seed_id.clone()) {
@@ -377,11 +407,14 @@ pub fn use_page_save(
             title.set(run.title.clone());
             run_id.set(seed_id.clone());
             live.set(Some(run.input.clone()));
+            exprs.exprs.set(run.exprs.clone());
         } else {
             title.set(default_title.to_string());
             run_id.set(None);
             live.set(None);
+            exprs.exprs.set(BTreeMap::new());
         }
+        exprs.problems.set(Vec::new());
         seeded_key.set(Some(seed_id.clone()));
     }
 
@@ -389,6 +422,20 @@ pub fn use_page_save(
         let id = seed_id.clone().unwrap_or_default();
         move || run_spec(id)
     });
+
+    // An expression typed (or fixed) may not move any number: hand the
+    // expressions over on their own.
+    use_effect(use_reactive!(|doc| {
+        let Some(doc) = doc else { return };
+        let now = (exprs.exprs)();
+        let bad = !(exprs.problems)().is_empty();
+        let Some(d) = doc.peek() else { return };
+        if bad || d.exprs == now {
+            return;
+        }
+        let input = live.peek().clone().unwrap_or(d.input.clone());
+        doc.set(RunDraft { title: d.title, input, exprs: now });
+    }));
 
     // Refresh the engineering tree after each save (the title may have changed).
     let mut last_state = use_signal(|| None::<SaveState>);
@@ -409,6 +456,7 @@ pub fn use_page_save(
         live,
         linked,
         uses,
+        exprs,
         doc,
         calculator,
         api,

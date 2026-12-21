@@ -32,6 +32,7 @@ pub fn Shell() -> Element {
     }
     if cfg!(debug_assertions) {
         admin.push(NavItem::new("UI gallery", "/dev/ui"));
+        admin.push(NavItem::new("Component lab", "/dev/components"));
     }
     groups.push(("Administration".to_string(), admin));
 

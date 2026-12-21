@@ -1036,7 +1036,7 @@ fn as_of_still_reads_when_the_commit_log_lost_the_record() {
     // Production ledger, 2026-12-21: `commits.bin` kept only sessions 57–58
     // after the older WALs had already been retired, so `cut_for_revision`
     // failed and the criteria page returned 500. `as_of` rebuilds a ceiling
-    // from later claims of the same save (ADR 0121).
+    // from later claims of the same save (ADR 0122).
     let dir = tempfile::tempdir().unwrap();
     let hub;
     let part;

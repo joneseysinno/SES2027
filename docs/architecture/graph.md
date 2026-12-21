@@ -31,7 +31,7 @@ crate that touches storage; how it maps onto the ledger is in
   `graph.history(&node)` returns every payload since the last delete.
   `graph.history_claims(&node)` also names the engine session and revision
   of each copy, so a restore can read surfaces and blocks as of that commit
-  (`as_of`; [ADR 0121](../decisions/0121-as-of-when-the-commit-log-lost-a-record.md)
+  (`as_of`; [ADR 0122](../decisions/0122-as-of-when-the-commit-log-lost-a-record.md)
   when the commit log has lost the record).
 * **Edge**: a named relationship with *roles*, e.g. kind
   `criteria.supersedes` with roles `newer` and `older`. An edge may join more

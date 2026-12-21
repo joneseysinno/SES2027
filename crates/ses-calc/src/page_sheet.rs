@@ -66,6 +66,7 @@ pub fn fmt_num(x: f64) -> String {
 fn map_names(e: &Expr, f: &dyn Fn(&str) -> Expr) -> Expr {
     match e {
         Expr::Num(n) => Expr::Num(*n),
+        Expr::Qty(n, u) => Expr::Qty(*n, u),
         Expr::Var(v) if v == "pi" => Expr::Var(v.clone()),
         Expr::Var(v) => f(v),
         Expr::Neg(a) => Expr::Neg(Box::new(map_names(a, f))),

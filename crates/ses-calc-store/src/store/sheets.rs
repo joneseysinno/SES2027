@@ -781,6 +781,7 @@ impl CalcStore {
                         p,
                         id,
                         SaveNode {
+                            exprs: rec.exprs.clone(),
                             title,
                             input: rec.input.clone(),
                         },
