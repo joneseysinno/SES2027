@@ -343,6 +343,7 @@ fn recompute(doc: Doc<RunDraft>, id: String) {
         let body = SaveRun {
             title: draft.title.clone(),
             input: draft.input.clone(),
+            exprs: draft.exprs.clone(),
         };
         async move { Ok(stored(client::update_run_at(&api, &id, rev, &body).await?)) }
     });

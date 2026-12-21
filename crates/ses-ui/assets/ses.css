@@ -571,6 +571,12 @@ textarea.eng-box { min-height: 90px; width: 100%; max-width: none; }
 .eng-box.locked { background: var(--neutral-bg); color: var(--muted); cursor: not-allowed; }
 .eng-link { font-style: normal; font-size: 11px; color: var(--info-text); background: var(--info-bg); border-radius: 999px; padding: 0 6px; }
 .eng-why { margin-top: 4px; font-size: 12px; color: var(--bad); }
+.eng-fx { font-style: italic; font-size: 12px; font-weight: 700; color: var(--info-text); cursor: help; }
+.eng-invalid { font-style: normal; font-size: 11px; font-weight: 800; color: #fff; background: var(--bad); border-radius: 999px; width: 16px; height: 16px; display: inline-flex; align-items: center; justify-content: center; }
+.eng-box.invalid { border-width: 2px; box-shadow: 0 0 0 2px var(--bad-bg); }
+.eng-worked .eng-eq { font-family: "Cambria Math", Cambria, serif; font-variant-numeric: tabular-nums; margin: 0; }
+.eng-worked .eng-eq.ans { font-weight: 700; }
+.eng-worked .eng-uses { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
 .eng-locked { margin: 0 0 6px; color: var(--info-text); }
 .eng-cell { display: block; }
 .eng-cell .eng-slot { display: flex; width: 100%; }

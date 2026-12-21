@@ -15,6 +15,14 @@ inch without rounding. Why: [ADR 0023](../decisions/0023-exact-lengths-and-units
 | Same or not | `Tolerance::same(a, b)`; presets by kind of work, set by the user |
 | Roof pitch | `Slope::parse("6:12")`, kept as a reduced ratio |
 
+Engineering inputs (`EngineerInput`) read with `ses_formula::units::read`
+instead: there **minus is always minus**, and feet and inches join by
+sitting side by side (`8' 6"` = 8.5 ft, `8'-6"` = 7.5 ft). The typed
+expression is kept on the run and worked by `ses_calc::exprs::apply`
+([ADR 0121](../decisions/0121-engineer-expressions-kept.md)). The drafting
+reader above still takes `3'-4"` as 3 ft 4 in; moving it to the same rule
+needs a migration of stored drafting text.
+
 Rules:
 
 * Never store a length as `f64` inches or feet in new code. Convert at the

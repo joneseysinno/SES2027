@@ -81,6 +81,7 @@ impl AnalysisService {
         let body = SaveNode {
             title: save.title,
             input: save.input,
+            exprs: save.exprs,
         };
         self.calcs.save(p, run, body, expect).map(RunDto::from)
     }

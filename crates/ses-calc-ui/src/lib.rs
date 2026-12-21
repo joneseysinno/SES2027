@@ -5,8 +5,10 @@
 //! suite UI that shows a calculator depends on this instead of drawing its
 //! own inputs.
 
+mod exprs;
 mod form;
 mod sketch_view;
 
+pub use exprs::{ExprStore, name_values, use_expr_store};
 pub use form::CalcForm;
 pub use sketch_view::SketchView;

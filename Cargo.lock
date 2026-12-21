@@ -5517,6 +5517,7 @@ dependencies = [
  "dioxus",
  "serde_json",
  "ses-calc",
+ "ses-formula",
  "ses-report",
  "ses-ui",
 ]
@@ -5846,6 +5847,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "ses-formula",
  "ses-ports",
  "tokio",
 ]

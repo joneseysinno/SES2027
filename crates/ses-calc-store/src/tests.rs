@@ -244,6 +244,7 @@ fn new(input: Value) -> NewNode {
 
 fn save(input: Value) -> SaveNode {
     SaveNode {
+        exprs: Default::default(),
         title: "t".into(),
         input,
     }
@@ -746,6 +747,7 @@ fn only_the_linked_value_moving_makes_the_calc_stale() {
             &eng,
             calc.id,
             SaveNode {
+                exprs: Default::default(),
                 title: String::new(),
                 input: json!({ "mat": { "fc": 1.0 }, "load": 2.0 }),
             },
@@ -977,6 +979,7 @@ fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
             &eng,
             source.id,
             SaveNode {
+                exprs: Default::default(),
                 title: "Roof".into(),
                 input: json!({ "reaction": 20.0 }),
             },
@@ -991,6 +994,7 @@ fn a_named_diaphragm_is_read_and_the_wall_goes_stale_when_it_changes() {
             &eng,
             wall.id,
             SaveNode {
+                exprs: Default::default(),
                 title: "Wall".into(),
                 input: json!({
                     "load_source": "diaphragm",
@@ -2034,4 +2038,90 @@ fn a_calc_opens_into_its_page_in_the_node_editor() {
     // Someone outside the project sees nothing.
     let other = w.person(&[Role::Engineer]);
     assert!(store.page(&other, calc.id).is_err());
+}
+
+// --- expressions typed into number inputs (ADR 0121) -----------------------
+
+/// `half = what was typed`; the span is named `L`.
+struct HalfSpan;
+
+impl Method for HalfSpan {
+    fn id(&self) -> &'static str {
+        "test.span"
+    }
+    fn version(&self) -> MethodVersion {
+        MethodVersion::new(1, 0, 0)
+    }
+    fn name(&self) -> &'static str {
+        "Span"
+    }
+    fn description(&self) -> &'static str {
+        "half of a span"
+    }
+    fn blank(&self) -> Value {
+        json!({ "span_ft": 10.0, "half_ft": 0.0 })
+    }
+    fn schema(&self) -> Option<ses_calc::Schema> {
+        use ses_calc::schema::{Group, InputSpec, Kind};
+        use ses_calc::units::Dim;
+        let mut span = InputSpec::new("/span_ft", "Span", "g", Kind::number(Dim::Length, "ft"));
+        span.symbol = Some("L".into());
+        Some(ses_calc::Schema {
+            groups: vec![Group::new("g", "Span")],
+            inputs: vec![span, InputSpec::new("/half_ft", "Half", "g", Kind::number(Dim::Length, "ft"))],
+            ..ses_calc::Schema::default()
+        })
+    }
+    fn evaluate(&self, inputs: Inputs<'_>) -> Result<Outcome, CalcError> {
+        let half = inputs.value.pointer("/half_ft").and_then(Value::as_f64).unwrap_or(0.0);
+        Ok(Outcome::new(json!({ "half": half })))
+    }
+}
+
+#[test]
+fn a_saved_expression_is_worked_kept_and_an_invalid_one_refused() {
+    let w = World::new();
+    let store = CalcStore::new(w.graph.clone(), Arc::new(Registry::new().with(HalfSpan)), w.feed.clone());
+    let eng = w.person(&[Role::Engineer]);
+    let project = w.project(&[&eng]);
+    let calc = store
+        .create(
+            &eng,
+            project,
+            NewNode { method: "test.span".into(), title: String::new(), input: None, links: None },
+        )
+        .unwrap();
+
+    // The server works the expression in: the method reads the number.
+    let exprs: std::collections::BTreeMap<String, String> =
+        [("/half_ft".to_string(), "L/2 + 6\"".to_string())].into_iter().collect();
+    let saved = store
+        .save(
+            &eng,
+            calc.id,
+            SaveNode { title: "t".into(), input: json!({ "span_ft": 10.0, "half_ft": 0.0 }), exprs: exprs.clone() },
+            ExpectVersion::default(),
+        )
+        .unwrap();
+    assert!((saved.input["half_ft"].as_f64().unwrap() - 5.5).abs() < 1e-9);
+    assert!((saved.result["half"].as_f64().unwrap() - 5.5).abs() < 1e-9);
+    assert_eq!(saved.exprs, exprs);
+    // Kept through a reload.
+    assert_eq!(store.get(&eng, calc.id).unwrap().exprs, exprs);
+
+    // A name the sheet does not have stops the save; the run keeps its
+    // last good state.
+    let bad: std::collections::BTreeMap<String, String> =
+        [("/half_ft".to_string(), "Lspan/2".to_string())].into_iter().collect();
+    let refused = store.save(
+        &eng,
+        calc.id,
+        SaveNode { title: "t".into(), input: json!({ "span_ft": 10.0, "half_ft": 5.5 }), exprs: bad },
+        ExpectVersion::default(),
+    );
+    match refused {
+        Err(SesError::Invalid(why)) => assert!(why.contains("Half"), "{why}"),
+        other => panic!("expected Invalid, got {other:?}"),
+    }
+    assert_eq!(store.get(&eng, calc.id).unwrap().exprs, exprs);
 }

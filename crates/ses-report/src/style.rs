@@ -34,6 +34,7 @@ td.ng{color:#a11818;font-weight:700;white-space:nowrap}
 td.r,th.r{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 tr.gov td{font-weight:700}
 table.kv td:first-child{width:34%;color:#333}
+table.kv .fx{font-size:90%;color:#555;font-style:italic}
 .step{border:1px solid #bbb;border-radius:3px;margin:6px 0;padding:6px 8px;break-inside:avoid}
 .step h3{font-size:11.5px;margin:0 0 3px}
 .step h3 .num{color:#444;margin-right:6px}

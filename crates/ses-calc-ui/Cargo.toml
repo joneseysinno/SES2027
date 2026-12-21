@@ -9,6 +9,7 @@ description = "Calculator input screens generated from a method's description: f
 
 [dependencies]
 ses-calc = { workspace = true }
+ses-formula = { workspace = true }
 ses-ui = { workspace = true }
 ses-report = { workspace = true }
 serde_json = { workspace = true }

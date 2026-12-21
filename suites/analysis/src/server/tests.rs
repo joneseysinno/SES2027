@@ -354,6 +354,7 @@ fn update_rewrites_the_same_run_in_place() {
             SaveRun {
                 title: "Pad A wider".into(),
                 input: wider,
+                exprs: Default::default(),
             },
         )
         .unwrap();
@@ -385,6 +386,7 @@ fn only_engineers_on_the_project_may_update_or_delete() {
     let body = SaveRun {
         title: "x".into(),
         input: pad_input(),
+        exprs: Default::default(),
     };
 
     assert!(matches!(
@@ -463,6 +465,7 @@ fn update_snapshots_the_prior_save_into_history() {
             SaveRun {
                 title: "Pad A wider".into(),
                 input: wider,
+                exprs: Default::default(),
             },
         )
         .unwrap();
@@ -481,6 +484,7 @@ fn update_snapshots_the_prior_save_into_history() {
             SaveRun {
                 title: again.title.clone(),
                 input: again.input.clone(),
+                exprs: Default::default(),
             },
         )
         .unwrap();
@@ -503,7 +507,7 @@ fn quick_saves_share_one_history_row() {
         let mut input = pad_input();
         input["pad_length_ft"] = json!(len);
         w.svc
-            .update_run(&eng, run.id, SaveRun { title: "Pad A".into(), input })
+            .update_run(&eng, run.id, SaveRun { title: "Pad A".into(), input, exprs: Default::default() })
             .unwrap();
     }
     // Three auto-saves in one sitting: one snapshot of where the session began.
@@ -635,7 +639,7 @@ fn a_run_saved_from_a_stale_copy_is_refused() {
     let save = |len: f64| {
         let mut input = pad_input();
         input["pad_length_ft"] = json!(len);
-        SaveRun { title: "Pad A".into(), input }
+        SaveRun { title: "Pad A".into(), input, exprs: Default::default() }
     };
     let first = w.svc.update_run_at(&eng, run.id, save(7.0), at(1)).unwrap();
     assert_eq!(first.revision, 2);
