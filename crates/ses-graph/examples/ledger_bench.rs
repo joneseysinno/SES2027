@@ -170,6 +170,16 @@ fn main() {
     let t = Instant::now();
     assert_eq!(g.edges_at(&person, Some("a.one")).unwrap().len(), 500);
     println!("edges_at hub, 1 of 4 kinds {} (2000+300 edges)", per(t.elapsed(), 1));
+    let t = Instant::now();
+    for _ in 0..100 {
+        assert_eq!(g.edges_at(&person, Some("a.one")).unwrap().len(), 500);
+    }
+    println!("  same, warm                 {} (x100)", per(t.elapsed(), 100));
+    let t = Instant::now();
+    for _ in 0..100 {
+        g.commits_after(None).unwrap();
+    }
+    println!("commits_after(now)         {} (x100)", per(t.elapsed(), 100));
 
     // A small space in a big ledger: list should cost the space, not the ledger.
     let t = Instant::now();

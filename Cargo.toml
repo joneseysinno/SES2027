@@ -152,12 +152,12 @@ suite-draft-ui = { path = "suites/draft-ui" }
 suite-library = { path = "suites/library", default-features = false }
 suite-library-ui = { path = "suites/library-ui" }
 
-# Storage: infinite-db 0.5 (claim ledger). ses-graph is the only crate that
-# calls it. Pinned exactly: SES is the test bed for the 0.5 line, and every
+# Storage: infinite-db 0.6 (claim ledger). ses-graph is the only crate that
+# calls it. Pinned exactly: SES is the test bed for infinite-db, and every
 # bump is a deliberate step recorded in docs/infinite-db/feedback.md.
-infinite-db = { version = "=0.5.1", default-features = false, features = ["embedded"] }
+infinite-db = { version = "=0.6.0", default-features = false, features = ["embedded"] }
 # Lenses over the ledger (higraph, place forest). Only ses-graph uses it.
-infinite-db-reader = { version = "=0.1.1", features = ["higraph"] }
+infinite-db-reader = { version = "=0.2.0", features = ["higraph"] }
 
 # Shared
 # Vector maths for the drafting window (f64 on the CPU, f32 for the GPU).

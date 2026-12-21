@@ -4,17 +4,15 @@
 //! every end stays inside them (`EndScopeSource`), at a sealed cut. Nest and
 //! membership kinds are named to the reader's profile as SES's own kinds,
 //! each membership with its region. SES writes a relationship subject first
-//! (first end = tail), whatever it means, so each nest or membership claim
-//! is turned to container-tail, part-head by the spec's roles before the
-//! reader sees it (see `reoriented`, feedback R-11). The reader then does
+//! (first end = tail), whatever it means, so the profile names, per kind,
+//! which role is the container and which the part, and the reader orients
+//! by those (reader 0.2.0, feedback R-11). The reader then does
 //! the structural work: parents and their conflicts, cycles, enclosure
 //! through nesting and membership, regions. Nothing is written back.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use infinite_db::claim::Endpoint as ClaimEnd;
-use infinite_db::kind::{Directionality, Polarity, Role};
-use infinite_db::tags::TagSet;
+use infinite_db::kind::Polarity;
 use infinite_db::{Claim, NodeId, SpaceId};
 use infinite_db_reader::cap::{Containment, Enclosure, Regions};
 use infinite_db_reader::family::higraph::Higraph;
@@ -24,7 +22,7 @@ use ses_ports::lens::{HigraphReport, HigraphSpec, HigraphView};
 use ses_ports::{GraphError, GraphResult, NodeRef};
 
 use crate::GraphDb;
-use crate::claims::{self, TAG_SPACE};
+use crate::claims;
 
 pub(crate) fn read(db: &GraphDb, spec: &HigraphSpec) -> GraphResult<HigraphView> {
     let cut = db.db.seal(crate::SEAL_DEADLINE).map_err(crate::storage)?;
@@ -74,17 +72,23 @@ pub(crate) fn read_at(
         for e in &edge.endpoints {
             space_of.insert(e.node.id, e.node.space);
         }
-        let oriented =
-            |tail_role: &str, head_role: &str| Some((edge.role(tail_role)?, edge.role(head_role)?));
+        // The reader turns each nest or membership by its (kind, role)
+        // polarity below (reader 0.2.0, R-11); a claim without both roles
+        // cannot be placed.
+        let has_both = |tail_role: &str, head_role: &str| {
+            edge.role(tail_role).is_some() && edge.role(head_role).is_some()
+        };
         if let Some(n) = spec.nests.iter().find(|n| n.kind == edge.kind) {
-            match oriented(&n.container, &n.part) {
-                Some((c, p)) => adapted.push(reoriented(claim, c, p)),
-                None => unoriented += 1,
+            if has_both(&n.container, &n.part) {
+                adapted.push(claim.clone());
+            } else {
+                unoriented += 1;
             }
         } else if let Some(m) = spec.memberships.iter().find(|m| m.kind == edge.kind) {
-            match oriented(&m.blob, &m.member) {
-                Some((b, p)) => adapted.push(reoriented(claim, b, p)),
-                None => unoriented += 1,
+            if has_both(&m.blob, &m.member) {
+                adapted.push(claim.clone());
+            } else {
+                unoriented += 1;
             }
         } else if spec.links.contains(&edge.kind) {
             links.push(edge);
@@ -96,7 +100,7 @@ pub(crate) fn read_at(
     // Containment and membership by SES's own kinds, each membership with
     // its region (reader R-8): no renaming to `place` and `member`.
     let link_kind = |k: &str| format!("{}{k}", claims::LINK_KIND_PREFIX);
-    let mut profile = Profile::higraph()
+    let profile = Profile::higraph()
         .with_containment_kinds(spec.nests.iter().map(|n| link_kind(&n.kind)).collect())
         .with_membership(
             spec.memberships
@@ -104,6 +108,19 @@ pub(crate) fn read_at(
                 .map(|m| (link_kind(&m.kind), Some(m.region)))
                 .collect(),
         );
+    // SES stores every relationship subject first, whatever it means; the
+    // spec says per kind which role is the container (or blob) and which
+    // the part (or member), and those win over the stored polarity.
+    let mut polarity = Vec::new();
+    for n in &spec.nests {
+        polarity.push((link_kind(&n.kind), n.container.clone(), Polarity::Tail));
+        polarity.push((link_kind(&n.kind), n.part.clone(), Polarity::Head));
+    }
+    for m in &spec.memberships {
+        polarity.push((link_kind(&m.kind), m.blob.clone(), Polarity::Tail));
+        polarity.push((link_kind(&m.kind), m.member.clone(), Polarity::Head));
+    }
+    let mut profile = profile.with_orient_by_role(true).with_role_polarity_by_kind(polarity);
     profile.edge = Selector::False;
     let member_kinds: HashSet<String> =
         spec.memberships.iter().map(|m| link_kind(&m.kind)).collect();
@@ -165,24 +182,3 @@ pub(crate) fn read_at(
     Ok(view)
 }
 
-/// The same claim (id, session, revision and kind, so the cut still admits
-/// it) with two ends: `tail` is the container or blob. The reader's role
-/// map is one map for every kind, and SES names roles per kind (`edition`
-/// is a blob of its symbols and a member of a bundle), so orientation stays
-/// here until the reader can orient by (kind, role): feedback R-11.
-fn reoriented(claim: &Claim, tail: NodeRef, head: NodeRef) -> Claim {
-    let end = |role: &str, n: NodeRef, polarity| {
-        let mut tags = TagSet::new();
-        tags.insert(TAG_SPACE, n.space as u64);
-        ClaimEnd::new(Role::new(role), NodeId::from_raw(n.id))
-            .with_polarity(polarity)
-            .with_tags(tags)
-    };
-    Claim::new(claim.id(), claim.revision(), claim.scope(), claim.kind().clone())
-        .with_session(claim.session())
-        .with_directionality(Directionality::Directed)
-        .with_endpoints(vec![
-            end("container", tail, Polarity::Tail),
-            end("part", head, Polarity::Head),
-        ])
-}
