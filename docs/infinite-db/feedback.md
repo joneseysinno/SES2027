@@ -51,7 +51,7 @@ never published and ship inside these.
 | F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | 0.6.0: list 1 of 8,000 claims 1.6 ms to 1 µs |
 | F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
 | F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open (0.6.0 has `FeedStream::remaining`, no cursor) |
-| F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint, about 1 ms here and an fsync-bound wait on Windows | P2 | open |
+| F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint: 1 ms on Linux, 8.5 ms on Windows | P1 | open |
 
 ## Core (infinite-db)
 
@@ -311,7 +311,7 @@ SES works better because: the cursor comes from the engine, not from SES's
 reading of claim stamps, and a client that was away a long time catches up in
 pages instead of reloading every open screen.
 
-### F-16 Every seal is a checkpoint (P2)
+### F-16 Every seal is a checkpoint (P1)
 
 Evidence, 2026-12-21, 0.6.0: `seal_vector` waits for the vector and the
 indexes, then calls `checkpoint()`, which takes the commit gate and syncs
@@ -319,8 +319,9 @@ shard tails and `commits.bin`. `ledger_bench` "pinned(): take a cut" went
 from under 1 µs on 0.5.1 to 0.98 ms. SES seals for every pinned page
 (ADR 0118), every higraph read and every as-of view; the change feed
 stopped sealing (it reads `read().version_vector()` now, 2 µs per poll).
-On Windows each checkpoint fsync is several ms, and it holds commits back
-while it runs.
+On aj's Windows machine a cut takes 8.5 ms, nine times a whole save
+(0.91 ms), and the 51-node higraph read 18.2 ms. The checkpoint also holds
+commits back while it runs.
 
 Proposal: a seal that only waits for the vector and the indexes (the cut is
 readable without the tail being durable), with checkpoints left to their
@@ -542,6 +543,29 @@ Same machine, 2026-12-21, 4-core cloud container (Linux), crates.io
 
 Commits are 8 to 9 times faster (F-11); small-space reads cost the scope
 (F-13). The one step back is the seal (F-16).
+
+`cargo run -p ses-graph --release --example ledger_bench`, Windows (aj's
+machine), 2026-12-21, infinite-db 0.6.0, against the 2026-12-19 run on 0.5.1:
+
+| Operation | 0.5.1 | 0.6.0 |
+| --- | --- | --- |
+| open empty ledger | 54 ms | 135 ms |
+| apply: put one node | 34 ms | 0.91 ms |
+| apply: link a 3-way hyperedge | 42 ms | 0.91 ms |
+| apply: expect + put | 34 ms | 0.89 ms |
+| apply: 5,000 puts in one command | 428 ms | 68 ms |
+| commit (average) | 37 ms | 0.95 ms |
+| edges_at, 1 of 4 kinds (first / warm) | | 1.5 / 0.40 ms |
+| list 1 of about 8,000 claims | | 1 µs |
+| pinned(): take a cut | | 8.5 ms (F-16) |
+| higraph, 51 nodes among 2,600 links | | 18.2 ms (mostly its seal) |
+| commits_after (change feed poll) | | 8 µs |
+| reopen with 8,503 claims | 170 ms | 162 ms |
+
+A save on Windows went from 34 ms to under 1 ms. F-16 is the Windows cost
+now: every pinned page and higraph read pays an 8.5 ms checkpoint. Opening
+an empty ledger got slower (54 to 135 ms; new files and index threads at
+create), which only matters for the first start.
 
 Same machine, 2026-12-19, 4-core cloud container (Linux), crates.io
 `=0.5.1` and reader `=0.1.1`, compared with the commit before the bump
