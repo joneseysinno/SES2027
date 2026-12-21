@@ -5846,6 +5846,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "ses-formula",
  "ses-ports",
  "tokio",
 ]

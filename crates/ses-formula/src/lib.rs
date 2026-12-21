@@ -32,10 +32,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
+pub mod units;
+
 /// A parsed formula.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Expr {
     Num(f64),
+    /// A number with a unit (`12 ft`), only from [`units::parse_qty`]:
+    /// the number in that unit and the unit's canonical name.
+    Qty(f64, &'static str),
     Var(String),
     Neg(Box<Expr>),
     Bin(Op, Box<Expr>, Box<Expr>),
@@ -213,7 +218,7 @@ impl Expr {
     /// added to `out` when not already there.
     pub fn names_into(&self, out: &mut Vec<String>) {
         match self {
-            Expr::Num(_) => {}
+            Expr::Num(_) | Expr::Qty(..) => {}
             Expr::Var(v) if v == "pi" => {}
             Expr::Var(v) => {
                 if !out.contains(v) {
@@ -239,7 +244,7 @@ impl Expr {
 
     fn nums(&self, out: &mut Vec<f64>) {
         match self {
-            Expr::Num(n) => out.push(*n),
+            Expr::Num(n) | Expr::Qty(n, _) => out.push(*n),
             Expr::Var(_) => {}
             Expr::Neg(e) => e.nums(out),
             Expr::Bin(_, a, b) => {
@@ -254,6 +259,7 @@ impl Expr {
     pub fn eval<V: Values + ?Sized>(&self, vars: &V) -> Result<f64, String> {
         Ok(match self {
             Expr::Num(n) => *n,
+            Expr::Qty(_, u) => return Err(format!("`{u}`: a number with a unit needs eval_qty")),
             Expr::Var(v) => match vars.value(v) {
                 Some(x) => x,
                 None if v == "pi" => std::f64::consts::PI,
@@ -322,6 +328,7 @@ impl fmt::Display for Expr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Expr::Num(n) => write!(f, "{n}"),
+            Expr::Qty(n, u) => write!(f, "{n} {u}"),
             Expr::Var(v) => f.write_str(v),
             Expr::Neg(e) => {
                 // `-2^2` is `-(2^2)`: a power needs no bracket under a minus.
@@ -385,7 +392,11 @@ pub fn eval_finite<V: Values + ?Sized>(src: &str, vars: &V) -> Result<f64, Strin
 
 /// Parse a formula.
 pub fn parse(src: &str) -> Result<Expr, String> {
-    let toks = lex(src)?;
+    parse_with(src, false)
+}
+
+fn parse_with(src: &str, units: bool) -> Result<Expr, String> {
+    let toks = lex(src, units)?;
     if toks.is_empty() {
         return Err("Empty formula".into());
     }
@@ -400,6 +411,7 @@ pub fn parse(src: &str) -> Result<Expr, String> {
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
     Num(f64),
+    Qty(f64, &'static str),
     Name(String),
     Sym(&'static str),
 }
@@ -408,13 +420,111 @@ impl fmt::Display for Tok {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Tok::Num(n) => write!(f, "{n}"),
+            Tok::Qty(n, u) => write!(f, "{n} {u}"),
             Tok::Name(n) => f.write_str(n),
             Tok::Sym(s) => f.write_str(s),
         }
     }
 }
 
-fn lex(src: &str) -> Result<Vec<Tok>, String> {
+/// Digits with an optional point and exponent at `i`: the number and the
+/// index after it.
+fn number_at(b: &[char], mut i: usize, src: &str) -> Result<Option<(f64, usize)>, String> {
+    let s = i;
+    if !(b.get(i).is_some_and(|c| c.is_ascii_digit())
+        || (b.get(i) == Some(&'.') && b.get(i + 1).is_some_and(|d| d.is_ascii_digit())))
+    {
+        return Ok(None);
+    }
+    while i < b.len() && (b[i].is_ascii_digit() || b[i] == '.') {
+        i += 1;
+    }
+    // Exponent: 1e-3, 2E6.
+    if i < b.len()
+        && (b[i] == 'e' || b[i] == 'E')
+        && b.get(i + 1).is_some_and(|d| d.is_ascii_digit() || *d == '-' || *d == '+')
+    {
+        i += 2;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+    }
+    let t: String = b[s..i].iter().collect();
+    let v = t.parse().map_err(|_| format!("`{src}`: `{t}` is not a number"))?;
+    Ok(Some((v, i)))
+}
+
+/// Whole digits only at `i` (a fraction's numerator or denominator).
+fn digits_at(b: &[char], i: usize) -> Option<(f64, usize)> {
+    let mut j = i;
+    while b.get(j).is_some_and(|c| c.is_ascii_digit()) {
+        j += 1;
+    }
+    (j > i).then(|| (b[i..j].iter().collect::<String>().parse().unwrap_or(0.0), j))
+}
+
+fn skip_ws(b: &[char], mut i: usize) -> usize {
+    while b.get(i).is_some_and(|c| c.is_whitespace()) {
+        i += 1;
+    }
+    i
+}
+
+/// A unit right at `i` (after any spaces): `'`, `"` or a whole unit word.
+fn unit_at(b: &[char], i: usize) -> Option<(units::Unit, usize)> {
+    let i = skip_ws(b, i);
+    match b.get(i) {
+        Some('\'') | Some('\u{2019}') | Some('\u{2032}') => return units::unit("'").map(|u| (u, i + 1)),
+        Some('"') | Some('\u{201d}') | Some('\u{2033}') => return units::unit("\"").map(|u| (u, i + 1)),
+        _ => {}
+    }
+    let mut j = i;
+    while b.get(j).is_some_and(|c| c.is_ascii_alphabetic()) {
+        j += 1;
+    }
+    if j == i || b.get(j).is_some_and(|c| c.is_alphanumeric() || *c == '_' || *c == '(' || *c == '.') {
+        return None;
+    }
+    let w: String = b[i..j].iter().collect();
+    units::unit(&w).map(|u| (u, j))
+}
+
+/// An amount at `i` in a unit formula: `4`, `4.5`, `4 5/16`, or `5/16`
+/// straight against a unit. The fraction forms only when they are
+/// unambiguous: a whole number then a fraction (`4 5/16`), or a fraction
+/// with a unit after it (`5/16"`). Otherwise `5/16` stays a division.
+fn amount_at(b: &[char], i: usize, src: &str) -> Result<Option<(f64, usize)>, String> {
+    let Some((first, mut j)) = number_at(b, i, src)? else { return Ok(None) };
+    let whole = !b[i..j].iter().any(|c| *c == '.' || *c == 'e' || *c == 'E');
+    // `5/16` against a unit.
+    if whole && b.get(j) == Some(&'/') {
+        if let Some((den, k)) = digits_at(b, j + 1) {
+            if den != 0.0 && unit_at(b, k).is_some() {
+                return Ok(Some((first / den, k)));
+            }
+        }
+        return Ok(Some((first, j)));
+    }
+    // `4 5/16`: whole number, spaces, fraction.
+    if whole {
+        let k = skip_ws(b, j);
+        if k > j {
+            if let Some((num, k2)) = digits_at(b, k) {
+                if b.get(k2) == Some(&'/') {
+                    if let Some((den, k3)) = digits_at(b, k2 + 1) {
+                        if den != 0.0 {
+                            j = k3;
+                            return Ok(Some((first + num / den, j)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Ok(Some((first, j)))
+}
+
+fn lex(src: &str, units: bool) -> Result<Vec<Tok>, String> {
     let b: Vec<char> = src.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -422,27 +532,40 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
         let c = b[i];
         if c.is_whitespace() {
             i += 1;
+        } else if units && let Some((v, j)) = amount_at(&b, i, src)? {
+            i = j;
+            let Some((u, k)) = unit_at(&b, i) else {
+                out.push(Tok::Num(v));
+                continue;
+            };
+            i = k;
+            if u.name != "ft" {
+                out.push(Tok::Qty(v, u.name));
+                continue;
+            }
+            // Feet then inches side by side are one length: `8' 6"`,
+            // `8'6`, `3' 4 5/16"`. Minus is never a separator.
+            let k = skip_ws(&b, i);
+            match amount_at(&b, k, src)? {
+                Some((inches, k2)) => {
+                    let mut end = k2;
+                    if let Some((u2, k3)) = unit_at(&b, k2) {
+                        if u2.name != "in" {
+                            return Err(format!("`{src}`: feet are followed by inches, not {}", u2.name));
+                        }
+                        end = k3;
+                    }
+                    i = end;
+                    out.extend([Tok::Sym("("), Tok::Qty(v, "ft"), Tok::Sym("+"), Tok::Qty(inches, "in"), Tok::Sym(")")]);
+                }
+                None => out.push(Tok::Qty(v, "ft")),
+            }
         } else if c.is_ascii_digit()
             || (c == '.' && b.get(i + 1).is_some_and(|d| d.is_ascii_digit()))
         {
-            let s = i;
-            while i < b.len() && (b[i].is_ascii_digit() || b[i] == '.') {
-                i += 1;
-            }
-            // Exponent: 1e-3, 2E6.
-            if i < b.len()
-                && (b[i] == 'e' || b[i] == 'E')
-                && b.get(i + 1).is_some_and(|d| d.is_ascii_digit() || *d == '-' || *d == '+')
-            {
-                i += 2;
-                while i < b.len() && b[i].is_ascii_digit() {
-                    i += 1;
-                }
-            }
-            let t: String = b[s..i].iter().collect();
-            out.push(Tok::Num(
-                t.parse().map_err(|_| format!("`{src}`: `{t}` is not a number"))?,
-            ));
+            let (v, j) = number_at(&b, i, src)?.expect("starts with a digit");
+            i = j;
+            out.push(Tok::Num(v));
         } else if c.is_alphabetic() || c == '_' {
             let s = i;
             // A dot inside a name reaches into another node: `level1.cover.d`.
@@ -463,8 +586,8 @@ fn lex(src: &str) -> Result<Vec<Tok>, String> {
             }
             let s = match c {
                 '+' => "+",
-                '-' => "-",
-                '*' => "*",
+                '-' | '\u{2212}' => "-",
+                '*' | '\u{00d7}' => "*",
                 '/' => "/",
                 '^' => "^",
                 '(' => "(",
@@ -576,6 +699,10 @@ impl Parser<'_> {
             Some(Tok::Num(n)) => {
                 self.at += 1;
                 Ok(Expr::Num(n))
+            }
+            Some(Tok::Qty(n, u)) => {
+                self.at += 1;
+                Ok(Expr::Qty(n, u))
             }
             Some(Tok::Name(n)) => {
                 self.at += 1;

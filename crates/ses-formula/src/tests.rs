@@ -99,13 +99,12 @@ fn printing_round_trips() {
 }
 
 /// One formula language (ADR 0104): a new hand-written expression parser
-/// anywhere in the workspace fails here. The three listed read numbers
-/// *with units* (an input field, printed sheet lines, unit text), a job the
-/// formula language does not do yet; they are the only exceptions.
+/// anywhere in the workspace fails here. The input box now reads units
+/// through `ses_formula::units`; the two listed read printed sheet lines and
+/// exact drafting lengths, and are the only exceptions.
 #[test]
 fn no_second_formula_parser() {
-    const UNIT_READERS: [&str; 3] = [
-        "crates/ses-ui/src/expr.rs",
+    const UNIT_READERS: [&str; 2] = [
         "crates/ses-report/src/verify.rs",
         "crates/ses-units/src/parse.rs",
     ];
