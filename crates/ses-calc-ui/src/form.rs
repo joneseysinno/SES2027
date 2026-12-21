@@ -9,6 +9,7 @@
 //! on every platform.
 
 use crate::SketchView;
+use crate::exprs::{ExprStore, name_values};
 
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -20,7 +21,7 @@ use ses_calc::work::WorkStep;
 use ses_report::math::{MATH_CSS, equations_html};
 
 use ses_ui::{
-    Citation, EngineerInput, InputUse, Inputs, Pod, UsageButton, UsagePanel, UseCheck, UseStep,
+    ChoiceEntry, Citation, EngineerInput, TextEntry, InputUse, Inputs, Pod, UsageButton, UsagePanel, UseCheck, UseStep,
     Wide,
 };
 
@@ -167,6 +168,37 @@ pub fn CalcForm(
     let mut metric_units = use_signal(|| false);
     let mut more = use_signal(|| false);
 
+    // Expressions (when the page keeps them): work every one out whenever
+    // an input or an expression moves, hand the changed numbers to the
+    // page, and say which cannot be worked (the sheet then stops).
+    let store = try_use_context::<ExprStore>();
+    {
+        let schema = schema.clone();
+        use_effect(use_reactive!(|value| {
+            let Some(mut store) = store else { return };
+            let exprs = (store.exprs)();
+            let mut worked = value.clone();
+            match ses_calc::exprs::apply(&schema, &mut worked, &exprs) {
+                Ok(changed) => {
+                    if !store.problems.peek().is_empty() {
+                        store.problems.set(Vec::new());
+                    }
+                    for path in changed {
+                        if let Some(v) = worked.pointer(&path) {
+                            on_edit.call((path, v.clone()));
+                        }
+                    }
+                }
+                Err(problems) => {
+                    if *store.problems.peek() != problems {
+                        store.problems.set(problems);
+                    }
+                }
+            }
+        }));
+    }
+    let names = if store.is_some() { name_values(&schema, &value) } else { Vec::new() };
+
     let lit_path = hovered().or(focused());
     let lit_spec = lit_path.as_deref().and_then(|p| schema.input(p)).cloned();
     let lit_checks: Vec<String> = lit_spec
@@ -285,6 +317,7 @@ pub fn CalcForm(
                         locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                         uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                         lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                        names: names.clone(),
                         usage: input_use(&schema, &spec, &steps, &governing, &views),
                         on_hover: move |p: Option<String>| hovered.set(p),
                         on_focus: move |p: String| focused.set(Some(p)),
@@ -310,6 +343,7 @@ pub fn CalcForm(
                                 locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
                                 uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                                 lit: lit_path.as_deref() == Some(spec.path.as_str()),
+                                names: names.clone(),
                                 usage: input_use(&schema, &spec, &steps, &governing, &views),
                                 on_hover: move |p: Option<String>| hovered.set(p),
                                 on_focus: move |p: String| focused.set(Some(p)),
@@ -385,11 +419,15 @@ fn InputRow(
     #[props(default)] uses: Option<String>,
     lit: bool,
     #[props(default)] usage: Option<InputUse>,
+    /// The sheet's numbers an expression may name.
+    #[props(default)]
+    names: Vec<ses_ui::NameValue>,
     on_hover: EventHandler<Option<String>>,
     on_focus: EventHandler<String>,
     on_edit: EventHandler<(String, Value)>,
 ) -> Element {
     let mut graph = use_signal(|| false);
+    let store = try_use_context::<ExprStore>();
     let path = spec.path.clone();
     let p_enter = path.clone();
     let p_focus = path.clone();
@@ -425,11 +463,24 @@ fn InputRow(
             let stored_unit = unit.clone();
             let back_unit = shown_unit.clone();
             let p = path.clone();
+            // Expressions are kept in the stored unit, so not while the
+            // form shows metric.
+            let keep = store.filter(|_| !metric && locked.is_none());
+            let expr = keep.and_then(|s| s.exprs.read().get(&path).cloned());
+            let invalid = keep.and_then(|s| s.problem(&path));
+            let me = expr_name(&spec);
+            let own: Vec<ses_ui::NameValue> = names.iter().filter(|n| n.name != me).cloned().collect();
+            let p_expr = path.clone();
+            let on_expr = keep.map(|s| EventHandler::new(move |e: Option<String>| s.set(&p_expr, e)));
             rsx! {
                 EngineerInput {
                     label: label.clone(),
                     unit: shown_unit.clone(),
                     value: shown,
+                    expr,
+                    on_expr,
+                    names: own,
+                    invalid,
                     optional: *optional,
                     locked: locked.clone(),
                     placeholder: if *optional { "default".to_string() } else { String::new() },
@@ -465,9 +516,9 @@ fn InputRow(
                 .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
                 .collect();
             rsx! {
-                EngineerInput {
+                ChoiceEntry {
                     label: label.clone(),
-                    choice: Some(now),
+                    choice: now,
                     choices,
                     locked: locked.clone(),
                     summary: spec.help.clone().unwrap_or_default(),
@@ -505,7 +556,7 @@ fn InputRow(
             let p = path.clone();
             let text = value.as_str().unwrap_or_default().to_string();
             rsx! {
-                EngineerInput {
+                TextEntry {
                     label: label.clone(),
                     text,
                     live: false,
@@ -642,9 +693,9 @@ fn TableCell(
                 .map(|(i, o)| ses_ui::Choice::new(i.to_string(), o.label.clone()).about(o.about.clone()))
                 .collect();
             rsx! {
-                EngineerInput {
+                ChoiceEntry {
                     compact: true,
-                    choice: Some(now),
+                    choice: now,
                     choices,
                     on_choice: move |ix: String| {
                         if let Ok(ix) = ix.parse::<usize>()
@@ -685,7 +736,7 @@ fn TableCell(
         _ => {
             let text = value.as_str().unwrap_or_default().to_string();
             rsx! {
-                EngineerInput {
+                TextEntry {
                     compact: true,
                     text,
                     live: false,
@@ -693,6 +744,15 @@ fn TableCell(
                 }
             }
         }
+    }
+}
+
+/// The name this input goes by in expressions (so it does not offer
+/// itself).
+fn expr_name(spec: &InputSpec) -> String {
+    match &spec.symbol {
+        Some(s) if ses_formula::is_name(s) => s.clone(),
+        _ => spec.path.rsplit('/').next().unwrap_or_default().to_string(),
     }
 }
 

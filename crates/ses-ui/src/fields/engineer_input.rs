@@ -28,6 +28,15 @@
 //! beside the box. Inside a table: `compact: true` (no label, no info
 //! button).
 //!
+//! **Expressions are kept** (EngineerInput plan, 2026-12-21): pass `expr`
+//! + `on_expr` and a typed expression (`L/2 + 3"`, `12ft*15psf`) is
+//! handed over as the stored truth, with its number. A plain number clears
+//! it. The box then shows the number, marked ƒ; focus shows the
+//! expression again. `names` are the sheet's other numbers the expression
+//! may use (Tab completes them). While typing, a solver bubble shows the
+//! answer. `invalid` is the sheet's word that the stored expression cannot
+//! be worked: the box is marked and the sheet does not run.
+//!
 //! **Where is it used?** `usage` (what this sheet does with it) and `uses`
 //! (an address that answers the graph tree of what reads it across the
 //! project) share one graph button beside the info button (ADR 0062).
@@ -36,14 +45,35 @@ use dioxus::prelude::*;
 
 use super::cite::{Citation, EngineerInfoBody, InfoTable, InfoTables};
 use super::usage::{InputUse, UsageButton, UsagePanel, UsedByPanel};
-use crate::expr::{evaluate, format_number};
+use crate::expr::{evaluate_with, explain, format_number};
+
+/// A number on the sheet that an expression may name.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct NameValue {
+    /// What an expression writes (`L`, `opening_ft`).
+    pub name: String,
+    /// What the sheet calls it (`Opening`).
+    pub label: String,
+    pub value: f64,
+    /// The unit `value` is in.
+    pub unit: String,
+}
 
 /// Read `text` as a number in `unit`: units and arithmetic allowed.
 /// A unit the parser does not know falls back to a plain number. `integer`
 /// refuses fractions (counts, days).
 pub fn read_number(text: &str, unit: &str, integer: bool) -> Result<f64, String> {
-    let v = match evaluate(text, unit) {
-        Err(e) if e.starts_with("Unknown field unit") => evaluate(text, ""),
+    read_with(text, unit, integer, &[])
+}
+
+/// [`read_number`] with the sheet's `names`.
+pub fn read_with(text: &str, unit: &str, integer: bool, names: &[NameValue]) -> Result<f64, String> {
+    let list: Vec<(&str, f64, &str)> = names
+        .iter()
+        .map(|n| (n.name.as_str(), n.value, n.unit.as_str()))
+        .collect();
+    let v = match evaluate_with(text, unit, &list) {
+        Err(e) if e.starts_with("Unknown field unit") => evaluate_with(text, "", &list),
         other => other,
     }?;
     if !v.is_finite() {
@@ -105,6 +135,98 @@ fn grouped(choices: &[Choice]) -> Vec<(String, Vec<Choice>)> {
         }
     }
     out
+}
+
+/// Read a non-engineering number (a count, money, a page number): digits
+/// only, no units and no math. Thousands commas and a leading `$` are fine.
+pub fn read_plain(text: &str, integer: bool) -> Result<f64, String> {
+    let t: String = text.trim().trim_start_matches('$').chars().filter(|c| *c != ',').collect();
+    let v: f64 = t.trim().parse().map_err(|_| "Enter a number".to_string())?;
+    if !v.is_finite() {
+        return Err("That is not a finite number".into());
+    }
+    if integer && (v - v.round()).abs() > 1e-9 {
+        return Err("Whole numbers only".into());
+    }
+    Ok(if integer { v.round() } else { v })
+}
+
+/// A plain number (`12`, `-3.5`): nothing to keep but the number.
+fn plain_number(t: &str) -> bool {
+    t.trim().parse::<f64>().is_ok()
+}
+
+fn name_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The name being typed at the end of `t`, and the names it may become
+/// (at most 5). Nothing when the end of `t` is not a name.
+fn completions<'a>(t: &str, names: &'a [NameValue]) -> (String, Vec<&'a NameValue>) {
+    let start = t
+        .char_indices()
+        .rev()
+        .take_while(|(_, c)| name_char(*c))
+        .last()
+        .map(|(i, _)| i)
+        .unwrap_or(t.len());
+    let word = &t[start..];
+    if word.is_empty() || !word.chars().next().is_some_and(char::is_alphabetic) {
+        return (String::new(), Vec::new());
+    }
+    // Same case first (`l` offers `load`, not `L`); any case when nothing
+    // matches as typed.
+    let mut list: Vec<&NameValue> = names
+        .iter()
+        .filter(|n| n.name != word && n.name.starts_with(word))
+        .take(5)
+        .collect();
+    if list.is_empty() {
+        let low = word.to_lowercase();
+        list = names
+            .iter()
+            .filter(|n| n.name != word && n.name.to_lowercase().starts_with(&low))
+            .take(5)
+            .collect();
+    }
+    (word.to_string(), list)
+}
+
+/// `expr` with each name swapped for its number and unit (`L/2` ->
+/// `12 ft/2`), and the names it used. `None` when it names nothing.
+fn substituted(expr: &str, names: &[NameValue]) -> Option<(String, Vec<NameValue>)> {
+    let mut out = String::new();
+    let mut used: Vec<NameValue> = Vec::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String, used: &mut Vec<NameValue>| {
+        if word.is_empty() {
+            return;
+        }
+        match names.iter().find(|n| n.name == *word) {
+            Some(n) if word.chars().next().is_some_and(char::is_alphabetic) => {
+                out.push_str(&format_number(n.value));
+                if !n.unit.is_empty() {
+                    out.push(' ');
+                    out.push_str(&n.unit);
+                }
+                if !used.iter().any(|u| u.name == n.name) {
+                    used.push(n.clone());
+                }
+            }
+            _ => out.push_str(word),
+        }
+        word.clear();
+    };
+    for c in expr.chars() {
+        if name_char(c) {
+            word.push(c);
+        } else {
+            flush(&mut word, &mut out, &mut used);
+            out.push(c);
+        }
+    }
+    flush(&mut word, &mut out, &mut used);
+    (!used.is_empty()).then_some((out, used))
 }
 
 /// What a number box shows when nobody is typing in it.
@@ -247,6 +369,23 @@ pub fn EngineerInput(
     /// button shows it too.
     #[props(default)]
     uses: Option<String>,
+    /// Number mode: the stored expression this value was worked from.
+    #[props(default)]
+    expr: Option<String>,
+    /// Number mode: keep expressions. Called with the expression on commit
+    /// (`None` when a plain number replaced it).
+    #[props(default)]
+    on_expr: Option<EventHandler<Option<String>>>,
+    /// The sheet's other numbers an expression may name.
+    #[props(default)]
+    names: Vec<NameValue>,
+    /// The sheet cannot work the stored expression, and says why.
+    #[props(default)]
+    invalid: Option<String>,
+    /// Number mode: a non-engineering number (count, money, page): no
+    /// units, no math, no solver bubble. Use [`super::NumberEntry`].
+    #[props(default)]
+    plain: bool,
 ) -> Element {
     let id = use_hook(next_id);
     let mut open = use_signal(|| false);
@@ -278,9 +417,15 @@ pub fn EngineerInput(
         text.clone().unwrap_or_default()
     } else if let Some(b) = &shown_bad {
         b.typed.clone()
+    } else if let (Some(e), Some(_)) = (&expr, &invalid) {
+        // An expression the sheet cannot work shows as typed, not as a
+        // number it never gave.
+        e.clone()
     } else {
         idle_number(value)
     };
+    let expr_mode = on_expr.is_some() && !text_mode;
+    let stored_expr = expr.clone().filter(|e| expr_mode && !e.trim().is_empty());
     let first_render = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(true)));
     if *idle_text.peek() != idle {
         idle_text.set(idle.clone());
@@ -310,10 +455,14 @@ pub fn EngineerInput(
 
     // Number mode: hand a readable entry over. Answers the error, if any.
     let unit_c = unit.clone();
+    let names_c = names.clone();
     let mut take_number = move |t: &str, commit: bool| -> Result<(), String> {
         let trimmed = t.trim();
         if trimmed.is_empty() {
             if optional {
+                if commit && let Some(h) = on_expr {
+                    h.call(None);
+                }
                 if let Some(h) = on_value {
                     h.call(None);
                 }
@@ -321,9 +470,17 @@ pub fn EngineerInput(
             }
             return Err("Enter a value".into());
         }
-        let v = read_number(trimmed, &unit_c, integer)?;
-        if commit && trimmed.parse::<f64>().is_err() {
+        let v = if plain {
+            read_plain(trimmed, integer)?
+        } else {
+            read_with(trimmed, &unit_c, integer, &names_c)?
+        };
+        if commit && !plain_number(trimmed) {
             formula.set(Some((trimmed.to_string(), v)));
+        }
+        if commit && let Some(h) = on_expr {
+            // The expression is the truth; a plain number needs none.
+            h.call((!plain_number(trimmed)).then(|| trimmed.to_string()));
         }
         if let Some(h) = on_value {
             h.call(Some(v));
@@ -350,6 +507,7 @@ pub fn EngineerInput(
             }
         }
     };
+    let take_key = take_number.clone();
     let on_change = move |e: FormEvent| {
         let t = e.value();
         if text_mode {
@@ -380,9 +538,21 @@ pub fn EngineerInput(
     };
     let on_focus = {
         let idle = idle.clone();
+        let id = id.clone();
+        let stored_expr = stored_expr.clone();
+        let bad_typed = shown_bad.as_ref().map(|b| b.typed.clone());
         move |_| {
-            typing.set(Some(idle.clone()));
-            sent.set(Some(idle.clone()));
+            // Focus brings the stored expression back to edit.
+            let start = match (&stored_expr, &bad_typed) {
+                (_, Some(t)) => t.clone(),
+                (Some(e), None) => {
+                    write_box(id.clone(), e.clone());
+                    e.clone()
+                }
+                (None, None) => idle.clone(),
+            };
+            typing.set(Some(start.clone()));
+            sent.set(Some(start));
         }
     };
     let on_blur = {
@@ -394,7 +564,24 @@ pub fn EngineerInput(
     };
     let on_key = {
         let id = id.clone();
+        let names = names.clone();
+        let mut take_number = take_key;
         move |e: KeyboardEvent| {
+            if e.key() == Key::Tab && !text_mode && !e.modifiers().shift() {
+                let now = typing.peek().clone();
+                if let Some(t) = now {
+                    let (word, list) = completions(&t, &names);
+                    if let Some(first) = list.first() {
+                        e.prevent_default();
+                        let done = format!("{}{}", &t[..t.len() - word.len()], first.name);
+                        typing.set(Some(done.clone()));
+                        write_box(id.clone(), done.clone());
+                        if live {
+                            let _ = take_number(&done, false);
+                        }
+                    }
+                }
+            }
             if e.key() == Key::Enter {
                 if let Some(h) = on_enter {
                     h.call(());
@@ -422,20 +609,43 @@ pub fn EngineerInput(
         locked.clone().map(|l| (l, false))
     } else if text_mode {
         None
+    } else if let Some(t) = typing().filter(|_| plain) {
+        // A plain number only speaks up when it cannot be read.
+        read_plain(&t, integer).err().filter(|_| !t.trim().is_empty()).map(|e| (e, true))
     } else if let Some(t) = typing() {
         if t.trim().is_empty() {
             None
         } else {
-            match read_number(&t, &unit, integer) {
+            // The solver bubble: how the text was read and its answer,
+            // live, with the value it will replace.
+            let (_, near) = completions(&t, &names);
+            let hint = if near.is_empty() {
+                String::new()
+            } else {
+                let list: Vec<String> = near
+                    .iter()
+                    .map(|n| format!("{} ({} {})", n.name, format_number(n.value), n.unit).replace(" )", ")"))
+                    .collect();
+                format!("   Tab: {}", list.join(", "))
+            };
+            match read_with(&t, &unit, integer, &names) {
                 Ok(v) => {
                     let mut s = format_number(v);
                     if !unit.is_empty() {
                         s.push(' ');
                         s.push_str(&unit);
                     }
+                    if !plain_number(&t) {
+                        let read = explain(&t).unwrap_or_else(|| t.trim().to_string());
+                        s = format!("{read} = {s}");
+                    }
+                    if let Some(was) = value.filter(|w| (w - v).abs() > 1e-9) {
+                        s.push_str(&format!("   (was {})", format_number(was)));
+                    }
+                    s.push_str(&hint);
                     Some((s, false))
                 }
-                Err(e) => Some((e, true)),
+                Err(e) => Some((format!("{e}{hint}"), true)),
             }
         }
     } else if let Some(b) = &shown_bad {
@@ -443,13 +653,26 @@ pub fn EngineerInput(
             format!("Not saved: {}. Esc puts back the stored value.", b.why),
             true,
         ))
+    } else if let (Some(why), true) = (&invalid, expr_mode) {
+        hovered().then(|| (why.clone(), true))
     } else if hovered() {
-        formula()
-            .filter(|(_, v)| Some(*v) == value)
-            .map(|(f, _)| (f, false))
+        match &stored_expr {
+            Some(e) => value.map(|v| {
+                let mut s = format!("{e} = {}", format_number(v));
+                if !unit.is_empty() {
+                    s.push(' ');
+                    s.push_str(&unit);
+                }
+                (s, false)
+            }),
+            None => formula()
+                .filter(|(_, v)| Some(*v) == value)
+                .map(|(f, _)| (f, false)),
+        }
     } else {
         None
     };
+    let is_invalid = expr_mode && invalid.is_some();
 
     // Width follows what is in the box (the typed text while typing); the
     // size attribute never touches the value, so it may change freely.
@@ -466,6 +689,9 @@ pub fn EngineerInput(
     }
     if shown_bad.is_some() && !focused {
         box_class.push_str(" bad");
+    }
+    if is_invalid {
+        box_class.push_str(" bad invalid");
     }
     if is_locked {
         box_class.push_str(" locked");
@@ -612,6 +838,11 @@ pub fn EngineerInput(
             if is_locked {
                 em { class: "eng-link", title: "{title}", "linked" }
             }
+            if is_invalid {
+                em { class: "eng-invalid", title: "The sheet will not run until this is fixed", "!" }
+            } else if let Some(e) = stored_expr.clone() {
+                em { class: "eng-fx", title: "Worked from {e}", "ƒ" }
+            }
             if !unit.is_empty() {
                 em { class: "eng-unit", "{unit}" }
             }
@@ -628,7 +859,22 @@ pub fn EngineerInput(
     }
 
     let has_about = choices.iter().any(|c| !c.about.is_empty());
-    let has_info = !summary.is_empty()
+    // The paper trail: expression, numbers in, answer, names used.
+    let worked: Option<(String, Option<String>, String, Vec<NameValue>)> = stored_expr.clone().map(|e| {
+        let (nums, used) = match substituted(&e, &names) {
+            Some((n, u)) => (Some(n), u),
+            None => (None, Vec::new()),
+        };
+        let answer = match (&invalid, value) {
+            (Some(why), _) => format!("invalid: {why}"),
+            (None, Some(v)) if unit.is_empty() => format_number(v),
+            (None, Some(v)) => format!("{} {unit}", format_number(v)),
+            (None, None) => "—".into(),
+        };
+        (explain(&e).unwrap_or(e), nums, answer, used)
+    });
+    let has_info = worked.is_some()
+        || !summary.is_empty()
         || !restrictions.is_empty()
         || !refs.is_empty()
         || !tables.is_empty()
@@ -671,10 +917,35 @@ pub fn EngineerInput(
             if let Some(b) = shown_bad.as_ref().filter(|_| !focused) {
                 div { class: "eng-why", "Not saved: {b.why}. Esc puts back the stored value." }
             }
+            if let Some(why) = invalid.clone().filter(|_| is_invalid && !focused) {
+                div { class: "eng-why", "Invalid: {why}. The sheet will not run until this is fixed." }
+            }
             if open() {
                 div { class: "eng-body",
                     if let Some(l) = locked.clone() {
                         p { class: "eng-locked", "{l}" }
+                    }
+                    if let Some(w) = worked.clone() {
+                        div { class: "eng-block eng-worked",
+                            h5 { "Worked" }
+                            p { class: "eng-eq", "{w.0}" }
+                            if let Some(n) = w.1.clone() {
+                                p { class: "eng-eq", "= {n}" }
+                            }
+                            p { class: "eng-eq ans", "= {w.2}" }
+                            if !w.3.is_empty() {
+                                p { class: "eng-uses",
+                                    "Uses: "
+                                    for (i , n) in w.3.iter().enumerate() {
+                                        span { key: "{n.name}",
+                                            if i > 0 { ", " }
+                                            b { "{n.name}" }
+                                            " ({n.label})"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     if !only_choices {
                         EngineerInfoBody { summary, restrictions, refs }
@@ -752,6 +1023,39 @@ mod tests {
         assert_eq!(heads, vec!["Walls", "Frames", ""]);
         assert_eq!(runs[0].1.len(), 2);
         assert_eq!(Choice::plain("B"), Choice::new("B", "B"));
+    }
+
+    #[test]
+    fn plain_numbers_skip_units_and_math() {
+        assert_eq!(read_plain("1,250", false).unwrap(), 1250.0);
+        assert_eq!(read_plain("$1,250.50", false).unwrap(), 1250.5);
+        assert!(read_plain("2+3", false).is_err());
+        assert!(read_plain("12 ft", false).is_err());
+        assert!(read_plain("2.5", true).is_err());
+    }
+
+    #[test]
+    fn names_complete_and_substitute() {
+        let names = vec![
+            NameValue { name: "L".into(), label: "Span".into(), value: 12.0, unit: "ft".into() },
+            NameValue { name: "load".into(), label: "Load".into(), value: 15.0, unit: "psf".into() },
+            NameValue { name: "lift".into(), label: "Lift".into(), value: 2.0, unit: "ft".into() },
+        ];
+        assert_eq!(read_with("L/2", "ft", false, &names).unwrap(), 6.0);
+        assert!((read_with("L*load", "plf", false, &names).unwrap() - 180.0).abs() < 1e-9);
+        assert!((read_with("L/2 + 6\"", "ft", false, &names).unwrap() - 6.5).abs() < 1e-9);
+        assert!(read_with("Lspan", "ft", false, &names).is_err());
+        let (word, near) = completions("L*l", &names);
+        assert_eq!(word, "l");
+        assert_eq!(near.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), vec!["load", "lift"]);
+        assert!(completions("12", &names).1.is_empty());
+        assert!(completions("12 ", &names).1.is_empty());
+        let (text, used) = substituted("L*load", &names).unwrap();
+        assert_eq!(text, "12 ft*15 psf");
+        assert_eq!(used.len(), 2);
+        assert!(substituted("12ft*15psf", &names).is_none());
+        assert!(plain_number(" -3.5 "));
+        assert!(!plain_number("3'"));
     }
 
     #[test]

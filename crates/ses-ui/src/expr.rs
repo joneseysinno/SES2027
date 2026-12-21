@@ -25,6 +25,20 @@ pub fn evaluate(src: &str, field_unit: &str) -> Result<f64, String> {
     ses_formula::units::read(src, field_unit, &ses_formula::units::NoNames)
 }
 
+/// [`evaluate`] with names: each `(name, value, unit)` is a number on the
+/// sheet that the expression may use (`L/2` with `L` = 12 ft).
+pub fn evaluate_with(src: &str, field_unit: &str, names: &[(&str, f64, &str)]) -> Result<f64, String> {
+    use ses_formula::units::{Qty, unit};
+    let look = |n: &str| -> Option<Qty> {
+        let (_, v, u) = names.iter().find(|(name, _, _)| *name == n)?;
+        Some(match unit(u) {
+            Some(u) => Qty::of(*v, u),
+            None => Qty::plain(*v),
+        })
+    };
+    ses_formula::units::read(src, field_unit, &look)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{SLOPE_UNIT, evaluate, format_number};

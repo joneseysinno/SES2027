@@ -234,6 +234,18 @@ impl Expr {
         }
     }
 
+    /// The formula with each name `f` answers replaced (a value placed in
+    /// for a printed substitution); other names stay.
+    pub fn map_names(&self, f: &dyn Fn(&str) -> Option<Expr>) -> Expr {
+        match self {
+            Expr::Var(v) if v != "pi" => f(v).unwrap_or_else(|| self.clone()),
+            Expr::Num(_) | Expr::Qty(..) | Expr::Var(_) => self.clone(),
+            Expr::Neg(e) => Expr::Neg(Box::new(e.map_names(f))),
+            Expr::Bin(op, a, b) => Expr::Bin(*op, Box::new(a.map_names(f)), Box::new(b.map_names(f))),
+            Expr::Call(c, args) => Expr::Call(*c, args.iter().map(|a| a.map_names(f)).collect()),
+        }
+    }
+
     /// Numeric constants, in order of appearance (for diffs between
     /// editions).
     pub fn constants(&self) -> Vec<f64> {

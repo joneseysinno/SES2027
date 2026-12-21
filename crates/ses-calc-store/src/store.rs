@@ -99,6 +99,8 @@ struct Rec {
     method_version: Option<MethodVersion>,
     title: String,
     input: Value,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    exprs: ses_calc::exprs::Exprs,
     result: Value,
     author: NodeRef,
     created_at: i64,
@@ -372,6 +374,7 @@ impl CalcStore {
             method_version: None,
             title,
             input,
+            exprs: Default::default(),
             result: Value::Null,
             author: p.person,
             created_at: now_ms(),
@@ -428,17 +431,28 @@ impl CalcStore {
         let method = self.registry.find(&rec.calculator).map_err(calc_error)?;
         pinned(method.as_ref(), &rec)?;
         check_input(&save.input)?;
+        // Expressions typed into number inputs are the truth: work them
+        // out into the input first. An expression that cannot be worked
+        // stops the save; the sheet never runs on an old value in its
+        // place (aj, 2026-12-21).
+        let mut input = save.input.clone();
+        if !save.exprs.is_empty()
+            && let Some(schema) = method.schema()
+        {
+            ses_calc::exprs::apply(&schema, &mut input, &save.exprs)
+                .map_err(|p| SesError::Invalid(ses_calc::exprs::summary(&p)))?;
+        }
         let links = self.links_of(id)?;
         let ev = self.evaluate(
             method.as_ref(),
             project,
-            &save.input,
+            &input,
             &links,
             &self.reads_of(id)?,
         )?;
         let title = title(method.as_ref(), &save.title)?;
 
-        let changed = rec.title != title || rec.input != ev.input;
+        let changed = rec.title != title || rec.input != ev.input || rec.exprs != save.exprs;
         // Pages save on their own every few seconds. Keep one history row
         // per editing session: snapshot the prior state on the first edit
         // after creation, or when the last save is older than the gap.
@@ -452,6 +466,7 @@ impl CalcStore {
         }
         rec.title = title;
         rec.input = ev.input.clone();
+        rec.exprs = save.exprs;
         rec.updated_at = Some(now);
         rec.apply(method.as_ref(), ev);
         ops.push(record::put(id, &rec)?);
@@ -989,8 +1004,8 @@ impl CalcStore {
                     .map(|(id, input)| {
                         let (id, input) = (*id, input.clone());
                         scope.spawn(move || {
-                            let title = self.load(id).map(|(_, r)| r.title).unwrap_or_default();
-                            (id, self.save(p, id, SaveNode { title, input }, ExpectVersion::default()))
+                            let (title, exprs) = self.load(id).map(|(_, r)| (r.title, r.exprs)).unwrap_or_default();
+                            (id, self.save(p, id, SaveNode { title, input, exprs }, ExpectVersion::default()))
                         })
                     })
                     .collect();
@@ -1661,6 +1676,7 @@ impl CalcStore {
             needs_upgrade: stored.major < current.major,
             title: rec.title.clone(),
             input: rec.input.clone(),
+            exprs: rec.exprs.clone(),
             result: rec.result.clone(),
             governing: rec.governing.clone(),
             passes: rec.passes,
