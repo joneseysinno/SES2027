@@ -16,9 +16,10 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
+Versions in use: infinite-db `=0.6.0`, infinite-db-reader `=0.2.0` (feature
 `higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
-2026-12-05).
+2026-12-05). Moved from 0.5.1 / 0.1.1 on 2026-12-21; 0.5.2 and 0.1.2 were
+never published and ship inside these.
 
 ## Summary
 
@@ -40,16 +41,17 @@ Versions in use: infinite-db `=0.5.1`, infinite-db-reader `=0.1.1` (feature
 | R-4 | reader | Keyed lookup: (owner, key) to node | Value sync stops scanning every value of a project per save | P3 | 0.1.1, not used yet |
 | R-5 | reader | Per-node staleness closure over `calc.input` with versions | "What is stale because f′c moved?" becomes one reader call | P2 | 0.1.1, not used yet |
 | R-6 | reader | A typed-link check: endpoint must denote concept X | The f′c-only-from-f′c rule moves from SES code into a reader profile | P3 | 0.1.1, not used yet |
-| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, cannot use yet (R-11) |
+| R-7 | reader | Let a profile orient an end by role even when the stored polarity is set | `ses-graph/src/lens.rs` stops rebuilding claims before the reader sees them | P2 | 0.1.1, used from 0.2.0 (with R-11) |
 | R-8 | reader | Several containment kinds (and membership kinds with their region) in one profile | `code.contains` and `code.interior` nest without being renamed to `place` | P2 | 0.1.1, used |
 | R-9 | reader | A source that loads relationships by the scope of their ends | The code higraph reads ~5k claims however big the project ledger grows | P2 | 0.1.1, used |
 | R-10 | reader | `Admitted` from claims the caller re-read, with the cut it came from | No `admit` pass over claims that were just loaded at that cut | P3 | 0.1.1, used |
-| R-11 | reader | Role polarity per (kind, role), not one map for every kind | `lens.rs` stops rebuilding nest and membership claims | P2 | open |
-| F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | open |
-| F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | open |
-| F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | open |
+| R-11 | reader | Role polarity per (kind, role), not one map for every kind | `lens.rs` stops rebuilding nest and membership claims | P2 | 0.2.0, used (`reoriented` deleted) |
+| F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | 0.6.0, used: put 1.66 to 0.19 ms |
+| F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | 0.6.0, used: 1 of 4 kinds on 2,300 edges 2.8 to 1.0 ms cold, 0.28 ms warm |
+| F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | 0.6.0: list 1 of 8,000 claims 1.6 ms to 1 µs |
 | F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
-| F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open |
+| F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open (0.6.0 has `FeedStream::remaining`, no cursor) |
+| F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint, about 1 ms here and an fsync-bound wait on Windows | P2 | open |
 
 ## Core (infinite-db)
 
@@ -309,6 +311,25 @@ SES works better because: the cursor comes from the engine, not from SES's
 reading of claim stamps, and a client that was away a long time catches up in
 pages instead of reloading every open screen.
 
+### F-16 Every seal is a checkpoint (P2)
+
+Evidence, 2026-12-21, 0.6.0: `seal_vector` waits for the vector and the
+indexes, then calls `checkpoint()`, which takes the commit gate and syncs
+shard tails and `commits.bin`. `ledger_bench` "pinned(): take a cut" went
+from under 1 µs on 0.5.1 to 0.98 ms. SES seals for every pinned page
+(ADR 0118), every higraph read and every as-of view; the change feed
+stopped sealing (it reads `read().version_vector()` now, 2 µs per poll).
+On Windows each checkpoint fsync is several ms, and it holds commits back
+while it runs.
+
+Proposal: a seal that only waits for the vector and the indexes (the cut is
+readable without the tail being durable), with checkpoints left to their
+own schedule; or a `read().cut()` that answers a `SealedCut` for what is
+already stable.
+
+SES works better because: consistent pages cost what live ones do again, and
+reads never queue behind a checkpoint.
+
 ## Reader (infinite-db-reader)
 
 ### R-1 `FeedSource::apply_chunk` is O(ledger) per chunk (P1)
@@ -497,6 +518,30 @@ SES works better because: the lens hands the reader SES's claims as stored,
 and a profile alone says what each relationship means.
 
 ## Measurements
+
+Same machine, 2026-12-21, 4-core cloud container (Linux), crates.io
+`=0.6.0` and reader `=0.2.0` against `=0.5.1` / `=0.1.1` (main at 6d3990a):
+
+| Operation | 0.5.1 | 0.6.0 |
+| --- | --- | --- |
+| open empty ledger | 3.5 ms | 1.2 ms |
+| apply: put one node | 1.66 ms | 0.19 ms |
+| apply: link a 3-way hyperedge | 1.75 ms | 0.20 ms |
+| apply: expect + put | 1.63 ms | 0.21 ms |
+| apply: 5,000 puts in one command | 52.7 ms | 0.8 ms |
+| expect + put, 400+ revisions | 2.05 ms | 0.25 ms |
+| edges_at, hub of 300 | 0.28 ms | 0.30 ms |
+| edges_at, 1 of 4 kinds on 2,300 edges (first read) | 2.8 ms | 1.0 ms |
+| list 300 | 0.39 ms | 0.22 ms |
+| list 1 of about 8,000 claims | 1.63 ms | 1 µs |
+| pinned list 1 of about 8,000 | 1.72 ms | 7 µs |
+| pinned(): take a cut | < 1 µs | 0.98 ms (F-16) |
+| higraph, 51 nodes among 2,600 links | 3.5 ms | 2.8 ms |
+| commits_after (change feed poll) | | 2 µs |
+| reopen with 8,503 claims | 47 ms | 28 ms |
+
+Commits are 8 to 9 times faster (F-11); small-space reads cost the scope
+(F-13). The one step back is the seal (F-16).
 
 Same machine, 2026-12-19, 4-core cloud container (Linux), crates.io
 `=0.5.1` and reader `=0.1.1`, compared with the commit before the bump

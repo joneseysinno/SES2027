@@ -237,10 +237,18 @@ impl GraphDb {
         kind: Option<&str>,
         view: ReadView<'_>,
     ) -> GraphResult<Vec<Edge>> {
-        let rows = self
-            .db
-            .incident(claims::node_id(node), None, view)
-            .map_err(storage)?;
+        // The engine filters by kind (0.6.0, feedback F-12), so a hub's
+        // edges of one kind cost that kind, not every edge it has.
+        let wanted = kind.map(|k| infinite_db::Kind::new(format!("{}{k}", claims::LINK_KIND_PREFIX)));
+        let rows = match self.db.incident(claims::node_id(node), None, wanted.as_ref(), view) {
+            // Only possible once an index recipe leaves this kind out:
+            // read every edge and filter here, as before.
+            Err(infinite_db::EngineError::KindNotIndexed { .. }) => self
+                .db
+                .incident(claims::node_id(node), None, None, view)
+                .map_err(storage)?,
+            other => other.map_err(storage)?,
+        };
         let mut seen = HashSet::new();
         let mut out = Vec::new();
         for (id, _polarity) in rows {

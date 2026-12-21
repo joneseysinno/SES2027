@@ -19,9 +19,9 @@ infinite-db-reader = { path = "D:/Rust/infinitedb/infinitedb/crates/infinite-db-
 infinite-db-vkey = { path = "D:/Rust/infinitedb/infinitedb/crates/infinite-db-vkey" }
 ```
 
-Bump the version in the infinitedb crates first (for example 0.5.2 and
-0.1.2). Cargo only uses a patch whose version matches what SES's `Cargo.toml`
-asks for. So also change the pins on your SES branch to `=0.5.2` and `=0.1.2`.
+Bump the version in the infinitedb crates first (for example 0.6.1 and
+0.2.1). Cargo only uses a patch whose version matches what SES's `Cargo.toml`
+asks for. So also change the pins on your SES branch to `=0.6.1` and `=0.2.1`.
 
 Never put a `path = "D:/..."` patch in the root `Cargo.toml`. It breaks every
 build that is not on your machine, including CI and cloud sessions (this
@@ -34,8 +34,8 @@ pin that exact commit in SES's root `Cargo.toml` on the SES branch:
 
 ```toml
 [workspace.dependencies]
-infinite-db = "=0.5.2"
-infinite-db-reader = "=0.1.2"
+infinite-db = "=0.6.1"
+infinite-db-reader = "=0.2.1"
 
 [patch.crates-io]
 infinite-db = { git = "https://github.com/joneseysinno/infinitedb", rev = "<commit>" }
