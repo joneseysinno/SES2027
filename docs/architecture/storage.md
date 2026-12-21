@@ -38,7 +38,7 @@ of the same id, and a delete is a tombstone revision.
 | `edge(id)` | `fetch_latest(id)` |
 | `history` | engine `history(id)` |
 | `pinned()` | `seal` once; a read-only `Graph` whose every read uses `ReadView::Sealed(&cut)` (`src/pinned.rs`) |
-| `as_of(copy)` | `cut_for_revision` of that history copy, then the same pinned graph at that cut |
+| `as_of(copy)` | `cut_for_revision` of that history copy, then the same pinned graph at that cut. If `commits.bin` has lost the record, a ceiling just before the node's next copy, or a same-session stamp chain for the last copy ([ADR 0121](../decisions/0121-as-of-when-the-commit-log-lost-a-record.md)) |
 | `get_many` | `fetch_latest` per node, one call |
 | `apply(ops)` | check all, build all claims, assert on the open session, one commit |
 

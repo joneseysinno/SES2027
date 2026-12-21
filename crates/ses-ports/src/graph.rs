@@ -29,6 +29,9 @@ pub struct EdgeId(pub u128);
 /// One stored copy of a node, with the engine stamp that names its commit.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryClaim {
+    /// The node this copy belongs to. `as_of` uses it when the commit log
+    /// has lost the record and the next copy of the same node bounds the save.
+    pub node: NodeRef,
     pub session: u32,
     /// Packed HLC revision (`HlcStamp::pack`).
     pub revision: u128,
@@ -250,6 +253,7 @@ pub trait Graph: Send + Sync {
             .history(node)?
             .into_iter()
             .map(|payload| HistoryClaim {
+                node: NodeRef::new(0, 0),
                 session: 0,
                 revision: 0,
                 payload,
@@ -271,7 +275,9 @@ pub trait Graph: Send + Sync {
     }
 
     /// Like [`Graph::pinned`], at the commit that wrote the history copy
-    /// `at` (from [`Graph::history_claims`]).
+    /// `at` (from [`Graph::history_claims`]). When the ledger has lost that
+    /// commit record, the view is the same save rebuilt from claim stamps
+    /// (ADR 0121).
     fn as_of(&self, at: &HistoryClaim) -> GraphResult<Box<dyn Graph + '_>> {
         let _ = at;
         Err(GraphError::Storage(

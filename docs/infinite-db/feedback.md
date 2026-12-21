@@ -52,6 +52,7 @@ never published and ship inside these.
 | F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
 | F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open (0.6.0 has `FeedStream::remaining`, no cursor) |
 | F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint, about 1 ms here and an fsync-bound wait on Windows | P2 | open |
+| F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | open |
 
 ## Core (infinite-db)
 
@@ -329,6 +330,32 @@ already stable.
 
 SES works better because: consistent pages cost what live ones do again, and
 reads never queue behind a checkpoint.
+
+### F-17 Keep every commit record after WAL retirement (P1)
+
+Evidence, 2026-12-21, live ledger `data/ledger`, infinite-db 0.6.0: `meta/commits.bin`
+was 1076 bytes, magic `IDB_CMT4`, 14 records, sessions 57 and 58 only. The
+oldest remaining commit was 2026-12-18. Shards still held 61,830 claims,
+including criteria copies from sessions 1–56 (the failing stamp was
+`session 55 revision 1797545101607:0:55:392`). Session WALs were already
+retired, so open could not rebuild the missing records (`rebuild_commit_log`
+only replays WALs still on disk). `cut_for_revision` then failed with
+`no commit published`, `Graph::as_of` returned a storage error, and
+`GET /projects/{id}/criteria` answered 500. Recovery treats a lagging log as
+rebuildable from WALs (D-050-23) and rewrites `commits.bin` on open; once
+the WALs are gone, a short or replaced log is permanent. Claim stamps cannot
+reconstruct the version vector: a save can cross a millisecond, and two
+saves can share one.
+
+Proposal: `commits.bin` is the durable index of every commit whose claims
+are in the shards. Checkpoint, conversion and recovery keep every such
+record. A rewrite never replaces the file with a suffix of itself. Open
+refuses, or repairs from shards, when a live claim's `(session, revision)`
+has no commit. Until then SES falls back to a stamp ceiling (ADR 0121).
+
+SES works better because: history, restore and issued calcs can read the
+ledger as of the commit that wrote a copy, without a SES guess, after any
+restart.
 
 ## Reader (infinite-db-reader)
 

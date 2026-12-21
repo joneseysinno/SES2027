@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::Duration;
 
 use super::*;
 use ses_ports::{Endpoint, Graph as _, NewEdge};
@@ -1028,6 +1029,63 @@ fn as_of_reads_everything_at_that_copy() {
     assert_eq!(second.get_test::<String>(&hub).unwrap().as_deref(), Some("v2"));
     assert_eq!(second.edges_at(&hub, Some("has")).unwrap().len(), 1);
     assert!(g.edges_at(&hub, Some("has")).unwrap().is_empty());
+}
+
+#[test]
+fn as_of_still_reads_when_the_commit_log_lost_the_record() {
+    // Production ledger, 2026-12-21: `commits.bin` kept only sessions 57–58
+    // after the older WALs had already been retired, so `cut_for_revision`
+    // failed and the criteria page returned 500. `as_of` rebuilds a ceiling
+    // from later claims of the same save (ADR 0121).
+    let dir = tempfile::tempdir().unwrap();
+    let hub;
+    let part;
+    {
+        let g = open(&dir);
+        hub = g.alloc_node(THING).unwrap();
+        part = g.alloc_node(OTHER).unwrap();
+        g.apply(vec![
+            Op::put_test(hub, &"v1").unwrap(),
+            Op::put_test(part, &"a").unwrap(),
+        ])
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        g.apply(vec![
+            Op::put_test(hub, &"v2").unwrap(),
+            Op::put_test(part, &"b").unwrap(),
+        ])
+        .unwrap();
+        std::thread::sleep(Duration::from_millis(800));
+        g.apply(vec![Op::put_test(part, &"c").unwrap()]).unwrap();
+        // Enough commits that the engine retires the session WALs, so open
+        // cannot rebuild the missing commit records from them.
+        for i in 0..25 {
+            put(&g, THING, &format!("pad{i}"));
+        }
+    }
+    forget_commit_log(&dir);
+    let g = open(&dir);
+    let copies = Graph::history_claims(&g, &hub).unwrap();
+    assert_eq!(copies.len(), 2);
+    let first = g.as_of(&copies[0]).expect("as_of survives a missing commit");
+    assert_eq!(first.get_test::<String>(&hub).unwrap().as_deref(), Some("v1"));
+    assert_eq!(first.get_test::<String>(&part).unwrap().as_deref(), Some("a"));
+    let second = g.as_of(&copies[1]).expect("as_of survives a missing commit");
+    assert_eq!(second.get_test::<String>(&hub).unwrap().as_deref(), Some("v2"));
+    assert_eq!(second.get_test::<String>(&part).unwrap().as_deref(), Some("b"));
+}
+
+fn forget_commit_log(dir: &tempfile::TempDir) {
+    let ledger = dir.path().join(LEDGER_DIR);
+    // Drop the checkpoint floor so a short `commits.bin` is a missing log,
+    // not "corrupt below its checkpointed length".
+    let _ = std::fs::remove_file(ledger.join("meta").join("checkpoint.bin"));
+    std::fs::write(ledger.join("meta").join("commits.bin"), b"IDB_CMT4").unwrap();
+    if let Ok(sessions) = std::fs::read_dir(ledger.join("sessions")) {
+        for entry in sessions.flatten() {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
 }
 
 #[test]

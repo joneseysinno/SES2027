@@ -7,7 +7,7 @@ Context: a page is built from many reads (the criteria page reads the criteria n
 ## Decision
 
 * `Graph::pinned()` returns a read-only `Graph` pinned to one sealed cut: now. Every read through it (`get`, `version`, `history`, `list`, `find_tag`, `edges_at`, `edge`, `higraph`) sees the same commits. `apply` and `alloc_node` on it are refused. It is `Send + Sync`, so threads can read one view at once (tested).
-* `Graph::as_of(copy)` is the same view at the commit that wrote a history copy. It replaces `get_as_of`, `edges_at_as_of` and `edge_as_of`, and criteria's `AsOf` wrapper is gone.
+* `Graph::as_of(copy)` is the same view at the commit that wrote a history copy. It replaces `get_as_of`, `edges_at_as_of` and `edge_as_of`, and criteria's `AsOf` wrapper is gone. When the commit log has lost that record, [ADR 0121](0121-as-of-when-the-commit-log-lost-a-record.md) rebuilds an approximate cut from claim stamps.
 * `Graph::get_many(&[NodeRef])`, with a default loop, so a remote backend can make it one round trip. `GraphExt::neighbors(node, kind, role)` and `neighbor_records` return the far ends of one kind of edge with their payloads (one `edges_at`, one `get_many`).
 * `ses_ports::at_one_moment(graph, |g| ...)` runs a multi-read builder on a pinned view, or live where a backend cannot pin. The criteria page uses it.
 

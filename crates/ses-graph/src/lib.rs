@@ -48,6 +48,31 @@ use ses_ports::{
 pub const LEDGER_DIR: &str = "ledger";
 /// How long a sealed read waits for a repeatable cut.
 pub(crate) const SEAL_DEADLINE: Duration = Duration::from_secs(5);
+/// Last-copy fallback: same-session claims this close still belong to one
+/// save when `commits.bin` cannot name the commit (ADR 0121). Session 1
+/// of the live ledger stalled 505 ms between claims of one save.
+const LAST_COPY_GAP_MS: u64 = 750;
+
+/// The stamp just before `revision` in HLC order.
+fn hlc_predecessor(revision: infinite_db::RevisionId) -> infinite_db::RevisionId {
+    let mut stamp = revision.stamp();
+    if stamp.sequence > 0 {
+        stamp.sequence -= 1;
+    } else if stamp.session > 0 {
+        stamp.session -= 1;
+        stamp.sequence = u32::MAX;
+    } else if stamp.logical > 0 {
+        stamp.logical -= 1;
+        stamp.session = u32::MAX;
+        stamp.sequence = u32::MAX;
+    } else if stamp.physical_ms > 0 {
+        stamp.physical_ms -= 1;
+        stamp.logical = u16::MAX;
+        stamp.session = u32::MAX;
+        stamp.sequence = u32::MAX;
+    }
+    infinite_db::RevisionId::from_stamp(stamp)
+}
 
 /// Attributes helper for tests and callers building edges by hand.
 pub fn attrs<const N: usize>(pairs: [(&str, &str); N]) -> BTreeMap<String, String> {
@@ -93,6 +118,9 @@ pub struct GraphDb {
     stamps: RwLock<HashMap<u16, u64>>,
     /// Woken after every commit (`Graph::on_commit`).
     pub(crate) on_commit: RwLock<Vec<std::sync::Arc<dyn Fn() + Send + Sync>>>,
+    /// Session, revision and physical ms of every claim, filled when
+    /// `as_of` has to rebuild a cut because `commits.bin` lost the record.
+    claim_stamps: Mutex<Option<Vec<(u32, infinite_db::RevisionId, u64)>>>,
 }
 
 impl GraphDb {
@@ -115,6 +143,7 @@ impl GraphDb {
             seq: AtomicU64::new(0),
             stamps: RwLock::new(HashMap::new()),
             on_commit: RwLock::new(Vec::new()),
+            claim_stamps: Mutex::new(None),
         })
     }
 
@@ -131,6 +160,7 @@ impl GraphDb {
     }
 
     pub(crate) fn note_commit(&self, took: Duration, claims: usize) {
+        *self.claim_stamps.lock() = None;
         self.counters.commits.fetch_add(1, Ordering::Relaxed);
         self.counters
             .commit_ns
@@ -197,6 +227,7 @@ impl GraphDb {
             .into_iter()
             .filter(|claim| claim.scope().0 == node.space as u64)
             .map(|claim| HistoryClaim {
+                node: *node,
                 session: claim.session().0,
                 revision: claim.revision().stamp().pack(),
                 payload: claim.payload().to_vec(),
@@ -315,9 +346,86 @@ impl GraphDb {
 
     fn cut_of(&self, at: &HistoryClaim) -> GraphResult<infinite_db::SealedCut> {
         let revision = infinite_db::RevisionId::from_stamp(infinite_db::HlcStamp::unpack(at.revision));
-        self.db
+        match self
+            .db
             .cut_for_revision(infinite_db::SessionId(at.session), revision)
-            .map_err(storage)
+        {
+            Ok(cut) => Ok(cut),
+            Err(e) => {
+                let msg = e.to_string();
+                if msg.contains("no commit published") {
+                    // `commits.bin` lost the record (WAL already retired, so
+                    // open cannot rebuild it). Approximate the commit from
+                    // later claims of the same session; see ADR 0121.
+                    Ok(infinite_db::SealedCut::at_ceiling(
+                        self.ceiling_without_commit(at, revision),
+                    ))
+                } else {
+                    Err(storage(e))
+                }
+            }
+        }
+    }
+
+    /// Last revision to admit for the save that wrote `revision`.
+    ///
+    /// A later copy of the same node is the reliable bound: a criteria save
+    /// writes the criteria node first and its surfaces after, and the next
+    /// save of that node is the next copy. The last copy has no later copy,
+    /// so later claims of the same session stay in the save while each is
+    /// at most [`LAST_COPY_GAP_MS`] after the one before. Session 1 of the
+    /// live ledger stalled up to 505 ms between claims of one save.
+    fn ceiling_without_commit(
+        &self,
+        at: &HistoryClaim,
+        revision: infinite_db::RevisionId,
+    ) -> infinite_db::RevisionId {
+        if at.node.id != 0 {
+            let copies = self.history_claims(&at.node);
+            if let Some(next) = copies.iter().find(|copy| copy.revision > at.revision) {
+                let next = infinite_db::RevisionId::from_stamp(infinite_db::HlcStamp::unpack(
+                    next.revision,
+                ));
+                return hlc_predecessor(next);
+            }
+        }
+        let stamps = self.claim_stamp_index();
+        let mut ceiling = revision;
+        let mut prev_ms = revision.stamp().physical_ms;
+        for (sid, rev, ms) in stamps.iter() {
+            if *sid != at.session || *rev <= revision {
+                continue;
+            }
+            if ms.saturating_sub(prev_ms) > LAST_COPY_GAP_MS {
+                break;
+            }
+            ceiling = *rev;
+            prev_ms = *ms;
+        }
+        ceiling
+    }
+
+    fn claim_stamp_index(&self) -> Vec<(u32, infinite_db::RevisionId, u64)> {
+        let mut cache = self.claim_stamps.lock();
+        if let Some(stamps) = cache.as_ref() {
+            return stamps.clone();
+        }
+        let mut stamps: Vec<_> = self
+            .db
+            .inner()
+            .export_claims()
+            .into_iter()
+            .map(|claim| {
+                (
+                    claim.session().0,
+                    claim.revision(),
+                    claim.revision().stamp().physical_ms,
+                )
+            })
+            .collect();
+        stamps.sort_by_key(|(_, rev, _)| *rev);
+        *cache = Some(stamps.clone());
+        stamps
     }
 
     fn declare_spaces(&self, decls: &[SpaceDecl]) -> GraphResult<()> {
