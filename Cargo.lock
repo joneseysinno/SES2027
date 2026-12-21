@@ -5613,6 +5613,7 @@ dependencies = [
  "rust_decimal",
  "serde",
  "serde_json",
+ "ses-calc-ui",
  "ses-ports",
  "ses-ui",
  "suite-analysis",

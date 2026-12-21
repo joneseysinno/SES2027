@@ -7,8 +7,10 @@
 
 mod exprs;
 mod form;
+mod lab;
 mod sketch_view;
 
 pub use exprs::{ExprStore, name_values, use_expr_store};
 pub use form::CalcForm;
+pub use lab::ComponentLab;
 pub use sketch_view::SketchView;

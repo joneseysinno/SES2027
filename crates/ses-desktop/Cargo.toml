@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 ses-ports = { workspace = true, features = ["client"] }
 ses-ui = { workspace = true }
+ses-calc-ui = { workspace = true }
 suite-project = { workspace = true, features = ["client"] }
 suite-project-ui = { workspace = true }
 suite-analysis = { workspace = true, features = ["client"] }
