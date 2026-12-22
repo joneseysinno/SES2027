@@ -17,7 +17,7 @@ pub mod style;
 mod svg;
 pub mod text;
 
-pub use layout::{Page, layout, load_kinds};
+pub use layout::{Page, layout, layout_print, load_kinds};
 pub use svg::{baseline, sketch_svg, strokes_path, svg};
 
 /// One picture laid out for one size. y is down, units are px.

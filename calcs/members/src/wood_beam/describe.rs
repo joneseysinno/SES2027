@@ -362,8 +362,12 @@ impl Frame {
 
 fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, k: Option<[f64; 4]>, react: Option<&ComboCheck>) -> Sketch {
     let f = Frame::of(i, r);
-    let mut sk = Sketch { items: vec![rect("member".into(), f.x[0], 0.0, f.x[1], f.h, Fill::Structure)], unit: Unit::Feet, ..Default::default() };
+    let mut sk = Sketch { items: vec![rect("member".into(), f.x[0], 0.0, f.x[1], f.h, Fill::Structure)], ..Default::default() };
     draw_supports(&mut sk, i, &f);
+    if show == Show::Supports {
+        // With loads on it the picture is a diagram, not a drawing to scale.
+        sk.unit = Unit::Feet;
+    }
     if show != Show::Supports {
         draw_loads(&mut sk, i, r, &f, show, k);
         draw_ruler(&mut sk, &f, show);

@@ -34,6 +34,12 @@ impl Page {
     pub fn print() -> Page {
         Page { width: 690.0, height: 335.0, hold: None, to_scale: true }
     }
+
+    /// A printed picture with much stacked in it (every load, the reactions,
+    /// three dimensions) gets half a sheet instead of a third.
+    pub fn print_tall() -> Page {
+        Page { height: 500.0, ..Page::print() }
+    }
 }
 
 /// Clear edge round the picture, px.
@@ -44,6 +50,18 @@ const TICK: f64 = 3.5;
 const HEAD: f64 = 8.0;
 
 type P = [f64; 2];
+
+/// Lay `sketch` out for the report: on a third of a sheet, or on half of one
+/// when the words would leave the thing drawn under 70% of the height.
+pub fn layout_print(sketch: &Sketch) -> Option<Drawing> {
+    let page = Page::print();
+    let d = layout(sketch, &page)?;
+    let thing = Geometry::of(sketch)?.size[1] * d.scale;
+    if thing < 0.7 * page.height && d.height > 0.75 * page.height {
+        return layout(sketch, &Page::print_tall());
+    }
+    Some(d)
+}
 
 /// Lay `sketch` out for `page`. `None` when it draws nothing.
 pub fn layout(sketch: &Sketch, page: &Page) -> Option<Drawing> {
