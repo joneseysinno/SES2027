@@ -321,6 +321,27 @@ fn sheet_is_open(method: &str, open: Option<&str>) -> bool {
     }
 }
 
+/// Whether the workbench can read the run's inputs (a new sheet always can).
+/// Without this it would open on its starting values and show a result for
+/// something nobody entered.
+fn opens<T: serde::de::DeserializeOwned>(seeded: Option<&RunDto>) -> bool {
+    seeded.is_none_or(|r| serde_json::from_value::<T>(r.input.clone()).is_ok())
+}
+
+fn unreadable(seeded: Option<&RunDto>) -> Element {
+    let title = seeded.map(|r| r.title.clone()).unwrap_or_default();
+    rsx! {
+        Page { title,
+            notices: rsx! {
+                Banner { tone: Tone::Bad, message: "This version of SES cannot read the inputs saved with this sheet, so it shows no result. The saved sheet is unchanged.".to_string() }
+            },
+        }
+        Page { title: "Results",
+            EmptyState { message: "Nothing to show." }
+        }
+    }
+}
+
 fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
     match calculator {
         ses_criteria::ID
@@ -352,46 +373,55 @@ fn workbench_for(calculator: &str, seeded: Option<&RunDto>) -> Element {
         ses_criteria::BUILDING_LOADS_ID => {
             rsx! { BuildingLoadsWorkbench {} }
         }
+        calc_crane_pad::ID if !opens::<super::crane_pad::CranePadDraft>(seeded) => unreadable(seeded),
         calc_crane_pad::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { CranePadWorkbench { key: "{key}", seed } }
         }
+        calc_retaining_wall::ID if !opens::<calc_retaining_wall::Inputs>(seeded) => unreadable(seeded),
         calc_retaining_wall::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { RetainingWallWorkbench { key: "{key}", seed } }
         }
+        calc_wood_lateral::diaphragm::ID if !opens::<calc_wood_lateral::diaphragm::WoodDiaphragmInput>(seeded) => unreadable(seeded),
         calc_wood_lateral::diaphragm::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodDiaphragmWorkbench { key: "{key}", seed } }
         }
+        calc_wood_lateral::shearwall::ID if !opens::<calc_wood_lateral::shearwall::WoodShearwallInput>(seeded) => unreadable(seeded),
         calc_wood_lateral::shearwall::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodShearwallWorkbench { key: "{key}", seed } }
         }
+        calc_concrete_lateral::ID if !opens::<calc_concrete_lateral::SpecialWallInput>(seeded) => unreadable(seeded),
         calc_concrete_lateral::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { SpecialShearwallWorkbench { key: "{key}", seed } }
         }
+        calc_members::concrete_beam::ID if !opens::<calc_members::concrete_beam::ConcreteBeamInput>(seeded) => unreadable(seeded),
         calc_members::concrete_beam::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { ConcreteBeamWorkbench { key: "{key}", seed } }
         }
+        calc_members::wood_beam::ID if !opens::<ses_wood::beam::WoodBeamInput>(seeded) => unreadable(seeded),
         calc_members::wood_beam::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodBeamWorkbench { key: "{key}", seed } }
         }
+        calc_members::wood_column::ID if !opens::<calc_members::wood_column::WoodColumnInput>(seeded) => unreadable(seeded),
         calc_members::wood_column::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);
             rsx! { WoodColumnWorkbench { key: "{key}", seed } }
         }
+        calc_members::concrete_column::ID if !opens::<calc_members::concrete_column::ConcreteColumnInput>(seeded) => unreadable(seeded),
         calc_members::concrete_column::ID => {
             let seed = seeded.cloned();
             let key = run_key(seeded);

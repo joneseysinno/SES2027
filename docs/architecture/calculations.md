@@ -268,6 +268,14 @@ method-to-screen table in the suite's UI crate, like
 `suites/analysis-ui/src/groups.rs`. A method missing from that table still
 runs and saves; it has no button yet.
 
+A page only reads the inputs of today's method, so `/api/analysis/runs`
+sends a calc that needs an upgrade (and its older history entries) with its
+inputs migrated (`service::opened`); `/api/calc/nodes/{id}` keeps sending
+what was stored. The page works them as a preview beside the saved result
+and saves nothing until the upgrade is accepted (`PageSave::paused`). Inputs
+a page still cannot read show a notice and no result (`suite::opens`), never
+the page's starting values.
+
 In analysis, every calc page shows `PageSave::calc_status()` in its notices
 (`suites/analysis-ui/src/calc_status.rs`): issued (admins reopen), needs
 upgrade (preview the before/after governing ratios, then accept; the

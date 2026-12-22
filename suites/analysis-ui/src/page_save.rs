@@ -98,6 +98,9 @@ pub struct PageSave {
     /// any is invalid nothing is saved and the results give way to a
     /// banner naming them (aj, 2026-12-21).
     pub exprs: ExprStore,
+    /// The run waits on an upgrade: the page shows its inputs as today's
+    /// method reads them, and nothing typed is saved until it is accepted.
+    pub paused: Signal<bool>,
     pub(crate) doc: Option<Doc<RunDraft>>,
     calculator: &'static str,
     api: ApiClient,
@@ -120,6 +123,9 @@ impl PageSave {
     /// Hand the page's current inputs over. Call from a `use_effect` that
     /// reads the inputs and the title. Only a real change is passed on.
     pub fn track(&self, input: Option<Value>) {
+        if (self.paused)() {
+            return;
+        }
         let mut live = self.live;
         if *live.peek() == input {
             if let (Some(doc), Some(input)) = (self.doc, input.as_ref()) {
@@ -182,9 +188,13 @@ impl PageSave {
     {
         let doc = self.doc;
         let mut live = self.live;
+        let paused = self.paused;
         {
             let doc = doc;
             use_drop(move || {
+                if paused.try_peek().is_ok_and(|p| *p) {
+                    return;
+                }
                 let Some(doc) = doc else { return };
                 let Ok(now) = inp.try_peek() else { return };
                 let Some(input) = to_input(&now) else { return };
@@ -405,6 +415,7 @@ pub fn use_page_save(
     let mut live = use_signal(|| None::<Value>);
     let linked = use_signal(Vec::<(String, String)>::new);
     let uses = use_signal(Vec::<(String, String)>::new);
+    let mut paused = use_signal(|| seed.is_some_and(|r| r.needs_upgrade));
     let mut seeded_key = use_signal(|| None::<Option<String>>);
     let mut exprs = ses_calc_ui::use_expr_store();
     // An entry that cannot be read stops the sheet (see `ResultsPage`). It
@@ -416,11 +427,13 @@ pub fn use_page_save(
         if let Some(run) = seed {
             title.set(run.title.clone());
             run_id.set(seed_id.clone());
+            paused.set(run.needs_upgrade);
             live.set(Some(run.input.clone()));
             exprs.exprs.set(run.exprs.clone());
         } else {
             title.set(default_title.to_string());
             run_id.set(None);
+            paused.set(false);
             live.set(None);
             exprs.exprs.set(BTreeMap::new());
         }
@@ -458,7 +471,7 @@ pub fn use_page_save(
         let now = (exprs.exprs)();
         let bad = !(exprs.problems)().is_empty();
         let Some(d) = doc.peek() else { return };
-        if bad || d.exprs == now {
+        if bad || paused() || d.exprs == now {
             return;
         }
         let input = live.peek().clone().unwrap_or(d.input.clone());
@@ -485,6 +498,7 @@ pub fn use_page_save(
         linked,
         uses,
         exprs,
+        paused,
         doc,
         calculator,
         api,

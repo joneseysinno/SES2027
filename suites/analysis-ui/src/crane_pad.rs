@@ -23,7 +23,7 @@ use super::result_views::{
 /// The crane pad inputs as typed: each blank until entered. Same field
 /// names as [`CranePadInput`], so the saved input reads straight into it.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-struct CranePadDraft {
+pub(crate) struct CranePadDraft {
     #[serde(default)]
     outrigger_reaction_kips: Option<f64>,
     #[serde(default)]

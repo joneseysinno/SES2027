@@ -114,6 +114,10 @@ pub fn CalcStatus(save: PageSave) -> Element {
     if *uses_now.peek() != uses {
         uses_now.set(uses);
     }
+    let mut paused = save.paused;
+    if *paused.peek() != r.needs_upgrade {
+        paused.set(r.needs_upgrade);
+    }
     let id = r.id.to_string();
     let engineer = me.can_run_analysis();
     let from = r
@@ -123,8 +127,9 @@ pub fn CalcStatus(save: PageSave) -> Element {
 
     let strip = if let Some(at) = r.issued_at {
         let message = format!(
-            "Issued {}. This calculation is frozen; duplicate it to change anything.",
-            stamp(at)
+            "Issued {}. This calculation is frozen; duplicate it to change anything.{}",
+            stamp(at),
+            if r.needs_upgrade { format!(" {}", older(&r, &from)) } else { String::new() }
         );
         rsx! {
             Banner { tone: Tone::Info, message }
@@ -141,10 +146,7 @@ pub fn CalcStatus(save: PageSave) -> Element {
             }
         }
     } else if r.needs_upgrade {
-        let message = format!(
-            "Made with {} {from}. This version of SES calculates it differently, so edits are paused until you review the upgrade.",
-            r.calculator_name
-        );
+        let message = format!("{} Changes are not saved until you accept the upgrade.", older(&r, &from));
         rsx! {
             Banner { tone: Tone::Warn, message }
             if engineer {
@@ -251,6 +253,20 @@ pub fn CalcStatus(save: PageSave) -> Element {
         }
         {action.error()}
     }
+}
+
+/// What a page shows for a calc saved with an older major version.
+fn older(r: &RunDto, from: &str) -> String {
+    let worst = r.governing.iter().map(|g| g.ratio).filter(|x| x.is_finite()).reduce(f64::max);
+    let saved = match (r.passes, worst) {
+        (Some(ok), Some(w)) => format!(" The saved result {} at {}.", if ok { "passes" } else { "FAILS" }, pct(Some(w))),
+        (Some(ok), None) => format!(" The saved result {}.", if ok { "passes" } else { "FAILS" }),
+        _ => String::new(),
+    };
+    format!(
+        "Made with {} {from}.{saved} Below are the same inputs worked with the current version, as a preview.",
+        r.calculator_name
+    )
 }
 
 #[component]
