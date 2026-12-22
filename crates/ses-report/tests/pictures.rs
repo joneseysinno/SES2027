@@ -9,7 +9,7 @@ use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::sketch::View;
 use ses_figure::check::{Faults, faults};
-use ses_figure::{Page, layout};
+use ses_figure::{Page, layout, layout_print};
 use ses_report::svg::view_html;
 
 #[test]
@@ -91,9 +91,11 @@ fn all_pictures() -> Vec<(String, View)> {
 fn pictures_read_at_every_width() {
     const LIMITS: [(&str, Page, Faults); 3] = [
         ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 65, cut_off: 0 }),
-        ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 44, cut_off: 0 }),
-        ("print", Page { width: 690.0, height: 335.0, hold: None, to_scale: true }, Faults { smallest: 11.0, overlaps: 0, crossed: 63, cut_off: 0 }),
+        ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 42, cut_off: 0 }),
+        ("print", PRINT, Faults { smallest: 11.0, overlaps: 0, crossed: 48, cut_off: 0 }),
     ];
+    /// `layout_print` picks the height.
+    const PRINT: Page = Page { width: 690.0, height: 335.0, hold: None, to_scale: true };
     const fn screen(width: f64) -> Page {
         Page { width, height: 400.0, hold: None, to_scale: false }
     }
@@ -104,7 +106,8 @@ fn pictures_read_at_every_width() {
     for (name, page, limit) in LIMITS {
         let mut sum = Faults { smallest: f64::INFINITY, ..Default::default() };
         for (from, v) in &pictures {
-            let Some(d) = layout(&v.sketch, &page) else { continue };
+            let drawn = if page == PRINT { layout_print(&v.sketch) } else { layout(&v.sketch, &page) };
+            let Some(d) = drawn else { continue };
             let f = faults(&d, page.width);
             if list && f.overlaps + f.crossed + f.cut_off > 0 {
                 eprintln!("{name}: {from} {}: {f:?}", v.id);
