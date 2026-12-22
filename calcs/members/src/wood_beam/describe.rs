@@ -3,10 +3,10 @@
 
 use serde_json::{Value, json};
 use ses_calc::loads::{LoadList, RowRule};
-use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
+use ses_calc::schema::{Choice, ClauseRef, Group, InputSpec, Kind, NamedCell, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
-use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
+use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, Support, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
 
 pub const GOVERNING: &[&str] = &["Bending", "Shear", "Bearing", "Live deflection", "Total deflection"];
 
@@ -22,58 +22,72 @@ fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec 
     InputSpec::new(path, label, group, Kind::number(dim, unit)).drives(GOVERNING)
 }
 
-fn end_inputs(end: &str, label: &str, extra: Option<When>) -> Vec<InputSpec> {
-    let on_path = format!("/{end}/on");
-    let with = |w: When| match extra.clone() {
-        Some(e) => e.and(w),
-        None => w,
-    };
-    let on = |kinds: &[&str]| When::is(&on_path, &kinds.iter().map(|k| json!(k)).collect::<Vec<_>>());
-    let mut first = InputSpec::new(
-        &on_path,
-        &format!("{label} bears on"),
-        "span",
-        Kind::choice(&[
-            ("jack_studs", "Jack studs in a wood wall (1.5 in each)"),
-            ("post", "A post (its depth along the beam)"),
-            ("plate", "A wood plate or sill"),
-            ("hard", "Concrete, masonry or steel (beam Fc⊥ only)"),
-            ("hanger", "A face-mount hanger (beam ends at the face)"),
-        ]),
-    )
-    .help("The softer of the beam and studs or plate governs bearing. A hanger's own rating is the maker's.")
-    .code(nds("3.10", "Design for bearing"))
-    .drives(GOVERNING);
-    if let Some(e) = extra.clone() {
-        first = first.when(e);
-    }
-    vec![
-        first,
-        num(&format!("/{end}/studs"), &format!("{label} jack studs"), "span", "", Dim::Ratio)
-            .help("0 = Auto: as many 1.5 in studs as bearing needs. The bearing length is studs × 1.5 in.")
-            .when(with(on(&["jack_studs"]))),
-        InputSpec::new(&format!("/{end}/species"), &format!("{label} stud or plate species"), "span", Kind::choice(&ses_wood::lumber::species_choices()))
+/// The bearing support table: one row per support (ADR 0127).
+fn support_table() -> InputSpec {
+    let on = |kinds: &[&str]| When::is("/on", &kinds.iter().map(|k| json!(k)).collect::<Vec<_>>());
+    let choice = |v: &str, label: &str, about: &str| Choice { value: json!(v), label: label.into(), about: about.into() };
+    let columns = vec![
+        InputSpec::new("/label", "Support", "span", Kind::Text { multiline: false }).help("A name or grid line. Blank: A, B, C from left to right, as the picture shows."),
+        InputSpec::new("/x_ft", "Position", "span", Kind::number(Dim::Length, "ft"))
+            .help("Along the beam from the first support, measured as \"Positions to\" says. With two supports measured face to face, the second one's position is the opening."),
+        InputSpec::new(
+            "/on",
+            "Bears on",
+            "span",
+            Kind::Choice {
+                options: vec![
+                    choice("jack_studs", "Jack studs", "Studs of a wood wall under the beam, 1.5 in of bearing each."),
+                    choice("post", "Post", "Its depth along the beam is the bearing length. The beam's own Fc⊥ governs."),
+                    choice("plate", "Wood plate", "A plate or sill; its Fc⊥ is checked too."),
+                    choice("hard", "Concrete or steel", "Concrete, masonry or steel: only the beam's own Fc⊥ is checked."),
+                    choice("hanger", "Hanger", "A face-mount hanger. The beam ends at the face, so only an end support can be one. The hanger's own rating is the maker's."),
+                ],
+            },
+        )
+        .help("The softer of the beam and the studs or plate governs bearing.")
+        .code(nds("3.10", "Design for bearing"))
+        .drives(GOVERNING),
+        num("/studs", "Studs", "span", "", Dim::Ratio).help("Jack studs under the beam. 0 = Auto: as many 1.5 in studs as bearing needs.").when(on(&["jack_studs"])),
+        num("/length_in", "Bearing", "span", "in", Dim::Length)
+            .help("Bearing length along the beam: the post's depth (3.5 in for a 4x, 5.5 in for a 6x), the plate or wall seat, or the hanger seat.")
+            .when(on(&["post", "plate", "hard", "hanger"])),
+        InputSpec::new("/species", "Stud or plate species", "span", Kind::choice(&ses_wood::lumber::species_choices()))
             .help("Fc⊥ of the studs or plate (No.2 and stud grades share it).")
-            .when(with(on(&["jack_studs", "plate"])))
+            .when(on(&["jack_studs", "plate"]))
             .drives(GOVERNING),
-        num(&format!("/{end}/length_in"), &format!("{label} bearing length"), "span", "in", Dim::Length)
-            .symbol("ℓb")
-            .help("Along the beam: the post's depth (3.5 in for a 4x, 5.5 in for a 6x), the plate or wall seat, or the hanger seat.")
-            .when(with(on(&["post", "plate", "hard", "hanger"]))),
-    ]
+    ];
+    InputSpec::new("/supports", "Bearing supports", "span", Kind::Table { columns, blank: serde_json::to_value(Support::default()).unwrap_or_default() })
+        .help("One row per support. Two are a simple span; each one more adds a span.")
+        .code(nds("3.2.1", "Span of bending members"))
+}
+
+/// Positions an expression may name: `opening` (the second support, as a
+/// header's opening is) and `x1`, `x2`, ... by row.
+fn support_names() -> Vec<NamedCell> {
+    let mut out = vec![NamedCell::new("opening", "/supports/1/x_ft", "Opening (position of support 2)", "ft")];
+    out.extend((0..12).map(|k| NamedCell::new(&format!("x{}", k + 1), &format!("/supports/{k}/x_ft"), &format!("Position of support {}", k + 1), "ft")));
+    out
 }
 
 pub fn schema() -> Schema {
-    let not_same = When::is("/same_ends", &[json!(false)]);
     let mut inputs = vec![
-        num("/opening_ft", "Opening", "span", "ft", Dim::Length)
-            .symbol("opening")
-            .help("Clear, face to face of the supports (the rough opening for a header). The beam is longer by the bearing at each end; the span checked is centre to centre of the bearing.")
-            .sketch("opening"),
-        InputSpec::new("/same_ends", "Both ends the same", "span", Kind::Toggle).help("Off to give the right end (B) its own support."),
+        support_table(),
+        InputSpec::new(
+            "/positions_to",
+            "Positions to",
+            "span",
+            Kind::Choice {
+                options: vec![
+                    Choice { value: json!("near_face"), label: "Near face (clear opening)".into(), about: "From the inside face of the first support to the near face of each other one. With two supports this is the opening.".into() },
+                    Choice { value: json!("center"), label: "Centre to centre".into(), about: "From the centre of the first bearing to the centre of each other one, as a framing plan is dimensioned.".into() },
+                ],
+            },
+        )
+        .code(nds("3.2.1", "Span of bending members"))
+        .drives(GOVERNING),
+        num("/overhang_left_ft", "Overhang past the first support", "span", "ft", Dim::Length).help("From the first reaction to the left end of the beam. Zero: the beam stops at the support."),
+        num("/overhang_right_ft", "Overhang past the last support", "span", "ft", Dim::Length).help("From the last reaction to the right end of the beam. Zero: the beam stops at the support."),
     ];
-    inputs.extend(end_inputs("left", "End A", None));
-    inputs.extend(end_inputs("right", "End B", Some(not_same)));
     inputs.extend([
         num("/unbraced_ft", "Unbraced length of top edge", "span", "ft", Dim::Length)
             .symbol("ℓu")
@@ -81,15 +95,21 @@ pub fn schema() -> Schema {
             .code(nds("3.3.3", "Beam stability factor"))
             .code(nds("Table 3.3.3", "Effective length for bending members"))
             .advanced(),
+        InputSpec::new("/bottom_unbraced_ft", "Unbraced length of bottom edge", "span", Kind::Number { dim: Dim::Length, unit: "ft".into(), min: Some(0.0), max: None, optional: true })
+            .help("The bottom edge is in compression over a support the beam runs across, and along an overhang. Blank: the longest span or overhang. Zero: braced along its length. Not used on a simple span.")
+            .code(nds("3.3.3", "Beam stability factor"))
+            .drives(GOVERNING)
+            .advanced(),
         InputSpec::new(
             "/span_rule",
             "Span measured",
             "span",
             Kind::choice(&[
                 ("center_of_bearing", "Centre to centre of the bearing provided"),
-                ("half_required", "Opening + half the bearing required each end (NDS 3.2.1, shorter)"),
+                ("half_required", "Opening + half the bearing required at the two ends (NDS 3.2.1, shorter)"),
             ]),
         )
+        .when(When::is("/positions_to", &[json!("near_face")]))
         .code(nds("3.2.1", "Span of bending members"))
         .drives(GOVERNING)
         .advanced(),
@@ -136,12 +156,13 @@ pub fn schema() -> Schema {
             LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")])
                 .rows(RowRule::Kind),
         ],
+        named_cells: support_names(),
         groups: vec![
-            Group::new("span", "Opening and supports").view("supports").note(
-                "Enter the clear opening and what each end bears on. Jack studs left at 0 are Auto: as many as bearing needs. The beam is the opening plus the bearing at each end; it is checked over the span centre to centre of the bearing.",
+            Group::new("span", "Bearing supports").view("supports").note(
+                "One row per support: where it is and what the beam bears on. Two supports are a simple span; fill the empty row to add a span. Jack studs left at 0 are Auto: as many as bearing needs. Each span is checked centre to centre of the bearing.",
             ),
             Group::new("loads", "Loads").view("elevation").note(
-                "One list: an area load (psf × load width), a line load over the span or from–to (plf), or a point load at x (lb). x, from and to are measured from the left reaction. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
+                "One list: an area load (psf × load width), a line load over the whole beam or from–to (plf), or a point load at x (lb). x, from and to are measured from the first support; left of it is negative. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
             ),
             Group::new("size", "Size these").view("section").note(
                 "Tick the families to size. The table on the right checks every section of each and the sheet follows the lightest that passes (Suggested) until you click Use on one.",

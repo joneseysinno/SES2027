@@ -1,5 +1,5 @@
-//! Wood beam and header: one simple span, NDS (ASD). The engineer enters
-//! the opening, what each end bears on, and one list of loads (area, line,
+//! Wood beam and header on two or more supports, NDS (ASD). The engineer
+//! enters a table of supports (where, and what the beam bears on) and one list of loads (area, line,
 //! partial or point, by case); the sizing table checks every section of the
 //! families ticked and the sheet follows the lightest that passes until one
 //! is kept. Math is [`ses_wood::beam::check_beam`].
@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use ses_calc::{Governing, Inputs, Method, MethodVersion, Outcome, Port, PortKind};
 use ses_check::CalcError;
 pub use ses_wood::beam::{
-    BearsOn, EndSupport, MemberKind, SectionPick, SizeOption, SizeTry, SpanRule, WoodBeamInput,
+    BearsOn, MemberKind, PositionsTo, SectionPick, Support, SizeOption, SizeTry, SpanRule, WoodBeamInput,
     WoodBeamResult, check_beam, size_options, suggested,
 };
 
@@ -58,7 +58,7 @@ impl Method for WoodBeamCalc {
     }
 
     fn description(&self) -> &'static str {
-        "NDS (ASD) simple-span wood beam or header: 2x plies, glulam, LVL, PSL, or LSL. Bending with CL and size or volume factors, shear at d, bearing on the beam and the studs below, live and total deflection. Each ASD combination gets its own load duration factor. A sizing table lists the lightest sections that work."
+        "NDS (ASD) wood beam or header on any number of supports, with overhangs: 2x plies, glulam, LVL, PSL, or LSL. Bending with CL and size or volume factors, shear at d, bearing at each support, live and total deflection. Live and snow load are placed for the worst effect on a beam of several spans. Each ASD combination gets its own load duration factor. A sizing table lists the lightest sections that work."
     }
 
     fn version(&self) -> MethodVersion {
@@ -81,11 +81,18 @@ impl Method for WoodBeamCalc {
         // fields, the strips, and the partial and point tables. `kept` says
         // the engineer picked the section (old sheets: yes). Migrated sheets
         // check to the same numbers (ADR 0080).
-        MethodVersion::new(5, 0, 0)
+        // 6.0.0 (2026-12-22): a table of supports replaces the opening and
+        // the two ends, so a beam may have several spans and overhangs, with
+        // patterned live and snow load and the bottom edge checked over
+        // supports. Two supports are the old simple span and check to the
+        // same numbers, but for one correction: a point load within d of a
+        // support face counts in shear at x/d of itself (NDS 3.4.3.1(a))
+        // where it was left out whole (ADR 0127).
+        MethodVersion::new(6, 0, 0)
     }
 
-    /// The larger end reaction by case, unfactored, for the post, trimmer
-    /// or footing below (a flow gives it to each end whole).
+    /// The largest reaction by case, unfactored, for the post, trimmer or
+    /// footing below (a flow gives it to each support whole).
     fn passes(&self) -> &'static [ses_calc::Pass] {
         const P: &[ses_calc::Pass] = &[ses_calc::Pass::new("force", "/link", PortKind::CaseLoads)];
         P
@@ -100,7 +107,30 @@ impl Method for WoodBeamCalc {
     }
 
     fn migrate(&self, from: MethodVersion, input: Value) -> Result<Value, CalcError> {
-        Ok(if from.major < 5 { migrate::to_v5(input) } else { input })
+        let input = if from.major < 5 { migrate::to_v5(input) } else { input };
+        Ok(if from.major < 6 { migrate::to_v6(input) } else { input })
+    }
+
+    fn migrate_exprs(&self, from: MethodVersion, input: &Value, exprs: ses_calc::exprs::Exprs) -> ses_calc::exprs::Exprs {
+        // Before 5.0.0 no sheet kept expressions.
+        if from.major == 5 { migrate::exprs_to_v6(input, exprs) } else { exprs }
+    }
+
+    /// A drawn member gives its span as `/opening_ft`: the position of the
+    /// second support from the first.
+    fn fill(&self, input: &mut Value, path: &str, value: Value) -> bool {
+        if path != "/opening_ft" {
+            return ses_calc::schema::set(input, path, value);
+        }
+        let (Some(v), Some(rows)) = (value.as_f64(), input.pointer_mut("/supports").and_then(Value::as_array_mut)) else { return false };
+        let from = rows.first().and_then(|r| r["x_ft"].as_f64()).unwrap_or(0.0);
+        match rows.get_mut(1) {
+            Some(r) => {
+                r["x_ft"] = json!(from + v);
+                true
+            }
+            None => false,
+        }
     }
 
     fn blank(&self) -> Value {

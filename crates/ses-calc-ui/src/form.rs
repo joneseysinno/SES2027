@@ -151,6 +151,10 @@ pub fn CalcForm(
     /// readout of what the method decided, such as a design basis).
     #[props(default)]
     extras: Vec<(String, Element)>,
+    /// What the picture calls each row of a table, by the table's path:
+    /// shown grey in the row's first text cell while it is blank.
+    #[props(default)]
+    row_tags: Vec<(String, Vec<String>)>,
 ) -> Element {
     let mut hovered = use_signal(|| None::<String>);
     let mut focused = use_signal(|| None::<String>);
@@ -289,6 +293,8 @@ pub fn CalcForm(
                         problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
                         metric: metric_units(),
                         locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
+                                cell_locks: cell_locks(&locked, &spec.path),
+                                row_tags: row_tags.iter().find(|(p, _)| *p == spec.path).map(|(_, t)| t.clone()).unwrap_or_default(),
                         uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                         lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                         names: names.clone(),
@@ -315,6 +321,8 @@ pub fn CalcForm(
                                 problem: problems.iter().find(|p| p.path == spec.path).map(|p| p.message.clone()),
                                 metric: metric_units(),
                                 locked: locked.iter().find(|(p, _)| *p == spec.path).map(|(_, why)| why.clone()),
+                                cell_locks: cell_locks(&locked, &spec.path),
+                                row_tags: row_tags.iter().find(|(p, _)| *p == spec.path).map(|(_, t)| t.clone()).unwrap_or_default(),
                                 uses: uses.iter().find(|(p, _)| *p == spec.path).map(|(_, url)| url.clone()),
                                 lit: lit_path.as_deref().is_some_and(|p| ses_figure::same_input(p, &spec.path)),
                                 names: names.clone(),
@@ -390,6 +398,12 @@ fn InputRow(
     problem: Option<String>,
     metric: bool,
     #[props(default)] locked: Option<String>,
+    /// Cells of a table that cannot be typed in, and why.
+    #[props(default)]
+    cell_locks: Vec<(String, String)>,
+    /// What the picture calls each row of a table.
+    #[props(default)]
+    row_tags: Vec<String>,
     #[props(default)] uses: Option<String>,
     lit: bool,
     #[props(default)] usage: Option<InputUse>,
@@ -536,6 +550,7 @@ fn InputRow(
         }
         Kind::Table { columns, blank } => {
             let rows = value.as_array().cloned().unwrap_or_default();
+            let tag_column = columns.iter().find(|c| matches!(c.kind, Kind::Text { .. })).map(|c| c.path.clone());
             let shown: Vec<TableRow> = rows
                 .iter()
                 .enumerate()
@@ -544,7 +559,14 @@ fn InputRow(
                         .iter()
                         .map(|c| {
                             let at = format!("{path}/{ix}{}", c.path);
+                            if !c.applies(row) {
+                                return TableCell::new(CellValue::NotUsed);
+                            }
                             let mut cell = TableCell::new(cell_value(&c.kind, row.pointer(&c.path)));
+                            cell.locked = cell_locks.iter().find(|(p, _)| *p == at).map(|(_, why)| why.clone());
+                            if Some(&c.path) == tag_column.as_ref() {
+                                cell.placeholder = row_tags.get(ix).cloned().unwrap_or_default();
+                            }
                             // A cell keeps its expression too, and may use
                             // the sheet's names.
                             cell.expr = store.and_then(|s| s.exprs.read().get(&at).cloned());
@@ -607,6 +629,11 @@ fn InputRow(
             }
         }
     }
+}
+
+/// The locks on cells of the table at `table`.
+fn cell_locks(locked: &[(String, String)], table: &str) -> Vec<(String, String)> {
+    locked.iter().filter(|(p, _)| p.strip_prefix(table).is_some_and(|r| r.starts_with('/'))).cloned().collect()
 }
 
 /// A column of a method's table as the shared table draws it. What a new

@@ -29,6 +29,9 @@ pub struct Product {
     /// Bending, tension face in tension (Fbx+ for glulam), loaded on edge,
     /// at the reference depth (12 in. for SCL).
     pub fb: f64,
+    /// Bending with the top face in tension (Fbx− for glulam), over an
+    /// interior support. The same as `fb` unless the layup is unbalanced.
+    pub fb_neg: f64,
     pub ft: f64,
     /// Compression parallel to grain.
     pub fc: f64,
@@ -58,7 +61,7 @@ pub struct Product {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn glulam_row(key: &str, label: &str) -> Product {
+fn glulam_row(key: &str, label: &str, fb_neg: f64) -> Product {
     // NDS Supplement Table 5A, western species (DF), bending about x-x;
     // Fc and Ft of the combination used as a column, Ey,min.
     Product {
@@ -67,6 +70,7 @@ fn glulam_row(key: &str, label: &str) -> Product {
         family: "Glulam".into(),
         source: "NDS Supplement Table 5A".into(),
         fb: 2400.0,
+        fb_neg,
         ft: 1100.0,
         fc: 1650.0,
         fv: 265.0,
@@ -89,9 +93,9 @@ pub fn glulams() -> &'static [Product] {
     static G: OnceLock<Vec<Product>> = OnceLock::new();
     G.get_or_init(|| {
         vec![
-            glulam_row("24F-V4", "24F-V4 DF"),
-            glulam_row("24F-V8", "24F-V8 DF (balanced)"),
-            glulam_row("24F-1.8E", "24F-1.8E stock"),
+            glulam_row("24F-V4", "24F-V4 DF", 1850.0),
+            glulam_row("24F-V8", "24F-V8 DF (balanced)", 2400.0),
+            glulam_row("24F-1.8E", "24F-1.8E stock", 1450.0),
         ]
     })
 }
@@ -120,6 +124,7 @@ pub fn library_scl() -> &'static [Product] {
                             family: fam.into(),
                             source: ed.title.clone(),
                             fb: get(r, "Fb"),
+                            fb_neg: get(r, "Fb"),
                             ft: get(r, "Ft"),
                             fc: get(r, "Fc"),
                             fv: get(r, "Fv"),
@@ -151,6 +156,7 @@ fn legacy_row(key: &str, label: &str, family: &str, fb: f64, ft: f64, fc: f64, f
         family: family.into(),
         source: "generic grade (before the maker library)".into(),
         fb,
+        fb_neg: fb,
         ft,
         fc,
         fv,

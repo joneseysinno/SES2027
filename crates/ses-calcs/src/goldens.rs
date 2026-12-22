@@ -140,15 +140,15 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
         }
         "wood.beam" => {
             use ses_calc::loads::{CaseAmount, TypedLoad};
-            use ses_wood::beam::{BearsOn, EndSupport, MemberKind, TotalBasis, WoodBeamInput};
+            use ses_wood::beam::{BearsOn, MemberKind, PositionsTo, Support, TotalBasis, WoodBeamInput};
             let rows = |label: &str, width: f64, unit: &str, cases: &[(&str, f64)]| TypedLoad {
                 label: label.into(),
                 width_ft: width,
                 cases: cases.iter().map(|(c, v)| CaseAmount::new(c, *v, unit)).collect(),
                 ..TypedLoad::default()
             };
-            let studs = |n: f64, species| EndSupport { on: BearsOn::JackStuds, studs: n, species, ..EndSupport::default() };
-            let hard = |len: f64| EndSupport { on: BearsOn::Hard, length_in: len, ..EndSupport::default() };
+            let studs = |n: f64, species| Support { on: BearsOn::JackStuds, studs: n, species, ..Support::default() };
+            let hard = |len: f64| Support { on: BearsOn::Hard, length_in: len, ..Support::default() };
             // The 2026-12-12 default header: 7 ft floor, 14 ft roof, a wall.
             let header_loads = || {
                 vec![
@@ -162,8 +162,6 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // top edge braced only at the post (aj, 2026-12-12): 15'-7 1/2"
             // opening on three DF-L jack studs each end.
             let girder = |scl: &str| WoodBeamInput {
-                opening_ft: 16.0 - 4.5 / 12.0,
-                left: studs(3.0, ses_wood::Species::DougFirLarch),
                 member: MemberKind::Scl,
                 kept: true,
                 plies: 3.0,
@@ -176,7 +174,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     TypedLoad { x_ft: Some(8.0), ..rows("P1", 0.0, "lb", &[("dead", 1200.0), ("live", 1600.0), ("snow", 2000.0)]) },
                 ],
                 total_basis: TotalBasis::Creep,
-                ..WoodBeamInput::default()
+                ..WoodBeamInput::simple(16.0 - 4.5 / 12.0, studs(3.0, ses_wood::Species::DougFirLarch), studs(3.0, ses_wood::Species::DougFirLarch))
             };
             out.push(Case::new("lvl_girder_with_post", to(girder("lvl-2.0e-2600"))));
             // The same girder in each maker's LVL from the code library
@@ -184,7 +182,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             for (name, key) in [("microllam_girder_with_post", "wy-tj-9020-2024/Microllam-2.0E"), ("versalam_girder_with_post", "boise-esr-1040-2023/VL-2.0-3100")] {
                 out.push(Case::new(name, to(girder(key))));
             }
-            let header = |opening: f64| WoodBeamInput { opening_ft: opening, left: spf2.clone(), kept: true, loads: header_loads(), ..WoodBeamInput::default() };
+            let header = |opening: f64| WoodBeamInput { kept: true, loads: header_loads(), ..WoodBeamInput::simple(opening, spf2.clone(), spf2.clone()) };
             // A (3) 2x10 Southern Pine No.2 header (Table 4B, values by width).
             out.push(Case::new(
                 "southern_pine_header",
@@ -199,14 +197,12 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             // centre to centre on 3 in of steel or concrete.
             out.push(Case::new(
                 "timber_6x12_beam",
-                to(WoodBeamInput { member: MemberKind::Timber, timber: "6x12".into(), grade: ses_wood::Grade::No1, left: hard(3.0), ..header(11.75) }),
+                to(WoodBeamInput { member: MemberKind::Timber, timber: "6x12".into(), grade: ses_wood::Grade::No1, supports: WoodBeamInput::simple(11.75, hard(3.0), hard(3.0)).supports, ..header(11.75) }),
             ));
             // A 20 ft glulam ridge under snow, wet service.
             out.push(Case::new(
                 "glulam_ridge_snow_wet",
                 to(WoodBeamInput {
-                    opening_ft: 20.0 - 5.5 / 12.0,
-                    left: hard(5.5),
                     member: MemberKind::Glulam,
                     kept: true,
                     glulam: "24F-V4".into(),
@@ -216,7 +212,7 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                     loads: vec![rows("Roof", 16.0, "psf", &[("dead", 15.0), ("snow", 35.0), ("roof_live", 20.0)])],
                     live_limit: 240.0,
                     total_limit: 180.0,
-                    ..WoodBeamInput::default()
+                    ..WoodBeamInput::simple(20.0 - 5.5 / 12.0, hard(5.5), hard(5.5))
                 }),
             ));
             // A 6 ft door header beside a 4x6 post, and a hanger at the other
@@ -224,10 +220,6 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
             out.push(Case::new(
                 "header_on_studs_and_hanger",
                 to(WoodBeamInput {
-                    opening_ft: 6.0,
-                    same_ends: false,
-                    left: EndSupport { on: BearsOn::JackStuds, studs: 0.0, ..EndSupport::default() },
-                    right: EndSupport { on: BearsOn::Hanger, length_in: 3.0, ..EndSupport::default() },
                     kept: true,
                     loads: {
                         let mut l = header_loads();
@@ -235,6 +227,52 @@ pub(crate) fn cases(id: &str, blank: Value) -> Vec<Case> {
                         l.push(rows("Wind", 0.0, "plf", &[("wind", 80.0)]));
                         l
                     },
+                    ..WoodBeamInput::simple(
+                        6.0,
+                        Support { on: BearsOn::JackStuds, studs: 0.0, ..Support::default() },
+                        Support { on: BearsOn::Hanger, length_in: 3.0, ..Support::default() },
+                    )
+                }),
+            ));
+            // A dropped floor girder over two posts, unequal spans, with an
+            // overhang that carries a deck: a table of three supports
+            // (2026-12-22). Positions are centre to centre.
+            let post = |x: f64, d: f64| Support { x_ft: x, on: BearsOn::Post, length_in: d, ..Support::default() };
+            out.push(Case::new(
+                "three_supports_and_an_overhang",
+                to(WoodBeamInput {
+                    supports: vec![Support { x_ft: 0.0, ..hard(3.5) }, post(14.0, 5.5), Support { label: "Grid 3".into(), ..post(24.0, 5.5) }],
+                    positions_to: PositionsTo::Center,
+                    overhang_right_ft: 4.0,
+                    member: MemberKind::Scl,
+                    kept: true,
+                    plies: 3.0,
+                    ply_width_in: 1.75,
+                    depth_in: 11.875,
+                    scl: "wy-tj-9020-2024/Microllam-2.0E".into(),
+                    loads: vec![
+                        TypedLoad { from_ft: Some(0.0), to_ft: Some(24.0), ..rows("Floor", 10.0, "psf", &[("dead", 15.0), ("live", 40.0)]) },
+                        TypedLoad { from_ft: Some(24.0), to_ft: Some(28.0), ..rows("Deck", 6.0, "psf", &[("dead", 10.0), ("live", 60.0), ("snow", 30.0)]) },
+                        TypedLoad { x_ft: Some(5.0), ..rows("Post above", 0.0, "lb", &[("dead", 600.0), ("snow", 1500.0)]) },
+                    ],
+                    ..WoodBeamInput::default()
+                }),
+            ));
+            // A two-span glulam under snow: partial loading (ASCE 7 7.5) and
+            // the unbalanced layup over the middle support.
+            out.push(Case::new(
+                "two_span_glulam_snow",
+                to(WoodBeamInput {
+                    supports: vec![studs(0.0, ses_wood::Species::Spf), post(15.5, 5.5), Support { x_ft: 32.0, ..studs(0.0, ses_wood::Species::Spf) }],
+                    member: MemberKind::Glulam,
+                    kept: true,
+                    glulam: "24F-V4".into(),
+                    width_in: 5.5,
+                    depth_in: 13.5,
+                    bottom_unbraced_ft: Some(4.0),
+                    loads: vec![rows("Roof", 14.0, "psf", &[("dead", 18.0), ("snow", 40.0), ("roof_live", 20.0)])],
+                    live_limit: 240.0,
+                    total_limit: 180.0,
                     ..WoodBeamInput::default()
                 }),
             ));

@@ -12,7 +12,7 @@
 //! Steel has no calculator yet: a steel system is left as drawn and says so.
 
 use ses_calc::loads::{CaseAmount, TypedLoad};
-use ses_wood::beam::{BearsOn, EndSupport, SizeTry, WoodBeamInput};
+use ses_wood::beam::{BearsOn, Support, SizeTry, WoodBeamInput};
 use ses_wood::column::WoodColumnInput;
 
 use super::loads::Loads;
@@ -48,22 +48,22 @@ pub enum End {
     Hard,
 }
 
-fn end_support(e: End) -> EndSupport {
+fn end_support(e: End) -> Support {
     match e {
-        End::Post => EndSupport {
+        End::Post => Support {
             on: BearsOn::Post,
             length_in: 5.5,
-            ..EndSupport::default()
+            ..Support::default()
         },
-        End::Wall => EndSupport {
+        End::Wall => Support {
             on: BearsOn::Plate,
             length_in: 3.5,
-            ..EndSupport::default()
+            ..Support::default()
         },
-        End::Hard => EndSupport {
+        End::Hard => Support {
             on: BearsOn::Hard,
             length_in: 3.5,
-            ..EndSupport::default()
+            ..Support::default()
         },
     }
 }
@@ -102,13 +102,9 @@ pub fn beam(l: &Loads, ends: [End; 2]) -> Sizing {
             .push("Nothing bears on it yet: sized for its own weight only".into());
     }
     let input = WoodBeamInput {
-        opening_ft: ((l.span_in - seat) / 12.0).max(0.5),
-        left: end_support(ends[0]),
-        right: end_support(ends[1]),
-        same_ends: ends[0] == ends[1],
         loads,
         self_weight: true,
-        ..WoodBeamInput::default()
+        ..WoodBeamInput::simple(((l.span_in - seat) / 12.0).max(0.5), end_support(ends[0]), end_support(ends[1]))
     };
     let tries = SizeTry::defaults();
     let all = ses_wood::beam::size_options(&input, &tries);

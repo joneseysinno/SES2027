@@ -33,6 +33,26 @@ pub struct Schema {
     /// The lists of loads in the input, which the load table edits.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loads: Vec<LoadList>,
+    /// Table cells an expression may name. A cell whose row is not there
+    /// has no name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub named_cells: Vec<NamedCell>,
+}
+
+/// A table cell that goes by a name in expressions (`x2`, the position of
+/// the second support).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NamedCell {
+    pub name: String,
+    pub path: String,
+    pub label: String,
+    pub unit: String,
+}
+
+impl NamedCell {
+    pub fn new(name: &str, path: &str, label: &str, unit: &str) -> Self {
+        NamedCell { name: name.into(), path: path.into(), label: label.into(), unit: unit.into() }
+    }
 }
 
 impl Schema {
@@ -269,7 +289,9 @@ pub enum Kind {
         #[serde(default)]
         multiline: bool,
     },
-    /// A list of rows (load lines). `columns` paths are relative to a row.
+    /// A list of rows (load lines, supports). `columns` paths are relative
+    /// to a row, and so is a column's `when`: a cell that does not apply to
+    /// its row is not offered.
     Table {
         columns: Vec<InputSpec>,
         /// A new row's value.

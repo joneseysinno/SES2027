@@ -1,5 +1,12 @@
-//! Wood beam and header: one simple span checked to NDS (ASD) for bending,
-//! shear, bearing and deflection.
+//! Wood beam and header on two or more supports, checked to NDS (ASD) for
+//! bending, shear, bearing and deflection.
+//!
+//! Supports are one list (ADR 0127). Two are a simple span; each one more
+//! adds a span, and the beam may run past either end support. With more
+//! than one length of beam, live load is put on the lengths that make each
+//! effect worst (ASCE 7 4.3.3) and snow is run through its partial loading
+//! cases (ASCE 7 7.5); the moment over a support bends the beam the other
+//! way, so it is checked with the bottom edge in compression.
 //!
 //! The member is built-up sawn lumber (plies of 2x), glulam, or structural
 //! composite lumber (LVL, PSL, LSL). Loads come in by case (dead, floor
@@ -16,7 +23,6 @@
 //! encoding of the NDS equations, which the library pins with goldens.
 
 pub mod products;
-pub mod statics;
 
 use serde::{Deserialize, Serialize};
 use ses_calc::loads::{CaseAmount, TypedLoad};
@@ -25,7 +31,7 @@ use ses_check::{CaseLoad, CaseLoads, LoadCase};
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, timber_size_factor, values};
 use crate::section::{Nominal, SawnSection};
 use products::Product;
-use statics::{Piece, Point, SpanLoads, Station};
+use ses_calc::continuous::{Line, Piece, Point, Segment, Solved, SpanLoads, Station, shape_grid, spots};
 
 pub use crate::joist::NDS;
 const NDS_KEY: &str = "nds-2024";
@@ -77,20 +83,45 @@ impl BearsOn {
     }
 }
 
-/// One end of the beam: what it bears on and how long the bearing is.
+/// One support under the beam: where it is, what the beam bears on there
+/// and how long the bearing is. A row of the bearing support table.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct EndSupport {
+pub struct Support {
+    /// The engineer's name for it ("Grid 2", "P3"); empty: A, B, C by
+    /// position.
+    #[serde(default)]
+    pub label: String,
+    /// Position along the beam, ft, measured as [`PositionsTo`] says.
+    #[serde(default, deserialize_with = "blank_is_zero")]
+    pub x_ft: f64,
     #[serde(default)]
     pub on: BearsOn,
-    /// Jack studs under this end. Zero: as many as bearing needs (Auto).
-    #[serde(default)]
+    /// Jack studs under it. Zero: as many as bearing needs (Auto).
+    #[serde(default, deserialize_with = "blank_is_zero")]
     pub studs: f64,
     /// Species of the studs or the plate (softer than the beam, usually).
     #[serde(default = "default_stud_species")]
     pub species: Species,
     /// Bearing length along the beam for a post, plate, wall or hanger, in.
-    #[serde(default = "default_seat_in")]
+    #[serde(default = "default_seat_in", deserialize_with = "blank_is_zero")]
     pub length_in: f64,
+}
+
+/// A cleared table cell is stored as null.
+fn blank_is_zero<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(0.0))
+}
+
+/// What a support's position is measured to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PositionsTo {
+    /// From the inside face of the first support to the near face of each
+    /// other one: the clear opening of a header.
+    #[default]
+    NearFace,
+    /// Centre to centre of the bearings, as a framing plan is dimensioned.
+    Center,
 }
 
 fn default_stud_species() -> Species {
@@ -101,9 +132,9 @@ fn default_seat_in() -> f64 {
     3.5
 }
 
-impl Default for EndSupport {
+impl Default for Support {
     fn default() -> Self {
-        Self { on: BearsOn::JackStuds, studs: 0.0, species: default_stud_species(), length_in: default_seat_in() }
+        Self { label: String::new(), x_ft: 0.0, on: BearsOn::JackStuds, studs: 0.0, species: default_stud_species(), length_in: default_seat_in() }
     }
 }
 
@@ -191,16 +222,17 @@ pub enum TotalBasis {
 /// on the form.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WoodBeamInput {
-    /// Clear opening between the faces of the supports, ft.
-    pub opening_ft: f64,
-    /// The left end (A), and the right end (B) unless `same_ends`.
+    /// Every support, in any order; the check sorts them by position. Two
+    /// are a simple span.
+    pub supports: Vec<Support>,
     #[serde(default)]
-    pub left: EndSupport,
+    pub positions_to: PositionsTo,
+    /// Beam past the first and the last support, ft from the reaction to
+    /// the end of the beam. Zero: the beam stops at the support.
     #[serde(default)]
-    pub right: EndSupport,
-    /// Both ends bear on the same thing (the right end copies the left).
-    #[serde(default = "yes")]
-    pub same_ends: bool,
+    pub overhang_left_ft: f64,
+    #[serde(default)]
+    pub overhang_right_ft: f64,
     #[serde(default)]
     pub span_rule: SpanRule,
 
@@ -259,10 +291,16 @@ pub struct WoodBeamInput {
     /// its length (joists or sheathing on top).
     #[serde(default)]
     pub unbraced_ft: f64,
+    /// Unbraced length of the bottom edge, ft, which is in compression over
+    /// an interior support and along an overhang. None: the longest span or
+    /// overhang (nothing holds it between supports). Zero: braced.
+    #[serde(default)]
+    pub bottom_unbraced_ft: Option<f64>,
 
     /// Every load on the beam, one list: an area load (psf × LW), a line
     /// load (plf) over the span or from–to, or a point load (lb) at x.
-    /// x, from and to are measured from the left reaction.
+    /// x, from and to are measured from support A (its reaction), on the
+    /// axis its position is given on.
     #[serde(default)]
     pub loads: Vec<TypedLoad>,
     /// Add the beam's own weight to dead.
@@ -312,10 +350,10 @@ impl Default for WoodBeamInput {
     /// a section that follows the sizing table until one is kept.
     fn default() -> Self {
         Self {
-            opening_ft: 6.0,
-            left: EndSupport::default(),
-            right: EndSupport::default(),
-            same_ends: true,
+            supports: vec![Support::default(), Support { x_ft: 6.0, ..Support::default() }],
+            positions_to: PositionsTo::NearFace,
+            overhang_left_ft: 0.0,
+            overhang_right_ft: 0.0,
             span_rule: SpanRule::CenterOfBearing,
             member: MemberKind::Sawn,
             kept: false,
@@ -337,6 +375,7 @@ impl Default for WoodBeamInput {
             incised: false,
             repetitive: false,
             unbraced_ft: 0.0,
+            bottom_unbraced_ft: None,
             loads: Vec::new(),
             self_weight: true,
             live_limit: 360.0,
@@ -400,67 +439,173 @@ impl WoodBeamInput {
         Stock { species: self.species, grading: self.grading, grade: self.grade, msr: &self.msr }
     }
 
-    /// The two ends as checked: the right copies the left when
-    /// `same_ends`.
-    pub fn ends(&self) -> [EndSupport; 2] {
-        if self.same_ends { [self.left.clone(), self.left.clone()] } else { [self.left.clone(), self.right.clone()] }
+    /// One simple span: a clear opening with what each end bears on.
+    pub fn simple(opening_ft: f64, left: Support, right: Support) -> Self {
+        WoodBeamInput {
+            supports: vec![Support { x_ft: 0.0, ..left }, Support { x_ft: opening_ft, ..right }],
+            ..WoodBeamInput::default()
+        }
+    }
+
+    /// The supports from left to right, each with its row in the list.
+    pub fn in_order(&self) -> Vec<(usize, &Support)> {
+        let mut out: Vec<(usize, &Support)> = self.supports.iter().enumerate().collect();
+        out.sort_by(|a, b| a.1.x_ft.total_cmp(&b.1.x_ft));
+        out
+    }
+
+    /// What each support is called, left to right: its label, else A, B, C.
+    pub fn support_names(&self) -> Vec<String> {
+        self.in_order()
+            .iter()
+            .enumerate()
+            .map(|(k, (_, s))| if s.label.trim().is_empty() { letter(k) } else { s.label.trim().to_string() })
+            .collect()
+    }
+
+    /// What the picture calls the support in each row of the list.
+    pub fn support_tags(&self) -> Vec<String> {
+        let mut out = vec![String::new(); self.supports.len()];
+        for (k, (row, _)) in self.in_order().into_iter().enumerate() {
+            out[row] = letter(k);
+        }
+        out
     }
 }
 
-/// Where the beam starts and stops, and the span it is checked over.
+/// A, B, ... Z, then S27.
+pub fn letter(k: usize) -> String {
+    u8::try_from(k).ok().filter(|k| *k < 26).map(|k| ((b'A' + k) as char).to_string()).unwrap_or_else(|| format!("S{}", k + 1))
+}
+
+/// Where the beam starts and stops, and the spans it is checked over. Lists
+/// run left to right, one entry per support.
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Geometry {
+    /// Clear length of the first span, ft (the opening of a header).
     pub opening_ft: f64,
-    /// Bearing length provided at each end (A, B), in.
-    pub bearing_in: [f64; 2],
-    /// Jack studs at each end (0 when the end is not on studs).
-    pub studs: [u32; 2],
-    /// From the end of the span to the face of each support, in (the
-    /// shear check leaves out loads within d of the face).
-    pub face_in: [f64; 2],
-    /// Opening plus the bearing at each end (a hanger adds none).
+    /// What each support is called.
+    pub names: Vec<String>,
+    /// Bearing length provided, in.
+    pub bearing_in: Vec<f64>,
+    /// Jack studs (0 when the support is not on studs).
+    pub studs: Vec<u32>,
+    /// From the reaction to the face of each support, in (the shear check
+    /// leaves out loads within d of the face).
+    pub face_in: Vec<f64>,
+    /// The whole beam, end to end (a hanger adds none).
     pub beam_length_ft: f64,
-    /// Design span: where the reactions act.
+    /// The longest span between two reactions, ft: the span of a simple
+    /// beam.
     pub span_ft: f64,
+    /// Where the reactions act and where the loaded length starts and
+    /// stops, on the axis the loads are measured on.
+    pub line: Line,
 }
 
-/// The layout before the check has run (one stud at an Auto end), for a
+impl Geometry {
+    /// Clear length of each span, ft.
+    pub fn clear_ft(&self) -> Vec<f64> {
+        self.line
+            .supports
+            .windows(2)
+            .zip(self.face_in.windows(2))
+            .map(|(x, f)| x[1] - x[0] - (f[0] + f[1]) / 12.0)
+            .collect()
+    }
+
+    /// More than one length of beam: loads are patterned and the bottom
+    /// edge can be in compression.
+    pub fn is_continuous(&self) -> bool {
+        self.line.segments().len() > 1
+    }
+
+    /// What a length of the beam is called: "span A–B", "overhang past C".
+    pub fn segment_name(&self, k: usize) -> String {
+        let segs = self.line.segments();
+        let Some(s) = segs.get(k) else { return String::new() };
+        let name = |x: f64| self.line.supports.iter().position(|p| (p - x).abs() < 1e-9).and_then(|j| self.names.get(j)).cloned().unwrap_or_default();
+        if !s.overhang {
+            format!("span {}–{}", name(s.x0), name(s.x1))
+        } else if k == 0 {
+            format!("overhang past {}", name(s.x1))
+        } else {
+            format!("overhang past {}", name(s.x0))
+        }
+    }
+
+    /// The length a deflection limit L/n is taken over: the span, or twice
+    /// an overhang (IBC Table 1604.3, cantilevers).
+    pub fn limit_length_ft(&self, k: usize) -> f64 {
+        self.line.segments().get(k).map(|s| if s.overhang { 2.0 * s.length() } else { s.length() }).unwrap_or(0.0)
+    }
+}
+
+/// The layout before the check has run (one stud at an Auto support), for a
 /// picture drawn while the inputs cannot be checked.
 pub fn first_layout(i: &WoodBeamInput) -> Geometry {
-    layout(i, [1, 1], [0.0, 0.0])
+    let n = i.supports.len();
+    layout(i, &vec![1; n], &vec![0.0; n])
 }
 
-/// The layout with `auto` jack studs at an Auto end and `required` bearing
-/// (for the NDS 3.2.1 span rule).
-fn layout(i: &WoodBeamInput, auto: [u32; 2], required: [f64; 2]) -> Geometry {
-    let ends = i.ends();
-    let mut g = Geometry { opening_ft: i.opening_ft, ..Geometry::default() };
-    let mut length = i.opening_ft;
-    let mut span = i.opening_ft;
-    for e in 0..2 {
-        let end = &ends[e];
-        let lb = match end.on {
+/// The layout with `auto` jack studs at an Auto support and `required`
+/// bearing (for the NDS 3.2.1 span rule), both left to right.
+fn layout(i: &WoodBeamInput, auto: &[u32], required: &[f64]) -> Geometry {
+    let rows = i.in_order();
+    let n = rows.len();
+    let mut g = Geometry { names: i.support_names(), ..Geometry::default() };
+    for (k, (_, s)) in rows.iter().enumerate() {
+        let (lb, studs) = match s.on {
             BearsOn::JackStuds => {
-                let n = if end.studs >= 1.0 { end.studs.round() as u32 } else { auto[e].max(1) };
-                g.studs[e] = n;
-                1.5 * n as f64
+                let c = if s.studs >= 1.0 { s.studs.round() as u32 } else { auto[k].max(1) };
+                (1.5 * c as f64, c)
             }
-            _ => end.length_in,
+            _ => (s.length_in, 0),
         };
-        g.bearing_in[e] = lb;
-        if end.on == BearsOn::Hanger {
-            continue;
-        }
-        length += lb / 12.0;
-        let half = match i.span_rule {
-            SpanRule::CenterOfBearing => lb / 2.0,
-            SpanRule::HalfRequired => required[e].min(lb) / 2.0,
-        };
-        g.face_in[e] = half;
-        span += half / 12.0;
+        let end = k == 0 || k + 1 == n;
+        g.bearing_in.push(lb);
+        g.studs.push(studs);
+        g.face_in.push(match (s.on, i.span_rule) {
+            (BearsOn::Hanger, _) => 0.0,
+            // Half the bearing required is a rule for the ends; a support the
+            // beam runs over always takes the centre of its bearing.
+            (_, SpanRule::HalfRequired) if end && i.positions_to == PositionsTo::NearFace => required[k].min(lb) / 2.0,
+            _ => lb / 2.0,
+        });
     }
-    g.beam_length_ft = length;
-    g.span_ft = span;
+    // Where each reaction acts, from the first one.
+    let mut x = rows.first().map(|(_, s)| s.x_ft).unwrap_or(0.0);
+    for k in 0..n {
+        if k > 0 {
+            let run = rows[k].1.x_ft - rows[k - 1].1.x_ft;
+            x += match i.positions_to {
+                PositionsTo::Center => run,
+                PositionsTo::NearFace => {
+                    // Positions run to near faces, so past an interior
+                    // support its own width comes off the clear length.
+                    let clear = if k > 1 { run - g.bearing_in[k - 1] / 12.0 } else { run };
+                    clear + g.face_in[k - 1] / 12.0 + g.face_in[k] / 12.0
+                }
+            };
+        }
+        g.line.supports.push(x);
+    }
+    let (first, last) = (g.line.supports.first().copied().unwrap_or(0.0), g.line.supports.last().copied().unwrap_or(0.0));
+    g.line.start = first - i.overhang_left_ft.max(0.0);
+    g.line.end = last + i.overhang_right_ft.max(0.0);
+    // The beam stops at the outer edge of a bearing it does not run past.
+    let outer = |k: usize, over: f64| -> f64 {
+        if over > 0.0 {
+            over
+        } else if rows.get(k).is_some_and(|(_, s)| s.on == BearsOn::Hanger) {
+            0.0
+        } else {
+            g.bearing_in.get(k).copied().unwrap_or(0.0) / 12.0 - g.face_in.get(k).copied().unwrap_or(0.0) / 12.0
+        }
+    };
+    g.beam_length_ft = last - first + outer(0, i.overhang_left_ft) + outer(n.saturating_sub(1), i.overhang_right_ft);
+    g.span_ft = g.line.supports.windows(2).map(|w| w[1] - w[0]).fold(0.0, f64::max);
+    g.opening_ft = g.clear_ft().first().copied().unwrap_or(0.0);
     g
 }
 
@@ -517,7 +662,34 @@ pub struct Factors {
     pub e_min_adj: f64,
     pub fbe: f64,
     pub kcr: f64,
+    /// What changes when the beam bends the other way (over an interior
+    /// support, along an overhang). None on a simple span.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hogging: Option<Hogging>,
     pub cites: Vec<Cite>,
+}
+
+/// Bending with the bottom edge in compression.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Hogging {
+    /// Reference Fb with the top edge in tension (Fbx− of an unbalanced
+    /// glulam; the same Fb for sawn lumber and SCL).
+    pub fb: f64,
+    /// Unbraced length of the bottom edge, ft.
+    pub lu_ft: f64,
+    pub le_in: f64,
+    pub rb: f64,
+    pub fbe: f64,
+}
+
+impl Factors {
+    /// Fb, ℓe, RB and FbE for one way of bending.
+    pub fn bent(&self, hogging: bool) -> (f64, f64, f64, f64) {
+        match (hogging, &self.hogging) {
+            (true, Some(h)) => (h.fb, h.le_in, h.rb, h.fbe),
+            _ => (self.fb, self.le_in, self.rb, self.fbe),
+        }
+    }
 }
 
 /// One ASD load combination.
@@ -533,9 +705,30 @@ pub struct ComboCheck {
     pub x_m: f64,
     /// Largest shear with loads within d of the supports left out, lb.
     pub v_design: f64,
-    /// Reactions, lb.
-    pub r_left: f64,
-    pub r_right: f64,
+    /// The governing moment is over a support or on an overhang: the top
+    /// edge is in tension.
+    #[serde(default)]
+    pub hogging: bool,
+    /// Reactions with the loads placed as they are for `m`, lb, left to
+    /// right.
+    pub r: Vec<f64>,
+    /// The largest and the smallest reaction of any placing of the loads.
+    pub r_max: Vec<f64>,
+    pub r_min: Vec<f64>,
+    /// The part of each length of beam's load that `m` is worked with, by
+    /// case (D, L, S, Lr): 1 full, 0.5 half, 0 none.
+    #[serde(default)]
+    pub on: Vec<[f64; 4]>,
+    /// The same, for the design shear.
+    #[serde(default)]
+    pub on_v: Vec<[f64; 4]>,
+    /// Where the design shear is, ft.
+    #[serde(default)]
+    pub x_v: f64,
+    /// Both ways of bending: sagging, then hogging when the beam has more
+    /// than one length.
+    #[serde(default)]
+    pub bends: Vec<Bend>,
     pub fb_star: f64,
     pub cl: f64,
     pub fb_adj: f64,
@@ -544,6 +737,20 @@ pub struct ComboCheck {
     pub fv_actual: f64,
     pub bending_ratio: f64,
     pub shear_ratio: f64,
+}
+
+/// One way of bending under one combination.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Bend {
+    pub hogging: bool,
+    /// Size of the moment, ft·lb, and where, ft.
+    pub m: f64,
+    pub x: f64,
+    pub cl: f64,
+    pub fb_star: f64,
+    pub fb_adj: f64,
+    pub fb_actual: f64,
+    pub ratio: f64,
 }
 
 /// One governing line.
@@ -562,8 +769,11 @@ pub struct BeamItem {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CaseReaction {
     pub case: String,
-    pub left: f64,
-    pub right: f64,
+    /// With the case on the whole beam, left to right.
+    pub all: Vec<f64>,
+    /// The largest and smallest with the case placed for each support.
+    pub max: Vec<f64>,
+    pub min: Vec<f64>,
 }
 
 /// One worked step for the sheet ("show your work").
@@ -577,13 +787,13 @@ pub struct Step {
     pub cites: Vec<Cite>,
 }
 
-/// Bearing at one end.
+/// Bearing at one support.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bearing {
-    /// "A" (left) or "B" (right).
+    /// What the support is called ("A").
     #[serde(default)]
     pub end: String,
-    /// What the end bears on, in words.
+    /// What the beam bears on there, in words.
     #[serde(default)]
     pub on: String,
     /// The combination with the largest reaction at this end.
@@ -618,6 +828,28 @@ pub struct Deflection {
     pub total_limit_in: f64,
     /// Deflected shape of the total, `(x ft, Δ in)`, for the picture.
     pub shape: Vec<(f64, f64)>,
+    /// Every span and overhang, left to right.
+    #[serde(default)]
+    pub spans: Vec<SpanDeflection>,
+    /// Which of `spans` the transient and the total numbers above are from.
+    #[serde(default)]
+    pub live_at: usize,
+    #[serde(default)]
+    pub total_at: usize,
+}
+
+/// Deflection of one span or overhang.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpanDeflection {
+    pub name: String,
+    /// The length its limits are taken over, ft (twice an overhang).
+    pub limit_ft: f64,
+    pub live_in: f64,
+    pub live_limit_in: f64,
+    pub live_combo: String,
+    pub total_in: f64,
+    pub total_limit_in: f64,
+    pub total_combo: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -631,9 +863,9 @@ pub struct WoodBeamResult {
     pub uniform: [f64; 4],
     pub combos: Vec<ComboCheck>,
     pub reactions: Vec<CaseReaction>,
-    /// The end that governs bearing.
+    /// The support that governs bearing.
     pub bearing: Bearing,
-    /// Both ends, A then B.
+    /// Every support, left to right.
     #[serde(default)]
     pub bearings: Vec<Bearing>,
     pub deflection: Deflection,
@@ -642,11 +874,12 @@ pub struct WoodBeamResult {
     pub governing_combo: String,
     pub stations: Vec<Station>,
     pub steps: Vec<Step>,
-    /// Unfactored reactions for a post or footing below.
-    pub link_left: CaseLoads,
-    pub link_right: CaseLoads,
-    /// The larger end, case by case: what the beam passes down a force flow
-    /// to the post, trimmer or footing under either end.
+    /// Largest unfactored reactions by case at each support, left to
+    /// right, for the post or footing below.
+    #[serde(default)]
+    pub links: Vec<CaseLoads>,
+    /// The largest support, case by case: what the beam passes down a force
+    /// flow to the post, trimmer or footing under any of them.
     #[serde(default)]
     pub link: CaseLoads,
     pub ratio: f64,
@@ -725,8 +958,11 @@ fn fmt_in(x: f64) -> String {
 }
 
 /// Reference values and the adjustment factors that do not depend on the
-/// load combination, for `sec` over `span_ft`.
-pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64) -> Result<Factors, String> {
+/// load combination, for `sec` over `span_ft` (the longest span or
+/// overhang, for the glulam volume factor). `longest_ft` is the longest
+/// length of a beam that has more than one, whose bottom edge is then
+/// checked too; zero for a simple span.
+pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span_ft: f64, longest_ft: f64) -> Result<Factors, String> {
     let mut cites = vec![nds("4.3", "Adjustment of reference design values")];
     let ct = 1.0;
     let kcr = look("3.5.2", &[if i.wet { "wet" } else { "dry" }], "Kcr")?;
@@ -762,7 +998,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
             }
         }
         MemberKind::Timber => {
@@ -787,7 +1023,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: v.fb, fv: v.fv, fc_perp: v.fc_perp, e: v.e, e_min: v.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb, ci_e, cf, cv: 1.0, cr: 1.0,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
             }
         }
         MemberKind::Glulam => {
@@ -808,7 +1044,7 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: p.fb, fv: p.fv, fc_perp: p.fc_perp, e: p.e, e_min: p.e_min,
                 cm_fb, cm_fv, cm_fc_perp: cm_fc, cm_e, ct, ci_fb: 1.0, ci_e: 1.0, cf: 1.0, cv, cr: 1.0,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
             }
         }
         MemberKind::Scl => {
@@ -826,18 +1062,31 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
             Factors {
                 fb: p.fb, fv: p.fv, fc_perp: p.fc_perp, e: p.e, e_min: p.e_min,
                 cm_fb: 1.0, cm_fv: 1.0, cm_fc_perp: 1.0, cm_e: 1.0, ct, ci_fb: 1.0, ci_e: 1.0, cf: 1.0, cv, cr,
-                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, cites,
+                le_in: 0.0, rb: 0.0, e_min_adj: 0.0, fbe: 0.0, kcr, hogging: None, cites,
             }
         }
     };
-    // Beam stability (3.3.3): le from Table 3.3.3 for a single span, any load.
+    // Beam stability (3.3.3): le from Table 3.3.3, single span or
+    // cantilever, any load.
     f.e_min_adj = f.e_min * f.cm_e * f.ct * f.ci_e;
-    let lu = i.unbraced_ft.max(0.0) * 12.0;
-    if lu > 0.0 {
+    let slender = |lu_ft: f64, e_min_adj: f64| -> (f64, f64, f64) {
+        let lu = lu_ft.max(0.0) * 12.0;
+        if lu <= 0.0 {
+            return (0.0, 0.0, 0.0);
+        }
         let r = lu / sec.d;
-        f.le_in = if r < 7.0 { 2.06 * lu } else if r <= 14.3 { 1.63 * lu + 3.0 * sec.d } else { 1.84 * lu };
-        f.rb = (f.le_in * sec.d / (sec.b * sec.b)).sqrt();
-        f.fbe = 1.20 * f.e_min_adj / (f.rb * f.rb);
+        let le = if r < 7.0 { 2.06 * lu } else if r <= 14.3 { 1.63 * lu + 3.0 * sec.d } else { 1.84 * lu };
+        let rb = (le * sec.d / (sec.b * sec.b)).sqrt();
+        (le, rb, 1.20 * e_min_adj / (rb * rb))
+    };
+    (f.le_in, f.rb, f.fbe) = slender(i.unbraced_ft, f.e_min_adj);
+    if longest_ft > 0.0 {
+        let lu_ft = i.bottom_unbraced_ft.unwrap_or(longest_ft).max(0.0);
+        let (le_in, rb, fbe) = slender(lu_ft, f.e_min_adj);
+        let fb = product.map(|p| p.fb_neg).filter(|_| i.member == MemberKind::Glulam).unwrap_or(f.fb);
+        f.hogging = Some(Hogging { fb, lu_ft, le_in, rb, fbe });
+    }
+    if f.le_in > 0.0 || f.hogging.is_some_and(|h| h.le_in > 0.0) {
         f.cites.push(nds("3.3.3", "Beam stability factor"));
         f.cites.push(nds("Table 3.3.3", "Effective length for bending members"));
     }
@@ -845,32 +1094,35 @@ pub fn factors(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, span
 }
 
 /// CL from Eq. 3.3-6 for Fb* (1 when braced).
-fn beam_stability(f: &Factors, fb_star: f64) -> f64 {
-    if f.le_in <= 0.0 || fb_star <= 0.0 {
+fn beam_stability(le_in: f64, fbe: f64, fb_star: f64) -> f64 {
+    if le_in <= 0.0 || fb_star <= 0.0 {
         return 1.0;
     }
-    let a = f.fbe / fb_star;
+    let a = fbe / fb_star;
     let t = (1.0 + a) / 1.9;
     (t - (t * t - a / 0.95).max(0.0).sqrt()).clamp(0.0, 1.0)
 }
 
-/// Loads by case, and the full-span part (plf) of them.
-pub fn case_loads(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<([SpanLoads; 4], [f64; 4]), String> {
-    let entered = entered_loads(i, l);
+/// Loads by case, and the part over the whole beam (plf) of them.
+pub fn case_loads(i: &WoodBeamInput, sec: &Section, line: &Line) -> Result<([SpanLoads; 4], [f64; 4]), String> {
+    let entered = entered_loads(i, line);
     let mut uniform = entered.uniform;
     if i.self_weight {
         uniform[0] += sec.weight_plf;
     }
+    let (lo, hi) = (line.start, line.end);
+    let range = format!("{} to {} ft", trim2(lo), trim2(hi));
+    let what = if line.segments().len() > 1 { "beam" } else { "span" };
     let mut cases: [SpanLoads; 4] = Default::default();
     for (k, w) in uniform.iter().enumerate() {
         if *w != 0.0 {
-            cases[k].pieces.push(Piece { x0: 0.0, x1: l, w: *w });
+            cases[k].pieces.push(Piece { x0: lo, x1: hi, w: *w });
         }
     }
     for b in entered.bands.iter().filter(|b| !b.full) {
-        let (a, e) = (b.from_ft, b.to_ft.min(l));
-        if a < 0.0 || a >= l {
-            return Err(format!("{} starts off the span (0 to {} ft)", b.label, trim2(l)));
+        let (a, e) = (b.from_ft, b.to_ft.min(hi));
+        if a < lo - 1e-9 || a >= hi {
+            return Err(format!("{} starts off the {what} ({range})", b.label));
         }
         for (k, w) in b.w.into_iter().enumerate() {
             if w != 0.0 && e > a {
@@ -879,8 +1131,8 @@ pub fn case_loads(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<([SpanLoad
         }
     }
     for p in &entered.points {
-        if !(p.x_ft >= 0.0 && p.x_ft <= l) {
-            return Err(format!("{} is off the span (0 to {} ft)", p.label, trim2(l)));
+        if !(p.x_ft >= lo - 1e-9 && p.x_ft <= hi + 1e-9) {
+            return Err(format!("{} is off the {what} ({range})", p.label));
         }
         for (k, v) in p.p.into_iter().enumerate() {
             if v != 0.0 {
@@ -930,7 +1182,7 @@ pub struct EnteredBand {
     pub row: usize,
     pub from_ft: f64,
     pub to_ft: f64,
-    /// Over the whole span.
+    /// Over the whole beam.
     pub full: bool,
     /// Load width (tributary), ft; zero for a line load.
     pub width_ft: f64,
@@ -977,10 +1229,11 @@ fn amounts(t: &TypedLoad) -> Vec<EnteredAmount> {
         .collect()
 }
 
-/// What the engineer entered, over a span of `l` ft (see [`EnteredLoads`]).
+/// What the engineer entered, on the beam `line` (see [`EnteredLoads`]).
 /// A row with x is a point load; any other row is distributed over from–to
-/// (the whole span when both are empty).
-pub fn entered_loads(i: &WoodBeamInput, l: f64) -> EnteredLoads {
+/// (the whole beam, overhangs too, when both are empty).
+pub fn entered_loads(i: &WoodBeamInput, line: &Line) -> EnteredLoads {
+    let (lo, hi, l) = (line.start, line.end, line.length());
     let mut out = EnteredLoads::default();
     let (mut nb, mut np) = (0, 0);
     for (row, t) in i.loads.iter().enumerate() {
@@ -995,10 +1248,10 @@ pub fn entered_loads(i: &WoodBeamInput, l: f64) -> EnteredLoads {
             np += 1;
             continue;
         }
-        let from = t.from_ft.unwrap_or(0.0);
-        let to = t.to_ft.unwrap_or(l);
+        let from = t.from_ft.unwrap_or(lo);
+        let to = t.to_ft.unwrap_or(hi);
         let (from, to) = (from.min(to), from.max(to));
-        let full = from <= 1e-9 && to >= l - 1e-9;
+        let full = from <= lo + 1e-9 && to >= hi - 1e-9;
         let extent = if full { l } else { to - from };
         let w = GRAVITY.map(|id| t.in_unit(id, "plf", extent));
         if full {
@@ -1009,8 +1262,8 @@ pub fn entered_loads(i: &WoodBeamInput, l: f64) -> EnteredLoads {
         out.bands.push(EnteredBand {
             label: tag(&t.label, 'W', nb),
             row,
-            from_ft: if full { 0.0 } else { from },
-            to_ft: if full { l } else { to },
+            from_ft: if full { lo } else { from },
+            to_ft: if full { hi } else { to },
             full,
             width_ft: t.width_ft,
             w,
@@ -1021,29 +1274,127 @@ pub fn entered_loads(i: &WoodBeamInput, l: f64) -> EnteredLoads {
     out
 }
 
-/// Shear and moment along the span of `r` under factors `k` on D, L, S,
-/// Lr, with the loads within `d` of the support face left out when
-/// `near_ends` is false (the shear check's own load). For the detailed
-/// results' diagrams.
-pub fn combo_stations(i: &WoodBeamInput, r: &WoodBeamResult, k: [f64; 4], near_ends: bool) -> Result<Vec<Station>, String> {
-    let (sec, _) = section_of(i)?;
-    let l = r.geometry.span_ft;
-    let (cases, _) = case_loads(i, &sec, l)?;
-    let a = shear_skip_ft(&r.geometry, sec.d);
-    let used: Vec<SpanLoads> = if near_ends { cases.to_vec() } else { cases.iter().map(|c| c.without_ends(l, a)).collect() };
-    let combo: statics::Combo<'_> = used.iter().zip(k.iter()).map(|(c, f)| (c, *f)).collect();
-    Ok(statics::stations(l, &combo))
+/// Shear and moment along the beam of `r` under combination `c`, with the
+/// loads placed as they are for its largest moment (`for_shear` false) or
+/// for its design shear, with the loads near the supports left out (true).
+/// For the detailed results' diagrams.
+pub fn combo_stations(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck, for_shear: bool) -> Result<Vec<Station>, String> {
+    let b = Blocks::of(i, &r.section, &r.geometry)?;
+    let (on, blocks) = if for_shear { (&c.on_v, &b.near) } else { (&c.on, &b.all) };
+    Ok(b.stations(blocks, &c.k, on))
 }
 
-/// From each reaction, the length of span whose loads the shear check
-/// leaves out: to the support face plus d (3.4.3.1(a)), the nearer face
-/// (so less is left out, conservatively).
-fn shear_skip_ft(g: &Geometry, d: f64) -> f64 {
-    (g.face_in[0].min(g.face_in[1]) + d) / 12.0
+/// From each reaction, the length of beam whose uniform load the shear
+/// check leaves out: to the support face plus d (3.4.3.1(a)), taking the
+/// nearest face of any support (so less is left out, conservatively).
+pub fn shear_face_ft(g: &Geometry) -> f64 {
+    g.face_in.iter().copied().fold(f64::INFINITY, f64::min) / 12.0
+}
+
+/// Every load case split by length of beam, each part solved on its own,
+/// so any placing of the loads is a sum.
+struct Blocks {
+    line: Line,
+    segs: Vec<Segment>,
+    /// `[case][length]`, every load.
+    all: [Vec<Solved>; 4],
+    /// The same with the loads near the supports left out, for shear.
+    near: [Vec<Solved>; 4],
+    totals: [f64; 4],
+    uniform: [f64; 4],
+}
+
+impl Blocks {
+    fn of(i: &WoodBeamInput, sec: &Section, g: &Geometry) -> Result<Blocks, String> {
+        let line = g.line.clone();
+        let (cases, uniform) = case_loads(i, sec, &line)?;
+        let segs = line.segments();
+        let split = |c: &SpanLoads| -> Vec<Solved> {
+            let n = segs.len();
+            if n == 1 {
+                return vec![c.solve(&line)];
+            }
+            segs.iter().enumerate().map(|(k, s)| c.on(s, k + 1 == n).solve(&line)).collect()
+        };
+        let face = shear_face_ft(g);
+        let totals = [0, 1, 2, 3].map(|k: usize| cases[k].total().abs());
+        let all = [0, 1, 2, 3].map(|k: usize| split(&cases[k]));
+        let near = [0, 1, 2, 3].map(|k: usize| split(&cases[k].for_shear(&line, face, sec.d / 12.0)));
+        Ok(Blocks { line, segs, all, near, totals, uniform })
+    }
+
+    /// The parts of each length's snow that ASCE 7 7.5 has a continuous
+    /// beam checked for: all of it; full on one end length and half on the
+    /// others; half on one end length and full on the others; full on two
+    /// neighbours and half on the others. An overhang counts as a length.
+    fn snow(&self) -> Vec<Vec<f64>> {
+        let n = self.segs.len();
+        let mut out = vec![vec![1.0; n]];
+        if n < 2 {
+            return out;
+        }
+        for end in [0, n - 1] {
+            out.push((0..n).map(|k| if k == end { 1.0 } else { 0.5 }).collect());
+            out.push((0..n).map(|k| if k == end { 0.5 } else { 1.0 }).collect());
+        }
+        for j in 0..n - 1 {
+            out.push((0..n).map(|k| if k == j || k == j + 1 { 1.0 } else { 0.5 }).collect());
+        }
+        out.sort_by(|a, b| b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal));
+        out.dedup();
+        out
+    }
+
+    /// Where each case's load is put to make an effect as large (`up`) or
+    /// as small as it can be, given the effect of each part at full load.
+    /// Dead load is always all there. Live and roof live load are on or off
+    /// each length (ASCE 7 4.3.3); snow follows [`Blocks::snow`]. A single
+    /// span is simply loaded. The effect is a sum over the parts, so this
+    /// finds the worst of every pattern without trying them one by one.
+    fn place(&self, snow: &[Vec<f64>], k: &[f64; 4], up: bool, effect: impl Fn(usize, usize) -> f64) -> (f64, Vec<[f64; 4]>) {
+        let n = self.segs.len();
+        let mut on = vec![[1.0; 4]; n];
+        if n > 1 {
+            let helps = |x: f64| if up { x > 0.0 } else { x < 0.0 };
+            for (s, row) in on.iter_mut().enumerate() {
+                for case in [1, 3] {
+                    if k[case] != 0.0 && !helps(effect(case, s)) {
+                        row[case] = 0.0;
+                    }
+                }
+            }
+            if k[2] != 0.0 {
+                let sum = |a: &Vec<f64>| -> f64 { a.iter().enumerate().map(|(s, f)| f * effect(2, s)).sum::<f64>() * if up { 1.0 } else { -1.0 } };
+                // The first of equals: the whole beam loaded.
+                let mut best = &snow[0];
+                for a in snow {
+                    if sum(a) > sum(best) + 1e-9 {
+                        best = a;
+                    }
+                }
+                for (s, row) in on.iter_mut().enumerate() {
+                    row[2] = best[s];
+                }
+            }
+        }
+        let total = (0..4).filter(|c| k[*c] != 0.0).map(|c| k[c] * (0..n).map(|s| on[s][c] * effect(c, s)).sum::<f64>()).sum();
+        (total, on)
+    }
+
+    fn stations(&self, blocks: &[Vec<Solved>; 4], k: &[f64; 4], on: &[[f64; 4]]) -> Vec<Station> {
+        let combo: ses_calc::continuous::Combo<'_> = (0..4)
+            .flat_map(|c| blocks[c].iter().enumerate().map(move |(s, b)| (b, k[c] * on.get(s).map(|r| r[c]).unwrap_or(1.0))))
+            .collect();
+        ses_calc::continuous::stations(&self.line, &combo)
+    }
+
+    fn supports(&self) -> usize {
+        self.line.supports.len()
+    }
 }
 
 /// Fc⊥ of the support itself when it is softer wood (studs or a plate).
-fn support_fc_perp(end: &EndSupport) -> Option<(f64, &'static str)> {
+fn support_fc_perp(end: &Support) -> Option<(f64, &'static str)> {
     match end.on {
         BearsOn::JackStuds | BearsOn::Plate => Some((values(end.species, Grade::No2).fc_perp, end.species.short())),
         _ => None,
@@ -1086,40 +1437,64 @@ fn n0(x: f64) -> String {
     if r < 0 { format!("-{out}") } else { out }
 }
 
-/// Check the beam. An Auto end gets as many jack studs as its bearing
+/// Check the beam. An Auto support gets as many jack studs as its bearing
 /// needs: the studs move the reaction (and so the span), so the check runs
 /// again until the count settles.
 pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
-    if !(i.opening_ft.is_finite() && i.opening_ft > 0.0) {
-        return Err("Opening must be greater than zero".into());
+    let rows = i.in_order();
+    let n = rows.len();
+    if n < 2 {
+        return Err("A beam needs two supports or more".into());
     }
-    for (name, end) in ["A", "B"].iter().zip(i.ends()) {
-        match end.on {
-            BearsOn::JackStuds if !(end.studs.is_finite() && end.studs >= 0.0) => {
-                return Err(format!("End {name}: jack studs must be zero (Auto) or more"));
+    let names = i.support_names();
+    for (k, (_, s)) in rows.iter().enumerate() {
+        let name = &names[k];
+        if !s.x_ft.is_finite() {
+            return Err(format!("Support {name}: give its position"));
+        }
+        match s.on {
+            BearsOn::JackStuds if !(s.studs.is_finite() && s.studs >= 0.0) => {
+                return Err(format!("Support {name}: jack studs must be zero (Auto) or more"));
             }
             BearsOn::JackStuds => {}
-            _ if !(end.length_in.is_finite() && end.length_in > 0.0) => {
-                return Err(format!("End {name}: bearing length must be greater than zero"));
+            _ if !(s.length_in.is_finite() && s.length_in > 0.0) => {
+                return Err(format!("Support {name}: bearing length must be greater than zero"));
             }
             _ => {}
         }
+        let runs_past = (k > 0 || i.overhang_left_ft > 0.0) && (k + 1 < n || i.overhang_right_ft > 0.0);
+        if s.on == BearsOn::Hanger && runs_past {
+            return Err(format!("Support {name}: the beam ends at a hanger, so it cannot run past one"));
+        }
+        if k > 0 && s.x_ft - rows[k - 1].1.x_ft <= 1e-9 {
+            return Err(if n == 2 { "Opening must be greater than zero: give support B its position".into() } else { format!("Supports {} and {name} are at the same position", names[k - 1]) });
+        }
+    }
+    for (side, v) in [("left", i.overhang_left_ft), ("right", i.overhang_right_ft)] {
+        if !(v.is_finite() && v >= 0.0) {
+            return Err(format!("The {side} overhang must be zero or more"));
+        }
+    }
+    if i.bottom_unbraced_ft.is_some_and(|v| !(v.is_finite() && v >= 0.0)) {
+        return Err("Unbraced length of the bottom edge must be zero (braced) or more".into());
     }
     if !(i.live_limit > 0.0 && i.total_limit > 0.0) {
         return Err("Deflection limits must be greater than zero".into());
     }
-    let mut auto = [1u32, 1];
-    let mut required = [0.0f64; 2];
+    let mut auto = vec![1u32; n];
+    let mut required = vec![0.0f64; n];
     let mut last = None;
     for _ in 0..8 {
-        let g = layout(i, auto, required);
+        let g = layout(i, &auto, &required);
+        if let Some(k) = g.clear_ft().iter().position(|c| *c <= 0.0) {
+            return Err(format!("No clear length between supports {} and {}: their bearings overlap", names[k], names[k + 1]));
+        }
         let r = check_at(i, &g)?;
-        let needed: Vec<u32> = r.bearings.iter().map(|b| b.jacks.max(1)).collect();
+        let next_auto: Vec<u32> = r.bearings.iter().zip(&auto).map(|(b, a)| b.jacks.max(1).max(*a)).collect();
         let req: Vec<f64> = r.bearings.iter().map(|b| b.required_in).collect();
-        let next_auto = [auto[0].max(needed[0]), auto[1].max(needed[1])];
-        let settled = next_auto == auto && (i.span_rule == SpanRule::CenterOfBearing || (0..2).all(|e| (req[e] - required[e]).abs() < 1e-4));
+        let settled = next_auto == auto && (i.span_rule == SpanRule::CenterOfBearing || req.iter().zip(&required).all(|(a, b)| (a - b).abs() < 1e-4));
         auto = next_auto;
-        required = [req[0], req[1]];
+        required = req;
         last = Some(r);
         if settled {
             break;
@@ -1128,19 +1503,26 @@ pub fn check_beam(i: &WoodBeamInput) -> Result<WoodBeamResult, String> {
     last.ok_or_else(|| "The check did not run".into())
 }
 
+/// The span the volume factor is taken over, and the longest length of a
+/// beam that has more than one (zero for a simple span).
+pub fn factor_lengths(line: &Line) -> (f64, f64) {
+    let segs = line.segments();
+    let longest = segs.iter().map(|s| s.length()).fold(0.0, f64::max);
+    (longest, if segs.len() > 1 { longest } else { 0.0 })
+}
+
 fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
-    let l = g.span_ft;
     let (sec, product) = section_of(i)?;
-    let f = factors(i, &sec, product, l)?;
-    let (cases, uniform) = case_loads(i, &sec, l)?;
+    let (cv_len, longest) = factor_lengths(&g.line);
+    let f = factors(i, &sec, product, cv_len, longest)?;
+    let blocks = Blocks::of(i, &sec, g)?;
+    let uniform = blocks.uniform;
+    let continuous = g.is_continuous();
     let mut notes = Vec::new();
 
-    let (combos, gi) = combo_checks(i, &sec, &f, g.face_in, l)?;
+    let (combos, gi) = combos_of(i, &sec, &f, &blocks)?;
     let gov_name = combos[gi].name.clone();
-    let gov_stations = {
-        let combo: statics::Combo<'_> = cases.iter().zip(&combos[gi].k).map(|(c, f)| (c, *f)).collect();
-        statics::stations(l, &combo)
-    };
+    let gov_stations = blocks.stations(&blocks.all, &combos[gi].k, &combos[gi].on);
     let worst = |key: fn(&ComboCheck) -> f64| -> &ComboCheck {
         combos.iter().max_by(|a, b| key(a).total_cmp(&key(b))).expect("D is always checked")
     };
@@ -1148,15 +1530,14 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     let cv_ = worst(|c| c.shear_ratio).clone();
 
     let bearings = bearings_at(i, &sec, &f, &combos, g)?;
-    let bearing = bearings.iter().max_by(|a, b| a.ratio().total_cmp(&b.ratio())).expect("two ends").clone();
+    let bearing = bearings.iter().max_by(|a, b| a.ratio().total_cmp(&b.ratio())).expect("two supports").clone();
 
     let ei = f.e * f.cm_e * f.ct * f.ci_e * sec.i;
-    let (deflection, dead_factor, total_combo) = deflection_of(i, &sec, product, f.kcr, ei, l)?;
+    let (deflection, dead_factor, total_combo) = deflection_of(i, &sec, product, f.kcr, ei, g)?;
     let live_in = deflection.live_in;
     let total_in = deflection.total_in;
     let live_combo = deflection.live_combo.clone();
     let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
-    let ends = i.ends();
     let item = |name: &str, demand: f64, capacity: f64, unit: &str, combo: &str| {
         let ratio = if capacity > 0.0 { demand / capacity } else { f64::INFINITY };
         BeamItem { name: name.into(), demand, capacity, unit: unit.into(), ratio, combo: combo.into() }
@@ -1173,21 +1554,50 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         notes.push(format!("RB = {:.1} is over 50 (3.3.3.7): brace the compression edge closer.", f.rb));
         ratio = ratio.max(f.rb / 50.0);
     }
+    if let Some(h) = f.hogging
+        && h.rb > 50.0
+    {
+        notes.push(format!("RB = {:.1} of the bottom edge is over 50 (3.3.3.7): brace the bottom edge near the supports the beam runs over.", h.rb));
+        ratio = ratio.max(h.rb / 50.0);
+    }
 
-    let reactions: Vec<CaseReaction> = cases
-        .iter()
-        .zip(CASES)
-        .map(|(c, name)| {
-            let (a, b) = c.reactions(l);
-            CaseReaction { case: name.into(), left: a, right: b }
-        })
-        .collect();
+    let reactions = case_reactions(&blocks);
     let lc = [LoadCase::Dead, LoadCase::Live, LoadCase::Snow, LoadCase::RoofLive];
-    let link_left = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.left, 0.0, 0.0)).collect());
-    let link_right = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.right, 0.0, 0.0)).collect());
-    let link = CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, if r.left.abs() >= r.right.abs() { r.left } else { r.right }, 0.0, 0.0)).collect());
+    let links: Vec<CaseLoads> = (0..blocks.supports())
+        .map(|s| CaseLoads::new(reactions.iter().zip(lc).map(|(r, c)| CaseLoad::new(c, r.max[s], 0.0, 0.0)).collect()))
+        .collect();
+    let link = CaseLoads::new(
+        reactions
+            .iter()
+            .zip(lc)
+            .map(|(r, c)| {
+                let worst = r.max.iter().copied().reduce(|a, b| if a.abs() >= b.abs() { a } else { b }).unwrap_or(0.0);
+                CaseLoad::new(c, worst, 0.0, 0.0)
+            })
+            .collect(),
+    );
 
     // Notes an engineer should see.
+    for s in 0..blocks.supports() {
+        let low = combos.iter().min_by(|a, b| a.r_min[s].total_cmp(&b.r_min[s])).expect("D is always checked");
+        if low.r_min[s] < -0.5 {
+            notes.push(format!(
+                "Support {} can lift: {} lb up under {} with the loads placed for it. Tie the beam down there for at least that; the check assumes the support holds it.",
+                g.names[s],
+                n0(-low.r_min[s]),
+                low.name
+            ));
+        }
+    }
+    if continuous {
+        notes.push("Live and roof live load are put on the spans that make each result worst (ASCE 7 4.3.3), and snow is run through the partial loading cases of ASCE 7 7.5. Supports are taken as level and unyielding.".into());
+        if i.bottom_unbraced_ft.is_none() {
+            notes.push(format!("The bottom edge is in compression where the beam bends over a support. It is taken as unbraced for the longest span or overhang, {} ft; enter its real unbraced length if something holds it.", trim2(longest)));
+        }
+        if i.member == MemberKind::Sawn && i.plies_n() > 1.0 {
+            notes.push("Each ply must run the whole length: a butt joint in a ply is not part of this check.".into());
+        }
+    }
     if let Some(p) = product
         && p.legacy
     {
@@ -1206,7 +1616,7 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     if i.repetitive && i.plies_n() < 3.0 {
         notes.push("Cr needs three or more plies; it is not applied.".into());
     }
-    let entered = entered_loads(i, l);
+    let entered = entered_loads(i, &g.line);
     if entered.bands.iter().any(|b| b.amounts.iter().any(|a| a.case == "L" && a.unit == "psf")) {
         notes.push("Floor live load is not reduced (ASCE 7 4.7 would allow it for large tributary areas).".into());
     }
@@ -1217,12 +1627,12 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     if !entered.points.is_empty() {
         notes.push("Point loads need a post or blocking below the beam's support to carry them; check the post and its bearing too.".into());
     }
-    if ends.iter().any(|e| e.on == BearsOn::Hanger) {
+    if i.supports.iter().any(|e| e.on == BearsOn::Hanger) {
         notes.push("A hanger end: pick a hanger whose rated load (the maker's catalogue, for the load duration used) is at least the reaction.".into());
     }
 
     let mut steps = steps(i, g, &sec, &f, &uniform, &cb, &cv_, &bearings, &deflection, dead_factor);
-    steps.insert(3, reaction_step(&reactions, &cb));
+    steps.insert(3, reaction_step(g, &blocks, &cb));
 
     Ok(WoodBeamResult {
         geometry: g.clone(),
@@ -1238,8 +1648,7 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
         governing_combo: gov_name,
         stations: gov_stations,
         steps,
-        link_left,
-        link_right,
+        links,
         link,
         ratio,
         passes: ratio <= 1.0,
@@ -1253,11 +1662,33 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
 /// bending and shear; and which one governs bending (the first with the
 /// largest ratio). The Rust inside the page's "ASD load combinations"
 /// node and inside `check_beam`: one function, so they cannot drift.
-pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, face_in: [f64; 2], l: f64) -> Result<(Vec<ComboCheck>, usize), String> {
-    // Shear: loads within d of the support face are left out (3.4.3.1(a)).
-    let (cases, _) = case_loads(i, sec, l)?;
-    let a = (face_in[0].min(face_in[1]) + sec.d) / 12.0;
-    let near: Vec<SpanLoads> = cases.iter().map(|c| c.without_ends(l, a)).collect();
+pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, g: &Geometry) -> Result<(Vec<ComboCheck>, usize), String> {
+    combos_of(i, sec, f, &Blocks::of(i, sec, g)?)
+}
+
+/// The gravity combinations that have load in them (D alone always).
+fn combos_used(i: &WoodBeamInput, totals: &[f64; 4]) -> Result<Vec<(String, [f64; 4], &'static str)>, String> {
+    Ok(crate::combos::asd(&i.asce7, false)?
+        .into_iter()
+        .map(|c| (c.name, [c.k[0], c.k[1], c.k[2], c.k[3]], c.duration))
+        .filter(|(name, k, _)| name == "D" || k[1] * totals[1] + k[2] * totals[2] + k[3] * totals[3] != 0.0)
+        .collect())
+}
+
+/// `[case][part]` values at every station of a diagram.
+type Table = [Vec<Vec<f64>>; 4];
+
+fn table(blocks: &[Vec<Solved>; 4], read: impl Fn(&Solved) -> Vec<f64>) -> Table {
+    [0, 1, 2, 3].map(|c: usize| blocks[c].iter().map(&read).collect())
+}
+
+fn combos_of(i: &WoodBeamInput, sec: &Section, f: &Factors, b: &Blocks) -> Result<(Vec<ComboCheck>, usize), String> {
+    let at = |blocks: &[Vec<Solved>; 4]| spots(&b.line, blocks.iter().flatten().map(|s| &s.loads));
+    let (sm, sv) = (at(&b.all), at(&b.near));
+    let moments = table(&b.all, |s| sm.iter().map(|(x, _)| s.moment(*x)).collect());
+    let shears = table(&b.near, |s| sv.iter().map(|(x, left)| s.shear(*x, *left)).collect());
+    let snow = b.snow();
+    let ways: &[bool] = if b.segs.len() > 1 { &[false, true] } else { &[false] };
 
     let fv_base = f.fv * f.cm_fv * f.ct * f.ci_fb;
     let mut combos = Vec::new();
@@ -1265,46 +1696,76 @@ pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, face_in: [f64
     let mut gov = 0;
     // ASCE 7 2.4.1 in the project's edition, gravity rows only, each with
     // the load duration of its shortest load (NDS 2.3.2).
-    let table: Vec<(String, [f64; 4], &str)> = crate::combos::asd(&i.asce7, false)?
-        .into_iter()
-        .map(|c| (c.name, [c.k[0], c.k[1], c.k[2], c.k[3]], c.duration))
-        .collect();
-    for (name, k, dur) in &table {
-        let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
-        if name != "D" && transient == 0.0 {
-            continue;
-        }
-        let combo: statics::Combo<'_> = cases.iter().zip(k).map(|(c, f)| (c, *f)).collect();
-        let st = statics::stations(l, &combo);
-        let (m, x_m) = statics::max_moment(&st);
-        let combo_near: statics::Combo<'_> = near.iter().zip(k).map(|(c, f)| (c, *f)).collect();
-        let v_design = statics::max_shear(&statics::stations(l, &combo_near));
-        let (mut rl, mut rr) = (0.0, 0.0);
-        for (c, fk) in cases.iter().zip(k) {
-            let (a, b) = c.reactions(l);
-            rl += fk * a;
-            rr += fk * b;
-        }
+    for (name, k, dur) in combos_used(i, &b.totals)? {
         let cd = look("Table 2.3.2", &[dur], "CD")?;
-        let fb_star = f.fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr;
-        let cl = beam_stability(f, fb_star);
-        // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
-        let fb_adj = match i.member {
-            MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
-            _ => fb_star * cl.min(f.cv),
+        let mut bends: Vec<(Bend, Vec<[f64; 4]>)> = Vec::new();
+        for &hogging in ways {
+            let mut best = (0.0f64, 0.0f64, vec![[1.0; 4]; b.segs.len()]);
+            for (q, (x, _)) in sm.iter().enumerate() {
+                let (m, on) = b.place(&snow, &k, !hogging, |c, s| moments[c][s][q]);
+                // A single span has one placing; its largest moment is taken
+                // whichever way it bends.
+                let size = if ways.len() == 1 { m.abs() } else if hogging { -m } else { m };
+                if size > best.0 {
+                    best = (size, *x, on);
+                }
+            }
+            let (m, x, on) = best;
+            let (fb, le, _, fbe) = f.bent(hogging);
+            let fb_star = fb * cd * f.cm_fb * f.ct * f.cf * f.ci_fb * f.cr;
+            let cl = beam_stability(le, fbe, fb_star);
+            // Sawn: CL applies with CF. Glulam and SCL: the lesser of CL and CV.
+            let fb_adj = match i.member {
+                MemberKind::Sawn | MemberKind::Timber => fb_star * cl,
+                _ => fb_star * cl.min(f.cv),
+            };
+            let fb_actual = m * 12.0 / sec.s;
+            let ratio = if fb_adj > 0.0 { fb_actual / fb_adj } else { f64::INFINITY };
+            bends.push((Bend { hogging, m, x, cl, fb_star, fb_adj, fb_actual, ratio }, on));
+        }
+        // The first of equals: sagging.
+        let mut worst = 0;
+        for w in 1..bends.len() {
+            if bends[w].0.ratio > bends[worst].0.ratio {
+                worst = w;
+            }
+        }
+        let (bend, on) = bends[worst].clone();
+
+        let mut shear = (0.0f64, 0.0f64, vec![[1.0; 4]; b.segs.len()]);
+        for (q, (x, _)) in sv.iter().enumerate() {
+            for up in [true, false] {
+                let (v, on) = b.place(&snow, &k, up, |c, s| shears[c][s][q]);
+                if v.abs() > shear.0 {
+                    shear = (v.abs(), *x, on);
+                }
+                if b.segs.len() == 1 {
+                    break;
+                }
+            }
+        }
+        let (v_design, x_v, on_v) = shear;
+
+        let react = |s: usize, on: &[[f64; 4]]| -> f64 {
+            (0..4).map(|c| k[c] * b.all[c].iter().zip(on).map(|(p, o)| o[c] * p.reactions[s]).sum::<f64>()).sum()
         };
+        let sup = 0..b.supports();
+        let r: Vec<f64> = sup.clone().map(|s| react(s, &on)).collect();
+        let reach = |up: bool| -> Vec<f64> { sup.clone().map(|s| b.place(&snow, &k, up, |c, p| b.all[c][p].reactions[s]).0).collect() };
+        let (r_max, r_min) = (reach(true), reach(false));
+
         let fv_adj = fv_base * cd;
-        let fb_actual = m * 12.0 / sec.s;
         let fv_actual = 1.5 * v_design / sec.area;
-        let bending_ratio = if fb_adj > 0.0 { fb_actual / fb_adj } else { f64::INFINITY };
         let shear_ratio = if fv_adj > 0.0 { fv_actual / fv_adj } else { f64::INFINITY };
-        if bending_ratio > gov_bend {
-            gov_bend = bending_ratio;
+        if bend.ratio > gov_bend {
+            gov_bend = bend.ratio;
             gov = combos.len();
         }
         combos.push(ComboCheck {
-            name: name.to_string(), k: *k, cd, m, x_m, v_design, r_left: rl, r_right: rr,
-            fb_star, cl, fb_adj, fv_adj, fb_actual, fv_actual, bending_ratio, shear_ratio,
+            name, k, cd, m: bend.m, x_m: bend.x, v_design, hogging: bend.hogging, r, r_max, r_min, on, on_v, x_v,
+            fb_star: bend.fb_star, cl: bend.cl, fb_adj: bend.fb_adj, fv_adj, fb_actual: bend.fb_actual, fv_actual,
+            bending_ratio: bend.ratio, shear_ratio,
+            bends: bends.into_iter().map(|(b, _)| b).collect(),
         });
     }
     if combos.is_empty() {
@@ -1313,24 +1774,45 @@ pub fn combo_checks(i: &WoodBeamInput, sec: &Section, f: &Factors, face_in: [f64
     Ok((combos, gov))
 }
 
-/// Bearing at each end (NDS 3.10): the largest reaction of any combination
+/// Each case's reactions: on the whole beam, and placed for each support.
+fn case_reactions(b: &Blocks) -> Vec<CaseReaction> {
+    let snow = b.snow();
+    CASES
+        .iter()
+        .enumerate()
+        .map(|(case, name)| {
+            let mut k = [0.0; 4];
+            k[case] = 1.0;
+            let sup = 0..b.supports();
+            let reach = |up: bool| -> Vec<f64> { sup.clone().map(|s| b.place(&snow, &k, up, |c, p| b.all[c][p].reactions[s]).0).collect() };
+            CaseReaction {
+                case: (*name).into(),
+                all: sup.clone().map(|s| b.all[case].iter().map(|p| p.reactions[s]).sum()).collect(),
+                max: reach(true),
+                min: reach(false),
+            }
+        })
+        .collect()
+}
+
+/// Bearing at each support (NDS 3.10): the largest reaction of any combination
 /// there, against the smaller of the beam's and the support's Fc⊥.
 pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[ComboCheck], g: &Geometry) -> Result<Vec<Bearing>, String> {
-    // Bearing (3.10) at each end: Cb = 1 at the end of a member; CD does
-    // not apply.
+    // Bearing (3.10) at each support: Cb = 1, as at the end of a member (an
+    // interior support shorter than 6 in could take more, so this is safe);
+    // CD does not apply.
     let fc_beam = f.fc_perp * f.cm_fc_perp * f.ct;
     let cm_support = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
-    let ends = i.ends();
     let mut bearings = Vec::new();
-    for e in 0..2 {
-        let end = &ends[e];
-        let at = |c: &ComboCheck| if e == 0 { c.r_left } else { c.r_right };
+    for (e, (_, end)) in i.in_order().into_iter().enumerate() {
+        let at = |c: &ComboCheck| c.r_max[e];
         let c = combos.iter().max_by(|a, b| at(a).total_cmp(&at(b))).expect("D is always checked");
         let support = support_fc_perp(end);
         let fc_support = support.map(|(v, _)| v * cm_support * f.ct).unwrap_or(fc_beam);
         let fc_min = fc_beam.min(fc_support);
         let reaction = at(c);
-        let required_in = reaction / (fc_min * sec.b);
+        // A support that only ever lifts needs no bearing.
+        let required_in = if i.supports.len() > 2 || i.overhang_left_ft > 0.0 || i.overhang_right_ft > 0.0 { reaction.max(0.0) } else { reaction } / (fc_min * sec.b);
         let jacks = if end.on == BearsOn::JackStuds { ((required_in / 1.5).ceil() as u32).max(1) } else { 0 };
         let on = match end.on {
             BearsOn::JackStuds => format!("{} {} jack stud(s)", g.studs[e], end.species.short()),
@@ -1338,7 +1820,7 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
             other => other.label().to_string(),
         };
         bearings.push(Bearing {
-            end: ["A", "B"][e].into(),
+            end: g.names[e].clone(),
             on,
             combo: c.name.clone(),
             reaction,
@@ -1353,126 +1835,199 @@ pub fn bearings_at(i: &WoodBeamInput, sec: &Section, f: &Factors, combos: &[Comb
     Ok(bearings)
 }
 
-/// Deflection (NDS 3.5): each case's shape superposed along the span, the
-/// worst transient combination, and the total on the chosen basis. Returns
-/// the deflection, the dead load factor of the total, and the total's
-/// combination in words.
-pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, kcr: f64, ei: f64, l: f64) -> Result<(Deflection, f64, String), String> {
-    // Deflection (3.5): superpose each case's shape.
-    let (cases, _) = case_loads(i, sec, l)?;
-    let table = crate::combos::asd(&i.asce7, false)?;
-    let mut shapes: Vec<Vec<(f64, f64)>> = cases.iter().map(|c| statics::unit_deflection(l, c)).collect();
+/// Deflection (NDS 3.5): each part of each case's shape superposed along
+/// the beam with the loads placed for the worst of every span and overhang,
+/// for the transient load alone and for the total on the chosen basis.
+/// Returns the deflection, the dead load factor of the total, and the
+/// total's combination in words.
+pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>, kcr: f64, ei: f64, g: &Geometry) -> Result<(Deflection, f64, String), String> {
+    let b = Blocks::of(i, sec, g)?;
+    let snow = b.snow();
+    let grid = shape_grid(&b.line);
     // SCL with a published shear modulus: E is the bending E, so add shear
-    // deflection. For a simple span the shear deflection at x is
-    // M(x) / (κ G A) (unit-load method), κ = 5/6 for a rectangle.
-    let shear_g = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| p.g_shear);
-    if let Some(g) = shear_g {
-        let kga = 5.0 / 6.0 * g * sec.area;
-        for (c, shape) in cases.iter().zip(shapes.iter_mut()) {
-            for pt in shape.iter_mut() {
-                pt.1 += c.moment(l, pt.0) * 12.0 * ei / kga;
+    // deflection, which follows the moment: M(x) / (κ G A) from the chord
+    // between supports, κ = 5/6 for a rectangle.
+    let kga = product.filter(|p| i.member == MemberKind::Scl && p.g_shear > 0.0).map(|p| 5.0 / 6.0 * p.g_shear * sec.area);
+    let shapes = table(&b.all, |s| {
+        let mut d = s.unit_deflection(&b.line);
+        if let Some(kga) = kga {
+            for (d, v) in d.iter_mut().zip(s.unit_shear_deflection(&b.line)) {
+                *d += v * ei / kga;
             }
         }
-    }
-    let peak = |k: [f64; 4]| -> f64 {
-        (0..shapes[0].len())
-            .map(|j| (0..4).map(|c| k[c] * shapes[c][j].1).sum::<f64>() / ei)
-            .fold(0.0, f64::max)
-    };
-    let mut live_in = 0.0;
-    let mut live_combo = "none".to_string();
-    let mut live_k = [0.0; 4];
-    for c in table.iter().skip(1) {
-        let (name, k) = (&c.name, c.k);
-        let kt = [0.0, k[1], k[2], k[3]];
-        let d = peak(kt);
-        if d > live_in {
-            live_in = d;
-            live_combo = name.replace("D + ", "");
-            live_k = kt;
-        }
-    }
-    let dead_in = peak([1.0, 0.0, 0.0, 0.0]);
+        d
+    });
     let dead_factor = match i.total_basis {
         TotalBasis::DeadPlusLive => 1.0,
         TotalBasis::HalfDead => 0.5,
         TotalBasis::Creep => kcr,
     };
-    let total_k = [dead_factor, live_k[1], live_k[2], live_k[3]];
-    let total_in = peak(total_k);
-    let total_combo = format!("{}D + {live_combo}", if dead_factor == 1.0 { String::new() } else { format!("{dead_factor}") });
-    let shape = (0..shapes[0].len())
-        .step_by(10)
-        .map(|j| (shapes[0][j].0, (0..4).map(|c| total_k[c] * shapes[c][j].1).sum::<f64>() / ei))
-        .collect();
-    let deflection = Deflection {
-        ei, live_in, live_limit_in: l * 12.0 / i.live_limit, live_combo: live_combo.clone(),
-        dead_in, total_in, total_limit_in: l * 12.0 / i.total_limit, shape,
+    let rows: Vec<(String, [f64; 4])> = crate::combos::asd(&i.asce7, false)?.into_iter().skip(1).map(|c| (c.name.replace("D + ", ""), [0.0, c.k[1], c.k[2], c.k[3]])).collect();
+    let n = b.segs.len();
+    /// The worst of one length: size, combination, factors, placing.
+    type Worst = (f64, String, [f64; 4], Vec<[f64; 4]>);
+    // Up counts too where the beam has more than one length; a single span
+    // is measured down.
+    let ways: &[bool] = if n > 1 { &[true, false] } else { &[true] };
+    let search = |dead: f64| -> Vec<Worst> {
+        let mut worst: Vec<Worst> = vec![(0.0, "none".into(), [dead, 0.0, 0.0, 0.0], vec![[1.0; 4]; n]); n];
+        let none = [("none".to_string(), [0.0; 4])];
+        for (name, kt) in rows.iter().chain(none.iter().filter(|_| dead != 0.0)) {
+            let k = [dead, kt[1], kt[2], kt[3]];
+            for (q, (_, seg)) in grid.iter().enumerate() {
+                for &down in ways {
+                    let (d, on) = b.place(&snow, &k, down, |c, s| shapes[c][s][q]);
+                    let d = if down { d } else { -d } / ei;
+                    if d > worst[*seg].0 {
+                        worst[*seg] = (d, name.clone(), k, on);
+                    }
+                }
+            }
+        }
+        worst
     };
-
+    let live = search(0.0);
+    let dead = (0..grid.len()).map(|q| (0..n).map(|s| shapes[0][s][q]).sum::<f64>() / ei).fold(0.0, |a: f64, d| if n > 1 { a.max(d.abs()) } else { a.max(d) });
+    let total = search(dead_factor);
+    let dead_word = if dead_factor == 1.0 { "D".to_string() } else { format!("{dead_factor}D") };
+    let spans: Vec<SpanDeflection> = (0..n)
+        .map(|k| {
+            let limit_ft = g.limit_length_ft(k);
+            SpanDeflection {
+                name: g.segment_name(k),
+                limit_ft,
+                live_in: live[k].0,
+                live_limit_in: limit_ft * 12.0 / i.live_limit,
+                live_combo: live[k].1.clone(),
+                total_in: total[k].0,
+                total_limit_in: limit_ft * 12.0 / i.total_limit,
+                total_combo: format!("{dead_word} + {}", total[k].1),
+            }
+        })
+        .collect();
+    let worst = |r: fn(&SpanDeflection) -> f64| {
+        let mut at = 0;
+        for k in 1..spans.len() {
+            if r(&spans[k]) > r(&spans[at]) + 1e-12 {
+                at = k;
+            }
+        }
+        at
+    };
+    let live_at = worst(|s| s.live_in / s.live_limit_in);
+    let total_at = worst(|s| s.total_in / s.total_limit_in);
+    let (_, _, k, on) = &total[total_at];
+    let shape = (0..grid.len())
+        .step_by(10)
+        .map(|q| (grid[q].0, (0..4).map(|c| k[c] * (0..n).map(|s| on[s][c] * shapes[c][s][q]).sum::<f64>()).sum::<f64>() / ei))
+        .collect();
+    let (lv, tt) = (&spans[live_at], &spans[total_at]);
+    let total_combo = tt.total_combo.clone();
+    let deflection = Deflection {
+        ei,
+        live_in: lv.live_in,
+        live_limit_in: lv.live_limit_in,
+        live_combo: lv.live_combo.clone(),
+        dead_in: dead,
+        total_in: tt.total_in,
+        total_limit_in: tt.total_limit_in,
+        shape,
+        live_at,
+        total_at,
+        spans,
+    };
     Ok((deflection, dead_factor, total_combo))
 }
 
-
-/// The largest reaction of any combination at each end (A, B), lb, and
-/// the combination: what `bearings_at` bears, without the bending check.
-pub fn end_reactions(i: &WoodBeamInput, sec: &Section, l: f64) -> Result<[(f64, String); 2], String> {
-    let (cases, _) = case_loads(i, sec, l)?;
-    let mut best = [(f64::NEG_INFINITY, String::new()), (f64::NEG_INFINITY, String::new())];
-    for c in crate::combos::asd(&i.asce7, false)? {
-        let k = c.k;
-        let transient = k[1] * cases[1].total().abs() + k[2] * cases[2].total().abs() + k[3] * cases[3].total().abs();
-        if c.name != "D" && transient == 0.0 {
-            continue;
-        }
-        let (mut rl, mut rr) = (0.0, 0.0);
-        for (case, fk) in cases.iter().zip(k) {
-            let (a, b) = case.reactions(l);
-            rl += fk * a;
-            rr += fk * b;
-        }
-        // `max_by` keeps the last of equals, as `bearings_at` does.
-        for (e, r) in [rl, rr].into_iter().enumerate() {
-            if r >= best[e].0 {
-                best[e] = (r, c.name.clone());
+/// The largest reaction of any combination at each support, lb, and the
+/// combination: what `bearings_at` bears, without the bending check.
+pub fn end_reactions(i: &WoodBeamInput, sec: &Section, g: &Geometry) -> Result<Vec<(f64, String)>, String> {
+    let b = Blocks::of(i, sec, g)?;
+    let snow = b.snow();
+    let mut best = vec![(f64::NEG_INFINITY, String::new()); b.supports()];
+    for (name, k, _) in combos_used(i, &b.totals)? {
+        for (s, at) in best.iter_mut().enumerate() {
+            let r = b.place(&snow, &k, true, |c, p| b.all[c][p].reactions[s]).0;
+            // `max_by` keeps the last of equals, as `bearings_at` does.
+            if r >= at.0 {
+                *at = (r, name.clone());
             }
         }
     }
     Ok(best)
 }
 
-/// Fc⊥ of what end `e` (0 = A) bears on, adjusted for wet service and
+/// Fc⊥ of what support `e` (0 = A) bears on, adjusted for wet service and
 /// temperature, when it is softer wood (jack studs or a plate).
 pub fn support_fc(i: &WoodBeamInput, e: usize, ct: f64) -> Result<Option<f64>, String> {
     let cm = if i.wet { look("Table 4A", &["Fc_perp"], "CM")? } else { 1.0 };
-    Ok(support_fc_perp(&i.ends()[e]).map(|(v, _)| v * cm * ct))
+    Ok(i.in_order().get(e).and_then(|(_, s)| support_fc_perp(s)).map(|(v, _)| v * cm * ct))
 }
 
 /// Reactions of the combination that governs bending, from the reactions
 /// of each case (superposition), so the free body can be checked by hand.
-fn reaction_step(reactions: &[CaseReaction], c: &ComboCheck) -> Step {
-    let names = ["D", "L", "S", "Lr"];
-    let mut left = Vec::new();
-    let mut right = Vec::new();
+fn reaction_step(g: &Geometry, b: &Blocks, c: &ComboCheck) -> Step {
+    let short = ["D", "L", "S", "Lr"];
+    let continuous = g.is_continuous();
+    let mut lines = vec![Vec::new(); g.names.len()];
     let mut total = 0.0;
-    for (k, r) in reactions.iter().enumerate() {
+    for (k, name) in short.iter().enumerate() {
         let f = c.k[k];
-        if f == 0.0 || (r.left == 0.0 && r.right == 0.0) {
+        let r: Vec<f64> = (0..g.names.len()).map(|s| b.all[k].iter().zip(&c.on).map(|(p, o)| o[k] * p.reactions[s]).sum()).collect();
+        if f == 0.0 || r.iter().all(|x| *x == 0.0) {
             continue;
         }
-        total += f * (r.left + r.right);
+        total += f * r.iter().sum::<f64>();
         let fk = if f == 1.0 { String::new() } else { format!("{}×", trim2(f)) };
-        left.push(format!("{fk}{} ({})", n0(r.left), names[k]));
-        right.push(format!("{fk}{} ({})", n0(r.right), names[k]));
+        for (s, x) in r.iter().enumerate() {
+            lines[s].push(format!("{fk}{} ({name})", n0(*x)));
+        }
     }
     let join = |v: &[String]| if v.is_empty() { "0".to_string() } else { v.join(" + ") };
+    let subst: Vec<String> = g.names.iter().zip(&lines).map(|(n, v)| format!("R_{n} = {}", join(v))).collect();
+    let each: Vec<String> = g.names.iter().zip(&c.r).map(|(n, r)| format!("R_{n} = {} lb", n0(*r))).collect();
+    let sum: Vec<String> = g.names.iter().map(|n| format!("R_{n}")).collect();
     Step {
         title: format!("Reactions, {}", c.name),
-        formula: "R_A = Σ P_i (L − a_i) / L;  R_B = Σ P_i − R_A".into(),
-        subst: format!("R_A = {};  R_B = {}", join(&left), join(&right)),
-        result: format!("R_A = {} lb;  R_B = {} lb;  R_A + R_B = {} lb, the whole factored load", n0(c.r_left), n0(c.r_right), n0(total)),
+        formula: if g.names.len() > 2 {
+            "M₋·L₁ + 2M(L₁ + L₂) + M₊·L₂ = −Σ P·a·b(L₁ + a)/L₁ − Σ P·a·b(L₂ + b)/L₂ at each interior support;  R = the shears each side".into()
+        } else if continuous {
+            "R_B = Σ P_i · a_i / L (a_i from A, negative left of A);  R_A = Σ P_i − R_B".into()
+        } else {
+            "R_A = Σ P_i (L − a_i) / L;  R_B = Σ P_i − R_A".into()
+        },
+        subst: format!("{}{}", subst.join(";  "), if continuous { format!(";  {}", placing(g, c)) } else { String::new() }),
+        result: format!("{};  {} = {} lb, the whole factored load", each.join(";  "), sum.join(" + "), n0(total)),
         cites: vec![],
     }
+}
+
+/// Where the live, snow and roof live load are for the moment of `c`, in
+/// words: "L on span A–B only".
+pub fn placing(g: &Geometry, c: &ComboCheck) -> String {
+    placing_of(g, &c.k, &c.on)
+}
+
+/// [`placing`] for any placing of the loads.
+pub fn placing_of(g: &Geometry, k: &[f64; 4], on: &[[f64; 4]]) -> String {
+    let mut out = Vec::new();
+    for (case, short) in [(1, "L"), (2, "S"), (3, "Lr")] {
+        if k[case] == 0.0 {
+            continue;
+        }
+        let with = |v: f64| -> Vec<String> { on.iter().enumerate().filter(|(_, o)| o[case] == v).map(|(s, _)| g.segment_name(s)).collect() };
+        let (full, half) = (with(1.0), with(0.5));
+        out.push(if full.len() == on.len() {
+            format!("{short} on the whole beam")
+        } else if full.is_empty() && half.is_empty() {
+            format!("no {short}")
+        } else if half.is_empty() {
+            format!("{short} on {} only", full.join(" and "))
+        } else {
+            format!("{short} full on {}, half on {}", full.join(" and "), half.join(" and "))
+        });
+    }
+    out.join(", ")
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1492,25 +2047,49 @@ fn steps(
     let step = |title: &str, formula: &str, subst: String, result: String, cites: Vec<Cite>| Step {
         title: title.into(), formula: formula.into(), subst, result, cites,
     };
-    let ends = i.ends();
+    let rows = i.in_order();
+    let continuous = g.is_continuous();
     let end_text = |e: usize| -> String {
-        match ends[e].on {
-            BearsOn::JackStuds => format!("ℓb,{} = {} × 1.5 = {} in", ["A", "B"][e], g.studs[e], trim2(g.bearing_in[e])),
-            BearsOn::Hanger => format!("ℓb,{} = {} in (hanger seat, inside the opening)", ["A", "B"][e], trim2(g.bearing_in[e])),
-            _ => format!("ℓb,{} = {} in", ["A", "B"][e], trim2(g.bearing_in[e])),
+        let name = &g.names[e];
+        match rows[e].1.on {
+            BearsOn::JackStuds => format!("ℓb,{name} = {} × 1.5 = {} in", g.studs[e], trim2(g.bearing_in[e])),
+            BearsOn::Hanger => format!("ℓb,{name} = {} in (hanger seat, inside the opening)", trim2(g.bearing_in[e])),
+            _ => format!("ℓb,{name} = {} in", trim2(g.bearing_in[e])),
         }
     };
     let (formula, rule) = match i.span_rule {
         SpanRule::CenterOfBearing => ("L = opening + ℓb,A/2 + ℓb,B/2;  beam = opening + ℓb,A + ℓb,B", "centre to centre of bearing"),
         SpanRule::HalfRequired => ("L = opening + ℓb,A,req/2 + ℓb,B,req/2 (NDS 3.2.1);  beam = opening + ℓb,A + ℓb,B", "NDS 3.2.1, half the bearing required"),
     };
-    out.push(step(
-        "Span and bearing",
-        formula,
-        format!("opening = {} ft;  {};  {}", trim2(g.opening_ft), end_text(0), end_text(1)),
-        format!("L = {:.3} ft ({rule});  beam length = {:.3} ft ({})", g.span_ft, g.beam_length_ft, ft_in(g.beam_length_ft)),
-        vec![nds("3.2.1", "Span of bending members")],
-    ));
+    if continuous {
+        let supports: Vec<String> = (0..rows.len()).map(end_text).collect();
+        let lengths: Vec<String> = g
+            .line
+            .segments()
+            .iter()
+            .enumerate()
+            .map(|(k, seg)| if seg.overhang { format!("{} {:.3} ft", g.segment_name(k), seg.length()) } else { format!("L of {} = {:.3} ft", g.segment_name(k), seg.length()) })
+            .collect();
+        let clear: Vec<String> = g.clear_ft().iter().map(|c| trim2(*c)).collect();
+        out.push(step(
+            "Span and bearing",
+            match i.positions_to {
+                PositionsTo::NearFace => "L = clear length + half the bearing at each support;  beam = spans + overhangs + the bearing outside the end reactions",
+                PositionsTo::Center => "L = distance between the centres of the bearings;  beam = spans + overhangs + the bearing outside the end reactions",
+            },
+            format!("clear lengths {} ft;  {}", clear.join(", "), supports.join(";  ")),
+            format!("{};  beam length = {:.3} ft ({})", lengths.join(";  "), g.beam_length_ft, ft_in(g.beam_length_ft)),
+            vec![nds("3.2.1", "Span of bending members")],
+        ));
+    } else {
+        out.push(step(
+            "Span and bearing",
+            formula,
+            format!("opening = {} ft;  {};  {}", trim2(g.opening_ft), end_text(0), end_text(1)),
+            format!("L = {:.3} ft ({rule});  beam length = {:.3} ft ({})", g.span_ft, g.beam_length_ft, ft_in(g.beam_length_ft)),
+            vec![nds("3.2.1", "Span of bending members")],
+        ));
+    }
     out.push(step(
         "Section",
         "A = b·d;  S = b·d²/6;  I = b·d³/12",
@@ -1518,7 +2097,7 @@ fn steps(
         format!("A = {:.2} in², S = {:.1} in³, I = {:.1} in⁴, self-weight {:.1} plf", sec.area, sec.s, sec.i, sec.weight_plf),
         vec![],
     ));
-    let entered = entered_loads(i, g.span_ft);
+    let entered = entered_loads(i, &g.line);
     let mut parts: Vec<String> = entered
         .bands
         .iter()
@@ -1544,7 +2123,7 @@ fn steps(
     out.push(step(
         "Uniform loads by case",
         "w = LW × psf, or plf as entered (+ self-weight for dead)",
-        if parts.is_empty() { "no full-span loads".into() } else { parts.join(";  ") },
+        if parts.is_empty() { format!("no loads over the whole {}", if continuous { "beam" } else { "span" }) } else { parts.join(";  ") },
         format!("D {} plf, L {} plf, S {} plf, Lr {} plf{extra}", n0(uniform[0]), n0(uniform[1]), n0(uniform[2]), n0(uniform[3])),
         vec![],
     ));
@@ -1569,7 +2148,25 @@ fn steps(
         ),
         fac,
     ));
-    if f.le_in > 0.0 {
+    if let Some(h) = f.hogging {
+        let edge = |name: &str, lu_ft: f64, le: f64, rb: f64, fbe: f64, hog: bool| -> (String, String) {
+            let cl = cb.bends.iter().find(|b| b.hogging == hog).map(|b| b.cl).unwrap_or(1.0);
+            if le > 0.0 {
+                (format!("{name}: ℓu = {:.1} in → ℓe = {le:.1} in", lu_ft * 12.0), format!("{name}: RB = {rb:.2}, FbE = {} psi, CL = {cl:.3}", n0(fbe)))
+            } else {
+                (format!("{name}: ℓu = 0 (held along its length)"), format!("{name}: CL = 1.0"))
+            }
+        };
+        let (ts, tr) = edge("top edge (sagging)", i.unbraced_ft, f.le_in, f.rb, f.fbe, false);
+        let (bs, br) = edge("bottom edge (over supports)", h.lu_ft, h.le_in, h.rb, h.fbe, true);
+        out.push(step(
+            "Beam stability",
+            "RB = √(ℓe·d/b²);  FbE = 1.20·Emin′/RB²;  CL from Eq. 3.3-6, for the edge in compression",
+            format!("{ts};  {bs};  Emin′ = {} psi", n0(f.e_min_adj)),
+            format!("{tr};  {br} ({})", cb.name),
+            vec![nds("3.3.3", "Beam stability factor"), nds("Table 3.3.3", "Effective length for bending members"), nds("Eq. 3.3-5", "Slenderness ratio for bending members"), nds("Eq. 3.3-6", "Beam stability factor")],
+        ));
+    } else if f.le_in > 0.0 {
         out.push(step(
             "Beam stability",
             "RB = √(ℓe·d/b²);  FbE = 1.20·Emin′/RB²;  CL from Eq. 3.3-6",
@@ -1586,24 +2183,43 @@ fn steps(
             vec![nds("3.3.3", "Beam stability factor")],
         ));
     }
-    out.push(step(
-        &format!("Bending, {}", cb.name),
-        "fb = M/S ≤ Fb′",
-        format!("M = {} ft·lb at {:.2} ft;  CD = {};  Fb* = {} psi", n0(cb.m), cb.x_m, cb.cd, n0(cb.fb_star)),
-        format!("fb = {} psi ≤ Fb′ = {} psi → {:.0}%", n0(cb.fb_actual), n0(cb.fb_adj), cb.bending_ratio * 100.0),
-        vec![nds("3.3", "Bending members: flexure")],
-    ));
+    if continuous {
+        // Both ways of bending, each with the loads placed for it.
+        let way = |b: &Bend| if b.hogging { "over a support (−)" } else { "in a span (+)" };
+        let line = |b: &Bend| format!("{}: M = {} ft·lb at {:.2} ft, Fb* = {} psi, CL = {:.3}", way(b), n0(b.m), b.x, n0(b.fb_star), b.cl);
+        let res = |b: &Bend| format!("{}: fb = {} psi ≤ Fb′ = {} psi → {:.0}%", way(b), n0(b.fb_actual), n0(b.fb_adj), b.ratio * 100.0);
+        out.push(step(
+            &format!("Bending, {}", cb.name),
+            "fb = M/S ≤ Fb′, for the largest moment each way",
+            format!("CD = {};  {};  the governing one with {}", cb.cd, cb.bends.iter().map(line).collect::<Vec<_>>().join(";  "), placing(g, cb)),
+            cb.bends.iter().map(res).collect::<Vec<_>>().join(";  "),
+            vec![nds("3.3", "Bending members: flexure")],
+        ));
+    } else {
+        out.push(step(
+            &format!("Bending, {}", cb.name),
+            "fb = M/S ≤ Fb′",
+            format!("M = {} ft·lb at {:.2} ft;  CD = {};  Fb* = {} psi", n0(cb.m), cb.x_m, cb.cd, n0(cb.fb_star)),
+            format!("fb = {} psi ≤ Fb′ = {} psi → {:.0}%", n0(cb.fb_actual), n0(cb.fb_adj), cb.bending_ratio * 100.0),
+            vec![nds("3.3", "Bending members: flexure")],
+        ));
+    }
     out.push(step(
         &format!("Shear, {}", cv.name),
         "fv = 3V/(2bd) ≤ Fv′ = Fv·CD·CM·Ct·Ci",
-        format!("V = {} lb with loads within d = {:.2} in of the support face left out", n0(cv.v_design), sec.d),
+        format!(
+            "V = {} lb with uniform load within d = {:.2} in of a support face left out and point loads there at x/d{}",
+            n0(cv.v_design),
+            sec.d,
+            if continuous { format!(", at {:.2} ft with {}", cv.x_v, placing_of(g, &cv.k, &cv.on_v)) } else { String::new() }
+        ),
         format!("fv = {} psi ≤ Fv′ = {} psi → {:.0}%", n0(cv.fv_actual), n0(cv.fv_adj), cv.shear_ratio * 100.0),
         vec![nds("3.4.2", "Actual shear stress parallel to grain"), nds("Eq. 3.4-2", "Shear stress in a rectangular bending member"), nds("3.4.3", "Shear design at supports")],
     ));
     let support_text: Vec<String> = bearings
         .iter()
         .filter(|b| b.fc_perp_support != b.fc_perp_beam || b.on.contains("stud") || b.on.contains("plate"))
-        .map(|b| format!("end {} on {} = {} psi", b.end, b.on, n0(b.fc_perp_support)))
+        .map(|b| format!("{} {} on {} = {} psi", if continuous { "support" } else { "end" }, b.end, b.on, n0(b.fc_perp_support)))
         .collect();
     let per_end: Vec<String> = bearings
         .iter()
@@ -1623,16 +2239,36 @@ fn steps(
         per_end.join(";  "),
         vec![nds("3.10", "Design for bearing")],
     ));
-    out.push(step(
-        "Deflection",
-        "Δ by superposition of each case, EI = E′·I",
-        format!("E′I = {:.3}×10⁶ lb·in²;  dead Δ = {:.3} in;  total uses {}×D + {}", d.ei / 1e6, d.dead_in, dead_factor, d.live_combo),
-        format!(
-            "Δ transient = {:.3} in ≤ L/{} = {:.3} in;  Δ total = {:.3} in ≤ L/{} = {:.3} in",
-            d.live_in, i.live_limit, d.live_limit_in, d.total_in, i.total_limit, d.total_limit_in
-        ),
-        vec![nds("3.5", "Bending members: deflection"), nds("3.5.2", "Long-term loading")],
-    ));
+    if continuous {
+        let each: Vec<String> = d
+            .spans
+            .iter()
+            .map(|s| {
+                format!(
+                    "{}: transient {:.3} in ({}) ≤ {:.2} ft/{} = {:.3} in, total {:.3} in ≤ {:.3} in",
+                    s.name, s.live_in, s.live_combo, s.limit_ft, i.live_limit, s.live_limit_in, s.total_in, s.total_limit_in
+                )
+            })
+            .collect();
+        out.push(step(
+            "Deflection",
+            "Δ by superposition of each case, the loads placed for the worst of each span;  limit = L/n, with L twice an overhang",
+            format!("E′I = {:.3}×10⁶ lb·in²;  dead Δ = {:.3} in;  total uses {}×D + transient, L/{}", d.ei / 1e6, d.dead_in, dead_factor, i.total_limit),
+            each.join(";  "),
+            vec![nds("3.5", "Bending members: deflection"), nds("3.5.2", "Long-term loading")],
+        ));
+    } else {
+        out.push(step(
+            "Deflection",
+            "Δ by superposition of each case, EI = E′·I",
+            format!("E′I = {:.3}×10⁶ lb·in²;  dead Δ = {:.3} in;  total uses {}×D + {}", d.ei / 1e6, d.dead_in, dead_factor, d.live_combo),
+            format!(
+                "Δ transient = {:.3} in ≤ L/{} = {:.3} in;  Δ total = {:.3} in ≤ L/{} = {:.3} in",
+                d.live_in, i.live_limit, d.live_limit_in, d.total_in, i.total_limit, d.total_limit_in
+            ),
+            vec![nds("3.5", "Bending members: deflection"), nds("3.5.2", "Long-term loading")],
+        ));
+    }
     out
 }
 
@@ -1651,8 +2287,8 @@ pub struct SizeOption {
     /// What governs ("Bending", "Live deflection", ...).
     pub governs: String,
     pub weight_plf: f64,
-    /// Jack studs needed at each end (0 when that end is not on studs).
-    pub studs: [u32; 2],
+    /// Jack studs needed at each support (0 when it is not on studs).
+    pub studs: Vec<u32>,
     pub passes: bool,
 }
 
@@ -1778,7 +2414,7 @@ pub fn size_options(i: &WoodBeamInput, tries: &[SizeTry]) -> Vec<SizeOption> {
                 }
                 let r = check_beam(&trial).ok()?;
                 let gov = r.items.iter().max_by(|a, b| a.ratio.total_cmp(&b.ratio))?;
-                let studs = [0, 1].map(|e| r.bearings.get(e).map(|b| b.jacks).unwrap_or(0));
+                let studs = r.bearings.iter().map(|b| b.jacks).collect();
                 if r.passes {
                     match passed.iter_mut().find(|(k, _)| *k == series) {
                         Some((_, n)) => *n += 1,
@@ -1820,14 +2456,24 @@ mod tests {
     /// `span` ft centre to centre of 3 in of hard bearing at each end.
     fn simple(span: f64, w_dead: f64, w_live: f64) -> WoodBeamInput {
         WoodBeamInput {
-            opening_ft: span - 0.25,
-            left: EndSupport { on: BearsOn::Hard, length_in: 3.0, ..EndSupport::default() },
             loads: vec![plf("Floor", &[("dead", w_dead), ("live", w_live)])],
             self_weight: false,
             nominal: Nominal::N2x10,
             kept: true,
-            ..WoodBeamInput::default()
+            ..WoodBeamInput::simple(span - 0.25, hard(3.0), hard(3.0))
         }
+    }
+
+    fn hard(length_in: f64) -> Support {
+        Support { on: BearsOn::Hard, length_in, ..Support::default() }
+    }
+
+    fn ends(i: &mut WoodBeamInput, opening: f64, a: Support, b: Support) {
+        i.supports = WoodBeamInput::simple(opening, a, b).supports;
+    }
+
+    fn studs(n: f64) -> Support {
+        Support { studs: n, ..Support::default() }
     }
 
     fn plf(label: &str, cases: &[(&str, f64)]) -> TypedLoad {
@@ -1960,7 +2606,7 @@ mod tests {
     #[test]
     fn soft_jack_studs_govern_bearing() {
         let mut i = simple(8.0, 300.0, 500.0);
-        i.left = EndSupport { on: BearsOn::JackStuds, studs: 2.0, ..EndSupport::default() };
+        ends(&mut i, 7.75, studs(2.0), studs(2.0));
         let r = check_beam(&i).unwrap();
         assert_eq!(r.bearing.fc_perp, 425.0);
         let need = 3200.0 / (425.0 * 3.0);
@@ -1973,20 +2619,17 @@ mod tests {
     fn opening_bearing_and_span() {
         // 6 ft opening on 2 jack studs at A and a 5-1/2 in post at B.
         let mut i = simple(8.0, 100.0, 200.0);
-        i.opening_ft = 6.0;
-        i.same_ends = false;
-        i.left = EndSupport { on: BearsOn::JackStuds, studs: 2.0, ..EndSupport::default() };
-        i.right = EndSupport { on: BearsOn::Post, length_in: 5.5, ..EndSupport::default() };
+        ends(&mut i, 6.0, studs(2.0), Support { on: BearsOn::Post, length_in: 5.5, ..Support::default() });
         let g = check_beam(&i).unwrap().geometry;
         assert_eq!(g.bearing_in, [3.0, 5.5]);
         assert!((g.beam_length_ft - (6.0 + 8.5 / 12.0)).abs() < 1e-12);
         assert!((g.span_ft - (6.0 + 4.25 / 12.0)).abs() < 1e-12);
         // A hanger adds nothing to the length or the span.
-        i.right.on = BearsOn::Hanger;
+        i.supports[1].on = BearsOn::Hanger;
         let g = check_beam(&i).unwrap().geometry;
         assert!((g.beam_length_ft - 6.25).abs() < 1e-12 && (g.span_ft - 6.125).abs() < 1e-12);
         // NDS 3.2.1: half the bearing required, so never longer.
-        i.right.on = BearsOn::Post;
+        i.supports[1].on = BearsOn::Post;
         i.span_rule = SpanRule::HalfRequired;
         let r = check_beam(&i).unwrap();
         assert!(r.geometry.span_ft < 6.0 + 4.25 / 12.0);
@@ -1997,9 +2640,8 @@ mod tests {
     #[test]
     fn auto_studs_settle_on_what_bearing_needs() {
         let mut i = simple(10.0, 600.0, 1200.0);
-        i.opening_ft = 10.0;
-        i.left = EndSupport::default();
-        assert_eq!(i.left.on, BearsOn::JackStuds);
+        ends(&mut i, 10.0, Support::default(), Support::default());
+        assert_eq!(i.supports[0].on, BearsOn::JackStuds);
         let r = check_beam(&i).unwrap();
         let n = r.geometry.studs[0];
         assert!(n >= 2, "{n}");
@@ -2017,7 +2659,7 @@ mod tests {
             TypedLoad { from_ft: Some(2.0), to_ft: Some(5.0), ..plf("Wall", &[("dead", 120.0)]) },
             point("Post", 3.0, &[("dead", 500.0), ("live", 800.0)]),
         ];
-        let e = entered_loads(&i, 12.0);
+        let e = entered_loads(&i, &Line::simple(12.0));
         assert_eq!(e.uniform, [60.0, 0.0, 120.0, 0.0]);
         assert_eq!(e.bands.len(), 2);
         assert!(e.bands[0].full && !e.bands[1].full);
@@ -2026,7 +2668,7 @@ mod tests {
         let r = check_beam(&i).unwrap();
         let d = &r.reactions[0];
         let want = 60.0 * 12.0 + 120.0 * 3.0 + 500.0;
-        assert!((d.left + d.right - want).abs() < 1e-6);
+        assert!((d.all[0] + d.all[1] - want).abs() < 1e-6);
         assert!(r.notes.iter().any(|n| n.contains("not in the gravity combinations")));
     }
 
@@ -2047,8 +2689,8 @@ mod tests {
         i.loads = vec![point("P1", 4.0, &[("dead", 1500.0), ("live", 3000.0)])];
         let r = check_beam(&i).unwrap();
         let d = &r.reactions[0];
-        assert!((d.left - 1000.0).abs() < 1e-9 && (d.right - 500.0).abs() < 1e-9);
-        assert_eq!(r.link_left.axial(LoadCase::Live), 2000.0);
+        assert!((d.all[0] - 1000.0).abs() < 1e-9 && (d.all[1] - 500.0).abs() < 1e-9);
+        assert_eq!(r.links[0].axial(LoadCase::Live), 2000.0);
         let dl = r.combos.iter().find(|c| c.name == "D + L").unwrap();
         assert!((dl.m - 4500.0 * 4.0 * 8.0 / 12.0).abs() < 1e-6);
     }
@@ -2088,6 +2730,179 @@ mod tests {
             let (sec, _) = section_of(&i.with_option(r)).unwrap();
             assert!(sec.b <= 3.5 + 1e-9 && sec.d <= 11.25 + 1e-9, "{}", r.label);
         }
+    }
+
+    /// Three supports 10 ft apart, centre to centre, on 3 in of concrete.
+    fn two_spans(w_dead: f64, w_live: f64) -> WoodBeamInput {
+        WoodBeamInput {
+            supports: [0.0, 10.0, 20.0].map(|x| Support { x_ft: x, ..hard(3.0) }).to_vec(),
+            positions_to: PositionsTo::Center,
+            bottom_unbraced_ft: Some(0.0),
+            ..simple(10.0, w_dead, w_live)
+        }
+    }
+
+    #[test]
+    fn two_equal_spans_by_hand() {
+        let r = check_beam(&two_spans(100.0, 200.0)).unwrap();
+        let dl = r.combos.iter().find(|c| c.name == "D + L").unwrap();
+        // Over the middle support, both spans loaded: wL²/8.
+        let hog = dl.bends.iter().find(|b| b.hogging).unwrap();
+        assert!((hog.m - 300.0 * 100.0 / 8.0).abs() < 1e-6 && (hog.x - 10.0).abs() < 1e-9, "{hog:?}");
+        // In a span, live load on that span only: 0.0703 wL² of dead and
+        // 0.0957 wL² of live, whose peaks are close but not at one place.
+        let sag = dl.bends.iter().find(|b| !b.hogging).unwrap();
+        let most = 0.0703125 * 10_000.0 + 0.095703 * 20_000.0;
+        assert!(sag.m < most && sag.m > 0.985 * most, "{} vs {most}", sag.m);
+        assert!(dl.hogging);
+        // Largest reactions: 1.25wL at the middle; at the end 0.375 of dead
+        // and 0.4375 of live (its span only).
+        assert!((dl.r_max[1] - 1.25 * 3000.0).abs() < 1e-6);
+        assert!((dl.r_max[0] - (375.0 + 875.0)).abs() < 1e-6);
+        // The free body for the governing moment closes.
+        assert!((dl.r.iter().sum::<f64>() - 6000.0).abs() < 1e-6);
+        assert_eq!(r.bearings.len(), 3);
+        assert_eq!(r.bearing.end, "B");
+        // Live deflection, one span loaded: 0.0092 wL⁴/EI (tables: 0.0092).
+        let ei = r.deflection.ei;
+        let d = 0.00915 * (200.0 / 12.0) * 120f64.powi(4) / ei;
+        assert!((r.deflection.live_in / d - 1.0).abs() < 0.01, "{} vs {d}", r.deflection.live_in);
+    }
+
+    /// Every on/off placing of the live load tried one by one gives no more
+    /// than the check finds by adding up the parts that hurt.
+    #[test]
+    fn no_pattern_of_live_load_beats_the_one_found() {
+        let mut i = two_spans(60.0, 0.0);
+        i.supports = [0.0, 8.0, 21.0, 30.0].map(|x| Support { x_ft: x, ..hard(3.5) }).to_vec();
+        i.overhang_right_ft = 4.0;
+        let r = {
+            let mut j = i.clone();
+            j.loads.push(plf("L", &[("live", 250.0)]));
+            j.loads.push(point("P", 12.0, &[("live", 900.0)]));
+            check_beam(&j).unwrap()
+        };
+        let segs = r.geometry.line.segments();
+        assert_eq!(segs.len(), 4);
+        let found = r.combos.iter().find(|c| c.name == "D + L").unwrap();
+        let best = |hog: bool| found.bends.iter().find(|b| b.hogging == hog).unwrap().m;
+        let (mut sag, mut hog) = (0.0f64, 0.0f64);
+        let mut rmax = vec![f64::NEG_INFINITY; 4];
+        for mask in 0..16u32 {
+            let mut dead = SpanLoads { pieces: vec![Piece { x0: 0.0, x1: 34.0, w: 60.0 }], points: vec![] };
+            for (k, s) in segs.iter().enumerate().filter(|(k, _)| mask & (1 << k) != 0) {
+                dead.pieces.push(Piece { x0: s.x0, x1: s.x1, w: 250.0 });
+                if k == 1 {
+                    dead.points.push(Point { x: 12.0, p: 900.0 });
+                }
+            }
+            let s = dead.solve(&r.geometry.line);
+            for q in 0..=3400 {
+                let m = s.moment(q as f64 / 100.0);
+                sag = sag.max(m);
+                hog = hog.max(-m);
+            }
+            for (a, b) in rmax.iter_mut().zip(&s.reactions) {
+                *a = a.max(*b);
+            }
+        }
+        assert!((best(false) / sag - 1.0).abs() < 1e-3, "{} vs {sag}", best(false));
+        assert!((best(true) / hog - 1.0).abs() < 1e-6, "{} vs {hog}", best(true));
+        for (a, b) in found.r_max.iter().zip(&rmax) {
+            assert!((a - b).abs() < 1e-6, "{a} vs {b}");
+        }
+    }
+
+    #[test]
+    fn snow_runs_through_partial_loading() {
+        let mut i = two_spans(0.0, 0.0);
+        i.asce7 = "asce-7-16".into();
+        i.loads = vec![plf("Snow", &[("snow", 200.0)])];
+        let r = check_beam(&i).unwrap();
+        let c = r.combos.iter().find(|c| c.name == "D + S").unwrap();
+        // Over the middle support: full on both. In a span: full on it, half
+        // on the other: 0.0957·wL² less half of 0.0254·wL² or so.
+        let hog = c.bends.iter().find(|b| b.hogging).unwrap();
+        assert!((hog.m - 2500.0).abs() < 1e-6);
+        let sag = c.bends.iter().find(|b| !b.hogging).unwrap();
+        // R_A = 0.4375·wL − 0.0625·(w/2)·L = 812.5 lb; M = R²/2w.
+        assert!((sag.m - 812.5 * 812.5 / 400.0).abs() < 1.0, "{}", sag.m);
+    }
+
+    #[test]
+    fn an_overhang_is_a_cantilever_and_can_lift_the_far_end() {
+        let mut i = simple(8.0, 20.0, 0.0);
+        i.overhang_right_ft = 6.0;
+        i.loads.push(point("Tip", 14.0, &[("live", 1000.0)]));
+        let r = check_beam(&i).unwrap();
+        let dl = r.combos.iter().find(|c| c.name == "D + L").unwrap();
+        assert!(dl.hogging);
+        assert!((dl.m - (6000.0 + 20.0 * 18.0)).abs() < 1e-6);
+        assert!(dl.r_min[0] < 0.0);
+        assert!(r.notes.iter().any(|n| n.contains("Support A can lift")), "{:?}", r.notes);
+        // The bottom edge: unbraced for the longest length, 8 ft.
+        assert_eq!(r.factors.hogging.unwrap().lu_ft, 8.0);
+        // Limits on an overhang use twice its length.
+        let tip = r.deflection.spans.last().unwrap();
+        assert_eq!(tip.name, "overhang past B");
+        assert!((tip.limit_ft - 12.0).abs() < 1e-9);
+        // Beam: 1.5 in outside A, 8 ft, 6 ft past B.
+        assert!((r.geometry.beam_length_ft - 14.125).abs() < 1e-9);
+    }
+
+    #[test]
+    fn near_faces_add_up_to_the_same_spans() {
+        // 6 ft and 8 ft clear with a 5-1/2 in post between, 3 in at the ends.
+        let mut i = two_spans(10.0, 10.0);
+        i.positions_to = PositionsTo::NearFace;
+        i.supports[1] = Support { x_ft: 6.0, on: BearsOn::Post, length_in: 5.5, ..Support::default() };
+        i.supports[2].x_ft = 6.0 + 5.5 / 12.0 + 8.0;
+        // The order of the rows does not matter.
+        i.supports.swap(0, 2);
+        let g = check_beam(&i).unwrap().geometry;
+        let clear = g.clear_ft();
+        assert!((clear[0] - 6.0).abs() < 1e-9 && (clear[1] - 8.0).abs() < 1e-9, "{clear:?}");
+        assert!((g.line.supports[1] - (6.0 + 4.25 / 12.0)).abs() < 1e-9);
+        assert_eq!(i.support_tags(), ["C", "B", "A"]);
+        assert!((g.beam_length_ft - (6.0 + 8.0 + 11.5 / 12.0)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn an_unbalanced_glulam_is_weaker_over_a_support() {
+        let mut i = two_spans(200.0, 400.0);
+        i.member = MemberKind::Glulam;
+        i.width_in = 5.5;
+        i.depth_in = 12.0;
+        let fb = |i: &WoodBeamInput| check_beam(i).unwrap().combos.last().unwrap().bends.iter().map(|b| b.fb_adj).collect::<Vec<_>>();
+        let v4 = fb(&i);
+        assert!((v4[1] / v4[0] - 1850.0 / 2400.0).abs() < 1e-9, "{v4:?}");
+        i.glulam = "24F-V8".into();
+        let v8 = fb(&i);
+        assert!((v8[1] - v8[0]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_point_load_close_to_a_support_counts_in_part_for_shear() {
+        // 9.25 in deep, face 1.5 in from the reaction: a load d/2 from the
+        // face counts half (NDS 3.4.3.1(a)).
+        let mut i = simple(10.0, 0.0, 0.0);
+        i.loads = vec![point("P", (1.5 + 4.625) / 12.0, &[("live", 2000.0)])];
+        let r = check_beam(&i).unwrap();
+        let c = r.combos.iter().find(|c| c.name == "D + L").unwrap();
+        let x = (1.5 + 4.625) / 12.0;
+        assert!((c.v_design - 1000.0 * (10.0 - x) / 10.0).abs() < 1e-6, "{}", c.v_design);
+    }
+
+    #[test]
+    fn supports_that_cannot_be_are_said_so() {
+        let mut i = two_spans(10.0, 10.0);
+        i.supports[2].x_ft = 10.0;
+        assert!(check_beam(&i).unwrap_err().contains("same position"));
+        let mut i = two_spans(10.0, 10.0);
+        i.supports[1].on = BearsOn::Hanger;
+        assert!(check_beam(&i).unwrap_err().contains("hanger"));
+        i.supports.truncate(1);
+        assert!(check_beam(&i).unwrap_err().contains("two supports"));
     }
 
     #[test]
