@@ -39,7 +39,7 @@ fn support_table() -> InputSpec {
                     choice("jack_studs", "Jack studs", "Studs of a wood wall under the beam, 1.5 in of bearing each."),
                     choice("post", "Post", "Its depth along the beam is the bearing length. The beam's own Fc⊥ governs."),
                     choice("plate", "Wood plate", "A plate or sill; its Fc⊥ is checked too."),
-                    choice("hard", "Concrete or steel", "Concrete, masonry or steel: only the beam's own Fc⊥ is checked."),
+                    choice("hard", "Concrete", "Concrete, masonry or steel: only the beam's own Fc⊥ is checked."),
                     choice("hanger", "Hanger", "A face-mount hanger. The beam ends at the face, so only an end support can be one. The hanger's own rating is the maker's."),
                 ],
             },
@@ -56,7 +56,7 @@ fn support_table() -> InputSpec {
             .when(on(&["jack_studs", "plate"]))
             .drives(GOVERNING),
     ];
-    InputSpec::new("/supports", "Bearing supports", "span", Kind::Table { columns, blank: serde_json::to_value(Support::default()).unwrap_or_default() })
+    InputSpec::new("/supports", "Supports", "span", Kind::Table { columns, blank: serde_json::to_value(Support::default()).unwrap_or_default() })
         .help("One row per support. Two are a simple span; each one more adds a span.")
         .code(nds("3.2.1", "Span of bending members"))
 }
@@ -453,7 +453,7 @@ impl Placed<'_> {
 fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, placed: Option<&Placed>, react: Option<(&ComboCheck, &[f64])>) -> Sketch {
     let f = Frame::of(i, r);
     let mut sk = Sketch { items: vec![rect("member".into(), f.x[0], 0.0, f.x[1], f.h, Fill::Structure)], ..Default::default() };
-    draw_supports(&mut sk, i, &f);
+    draw_supports(&mut sk, i, &f, show);
     if show == Show::Supports {
         // With loads on it the picture is a diagram, not a drawing to scale.
         sk.unit = Unit::Feet;
@@ -473,7 +473,7 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, placed: Op
 
 /// What the beam bears on at each support, at true width, under the name
 /// its row in the table shows.
-fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
+fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame, show: Show) {
     let (g, s, h, sh, ts) = (&f.g, f.s, f.h, f.sh, f.ts);
     let last = f.edge.len().saturating_sub(1);
     for (e, (_, sup)) in i.in_order().into_iter().enumerate() {
@@ -491,7 +491,7 @@ fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
             }
             BearsOn::Post => {
                 sk.items.push(rect(id("post"), a, -sh, b, 0.0, Fill::Structure));
-                format!("post {}\"", trim(g.bearing_in[e]))
+                format!("post {}\"", (g.bearing_in[e] * 100.0).round() / 100.0)
             }
             BearsOn::Plate => {
                 sk.items.push(rect(id("plate"), a, -0.25 * sh, b, 0.0, Fill::Structure));
@@ -510,7 +510,8 @@ fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
             }
         };
         // Its name and what it is, inside the opening beside it.
-        let text = if what.is_empty() { name.clone() } else { format!("{name}: {what}") };
+        // A crowded free body leaves the rest to the supports' own picture.
+        let text = if what.is_empty() || (show == Show::Body && last > 1) { name.clone() } else { format!("{name}: {what}") };
         let (x, anchor) = if e == last && e > 0 { (a - 0.02 * s, Anchor::End) } else { (b + 0.02 * s, Anchor::Start) };
         sk.items.push(note(id("t"), [x, -0.5 * sh], text, ts, anchor));
     }
@@ -666,7 +667,7 @@ fn draw_reactions(sk: &mut Sketch, f: &Frame, c: &ComboCheck, r: &[f64]) {
         let id = format!("r-{}", letter(e).to_lowercase());
         sk.loads.insert(id.clone(), LoadKind::Reaction);
         let (at, dir) = if *v < -0.5 { ([*x, -sh - 0.13 * s], -0.13 * s) } else { ([*x, -sh], 0.13 * s) };
-        sk.items.push(Item::Arrow { id, at, dir: [0.0, dir], text: format!("R_{name} = {} lb", n0(*v)), input: None });
+        sk.items.push(Item::Arrow { id, at, dir: [0.0, dir], text: if f.edge.len() > 2 { format!("{} lb", n0(*v)) } else { format!("R_{name} = {} lb", n0(*v)) }, input: None });
     }
     sk.warnings.push(format!("Reactions for {}.", c.name));
 }

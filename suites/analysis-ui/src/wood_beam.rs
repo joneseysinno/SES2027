@@ -448,7 +448,7 @@ fn SizingTable(
         match o.studs.first() {
             None | Some(0) if o.studs.iter().all(|s| *s == 0) => "—".into(),
             Some(a) if o.studs.iter().all(|s| s == a) => format!("{a}"),
-            _ => o.studs.iter().map(u32::to_string).collect::<Vec<_>>().join(" / "),
+            _ => o.studs.iter().map(|n| if *n == 0 { "—".to_string() } else { n.to_string() }).collect::<Vec<_>>().join(" / "),
         }
     };
     rsx! {
