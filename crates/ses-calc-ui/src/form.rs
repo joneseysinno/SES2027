@@ -22,7 +22,7 @@ use ses_report::math::{MATH_CSS, equations_html};
 
 use ses_ui::{
     CellKind, CellValue, ChoiceEntry, Citation, EngineerInput, InputTable, InputUse, Inputs, Pod, TableCell,
-    TableColumn, TableEdit, TableRow, TextEntry, UsageButton, UsagePanel, UseCheck, UseStep, Wide,
+    TableColumn, TableEdit, TableRow, TextEntry, UsageButton, UsagePanel, UseCheck, UseStep, Wide, input_id,
 };
 
 const CSS: &str = r#"
@@ -49,11 +49,6 @@ const CSS: &str = r#"
 .pod .pod .pod-header h2 { font-size: 14px; }
 .cf-view figcaption { font-size: 11px; color: var(--muted); text-align: center; margin-top: 2px; }
 "#;
-
-/// Element id of an input's row, so a sketch click can focus it.
-fn row_id(path: &str) -> String {
-    format!("cf{}", path.replace('/', "-"))
-}
 
 fn worst(governing: &[Governing], label: &str) -> Option<Governing> {
     governing
@@ -188,11 +183,11 @@ pub fn CalcForm(
         more.set(true);
         focused.set(Some(path.clone()));
         // The cell, else its row, else the whole list: the first that is there.
-        let mut ids = vec![row_id(&path)];
+        let mut ids = vec![input_id(&path)];
         let mut rest = path.as_str();
         while let Some(cut) = rest.rfind('/').filter(|c| *c > 0) {
             rest = &rest[..cut];
-            ids.push(row_id(rest));
+            ids.push(input_id(rest));
         }
         let ids = serde_json::to_string(&ids).unwrap_or_default();
         // Focus the first control in the row and bring it into view.
@@ -565,6 +560,7 @@ fn InputRow(
             let blank_row = blank.clone();
             rsx! {
                 InputTable {
+                    path: (!spec.fixed_rows).then(|| path.clone()),
                     title: label.clone(),
                     columns: columns.iter().map(|c| table_column(c, blank)).collect::<Vec<_>>(),
                     rows: shown,
@@ -587,7 +583,7 @@ fn InputRow(
     };
     rsx! {
         div {
-            id: if spec.fixed_rows { format!("{}-fixed", row_id(&path)) } else { row_id(&path) },
+            id: if spec.fixed_rows { format!("{}-fixed", input_id(&path)) } else { input_id(&path) },
             class: if lit { "cf-row lit" } else { "cf-row" },
             onmouseenter: move |_| on_hover.call(Some(p_enter.clone())),
             onmouseleave: move |_| on_hover.call(None),

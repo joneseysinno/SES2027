@@ -21,6 +21,8 @@ aj's rules (2026-12-22):
 * Row buttons are out of the Tab order: Tab goes from the last cell to the next row.
 * `fixed` shows rows that another table owns (`InputSpec::fixed_rows`): no empty row and no buttons.
 
+* A blank name shows the tag the sheet's picture gives that row (`P1`, `W1`, `TableCell::placeholder`), so the picture needs no table of its own. With `path` each row has the id `ses_ui::input_id("/loads/2")`, and clicking a load's label in the picture goes to its row.
+
 Used by: `CalcForm` for every `Kind::Table` (diaphragm, special concrete wall), and `LoadEntries` (wood beam, wood and concrete column, concrete beam, wood and special shear wall, retaining wall). In `LoadEntries` a row links to a building surface or a diaphragm line; this replaces the "Add a building load…" and "Link a diaphragm line…" menus and is stored as before.
 
 Two fixes to what the cells are built on came with it:
