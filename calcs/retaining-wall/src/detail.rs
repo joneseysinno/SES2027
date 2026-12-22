@@ -658,9 +658,9 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
     }
 
     // ---------- surcharge and axial load
-    let surcharges: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let surcharges: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::Backfill && l.value != 0.0)
         .collect();
     if !surcharges.is_empty() {
@@ -686,9 +686,9 @@ pub fn detail_svg(inp: &Inputs, r: &Results) -> String {
             );
         }
     }
-    let tops: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let tops: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::WallTop && l.value != 0.0)
         .collect();
     if !tops.is_empty() {
@@ -1399,9 +1399,9 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
     }
 
     // loads on top of the wall
-    let tops: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let tops: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::WallTop && l.value != 0.0)
         .collect();
     if !tops.is_empty() {
@@ -1431,9 +1431,9 @@ fn cantilever_detail_svg(inp: &Inputs, r: &Results) -> String {
             );
         }
     }
-    let surs: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let surs: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::Backfill && l.value != 0.0)
         .collect();
     if !surs.is_empty() {
@@ -2001,9 +2001,9 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
     );
 
     // loads on top of the wall: one arrow and one label per line
-    let tops: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let tops: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::WallTop)
         .collect();
     let xc = (xs + xi) / 2.0;
@@ -2078,9 +2078,9 @@ pub fn loads_svg(inp: &Inputs, r: &Results) -> String {
     }
 
     // backfill surcharges, one row of arrows per line
-    let surs: Vec<&LoadLine> = ld
-        .lines
-        .iter()
+    let surs: Vec<LoadLine> = ld
+        .entries()
+        .into_iter()
         .filter(|l| l.place == LoadPlace::Backfill)
         .collect();
     for (i, l) in surs.iter().enumerate() {
@@ -2460,5 +2460,25 @@ mod tests {
         let r = analyze(&i);
         let svg = detail_svg(&i, &r);
         assert!(svg.contains("A &lt;b&gt; &amp; &quot;C&quot;"));
+    }
+
+    /// The drawings used to show each line's first `value` after the load
+    /// list was edited, which is 0.
+    #[test]
+    fn the_drawings_show_the_loads_by_type() {
+        use ses_calc::loads::CaseAmount;
+        let mut i = Inputs::default();
+        let mut wall = LoadLine::new("Roof", LoadKind::Dead, LoadPlace::WallTop, 0.0);
+        wall.cases = vec![CaseAmount::new("dead", 1234.0, "plf"), CaseAmount::new("snow", 2345.0, "plf")];
+        let mut soil = LoadLine::new("Drive", LoadKind::Dead, LoadPlace::Backfill, 0.0);
+        soil.cases = vec![CaseAmount::new("live", 77.0, "psf")];
+        i.loads.lines = vec![wall, soil];
+        let r = analyze(&i);
+        for svg in [detail_svg(&i, &r), loads_svg(&i, &r)] {
+            assert!(svg.contains("1,234 plf") && svg.contains("2,345 plf"), "top loads");
+            assert!(svg.contains("77 psf"), "surcharge");
+        }
+        let pod = format!("{:?}", crate::describe::sketch(&i));
+        assert!(pod.contains("3579 plf") && pod.contains("77 psf"), "{pod}");
     }
 }

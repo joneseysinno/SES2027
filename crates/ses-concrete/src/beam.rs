@@ -72,6 +72,19 @@ fn default_asce7() -> String {
     ses_codes::combos::DEFAULT_ASCE7.into()
 }
 
+impl ConcreteBeamInput {
+    /// The loads typed on the sheet by case, plf: the load list, or the two
+    /// numbers a sheet from before it holds. The checks and the picture both
+    /// read this.
+    pub fn uniform_by_case(&self) -> Loads {
+        let Some(list) = &self.uniform_loads else {
+            return Loads { d: self.dead_plf.max(0.0), l: self.live_plf.max(0.0), ..Default::default() };
+        };
+        let sum = |case: &str| list.iter().map(|t| t.in_unit(case, "plf", self.span_ft).max(0.0)).sum::<f64>();
+        Loads { d: sum("dead"), l: sum("live"), lr: sum("roof_live"), s: sum("snow"), ..Default::default() }
+    }
+}
+
 impl Default for ConcreteBeamInput {
     fn default() -> Self {
         Self {
@@ -332,27 +345,9 @@ fn demand(input: &ConcreteBeamInput, d: f64) -> Result<Parts, String> {
     let (dead_uniform, l, lr, sn, w_peak, superimposed) = if arching {
         let peak = input.wall_psf.max(0.0) * (span_in / 2.0) / 12.0;
         (self_weight, 0.0, 0.0, 0.0, peak, 0.0)
-    } else if let Some(loads) = &input.uniform_loads {
-        let mut dead = 0.0;
-        let mut live_sum = 0.0;
-        let mut roof_live = 0.0;
-        let mut snow = 0.0;
-        for load in loads {
-            dead += load.in_unit("dead", "plf", input.span_ft).max(0.0);
-            live_sum += load.in_unit("live", "plf", input.span_ft).max(0.0);
-            roof_live += load.in_unit("roof_live", "plf", input.span_ft).max(0.0);
-            snow += load.in_unit("snow", "plf", input.span_ft).max(0.0);
-        }
-        (self_weight + wall + dead, live_sum, roof_live, snow, 0.0, dead)
     } else {
-        (
-            self_weight + wall + input.dead_plf.max(0.0),
-            input.live_plf.max(0.0),
-            0.0,
-            0.0,
-            0.0,
-            input.dead_plf.max(0.0),
-        )
+        let u = input.uniform_by_case();
+        (self_weight + wall + u.d, u.l, u.lr, u.s, 0.0, u.d)
     };
     // The combinations of the project's ASCE 7 edition (2.3.1 strength,
     // 2.4.1 service), read from the code library. The triangle counts by

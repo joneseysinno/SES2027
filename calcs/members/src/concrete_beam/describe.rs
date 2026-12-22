@@ -158,7 +158,7 @@ pub fn views(i: &ConcreteBeamInput) -> Vec<View> {
         View {
             id: "loads".into(),
             title: "Service loads and the factored load".into(),
-            sketch: loads_view(i).tinted("dead", LoadKind::Dead).tinted("live", LoadKind::Live),
+            sketch: loads_view(i).tinted("dead", LoadKind::Dead).tinted("live", LoadKind::Live).tinted("snow", LoadKind::Snow).tinted("roof", LoadKind::RoofLive),
         },
         View {
             id: "lintel".into(),
@@ -231,15 +231,13 @@ fn bars_view(i: &ConcreteBeamInput) -> Sketch {
     Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
-/// The two service loads as blocks on the span, and what they factor to.
+/// The service loads as blocks on the span, one a type, and what they factor to.
 fn loads_view(i: &ConcreteBeamInput) -> Sketch {
     let span = i.span_ft.max(1.0);
     let h = 0.06 * span;
-    let total = (i.dead_plf.max(0.0) + i.live_plf.max(0.0)).max(1.0);
+    let g = i.uniform_by_case();
+    let total = (g.d + g.l + g.s + g.lr).max(1.0);
     let tall = 0.22 * span;
-    let hd = tall * i.dead_plf.max(0.0) / total;
-    let hl = tall * i.live_plf.max(0.0) / total;
-    let g = ses_codes::combos::Loads { d: i.dead_plf.max(0.0), l: i.live_plf.max(0.0), ..Default::default() };
     let row = ses_codes::combos::governing(&i.asce7, ses_codes::combos::Set::Strength, &g).ok();
     let wu = row.as_ref().map(|c| c.apply(&g)).unwrap_or(0.0);
     let row = row.map(|c| c.name()).unwrap_or_default();
@@ -248,13 +246,25 @@ fn loads_view(i: &ConcreteBeamInput) -> Sketch {
         Item::Region { id: "support-left".into(), points: vec![[0.0, 0.0], [-0.03 * span, -0.05 * span], [0.03 * span, -0.05 * span]], fill: Fill::Structure },
         Item::Region { id: "support-right".into(), points: vec![[span, 0.0], [span - 0.03 * span, -0.05 * span], [span + 0.03 * span, -0.05 * span]], fill: Fill::Structure },
     ];
-    if hd > 0.0 {
-        items.push(Item::Region { id: "dead-block".into(), points: rect(0.0, h, span, h + hd), fill: Fill::Diagram });
-        items.push(Item::Label { id: "dead".into(), at: [span * 0.5, h + hd * 0.5], text: format!("D = {} plf", fmt(i.dead_plf)), input: Some("/dead_plf".into()) });
-    }
-    if hl > 0.0 {
-        items.push(Item::Region { id: "live-block".into(), points: rect(0.0, h + hd, span, h + hd + hl), fill: Fill::Snow });
-        items.push(Item::Label { id: "live".into(), at: [span * 0.5, h + hd + hl * 0.5], text: format!("L = {} plf", fmt(i.live_plf)), input: Some("/live_plf".into()) });
+    let mut y = h;
+    for (id, symbol, plf, fill) in [
+        ("dead", "D", g.d, Fill::Diagram),
+        ("live", "L", g.l, Fill::Snow),
+        ("snow", "S", g.s, Fill::Snow),
+        ("roof", "Lr", g.lr, Fill::Snow),
+    ] {
+        if plf <= 0.0 {
+            continue;
+        }
+        let top = y + tall * plf / total;
+        items.push(Item::Region { id: format!("{id}-block"), points: rect(0.0, y, span, top), fill });
+        items.push(Item::Label {
+            id: id.into(),
+            at: [span * 0.5, (y + top) * 0.5],
+            text: format!("{symbol} = {} plf", fmt(plf)),
+            input: Some("/uniform_loads".into()),
+        });
+        y = top;
     }
     items.push(Item::Note {
         id: "wu".into(),
@@ -476,5 +486,30 @@ mod tests {
             .map(|g| g.label.clone())
             .collect();
         assert_eq!(labels, GOVERNING);
+    }
+
+    /// The picture used to show the two old numbers after the load list
+    /// was edited.
+    #[test]
+    fn the_loads_picture_follows_the_load_list() {
+        use ses_calc::loads::{CaseAmount, TypedLoad};
+        let texts = |i: &ConcreteBeamInput| -> String {
+            let labels = loads_view(i).items.into_iter().filter_map(|item| match item {
+                Item::Label { text, .. } | Item::Note { text, .. } => Some(text),
+                _ => None,
+            });
+            labels.collect::<Vec<_>>().join("; ")
+        };
+        let mut i = ConcreteBeamInput::default();
+        assert!(texts(&i).contains(&format!("D = {} plf", fmt(i.dead_plf))));
+        let mut roof = TypedLoad::entered("Roof");
+        roof.width_ft = 10.0;
+        roof.cases = vec![CaseAmount::new("dead", 15.0, "psf"), CaseAmount::new("snow", 43.0, "psf")];
+        i.uniform_loads = Some(vec![roof]);
+        let t = texts(&i);
+        assert!(t.contains("D = 150 plf") && t.contains("S = 430 plf"), "{t}");
+        assert!(!t.contains("L = "), "{t}");
+        // 1.2D + S: ASCE 7-22 snow is strength level.
+        assert!(t.contains("610 plf"), "{t}");
     }
 }
