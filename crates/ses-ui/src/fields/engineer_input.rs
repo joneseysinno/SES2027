@@ -243,7 +243,7 @@ struct Bad {
     over: Option<f64>,
 }
 
-fn next_id() -> String {
+pub(super) fn next_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(1);
     format!("ei{}", NEXT.fetch_add(1, Ordering::Relaxed))

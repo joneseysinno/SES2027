@@ -1,0 +1,20 @@
+# 0126 Load types in one cell of the load table
+
+Status: Accepted 2026-12-22 (aj: "this table looks almost like the current load table except I want to put load types nested in 1 cell with another table").
+
+Context: a load list had a column for each load type (D, L, S, Lr, W, E). Most cells were zeros, the columns were narrow, and a row did not read as one load with its types.
+
+## Decision
+
+* A cell of `ses_ui::InputTable` can hold a small table: `CellKind::Amounts` (the types on offer) and `CellValue::Amounts` (one `AmountLine` for each type the row carries). It is drawn by `crates/ses-ui/src/fields/amounts.rs`.
+* It follows the outer table's rules (ADR 0123): there is always an empty line, the first entry makes it real, and there is no Add button. An amount typed first takes the type shown grey, the next one the row does not have. A type picked first makes a line at 0. Tab out of the empty line goes to the next empty line.
+* A type is on a row once, so a line offers only the types no other line has. A line can be removed; duplicating one has no meaning.
+* **An amount is edited as if its type were a column** (`TableEdit::Set`, `Expr` and `Add` with the type as `col`). Two edits are new: `Retype` and `Clear`. So stored rows (`TypedLoad::cases`) and expression paths (`/loads/2/dead`, ADR 0125) are what they were, and saved sheets open unchanged.
+* Lines keep the order they were entered in, which keeps the cursor in place. Each shows its unit, since the unit follows the row's kind or the type.
+* A linked row lists what its source gives, read only and without zeros.
+
+`LoadEntries` uses it on all seven sheets with a load list.
+
+## Not yet
+
+* The special wall's gravity "Point loads" is a method's own `Kind::Table` with a column for each type. Nesting it needs its rows stored as cases.

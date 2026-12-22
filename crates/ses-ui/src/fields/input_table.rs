@@ -8,6 +8,8 @@
 //!   makes it a real row, and a new empty row appears under it, so there is
 //!   no "Add" button and nothing typed is ever held back.
 //! * Every row can be linked, duplicated and deleted.
+//! * A cell can hold a small table of its own, one line for each type the
+//!   row carries ([`CellKind::Amounts`]).
 //!
 //! The table knows kinds of data, not calculators. It holds none of the
 //! rows: it is given them and says what the person did ([`TableEdit`]). The
@@ -26,6 +28,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
+use super::amounts::{AmountLine, AmountLines, AmountType};
 use super::cite::{EngineerInfoBody, InfoChoices};
 use super::{Choice, ChoiceEntry, Citation, EngineerInput, NameValue, TextEntry};
 use crate::Icon;
@@ -43,6 +46,9 @@ pub enum CellKind {
     Text,
     Choice(Vec<Choice>),
     Toggle,
+    /// A small table in the cell: an amount for each of these types the row
+    /// carries. An edit of an amount names its type as the column.
+    Amounts(Vec<AmountType>),
 }
 
 impl CellKind {
@@ -148,6 +154,7 @@ impl TableColumn {
                 }
             }
             CellKind::Number { integer: true, .. } => "A whole number.".into(),
+            CellKind::Amounts(_) => "One line for each type. Read in the unit beside the box; other units and math are converted.".into(),
             _ => String::new(),
         };
         [self.restrictions.as_str(), how.as_str()]
@@ -166,6 +173,7 @@ pub enum CellValue {
     /// The chosen option's id.
     Choice(String),
     Toggle(bool),
+    Amounts(Vec<AmountLine>),
     /// This row does not use the column.
     NotUsed,
 }
@@ -247,6 +255,11 @@ pub enum TableEdit {
     Set { row: usize, col: String, value: CellValue },
     /// The expression behind a number changed (`None`: a plain number).
     Expr { row: usize, col: String, expr: Option<String> },
+    /// The line `from` of an [`CellKind::Amounts`] cell is now of the type
+    /// `to`; its amount stays.
+    Retype { row: usize, from: String, to: String },
+    /// Take the line `col` out of an [`CellKind::Amounts`] cell.
+    Clear { row: usize, col: String },
     /// Put a copy of the row right under it.
     Duplicate { row: usize },
     Delete { row: usize },
@@ -260,7 +273,7 @@ pub enum TableEdit {
 /// A key for each row plus the empty one, so a row keeps its boxes (focus,
 /// an unreadable entry) when rows above it come and go.
 #[derive(Debug, Default)]
-struct RowKeys {
+pub(super) struct RowKeys {
     keys: Vec<u64>,
     next: u64,
 }
@@ -273,7 +286,7 @@ impl RowKeys {
 
     /// Match `count` rows (the empty one included). Rows added at the end
     /// keep every key, so the empty row's boxes become the new row's.
-    fn fit(&mut self, count: usize) -> Vec<u64> {
+    pub(super) fn fit(&mut self, count: usize) -> Vec<u64> {
         self.keys.truncate(count);
         while self.keys.len() < count {
             let k = self.fresh();
@@ -282,7 +295,7 @@ impl RowKeys {
         self.keys.clone()
     }
 
-    fn deleted(&mut self, row: usize) {
+    pub(super) fn deleted(&mut self, row: usize) {
         if row < self.keys.len() {
             self.keys.remove(row);
         }
@@ -334,6 +347,7 @@ pub fn InputTable(
 
     let grows = !fixed && !disabled;
     let count = rows.len();
+    let nested = columns.iter().any(|c| matches!(c.kind, CellKind::Amounts(_)));
     let row_keys = keys.borrow_mut().fit(count + usize::from(grows));
     let span = columns.len() + usize::from(grows);
     let shown = info().and_then(|id| columns.iter().find(|c| c.id == id).cloned());
@@ -343,7 +357,7 @@ pub fn InputTable(
             if !title.is_empty() {
                 h4 { class: "it-title", "{title}" }
             }
-            table { class: "it-table",
+            table { class: if nested { "it-table nested" } else { "it-table" },
                 thead {
                     tr {
                         for c in columns.iter() {
@@ -369,6 +383,9 @@ pub fn InputTable(
                                     EngineerInfoBody { summary: c.summary.clone(), restrictions: c.reads(), refs: c.refs.clone() }
                                     if let CellKind::Choice(list) = &c.kind {
                                         InfoChoices { choices: list.clone() }
+                                    }
+                                    if let CellKind::Amounts(types) = &c.kind {
+                                        InfoChoices { choices: types.iter().map(|t| t.choice.clone()).collect::<Vec<_>>() }
                                     }
                                 }
                             }
@@ -559,6 +576,7 @@ fn CellInput(
             CellKind::Text => CellValue::Text(String::new()),
             CellKind::Choice(_) => CellValue::Choice(String::new()),
             CellKind::Toggle => CellValue::Toggle(false),
+            CellKind::Amounts(_) => CellValue::Amounts(Vec::new()),
         })
         .unit(column.start_unit.clone())
     });
@@ -623,6 +641,19 @@ fn CellInput(
                     disabled,
                     on_choice: move |id: String| send(CellValue::Choice(id)),
                 }
+            }
+        },
+        (CellKind::Amounts(types), CellValue::Amounts(lines)) => rsx! {
+            AmountLines {
+                types: types.clone(),
+                lines,
+                unit: cell.unit.clone(),
+                row,
+                locked: cell.locked.clone(),
+                expressions,
+                names,
+                disabled,
+                on_edit,
             }
         },
         (CellKind::Toggle, CellValue::Toggle(on)) => rsx! {

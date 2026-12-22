@@ -252,7 +252,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                 }
 
                 Pod { collapsible: true, stack: true, title: "Loads (strength-level)",
-                    note: Some("Wind and seismic are strength level, in pounds. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and type each column.".into()),
+                    note: Some("Wind and seismic are strength level, in pounds. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and enter its load types.".into()),
                     LoadEntries {
                         loads: shown_story(&i),
                         list: load_list(&schema, "/loads"),

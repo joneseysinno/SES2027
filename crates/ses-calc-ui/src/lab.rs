@@ -18,7 +18,7 @@ use ses_calc::schema::{Group, InputSpec, Kind, Schema};
 use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Unit, View};
 use ses_calc::units::Dim;
 use ses_ui::{
-    Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
+    AmountLine, AmountType, Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
     NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number,
 };
 
@@ -369,6 +369,8 @@ struct Opening {
     mark: String,
     width_ft: f64,
     load_psf: f64,
+    /// (load type, lb) on the header.
+    points: Vec<(String, f64)>,
     kind: String,
     cripples: bool,
     link: Option<String>,
@@ -387,10 +389,15 @@ fn TableSample() -> Element {
             Choice::new("door", "Door").about("Runs to the floor."),
         ]
     };
+    let types = || {
+        [("dead", "D", "Dead"), ("live", "L", "Live"), ("snow", "S", "Snow")]
+            .map(|(id, short, name)| AmountType { choice: Choice::new(id, short).about(name), unit: String::new() })
+            .to_vec()
+    };
     let mut rows = use_signal(|| {
         vec![
-            Opening { mark: "W1".into(), width_ft: 6.0, load_psf: 40.0, kind: "window".into(), cripples: true, link: None },
-            Opening { mark: "D1".into(), width_ft: 3.0, load_psf: 58.0, kind: "door".into(), cripples: false, link: Some("roof".into()) },
+            Opening { mark: "W1".into(), width_ft: 6.0, load_psf: 40.0, points: vec![("dead".into(), 150.0), ("snow".into(), 400.0)], kind: "window".into(), cripples: true, link: None },
+            Opening { mark: "D1".into(), width_ft: 3.0, load_psf: 58.0, points: Vec::new(), kind: "door".into(), cripples: false, link: Some("roof".into()) },
         ]
     });
     let columns = vec![
@@ -400,6 +407,9 @@ fn TableSample() -> Element {
             .unit("psf")
             .start("40")
             .about("Total load on the header's tributary width. Link the row to take it from a surface."),
+        TableColumn::new("points", "Post loads", CellKind::Amounts(types()))
+            .start_unit("lb")
+            .about("A table in the cell: the load from a post above, by type."),
         TableColumn::new("kind", "Kind", CellKind::Choice(kinds())).start("Window").about("What fills the opening."),
         TableColumn::new("cripples", "Cripples", CellKind::Toggle).about("Short studs over the header."),
     ];
@@ -414,6 +424,13 @@ fn TableSample() -> Element {
                     TableCell::number(o.width_ft),
                     TableCell::number(o.load_psf)
                         .locked(link.as_ref().map(|l| format!("From {l}. Unlink the row to type over it."))),
+                    TableCell::new(CellValue::Amounts(
+                        o.points
+                            .iter()
+                            .map(|(id, lb)| AmountLine { id: id.clone(), cell: TableCell::number(*lb) })
+                            .collect(),
+                    ))
+                    .unit("lb"),
                     TableCell::choice(o.kind.clone()),
                     TableCell::new(CellValue::Toggle(o.cripples)),
                 ],
@@ -427,6 +444,11 @@ fn TableSample() -> Element {
         ("load", CellValue::Number(Some(v))) => o.load_psf = v,
         ("kind", CellValue::Choice(k)) => o.kind = k,
         ("cripples", CellValue::Toggle(b)) => o.cripples = b,
+        // Any other column is a type of the post loads.
+        (id, CellValue::Number(Some(v))) => match o.points.iter_mut().find(|p| p.0 == id) {
+            Some(p) => p.1 = v,
+            None => o.points.push((id.into(), v)),
+        },
         _ => {}
     };
     let start = || Opening { width_ft: 3.0, load_psf: 40.0, kind: "window".into(), ..Opening::default() };
@@ -447,6 +469,12 @@ fn TableSample() -> Element {
                         all.push(o);
                     }
                     TableEdit::Set { row, col, value } => set(&mut all[row], &col, value),
+                    TableEdit::Retype { row, from, to } => {
+                        if let Some(p) = all[row].points.iter_mut().find(|p| p.0 == from) {
+                            p.0 = to;
+                        }
+                    }
+                    TableEdit::Clear { row, col } => all[row].points.retain(|p| p.0 != col),
                     TableEdit::Duplicate { row } => {
                         let copy = all[row].clone();
                         all.insert(row + 1, copy);
