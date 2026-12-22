@@ -43,9 +43,7 @@ pub fn schema() -> Schema {
             Group::new("member", "Member").view("section").note(
                 "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The optimizer looks at every kind and puts the smallest that passes beside yours.",
             ),
-            Group::new("service", "Service conditions and base").view("capacity").note(
-                "The picture is the allowable load P′ (D + L) against height for this section: a column loses capacity quickly once it is slender. The dot is your column.",
-            ),
+            Group::new("service", "Service conditions and base"),
             Group::new("loads", "Axial loads").view("loads").note(
                 "Loads from the beam or header above come along the force flow when the column is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The column's weight is added to dead.",
             ),
@@ -167,7 +165,6 @@ pub fn views(i: &WoodColumnInput) -> Vec<View> {
         View { id: "bending".into(), title: "What bends the column".into(), sketch: post(i, r.as_ref().ok(), Part::Bending).tinted("w", LoadKind::Wind) },
         View { id: "elevation".into(), title: "Column, bracing and loads".into(), sketch: elevation(i, r.as_ref().ok()).tinted("w", LoadKind::Wind) },
         View { id: "section".into(), title: "Section and the axis that buckles".into(), sketch: section(i, r.as_ref().ok()).in_units(Unit::Inches) },
-        View { id: "capacity".into(), title: "Allowable load against height".into(), sketch: capacity(i, r.as_ref().ok()) },
         View { id: "loads".into(), title: "Axial load by case".into(), sketch: loads(i, r.as_ref().ok()) },
     ]
 }
