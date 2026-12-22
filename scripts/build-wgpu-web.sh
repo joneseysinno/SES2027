@@ -3,7 +3,7 @@
 #
 # Writes crates/ses-wgpu-web/pkg/ (committed, so a normal `cargo build` of
 # the server and desktop app needs no wasm toolchain). Run it after
-# changing ses-units, ses-view, ses-wgpu or ses-wgpu-web, and commit pkg/.
+# changing ses-units, ses-view, ses-shapes, ses-draw, ses-wgpu or ses-wgpu-web, and commit pkg/.
 #
 # Needs once:
 #   rustup target add wasm32-unknown-unknown

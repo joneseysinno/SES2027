@@ -41,6 +41,7 @@ crates/ses-learn         a small learner over a person's corrections: tallies pe
 crates/ses-graph-ui      the node editor window: every suite's part of a project on WebGPU
 crates/ses-units      exact lengths (integer 1/640 mm), imperial/metric ladders, printing and typing
 crates/ses-view       drafting window maths, no GPU: camera, controls, work-plane grid, readouts, picking, snapping
+crates/ses-draw       drawing by pulling in the 3D window: points, lines, faces, solids and AISC profiles as a graph of distance fields
 crates/ses-wgpu       GPU side (wgpu) of the drafting window and the node editor: shaders, renderers, offscreen renders
 crates/ses-wgpu-web   drafting window in a browser/webview (wasm, WebGPU); built pkg/ served by ses-server
 crates/ses-graph      the only crate that calls infinite-db: nodes and relationships as claims

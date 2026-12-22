@@ -21,6 +21,7 @@ bytemuck = { workspace = true }
 wgpu = { workspace = true, features = ["vulkan", "metal", "dx12"] }
 
 [dev-dependencies]
+ses-draw = { workspace = true }
 ses-ports = { workspace = true }
 pollster = { workspace = true }
 serde_json = { workspace = true }

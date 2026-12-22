@@ -205,6 +205,27 @@ fn factors(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     sk
 }
 
+/// Where a span or overhang moves the most, down or up, `(x, Δ)`.
+fn farthest(d: &ses_wood::beam::Deflection, seg: &ses_calc::continuous::Segment) -> (f64, f64) {
+    d.shape.iter().chain(&d.shape_up).filter(|p| seg.holds(p.0)).copied().max_by(|a, b| a.1.abs().total_cmp(&b.1.abs())).unwrap_or((seg.x0, 0.0))
+}
+
+/// The upper line of the picture, in pieces long enough to show as dashes.
+fn dashes(d: &ses_wood::beam::Deflection, l: f64) -> Vec<(f64, f64)> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (q, p) in d.shape_up.iter().enumerate() {
+        // A support, where two spans meet, and the ends stay.
+        let ends = q == 0 || q + 1 == d.shape_up.len() || d.shape_up[q + 1].0 == p.0 || d.shape_up[q - 1].0 == p.0;
+        if ends || out.last().is_none_or(|o| p.0 - o.0 >= l / 50.0) {
+            out.push(*p);
+        }
+    }
+    out
+}
+
+/// What the lines of a deflection picture over several spans are.
+const REACH: &str = "Solid: the most the beam goes down at each point, with live and snow load on the spans that make it worst there. Dashed: the least it goes down, or the most it goes up. All spans do not reach this at the same time.";
+
 /// The total deflected shape, exaggerated, with the two limits.
 fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let Some(r) = r else {
@@ -214,7 +235,7 @@ fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let (lo, hi) = (line_of.start, line_of.end);
     let l = (hi - lo).max(0.5);
     let dfl = &r.deflection;
-    let peak = dfl.shape.iter().map(|p| p.1.abs()).fold(0.0, f64::max).max(1e-9);
+    let peak = dfl.shape.iter().chain(&dfl.shape_up).map(|p| p.1.abs()).fold(0.0, f64::max).max(1e-9);
     let k = 0.12 * l / peak;
     let mut items = vec![line([lo, 0.0], [hi, 0.0], Stroke::Hidden)];
     for (e, x) in line_of.supports.iter().enumerate() {
@@ -223,16 +244,37 @@ fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     for w in dfl.shape.windows(2) {
         items.push(line([w[0].0, -w[0].1 * k], [w[1].0, -w[1].1 * k], Stroke::Outline));
     }
+    for w in dashes(dfl, l).windows(2) {
+        items.push(line([w[0].0, -w[0].1 * k], [w[1].0, -w[1].1 * k], Stroke::Hidden));
+    }
     let ts = 0.032 * l;
+    if r.geometry.is_continuous() {
+        // Each span's own largest, where it happens.
+        for (n, (seg, s)) in line_of.segments().iter().zip(&dfl.spans).enumerate() {
+            let (x, d) = farthest(dfl, seg);
+            items.push(note(format!("total-{n}"), [x, -d * k + ts * if d < 0.0 { 0.6 } else { -1.2 }], format!("{:.3} in (limit {:.3})", s.total_in, s.total_limit_in), ts, Anchor::Middle));
+        }
+    }
     let mid = (lo + hi) / 2.0;
     // The span (or twice the overhang) each limit is taken over.
     let over = |at: usize| match dfl.spans.get(at) {
-        Some(s) if r.geometry.is_continuous() => format!(" in {} (L = {:.2} ft)", s.name, s.limit_ft),
+        Some(s) if r.geometry.is_continuous() => format!(", {} (L = {:.2} ft)", s.name, s.limit_ft),
         _ => String::new(),
     };
-    items.push(note("total".into(), [mid, -0.12 * l - 2.2 * ts], format!("Δ total {:.3} in ≤ L/{} = {:.3} in{}", dfl.total_in, trim(i.total_limit), dfl.total_limit_in, over(dfl.total_at)), ts, Anchor::Middle));
-    items.push(note("live".into(), [mid, -0.12 * l - 3.6 * ts], format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({}){}", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo, over(dfl.live_at)), ts, Anchor::Middle));
-    Sketch { items, warnings: vec!["Shape exaggerated.".into()], ..Default::default() }
+    let total = format!("Δ total {:.3} in ≤ L/{} = {:.3} in{}", dfl.total_in, trim(i.total_limit), dfl.total_limit_in, over(dfl.total_at));
+    let live = format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({}){}", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo, over(dfl.live_at));
+    let mut warnings = Vec::new();
+    if r.geometry.is_continuous() {
+        // The drawing has each span's own total; the governing ones go below.
+        let word = |ok: bool, t: String| if ok { t } else { t.replace('≤', ">") };
+        warnings.push(format!("Governing: {}. {}.", word(dfl.total_in <= dfl.total_limit_in, total), word(dfl.live_in <= dfl.live_limit_in, live)));
+        warnings.push(format!("Shape exaggerated. {REACH}"));
+    } else {
+        items.push(note("total".into(), [mid, -0.12 * l - 2.2 * ts], total, ts, Anchor::Middle));
+        items.push(note("live".into(), [mid, -0.12 * l - 3.6 * ts], live, ts, Anchor::Middle));
+        warnings.push("Shape exaggerated.".into());
+    }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// Opening, beam length and span in one line; every span when there are
@@ -836,7 +878,7 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let gap = 0.14 * s;
     let vmax = st.iter().map(|p| p.v.abs()).fold(0.0, f64::max);
     let mmax = st.iter().map(|p| p.m.abs()).fold(0.0, f64::max);
-    let dmax = r.deflection.shape.iter().map(|p| p.1.abs()).fold(0.0, f64::max);
+    let dmax = r.deflection.shape.iter().chain(&r.deflection.shape_up).map(|p| p.1.abs()).fold(0.0, f64::max);
     let mut items = Vec::new();
     let rows: [(&str, f64, String); 3] = [
         ("V", 0.0, format!("V max = {} lb ({})", n0(vmax), r.governing_combo)),
@@ -861,13 +903,18 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             poly.push([l, *base]);
             items.push(Item::Region { id: format!("{name}-diag"), points: poly, fill: Fill::Diagram });
         }
+        if k == 2 && dmax > 0.0 {
+            for w in dashes(&r.deflection, s).windows(2) {
+                items.push(line([w[0].0, base - dh * w[0].1 / dmax], [w[1].0, base - dh * w[1].1 / dmax], Stroke::Hidden));
+            }
+        }
         items.push(note(format!("{name}-name"), [lo - 0.04 * s, *base], (*name).into(), ts * 1.2, Anchor::End));
         // The largest value stands at the point where it happens.
         let far = |x: &f64, y: f64| (y.abs(), *x, y);
         let peak = match k {
             0 => st.iter().map(|p| far(&p.x, p.v / vmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
             1 => st.iter().map(|p| far(&p.x, p.m / mmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
-            _ => r.deflection.shape.iter().map(|p| far(&p.0, -p.1 / dmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
+            _ => r.deflection.shape.iter().chain(&r.deflection.shape_up).map(|p| far(&p.0, -p.1 / dmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
         };
         let (_, x, y) = peak.unwrap_or((0.0, (lo + l) / 2.0, 0.0));
         items.push(note(format!("{name}-note"), [x, base + dh * y + 0.03 * s * if y < 0.0 { -1.0 } else { 1.0 }], text.clone(), ts, Anchor::Middle));
@@ -904,7 +951,12 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             series("Δ", "in", st.iter().map(|p| bent(p.x)).collect()),
         ],
     });
-    Sketch { items, warnings: vec![], probe, ..Default::default() }
+    let warnings = if r.geometry.is_continuous() {
+        vec![format!("V and M are for {} with the load placed for the largest bending ratio, so a span without live load shows little.", r.governing_combo), format!("Δ. {REACH}")]
+    } else {
+        vec![]
+    };
+    Sketch { items, warnings, probe, ..Default::default() }
 }
 
 #[cfg(test)]

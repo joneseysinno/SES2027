@@ -17,6 +17,8 @@
 //! | region, detail, view | tree      | `draft.in_tree` (node, tree)            |
 //! | design            | project      | `draft.design_of` (design, project)     |
 //! | design part, group | design      | `draft.in_design` (node, design)        |
+//! | drawing           | project      | `draft.pulled_for` (drawing, project)   |
+//! | drawing's piece   | drawing      | `draft.piece_of` (piece, drawing)       |
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;

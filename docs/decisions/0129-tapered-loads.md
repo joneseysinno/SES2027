@@ -1,4 +1,4 @@
-# 0128 Tapered loads in the load table
+# 0129 Tapered loads in the load table
 
 Status: Proposed 2026-12-22 (aj: "we need an effective way to make tapered loads on the beam").
 

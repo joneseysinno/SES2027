@@ -11,6 +11,7 @@ description = "The drafting window in a browser or webview: canvas, input, frame
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+ses-draw = { workspace = true }
 ses-units = { workspace = true }
 ses-view = { workspace = true }
 ses-wgpu = { workspace = true }

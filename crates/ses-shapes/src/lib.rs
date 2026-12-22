@@ -188,9 +188,11 @@ pub fn steel() -> &'static [Section] {
                         tw: get("tw"),
                         tf: get("tf"),
                     },
+                    // The table's `b` is the long leg (its Ix is about the
+                    // axis square to it); ours stands up.
                     Family::L => Outline::Angle {
-                        d: get("d"),
-                        b: get("b"),
+                        d: get("b"),
+                        b: get("d"),
                         t: get("t"),
                     },
                     Family::Hss => Outline::Tube {
@@ -391,6 +393,8 @@ mod tests {
         );
         assert_eq!(find("HSS6.625x.280").unwrap().name, "HSS6.625x.280");
         assert_eq!(find("L4x4x1/2").unwrap().outline.size(), (4.0, 4.0));
+        // The long leg stands, as its published Ix says.
+        assert_eq!(find("L8x6x1").unwrap().outline.size(), (6.0, 8.0));
         assert_eq!(find("L12x12x1-3/8").unwrap().name, "L12x12x1-3/8");
         assert_eq!(find("C10x15.3").unwrap().family, Family::C);
         assert_eq!(find("Pipe4STD").unwrap().family, Family::Pipe);

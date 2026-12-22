@@ -88,8 +88,11 @@ impl Method for WoodBeamCalc {
         // same numbers, but for one correction: a point load within d of a
         // support face counts in shear at x/d of itself (NDS 3.4.3.1(a))
         // where it was left out whole (ADR 0127).
+        // 6.0.1 (2026-12-22): the deflection picture over several spans draws
+        // the worst at every point, not one placing of the live load. No
+        // checked number changes.
         // 6.1.0 (2026-12-22): a distributed load may taper: its width or its
-        // amounts have a second value at the To end (ADR 0128). Nothing
+        // amounts have a second value at the To end (ADR 0129). Nothing
         // else changes.
         MethodVersion::new(6, 1, 0)
     }
