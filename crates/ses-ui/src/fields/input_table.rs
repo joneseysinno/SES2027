@@ -193,11 +193,14 @@ pub struct TableCell {
     /// Shown grey while a text cell is blank, such as the tag a picture
     /// gives a load nobody has named.
     pub placeholder: String,
+    /// The row's amounts taper: each line of a [`CellValue::Amounts`] cell
+    /// has a second box.
+    pub tapers: bool,
 }
 
 impl TableCell {
     pub fn new(value: CellValue) -> Self {
-        Self { value, unit: String::new(), expr: None, invalid: None, locked: None, placeholder: String::new() }
+        Self { value, unit: String::new(), expr: None, invalid: None, locked: None, placeholder: String::new(), tapers: false }
     }
 
     pub fn number(value: impl Into<Option<f64>>) -> Self {
@@ -223,6 +226,11 @@ impl TableCell {
 
     pub fn placeholder(mut self, text: impl Into<String>) -> Self {
         self.placeholder = text.into();
+        self
+    }
+
+    pub fn tapers(mut self, tapers: bool) -> Self {
+        self.tapers = tapers;
         self
     }
 
@@ -654,6 +662,7 @@ fn CellInput(
                 unit: cell.unit.clone(),
                 row,
                 locked: cell.locked.clone(),
+                tapers: cell.tapers,
                 expressions,
                 names,
                 disabled,

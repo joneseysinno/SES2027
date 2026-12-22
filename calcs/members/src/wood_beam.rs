@@ -88,7 +88,10 @@ impl Method for WoodBeamCalc {
         // same numbers, but for one correction: a point load within d of a
         // support face counts in shear at x/d of itself (NDS 3.4.3.1(a))
         // where it was left out whole (ADR 0127).
-        MethodVersion::new(6, 0, 0)
+        // 6.1.0 (2026-12-22): a distributed load may taper: its width or its
+        // amounts have a second value at the To end (ADR 0128). Nothing
+        // else changes.
+        MethodVersion::new(6, 1, 0)
     }
 
     /// The largest reaction by case, unfactored, for the post, trimmer or

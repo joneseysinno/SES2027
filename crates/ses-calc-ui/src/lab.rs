@@ -430,7 +430,7 @@ fn TableSample() -> Element {
                     TableCell::new(CellValue::Amounts(
                         o.points
                             .iter()
-                            .map(|(id, lb)| AmountLine { id: id.clone(), cell: TableCell::number(*lb) })
+                            .map(|(id, lb)| AmountLine::new(id.clone(), TableCell::number(*lb)))
                             .collect(),
                     ))
                     .unit("lb"),

@@ -25,7 +25,7 @@
 pub mod products;
 
 use serde::{Deserialize, Serialize};
-use ses_calc::loads::{CaseAmount, TypedLoad};
+use ses_calc::loads::{CaseAmount, TAPER_LOAD, TypedLoad, taper_of};
 use ses_check::{CaseLoad, CaseLoads, LoadCase};
 
 use crate::lumber::{Grade, Grading, Species, Stock, TimberUse, lumber, size_factors, timber, timber_cm, timber_size_factor, values};
@@ -1116,17 +1116,20 @@ pub fn case_loads(i: &WoodBeamInput, sec: &Section, line: &Line) -> Result<([Spa
     let mut cases: [SpanLoads; 4] = Default::default();
     for (k, w) in uniform.iter().enumerate() {
         if *w != 0.0 {
-            cases[k].pieces.push(Piece { x0: lo, x1: hi, w: *w });
+            cases[k].pieces.push(Piece::uniform(lo, hi, *w));
         }
     }
-    for b in entered.bands.iter().filter(|b| !b.full) {
-        let (a, e) = (b.from_ft, b.to_ft.min(hi));
-        if a < lo - 1e-9 || a >= hi {
+    for b in entered.bands.iter().filter(|b| !b.full || b.is_tapered()) {
+        let a = b.from_ft;
+        if (a < lo - 1e-9 && !b.full) || a >= hi {
             return Err(format!("{} starts off the {what} ({range})", b.label));
         }
-        for (k, w) in b.w.into_iter().enumerate() {
-            if w != 0.0 && e > a {
-                cases[k].pieces.push(Piece { x0: a, x1: e, w });
+        for (k, case) in cases.iter_mut().enumerate() {
+            let p = b.piece(k);
+            if p.w != 0.0 || p.w1 != 0.0 {
+                // The part past the beam's end is not on it; the taper keeps
+                // its slope.
+                case.pieces.extend(p.clip(lo, hi));
             }
         }
     }
@@ -1168,6 +1171,9 @@ pub fn short_case(id: &str) -> String {
 pub struct EnteredAmount {
     pub case: String,
     pub value: f64,
+    /// At the To end, where the amount itself tapers.
+    #[serde(default)]
+    pub to: Option<f64>,
     pub unit: String,
     /// Not one of D, L, S, Lr: shown, not checked.
     pub not_gravity: bool,
@@ -1186,9 +1192,30 @@ pub struct EnteredBand {
     pub full: bool,
     /// Load width (tributary), ft; zero for a line load.
     pub width_ft: f64,
-    /// plf by case (D, L, S, Lr).
+    /// Load width at `to_ft`: the same unless it tapers.
+    pub width_to_ft: f64,
+    /// plf by case (D, L, S, Lr), at `from_ft`.
     pub w: [f64; 4],
+    /// The same at `to_ft`.
+    pub w_to: [f64; 4],
     pub amounts: Vec<EnteredAmount>,
+}
+
+impl EnteredBand {
+    /// Not the same load along its length.
+    pub fn is_tapered(&self) -> bool {
+        self.w != self.w_to || self.width_ft != self.width_to_ft || self.amounts.iter().any(|a| a.to.is_some_and(|v| v != a.value))
+    }
+
+    /// Its line load of case `k` (D, L, S, Lr).
+    pub fn piece(&self, k: usize) -> Piece {
+        Piece::tapered(self.from_ft, self.to_ft, self.w[k], self.w_to[k])
+    }
+
+    /// plf by case at `x`.
+    pub fn w_at(&self, x: f64) -> [f64; 4] {
+        [0, 1, 2, 3].map(|k| self.piece(k).at(x))
+    }
 }
 
 /// One point load as entered, lb by case (D, L, S, Lr).
@@ -1206,7 +1233,7 @@ pub struct EnteredPoint {
 /// while the check itself cannot run (a load off the span).
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct EnteredLoads {
-    /// Full-span line loads by case, plf, without the beam's own weight.
+    /// Uniform full-span line loads by case, plf, without the beam's own weight.
     pub uniform: [f64; 4],
     pub bands: Vec<EnteredBand>,
     pub points: Vec<EnteredPoint>,
@@ -1217,12 +1244,15 @@ fn tag(label: &str, letter: char, n: usize) -> String {
 }
 
 fn amounts(t: &TypedLoad) -> Vec<EnteredAmount> {
+    let tapers = taper_of(t) == TAPER_LOAD;
     t.cases
         .iter()
-        .filter(|c| c.value != 0.0)
-        .map(|c: &CaseAmount| EnteredAmount {
+        .map(|c| (c, c.to.filter(|_| tapers)))
+        .filter(|(c, to)| c.value != 0.0 || to.is_some_and(|v| v != 0.0))
+        .map(|(c, to): (&CaseAmount, _)| EnteredAmount {
             case: short_case(&c.load),
             value: c.value,
+            to,
             unit: c.unit.clone(),
             not_gravity: !GRAVITY.contains(&c.load.as_str()),
         })
@@ -1250,25 +1280,45 @@ pub fn entered_loads(i: &WoodBeamInput, line: &Line) -> EnteredLoads {
         }
         let from = t.from_ft.unwrap_or(lo);
         let to = t.to_ft.unwrap_or(hi);
+        // From and To typed the other way round: the ends go with them.
+        let turned = from > to;
         let (from, to) = (from.min(to), from.max(to));
         let full = from <= lo + 1e-9 && to >= hi - 1e-9;
         let extent = if full { l } else { to - from };
         let w = GRAVITY.map(|id| t.in_unit(id, "plf", extent));
-        if full {
-            for k in 0..4 {
-                out.uniform[k] += w[k];
-            }
-        }
-        out.bands.push(EnteredBand {
+        let w_to = GRAVITY.map(|id| t.in_unit_at_to(id, "plf", extent));
+        let mut band = EnteredBand {
             label: tag(&t.label, 'W', nb),
             row,
             from_ft: if full { lo } else { from },
             to_ft: if full { hi } else { to },
             full,
             width_ft: t.width_ft,
+            width_to_ft: t.width_at_to(),
             w,
+            w_to,
             amounts: amounts(t),
-        });
+        };
+        if band.is_tapered() {
+            if full {
+                // Typed from–to past the beam: keep the slope, cut the ends.
+                band = EnteredBand { from_ft: from, to_ft: to, ..band };
+            }
+            if turned {
+                std::mem::swap(&mut band.w, &mut band.w_to);
+                std::mem::swap(&mut band.width_ft, &mut band.width_to_ft);
+                for a in &mut band.amounts {
+                    if let Some(v) = &mut a.to {
+                        std::mem::swap(v, &mut a.value);
+                    }
+                }
+            }
+        } else if full {
+            for k in 0..4 {
+                out.uniform[k] += w[k];
+            }
+        }
+        out.bands.push(band);
         nb += 1;
     }
     out
@@ -1639,7 +1689,9 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     }
 
     let mut steps = steps(i, g, &sec, &f, &uniform, &cb, &cv_, &bearings, &deflection, dead_factor);
-    steps.insert(3, reaction_step(g, &blocks, &cb));
+    // After the loads: the uniform ones, and the tapered ones when there are any.
+    let at = steps.iter().rposition(|s| s.title.ends_with("loads by case") || s.title == TAPERED_STEP).map_or(3, |k| k + 1);
+    steps.insert(at, reaction_step(g, &blocks, &cb));
 
     Ok(WoodBeamResult {
         geometry: g.clone(),
@@ -1663,6 +1715,43 @@ fn check_at(i: &WoodBeamInput, g: &Geometry) -> Result<WoodBeamResult, String> {
     })
 }
 
+
+const TAPERED_STEP: &str = "Tapered loads";
+
+/// Each tapered load: how it was entered, the line load it makes at its two
+/// ends, and its resultant by case, for a check by hand.
+fn tapered_step(bands: &[&EnteredBand], line: &Line) -> Step {
+    let mut entered = Vec::new();
+    let mut made = Vec::new();
+    for b in bands {
+        let cases: Vec<String> = b
+            .amounts
+            .iter()
+            .filter(|a| !a.not_gravity)
+            .map(|a| {
+                let to = a.to.unwrap_or(a.value);
+                if a.unit == "psf" {
+                    format!("{} {}×{} to {}×{}", a.case, trim2(b.width_ft), trim2(a.value), trim2(b.width_to_ft), trim2(to))
+                } else {
+                    format!("{} {} to {}", a.case, trim2(a.value), trim2(to))
+                }
+            })
+            .collect();
+        entered.push(format!("{} from {} to {} ft: {}", b.label, trim2(b.from_ft), trim2(b.to_ft), if cases.is_empty() { "0".into() } else { cases.join(", ") }));
+        for (k, case) in ["D", "L", "S", "Lr"].iter().enumerate() {
+            let Some(p) = b.piece(k).clip(line.start, line.end).filter(|p| p.w != 0.0 || p.w1 != 0.0) else { continue };
+            let at = p.centroid().map(|x| format!(" at x = {x:.2} ft")).unwrap_or_default();
+            made.push(format!("{} {case}: {} to {} plf, W = {} lb{at}", b.label, n0(p.w), n0(p.w1), n0(p.total())));
+        }
+    }
+    Step {
+        title: TAPERED_STEP.into(),
+        formula: "w runs straight from w₁ to w₂ over the length ℓ;  W = (w₁ + w₂)·ℓ/2, acting ℓ·(w₁ + 2·w₂)/(3·(w₁ + w₂)) from the w₁ end".into(),
+        subst: entered.join(";  "),
+        result: if made.is_empty() { "nothing on the beam".into() } else { made.join(";  ") },
+        cites: vec![],
+    }
+}
 
 /// Every ASD gravity combination of the adopted ASCE 7 (2.4.1, gravity
 /// rows, each with the load duration of its shortest load), checked for
@@ -2108,7 +2197,7 @@ fn steps(
     let mut parts: Vec<String> = entered
         .bands
         .iter()
-        .filter(|b| b.full)
+        .filter(|b| b.full && !b.is_tapered())
         .map(|b| {
             let cases: Vec<String> = b
                 .amounts
@@ -2122,10 +2211,12 @@ fn steps(
     if i.self_weight {
         parts.push(format!("self-weight D {:.1}", sec.weight_plf));
     }
-    let partial = entered.bands.iter().filter(|b| !b.full).count();
-    let extra = match (partial, entered.points.len()) {
-        (0, 0) => String::new(),
-        (a, b) => format!(" plus {a} partial and {b} point load(s), drawn on the elevation"),
+    let tapered: Vec<&EnteredBand> = entered.bands.iter().filter(|b| b.is_tapered()).collect();
+    let partial = entered.bands.iter().filter(|b| !b.full && !b.is_tapered()).count();
+    let extra = match (partial, entered.points.len(), tapered.len()) {
+        (0, 0, 0) => String::new(),
+        (a, b, 0) => format!(" plus {a} partial and {b} point load(s), drawn on the elevation"),
+        (a, b, t) => format!(" plus {t} tapered, {a} partial and {b} point load(s), drawn on the elevation"),
     };
     out.push(step(
         "Uniform loads by case",
@@ -2134,6 +2225,9 @@ fn steps(
         format!("D {} plf, L {} plf, S {} plf, Lr {} plf{extra}", n0(uniform[0]), n0(uniform[1]), n0(uniform[2]), n0(uniform[3])),
         vec![],
     ));
+    if !tapered.is_empty() {
+        out.push(tapered_step(&tapered, &g.line));
+    }
     let mut fac = vec![nds("Table 2.3.2", "Load duration factor"), nds("4.3", "Adjustment of reference design values")];
     fac.extend(f.cites.iter().filter(|c| c.loc != "4.3").cloned());
     let size = match i.member {
@@ -2459,6 +2553,47 @@ pub fn suggested(options: &[SizeOption]) -> Option<&SizeOption> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A hip: 8 ft of 15 + 35 psf that runs out to nothing over the beam.
+    #[test]
+    fn a_tapered_width_checks_like_the_triangle_formula() {
+        let hip = |w: f64, w_to: f64| TypedLoad { taper: "width".into(), width_to_ft: Some(w_to), ..area("Hip", w, &[("dead", 15.0), ("live", 35.0)]) };
+        let mut i = WoodBeamInput { self_weight: false, kept: true, loads: vec![hip(8.0, 0.0)], ..WoodBeamInput::default() };
+        let r = check_beam(&i).unwrap();
+        let l = r.geometry.span_ft;
+        let c = r.combos.iter().find(|c| c.name == "D + L").unwrap();
+        let w = 8.0 * 50.0;
+        assert!((c.m - w * l * l / (9.0 * 3f64.sqrt())).abs() < 1e-3 * c.m, "{} for wL²/9√3", c.m);
+        assert!((c.r[0] - w * l / 3.0).abs() < 1e-6 && (c.r[1] - w * l / 6.0).abs() < 1e-6, "{:?}", c.r);
+        assert_eq!(r.uniform, [0.0; 4], "not a uniform load");
+        assert!(r.steps.iter().any(|s| s.title == TAPERED_STEP && s.result.contains("D: 120 to 0 plf")), "{:?}", r.steps.iter().map(|s| &s.result).collect::<Vec<_>>());
+        assert!(r.steps.iter().position(|s| s.title == TAPERED_STEP) < r.steps.iter().position(|s| s.title.starts_with("Reactions")));
+        // From and To the other way round is the same load.
+        i.loads = vec![TypedLoad { from_ft: Some(l), to_ft: Some(0.0), ..hip(0.0, 8.0) }];
+        let turned = check_beam(&i).unwrap();
+        assert!((turned.combos[1].r[0] - r.combos[1].r[0]).abs() < 1e-6);
+        // The same ends: the uniform load it was, to the last bit.
+        i.loads = vec![hip(8.0, 8.0)];
+        let same = check_beam(&i).unwrap();
+        i.loads = vec![area("Hip", 8.0, &[("dead", 15.0), ("live", 35.0)])];
+        assert_eq!(same, check_beam(&i).unwrap());
+    }
+
+    /// A tapered load typed past the beam keeps its slope; the part past
+    /// the end is not on the beam.
+    #[test]
+    fn a_taper_past_the_end_is_cut_not_squeezed() {
+        let line = Line::simple(10.0);
+        let mut i = WoodBeamInput { self_weight: false, ..WoodBeamInput::default() };
+        let mut t = plf("Drift", &[("snow", 200.0)]);
+        t.taper = "load".into();
+        t.set_amount_to("snow", Some(0.0), "plf");
+        (t.from_ft, t.to_ft) = (Some(0.0), Some(20.0));
+        i.loads = vec![t];
+        let sec = section_of(&i).unwrap().0;
+        let (cases, _) = case_loads(&i, &sec, &line).unwrap();
+        assert_eq!(cases[2].pieces, vec![Piece::tapered(0.0, 10.0, 200.0, 100.0)]);
+    }
 
     /// `span` ft centre to centre of 3 in of hard bearing at each end.
     fn simple(span: f64, w_dead: f64, w_live: f64) -> WoodBeamInput {
@@ -2796,9 +2931,9 @@ mod tests {
         let (mut sag, mut hog) = (0.0f64, 0.0f64);
         let mut rmax = vec![f64::NEG_INFINITY; 4];
         for mask in 0..16u32 {
-            let mut dead = SpanLoads { pieces: vec![Piece { x0: 0.0, x1: 34.0, w: 60.0 }], points: vec![] };
+            let mut dead = SpanLoads { pieces: vec![Piece::uniform(0.0, 34.0, 60.0)], points: vec![] };
             for (k, s) in segs.iter().enumerate().filter(|(k, _)| mask & (1 << k) != 0) {
-                dead.pieces.push(Piece { x0: s.x0, x1: s.x1, w: 250.0 });
+                dead.pieces.push(Piece::uniform(s.x0, s.x1, 250.0));
                 if k == 1 {
                     dead.points.push(Point { x: 12.0, p: 900.0 });
                 }

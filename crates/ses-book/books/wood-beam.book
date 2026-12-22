@@ -1,5 +1,5 @@
 # Wood beam and header (method wood.beam, engine ses_wood::beam).
-# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0. Every topic says what the code
+# Written 2026-12-15 against wood.beam 2.0.0; combinations revised for 3.0.0; reactions, free bodies and alternates for 4.0.0; opening, bearing per end, one load list and sizing first for 5.0.0; a table of supports, several spans and overhangs, and x/d for point loads in shear for 6.0.0; tapered loads for 6.1.0. Every topic says what the code
 # does today; where SES differs from the textbook way, the "why" says so.
 # Textbook locations are chapters, never pages, and all end in `?` until
 # aj has checked them against the office copy.
@@ -44,9 +44,11 @@ hand
   Opening + half of each bearing length = L; opening + each bearing length = the beam to cut. For a 6 ft opening on two jack studs each end: L = 6 + 2 × 1.5 in / 12 = 6.25 ft and the beam is 6 ft 6 in.
 
 topic loads | Loads on the beam: tributary width, cases and self-weight
-steps Uniform loads by case; Loads, Line loads by case
+steps Uniform loads by case; Tapered loads; Loads, Line loads by case
 views elevation
 eq w = trib × q
+eq w(x) = w₁ + (w₂ − w₁) x / ℓ  (tapered load)
+eq W = (w₁ + w₂) ℓ / 2  at  x̄ = ℓ (w₁ + 2 w₂) / (3 (w₁ + w₂))
 eq w_self = A / 144 × γ
 cite asce-7-22 @ 2.4 | Loads are kept by case (D, L, S, Lr) so that each ASD combination can factor them.
 cite breyer7 @ Ch. 2 ? | Tributary width and the load path from sheathing to joists to beam.
@@ -66,19 +68,33 @@ derivation
   A wall above adds its own weight per foot directly to the dead case. The beam's own weight is its area times the wood's density:
 
     w_self = (b × d / 144) × γ   (in² ÷ 144 = ft², × pcf = plf)
+
+  Some loads are not the same along the beam. Under a hip the joists or rafters get shorter toward the corner, so the tributary width runs out; drifted snow is deepest at the wall; a gable wall is tallest at the ridge. Each is a load that runs in a straight line from w₁ at one end to w₂ at the other over a length ℓ:
+
+    w(x) = w₁ + (w₂ − w₁) × x / ℓ
+
+  Split it into a uniform part w₁ and a triangle that ends at w₂ − w₁. The uniform part's resultant w₁ ℓ is at ℓ / 2, the triangle's (w₂ − w₁) ℓ / 2 at 2ℓ / 3. Added, and with moments about the w₁ end:
+
+    W = (w₁ + w₂) ℓ / 2,   x̄ = ℓ (w₁ + 2 w₂) / (3 (w₁ + w₂))
+
+  A triangle (w₁ = 0) gives W = w₂ ℓ / 2 at 2ℓ / 3, two thirds of the way to its full end.
 why
   SES keeps every load by case all the way through, so a reaction can be passed down to the post or footing below with its cases intact (the force flow). Self-weight uses 35 pcf for Douglas Fir, Hem-Fir, SPF, glulam and SCL and 40 pcf for Southern Pine timbers. These are rounded, slightly high densities for seasoned wood. Self-weight is small next to the floor or roof, so the round number is enough.
 assumes
   - Joists are simply supported, so half of each span goes to each beam. A continuous joist over the beam puts more than half on the interior support (about 5/8 of the span for two equal spans): enter the larger width.
   - Linked floor and roof loads come from the project criteria and stay current with it.
+  - A tapered load runs in a straight line between its two ends.
 limits
+  - One row tapers its width or its amounts, not both: their product is a curve. Enter that load as a tapered line load (plf at each end), cut in pieces where the curve matters.
   - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
   - Wind uplift and lateral loads are not part of this check.
   Every load is one row of one list: an area load (psf by case times its load width LW), a line load (plf), either over the whole beam or from one x to another, or a point load (lb at x). x, from and to are measured from the first support (left of it, on an overhang, x is negative), the same zero the ruler under the picture uses. A new sheet starts with no loads.
 
-  The load picture draws the list as entered, the way beam programs do: one band of equal height per distributed load over its extent, labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the beam is listed and flagged instead of drawn).
+  A distributed load may taper from From to To. "Area, tapered width" keeps the psf and runs the load width from LW to LW at To (a hip, a wall at an angle to the beam). "Area, tapered load" keeps the width and gives each psf a second value (drifted snow). "Line, tapered" does the same in plf. A second value left blank is the same as the first, so a forgotten box can only make the load larger where the taper falls away; the picture shows the shape. A load that rises and falls, such as a gable wall, is two rows that meet at the peak.
+
+  The load picture draws the list as entered, the way beam programs do: one band per distributed load over its extent (of equal height; a tapered one is drawn with its own slope), labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the beam is listed and flagged instead of drawn).
 hand
-  Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
+  Multiply each load width by the psf of each case and add the line loads and self-weight. The printed D, L, S and Lr plf should match within rounding. For a tapered load, work W and its place from the two ends and compare them with the tapered loads step. Then read each band and arrow against what you meant to enter: a load in the wrong case or at the wrong x shows there first.
 
 topic combos | ASD load combinations and load duration (CD)
 steps Adjustment factors; Loads, ASD load combinations
@@ -120,7 +136,8 @@ eq R_A = Σ P_i (L − a_i) / L
 eq dV/dx = −w;  dM/dx = V
 eq M_max = w L² / 8  (full uniform load)
 eq M = P a b / L  (point load P at a, b = L − a)
-cite roark8 @ Ch. 8, Table 8.1 ? | Shear and moment of a simply supported beam under uniform, partial uniform and point loads.
+eq M_max = w L² / (9√3) at L/√3  (triangle, zero to w)
+cite roark8 @ Ch. 8, Table 8.1 ? | Shear and moment of a simply supported beam under uniform, partial uniform, tapered and point loads.
 cite breyer7 @ Ch. 3 ? | Statics, shear and moment diagrams for beams.
 idea
   A simple span rests on two supports that hold it up but do not stop it from rotating. Equilibrium alone gives the two reactions; cutting the beam at any point and balancing the piece on one side gives the shear V and bending moment M at that point. The moment is largest where the shear crosses zero.
@@ -142,10 +159,14 @@ derivation
   For a point load P at a from the left support (b = L − a):
 
     R_A = P b / L,   M_max = R_A × a = P a b / L
+
+  For a triangle that runs from zero at A to w at B, the resultant w L / 2 acts at 2L / 3, so R_A = w L / 6 and R_B = w L / 3. The load to the left of x is w x² / (2L), so the shear is zero where w L / 6 = w x² / (2L):
+
+    V(x) = w L / 6 − w x² / (2L),   M(x) = w L x / 6 − w x³ / (6L),   M_max = w L² / (9√3) = 0.0642 w L²  at  x = L / √3 = 0.577 L
 why
   The detailed results draw the free body of each combination a check comes from: the factored loads, added (1.0D + 0.75L + ...), and the two reactions that hold them up. The reactions step prints each case's reactions, the factors, and the sum, which must equal the total factored load: a quick check that nothing was lost.
 
-  SES does not pick formulas from a table. It builds the shear diagram piece by piece: a station at each load edge and point load and an even grid in between. The moment is integrated from the shear, so any mix of uniform, partial and point loads is exact at the stations where the extremes can occur. Each case is solved on its own, so the reactions can be passed down by case.
+  SES does not pick formulas from a table. It builds the shear diagram piece by piece: a station at each load edge and point load and an even grid in between. The moment is integrated from the shear, so any mix of uniform, partial, tapered and point loads is exact at every station. Under a tapered load the moment can peak between two stations; the grid is fine enough that the printed peak is then within 0.01% of the true one. Each case is solved on its own, so the reactions can be passed down by case.
 assumes
   - Pinned supports at the centre of each bearing. Span L is centre to centre of bearing.
   - Loads act straight down through the beam's centroid (no twist).
@@ -175,7 +196,7 @@ derivation
 
     M₋ L₁ + 2 M (L₁ + L₂) + M₊ L₂ = −w₁ L₁³ / 4 − w₂ L₂³ / 4
 
-  with one equation for each interior support. A point load P at a from the outer support of the span and b from this one adds −P a b (L + a) / L on the right. For two equal spans with the same w the outer moments are zero, so
+  with one equation for each interior support. A point load P at a from the outer support of the span and b from this one adds −P a b (L + a) / L on the right. A triangle that reaches w at this support adds −8 w L³ / 60, and one that starts from w at the outer support −7 w L³ / 60; any other tapered load is worked from the same integral. For two equal spans with the same w the outer moments are zero, so
 
     4 M L = −w L³ / 2   and   M_B = −w L² / 8
 
@@ -455,7 +476,7 @@ derivation
 
   and for a point load P at mid-span, Δ = P L³ / (48 E I). With w in plf, L in ft and E in psi, convert to inches: w/12 lb/in. and L × 12 in.
 why
-  SES integrates y″ = −M/(EI) numerically (trapezoid rule, over a fine even grid on each span) for each case's own moment diagram, so any mix of partial and point loads is handled, and adds the cases with each combination's factors. The live (transient) deflection is the largest of L, S, Lr and the two 0.75 combinations. On a continuous beam every span and overhang gets its own largest deflection, with the load placed for it, against its own limit; an overhang starts with the slope the beam has at its support, so it can move up as well as down. Sawn lumber and glulam use the tabulated E, which is an apparent E that already includes a small allowance for shear deflection. SCL makers publish a true bending E and a shear modulus G, so for SCL SES adds the shear deflection M(x) / (κ G A) with κ = 5/6.
+  SES integrates y″ = −M/(EI) numerically (trapezoid rule, over a fine even grid on each span) for each case's own moment diagram, so any mix of partial, tapered and point loads is handled, and adds the cases with each combination's factors. The live (transient) deflection is the largest of L, S, Lr and the two 0.75 combinations. On a continuous beam every span and overhang gets its own largest deflection, with the load placed for it, against its own limit; an overhang starts with the slope the beam has at its support, so it can move up as well as down. Sawn lumber and glulam use the tabulated E, which is an apparent E that already includes a small allowance for shear deflection. SCL makers publish a true bending E and a shear modulus G, so for SCL SES adds the shear deflection M(x) / (κ G A) with κ = 5/6.
 assumes
   - E′ = E × CM × Ct × Ci (not Emin, which is for stability).
 limits

@@ -228,7 +228,7 @@ pub fn page_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Page {
         "loads",
         &["wD", "wL", "wS", "wLr"],
         &with(&["b", "d"]),
-        "Each entered load times its width, by case, plus the beam's own weight on dead. Partial and point loads are carried to the stations, not to these totals.",
+        "Each entered load times its width, by case, plus the beam's own weight on dead. Partial, tapered and point loads are carried to the stations, not to these totals.",
     )
     .uses("the entered loads")
     .uses("the material's density"));
