@@ -8,21 +8,14 @@ use dioxus::prelude::*;
 use serde_json::Value;
 use ses_calc::loads::{CaseAmount, TypedLoad, source_building, source_diaphragm};
 use ses_criteria::loads::refresh_building;
-use ses_ui::{Button, Choice, EngineerInput, Wide, use_get_when, use_project_scope};
+use ses_ui::{
+    CellKind, CellValue, Choice, InputTable, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
+    use_project_scope,
+};
 use suite_analysis::client;
 use suite_analysis::dto::RunDto;
 
 use super::criteria_save::use_criteria_doc;
-
-const CSS: &str = r#"
-.le .tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 4px 0 8px; }
-.le select { max-width: 280px; }
-.le .empty { color: var(--muted); font-size: 12px; margin: 4px 0; }
-.le table { width: 100%; border-collapse: collapse; font-size: 12px; }
-.le th { text-align: left; font-weight: 600; padding: 2px 4px; color: var(--muted); }
-.le td { padding: 1px 3px; vertical-align: middle; }
-.le .remove { padding: 0 6px; }
-"#;
 
 /// A column in the type table. `id` is the load type (`dead`, `wind`, …).
 #[derive(Clone, PartialEq)]
@@ -47,7 +40,7 @@ pub fn LoadEntries(
     span_ft: f64,
     #[props(default)] show_width: bool,
     #[props(default)] show_height: bool,
-    /// Header of the height column ("Height (ft)" when not given): a
+    /// Header of the height column ("Height" when not given): a
     /// column's tributary rows use it for the length.
     #[props(default)] height_label: Option<String>,
     #[props(default)] show_x: bool,
@@ -134,270 +127,302 @@ pub fn LoadEntries(
         });
     }
 
-    let add_entered = {
-        let loads = loads.clone();
-        move |_| {
-            let mut next = loads.clone();
-            let mut row = TypedLoad::entered("");
-            if kinds {
-                row.place = "area".into();
-            }
-            next.push(row);
-            on_change.call(next);
-        }
-    };
-    let add_surface = {
-        let loads = loads.clone();
-        let criteria = criteria.clone();
-        move |id: String| {
-            if id.is_empty() {
-                return;
-            }
-            let mut load = TypedLoad::default();
-            load.source = source_building().into();
-            load.surface_id = id;
-            refresh_building(&mut load, &criteria);
-            let mut next = loads.clone();
-            next.push(load);
-            on_change.call(next);
-        }
-    };
-    let add_line = {
-        let loads = loads.clone();
-        let lines = lines.clone();
-        let docs = docs.clone();
-        move |index: String| {
-            let Ok(n) = index.parse::<usize>() else {
-                return;
-            };
-            let Some((run_id, line, title)) = lines.get(n) else {
-                return;
-            };
-            let mut load = TypedLoad::default();
-            load.source = source_diaphragm().into();
-            load.diaphragm_id = run_id.clone();
-            load.line = line.clone();
-            load.label = title.clone();
-            if let Some(docs) = docs.as_ref() {
-                ses_calc::loads::refresh_diaphragm(&mut load, docs);
-                if load.label.is_empty() {
-                    load.label = title.clone();
+    let links = link_choices(&surfaces, &lines);
+    let table_columns = table_columns(
+        &columns,
+        &places,
+        kinds,
+        show_width,
+        show_x,
+        show_ends,
+        show_height.then(|| height_label.clone().unwrap_or_else(|| "Height".into())),
+    );
+    let rows: Vec<TableRow> = loads
+        .iter()
+        .map(|load| load_row(load, &table_columns, kinds, span_ft, &surfaces, &lines))
+        .collect();
+    let units: Vec<(&'static str, &'static str)> = columns.iter().map(|c| (c.id, c.unit)).collect();
+
+    let on_edit = move |edit: TableEdit| {
+        let mut next = loads.clone();
+        match edit {
+            TableEdit::Add { col, value, .. } => {
+                let mut load = TypedLoad::entered("");
+                if kinds {
+                    // A new load is an area load, unless it is started by
+                    // saying where it acts.
+                    set_kind(&mut load, if col == "x" { "point" } else { "area" });
                 }
+                set_cell(&mut load, &col, value, kinds, &units);
+                next.push(load);
             }
-            let mut next = loads.clone();
-            next.push(load);
-            on_change.call(next);
+            TableEdit::Set { row, col, value } => {
+                let Some(load) = next.get_mut(row) else { return };
+                set_cell(load, &col, value, kinds, &units);
+            }
+            TableEdit::Duplicate { row } => {
+                let Some(copy) = next.get(row).cloned() else { return };
+                next.insert(row + 1, copy);
+            }
+            TableEdit::Delete { row } => {
+                if row >= next.len() {
+                    return;
+                }
+                next.remove(row);
+            }
+            TableEdit::Link { row, to } => {
+                let ix = row.unwrap_or(next.len());
+                if ix == next.len() {
+                    next.push(TypedLoad::default());
+                }
+                let Some(load) = next.get_mut(ix) else { return };
+                if !link_load(load, &to, &lines, kinds) {
+                    return;
+                }
+                if let Some(docs) = docs.as_ref() {
+                    ses_calc::loads::refresh_diaphragm(load, docs);
+                }
+                refresh_building(load, &criteria);
+            }
+            TableEdit::Unlink { row } => {
+                let Some(load) = next.get_mut(row) else { return };
+                unlink_load(load);
+            }
+            TableEdit::Expr { .. } => return,
         }
+        on_change.call(next);
     };
 
     rsx! {
-        style { {CSS} }
-        div { class: "le",
-            if !disabled {
-                div { class: "tools",
-                    if !surfaces.is_empty() {
-                        select {
-                            value: "",
-                            onchange: move |e: Event<FormData>| add_surface(e.value()),
-                            option { value: "", "Add a building load…" }
-                            for (id, name) in surfaces.iter() {
-                                option { value: "{id}", "{name}" }
-                            }
-                        }
-                    }
-                    if !lines.is_empty() {
-                        select {
-                            value: "",
-                            onchange: move |e: Event<FormData>| add_line(e.value()),
-                            option { value: "", "Link a diaphragm line…" }
-                            for (n, (_, _, title)) in lines.iter().enumerate() {
-                                option { value: "{n}", "{title}" }
-                            }
-                        }
-                    }
-                    Button { small: true, onclick: add_entered, "Add load" }
-                }
-            }
-            if loads.is_empty() && surfaces.is_empty() {
-                p { class: "empty", "No building loads yet. Label a load and enter each type." }
-            }
-            if !loads.is_empty() {
-                Wide {
-                    table {
-                        thead {
-                            tr {
-                                th { "Load" }
-                                if kinds { th { "Kind" } }
-                                if !places.is_empty() { th { "Where" } }
-                                if show_width || kinds { th { if kinds { "LW (ft)" } else { "Width (ft)" } } }
-                                if show_x || kinds { th { "x (ft)" } }
-                                if show_ends || kinds { th { "From (ft)" } th { "To (ft)" } }
-                                if show_height { th { {height_label.clone().unwrap_or_else(|| "Height (ft)".into())} } }
-                                for col in columns.iter() {
-                                    th {
-                                        if col.unit.is_empty() { "{col.label}" } else { "{col.label} ({col.unit})" }
-                                    }
-                                }
-                                th {}
-                            }
-                        }
-                        tbody {
-                            for (i, load) in loads.iter().enumerate() {
-                                tr { key: "{i}",
-                                    td {
-                                        EngineerInput {
-                                            compact: true,
-                                            text: Some(load.label.clone()),
-                                            disabled: disabled,
-                                            on_text: {
-                                                let loads = loads.clone();
-                                                move |text: String| {
-                                                    let mut next = loads.clone();
-                                                    if let Some(l) = next.get_mut(i) {
-                                                        l.label = text;
-                                                    }
-                                                    on_change.call(next);
-                                                }
-                                            },
-                                        }
-                                    }
-                                    if kinds {
-                                        td {
-                                            EngineerInput {
-                                                compact: true,
-                                                disabled: disabled || !load.is_entered(),
-                                                choice: Some(kind_of(load).to_string()),
-                                                choices: vec![
-                                                    Choice::new("area", "Area").about("psf × load width LW, over the span or from–to"),
-                                                    Choice::new("line", "Line").about("plf, over the span or from–to (a wall above, a ledger)"),
-                                                    Choice::new("point", "Point").about("lb at x (a post, a girder truss)"),
-                                                ],
-                                                on_choice: {
-                                                    let loads = loads.clone();
-                                                    move |v: String| {
-                                                        let mut next = loads.clone();
-                                                        if let Some(l) = next.get_mut(i) {
-                                                            set_kind(l, &v);
-                                                        }
-                                                        on_change.call(next);
-                                                    }
-                                                },
-                                            }
-                                        }
-                                    }
-                                    if !places.is_empty() {
-                                        td {
-                                            EngineerInput {
-                                                compact: true,
-                                                disabled: disabled,
-                                                choice: Some(load.place.clone()),
-                                                choices: std::iter::once(Choice::new("", "—"))
-                                                    .chain(places.iter().map(|p| Choice::new(p.id, p.label)))
-                                                    .collect::<Vec<_>>(),
-                                                on_choice: {
-                                                    let loads = loads.clone();
-                                                    let places = places.clone();
-                                                    move |v: String| {
-                                                        let mut next = loads.clone();
-                                                        if let Some(l) = next.get_mut(i) {
-                                                            if places.iter().any(|p| p.id == v) {
-                                                                l.place = v;
-                                                            }
-                                                        }
-                                                        on_change.call(next);
-                                                    }
-                                                },
-                                            }
-                                        }
-                                    }
-                                    if kinds && kind_of(load) != "area" {
-                                        td { class: "muted", "—" }
-                                    } else if show_width || kinds {
-                                        td {
-                                            EngineerInput {
-                                                compact: true,
-                                                unit: "ft",
-                                                value: Some(load.width_ft),
-                                                disabled: disabled,
-                                                on_value: {
-                                                    let loads = loads.clone();
-                                                    move |v: Option<f64>| {
-                                                        let mut next = loads.clone();
-                                                        if let Some(l) = next.get_mut(i) {
-                                                            l.width_ft = v.unwrap_or(0.0);
-                                                        }
-                                                        on_change.call(next);
-                                                    }
-                                                },
-                                            }
-                                        }
-                                    }
-                                    if kinds && kind_of(load) != "point" {
-                                        td { class: "muted", "—" }
-                                    } else if show_x || kinds {
-                                        td { {opt_ft(loads.clone(), i, load.x_ft, disabled, on_change, |l, v| l.x_ft = v.or(Some(0.0)))} }
-                                    }
-                                    if kinds && kind_of(load) == "point" {
-                                        td { class: "muted", "—" }
-                                        td { class: "muted", "—" }
-                                    } else if show_ends || kinds {
-                                        td { {opt_ft(loads.clone(), i, load.from_ft, disabled, on_change, |l, v| l.from_ft = v)} }
-                                        td { {opt_ft(loads.clone(), i, load.to_ft, disabled, on_change, |l, v| l.to_ft = v)} }
-                                    }
-                                    if show_height {
-                                        td { {opt_ft(loads.clone(), i, load.height_ft, disabled, on_change, |l, v| l.height_ft = v)} }
-                                    }
-                                    for col in columns.iter() {
-                                        {
-                                            let unit = if !col.unit.is_empty() { col.unit } else if kinds { kind_unit(kind_of(load)) } else { place_unit(&load.place) };
-                                            rsx! { td {
-                                                EngineerInput {
-                                                    compact: true,
-                                                    unit: unit.to_string(),
-                                                    value: Some(load.in_unit(col.id, unit, span_ft)),
-                                                    disabled: disabled || !load.is_entered(),
-                                                    on_value: {
-                                                        let loads = loads.clone();
-                                                        let id = col.id;
-                                                        let unit = unit.to_string();
-                                                        move |v: Option<f64>| {
-                                                            let mut next = loads.clone();
-                                                            if let Some(l) = next.get_mut(i) {
-                                                                set_amount(l, id, v.unwrap_or(0.0), &unit);
-                                                            }
-                                                            on_change.call(next);
-                                                        }
-                                                    },
-                                                }
-                                            } }
-                                        }
-                                    }
-                                    td {
-                                        if !disabled {
-                                            Button {
-                                                small: true,
-                                                ghost: true,
-                                                onclick: {
-                                                    let loads = loads.clone();
-                                                    move |_| {
-                                                        let mut next = loads.clone();
-                                                        if i < next.len() {
-                                                            next.remove(i);
-                                                        }
-                                                        on_change.call(next);
-                                                    }
-                                                },
-                                                "Remove"
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+        Wide {
+            InputTable {
+                columns: table_columns,
+                rows,
+                links,
+                no_links: "Nothing to link to: the project has no building surfaces (Building loads) and no wood diaphragm sheet.",
+                disabled,
+                on_edit,
             }
         }
+    }
+}
+
+/// What a load row may follow: a building surface, or a wall line of a
+/// diaphragm sheet.
+fn link_choices(surfaces: &[(String, String)], lines: &[(String, String, String)]) -> Vec<Choice> {
+    surfaces
+        .iter()
+        .map(|(id, name)| {
+            Choice::new(format!("{SURFACE}{id}"), name.clone())
+                .group("Building loads")
+                .about("The surface's pressures, psf. They follow the building loads sheet.")
+        })
+        .chain(lines.iter().map(|(run, line, title)| {
+            Choice::new(format!("{LINE}{run}/{line}"), title.clone())
+                .group("Diaphragm lines")
+                .about("The line's wind, seismic and earth reaction, lb. They follow the diaphragm sheet.")
+        }))
+        .collect()
+}
+
+const SURFACE: &str = "surface:";
+const LINE: &str = "line:";
+
+/// Point `load` at the choice `to`. Its width and place on the member stay.
+fn link_load(load: &mut TypedLoad, to: &str, lines: &[(String, String, String)], kinds: bool) -> bool {
+    if let Some(id) = to.strip_prefix(SURFACE) {
+        unlink_load(load);
+        load.source = source_building().into();
+        load.surface_id = id.into();
+        if kinds {
+            // A surface gives pressures: the row is an area load.
+            set_kind(load, "area");
+        }
+    } else if let Some((run, line, title)) =
+        lines.iter().find(|(run, line, _)| to.strip_prefix(LINE) == Some(format!("{run}/{line}").as_str()))
+    {
+        unlink_load(load);
+        load.source = source_diaphragm().into();
+        load.diaphragm_id = run.clone();
+        load.line = line.clone();
+        if load.label.is_empty() {
+            load.label = title.clone();
+        }
+        if kinds && load.place == "area" {
+            // A reaction is a force: spread along the member, or at x.
+            set_kind(load, "line");
+        }
+    } else {
+        return false;
+    }
+    // The link's own magnitudes replace the typed ones.
+    load.cases.clear();
+    true
+}
+
+/// Make `load` a typed one again. Its numbers stay.
+fn unlink_load(load: &mut TypedLoad) {
+    load.source = TypedLoad::entered("").source;
+    load.surface_id = String::new();
+    load.diaphragm_id = String::new();
+    load.line = String::new();
+}
+
+/// What `load` is linked to, in words.
+fn link_name(load: &TypedLoad, surfaces: &[(String, String)], lines: &[(String, String, String)]) -> Option<String> {
+    if load.is_entered() {
+        return None;
+    }
+    let name = if load.source == source_building() {
+        surfaces.iter().find(|(id, _)| *id == load.surface_id).map(|(_, name)| name.clone())
+    } else {
+        lines
+            .iter()
+            .find(|(run, line, _)| *run == load.diaphragm_id && *line == load.line)
+            .map(|(_, _, title)| title.clone())
+    };
+    Some(name.unwrap_or_else(|| "a source this project no longer has".into()))
+}
+
+fn load_kinds() -> Vec<Choice> {
+    vec![
+        Choice::new("area", "Area (psf)").about("psf × load width LW, over the span or from–to"),
+        Choice::new("line", "Line (plf)").about("plf, over the span or from–to (a wall above, a ledger)"),
+        Choice::new("point", "Point (lb)").about("lb at x (a post, a girder truss)"),
+    ]
+}
+
+/// The table's columns for what this sheet asks of a load.
+fn table_columns(
+    columns: &[LoadColumn],
+    places: &[LoadPlaceOpt],
+    kinds: bool,
+    show_width: bool,
+    show_x: bool,
+    show_ends: bool,
+    height_label: Option<String>,
+) -> Vec<TableColumn> {
+    let ft = |id: &str, label: &str, kind: CellKind| TableColumn::new(id, label, kind).unit("ft");
+    let mut out = vec![
+        TableColumn::new("label", "Load", CellKind::Text)
+            .about("What the load is, as the printed sheet names it."),
+    ];
+    if kinds {
+        out.push(
+            TableColumn::new("kind", "Kind", CellKind::Choice(load_kinds()))
+                .start("Area (psf)")
+                .about("How the load sits on the member. It sets the unit of the row's magnitudes."),
+        );
+    }
+    if !places.is_empty() {
+        let list = std::iter::once(Choice::new("", "—")).chain(places.iter().map(|p| Choice::new(p.id, p.label)));
+        out.push(
+            TableColumn::new("place", "Where", CellKind::Choice(list.collect()))
+                .start("—")
+                .about("Where the load acts. It sets the unit: psf on the backfill, plf on the wall."),
+        );
+    }
+    if show_width || kinds {
+        out.push(
+            ft("width", if kinds { "LW" } else { "Width" }, CellKind::number())
+                .start("0")
+                .about("Load width: the tributary width a pressure acts on. psf × ft = plf."),
+        );
+    }
+    if show_x || kinds {
+        out.push(ft("x", "x", CellKind::optional()).about("Where a point load or moment acts, from the left end."));
+    }
+    if show_ends || kinds {
+        out.push(ft("from", "From", CellKind::optional()).about("Where the load starts, from the left end. Blank: the left end."));
+        out.push(ft("to", "To", CellKind::optional()).about("Where the load ends, from the left end. Blank: the right end."));
+    }
+    if let Some(label) = height_label {
+        out.push(
+            ft("height", &label, CellKind::optional())
+                .about("The height or length the row's pressure or force acts over, where the sheet uses one."),
+        );
+    }
+    for c in columns {
+        let about = match c.unit {
+            "" if !kinds => format!("{} magnitude: psf on the backfill, plf on the wall. Service level, by type; the sheet combines them.", c.label),
+            "" => format!("{} magnitude: psf on an area load, plf on a line load, lb on a point load. Service level, by type; the sheet combines them.", c.label),
+            _ => format!("{} magnitude. Service level, by type; the sheet combines them.", c.label),
+        };
+        out.push(
+            TableColumn::new(c.id, c.label, CellKind::number())
+                .unit(c.unit)
+                .start("0")
+                .quiet_unit()
+                .start_unit(if kinds { "psf" } else { "plf" })
+                .about(about),
+        );
+    }
+    out
+}
+
+fn load_row(
+    load: &TypedLoad,
+    columns: &[TableColumn],
+    kinds: bool,
+    span_ft: f64,
+    surfaces: &[(String, String)],
+    lines: &[(String, String, String)],
+) -> TableRow {
+    let link = link_name(load, surfaces, lines);
+    let why = link.as_ref().map(|l| format!("From {l}. Unlink the row to type over it."));
+    let kind = kind_of(load);
+    let cells = columns
+        .iter()
+        .map(|c| match c.id.as_str() {
+            "label" => TableCell::text(load.label.clone()),
+            "kind" => TableCell::choice(kind).locked(why.clone()),
+            "place" => TableCell::choice(load.place.clone()),
+            "width" if kinds && kind != "area" => TableCell::not_used(),
+            "width" => TableCell::number(load.width_ft),
+            "x" if kinds && kind != "point" => TableCell::not_used(),
+            "x" => TableCell::number(load.x_ft),
+            "from" | "to" if kinds && kind == "point" => TableCell::not_used(),
+            "from" => TableCell::number(load.from_ft),
+            "to" => TableCell::number(load.to_ft),
+            "height" => TableCell::number(load.height_ft),
+            id => {
+                let unit = magnitude_unit(load, &c.unit, kinds);
+                TableCell::number(load.in_unit(id, unit, span_ft)).unit(unit).locked(why.clone())
+            }
+        })
+        .collect();
+    TableRow { cells, link }
+}
+
+/// The unit a magnitude of this row is shown and typed in: the column's,
+/// else the row's own.
+fn magnitude_unit<'a>(load: &TypedLoad, column: &'a str, kinds: bool) -> &'a str {
+    match (column.is_empty(), kinds) {
+        (false, _) => column,
+        (true, true) => kind_unit(kind_of(load)),
+        (true, false) => place_unit(&load.place),
+    }
+}
+
+/// Write one cell into `load`. `units` are the magnitude columns.
+fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, kinds: bool, units: &[(&'static str, &'static str)]) {
+    match (col, value) {
+        ("label", CellValue::Text(t)) => load.label = t,
+        ("kind", CellValue::Choice(k)) => set_kind(load, &k),
+        ("place", CellValue::Choice(p)) => load.place = p,
+        ("width", CellValue::Number(v)) => load.width_ft = v.unwrap_or(0.0),
+        // A point load is told by its x, so clearing the box is x = 0.
+        ("x", CellValue::Number(v)) => load.x_ft = v.or(Some(0.0)),
+        ("from", CellValue::Number(v)) => load.from_ft = v,
+        ("to", CellValue::Number(v)) => load.to_ft = v,
+        ("height", CellValue::Number(v)) => load.height_ft = v,
+        (id, CellValue::Number(v)) => {
+            if let Some((id, unit)) = units.iter().find(|(c, _)| *c == id) {
+                let unit = magnitude_unit(load, unit, kinds);
+                set_amount(load, id, v.unwrap_or(0.0), unit);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -456,32 +481,6 @@ fn set_amount(load: &mut TypedLoad, id: &str, value: f64, unit: &str) {
     }
 }
 
-fn opt_ft(
-    loads: Vec<TypedLoad>,
-    index: usize,
-    value: Option<f64>,
-    disabled: bool,
-    on_change: EventHandler<Vec<TypedLoad>>,
-    write: fn(&mut TypedLoad, Option<f64>),
-) -> Element {
-    rsx! {
-        EngineerInput {
-            compact: true,
-            unit: "ft",
-            optional: true,
-            value: value,
-            disabled: disabled,
-            on_value: move |v: Option<f64>| {
-                let mut next = loads.clone();
-                if let Some(l) = next.get_mut(index) {
-                    write(l, v);
-                }
-                on_change.call(next);
-            },
-        }
-    }
-}
-
 fn listed_runs(runs: &Resource<Result<Option<Vec<RunDto>>, ses_ports::client::ApiError>>) -> Vec<RunDto> {
     runs.read()
         .as_ref()
@@ -528,5 +527,56 @@ fn diaphragm_docs(list: &[RunDto]) -> Option<Value> {
         None
     } else {
         Some(Value::Object(map))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lines() -> Vec<(String, String, String)> {
+        vec![("run1".into(), "A".into(), "Roof diaphragm — Line A".into())]
+    }
+
+    #[test]
+    fn linking_a_row_keeps_its_place_and_drops_the_typed_numbers() {
+        let mut l = TypedLoad::entered("");
+        set_kind(&mut l, "area");
+        l.width_ft = 6.0;
+        set_amount(&mut l, "dead", 15.0, "psf");
+        assert!(link_load(&mut l, "surface:roof", &lines(), true));
+        assert_eq!((l.source.as_str(), l.surface_id.as_str(), l.width_ft), (source_building(), "roof", 6.0));
+        assert!(l.cases.is_empty());
+        assert_eq!(kind_of(&l), "area");
+        // To a diaphragm line instead: a force, not a pressure.
+        assert!(link_load(&mut l, "line:run1/A", &lines(), true));
+        assert!(l.surface_id.is_empty());
+        assert_eq!((l.diaphragm_id.as_str(), l.line.as_str(), kind_of(&l)), ("run1", "A", "line"));
+        assert_eq!(l.label, "Roof diaphragm — Line A");
+        assert!(!link_load(&mut l, "line:gone/B", &lines(), true));
+    }
+
+    #[test]
+    fn unlinking_keeps_the_numbers() {
+        let mut l = TypedLoad { source: source_building().into(), surface_id: "roof".into(), ..TypedLoad::default() };
+        set_amount(&mut l, "dead", 15.0, "psf");
+        assert_eq!(link_name(&l, &[("roof".into(), "Roof".into())], &[]).as_deref(), Some("Roof"));
+        unlink_load(&mut l);
+        assert!(l.is_entered());
+        assert_eq!(l.amount("dead").map(|c| c.value), Some(15.0));
+        assert_eq!(link_name(&l, &[], &[]), None);
+    }
+
+    #[test]
+    fn a_cell_writes_in_its_rows_unit() {
+        let units = [("dead", ""), ("wind", "lb")];
+        let mut l = TypedLoad::entered("");
+        set_kind(&mut l, "point");
+        set_cell(&mut l, "dead", CellValue::Number(Some(500.0)), true, &units);
+        assert_eq!(l.amount("dead").map(|c| c.unit.as_str()), Some("lb"));
+        set_cell(&mut l, "x", CellValue::Number(None), true, &units);
+        assert_eq!(l.x_ft, Some(0.0), "still a point load");
+        set_cell(&mut l, "wind", CellValue::Number(Some(2.0)), false, &units);
+        assert_eq!(l.amount("wind").map(|c| c.unit.as_str()), Some("lb"));
     }
 }

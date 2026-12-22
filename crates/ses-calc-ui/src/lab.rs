@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use ses_calc::schema::{Group, InputSpec, Kind, Schema};
 use ses_calc::units::Dim;
 use ses_ui::{
-    Banner, Choice, ChoiceEntry, EngineerInput, EngineerOutput, KeyValue, NameValue, NumberEntry,
-    Page, Pod, Row, TextEntry, Tone, format_number,
+    Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
+    NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number,
 };
 
 use crate::{CalcForm, use_expr_store};
@@ -60,7 +60,7 @@ pub fn sample_schema() -> Schema {
                     blank: json!({ "x_ft": 0.0, "p_lb": 0.0 }),
                 },
             )
-            .help("Table cells keep expressions too. Try L/2 for x and pg*trib*2 ft for P (pg is a criteria value)."),
+            .help("An InputTable drawn from the schema. Cells keep expressions too. Try L/2 for x and pg*trib*2 ft for P (pg is a criteria value)."),
             InputSpec::new(
                 "/species",
                 "Species",
@@ -120,7 +120,6 @@ pub fn ComponentLab() -> Element {
     let mut kept = use_signal(|| Some(6.0_f64));
     let mut kept_expr = use_signal(|| Some("L/2".to_string()));
     let mut broken_expr = use_signal(|| Some("Lspan/2".to_string()));
-    let mut cell = use_signal(|| Some(3.0_f64));
     let mut text = use_signal(|| "Garage header B-2".to_string());
     let mut choice = use_signal(|| "C".to_string());
     let mut money = use_signal(|| Some(1250.0_f64));
@@ -173,6 +172,10 @@ pub fn ComponentLab() -> Element {
                             input.set(next);
                         }
                     },
+                }
+                Pod { title: "InputTable",
+                    note: "The table every input table is built on. Fill any cell of the bottom row and a new empty row appears under it.",
+                    TableSample {}
                 }
                 Row {
                     Pod { title: "Every input state", note: "Each EngineerInput on its own.",
@@ -233,19 +236,6 @@ pub fn ComponentLab() -> Element {
                             value: Some(30.0),
                             locked: Some("Read from the project criteria: ground snow load.".to_string()),
                             on_value: move |_| {},
-                        }
-                        table { class: "cf-table",
-                            tr { th { "Table cell (compact)" } }
-                            tr {
-                                td {
-                                    EngineerInput {
-                                        compact: true,
-                                        unit: "in",
-                                        value: cell(),
-                                        on_value: move |v| cell.set(v),
-                                    }
-                                }
-                            }
                         }
                     }
                     Pod { title: "Plain entries", note: "Not engineering numbers: no parser.",
@@ -315,6 +305,115 @@ pub fn ComponentLab() -> Element {
                     KeyValue { rows: stored }
                 }
             }
+    }
+}
+
+/// One row of the sample table: a header schedule.
+#[derive(Clone, PartialEq, Default)]
+struct Opening {
+    mark: String,
+    width_ft: f64,
+    load_psf: f64,
+    kind: String,
+    cripples: bool,
+    link: Option<String>,
+}
+
+/// An [`InputTable`] on its own, with every kind of cell and rows that can
+/// be linked. A link fills in the load and locks it.
+#[component]
+fn TableSample() -> Element {
+    // What a row may link to, and the load it gives.
+    const SURFACES: [(&str, &str, f64); 3] =
+        [("roof", "Roof", 58.0), ("floor", "Main floor", 50.0), ("deck", "Deck", 70.0)];
+    let kinds = || {
+        vec![
+            Choice::new("window", "Window").about("Has a sill; cripples below."),
+            Choice::new("door", "Door").about("Runs to the floor."),
+        ]
+    };
+    let mut rows = use_signal(|| {
+        vec![
+            Opening { mark: "W1".into(), width_ft: 6.0, load_psf: 40.0, kind: "window".into(), cripples: true, link: None },
+            Opening { mark: "D1".into(), width_ft: 3.0, load_psf: 58.0, kind: "door".into(), cripples: false, link: Some("roof".into()) },
+        ]
+    });
+    let columns = vec![
+        TableColumn::new("mark", "Mark", CellKind::Text).about("The name on the plan."),
+        TableColumn::new("width", "Width", CellKind::number()).unit("ft").start("3").about("Rough opening width. Try 5' 6\" or 66 in."),
+        TableColumn::new("load", "Roof or floor load", CellKind::number())
+            .unit("psf")
+            .start("40")
+            .about("Total load on the header's tributary width. Link the row to take it from a surface."),
+        TableColumn::new("kind", "Kind", CellKind::Choice(kinds())).start("Window").about("What fills the opening."),
+        TableColumn::new("cripples", "Cripples", CellKind::Toggle).about("Short studs over the header."),
+    ];
+    let name = |id: &str| SURFACES.iter().find(|s| s.0 == id).map(|s| s.1.to_string());
+    let shown: Vec<TableRow> = rows()
+        .iter()
+        .map(|o| {
+            let link = o.link.as_deref().and_then(name);
+            TableRow {
+                cells: vec![
+                    TableCell::text(o.mark.clone()),
+                    TableCell::number(o.width_ft),
+                    TableCell::number(o.load_psf)
+                        .locked(link.as_ref().map(|l| format!("From {l}. Unlink the row to type over it."))),
+                    TableCell::choice(o.kind.clone()),
+                    TableCell::new(CellValue::Toggle(o.cripples)),
+                ],
+                link,
+            }
+        })
+        .collect();
+    let set = |o: &mut Opening, col: &str, value: CellValue| match (col, value) {
+        ("mark", CellValue::Text(t)) => o.mark = t,
+        ("width", CellValue::Number(Some(v))) => o.width_ft = v,
+        ("load", CellValue::Number(Some(v))) => o.load_psf = v,
+        ("kind", CellValue::Choice(k)) => o.kind = k,
+        ("cripples", CellValue::Toggle(b)) => o.cripples = b,
+        _ => {}
+    };
+    let start = || Opening { width_ft: 3.0, load_psf: 40.0, kind: "window".into(), ..Opening::default() };
+    rsx! {
+        InputTable {
+            columns,
+            rows: shown,
+            links: SURFACES
+                .iter()
+                .map(|(id, name, psf)| Choice::new(*id, *name).group("Building loads").about(format!("{psf} psf")))
+                .collect::<Vec<_>>(),
+            on_edit: move |edit: TableEdit| {
+                let mut all = rows.write();
+                match edit {
+                    TableEdit::Add { col, value, .. } => {
+                        let mut o = start();
+                        set(&mut o, &col, value);
+                        all.push(o);
+                    }
+                    TableEdit::Set { row, col, value } => set(&mut all[row], &col, value),
+                    TableEdit::Duplicate { row } => {
+                        let copy = all[row].clone();
+                        all.insert(row + 1, copy);
+                    }
+                    TableEdit::Delete { row } => {
+                        all.remove(row);
+                    }
+                    TableEdit::Link { row, to } => {
+                        let row = row.unwrap_or_else(|| {
+                            all.push(start());
+                            all.len() - 1
+                        });
+                        if let Some(s) = SURFACES.iter().find(|s| s.0 == to) {
+                            all[row].load_psf = s.2;
+                            all[row].link = Some(to);
+                        }
+                    }
+                    TableEdit::Unlink { row } => all[row].link = None,
+                    TableEdit::Expr { .. } => {}
+                }
+            },
+        }
     }
 }
 

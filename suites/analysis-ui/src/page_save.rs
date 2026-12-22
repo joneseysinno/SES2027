@@ -207,12 +207,19 @@ impl PageSave {
             });
         }
         let mut exprs = self.exprs.exprs;
+        let mut seen = use_signal(|| exprs.peek().clone());
         use_effect(use_reactive!(|doc| {
             let Some(doc) = doc else { return };
             let Some(draft) = doc.get() else { return };
-            // Expressions follow the document too (another save, a restore).
-            if *exprs.peek() != draft.exprs {
-                exprs.set(draft.exprs.clone());
+            // Expressions follow the document too (another save, a restore),
+            // but only when the document's own moved: a number typed just
+            // before Enter also lands here, and must not put the old
+            // expression back over the one Enter handed in.
+            if *seen.peek() != draft.exprs {
+                seen.set(draft.exprs.clone());
+                if *exprs.peek() != draft.exprs {
+                    exprs.set(draft.exprs.clone());
+                }
             }
             let Some(theirs) = normalize::<T>(&draft.input) else {
                 return;

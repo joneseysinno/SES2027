@@ -28,6 +28,11 @@ pub fn icon_paths(name: &str) -> &'static str {
         "lateral" => "M3 8h13 M12 5l4 3-4 3 M21 16H8 M12 13l-4 3 4 3",
         // A wall stem on a footing.
         "foundation" => "M9 3h6v11H9z M3 14h18v4H3z",
+        // Two links of a chain.
+        "link" => "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1 M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
+        // Two sheets, one behind the other.
+        "copy" => "M9 9h11v11H9z M5 15H4V4h11v1",
+        "trash" => "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13 M10 11v5 M14 11v5",
         _ => "M12 10a2 2 0 1 0 0 4 2 2 0 0 0 0-4z",
     }
 }
@@ -50,6 +55,13 @@ mod tests {
         let fallback = icon_paths("nope");
         for n in names {
             assert_ne!(icon_paths(n), fallback, "{n} falls back to the dot");
+        }
+    }
+
+    #[test]
+    fn row_actions_have_their_own_icons() {
+        for n in ["link", "copy", "trash"] {
+            assert_ne!(icon_paths(n), icon_paths("nope"), "{n} falls back to the dot");
         }
     }
 

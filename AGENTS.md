@@ -117,6 +117,11 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     `NumberEntry`, which skip the parser. Minus is always minus in an
     expression (`8'-6"` is 7.5 ft). See
     [ADR 0121](docs/decisions/0121-engineer-expressions-kept.md).
+    **A table a person types into is a `ses_ui::InputTable`**: pass
+    `columns` and `rows`, apply the `TableEdit` it answers. It brings the
+    empty row (never add an "Add" button), the info button on each header,
+    and delete, duplicate and link on each row. See
+    [ADR 0123](docs/decisions/0123-one-input-table.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply

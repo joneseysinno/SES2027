@@ -46,7 +46,7 @@ pub use doc::{
 pub use expr::SLOPE_UNIT;
 pub use expr::{evaluate as evaluate_expression, format_number};
 pub use fields::{
-    Checkbox, Choice, ChoiceEntry, Citation, EngineerInput, NameValue, NumberEntry, TextEntry, read_plain, read_with, InfoTable, EngineerOutput, Field, InputUse, NumberField,
+    CellKind, CellValue, Checkbox, InputTable, TableCell, TableColumn, TableEdit, TableRow, Choice, ChoiceEntry, Citation, EngineerInput, NameValue, NumberEntry, TextEntry, read_plain, read_with, InfoTable, EngineerOutput, Field, InputUse, NumberField,
     ProjectSelect, TextArea, TextInput, UsageButton, UsagePanel, UseCheck, UseNode, UseStep,
     UsedByPanel, read_number,
 };
