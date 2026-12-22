@@ -16,9 +16,9 @@ How to use it:
 * Priority: **P1** blocks a planned SES phase or risks data; **P2** removes
   SES code or a footgun; **P3** speed or polish.
 
-Versions in use: infinite-db `=0.6.0`, infinite-db-reader `=0.2.0` (feature
+Versions in use: infinite-db `=0.6.1`, infinite-db-reader `=0.2.0` (feature
 `higraph`; used only inside `ses-graph`, for `Graph::higraph`, since
-2026-12-05). Moved from 0.5.1 / 0.1.1 on 2026-12-21; 0.5.2 and 0.1.2 were
+2026-12-05). Moved from 0.5.1 / 0.1.1 on 2026-12-21 and to 0.6.1 on 2026-12-22; 0.5.2 and 0.1.2 were
 never published and ship inside these.
 
 ## Summary
@@ -49,9 +49,9 @@ never published and ship inside these.
 | F-11 | core | One sync per commit, and one buffered write per claim batch | `apply` drops from about 7 fsyncs to 1 or 2; on Windows 34 ms to an estimated 5 to 10 ms | P1 | 0.6.0, used: put 1.66 to 0.19 ms |
 | F-12 | core | `incident` filtered by kind | `edges_at(node, Some(kind))` on a hub reads only that kind | P2 | 0.6.0, used: 1 of 4 kinds on 2,300 edges 2.8 to 1.0 ms cold, 0.28 ms warm |
 | F-13 | core | `live_ids` and `find_by_tag` that cost the scope, not the ledger | `list` of a small space stays µs as drafting and the code library grow | P1 | 0.6.0: list 1 of 8,000 claims 1.6 ms to 1 µs |
-| F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | open |
-| F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | open (0.6.0 has `FeedStream::remaining`, no cursor) |
-| F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint: 1 ms on Linux, 8.5 ms on Windows | P1 | open |
+| F-14 | core | Per-scope commit watermark (the cut of the last commit that touched a scope) | SES's in-memory space stamps become engine reads that survive a restart and see every writer | P3 | 0.6.1 (`last_commit`), not used: it is per claim scope, and a relationship lives in scope 1000, not in its ends' spaces, so a link change among library nodes would not move the library's stamp |
+| F-15 | core | `FeedStream::cursor()` (the version vector the stream has reached) and a way to bound a catch-up | SES's ledger change feed stops rebuilding the cursor claim by claim and can page a long catch-up instead of resetting | P3 | 0.6.1, used: the feed answers 20,000 claims a page and reads on (`a_long_catch_up_comes_in_pages_not_a_reset`) |
+| F-16 | core | A sealed cut that does not checkpoint, or a cheap "cut now" | `pinned()` (every consistent page) stops costing a checkpoint: 1 ms on Linux, 8.5 ms on Windows | P1 | 0.6.1: cut under 1 µs again, higraph 2.8 to 1.0 ms |
 | F-17 | core | Keep every `commits.bin` record after the WAL that wrote it is retired | `as_of` / criteria history keep working; SES can drop the stamp-ceiling fallback | P1 | open |
 
 ## Core (infinite-db)
@@ -546,6 +546,13 @@ SES works better because: the lens hands the reader SES's claims as stored,
 and a profile alone says what each relationship means.
 
 ## Measurements
+
+Same container, 2026-12-22, infinite-db `=0.6.1` (reader `=0.2.0`):
+pinned(): take a cut under 1 µs (0.98 ms on 0.6.0, F-16); higraph 51 nodes
+among 2,600 links 1.04 ms (2.84 ms); commits_after 3 µs; put one node
+0.40 ms and 5,000 puts in one command 36 ms. The put rows ran about twice
+0.6.0's numbers on this shared container the same day and need a rerun on
+a quiet machine (Windows) before reading anything into them.
 
 Same machine, 2026-12-21, 4-core cloud container (Linux), crates.io
 `=0.6.0` and reader `=0.2.0` against `=0.5.1` / `=0.1.1` (main at 6d3990a):
