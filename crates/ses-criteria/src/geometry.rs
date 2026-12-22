@@ -533,7 +533,7 @@ pub fn plan_view(g: &BuildingGeometry) -> View {
     if !steps(g).is_empty() {
         warnings.push("Heavy lines are roof steps (drift and sliding snow locations).".into());
     }
-    View { id: "plan".into(), title: "Plan".into(), sketch: Sketch { items, warnings } }
+    View { id: "plan".into(), title: "Plan".into(), sketch: Sketch { items, warnings, ..Default::default() } }
 }
 
 /// Elevation looking north (`Axis::X` across the page) or looking west
@@ -640,7 +640,7 @@ pub fn elevation_view(g: &BuildingGeometry, across: Axis) -> View {
         Axis::X => ("elev-south", "South elevation"),
         Axis::Y => ("elev-east", "East elevation"),
     };
-    View { id: id.into(), title: title.into(), sketch: Sketch { items, warnings: vec!["Blocks behind one another are drawn as overlapping outlines.".into()] } }
+    View { id: id.into(), title: title.into(), sketch: Sketch { items, warnings: vec!["Blocks behind one another are drawn as overlapping outlines.".into()], ..Default::default() } }
 }
 
 fn across_id(a: Axis) -> &'static str {
@@ -678,7 +678,7 @@ pub fn step_view(g: &BuildingGeometry, s: &Step) -> Option<View> {
     Some(View {
         id: format!("step-{}", s.id),
         title: format!("Step {} over {} ({} side, {} ft long)", u.name, l.name, s.side.label(), fmt(s.length)),
-        sketch: Sketch { items, warnings: vec!["Section through the step; roofs shown flat at their edge heights.".into()] },
+        sketch: Sketch { items, warnings: vec!["Section through the step; roofs shown flat at their edge heights.".into()], ..Default::default() },
     })
 }
 

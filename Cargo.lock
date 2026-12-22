@@ -5517,6 +5517,7 @@ dependencies = [
  "dioxus",
  "serde_json",
  "ses-calc",
+ "ses-figure",
  "ses-formula",
  "ses-report",
  "ses-ui",
@@ -5633,6 +5634,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ses-figure"
+version = "0.1.0"
+dependencies = [
+ "ses-calc",
+]
+
+[[package]]
 name = "ses-formula"
 version = "0.1.0"
 
@@ -5743,6 +5751,7 @@ dependencies = [
  "ses-book",
  "ses-calc",
  "ses-calcs",
+ "ses-figure",
 ]
 
 [[package]]

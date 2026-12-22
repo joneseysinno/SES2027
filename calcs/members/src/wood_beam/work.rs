@@ -192,7 +192,7 @@ pub fn work_of(i: &WoodBeamInput, r: &WoodBeamResult) -> Work {
     for b in &r.bearings {
         key.push((format!("End {} bears on", b.end), b.on.clone()));
     }
-    Work { steps, figures: figs, key }
+    Work { steps, figures: figs, key, ..Default::default() }
 }
 
 fn short(case: &str) -> &str {
@@ -235,7 +235,7 @@ fn stability(i: &WoodBeamInput, r: &WoodBeamResult) -> View {
         items.push(note("le", [l / 2.0, -0.08 * s], format!("ℓe = {:.1} in, RB = {:.2}, FbE = {} psi", f.le_in, f.rb, n0(f.fbe)), ts, Anchor::Middle));
     }
     items.push(note("plan", [0.0, -0.16 * s], "Plan of the compression edge", ts, Anchor::Start));
-    view("stability", "Beam stability: the compression edge and its bracing", Sketch { items, warnings: Vec::new() })
+    view("stability", "Beam stability: the compression edge and its bracing", Sketch { items, warnings: Vec::new(), ..Default::default() })
 }
 
 /// The shear of the shear check's combination with the loads within d of
@@ -266,7 +266,7 @@ fn shear_picture(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> View 
     }
     items.push(Item::Dim { id: "a".into(), a: [0.0, -1.15 * dh], b: [a.min(l), -1.15 * dh], offset: -0.12 * s, text: format!("to the face + d = {:.2} ft", a), input: None });
     items.push(note("v", [l / 2.0, 1.35 * dh], format!("V = {} lb with the ends left out ({}); outline: V with every load", n0(c.v_design), c.name), ts, Anchor::Middle));
-    view(format!("shear-{}", c.name), format!("Shear, {}: loads within d of the support face left out (NDS 3.4.3.1)", c.name), Sketch { items, warnings: Vec::new() })
+    view(format!("shear-{}", c.name), format!("Shear, {}: loads within d of the support face left out (NDS 3.4.3.1)", c.name), Sketch { items, warnings: Vec::new(), ..Default::default() })
 }
 
 /// One end of the beam on its support: the bearing provided, the length
@@ -299,16 +299,10 @@ fn bearing_picture(i: &WoodBeamInput, r: &WoodBeamResult, e: usize, b: &ses_wood
     items.push(note("r-t", [lb + 0.5 * ts, -sh - 0.6 * d], format!("R = {} lb ({})", n0(b.reaction), b.combo), ts, Anchor::Start));
     let what = if b.jacks > 0 { format!("{} ({} needed)", b.on, b.jacks) } else { b.on.clone() };
     items.push(note("what", [lb + 0.5 * ts, -0.5 * sh], what, ts, Anchor::Start));
-    items.push(Item::Key {
-        id: "bearing".into(),
-        head: vec!["".into(), "Fc⊥′, psi".into()],
-        rows: vec![
-            vec!["Beam".into(), n0(b.fc_perp_beam)],
-            vec!["Support".into(), n0(b.fc_perp_support)],
-            vec!["Governs (softer)".into(), n0(b.fc_perp)],
-        ],
-    });
-    view(format!("bearing-{}", b.end), format!("Bearing at end {}: ℓb needed = R / (Fc⊥′ · b)", b.end), Sketch { items, warnings: Vec::new() })
+    items.push(note("fc-beam", [(lb + len) / 2.0, 0.5 * d], format!("beam Fc⊥′ = {} psi", n0(b.fc_perp_beam)), ts, Anchor::Middle));
+    items.push(note("fc-support", [lb + 0.5 * ts, -0.75 * sh], format!("support Fc⊥′ = {} psi", n0(b.fc_perp_support)), ts, Anchor::Start));
+    let warnings = vec![format!("The softer governs: Fc⊥′ = {} psi.", n0(b.fc_perp))];
+    view(format!("bearing-{}", b.end), format!("Bearing at end {}: ℓb needed = R / (Fc⊥′ · b)", b.end), Sketch { items, warnings, ..Default::default() })
 }
 
 #[cfg(test)]

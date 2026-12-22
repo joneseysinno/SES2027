@@ -6,6 +6,10 @@ use std::fmt::Write;
 use std::path::Path;
 
 use serde_json::Value;
+use ses_calc::Outcome;
+use ses_calc::sketch::View;
+use ses_figure::check::{Faults, faults};
+use ses_figure::{Page, layout};
 use ses_report::svg::view_html;
 
 #[test]
@@ -55,5 +59,65 @@ fn every_golden_input_draws_its_pictures() {
         std::fs::write(out, &page).unwrap();
     }
     eprintln!("{drawn} pictures drawn");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Every picture of every golden input, the inputs' and the steps'.
+fn all_pictures() -> Vec<(String, View)> {
+    let reg = ses_calcs::registry();
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ses-calcs/goldens");
+    let mut out: Vec<(String, View)> = Vec::new();
+    let mut files: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .flat_map(|d| std::fs::read_dir(d.unwrap().path()).unwrap().map(|f| f.unwrap().path()))
+        .collect();
+    files.sort();
+    for f in files {
+        let g: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
+        let Some(m) = g["method"].as_str().and_then(|id| reg.get(id)) else { continue };
+        let name = format!("{}/{}", m.id(), f.file_stem().unwrap().to_string_lossy());
+        out.extend(m.views(&g["input"]).into_iter().map(|v| (name.clone(), v)));
+        if let Ok(o) = serde_json::from_value::<Outcome>(g["outcome"].clone()) {
+            out.extend(m.work(&g["input"], &o).figures.into_iter().map(|s| (name.clone(), s.view)));
+        }
+    }
+    out
+}
+
+/// What a drafter would mark up, at a narrow pod, a pod and a printed page.
+/// The limits only go down: lower one when a change does better, and fix the
+/// picture rather than raise it. `SES_FAULTS=1` lists what is left.
+#[test]
+fn pictures_read_at_every_width() {
+    const LIMITS: [(&str, Page, Faults); 3] = [
+        ("narrow", screen(360.0), Faults { smallest: 11.0, overlaps: 0, crossed: 65, cut_off: 0 }),
+        ("pod", screen(560.0), Faults { smallest: 11.0, overlaps: 0, crossed: 44, cut_off: 0 }),
+        ("print", Page { width: 690.0, height: 335.0, hold: None, to_scale: true }, Faults { smallest: 11.0, overlaps: 0, crossed: 63, cut_off: 0 }),
+    ];
+    const fn screen(width: f64) -> Page {
+        Page { width, height: 400.0, hold: None, to_scale: false }
+    }
+    let list = std::env::var("SES_FAULTS").is_ok();
+    let pictures = all_pictures();
+    assert!(pictures.len() > 600, "{}", pictures.len());
+    let mut bad = Vec::new();
+    for (name, page, limit) in LIMITS {
+        let mut sum = Faults { smallest: f64::INFINITY, ..Default::default() };
+        for (from, v) in &pictures {
+            let Some(d) = layout(&v.sketch, &page) else { continue };
+            let f = faults(&d, page.width);
+            if list && f.overlaps + f.crossed + f.cut_off > 0 {
+                eprintln!("{name}: {from} {}: {f:?}", v.id);
+            }
+            sum.smallest = sum.smallest.min(f.smallest);
+            sum.overlaps += f.overlaps;
+            sum.crossed += f.crossed;
+            sum.cut_off += f.cut_off;
+        }
+        eprintln!("{name}: {sum:?}");
+        if sum.smallest < limit.smallest || sum.overlaps > limit.overlaps || sum.crossed > limit.crossed || sum.cut_off > limit.cut_off {
+            bad.push(format!("{name}: {sum:?}, limit {limit:?}"));
+        }
+    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

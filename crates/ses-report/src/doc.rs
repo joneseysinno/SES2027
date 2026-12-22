@@ -260,6 +260,11 @@ impl Report {
             self.h.push_str(r#"<div class="detail">"#);
             self.h.push_str(&step_html(k, s));
             let n = s.number(k);
+            for t in work.tables.iter().filter(|t| t.steps.contains(&n)) {
+                let _ = write!(self.h, r#"<p class="figcap">{}</p>"#, esc(&t.title));
+                let head: Vec<&str> = t.head.iter().map(String::as_str).collect();
+                self.table(&head, &t.rows, None);
+            }
             let mut seen = Vec::new();
             for v in work.figures_for(&n) {
                 let key = format!("{}\u{1}{}", v.id, v.title);

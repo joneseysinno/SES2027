@@ -1,6 +1,7 @@
 # 0087 Free bodies are data, drawn one way on every sheet
 
-Status: Proposed 2026-12-16
+Status: Proposed 2026-12-16. The tags and key table are superseded by
+[ADR 0124](0124-pictures-laid-out-for-their-size.md): values go on the drawing.
 
 Context: aj (2026-12-16): "the detailed result page needs to show free body
 diagrams for every calculation. a picture is worth a thousand words. we need

@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
-use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 use ses_concrete::column::{ConcreteColumnInput, ConcreteColumnResult, Interaction, Shape, check_column};
 
@@ -126,7 +126,7 @@ fn trim(x: f64) -> String {
 /// The section: concrete, the tie or spiral line, every bar, b and h.
 pub fn section_view(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()], ..Default::default() };
     };
     let s = &r.section;
     let mut items = Vec::new();
@@ -165,7 +165,7 @@ pub fn section_view(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -
         ts * 0.8,
         Anchor::Middle,
     ));
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], unit: Unit::Inches, ..Default::default() }
 }
 
 /// The column with its end moments (as curved arrows' tags), the buckled
@@ -206,7 +206,7 @@ pub fn elevation(i: &ConcreteColumnInput, r: Option<&ConcreteColumnResult>) -> S
         }
     }
     items.push(note("curv", [0.0, -0.14 * h], if i.double_curvature { "double curvature".into() } else { "single curvature".into() }, ts, Anchor::Middle));
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 fn diagram(items: &mut Vec<Item>, d: &Interaction, sx: &dyn Fn(f64) -> f64, sy: &dyn Fn(f64) -> f64, nominal: bool) {
@@ -227,7 +227,7 @@ fn diagram(items: &mut Vec<Item>, d: &Interaction, sx: &dyn Fn(f64) -> f64, sy: 
 /// governs is drawn.
 pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the diagram.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the diagram.".into()], ..Default::default() };
     };
     let d = &r.strong;
     let m_max = d.points.iter().map(|p| p.mn).fold(0.0, f64::max).max(1.0);
@@ -249,7 +249,7 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
     items.push(Item::Region { id: "balanced".into(), points: circle(sx(bm), sy(bp), 0.1, 8), fill: Fill::Concrete });
     items.push(note("balanced-t", [sx(bm) + 0.2, sy(bp)], format!("balanced {bp:.0} kips, {bm:.0} kip·ft"), ts, Anchor::Start));
     items.push(note("cap", [sx(0.0) + 0.1, sy(d.phi_pn_max_kip) + 0.15], format!("φPn,max {:.0} kips", d.phi_pn_max_kip), ts, Anchor::Start));
-    let mut rows = Vec::new();
+    let mut tips = std::collections::BTreeMap::new();
     for (k, c) in r.combos.iter().enumerate() {
         if !c.mc.is_finite() {
             continue;
@@ -257,14 +257,10 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
         let at = [sx(c.mc), sy(c.pu)];
         let gov = c.name == r.governing;
         items.push(Item::Region { id: format!("pt-{k}"), points: circle(at[0], at[1], if gov { 0.13 } else { 0.08 }, 8), fill: if gov { Fill::Opening } else { Fill::Structure } });
-        items.push(note(&format!("pt-{k}-t"), [at[0] + 0.15, at[1] - 0.1], format!("{}", k + 1), ts * 0.8, Anchor::Start));
-        rows.push(vec![
-            format!("{}", k + 1),
-            c.name.clone(),
-            format!("{:.1}", c.pu),
-            format!("{:.1}", c.mc),
-            format!("{:.0}%", c.ratio.max(c.ratio_weak) * 100.0),
-        ]);
+        if gov {
+            items.push(note("gov", [at[0] + 0.25, at[1] - 0.1], format!("{}: {:.1} kips, {:.1} kip·ft", c.name, c.pu, c.mc), ts, Anchor::Start));
+        }
+        tips.insert(format!("pt-{k}"), format!("{}: Pu {:.1} kips, Mc {:.1} kip·ft, {:.0}%", c.name, c.pu, c.mc, c.ratio.max(c.ratio_weak) * 100.0));
     }
     let step = nice_step(m_top / 4.0);
     let mut m = 0.0;
@@ -283,12 +279,7 @@ pub fn interaction_view(r: Option<&ConcreteColumnResult>) -> Sketch {
     }
     items.push(note("xlabel", [wd / 2.0, sy(p_bot) - 0.8], "M, kip·ft (dashed: nominal Mn, Pn; solid: φ)".into(), ts, Anchor::Middle));
     items.push(note("ylabel", [0.0, sy(p_top) + 0.3], "P, kips".into(), ts, Anchor::Start));
-    items.push(Item::Key {
-        id: "points".into(),
-        head: vec!["#".into(), "Combination".into(), "Pu, kips".into(), "Mc, kip·ft".into(), "D/C".into()],
-        rows,
-    });
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], tips, ..Default::default() }
 }
 
 #[cfg(test)]

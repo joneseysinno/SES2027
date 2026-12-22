@@ -224,7 +224,7 @@ pub fn FloorFramingPanel(
             }
             Pod { collapsible: true, stack: true, title: "Framing plan",
                 Wide {
-                    SketchView { sketch: framing_plan(&f, &OFFICE).sketch, on_pick: move |_: String| {} }
+                    SketchView { sketch: framing_plan(&f, &OFFICE).sketch }
                 }
                 p { class: "pe-legend", "Dashed: joists (office standard). Solid: rims, blocking and built-up members. Shaded: beams." }
             }
@@ -410,7 +410,7 @@ fn plan_sketch(v: &PlanView) -> Sketch {
     }
     Sketch {
         items,
-        warnings: vec![],
+        warnings: vec![], ..Default::default()
     }
 }
 
@@ -504,7 +504,7 @@ fn PlanReader(save: ProjectCriteriaSave, generation: Signal<u64>, part: String) 
             }
             if let Some((_, v)) = chosen.clone() {
                 Wide {
-                    SketchView { sketch: plan_sketch(&v), on_pick: move |_: String| {} }
+                    SketchView { sketch: plan_sketch(&v) }
                 }
                 p { class: "pe-legend",
                     "{v.exterior().count()} exterior walls, {v.interior().count()} interior walls, {v.stairs.len()} stair(s), read at {v.scale_text}. "

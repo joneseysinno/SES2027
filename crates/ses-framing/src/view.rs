@@ -112,7 +112,7 @@ pub fn framing_plan(f: &Framing, spec: &DrawingSpec) -> View {
     items.push(Item::Dim { id: "length".into(), a: [o.x + o.length, o.y], b: [o.x, o.y], offset: 3.0, text: fmt_ft(o.length), input: None });
     items.push(Item::Dim { id: "width".into(), a: [o.x, o.y], b: [o.x, o.y + o.width], offset: 1.5, text: fmt_ft(o.width), input: None });
     let warnings = f.findings.iter().filter(|x| x.level == Level::Problem).map(|x| x.text.clone()).collect();
-    View { id: "framing".into(), title: format!("{} framing plan", f.mark), sketch: Sketch { items, warnings } }
+    View { id: "framing".into(), title: format!("{} framing plan", f.mark), sketch: Sketch { items, warnings, ..Default::default() } }
 }
 
 #[cfg(test)]

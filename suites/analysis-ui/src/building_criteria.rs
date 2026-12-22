@@ -268,7 +268,7 @@ pub fn BuildingCriteriaWorkbench() -> Element {
                             for v in views.iter() {
                                 figure { key: "{v.id}",
                                     figcaption { "{v.title}" }
-                                    SketchView { sketch: v.sketch.clone(), on_pick: move |_| {} }
+                                    SketchView { sketch: v.sketch.clone() }
                                 }
                             }
                         }

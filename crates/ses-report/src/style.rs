@@ -46,20 +46,18 @@ table.kv .fx{font-size:90%;color:#555;font-style:italic}
 .check.bad{color:#a11818}
 .note{font-size:10px;color:#333;margin-top:4px}
 .fig{break-inside:avoid;margin:6px 0}
-.fig svg{width:100%;max-width:7.2in;height:auto;max-height:3.6in;display:block;margin:0 auto;border:1px solid #bbb}
+.fig svg{max-width:100%;height:auto;display:block;margin:0 auto;border:1px solid #bbb}
 .fig figcaption,.fig .cap{font-size:9.5px;color:#444;text-align:center;margin-top:2px}
-.fig table.key{width:auto;margin:3px auto 0;font-size:9.5px}
 .figs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .lead{break-inside:avoid;margin-top:8px}
 .after-lead{break-before:page}
-.lead svg{width:100%;height:auto;border:1px solid #999}
+.lead svg{max-width:100%;height:auto;border:1px solid #999}
 .sources{font-size:10px}
 h2.tight{margin-top:10px}
 .pb{break-before:page}
 @media screen{body{background:#e9e9e9}.page{background:#fff;margin:12px auto;box-shadow:0 1px 4px rgba(0,0,0,.2);padding:.5in .55in}}
 .detail{border-left:3px solid #ccd;padding-left:8px;margin:10px 0}
 .figcap{font-size:10.5px;font-weight:600;margin:6px 0 2px;break-after:avoid}
-.summary .fig svg{max-height:3.4in}
 "#;
 
 /// The audit textbook's own pieces: topics, tick boxes, derivation lines.

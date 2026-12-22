@@ -5,7 +5,7 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
-use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Anchor, Fill, Item, LoadKind as Load, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 
 use crate::inputs::{Inputs, LateralMode, LoadPlace, SeismicMethod, WallType};
@@ -844,14 +844,14 @@ pub fn sketch(i: &Inputs) -> Sketch {
 /// forces of a cantilever, and the stem bars.
 pub fn views(i: &Inputs) -> Vec<View> {
     let mut v = vec![
-        View { id: "section".into(), title: "Section (click a dimension to edit it)".into(), sketch: sketch(i) },
+        View { id: "section".into(), title: "Section (click a dimension to edit it)".into(), sketch: sketch(i).in_units(Unit::Feet).tinted("wind", Load::Wind) },
         View { id: "supports".into(), title: "How the stem is held".into(), sketch: supports(i) },
-        View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i) },
-        View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i) },
+        View { id: "pressure".into(), title: "Static earth pressure on the retained height".into(), sketch: pressure(i).tinted("triangle", Load::Earth) },
+        View { id: "seismic".into(), title: "Seismic earth pressure added to the static".into(), sketch: seismic(i).tinted("triangle", Load::Earth).tinted("increment", Load::Seismic).tinted("kh", Load::Seismic) },
         View { id: "bars".into(), title: "Stem bars (plan of a 1 ft strip)".into(), sketch: stem_bars(i) },
     ];
     if i.kind == WallType::Cantilever {
-        v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i) });
+        v.push(View { id: "stability".into(), title: "Forces for overturning and sliding".into(), sketch: stability(i).tinted("pa", Load::Earth).tinted("passive", Load::Reaction).tinted("friction", Load::Reaction).tinted("wind", Load::Wind) });
     }
     v
 }
@@ -886,7 +886,7 @@ fn supports(i: &Inputs) -> Sketch {
         }
     }
     items.push(Item::Dim { id: "H".into(), a: [0.0, 0.0], b: [0.0, h], offset: 0.35 * h, text: format!("H = {}", ft_in(h)), input: Some("/wall/height".into()) });
-    Sketch { items, warnings: Vec::new() }
+    Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
 /// The coefficient the soil inputs give, and the triangle it makes.
@@ -921,7 +921,7 @@ fn pressure(i: &Inputs) -> Sketch {
         items.push(note(&format!("k{n}"), [0.0, -0.1 * h - n as f64 * 1.6 * ts], t, ts, Anchor::Start));
     }
     items.push(note("qa", [0.0, -0.1 * h - 2.0 * 1.6 * ts], format!("Allowable bearing {:.0} psf", i.soil.q_allow), ts, Anchor::Start));
-    Sketch { items, warnings: Vec::new() }
+    Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
 /// The added seismic pressure by method: an inverted triangle (Seed–Whitman,
@@ -958,7 +958,7 @@ fn seismic(i: &Inputs) -> Sketch {
     if i.soil.inertia {
         items.push(note("inertia", [0.0, -0.1 * h - 1.6 * ts], "plus the wall's own inertia".into(), ts, Anchor::Start));
     }
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// A cantilever's footing with the forces that tip and slide it.
@@ -1002,7 +1002,7 @@ fn stem_bars(i: &Inputs) -> Sketch {
     if i.wall.thickness <= 0.0 {
         warnings.push("Enter a stem thickness.".into());
     }
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// Draw from stored JSON; unreadable input draws nothing.

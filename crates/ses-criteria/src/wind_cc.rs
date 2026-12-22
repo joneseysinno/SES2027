@@ -99,7 +99,6 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
     let parts = structure(c);
     let framing = c.building_criteria.pick(crate::definitions::library(), "roof_framing").map(str::to_string);
     let mut view_items = crate::geometry::plan_view(&c.building).sketch.items;
-    let mut key_rows = Vec::new();
     for b in &c.building.blocks {
         let k = |f: &str| format!("wind_cc/{}/{f}", b.id);
         let h = wind_height(b);
@@ -169,12 +168,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         if h <= 60.0 {
             for g in &wall_groups {
                 for (zone, label, sym) in [("4p", "zones 4 and 5, inward", "GCp4p"), ("4n", "zone 4 (field), outward", "GCp4n"), ("5n", "zone 5 (corners, width a), outward", "GCp5n")] {
-                    let p = pressure(g, zone, label, sym, "Fig. 30.3-1", &walls, &walls_label, &mut lines);
-                    if g.key == "wall_cladding" {
-                        if let Some(p) = p {
-                            key_rows.push(vec![b.name.clone(), format!("wall {label}"), format!("{} psf", fmt(p))]);
-                        }
-                    }
+                    pressure(g, zone, label, sym, "Fig. 30.3-1", &walls, &walls_label, &mut lines);
                 }
             }
             if theta <= 7.0 {
@@ -186,12 +180,7 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
                         ("2", "zone 2 (edges), uplift", "GCp2n"),
                         ("3", "zone 3 (corners), uplift", "GCp3n"),
                     ] {
-                        let p = pressure(g, zone, label, sym, "Fig. 30.3-2A", &roof, &roof_label, &mut lines);
-                        if g.key == "roof_cladding" {
-                            if let Some(p) = p {
-                                key_rows.push(vec![b.name.clone(), format!("roof {label}"), format!("{} psf", fmt(p))]);
-                            }
-                        }
+                        pressure(g, zone, label, sym, "Fig. 30.3-2A", &roof, &roof_label, &mut lines);
                     }
                 }
             } else {
@@ -215,12 +204,11 @@ pub fn wind_cc(c: &DesignCriteria, frame: &Frame) -> WindCcSheet {
         out.pods.push(SheetPod { id: format!("cc-{}", b.id), title: format!("{}: components and cladding", b.name), lines, notes });
         corner_zones(&mut view_items, b, a);
     }
-    if !key_rows.is_empty() || out.pods.len() > 1 {
-        view_items.push(Item::Key { id: "cc-key".into(), head: vec!["Block".into(), "Cladding zone".into(), "p".into()], rows: key_rows });
+    if out.pods.len() > 1 {
         out.views.push(View {
             id: "cc-zones".into(),
             title: "Wall corner zones (zone 5, width a), plan".into(),
-            sketch: Sketch { items: view_items, warnings: vec![] },
+            sketch: Sketch { items: view_items, warnings: vec![], ..Default::default() },
         });
     }
     out

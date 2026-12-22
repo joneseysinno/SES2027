@@ -193,8 +193,12 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
  [ADR 0078](docs/decisions/0078-three-result-levels.md).
  **Draw forces with `ses_calc::fbd::FreeBody`** (nodes, members, actions;
  `hold`/`fix`/`cut` add the reactions), never hand-placed arrows: one look on
- every sheet, forces to scale, numbers in the key, N/V/M diagrams, and every
+ every sheet, forces to scale with their values on them, N/V/M diagrams, every
  balanced body must close ([ADR 0087](docs/decisions/0087-free-bodies-as-data.md)).
+ **Numbers go on the drawing**, a load's tag on its input row, and no table
+ under a picture (aj, 2026-12-22). `ses-figure` lays every picture out; when
+ `ses-report/tests/pictures.rs` fails, fix the picture, never raise its limit
+ ([ADR 0124](docs/decisions/0124-pictures-laid-out-for-their-size.md)).
 
 ## Before you finish
 

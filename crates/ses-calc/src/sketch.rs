@@ -5,15 +5,144 @@
 //! links stay live: an item that shows an input names its path, so a
 //! screen can focus the field when the item is clicked and highlight the
 //! item when the field is focused.
+//!
+//! Numbers go on the drawing, in the item's own text. There is no table
+//! under a picture; how it is laid out is `ses-figure`'s work (ADR 0124).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct Sketch {
+    #[serde(deserialize_with = "items_still_drawn")]
     pub items: Vec<Item>,
     /// Short notes drawn under the picture ("Not to scale: toe is negative").
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// What one model unit is on the real thing. A printed picture of a real
+    /// thing uses a standard scale; a chart or an exaggerated shape has none.
+    #[serde(default, skip_serializing_if = "Unit::is_none")]
+    pub unit: Unit,
+    /// Item id to the kind of load it draws, for its color.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub loads: BTreeMap<String, LoadKind>,
+    /// Item id to what it says when pointed at.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tips: BTreeMap<String, String>,
+    /// Values to read off along the picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub probe: Option<Probe>,
+}
+
+/// Results saved before ADR 0124 hold a table under some pictures (`key`).
+/// It is not drawn any more; the rest of the picture still opens.
+fn items_still_drawn<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<Item>, D::Error> {
+    Vec::<serde_json::Value>::deserialize(d)?
+        .into_iter()
+        .filter(|v| v["type"] != "key")
+        .map(|v| serde_json::from_value(v).map_err(serde::de::Error::custom))
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Unit {
+    /// Not to scale: a chart, a model, an exaggerated shape.
+    #[default]
+    None,
+    Feet,
+    Inches,
+}
+
+impl Unit {
+    pub fn is_none(&self) -> bool {
+        *self == Unit::None
+    }
+}
+
+/// The kinds of load a picture colors. The combination letter always goes
+/// with the color, in the item's own text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LoadKind {
+    Dead,
+    Live,
+    RoofLive,
+    Snow,
+    Wind,
+    Seismic,
+    Earth,
+    /// More than one kind, or a factored combination.
+    Combined,
+    Reaction,
+}
+
+impl LoadKind {
+    pub const ALL: [LoadKind; 9] = [
+        LoadKind::Dead,
+        LoadKind::Live,
+        LoadKind::RoofLive,
+        LoadKind::Snow,
+        LoadKind::Wind,
+        LoadKind::Seismic,
+        LoadKind::Earth,
+        LoadKind::Combined,
+        LoadKind::Reaction,
+    ];
+
+    /// The one kind in amounts given in D, L, S, Lr, W, E order, or
+    /// [`Combined`](LoadKind::Combined) when there are several.
+    pub fn of_cases(w: &[f64]) -> Option<LoadKind> {
+        const ORDER: [LoadKind; 6] = [LoadKind::Dead, LoadKind::Live, LoadKind::Snow, LoadKind::RoofLive, LoadKind::Wind, LoadKind::Seismic];
+        let mut on = w.iter().zip(ORDER).filter(|(v, _)| v.abs() > 1e-9).map(|(_, k)| k);
+        let first = on.next()?;
+        Some(if on.next().is_some() { LoadKind::Combined } else { first })
+    }
+}
+
+/// Values along the picture (V, M and deflection along a beam), read where
+/// the pointer is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Probe {
+    /// Read up the picture instead of along it.
+    #[serde(default)]
+    pub up: bool,
+    /// Model coordinates of the readings, increasing.
+    pub at: Vec<f64>,
+    /// What the distance is called, and its unit ("x", "ft").
+    pub name: String,
+    pub unit: String,
+    pub series: Vec<Series>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Series {
+    pub name: String,
+    pub unit: String,
+    /// One value for each of [`Probe::at`].
+    pub values: Vec<f64>,
+}
+
+impl Probe {
+    /// The reading at `x`, straight between the two nearest: the distance
+    /// from the first reading, then each series.
+    pub fn read(&self, x: f64) -> Option<(f64, Vec<(String, f64, String)>)> {
+        let (first, last) = (*self.at.first()?, *self.at.last()?);
+        let x = x.clamp(first, last);
+        let k = self.at.partition_point(|a| *a < x).clamp(1, self.at.len().max(2) - 1);
+        let (a, b) = (*self.at.get(k - 1)?, *self.at.get(k)?);
+        let t = if b > a { (x - a) / (b - a) } else { 0.0 };
+        let vals = self
+            .series
+            .iter()
+            .filter_map(|s| {
+                let (p, q) = (*s.values.get(k - 1)?, *s.values.get(k)?);
+                Some((s.name.clone(), p + (q - p) * t, s.unit.clone()))
+            })
+            .collect();
+        Some((x - first, vals))
+    }
 }
 
 /// One named picture of a set (plan, an elevation, a section at a step).
@@ -66,13 +195,6 @@ pub enum Item {
         #[serde(default)]
         anchor: Anchor,
     },
-    /// A key table drawn under the picture, not in it: short tags on the
-    /// drawing (P1, L1) point to a row here, so numbers never crowd the lines.
-    Key {
-        id: String,
-        head: Vec<String>,
-        rows: Vec<Vec<String>>,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -96,8 +218,7 @@ impl Item {
             | Item::Dim { id, .. }
             | Item::Arrow { id, .. }
             | Item::Label { id, .. }
-            | Item::Note { id, .. }
-            | Item::Key { id, .. } => Some(id),
+            | Item::Note { id, .. } => Some(id),
             Item::Line { .. } => None,
         }
     }
@@ -127,7 +248,6 @@ impl Item {
             }
             Item::Arrow { at, dir, .. } => vec![*at, [at[0] - dir[0], at[1] - dir[1]]],
             Item::Label { at, .. } => vec![*at],
-            Item::Key { .. } => Vec::new(),
             Item::Note {
                 at,
                 text,
@@ -182,65 +302,7 @@ pub enum Stroke {
     Tie,
 }
 
-/// How a sketch is laid on the page: the SVG view box and the sizes of
-/// text, lines and arrow heads in model units. Every renderer (screen,
-/// report) uses this, so a picture reads the same everywhere and its text
-/// stays small and even however large the structure is.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Frame {
-    /// `x y w h` of the SVG view box (SVG y is down: `y = -model y`).
-    pub view: [f64; 4],
-    /// Text height.
-    pub fs: f64,
-    /// Hairline stroke width.
-    pub sw: f64,
-    /// Dimension tick half-length.
-    pub tick: f64,
-    /// Arrow head length.
-    pub head: f64,
-    /// Factor applied to `Note` sizes the method chose.
-    pub note_scale: f64,
-}
-
-impl Frame {
-    /// Widest the picture is drawn, px. Renderers cap the SVG at this width.
-    pub const MAX_W: f64 = 760.0;
-    /// Tallest the picture is drawn, px.
-    pub const MAX_H: f64 = 320.0;
-    /// Text height on the page at full size, px.
-    pub const TEXT_PX: f64 = 10.5;
-
-    /// `w` and `h` of the view box as SVG attribute text.
-    pub fn view_box(&self) -> String {
-        let f = |v: f64| format!("{v:.3}");
-        format!("{} {} {} {}", f(self.view[0]), f(self.view[1]), f(self.view[2]), f(self.view[3]))
-    }
-}
-
 impl Sketch {
-    /// The frame for drawing this sketch, or `None` when it is empty.
-    pub fn frame(&self) -> Option<Frame> {
-        let [x0, y0, x1, y1] = self.bounds()?;
-        let size = (x1 - x0).max(y1 - y0).max(1.0);
-        let pad = size * 0.10;
-        let w = x1 - x0 + 2.0 * pad;
-        let h = y1 - y0 + 2.0 * pad;
-        // Model units per px when drawn as large as allowed.
-        let per_px = (w / Frame::MAX_W).max(h / Frame::MAX_H);
-        let fs = Frame::TEXT_PX * per_px;
-        // What earlier pictures used, so a method's own note sizes shrink
-        // in step with the rest of the text.
-        let old_fs = size * 0.035;
-        Some(Frame {
-            view: [x0 - pad, -y1 - pad, w, h],
-            fs,
-            sw: 1.1 * per_px,
-            tick: 4.0 * per_px,
-            head: 8.0 * per_px,
-            note_scale: (fs / old_fs).min(1.0),
-        })
-    }
-
     /// Bounding box `[min_x, min_y, max_x, max_y]` of every item, or `None`
     /// when empty.
     pub fn bounds(&self) -> Option<[f64; 4]> {
@@ -257,7 +319,37 @@ impl Sketch {
         b
     }
 
+    /// Color every item whose id starts with `prefix` as this kind of load.
+    pub fn tinted(mut self, prefix: &str, kind: LoadKind) -> Self {
+        for id in self.items.iter().filter_map(Item::id).filter(|id| id.starts_with(prefix)) {
+            self.loads.insert(id.to_string(), kind);
+        }
+        self
+    }
+
+    /// Say that this is a real thing drawn in `unit`, so it prints to scale.
+    pub fn in_units(mut self, unit: Unit) -> Self {
+        self.unit = unit;
+        self
+    }
+
     pub fn item_for_input(&self, path: &str) -> Option<&Item> {
         self.items.iter().find(|i| i.input() == Some(path))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_picture_with_the_old_table_still_opens() {
+        let old = serde_json::json!({ "items": [
+            { "type": "line", "a": [0.0, 0.0], "b": [1.0, 0.0], "stroke": "outline" },
+            { "type": "key", "id": "k", "head": ["Tag"], "rows": [["w1"]] },
+        ] });
+        assert_eq!(serde_json::from_value::<Sketch>(old).unwrap().items.len(), 1);
+        let unknown = serde_json::json!({ "items": [{ "type": "nonsense" }] });
+        assert!(serde_json::from_value::<Sketch>(unknown).is_err());
     }
 }

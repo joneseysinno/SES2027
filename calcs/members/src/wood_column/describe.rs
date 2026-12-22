@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
-use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 use ses_wood::beam::products;
 use ses_wood::column::{ColumnKind, Ends, WoodColumnInput, WoodColumnResult, check_column};
@@ -157,10 +157,17 @@ pub fn schema() -> Schema {
 pub fn views(i: &WoodColumnInput) -> Vec<View> {
     let r = check_column(i);
     vec![
-        View { id: "elevation".into(), title: "Column, bracing and loads".into(), sketch: elevation(i, r.as_ref().ok()) },
-        View { id: "section".into(), title: "Section and the axis that buckles".into(), sketch: section(i, r.as_ref().ok()) },
+        View { id: "elevation".into(), title: "Column, bracing and loads".into(), sketch: elevation(i, r.as_ref().ok()).tinted("w", LoadKind::Wind) },
+        View { id: "section".into(), title: "Section and the axis that buckles".into(), sketch: section(i, r.as_ref().ok()).in_units(Unit::Inches) },
         View { id: "capacity".into(), title: "Allowable load against height".into(), sketch: capacity(i, r.as_ref().ok()) },
-        View { id: "loads".into(), title: "Axial load by case".into(), sketch: loads(i, r.as_ref().ok()) },
+        View { id: "loads".into(), title: "Axial load by case".into(), sketch: loads(i, r.as_ref().ok())
+                .tinted("bar-0", LoadKind::Dead)
+                .tinted("bar-1", LoadKind::Live)
+                .tinted("bar-2", LoadKind::Snow)
+                .tinted("bar-3", LoadKind::RoofLive)
+                .tinted("bar-4", LoadKind::Wind)
+                .tinted("bar-5", LoadKind::Seismic),
+        },
     ]
 }
 
@@ -251,13 +258,13 @@ pub fn elevation(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         }
         items.push(note("braced", [0.0, -0.12 * h], format!("weak axis braced every {} ft", trim(i.weak_unbraced_ft)), ts, Anchor::Middle));
     }
-    Sketch { items, warnings: Vec::new() }
+    Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
 
 /// The cross-section, plies drawn, with b and d and the buckling axis.
 pub fn section(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()], ..Default::default() };
     };
     let (b, d) = (r.section.b, r.section.d);
     let plies = if i.kind == ColumnKind::BuiltUp { i.plies.round().max(1.0) as usize } else { 1 };
@@ -289,14 +296,14 @@ pub fn section(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         ts * 0.8,
         Anchor::Middle,
     ));
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 /// P′ (D + L, CD = 1.0) against height for this section, the service load
 /// as a line, and the column as a dot.
 pub fn capacity(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the capacity curve.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the capacity curve.".into()], ..Default::default() };
     };
     let h_max = (i.height_ft * 2.0).max(16.0).min(40.0);
     let pts: Vec<(f64, f64)> = (1..=30)
@@ -342,13 +349,13 @@ pub fn capacity(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         items.push(note(&format!("py{k}"), [-0.15, sy(p)], format!("{p:.0}"), ts, Anchor::End));
     }
     items.push(note("ylabel", [0.0, ht + 0.5], "P′ kips (D + L, CD = 1.0)".into(), ts, Anchor::Start));
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
-/// Axial load by case, and every ASD combination's load and ratio.
-pub fn loads(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
+/// Axial load by case.
+pub fn loads(_i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to list the loads.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to list the loads.".into()], ..Default::default() };
     };
     let pmax = r.by_case.iter().copied().map(f64::abs).fold(0.0, f64::max).max(1.0);
     let mut items = Vec::new();
@@ -364,22 +371,7 @@ pub fn loads(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
             items.push(note(&format!("v-{k}"), [x + 0.5, hgt + 0.15], n0(*v), 0.25, Anchor::Middle));
         }
     }
-    let mut rows = Vec::new();
-    for t in i.areas.iter().chain(&i.axial) {
-        let len = t.height_ft.unwrap_or(0.0);
-        let area = if t.cases.iter().any(|c| c.unit == "psf") { format!("{} × {} ft", trim(t.width_ft), trim(len)) } else { "—".into() };
-        rows.push(vec![if t.label.is_empty() { "load".into() } else { t.label.clone() }, area]);
-    }
-    if !i.loads.loads.is_empty() {
-        rows.push(vec!["From above (flow)".into(), "—".into()]);
-    }
-    items.push(Item::Key { id: "sources".into(), head: vec!["Source".into(), "Area".into()], rows });
-    items.push(Item::Key {
-        id: "combos".into(),
-        head: vec!["Combination".into(), "CD".into(), "P, lb".into(), "Ratio".into()],
-        rows: r.combos.iter().map(|c| vec![c.name.clone(), format!("{:.2}", c.cd), n0(c.p), format!("{:.0}%", c.ratio * 100.0)]).collect(),
-    });
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 fn trim(x: f64) -> String {
