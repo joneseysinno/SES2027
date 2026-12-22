@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 use ses_calc::loads::{LoadList, RowRule};
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
-use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Anchor, Fill, Item, LoadKind, Probe, Series, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 use ses_wood::beam::{BearsOn, ComboCheck, MemberKind, WoodBeamInput, WoodBeamResult, check_beam, entered_loads};
 
@@ -175,17 +175,9 @@ fn factors(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     if let Some(r) = r {
         let f = &r.factors;
         let g = |x: f64| format!("{x:.3}");
-        sk.items.push(Item::Key {
-            id: "factors".into(),
-            head: vec!["Factor".into(), "Fb".into(), "Fv".into(), "Fc⊥".into(), "E, Emin".into()],
-            rows: vec![
-                vec!["CM wet service".into(), g(f.cm_fb), g(f.cm_fv), g(f.cm_fc_perp), g(f.cm_e)],
-                vec!["Ct temperature".into(), g(f.ct), g(f.ct), g(f.ct), g(f.ct)],
-                vec!["Ci incising".into(), g(f.ci_fb), g(f.ci_fb), "1.000".into(), g(f.ci_e)],
-                vec!["CF size / CV volume".into(), g(f.cf * f.cv), "—".into(), "—".into(), "—".into()],
-                vec!["Cr repetitive".into(), g(f.cr), "—".into(), "—".into(), "—".into()],
-            ],
-        });
+        sk.warnings.push(format!("On Fb: CM {} · Ct {} · Ci {} · CF or CV {} · Cr {}", g(f.cm_fb), g(f.ct), g(f.ci_fb), g(f.cf * f.cv), g(f.cr)));
+        sk.warnings.push(format!("On Fv: CM {} · Ct {} · Ci {}", g(f.cm_fv), g(f.ct), g(f.ci_fb)));
+        sk.warnings.push(format!("On Fc⊥: CM {} · Ct {}. On E and Emin: CM {} · Ct {} · Ci {}", g(f.cm_fc_perp), g(f.ct), g(f.cm_e), g(f.ct), g(f.ci_e)));
     }
     sk
 }
@@ -193,7 +185,7 @@ fn factors(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
 /// The total deflected shape, exaggerated, with the two limits.
 fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the deflection.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the deflection.".into()], ..Default::default() };
     };
     let l = r.geometry.span_ft.max(0.5);
     let dfl = &r.deflection;
@@ -210,7 +202,7 @@ fn deflected(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let ts = 0.032 * l;
     items.push(note("total".into(), [l / 2.0, -0.12 * l - 2.2 * ts], format!("Δ total {:.3} in ≤ L/{} = {:.3} in", dfl.total_in, trim(i.total_limit), dfl.total_limit_in), ts, Anchor::Middle));
     items.push(note("live".into(), [l / 2.0, -0.12 * l - 3.6 * ts], format!("Δ transient {:.3} in ≤ L/{} = {:.3} in ({})", dfl.live_in, trim(i.live_limit), dfl.live_limit_in, dfl.live_combo), ts, Anchor::Middle));
-    Sketch { items, warnings: vec!["Shape exaggerated.".into()] }
+    Sketch { items, warnings: vec!["Shape exaggerated.".into()], ..Default::default() }
 }
 
 fn trim(x: f64) -> String {
@@ -336,6 +328,11 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
     let mut items = vec![rect("member".into(), x0, 0.0, x1, h, Fill::Structure)];
     let mut warnings = Vec::new();
 
+    // What each support is, inside the opening beside it.
+    let beside = |items: &mut Vec<Item>, id: String, e: usize, a: f64, b: f64, text: String| {
+        let (x, anchor) = if e == 0 { (b + 0.02 * s, Anchor::Start) } else { (a - 0.02 * s, Anchor::End) };
+        items.push(note(id, [x, -0.5 * sh], text, ts, anchor));
+    };
     // Supports at true width.
     for e in 0..2 {
         let lb = g.bearing_in[e] / 12.0;
@@ -349,11 +346,11 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
                     items.push(rect(id(&format!("stud-{k}")), a + k as f64 * w, -sh, a + (k + 1) as f64 * w, 0.0, Fill::Structure));
                 }
                 let auto = if ends[e].studs < 1.0 { " (Auto)" } else { "" };
-                items.push(note(id("t"), [(a + b) / 2.0, -sh - 1.4 * ts], format!("{n} jack{auto}"), ts, Anchor::Middle));
+                beside(&mut items, id("t"), e, a, b, format!("{n} jack{auto}"));
             }
             BearsOn::Post => {
                 items.push(rect(id("post"), a, -sh, b, 0.0, Fill::Structure));
-                items.push(note(id("t"), [(a + b) / 2.0, -sh - 1.4 * ts], format!("post {}\"", trim(g.bearing_in[e])), ts, Anchor::Middle));
+                beside(&mut items, id("t"), e, a, b, format!("post {}\"", trim(g.bearing_in[e])));
             }
             BearsOn::Plate => {
                 items.push(rect(id("plate"), a, -0.25 * sh, b, 0.0, Fill::Structure));
@@ -365,26 +362,33 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
                 let out = if e == 0 { -0.04 * s } else { 0.04 * s };
                 items.push(rect(id("girder"), face.min(face + out), -sh, face.max(face + out), h * 1.6, Fill::Structure));
                 items.push(line([a, -0.01 * s], [b, -0.01 * s], Stroke::Outline));
-                items.push(note(id("t"), [face + out / 2.0, -sh - 1.4 * ts], "hanger".into(), ts, Anchor::Middle));
+                beside(&mut items, id("t"), e, a, b, "hanger".into());
             }
         }
     }
 
     // Loads, stacked above the beam: the beam's own weight first.
+    let mut kinds = std::collections::BTreeMap::new();
+    let mut tips = std::collections::BTreeMap::new();
+    let mut tint = |id: String, w: &[f64]| {
+        if let Some(kind) = if k.is_some() { Some(LoadKind::Combined) } else { LoadKind::of_cases(w) } {
+            kinds.insert(id, kind);
+        }
+    };
     let e = entered_loads(i, l);
     let self_plf = if i.self_weight { r.map(|r| r.section.weight_plf).unwrap_or(0.0) } else { 0.0 };
-    let bh = 0.055 * s;
+    let bh = 0.08 * s;
     let gap = 0.012 * s;
     let mut y = h + gap;
-    let mut key = Vec::new();
     if loads {
         if self_plf > 0.0 {
             items.push(rect("self".into(), 0.0, y, l, y + bh, Fill::Diagram));
+            tint("self".into(), &[self_plf]);
             let text = match k {
                 Some(k) => format!("Self-weight: {} × {:.1} = {} plf", trim(k[0]), self_plf, n0(k[0] * self_plf)),
-                None => format!("Self-weight | D {:.1} plf", self_plf),
+                None => format!("Self-weight: D {:.1} plf", self_plf),
             };
-            items.push(note("self-t".into(), [0.01 * s, y + bh / 2.0 - 0.35 * ts], text, ts, Anchor::Start));
+            items.push(note("self-t".into(), [l / 2.0, y + bh / 2.0], text, ts, Anchor::Middle));
             y += bh + gap;
         }
         let mut bands: Vec<&ses_wood::beam::EnteredBand> = e.bands.iter().filter(|b| b.full).collect();
@@ -394,20 +398,28 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
             if !b.full && (b.from_ft < 0.0 || b.from_ft >= l || b.to_ft > l + 1e-9) {
                 warnings.push(format!("{} runs past the span (0 to {} ft from the left reaction).", b.label, trim(l)));
             }
-            let width = if b.width_ft > 0.0 { format!("LW {} ft | ", trim(b.width_ft)) } else { String::new() };
+            let width = if b.width_ft > 0.0 { format!("load width {} ft, ", trim(b.width_ft)) } else { String::new() };
             let at = if b.full { String::new() } else { format!(" [{} to {} ft]", trim(b.from_ft), trim(b.to_ft)) };
+            if k.is_some_and(|k| factored(k, b.w).0.abs() < 1e-9) {
+                continue;
+            }
+            let none = b.w.iter().all(|w| *w == 0.0);
+            tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)));
+            // What it makes on the beam; how it was entered is in its row.
             let text = match k {
-                None if b.w.iter().all(|w| *w == 0.0) => format!("{}{at}: {width}{}", b.label, amounts_text(&b.amounts)),
-                None => format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)),
+                None => format!("{}{at}: {}", b.label, if none { amounts_text(&b.amounts) } else { plf_text(b.w) }),
                 Some(k) => {
                     let (w, how) = factored(k, b.w);
                     format!("{}{at}: {how} = {} plf", b.label, n0(w))
                 }
             };
-            key.push(vec![b.label.clone(), if b.full { "full span".into() } else { format!("{} to {} ft", trim(b.from_ft), trim(b.to_ft)) }, amounts_text(&b.amounts), plf_text(b.w)]);
             if z > a {
                 items.push(rect(format!("band-{}", b.row), a, y, z, y + bh, Fill::Diagram));
-                items.push(note(format!("band-{}-t", b.row), [a + 0.01 * s, y + bh / 2.0 - 0.35 * ts], text, ts, Anchor::Start));
+                // Wind and seismic are drawn in their colors, though no
+                // gravity combination takes them.
+                let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case && a.value != 0.0) { 1.0 } else { 0.0 };
+                tint(format!("band-{}", b.row), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
+                items.push(Item::Label { id: format!("band-{}-t", b.row), at: [(a + z) / 2.0, y + bh / 2.0], text, input: Some(format!("/loads/{}", b.row)) });
             }
             y += bh + gap;
         }
@@ -421,7 +433,6 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
         let clear = y - h + 0.03 * s;
         for p in &e.points {
             let t = total(p);
-            key.push(vec![p.label.clone(), format!("x = {} ft", trim(p.x_ft)), amounts_text(&p.amounts), format!("{} lb", n0(p.p.iter().sum::<f64>()))]);
             if !(0.0..=l).contains(&p.x_ft) {
                 warnings.push(format!("{} at {} ft is off the span (0 to {} ft from the left reaction).", p.label, trim(p.x_ft), trim(l)));
                 continue;
@@ -434,6 +445,7 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
                 None => format!("{} @ {} ft: {}", p.label, trim(p.x_ft), amounts_text(&p.amounts)),
                 Some(k) => format!("{} = {} lb ({})", p.label, n0(t), factored(k, p.p).1),
             };
+            tint(format!("p-{}", p.row), &p.p);
             items.push(Item::Arrow { id: format!("p-{}", p.row), at: [p.x_ft, h], dir: [0.0, -len], text, input: Some(format!("/loads/{}/x_ft", p.row)) });
         }
         if e.bands.is_empty() && e.points.is_empty() && k.is_none() {
@@ -442,7 +454,7 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
     }
 
     // Ruler: distance from the left reaction, where x, from and to are measured.
-    let yr = -sh - 3.2 * ts;
+    let yr = -sh - 0.17 * s;
     if loads {
         let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else { 5.0 };
         items.push(line([0.0, yr], [l, yr], Stroke::Outline));
@@ -460,15 +472,12 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
 
     // Reactions.
     if let Some(c) = react {
-        for (id, x, v, anchor) in [("r-left", 0.0, c.r_left, Anchor::End), ("r-right", l, c.r_right, Anchor::Start)] {
-            items.push(Item::Arrow { id: id.into(), at: [x, -sh], dir: [0.0, 0.08 * s], text: String::new(), input: None });
+        for (id, x, v) in [("r-left", 0.0, c.r_left), ("r-right", l, c.r_right)] {
             let name = if x == 0.0 { "R_A" } else { "R_B" };
-            let past = |e: usize| if hanger[e] { 0.055 * s } else { 0.015 * s };
-            let tx = if x == 0.0 { x0 - past(0) } else { x1 + past(1) };
-            items.push(note(format!("{id}-t"), [tx, -0.55 * sh], format!("{name} = {} lb", n0(v)), ts, anchor));
+            kinds.insert(id.to_string(), LoadKind::Reaction);
+            items.push(Item::Arrow { id: id.into(), at: [x, -sh], dir: [0.0, 0.13 * s], text: format!("{name} = {} lb", n0(v)), input: None });
         }
-        let what = if k.is_some() { c.name.clone() } else { format!("reactions, {}", c.name) };
-        items.push(note("combo".into(), [l / 2.0, y + 0.4 * ts], what, ts, Anchor::Middle));
+        warnings.push(format!("Reactions for {}.", c.name));
     }
 
     // Dimensions under everything: opening, span, beam length.
@@ -476,16 +485,13 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
     items.push(Item::Dim { id: "opening".into(), a: [face_a, yd], b: [face_b, yd], offset: 0.0, text: format!("opening {}", ses_wood::beam::ft_in(g.opening_ft)), input: Some("/opening_ft".into()) });
     items.push(Item::Dim { id: "span".into(), a: [0.0, yd - 3.2 * ts], b: [l, yd - 3.2 * ts], offset: 0.0, text: format!("L = {:.2} ft (span)", l), input: None });
     items.push(Item::Dim { id: "length".into(), a: [x0, yd - 6.4 * ts], b: [x1, yd - 6.4 * ts], offset: 0.0, text: format!("beam {}", ses_wood::beam::ft_in(g.beam_length_ft)), input: None });
-    if !key.is_empty() && k.is_none() {
-        items.push(Item::Key { id: "loads".into(), head: vec!["Load".into(), "Where".into(), "Entered".into(), "Makes".into()], rows: key });
-    }
-    Sketch { items, warnings }
+    Sketch { items, warnings, loads: kinds, tips, unit: Unit::Feet, ..Default::default() }
 }
 
 /// The cross-section: each ply drawn, with b and d.
 pub fn section(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the section.".into()], ..Default::default() };
     };
     let (b, d) = (r.section.b, r.section.d);
     let plies = match i.member {
@@ -508,14 +514,14 @@ pub fn section(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     items.push(Item::Dim { id: "b".into(), a: [0.0, 0.0], b: [b, 0.0], offset: -0.12 * d, text: format!("b = {b:.3} in"), input: Some("/width_in".into()) });
     items.push(Item::Dim { id: "d".into(), a: [b, 0.0], b: [b, d], offset: -0.15 * d.max(b), text: format!("d = {d:.3} in"), input: Some("/depth_in".into()) });
     items.push(note("label".into(), [b / 2.0, d + 0.12 * d], r.section.label.clone(), ts, Anchor::Middle));
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], unit: Unit::Inches, ..Default::default() }
 }
 
 /// Shear and moment of the combination that governs bending, and the
 /// deflected shape used for the total limit.
 pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let Some(r) = r else {
-        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the diagrams.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Fix the inputs to draw the diagrams.".into()], ..Default::default() };
     };
     let st = &r.stations;
     let Some(last) = st.last() else {
@@ -550,9 +556,39 @@ pub fn diagrams(_i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
             items.push(Item::Region { id: format!("{name}-diag"), points: poly, fill: Fill::Diagram });
         }
         items.push(note(format!("{name}-name"), [-0.04 * s, *base], (*name).into(), ts * 1.2, Anchor::End));
-        items.push(note(format!("{name}-note"), [l / 2.0, base - dh - 0.06 * s], text.clone(), ts, Anchor::Middle));
+        // The largest value stands at the point where it happens.
+        let far = |x: &f64, y: f64| (y.abs(), *x, y);
+        let peak = match k {
+            0 => st.iter().map(|p| far(&p.x, p.v / vmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
+            1 => st.iter().map(|p| far(&p.x, p.m / mmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
+            _ => r.deflection.shape.iter().map(|p| far(&p.0, -p.1 / dmax.max(1e-12))).max_by(|a, b| a.0.total_cmp(&b.0)),
+        };
+        let (_, x, y) = peak.unwrap_or((0.0, l / 2.0, 0.0));
+        items.push(note(format!("{name}-note"), [x, base + dh * y + 0.03 * s * if y < 0.0 { -1.0 } else { 1.0 }], text.clone(), ts, Anchor::Middle));
     }
-    Sketch { items, warnings: vec![] }
+    // Read V, M and the deflection anywhere along the beam.
+    let bent = |x: f64| {
+        let sh = &r.deflection.shape;
+        let k = sh.partition_point(|p| p.0 < x).clamp(1, sh.len().max(2) - 1);
+        match (sh.get(k - 1), sh.get(k)) {
+            (Some(a), Some(b)) if b.0 > a.0 => a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0)).clamp(0.0, 1.0),
+            (Some(a), _) => a.1,
+            _ => 0.0,
+        }
+    };
+    let series = |name: &str, unit: &str, values: Vec<f64>| Series { name: name.into(), unit: unit.into(), values };
+    let probe = Some(Probe {
+        up: false,
+        at: st.iter().map(|p| p.x).collect(),
+        name: "x".into(),
+        unit: "ft".into(),
+        series: vec![
+            series("V", "lb", st.iter().map(|p| p.v).collect()),
+            series("M", "ft·lb", st.iter().map(|p| p.m).collect()),
+            series("Δ", "in", st.iter().map(|p| bent(p.x)).collect()),
+        ],
+    });
+    Sketch { items, warnings: vec![], probe, ..Default::default() }
 }
 
 #[cfg(test)]

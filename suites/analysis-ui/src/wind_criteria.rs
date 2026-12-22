@@ -97,7 +97,7 @@ pub fn WindBuildingCriteriaWorkbench() -> Element {
                     for v in s.views.iter() {
                         Pod { collapsible: true, stack: true, key: "{v.id}", title: v.title.clone(),
                             Wide {
-                                SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                                SketchView { sketch: v.sketch.clone() }
                             }
                         }
                     }
@@ -208,7 +208,7 @@ pub fn WindCcCriteriaWorkbench() -> Element {
                     for v in s.views.iter() {
                         Pod { collapsible: true, stack: true, key: "{v.id}", title: v.title.clone(),
                             Wide {
-                                SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+                                SketchView { sketch: v.sketch.clone() }
                             }
                         }
                     }

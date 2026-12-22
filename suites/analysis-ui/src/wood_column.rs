@@ -218,7 +218,7 @@ pub fn WoodColumnWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 Pod { collapsible: true, stack: true, title: "Allowable load against height",
                     Wide {
-                        SketchView { sketch: capacity(&i, Some(&result)), on_pick: move |_: String| {} }
+                        SketchView { sketch: capacity(&i, Some(&result)) }
                         p { class: "muted",
                             "P′ is Fc′·A for D + L (CD = 1.0). Left of the knee the column crushes; to the right it buckles, and capacity falls with the square of the slenderness. The tallest height that still carries these loads is {result.max_height_ft:.2} ft."
                         }

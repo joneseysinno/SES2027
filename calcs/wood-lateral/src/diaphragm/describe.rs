@@ -4,7 +4,7 @@
 //! wall propped by the diaphragm.
 
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Layout, Schema, SketchPlace, When};
-use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
+use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Stroke, Unit, View};
 use ses_calc::units::Dim;
 use serde_json::{Value, json};
 use ses_wood::diaphragm::{Distribution, WoodDiaphragmInput, evaluate};
@@ -505,18 +505,18 @@ pub fn plan(i: &WoodDiaphragmInput) -> Sketch {
     }
     items.push(Item::Dim { id: "L".into(), a: [0.0, 0.0], b: [l, 0.0], offset: -0.26 * s, text: format!("L = {}", ft(l)), input: Some("/length_ft".into()) });
     items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// The free body of the governing combination, with V and M below.
 pub fn free_body(i: &WoodDiaphragmInput) -> Sketch {
     let r = match evaluate(i) {
         Ok(r) => r,
-        Err(e) => return Sketch { items: vec![], warnings: vec![format!("No free body: {e}")] },
+        Err(e) => return Sketch { items: vec![], warnings: vec![format!("No free body: {e}")], ..Default::default() },
     };
     let fb = r.free_body;
     if fb.stations.is_empty() {
-        return Sketch { items: vec![], warnings: vec!["Enter a load to draw the free body.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Enter a load to draw the free body.".into()], ..Default::default() };
     }
     let l = i.length_ft.max(1.0);
     let s = l;
@@ -625,14 +625,14 @@ pub fn free_body(i: &WoodDiaphragmInput) -> Sketch {
         items.push(label(&format!("{id}-name"), [-0.07 * s, base], id.into(), None));
         items.push(label(&format!("{id}-note"), [l / 2.0, base - dh - 0.08 * s], note, None));
     }
-    Sketch { items, warnings: vec![] }
+    Sketch { items, warnings: vec![], ..Default::default() }
 }
 
 /// A section through the first soil-loaded wall: soil, pressure, the
 /// diaphragm propping the top, and the reaction it takes.
 pub fn earth_section(i: &WoodDiaphragmInput) -> Sketch {
     let Some(e) = i.earth.first() else {
-        return Sketch { items: vec![], warnings: vec!["Add an earth row to draw the wall section.".into()] };
+        return Sketch { items: vec![], warnings: vec!["Add an earth row to draw the wall section.".into()], ..Default::default() };
     };
     let lw = if e.span_ft > 0.0 { e.span_ft } else { 9.0 };
     let h = e.h_ft.clamp(0.0, lw);
@@ -681,7 +681,7 @@ pub fn earth_section(i: &WoodDiaphragmInput) -> Sketch {
     if i.earth.len() > 1 {
         warnings.push(format!("Shows the first of {} earth rows.", i.earth.len()));
     }
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 pub fn views(i: &WoodDiaphragmInput) -> Vec<View> {
@@ -691,11 +691,11 @@ pub fn views(i: &WoodDiaphragmInput) -> Vec<View> {
         Distribution::Envelope => "envelope",
     };
     vec![
-        View { id: "plan".into(), title: "Plan (click a line or a dimension to edit it)".into(), sketch: plan(i) },
-        View { id: "fbd".into(), title: format!("Free body diagram, governing combination ({dist})"), sketch: free_body(i) },
-        View { id: "earth".into(), title: "Basement wall propped by the diaphragm".into(), sketch: earth_section(i) },
-        View { id: "wind".into(), title: "Wind: the wall strip the diaphragm props".into(), sketch: wind_strip(i) },
-        View { id: "seismic".into(), title: "Seismic: the diaphragm's own mass and the walls with it".into(), sketch: seismic_strip(i) },
+        View { id: "plan".into(), title: "Plan (click a line or a dimension to edit it)".into(), sketch: plan(i).in_units(Unit::Feet).tinted("load", LoadKind::Combined) },
+        View { id: "fbd".into(), title: format!("Free body diagram, governing combination ({dist})"), sketch: free_body(i).tinted("w", LoadKind::Combined).tinted("r", LoadKind::Reaction) },
+        View { id: "earth".into(), title: "Basement wall propped by the diaphragm".into(), sketch: earth_section(i).in_units(Unit::Feet).tinted("p", LoadKind::Earth).tinted("rtop", LoadKind::Reaction) },
+        View { id: "wind".into(), title: "Wind: the wall strip the diaphragm props".into(), sketch: wind_strip(i).tinted("p", LoadKind::Wind).tinted("w", LoadKind::Wind) },
+        View { id: "seismic".into(), title: "Seismic: the diaphragm's own mass and the walls with it".into(), sketch: seismic_strip(i).tinted("e", LoadKind::Seismic).tinted("w", LoadKind::Seismic) },
         View { id: "points".into(), title: "Point loads along the length".into(), sketch: point_loads(i) },
         View { id: "nailing".into(), title: "Nailing zones (plan)".into(), sketch: nailing(i) },
         View { id: "chords".into(), title: "Chords and collectors (plan)".into(), sketch: chords(i) },
@@ -720,7 +720,7 @@ fn outline(items: &mut Vec<Item>, l: f64, w: f64, stroke: Stroke) {
 /// and the line load each row gives.
 fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
     let Some(first) = i.wind.first() else {
-        return Sketch { items: vec![], warnings: vec!["No wind rows.".into()] };
+        return Sketch { items: vec![], warnings: vec!["No wind rows.".into()], ..Default::default() };
     };
     let h = first.h_ft.max(1.0);
     let t = 0.06 * h;
@@ -734,27 +734,13 @@ fn wind_strip(i: &WoodDiaphragmInput) -> Sketch {
         Item::Dim { id: "h".into(), a: [t, 0.0], b: [t, h], offset: -0.25 * h, text: format!("h = {}", ft(first.h_ft)), input: Some("/wind/0/h_ft".into()) },
         Item::Arrow { id: "w".into(), at: [t + 0.02 * h, h], dir: [0.25 * h, 0.0], text: String::new(), input: None },
     ];
-    let rows = i
-        .wind
-        .iter()
-        .enumerate()
-        .map(|(k, r)| {
-            vec![
-                format!("W{}", k + 1),
-                n0(r.p_psf),
-                ft(r.h_ft),
-                n0(r.add_plf),
-                n0(r.p_psf * r.h_ft + r.add_plf),
-                span_text(r.from_ft, r.to_ft),
-            ]
-        })
-        .collect();
-    items.push(Item::Key {
-        id: "wind-rows".into(),
-        head: vec!["Row".into(), "p, psf".into(), "h".into(), "+ plf".into(), "w = p·h + plf".into(), "Acts on".into()],
-        rows,
-    });
-    Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()] }
+    // What each row makes, on the diaphragm it pushes.
+    for (k, r) in i.wind.iter().enumerate() {
+        let add = if r.add_plf != 0.0 { format!(" + {}", n0(r.add_plf)) } else { String::new() };
+        let text = format!("W{}: w = {} × {}{add} = {} plf, {}", k + 1, n0(r.p_psf), ft(r.h_ft), n0(r.p_psf * r.h_ft + r.add_plf), span_text(r.from_ft, r.to_ft));
+        items.push(label(&format!("w{k}"), [t + 0.75 * h, (0.85 - 0.14 * k as f64) * h], text, Some(format!("/wind/{k}/p_psf"))));
+    }
+    Sketch { items, warnings: vec!["Strength-level W; the sheet applies 0.6W.".into()], ..Default::default() }
 }
 
 /// The plan with the seismic line load across it, and each row's w.
@@ -769,28 +755,13 @@ fn seismic_strip(i: &WoodDiaphragmInput) -> Sketch {
         items.push(Item::Arrow { id: format!("e{k}"), at: [x, 0.0], dir: [0.0, 0.08 * s], text: String::new(), input: None });
     }
     items.push(Item::Dim { id: "W".into(), a: [0.0, w], b: [0.0, 0.0], offset: -0.06 * s, text: format!("W = {}", ft(w)), input: Some("/depth_ft".into()) });
-    let rows = i
-        .seismic
-        .iter()
-        .enumerate()
-        .map(|(k, r)| {
-            vec![
-                format!("E{}", k + 1),
-                format!("{:.3}", r.coef),
-                n0(r.dead_psf),
-                n0(r.wall_plf),
-                n0(r.coef * (r.dead_psf * w + r.wall_plf)),
-                span_text(r.from_ft, r.to_ft),
-            ]
-        })
-        .collect();
-    items.push(Item::Key {
-        id: "seismic-rows".into(),
-        head: vec!["Row".into(), "Cp".into(), "dead, psf".into(), "walls, plf".into(), "w = Cp(dead·W + walls)".into(), "Acts on".into()],
-        rows,
-    });
+    for (k, r) in i.seismic.iter().enumerate() {
+        let w_line = r.coef * (r.dead_psf * w + r.wall_plf);
+        let text = format!("E{}: w = {:.3} × ({} × {} + {}) = {} plf, {}", k + 1, r.coef, n0(r.dead_psf), ft(w), n0(r.wall_plf), n0(w_line), span_text(r.from_ft, r.to_ft));
+        items.push(label(&format!("w{k}"), [l / 2.0, w * (0.75 - 0.18 * k as f64)], text, Some(format!("/seismic/{k}/coef"))));
+    }
     let warnings = if i.seismic.is_empty() { vec!["No seismic rows.".into()] } else { vec!["Strength-level E; the sheet applies 0.7E.".into()] };
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// The length as a line, wall lines as supports, point loads as arrows.
@@ -819,7 +790,7 @@ fn point_loads(i: &WoodDiaphragmInput) -> Sketch {
     }
     items.push(Item::Dim { id: "L".into(), a: [0.0, 0.0], b: [l, 0.0], offset: -0.14 * l, text: format!("L = {}", ft(l)), input: Some("/length_ft".into()) });
     let warnings = if i.point_loads.is_empty() { vec!["No point loads.".into()] } else { Vec::new() };
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }
 
 /// Where the dense nailing goes: Zone A beside each wall line, Zone B in
@@ -867,17 +838,16 @@ fn nailing(i: &WoodDiaphragmInput) -> Sketch {
     for wl in &i.wall_lines {
         items.push(line([wl.x_ft, 0.0], [wl.x_ft, w], Stroke::Hidden));
     }
-    items.push(Item::Key {
-        id: "panel".into(),
-        head: vec!["Panel".into(), "Nail".into(), "Blocked".into(), "Layout".into()],
-        rows: vec![vec![
-            format!("{} {} {}", i.panel_grade.label(), i.panel_material.label(), i.thickness.label()),
-            i.nail.label().into(),
-            if i.blocked { "yes".into() } else { "no".into() },
-            format!("{:?}", i.panel_case).replace("Case", "Case "),
-        ]],
-    });
-    Sketch { items, warnings: Vec::new() }
+    let panel = format!(
+        "{} {} {}, {}, {}, {}.",
+        i.panel_grade.label(),
+        i.panel_material.label(),
+        i.thickness.label(),
+        i.nail.label(),
+        if i.blocked { "blocked" } else { "unblocked" },
+        format!("{:?}", i.panel_case).replace("Case", "Case "),
+    );
+    Sketch { items, warnings: vec![panel], ..Default::default() }
 }
 
 /// The chords along the two long edges (T = M/W) and a collector on each
@@ -912,7 +882,7 @@ fn chords(i: &WoodDiaphragmInput) -> Sketch {
             items.push(label(&format!("collector{k}"), [wl.x_ft, w / 2.0], format!("collector {}", labels[k]), Some("/omega0".into())));
         }
     }
-    Sketch { items, warnings: vec![format!("Collectors are checked with Ω0 = {}.", i.omega0)] }
+    Sketch { items, warnings: vec![format!("Collectors are checked with Ω0 = {}.", i.omega0)], ..Default::default() }
 }
 
 /// The part of the diaphragm past the outermost wall line, which cantilevers.
@@ -943,5 +913,5 @@ fn open_front(i: &WoodDiaphragmInput) -> Sketch {
     if let Some(d) = i.wall_deflection_in {
         items.push(label("adve", [l / 2.0, w / 2.0], format!("ADVE = {d:.3} in"), Some("/wall_deflection_in".into())));
     }
-    Sketch { items, warnings }
+    Sketch { items, warnings, ..Default::default() }
 }

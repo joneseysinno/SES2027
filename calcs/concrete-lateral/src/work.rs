@@ -11,7 +11,7 @@
 use serde_json::Value;
 use ses_calc::Outcome;
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
-use ses_calc::work::{StepFigure, Work};
+use ses_calc::work::{StepFigure, StepTable, Work};
 use ses_concrete::wall::{BarAt, ConcreteSlice, bar_states, beta1, interaction, section_at};
 
 use crate::shearwall::{ComboView, SegmentView, SpecialWallInput, SpecialWallResult, section_pieces};
@@ -42,16 +42,8 @@ fn arrow(id: impl Into<String>, at: [f64; 2], dir: [f64; 2], text: impl Into<Str
     Item::Arrow { id: id.into(), at, dir, text: text.into(), input: None }
 }
 
-fn key(head: &[&str], rows: Vec<Vec<String>>) -> Item {
-    Item::Key {
-        id: "key".into(),
-        head: head.iter().map(|s| s.to_string()).collect(),
-        rows,
-    }
-}
-
 fn view(id: impl Into<String>, title: impl Into<String>, items: Vec<Item>) -> View {
-    View { id: id.into(), title: title.into(), sketch: Sketch { items, warnings: Vec::new() } }
+    View { id: id.into(), title: title.into(), sketch: Sketch { items, warnings: Vec::new(), ..Default::default() } }
 }
 
 fn k1(v: f64) -> String {
@@ -85,6 +77,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         }
     };
     let materials = materials(&designed);
+    let mut tables: Vec<StepTable> = Vec::new();
     let mut drawn_combo: Vec<(String, Vec<View>)> = Vec::new();
 
     for (k, s) in w.steps.iter().enumerate() {
@@ -129,7 +122,11 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
             let pics = match drawn_combo.iter().find(|(name, _)| name == &c.name) {
                 Some((_, v)) => v.clone(),
                 None => {
-                    let v = combo_pictures(&designed, c, pieces.as_ref(), lw);
+                    let (v, table) = combo_pictures(&designed, c, pieces.as_ref(), lw);
+                    if let Some(mut t) = table.filter(|_| head == "Flexure") {
+                        t.steps.push(n.clone());
+                        tables.push(t);
+                    }
                     drawn_combo.push((c.name.clone(), v.clone()));
                     v
                 }
@@ -157,6 +154,7 @@ pub fn work(input: &Value, outcome: &Outcome) -> Work {
         }
     }
     w.figures = figs;
+    w.tables = tables;
     w.key = key_results(&i, &r);
     w
 }
@@ -241,18 +239,8 @@ fn materials(i: &SpecialWallInput) -> View {
     items.push(line([sx(ey), 4.0], [sx(0.01), 4.0], Stroke::Rebar));
     items.push(note("sy", [x0 + 0.2, 4.7], "fs", Anchor::Start));
     items.push(note("ey", [sx(ey), -0.6], format!("εy = {ey:.5}"), Anchor::Middle));
-    items.push(note("fy", [sx(0.006), 4.3], format!("fy = {:.0} ksi", fy / 1000.0), Anchor::Middle));
-    items.push(key(
-        &["Material", "Value"],
-        vec![
-            vec!["f′c".into(), format!("{fc:.0} psi")],
-            vec!["β1 (Table 22.2.2.4.3)".into(), format!("{b1:.3}")],
-            vec!["Es".into(), "29,000,000 psi".into()],
-            vec!["fy".into(), format!("{fy:.0} psi")],
-            vec!["εy = fy / Es".into(), format!("{ey:.5}")],
-            vec!["φ tension-controlled at εt ≥ εy + 0.003".into(), format!("{:.5}", ey + 0.003)],
-        ],
-    ));
+    items.push(note("fy", [sx(0.006), 4.3], format!("fy = {:.0} ksi, Es = 29,000 ksi", fy / 1000.0), Anchor::Middle));
+    items.push(note("fc", [1.0, 4.4], format!("f′c = {fc:.0} psi"), Anchor::Start));
     view("materials", "Concrete and steel stress–strain", items)
 }
 
@@ -268,7 +256,7 @@ fn shear_moment(i: &SpecialWallInput, r: &SpecialWallResult) -> View {
         note("vt", [w / 2.0, h + 0.8], "Shear V", Anchor::Middle),
         note("mt", [w + 2.0 + w / 2.0, h + 0.8], "Moment M", Anchor::Middle),
     ];
-    let mut rows = Vec::new();
+    let mut said = Vec::new();
     if let Some(c) = r.cases.iter().max_by(|a, b| a.mu_kip_ft.total_cmp(&b.mu_kip_ft)) {
         // Each load at its height (the seismic weight at the wall's
         // centroid): V steps, M is linear between loads.
@@ -294,16 +282,17 @@ fn shear_moment(i: &SpecialWallInput, r: &SpecialWallResult) -> View {
         mline.push([w + 2.0, 0.0]);
         items.push(region(format!("v-{}", c.name), vline.clone(), Fill::Diagram));
         items.push(region(format!("m-{}", c.name), mline.clone(), Fill::Diagram));
-        rows.push(vec![format!("{} (drawn)", c.name), k1(c.vu_kips), k1(c.mu_kip_ft)]);
+        items.push(note("v-max", [c.vu_kips / vmax * w, -0.4], format!("V = {} kip", k1(c.vu_kips)), Anchor::Middle));
+        items.push(note("m-max", [w + 2.0 + c.mu_kip_ft / mmax * w, -0.4], format!("M = {} kip-ft", k1(c.mu_kip_ft)), Anchor::Middle));
+        said.push(format!("Drawn: {}.", c.name));
     }
-    for c in &r.cases {
-        if !rows.iter().any(|row| row[0].starts_with(&c.name)) {
-            rows.push(vec![c.name.clone(), k1(c.vu_kips), k1(c.mu_kip_ft)]);
-        }
+    if r.cases.len() > 1 {
+        said.extend(r.cases.iter().map(|c| format!("{}: V = {} kip, M = {} kip-ft at the check.", c.name, k1(c.vu_kips), k1(c.mu_kip_ft))));
     }
     items.push(note("base", [w / 2.0, -0.8], "base", Anchor::Middle));
-    items.push(key(&["Case", "V at the check, kip", "M at the check, kip-ft"], rows));
-    view("vm", "Shear and moment up the wall", items)
+    let mut v = view("vm", "Shear and moment up the wall", items);
+    v.sketch.warnings = said;
+    v
 }
 
 /// One pier cut free: shear at top and bottom, end moments, the couple's
@@ -316,46 +305,28 @@ fn pier_fbd(i: &SpecialWallInput, s: &SegmentView) -> View {
     let m_top = m_bot - s.vu_kips * h;
     let mut items = vec![
         region("pier", rect(x0, y0, x0 + l, y0 + h), Fill::Concrete),
-        arrow("vt", [x0 + l, y0 + h], [1.0, 0.0], "V"),
-        arrow("vb", [x0, y0], [-1.0, 0.0], "V"),
-        sized("mt", [x0 + l * 0.3, y0 + h + 0.06 * l.max(h)], "M top", 0.05 * l.max(h), Anchor::Middle),
-        sized("mb", [x0 + l / 2.0, y0 - 0.1 * l.max(h)], "M bottom", 0.05 * l.max(h), Anchor::Middle),
+        arrow("vt", [x0 + l, y0 + h], [1.0, 0.0], format!("V = {:.2} kip", s.vu_kips)),
+        arrow("vb", [x0, y0], [-1.0, 0.0], format!("V = {:.2} kip", s.vu_kips)),
+        sized("mt", [x0 + l * 0.3, y0 + h + 0.06 * l.max(h)], format!("M top = {m_top:.1} kip-ft"), 0.05 * l.max(h), Anchor::Middle),
+        sized("mb", [x0 + l / 2.0, y0 - 0.1 * l.max(h)], format!("M bottom = {m_bot:.1} kip-ft"), 0.05 * l.max(h), Anchor::Middle),
+        Item::Dim { id: "l".into(), a: [x0, y0], b: [x0 + l, y0], offset: -0.2 * l.max(h), text: format!("ℓ = {l:.2} ft"), input: None },
+        Item::Dim { id: "h".into(), a: [x0, y0], b: [x0, y0 + h], offset: 0.2 * l.max(h), text: format!("h = {h:.2} ft"), input: None },
     ];
     if s.pu_kips.abs() > 1e-3 {
         let down = s.pu_kips > 0.0;
-        items.push(arrow("p", [x0 + l / 2.0, y0 + h], [0.0, if down { -1.0 } else { 1.0 }], "P"));
+        items.push(arrow("p", [x0 + l / 2.0, y0 + h], [0.0, if down { -1.0 } else { 1.0 }], format!("P = {:+.2} kip", s.pu_kips)));
     }
     if s.gravity_kips.abs() > 1e-3 {
-        items.push(arrow("g", [x0 + l * 0.25, y0 + h], [0.0, -1.0], "G"));
+        items.push(arrow("g", [x0 + l * 0.25, y0 + h], [0.0, -1.0], format!("G = {:.2} kip", s.gravity_kips)));
     }
     let coupled = i.lintel_role == crate::shearwall::LintelRole::Coupling;
-    let rows = vec![
-        vec!["Case".into(), s.case.clone()],
-        vec!["Length ℓ, height h".into(), format!("{:.2} ft, {:.2} ft", l, h)],
-        vec!["V (top and bottom, opposite)".into(), format!("{:.2} kip", s.vu_kips)],
-        vec!["M bottom".into(), format!("{:.1} kip-ft", m_bot)],
-        vec![
-            "M top = M bottom − V h".into(),
-            format!(
-                "{:.1} − {:.2} × {:.2} = {:.1} kip-ft{}",
-                m_bot,
-                s.vu_kips,
-                h,
-                m_top,
-                if m_top < -1e-6 { " (other way: double curvature)" } else { "" }
-            ),
-        ],
-        vec![
-            "P from the couple".into(),
-            if coupled { format!("{:+.2} kip (± with load direction)", s.pu_kips) } else { "none: lintels are for gravity only".into() },
-        ],
-        vec!["G, gravity on the pier".into(), format!("{:.2} kip most", s.gravity_kips)],
-        vec!["τ = V/(tw ℓ)".into(), format!("{:.1} psi", s.shear_stress_psi)],
-        vec!["σ = P/A ± M c/I".into(), format!("{:.0} to {:.0} psi", s.sigma_min_psi, s.sigma_max_psi)],
-        vec!["Check: ΣM about the bottom".into(), format!("V h + M top − M bottom = {:.2}", s.vu_kips * h + m_top - m_bot)],
+    let mut v = view(format!("pier-{}", s.name), format!("{} — free body ({})", s.name, s.case), items);
+    v.sketch.warnings = vec![
+        format!("M top = M bottom − V h = {:.1} − {:.2} × {:.2} = {:.1} kip-ft{}.", m_bot, s.vu_kips, h, m_top, if m_top < -1e-6 { " (other way: double curvature)" } else { "" }),
+        if coupled { "P is from the overturning couple and changes sign with the load.".into() } else { "No couple: lintels are for gravity only.".into() },
+        format!("τ = V/(tw ℓ) = {:.1} psi; σ = P/A ± M c/I = {:.0} to {:.0} psi.", s.shear_stress_psi, s.sigma_min_psi, s.sigma_max_psi),
     ];
-    items.push(key(&["Free body", "Value"], rows));
-    view(format!("pier-{}", s.name), format!("{} — free body ({})", s.name, s.case), items)
+    v
 }
 
 /// The flexure step's strain diagram, the interaction diagram and the edge
@@ -365,10 +336,10 @@ fn combo_pictures(
     c: &ComboView,
     pieces: Option<&(Vec<ConcreteSlice>, Vec<BarAt>)>,
     lw: f64,
-) -> Vec<View> {
+) -> (Vec<View>, Option<StepTable>) {
     let mut out = vec![edge_stress(i, c)];
     let Some((slices, bars)) = pieces else {
-        return out;
+        return (out, None);
     };
     let pu = c.pu_kips * 1000.0;
     let sec = section_at(lw, i.fc_psi, slices, bars, pu);
@@ -382,9 +353,10 @@ fn combo_pictures(
     } else {
         (sec.from_start, slices.clone(), bars.clone())
     };
-    out.push(strain(i, c, &d, &bs, lw, from_end));
+    let (drawn, table) = strain(i, c, &d, &bs, lw, from_end);
+    out.push(drawn);
     out.push(pm(i, c, &sl, &bs));
-    out
+    (out, Some(table))
 }
 
 fn strain(
@@ -394,7 +366,7 @@ fn strain(
     bars: &[BarAt],
     lw: f64,
     from_end: bool,
-) -> View {
+) -> (View, StepTable) {
     // Wall drawn 20 wide; strains scaled so 0.003 is 2 tall.
     let sx = 20.0 / lw.max(1.0);
     let x = |v: f64| v * sx;
@@ -415,6 +387,7 @@ fn strain(
     items.push(region("block", rect(0.0, -1.6, x(d.a), -0.2), Fill::Diagram));
     items.push(note("a", [x(d.a) + 0.3, -1.0], format!("a = β1 c = {:.1} in, 0.85 f′c = {:.0} psi", d.a, 0.85 * i.fc_psi), Anchor::Start));
     let mut rows = Vec::new();
+    let mut last = String::new();
     for (k, b) in states.iter().enumerate() {
         items.push(Item::Region {
             id: format!("b{k}"),
@@ -423,7 +396,11 @@ fn strain(
         });
         let up = b.force < 0.0;
         if b.force.abs() > 1.0 {
-            items.push(arrow(format!("f{k}"), [x(b.x), if up { t + 0.05 } else { -0.05 }], [0.0, if up { 1.0 } else { -1.0 }], format!("{}", k + 1)));
+            // Bars alike in a row share one label; the table has each.
+            let text = format!("{:.1} k", b.force.abs() / 1000.0);
+            let label = if text == last { String::new() } else { text.clone() };
+            last = text;
+            items.push(arrow(format!("f{k}"), [x(b.x), if up { t + 0.05 } else { -0.05 }], [0.0, if up { 1.0 } else { -1.0 }], label));
         }
         rows.push(vec![
             format!("{}", k + 1),
@@ -442,7 +419,12 @@ fn strain(
         format!("φ = {:.2}", d.phi),
         format!("Pn = {:.1}, φPn = {:.1} = Pu", d.pn / 1000.0, d.phi * d.pn / 1000.0),
     ]);
-    items.push(key(&["Bar", "x from the compression end, in", "As, in²", "ε (+ comp.)", "fs, ksi", "F, kip"], rows));
+    let table = StepTable {
+        steps: Vec::new(),
+        title: format!("{} — bars, from the compression end", c.name),
+        head: ["Bar", "x, in", "As, in²", "ε (+ comp.)", "fs, ksi", "F, kip"].map(String::from).to_vec(),
+        rows,
+    };
     let mut v = view(
         format!("strain-{}", c.name),
         format!(
@@ -454,7 +436,7 @@ fn strain(
         items,
     );
     v.sketch.warnings.push("Wall length to scale; thickness and strains exaggerated. Arrows: bar forces, up is tension.".into());
-    v
+    (v, table)
 }
 
 fn pm(i: &SpecialWallInput, c: &ComboView, slices: &[ConcreteSlice], bars: &[BarAt]) -> View {
@@ -477,18 +459,11 @@ fn pm(i: &SpecialWallInput, c: &ComboView, slices: &[ConcreteSlice], bars: &[Bar
     let (mu, pu) = (c.mu_kip_ft * 12_000.0, c.pu_kips * 1000.0);
     items.push(Item::Region { id: "pt".into(), points: rect(sx(mu) - 0.2, sy(pu) - 0.2, sx(mu) + 0.2, sy(pu) + 0.2), fill: Fill::Structure });
     items.push(line([0.0, sy(pu)], [sx(c.phi_mn_kip_ft * 12_000.0), sy(pu)], Stroke::Hidden));
-    items.push(note("u", [sx(mu) + 0.4, sy(pu) + 0.4], "(Mu, Pu)", Anchor::Start));
-    items.push(key(
-        &["Point", "Value"],
-        vec![
-            vec!["Pu".into(), format!("{:.1} kip", c.pu_kips)],
-            vec!["Mu".into(), format!("{:.1} kip-ft", c.mu_kip_ft)],
-            vec!["φMn where φPn = Pu (dashed line meets the curve)".into(), format!("{:.1} kip-ft", c.phi_mn_kip_ft)],
-            vec!["φPn,max = 0.65 × 0.80 Po".into(), format!("{:.1} kip", c.phi_pn_max_kips)],
-            vec!["Mu / φMn".into(), format!("{:.2}", c.flexure_ratio)],
-        ],
-    ));
-    view(format!("pm-{}", c.name), format!("{} — design interaction diagram", c.name), items)
+    items.push(note("u", [sx(mu) + 0.4, sy(pu) + 0.4], format!("Mu = {:.1} kip-ft, Pu = {:.1} kip", c.mu_kip_ft, c.pu_kips), Anchor::Start));
+    items.push(note("cap", [sx(c.phi_mn_kip_ft * 12_000.0), sy(pu) - 0.5], format!("φMn = {:.1} kip-ft", c.phi_mn_kip_ft), Anchor::Middle));
+    let mut v =     view(format!("pm-{}", c.name), format!("{} — design interaction diagram", c.name), items);
+    v.sketch.warnings = vec![format!("The dashed line is φPn = Pu; Mu / φMn = {:.2}. φPn,max = 0.65 × 0.80 Po = {:.1} kip.", c.flexure_ratio, c.phi_pn_max_kips)];
+    v
 }
 
 fn edge_stress(i: &SpecialWallInput, c: &ComboView) -> View {
@@ -501,23 +476,18 @@ fn edge_stress(i: &SpecialWallInput, c: &ComboView) -> View {
     let lim = 0.2 * i.fc_psi;
     let top = left.abs().max(right.abs()).max(lim).max(1.0);
     let sy = |v: f64| v / top * 4.0;
-    let mut items = vec![
+    let items = vec![
         region("wall", rect(0.0, -0.6, 20.0, 0.0), Fill::Concrete),
         region("sigma", vec![[0.0, 0.0], [0.0, sy(left)], [20.0, sy(right)], [20.0, 0.0]], Fill::Diagram),
         line([0.0, sy(lim)], [20.0, sy(lim)], Stroke::Hidden),
-        sized("lim", [20.2, sy(lim)], "0.2 f′c", 0.7, Anchor::Start),
+        sized("lim", [20.2, sy(lim)], format!("0.2 f′c = {lim:.0} psi"), 0.7, Anchor::Start),
         sized("l", [0.0, sy(left).max(0.0) + 0.5], format!("{left:.0} psi"), 0.7, Anchor::Start),
         sized("r", [20.0, sy(right).min(0.0) - 1.4], format!("{right:.0} psi"), 0.7, Anchor::End),
     ];
-    items.push(key(
-        &["Term", "Value"],
-        vec![
-            vec!["P/A = Pu / (ℓw tw)".into(), format!("{:.1} / ({:.0} × {:.1}) = {p:.0} psi", c.pu_kips * 1000.0, lw, i.tw_in)],
-            vec!["M/S = Mu / (tw ℓw² / 6)".into(), format!("{:.0} / {:.0} = {m:.0} psi", c.mu_kip_ft * 12_000.0, s)],
-            vec!["Edge compression σ = P/A + M/S".into(), format!("{:.0} psi", left.max(right))],
-            vec!["Trigger 0.2 f′c (18.10.6.3)".into(), format!("{lim:.0} psi")],
-            vec!["Boundary at the ends".into(), c.boundary_need.clone()],
-        ],
-    ));
-    view(format!("edge-{}", c.name), format!("{} — gross-section stress along the wall", c.name), items)
+    let mut v = view(format!("edge-{}", c.name), format!("{} — gross-section stress along the wall", c.name), items);
+    v.sketch.warnings = vec![
+        format!("P/A = {:.0} lb / ({lw:.0} × {:.1}) = {p:.0} psi; M/S = {:.0} / {s:.0} = {m:.0} psi.", c.pu_kips * 1000.0, i.tw_in, c.mu_kip_ft * 12_000.0),
+        format!("Edge compression P/A + M/S = {:.0} psi against the trigger 0.2 f′c (18.10.6.3). At the ends: {}.", left.max(right), c.boundary_need),
+    ];
+    v
 }

@@ -306,7 +306,7 @@ pub fn WoodBeamWorkbench(seed: Option<RunDto>) -> Element {
                 }
                 Pod { collapsible: true, stack: true, title: "Shear, moment, and deflection",
                     Wide {
-                        SketchView { sketch: diagrams(&i, Some(&result)), on_pick: move |_: String| {} }
+                        SketchView { sketch: diagrams(&i, Some(&result)) }
                     }
                 }
                 Pod { collapsible: true, stack: true, title: "Load combinations (ASD)",

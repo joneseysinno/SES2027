@@ -592,7 +592,7 @@ fn shear_view(c: &DesignCriteria, blocks: &[BlockWind]) -> View {
         items.push(Item::Arrow { id: format!("wns-{}", b.id), at: [cx, b.y], dir: [0.0, 1.0], text: format!("{} k", fmt(w.shear_ns)), input: None });
         items.push(Item::Arrow { id: format!("wew-{}", b.id), at: [b.x, cy], dir: [1.0, 0.0], text: format!("{} k", fmt(w.shear_ew)), input: None });
     }
-    View { id: "wind-shear".into(), title: "Wind shear by block, plan".into(), sketch: Sketch { items, warnings: vec!["Wind acts in either direction; shown one way.".into()] } }
+    View { id: "wind-shear".into(), title: "Wind shear by block, plan".into(), sketch: Sketch { items, warnings: vec!["Wind acts in either direction; shown one way.".into()], ..Default::default() } }
 }
 
 /// The building wind sheet in the project's adopted frame.

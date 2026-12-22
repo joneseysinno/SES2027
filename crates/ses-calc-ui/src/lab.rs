@@ -8,18 +8,21 @@
 //! exactly as on a calculator page (nothing is saved). The right page
 //! shows its results, or the "not run" banner, and what the sheet would
 //! store. Below the sheet, every input state stands on its own, plus the
-//! plain entries.
+//! plain entries. The pictures are the ones a sheet has: one beside its
+//! inputs, and a free body in the results.
 
 use dioxus::prelude::*;
 use serde_json::{Value, json};
+use ses_calc::fbd::{Diagram, simple_span};
 use ses_calc::schema::{Group, InputSpec, Kind, Schema};
+use ses_calc::sketch::{Fill, Item, LoadKind, Sketch, Unit, View};
 use ses_calc::units::Dim;
 use ses_ui::{
     Banner, CellKind, CellValue, Choice, ChoiceEntry, EngineerInput, EngineerOutput, InputTable, KeyValue, NameValue,
     NumberEntry, Page, Pod, Row, TableCell, TableColumn, TableEdit, TableRow, TextEntry, Tone, format_number,
 };
 
-use crate::{CalcForm, use_expr_store};
+use crate::{CalcForm, SketchView, use_expr_store};
 
 /// The sample sheet: a simple beam with named numbers.
 pub fn sample_schema() -> Schema {
@@ -28,7 +31,7 @@ pub fn sample_schema() -> Schema {
     };
     Schema {
         groups: vec![
-            Group::new("geom", "Geometry"),
+            Group::new("geom", "Geometry").view("beam"),
             Group::new("loads", "Loads"),
             Group::new("member", "Member"),
         ],
@@ -90,6 +93,52 @@ pub fn sample_input() -> Value {
         "plies": 2.0,
         "note": "",
     })
+}
+
+/// The sample beam as entered. Each item names its input, so the picture and
+/// the form light each other.
+pub fn sample_view(v: &Value) -> View {
+    let l = num(v, "/span_ft").max(0.5);
+    let (h, w) = (l * 0.06, num(v, "/w_plf"));
+    let support = |id: &str, x: f64| Item::Region { id: id.into(), points: vec![[x, 0.0], [x - 0.03 * l, -0.05 * l], [x + 0.03 * l, -0.05 * l]], fill: Fill::Concrete };
+    let rect = |id: &str, y0: f64, y1: f64, fill: Fill| Item::Region { id: id.into(), points: vec![[0.0, y0], [l, y0], [l, y1], [0.0, y1]], fill };
+    let (y0, y1) = (h + 0.01 * l, h + 0.09 * l);
+    let mut items = vec![
+        support("a", 0.0),
+        support("b", l),
+        rect("beam", 0.0, h, Fill::Structure),
+        rect("w", y0, y1, Fill::Diagram),
+        Item::Label { id: "w-t".into(), at: [l / 2.0, (y0 + y1) / 2.0], text: format!("w = {} plf", format_number(w)), input: Some("/w_plf".into()) },
+        Item::Dim { id: "span".into(), a: [0.0, -0.05 * l], b: [l, -0.05 * l], offset: -0.05 * l, text: format!("L = {} ft", format_number(l)), input: Some("/span_ft".into()) },
+    ];
+    for (k, p) in v.pointer("/points").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let x = num(p, "/x_ft");
+        items.push(Item::Arrow {
+            id: format!("p{k}"),
+            at: [x, h],
+            dir: [0.0, -0.2 * l],
+            text: format!("P{} = {} lb at {} ft", k + 1, format_number(num(p, "/p_lb")), format_number(x)),
+            input: Some(format!("/points/{k}/p_lb")),
+        });
+    }
+    let sketch = Sketch { items, ..Default::default() }.in_units(Unit::Feet).tinted("w", LoadKind::Combined).tinted("p", LoadKind::Snow);
+    View { id: "beam".into(), title: "The beam as entered: point at an item, or click it to edit".into(), sketch }
+}
+
+/// The sample beam's free body with V and M, by the shared `FreeBody`.
+pub fn sample_body(v: &Value) -> Sketch {
+    let l = num(v, "/span_ft").max(0.5);
+    let points: Vec<(f64, f64, String)> = v
+        .pointer("/points")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(k, p)| (num(p, "/x_ft"), num(p, "/p_lb"), format!("P{}", k + 1)))
+        .filter(|p| p.1.abs() > 1e-9)
+        .collect();
+    let w = num(v, "/w_plf");
+    simple_span("lab", "Free body", l, 0.06 * l, &points, &[(0.0, l, w, w, "w".into())], false).with_diagrams("m", &[Diagram::Shear, Diagram::Moment]).sketch()
 }
 
 fn num(v: &Value, path: &str) -> f64 {
@@ -165,6 +214,7 @@ pub fn ComponentLab() -> Element {
                 CalcForm {
                     schema: schema.clone(),
                     value: now.clone(),
+                    views: vec![sample_view(&now)],
                     on_edit: move |(path, v): (String, Value)| {
                         let mut next = input.peek().clone();
                         if let Some(slot) = next.pointer_mut(&path) {
@@ -299,6 +349,11 @@ pub fn ComponentLab() -> Element {
                             unit: "lb",
                             value: w * l / 2.0,
                         }
+                    }
+                }
+                if problems.is_empty() {
+                    Pod { title: "Picture", note: "Point along the beam to read V and M. Open gives it the whole window. Change the span a little: the scale holds; a lot: it fits again.",
+                        SketchView { sketch: sample_body(&now) }
                     }
                 }
                 Pod { title: "What the sheet stores", note: "Numbers, and the expression each was worked from.",
@@ -440,5 +495,9 @@ mod tests {
         let mut input = sample_input();
         ses_calc::exprs::apply(&s, &mut input, &cell).unwrap();
         assert!((num(&input, "/points/0/x_ft") - 6.0).abs() < 1e-9);
+        // Every item of the sample picture shows an input the sheet has.
+        let v = sample_view(&input);
+        assert!(v.sketch.items.iter().filter_map(|i| i.input()).all(|p| input.pointer(p).is_some()));
+        assert!(sample_body(&input).probe.is_some());
     }
 }

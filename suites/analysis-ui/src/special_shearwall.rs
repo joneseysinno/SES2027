@@ -519,7 +519,7 @@ fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
     rsx! {
         for v in pictures {
             div { class: "rs-group", "{v.title}" }
-            SketchView { sketch: v.sketch.clone(), on_pick: move |_: String| {} }
+            SketchView { sketch: v.sketch.clone() }
         }
         div { class: "rs-group", "Bar schedule" }
         ResultTable { head: strings(&SCHEDULE_HEAD), rows }
