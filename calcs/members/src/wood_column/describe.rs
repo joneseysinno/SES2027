@@ -36,19 +36,17 @@ pub fn schema() -> Schema {
             LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
         ],
         groups: vec![
-            Group::new("length", "Height and bracing").view("elevation").note(
+            Group::new("length", "Height and bracing").view("height").note(
                 "The height is the unbraced length about the strong axis: top of footing to the underside of the beam. A post in a sheathed wall is braced about its weak axis by the sheathing. From drafting the height follows the column.",
             ),
             Group::new("member", "Member").view("section").note(
                 "A solid post, a built-up column of 2x plies, glulam, or a maker's PSL, LVL or LSL (Weyerhaeuser, Boise Cascade). 6x6 and larger are posts and timbers (Table 4D); 4x posts and plies are dimension lumber (Table 4A, Southern Pine 4B, MSR 4C). The optimizer looks at every kind and puts the smallest that passes beside yours.",
             ),
-            Group::new("service", "Service conditions and base").view("capacity").note(
-                "The picture is the allowable load P′ (D + L) against height for this section: a column loses capacity quickly once it is slender. The dot is your column.",
-            ),
+            Group::new("service", "Service conditions and base"),
             Group::new("loads", "Axial loads").view("loads").note(
                 "Loads from the beam or header above come along the force flow when the column is linked in drafting. Add tributary areas (psf × width × length) or point loads in lb. The column's weight is added to dead.",
             ),
-            Group::new("bending", "Bending").view("elevation").note(
+            Group::new("bending", "Bending").view("bending").report("elevation").note(
                 "A beam bearing on one side of a cap puts the load off centre. Wind on an exterior post bends it about the strong axis; ASD uses 0.6W.",
             ),
         ],
@@ -162,17 +160,11 @@ pub fn schema() -> Schema {
 pub fn views(i: &WoodColumnInput) -> Vec<View> {
     let r = check_column(i);
     vec![
+        View { id: "height".into(), title: "Height, bracing and buckled shape".into(), sketch: post(i, r.as_ref().ok(), Part::Height) },
+        View { id: "bending".into(), title: "What bends the column".into(), sketch: post(i, r.as_ref().ok(), Part::Bending).tinted("w", LoadKind::Wind) },
         View { id: "elevation".into(), title: "Column, bracing and loads".into(), sketch: elevation(i, r.as_ref().ok()).tinted("w", LoadKind::Wind) },
         View { id: "section".into(), title: "Section and the axis that buckles".into(), sketch: section(i, r.as_ref().ok()).in_units(Unit::Inches) },
-        View { id: "capacity".into(), title: "Allowable load against height".into(), sketch: capacity(i, r.as_ref().ok()) },
-        View { id: "loads".into(), title: "Axial load by case".into(), sketch: loads(i, r.as_ref().ok())
-                .tinted("bar-0", LoadKind::Dead)
-                .tinted("bar-1", LoadKind::Live)
-                .tinted("bar-2", LoadKind::Snow)
-                .tinted("bar-3", LoadKind::RoofLive)
-                .tinted("bar-4", LoadKind::Wind)
-                .tinted("bar-5", LoadKind::Seismic),
-        },
+        View { id: "loads".into(), title: "Axial load by case".into(), sketch: loads(i, r.as_ref().ok()) },
     ]
 }
 
@@ -208,10 +200,22 @@ fn n0(x: f64) -> String {
     if r < 0 { format!("-{out}") } else { out }
 }
 
+/// Which part of the column's picture to draw: a pod shows its own part.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Height,
+    Bending,
+    All,
+}
+
 /// The column standing on its base, the load on its cap (off centre by e),
 /// wind on its face, bracing ticks, and the buckled shape about the axis
 /// that governs.
 pub fn elevation(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
+    post(i, r, Part::All)
+}
+
+fn post(i: &WoodColumnInput, r: Option<&WoodColumnResult>, part: Part) -> Sketch {
     let h = i.height_ft.max(1.0);
     let w = r.map(|r| r.section.d / 12.0).unwrap_or(0.3).clamp(0.04 * h, 0.09 * h);
     let ts = 0.03 * h;
@@ -219,49 +223,57 @@ pub fn elevation(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
         rect("column".into(), -w / 2.0, 0.0, w / 2.0, h, Fill::Structure),
         rect("base".into(), -2.5 * w, -0.06 * h, 2.5 * w, 0.0, Fill::Concrete),
         rect("cap".into(), -2.0 * w, h, 2.0 * w, h + 0.05 * h, Fill::Structure),
-        Item::Dim { id: "height".into(), a: [-w / 2.0, 0.0], b: [-w / 2.0, h], offset: 0.25 * h, text: format!("ℓu = {} ft", trim(i.height_ft)), input: Some("/height_ft".into()) },
     ];
-    // Buckled shape (dashed), by end condition.
-    let ke = r.map(|r| r.factors.ke).unwrap_or(1.0);
-    let amp = 0.08 * h;
-    let shape = |t: f64| -> f64 {
-        match i.ends {
-            Ends::FixedFree => amp * (1.0 - (std::f64::consts::FRAC_PI_2 * t).cos()),
-            Ends::Fixed => amp * 0.5 * (1.0 - (std::f64::consts::TAU * t).cos()),
-            _ => amp * (std::f64::consts::PI * t).sin(),
+    if part != Part::Bending {
+        items.push(Item::Dim { id: "height".into(), a: [-w / 2.0, 0.0], b: [-w / 2.0, h], offset: 0.25 * h, text: format!("ℓu = {} ft", trim(i.height_ft)), input: Some("/height_ft".into()) });
+        // Buckled shape (dashed), by end condition.
+        let ke = r.map(|r| r.factors.ke).unwrap_or(1.0);
+        let amp = 0.08 * h;
+        let shape = |t: f64| -> f64 {
+            match i.ends {
+                Ends::FixedFree => amp * (1.0 - (std::f64::consts::FRAC_PI_2 * t).cos()),
+                Ends::Fixed => amp * 0.5 * (1.0 - (std::f64::consts::TAU * t).cos()),
+                _ => amp * (std::f64::consts::PI * t).sin(),
+            }
+        };
+        let n = 24;
+        for k in 0..n {
+            let (t0, t1) = (k as f64 / n as f64, (k + 1) as f64 / n as f64);
+            items.push(line([w / 2.0 + 0.03 * h + shape(t0), t0 * h], [w / 2.0 + 0.03 * h + shape(t1), t1 * h], Stroke::Hidden));
         }
-    };
-    let n = 24;
-    for k in 0..n {
-        let (t0, t1) = (k as f64 / n as f64, (k + 1) as f64 / n as f64);
-        items.push(line([w / 2.0 + 0.03 * h + shape(t0), t0 * h], [w / 2.0 + 0.03 * h + shape(t1), t1 * h], Stroke::Hidden));
-    }
-    items.push(note("ke", [w / 2.0 + 0.15 * h, 0.5 * h], format!("buckled shape, Ke = {ke:.2}"), ts, Anchor::Start));
-    // The load on the cap, at its eccentricity.
-    let e_ft = (i.ecc_in / 12.0).min(1.5 * w);
-    let p_text = r.map(|r| format!("P (D+L) {} lb", n0(r.by_case[0] + r.by_case[1]))).unwrap_or_default();
-    items.push(Item::Arrow { id: "ecc".into(), at: [e_ft, h + 0.05 * h], dir: [0.0, -0.15 * h], text: p_text, input: Some("/ecc_in".into()) });
-    if i.ecc_in > 0.0 {
-        items.push(note("e", [e_ft + 0.1 * h, h + 0.1 * h], format!("e = {} in", trim(i.ecc_in)), ts, Anchor::Start));
-    }
-    // Wind on the face.
-    if i.wind_psf > 0.0 {
-        for k in 1..5 {
-            let y = h * k as f64 / 5.0;
-            items.push(Item::Arrow { id: format!("w{k}"), at: [-w / 2.0, y], dir: [0.08 * h, 0.0], text: String::new(), input: None });
+        items.push(note("ke", [w / 2.0 + 0.15 * h, 0.5 * h], format!("buckled shape, Ke = {ke:.2}"), ts, Anchor::Start));
+        // Weak-axis bracing.
+        if i.sheathed {
+            items.push(note("braced", [0.0, -0.12 * h], "weak axis braced by sheathing".into(), ts, Anchor::Middle));
+        } else if i.weak_unbraced_ft > 0.0 && i.weak_unbraced_ft < i.height_ft {
+            let mut y = i.weak_unbraced_ft;
+            while y < h - 1e-6 {
+                items.push(line([-1.5 * w, y], [1.5 * w, y], Stroke::Outline));
+                y += i.weak_unbraced_ft;
+            }
+            items.push(note("braced", [0.0, -0.12 * h], format!("weak axis braced every {} ft", trim(i.weak_unbraced_ft)), ts, Anchor::Middle));
         }
-        items.push(note("wind", [-w / 2.0 - 0.1 * h, 0.92 * h], format!("wind {} psf × {} ft", trim(i.wind_psf), trim(i.wind_width_ft)), ts, Anchor::End));
     }
-    // Weak-axis bracing.
-    if i.sheathed {
-        items.push(note("braced", [0.0, -0.12 * h], "weak axis braced by sheathing".into(), ts, Anchor::Middle));
-    } else if i.weak_unbraced_ft > 0.0 && i.weak_unbraced_ft < i.height_ft {
-        let mut y = i.weak_unbraced_ft;
-        while y < h - 1e-6 {
-            items.push(line([-1.5 * w, y], [1.5 * w, y], Stroke::Outline));
-            y += i.weak_unbraced_ft;
+    if part != Part::Height {
+        // The load on the cap, at its eccentricity.
+        let e_ft = (i.ecc_in / 12.0).min(1.5 * w);
+        // How much P is belongs to the axial loads.
+        let p_text = match r {
+            Some(r) if part == Part::All => format!("P (D+L) {} lb", n0(r.by_case[0] + r.by_case[1])),
+            _ => "P".to_string(),
+        };
+        items.push(Item::Arrow { id: "ecc".into(), at: [e_ft, h + 0.05 * h], dir: [0.0, -0.15 * h], text: p_text, input: Some("/ecc_in".into()) });
+        if i.ecc_in > 0.0 {
+            items.push(note("e", [e_ft + 0.1 * h, h + 0.1 * h], format!("e = {} in", trim(i.ecc_in)), ts, Anchor::Start));
         }
-        items.push(note("braced", [0.0, -0.12 * h], format!("weak axis braced every {} ft", trim(i.weak_unbraced_ft)), ts, Anchor::Middle));
+        // Wind on the face.
+        if i.wind_psf > 0.0 {
+            for k in 1..5 {
+                let y = h * k as f64 / 5.0;
+                items.push(Item::Arrow { id: format!("w{k}"), at: [-w / 2.0, y], dir: [0.08 * h, 0.0], text: String::new(), input: None });
+            }
+            items.push(note("wind", [-w / 2.0 - 0.1 * h, 0.92 * h], format!("wind {} psf × {} ft", trim(i.wind_psf), trim(i.wind_width_ft)), ts, Anchor::End));
+        }
     }
     Sketch { items, warnings: Vec::new(), ..Default::default() }
 }
@@ -359,24 +371,35 @@ pub fn capacity(i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
 
 /// Axial load by case.
 pub fn loads(_i: &WoodColumnInput, r: Option<&WoodColumnResult>) -> Sketch {
-    let Some(r) = r else {
+    axial_bars(r.map(|r| &r.by_case))
+}
+
+/// Service axial load by case (D, L, S, Lr, W, E; lb), a bar for each.
+pub(crate) fn axial_bars(by_case: Option<&[f64; 6]>) -> Sketch {
+    let Some(by_case) = by_case else {
         return Sketch { items: vec![], warnings: vec!["Fix the inputs to list the loads.".into()], ..Default::default() };
     };
-    let pmax = r.by_case.iter().copied().map(f64::abs).fold(0.0, f64::max).max(1.0);
+    let pmax = by_case.iter().copied().map(f64::abs).fold(0.0, f64::max).max(1.0);
     let mut items = Vec::new();
     let names = ["D", "L", "S", "Lr", "W", "E"];
-    for (k, v) in r.by_case.iter().enumerate() {
-        let x = k as f64 * 1.5;
+    // Only the cases there are, side by side.
+    for (n, (k, v)) in by_case.iter().enumerate().filter(|(_, v)| **v != 0.0).enumerate() {
+        let x = n as f64 * 1.5;
         let hgt = 4.0 * v.abs() / pmax;
-        if hgt > 0.0 {
-            items.push(rect(format!("bar-{k}"), x, 0.0, x + 1.0, hgt, Fill::Diagram));
-        }
+        items.push(rect(format!("bar-{k}"), x, 0.0, x + 1.0, hgt, Fill::Diagram));
         items.push(note(&format!("n-{k}"), [x + 0.5, -0.4], names[k].into(), 0.3, Anchor::Middle));
-        if *v != 0.0 {
-            items.push(note(&format!("v-{k}"), [x + 0.5, hgt + 0.15], n0(*v), 0.25, Anchor::Middle));
-        }
+        items.push(note(&format!("v-{k}"), [x + 0.5, hgt + 0.15], format!("{} lb", n0(*v)), 0.25, Anchor::Middle));
+    }
+    if items.is_empty() {
+        return Sketch { items, warnings: vec!["No axial load yet.".into()], ..Default::default() };
     }
     Sketch { items, warnings: vec![], ..Default::default() }
+        .tinted("bar-0", LoadKind::Dead)
+        .tinted("bar-1", LoadKind::Live)
+        .tinted("bar-2", LoadKind::Snow)
+        .tinted("bar-3", LoadKind::RoofLive)
+        .tinted("bar-4", LoadKind::Wind)
+        .tinted("bar-5", LoadKind::Seismic)
 }
 
 fn trim(x: f64) -> String {

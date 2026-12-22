@@ -189,7 +189,7 @@ impl Report {
         }
         for g in schema.groups.iter().filter(|g| g.applies(value)) {
             let rows: Vec<&InputSpec> = schema.in_group(&g.id).filter(|i| i.applies(value)).collect();
-            let pic = g.view.as_ref().and_then(|id| views.iter().find(|v| &v.id == id));
+            let pic = g.report.as_ref().or(g.view.as_ref()).and_then(|id| views.iter().find(|v| &v.id == id));
             if rows.is_empty() && pic.is_none() {
                 continue;
             }

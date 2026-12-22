@@ -140,7 +140,7 @@ pub fn schema() -> Schema {
             Group::new("span", "Opening and supports").view("supports").note(
                 "Enter the clear opening and what each end bears on. Jack studs left at 0 are Auto: as many as bearing needs. The beam is the opening plus the bearing at each end; it is checked over the span centre to centre of the bearing.",
             ),
-            Group::new("loads", "Loads").view("elevation").note(
+            Group::new("loads", "Loads").view("loads").report("elevation").note(
                 "One list: an area load (psf × load width), a line load over the span or from–to (plf), or a point load at x (lb). x, from and to are measured from the left reaction. Add a building surface to follow the project's loads. Wind and seismic are drawn and not added to the gravity combinations.",
             ),
             Group::new("size", "Size these").view("section").note(
@@ -160,6 +160,7 @@ pub fn views(i: &WoodBeamInput) -> Vec<View> {
     let r = check_beam(i);
     vec![
         View { id: "supports".into(), title: "Opening, bearing, beam length and span".into(), sketch: supports(i, r.as_ref().ok()) },
+        View { id: "loads".into(), title: "Loads as entered (service)".into(), sketch: loads(i, r.as_ref().ok()) },
         View { id: "elevation".into(), title: "Loads as entered (service) and reactions".into(), sketch: elevation(i, r.as_ref().ok()) },
         View { id: "section".into(), title: "Section".into(), sketch: section(i, r.as_ref().ok()) },
         View { id: "diagrams".into(), title: "Shear, moment, and deflection".into(), sketch: diagrams(i, r.as_ref().ok()) },
@@ -245,7 +246,14 @@ fn note(id: String, at: [f64; 2], text: String, size: f64, anchor: Anchor) -> It
 /// 1.5 in each, a post at its depth), with the beam length, the opening
 /// and the span. No loads: the Loads pod draws those.
 pub fn supports(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
-    picture(i, r, None, None, false)
+    picture(i, r, Show::Supports, None, None)
+}
+
+/// The loads as entered, on the beam and its supports: what the Loads pod is
+/// responsible for. No reactions and no beam sizes: those follow from the
+/// section, which has its own pod. The report prints [`elevation`].
+pub fn loads(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
+    picture(i, r, Show::Loads, None, None)
 }
 
 /// The loads as entered, like a load diagram from a beam program: one
@@ -257,13 +265,13 @@ pub fn supports(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
 /// run.
 pub fn elevation(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Sketch {
     let gov = r.and_then(|r| r.combos.iter().find(|c| c.name == r.governing_combo));
-    picture(i, r, None, gov, true)
+    picture(i, r, Show::Body, None, gov)
 }
 
 /// The free body of one combination: each load factored and added, and the
 /// reactions that hold them up.
 pub fn free_body(i: &WoodBeamInput, r: &WoodBeamResult, c: &ComboCheck) -> Sketch {
-    picture(i, Some(r), Some(c.k), Some(c), true)
+    picture(i, Some(r), Show::Body, Some(c.k), Some(c))
 }
 
 const CASE_NAMES: [&str; 4] = ["D", "L", "S", "Lr"];
@@ -310,24 +318,75 @@ fn geometry_of(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> ses_wood::beam:
     r.map(|r| r.geometry.clone()).unwrap_or_else(|| ses_wood::beam::first_layout(i))
 }
 
-fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, react: Option<&ComboCheck>, loads: bool) -> Sketch {
-    let g = geometry_of(i, r);
-    let l = g.span_ft.max(0.5);
+/// What a picture of the beam shows. Each pod shows its own part; the report
+/// shows the whole free body.
+#[derive(Clone, Copy, PartialEq)]
+enum Show {
+    /// The beam, its supports and its dimensions.
+    Supports,
+    /// The beam, its supports and the loads on it.
+    Loads,
+    /// The free body: supports, loads, reactions and dimensions.
+    Body,
+}
+
+/// Where the beam and its supports sit, in feet from the left reaction.
+struct Frame {
+    g: ses_wood::beam::Geometry,
+    /// The span.
+    l: f64,
+    /// Faces of the opening, and ends of the beam.
+    face: [f64; 2],
+    x: [f64; 2],
+    /// Beam length, the size everything drawn is a part of.
+    s: f64,
+    /// Depth of the beam and height of a support, as drawn.
+    h: f64,
+    sh: f64,
+    ts: f64,
+}
+
+impl Frame {
+    fn of(i: &WoodBeamInput, r: Option<&WoodBeamResult>) -> Frame {
+        let g = geometry_of(i, r);
+        let l = g.span_ft.max(0.5);
+        let hanger = i.ends().map(|e| e.on == BearsOn::Hanger);
+        let face = [g.face_in[0] / 12.0, l - g.face_in[1] / 12.0];
+        let x0 = if hanger[0] { 0.0 } else { face[0] - g.bearing_in[0] / 12.0 };
+        let x1 = if hanger[1] { l } else { face[1] + g.bearing_in[1] / 12.0 };
+        let s = (x1 - x0).max(0.5);
+        let depth_in = r.map(|r| r.section.d).unwrap_or(11.25);
+        Frame { g, l, face, x: [x0, x1], s, h: (depth_in / 12.0).clamp(0.035 * s, 0.07 * s), sh: 0.10 * s, ts: 0.028 * s }
+    }
+}
+
+fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, show: Show, k: Option<[f64; 4]>, react: Option<&ComboCheck>) -> Sketch {
+    let f = Frame::of(i, r);
+    let mut sk = Sketch { items: vec![rect("member".into(), f.x[0], 0.0, f.x[1], f.h, Fill::Structure)], ..Default::default() };
+    draw_supports(&mut sk, i, &f);
+    if show == Show::Supports {
+        // With loads on it the picture is a diagram, not a drawing to scale.
+        sk.unit = Unit::Feet;
+    }
+    if show != Show::Supports {
+        draw_loads(&mut sk, i, r, &f, show, k);
+        draw_ruler(&mut sk, &f, show);
+    }
+    if let Some(c) = react {
+        draw_reactions(&mut sk, &f, c);
+    }
+    if show != Show::Loads {
+        draw_dims(&mut sk, &f, show);
+    }
+    sk
+}
+
+/// What the beam bears on at each end, at true width.
+fn draw_supports(sk: &mut Sketch, i: &WoodBeamInput, f: &Frame) {
+    let Frame { g, l, face: [face_a, face_b], x: [x0, x1], s, h, sh, ts } = f;
+    let (l, face_a, face_b, x0, x1, s, h, sh, ts) = (*l, *face_a, *face_b, *x0, *x1, *s, *h, *sh, *ts);
     let ends = i.ends();
     let hanger = [ends[0].on == BearsOn::Hanger, ends[1].on == BearsOn::Hanger];
-    // x along the span from the left reaction; faces of the opening.
-    let face_a = g.face_in[0] / 12.0;
-    let face_b = l - g.face_in[1] / 12.0;
-    let x0 = if hanger[0] { 0.0 } else { face_a - g.bearing_in[0] / 12.0 };
-    let x1 = if hanger[1] { l } else { face_b + g.bearing_in[1] / 12.0 };
-    let s = (x1 - x0).max(0.5);
-    let ts = 0.028 * s;
-    let depth_in = r.map(|r| r.section.d).unwrap_or(11.25);
-    let h = (depth_in / 12.0).clamp(0.035 * s, 0.07 * s);
-    let sh = 0.10 * s; // support height drawn
-    let mut items = vec![rect("member".into(), x0, 0.0, x1, h, Fill::Structure)];
-    let mut warnings = Vec::new();
-
     // What each support is, inside the opening beside it.
     let beside = |items: &mut Vec<Item>, id: String, e: usize, a: f64, b: f64, text: String| {
         let (x, anchor) = if e == 0 { (b + 0.02 * s, Anchor::Start) } else { (a - 0.02 * s, Anchor::End) };
@@ -343,33 +402,36 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
                 let n = g.studs[e].max(1) as usize;
                 let w = (b - a) / n as f64;
                 for k in 0..n {
-                    items.push(rect(id(&format!("stud-{k}")), a + k as f64 * w, -sh, a + (k + 1) as f64 * w, 0.0, Fill::Structure));
+                    sk.items.push(rect(id(&format!("stud-{k}")), a + k as f64 * w, -sh, a + (k + 1) as f64 * w, 0.0, Fill::Structure));
                 }
                 let auto = if ends[e].studs < 1.0 { " (Auto)" } else { "" };
-                beside(&mut items, id("t"), e, a, b, format!("{n} jack{auto}"));
+                beside(&mut sk.items, id("t"), e, a, b, format!("{n} jack{auto}"));
             }
             BearsOn::Post => {
-                items.push(rect(id("post"), a, -sh, b, 0.0, Fill::Structure));
-                beside(&mut items, id("t"), e, a, b, format!("post {}\"", trim(g.bearing_in[e])));
+                sk.items.push(rect(id("post"), a, -sh, b, 0.0, Fill::Structure));
+                beside(&mut sk.items, id("t"), e, a, b, format!("post {}\"", trim(g.bearing_in[e])));
             }
             BearsOn::Plate => {
-                items.push(rect(id("plate"), a, -0.25 * sh, b, 0.0, Fill::Structure));
-                items.push(rect(id("below"), a, -sh, b, -0.25 * sh, Fill::Concrete));
+                sk.items.push(rect(id("plate"), a, -0.25 * sh, b, 0.0, Fill::Structure));
+                sk.items.push(rect(id("below"), a, -sh, b, -0.25 * sh, Fill::Concrete));
             }
-            BearsOn::Hard => items.push(rect(id("wall"), a, -sh, b, 0.0, Fill::Concrete)),
+            BearsOn::Hard => sk.items.push(rect(id("wall"), a, -sh, b, 0.0, Fill::Concrete)),
             BearsOn::Hanger => {
                 let face = if e == 0 { 0.0 } else { l };
                 let out = if e == 0 { -0.04 * s } else { 0.04 * s };
-                items.push(rect(id("girder"), face.min(face + out), -sh, face.max(face + out), h * 1.6, Fill::Structure));
-                items.push(line([a, -0.01 * s], [b, -0.01 * s], Stroke::Outline));
-                beside(&mut items, id("t"), e, a, b, "hanger".into());
+                sk.items.push(rect(id("girder"), face.min(face + out), -sh, face.max(face + out), h * 1.6, Fill::Structure));
+                sk.items.push(line([a, -0.01 * s], [b, -0.01 * s], Stroke::Outline));
+                beside(&mut sk.items, id("t"), e, a, b, "hanger".into());
             }
         }
     }
+}
 
+/// Every load as entered, stacked on the beam; factored by `k` when given.
+fn draw_loads(sk: &mut Sketch, i: &WoodBeamInput, r: Option<&WoodBeamResult>, f: &Frame, show: Show, k: Option<[f64; 4]>) {
+    let (l, s, h, ts) = (f.l, f.s, f.h, f.ts);
     // Loads, stacked above the beam: the beam's own weight first.
     let mut kinds = std::collections::BTreeMap::new();
-    let mut tips = std::collections::BTreeMap::new();
     let mut tint = |id: String, w: &[f64]| {
         if let Some(kind) = if k.is_some() { Some(LoadKind::Combined) } else { LoadKind::of_cases(w) } {
             kinds.insert(id, kind);
@@ -380,112 +442,124 @@ fn picture(i: &WoodBeamInput, r: Option<&WoodBeamResult>, k: Option<[f64; 4]>, r
     let bh = 0.08 * s;
     let gap = 0.012 * s;
     let mut y = h + gap;
-    if loads {
-        if self_plf > 0.0 {
-            items.push(rect("self".into(), 0.0, y, l, y + bh, Fill::Diagram));
-            tint("self".into(), &[self_plf]);
-            let text = match k {
-                Some(k) => format!("Self-weight: {} × {:.1} = {} plf", trim(k[0]), self_plf, n0(k[0] * self_plf)),
-                None => format!("Self-weight: D {:.1} plf", self_plf),
-            };
-            items.push(note("self-t".into(), [l / 2.0, y + bh / 2.0], text, ts, Anchor::Middle));
-            y += bh + gap;
-        }
-        let mut bands: Vec<&ses_wood::beam::EnteredBand> = e.bands.iter().filter(|b| b.full).collect();
-        bands.extend(e.bands.iter().filter(|b| !b.full));
-        for b in bands {
-            let (a, z) = (b.from_ft.clamp(0.0, l), b.to_ft.clamp(0.0, l));
-            if !b.full && (b.from_ft < 0.0 || b.from_ft >= l || b.to_ft > l + 1e-9) {
-                warnings.push(format!("{} runs past the span (0 to {} ft from the left reaction).", b.label, trim(l)));
-            }
-            let width = if b.width_ft > 0.0 { format!("load width {} ft, ", trim(b.width_ft)) } else { String::new() };
-            let at = if b.full { String::new() } else { format!(" [{} to {} ft]", trim(b.from_ft), trim(b.to_ft)) };
-            if k.is_some_and(|k| factored(k, b.w).0.abs() < 1e-9) {
-                continue;
-            }
-            let none = b.w.iter().all(|w| *w == 0.0);
-            tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)));
-            // What it makes on the beam; how it was entered is in its row.
-            let text = match k {
-                None => format!("{}{at}: {}", b.label, if none { amounts_text(&b.amounts) } else { plf_text(b.w) }),
-                Some(k) => {
-                    let (w, how) = factored(k, b.w);
-                    format!("{}{at}: {how} = {} plf", b.label, n0(w))
-                }
-            };
-            if z > a {
-                items.push(rect(format!("band-{}", b.row), a, y, z, y + bh, Fill::Diagram));
-                // Wind and seismic are drawn in their colors, though no
-                // gravity combination takes them.
-                let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case && a.value != 0.0) { 1.0 } else { 0.0 };
-                tint(format!("band-{}", b.row), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
-                items.push(Item::Label { id: format!("band-{}-t", b.row), at: [(a + z) / 2.0, y + bh / 2.0], text, input: Some(format!("/loads/{}", b.row)) });
-            }
-            y += bh + gap;
-        }
-        // Point loads: arrows onto the top of the beam, through the bands,
-        // longer for a larger load.
-        let total = |p: &ses_wood::beam::EnteredPoint| match k {
-            Some(k) => factored(k, p.p).0,
-            None => p.p.iter().map(|x| x.max(0.0)).sum(),
+    let own = show == Show::Loads && i.self_weight;
+    if own || self_plf > 0.0 {
+        sk.items.push(rect("self".into(), 0.0, y, l, y + bh, Fill::Diagram));
+        tint("self".into(), &[1.0]);
+        let text = match k {
+            // How heavy it is belongs to the section's pod.
+            _ if own => "Self-weight: D, from the section".to_string(),
+            Some(k) => format!("Self-weight: {} × {:.1} = {} plf", trim(k[0]), self_plf, n0(k[0] * self_plf)),
+            None => format!("Self-weight: D {:.1} plf", self_plf),
         };
-        let pmax = e.points.iter().map(total).fold(0.0, f64::max).max(1.0);
-        let clear = y - h + 0.03 * s;
-        for p in &e.points {
-            let t = total(p);
-            if !(0.0..=l).contains(&p.x_ft) {
-                warnings.push(format!("{} at {} ft is off the span (0 to {} ft from the left reaction).", p.label, trim(p.x_ft), trim(l)));
-                continue;
+        sk.items.push(note("self-t".into(), [l / 2.0, y + bh / 2.0], text, ts, Anchor::Middle));
+        y += bh + gap;
+    }
+    let mut bands: Vec<&ses_wood::beam::EnteredBand> = e.bands.iter().filter(|b| b.full).collect();
+    bands.extend(e.bands.iter().filter(|b| !b.full));
+    for b in bands {
+        let (a, z) = (b.from_ft.clamp(0.0, l), b.to_ft.clamp(0.0, l));
+        if !b.full && (b.from_ft < 0.0 || b.from_ft >= l || b.to_ft > l + 1e-9) {
+            sk.warnings.push(format!("{} runs past the span (0 to {} ft from the left reaction).", b.label, trim(l)));
+        }
+        let width = if b.width_ft > 0.0 { format!("load width {} ft, ", trim(b.width_ft)) } else { String::new() };
+        let at = if b.full { String::new() } else { format!(" [{} to {} ft]", trim(b.from_ft), trim(b.to_ft)) };
+        if k.is_some_and(|k| factored(k, b.w).0.abs() < 1e-9) {
+            continue;
+        }
+        let none = b.w.iter().all(|w| *w == 0.0);
+        sk.tips.insert(format!("band-{}", b.row), format!("{}{at}: {width}{} = {}", b.label, amounts_text(&b.amounts), plf_text(b.w)));
+        // What it makes on the beam; how it was entered is in its row.
+        let text = match k {
+            None => format!("{}{at}: {}", b.label, if none { amounts_text(&b.amounts) } else { plf_text(b.w) }),
+            Some(k) => {
+                let (w, how) = factored(k, b.w);
+                format!("{}{at}: {how} = {} plf", b.label, n0(w))
             }
-            if t <= 0.0 {
-                continue;
-            }
-            let len = clear + 0.16 * s * t / pmax;
-            let text = match k {
-                None => format!("{} @ {} ft: {}", p.label, trim(p.x_ft), amounts_text(&p.amounts)),
-                Some(k) => format!("{} = {} lb ({})", p.label, n0(t), factored(k, p.p).1),
-            };
-            tint(format!("p-{}", p.row), &p.p);
-            items.push(Item::Arrow { id: format!("p-{}", p.row), at: [p.x_ft, h], dir: [0.0, -len], text, input: Some(format!("/loads/{}/x_ft", p.row)) });
+        };
+        if z > a {
+            sk.items.push(rect(format!("band-{}", b.row), a, y, z, y + bh, Fill::Diagram));
+            // Wind and seismic are drawn in their colors, though no
+            // gravity combination takes them.
+            let other = |case: &str| if b.amounts.iter().any(|a| a.not_gravity && a.case == case && a.value != 0.0) { 1.0 } else { 0.0 };
+            tint(format!("band-{}", b.row), &[b.w[0], b.w[1], b.w[2], b.w[3], other("W"), other("E")]);
+            sk.items.push(Item::Label { id: format!("band-{}-t", b.row), at: [(a + z) / 2.0, y + bh / 2.0], text, input: Some(format!("/loads/{}", b.row)) });
         }
-        if e.bands.is_empty() && e.points.is_empty() && k.is_none() {
-            warnings.push("No loads yet: add an area, line or point load.".into());
-        }
+        y += bh + gap;
     }
-
-    // Ruler: distance from the left reaction, where x, from and to are measured.
-    let yr = -sh - 0.17 * s;
-    if loads {
-        let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else { 5.0 };
-        items.push(line([0.0, yr], [l, yr], Stroke::Outline));
-        let mut x = 0.0;
-        while x <= l + 1e-9 {
-            items.push(line([x, yr], [x, yr - 0.6 * ts], Stroke::Outline));
-            items.push(note(format!("tick-{}", (x * 10.0) as i64), [x, yr - 1.8 * ts], trim(x), 0.8 * ts, Anchor::Middle));
-            x += step;
+    // Point loads: arrows onto the top of the beam, through the bands,
+    // longer for a larger load.
+    let total = |p: &ses_wood::beam::EnteredPoint| match k {
+        Some(k) => factored(k, p.p).0,
+        None => p.p.iter().map(|x| x.max(0.0)).sum(),
+    };
+    let pmax = e.points.iter().map(total).fold(0.0, f64::max).max(1.0);
+    let clear = y - h + 0.03 * s;
+    for p in &e.points {
+        let t = total(p);
+        if !(0.0..=l).contains(&p.x_ft) {
+            sk.warnings.push(format!("{} at {} ft is off the span (0 to {} ft from the left reaction).", p.label, trim(p.x_ft), trim(l)));
+            continue;
         }
-        if (l - (x - step)).abs() > 0.2 * step {
-            items.push(line([l, yr], [l, yr - 0.6 * ts], Stroke::Outline));
+        if t <= 0.0 {
+            continue;
         }
-        items.push(note("ruler".into(), [l / 2.0, yr - 3.2 * ts], "Distance from the left reaction (ft)".into(), ts, Anchor::Middle));
+        let len = clear + 0.16 * s * t / pmax;
+        let text = match k {
+            None => format!("{} @ {} ft: {}", p.label, trim(p.x_ft), amounts_text(&p.amounts)),
+            Some(k) => format!("{} = {} lb ({})", p.label, n0(t), factored(k, p.p).1),
+        };
+        tint(format!("p-{}", p.row), &p.p);
+        sk.items.push(Item::Arrow { id: format!("p-{}", p.row), at: [p.x_ft, h], dir: [0.0, -len], text, input: Some(format!("/loads/{}/x_ft", p.row)) });
     }
-
-    // Reactions.
-    if let Some(c) = react {
-        for (id, x, v) in [("r-left", 0.0, c.r_left), ("r-right", l, c.r_right)] {
-            let name = if x == 0.0 { "R_A" } else { "R_B" };
-            kinds.insert(id.to_string(), LoadKind::Reaction);
-            items.push(Item::Arrow { id: id.into(), at: [x, -sh], dir: [0.0, 0.13 * s], text: format!("{name} = {} lb", n0(v)), input: None });
-        }
-        warnings.push(format!("Reactions for {}.", c.name));
+    if e.bands.is_empty() && e.points.is_empty() && k.is_none() {
+        sk.warnings.push("No loads yet: add an area, line or point load.".into());
     }
+    sk.loads.append(&mut kinds);
+}
 
-    // Dimensions under everything: opening, span, beam length.
-    let yd = if loads { yr - 7.0 * ts } else { -sh - 3.0 * ts };
-    items.push(Item::Dim { id: "opening".into(), a: [face_a, yd], b: [face_b, yd], offset: 0.0, text: format!("opening {}", ses_wood::beam::ft_in(g.opening_ft)), input: Some("/opening_ft".into()) });
-    items.push(Item::Dim { id: "span".into(), a: [0.0, yd - 3.2 * ts], b: [l, yd - 3.2 * ts], offset: 0.0, text: format!("L = {:.2} ft (span)", l), input: None });
-    items.push(Item::Dim { id: "length".into(), a: [x0, yd - 6.4 * ts], b: [x1, yd - 6.4 * ts], offset: 0.0, text: format!("beam {}", ses_wood::beam::ft_in(g.beam_length_ft)), input: None });
-    Sketch { items, warnings, loads: kinds, tips, unit: Unit::Feet, ..Default::default() }
+/// Where the ruler is drawn: under the supports, and the reactions when the
+/// picture has them.
+fn ruler_y(f: &Frame, show: Show) -> f64 {
+    -f.sh - if show == Show::Body { 0.17 } else { 0.03 } * f.s
+}
+
+/// Distance from the left reaction, where x, from and to are measured.
+fn draw_ruler(sk: &mut Sketch, f: &Frame, show: Show) {
+    let (l, ts, yr) = (f.l, f.ts, ruler_y(f, show));
+    let step = if l <= 12.0 { 1.0 } else if l <= 30.0 { 2.0 } else { 5.0 };
+    sk.items.push(line([0.0, yr], [l, yr], Stroke::Outline));
+    let mut x = 0.0;
+    while x <= l + 1e-9 {
+        sk.items.push(line([x, yr], [x, yr - 0.6 * ts], Stroke::Outline));
+        sk.items.push(note(format!("tick-{}", (x * 10.0) as i64), [x, yr - 1.8 * ts], trim(x), 0.8 * ts, Anchor::Middle));
+        x += step;
+    }
+    if (l - (x - step)).abs() > 0.2 * step {
+        sk.items.push(line([l, yr], [l, yr - 0.6 * ts], Stroke::Outline));
+    }
+    sk.items.push(note("ruler".into(), [l / 2.0, yr - 3.2 * ts], "Distance from the left reaction (ft)".into(), ts, Anchor::Middle));
+}
+
+/// The forces that hold the beam up in one combination.
+fn draw_reactions(sk: &mut Sketch, f: &Frame, c: &ComboCheck) {
+    let (l, s, sh) = (f.l, f.s, f.sh);
+    for (id, x, v) in [("r-left", 0.0, c.r_left), ("r-right", l, c.r_right)] {
+        let name = if x == 0.0 { "R_A" } else { "R_B" };
+        sk.loads.insert(id.to_string(), LoadKind::Reaction);
+        sk.items.push(Item::Arrow { id: id.into(), at: [x, -sh], dir: [0.0, 0.13 * s], text: format!("{name} = {} lb", n0(v)), input: None });
+    }
+    sk.warnings.push(format!("Reactions for {}.", c.name));
+}
+
+/// Opening, span and beam length, under everything.
+fn draw_dims(sk: &mut Sketch, f: &Frame, show: Show) {
+    let (g, l, ts, sh) = (&f.g, f.l, f.ts, f.sh);
+    let ([face_a, face_b], [x0, x1]) = (f.face, f.x);
+    let yd = if show == Show::Body { ruler_y(f, show) - 7.0 * ts } else { -sh - 3.0 * ts };
+    sk.items.push(Item::Dim { id: "opening".into(), a: [face_a, yd], b: [face_b, yd], offset: 0.0, text: format!("opening {}", ses_wood::beam::ft_in(g.opening_ft)), input: Some("/opening_ft".into()) });
+    sk.items.push(Item::Dim { id: "span".into(), a: [0.0, yd - 3.2 * ts], b: [l, yd - 3.2 * ts], offset: 0.0, text: format!("L = {:.2} ft (span)", l), input: None });
+    sk.items.push(Item::Dim { id: "length".into(), a: [x0, yd - 6.4 * ts], b: [x1, yd - 6.4 * ts], offset: 0.0, text: format!("beam {}", ses_wood::beam::ft_in(g.beam_length_ft)), input: None });
 }
 
 /// The cross-section: each ply drawn, with b and d.
@@ -634,5 +708,22 @@ mod tests {
         WoodBeamCalc.edit(&mut v, "/scl", json!("psl-2.2e-2900"));
         let i: WoodBeamInput = serde_json::from_value(v).unwrap();
         assert_eq!((i.ply_width_in, i.plies), (3.5, 1.0));
+    }
+
+    #[test]
+    fn the_load_pod_shows_supports_and_loads_only() {
+        let g: Value = serde_json::from_str(include_str!("../../../../crates/ses-calcs/goldens/wood.beam/header_on_studs_and_hanger.json")).unwrap();
+        let v = views_value(&g["input"]);
+        let ids = |id: &str| v.iter().find(|v| v.id == id).unwrap().sketch.items.iter().filter_map(|i| i.id().map(String::from)).collect::<Vec<_>>();
+        let (pod, body) = (ids("loads"), ids("elevation"));
+        assert!(pod.iter().any(|i| i.starts_with("support-")) && pod.iter().any(|i| i.starts_with("band-")));
+        for only_in_report in ["r-left", "r-right", "opening", "span", "length"] {
+            assert!(!pod.iter().any(|i| i == only_in_report), "{only_in_report}");
+            assert!(body.iter().any(|i| i == only_in_report), "{only_in_report}");
+        }
+        // The report prints the whole free body where the pod shows the loads.
+        let s = schema();
+        let loads = s.groups.iter().find(|g| g.id == "loads").unwrap();
+        assert_eq!((loads.view.as_deref(), loads.report.as_deref()), (Some("loads"), Some("elevation")));
     }
 }

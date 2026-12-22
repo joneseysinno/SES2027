@@ -5,19 +5,23 @@
 use std::fmt::Write;
 
 use ses_calc::sketch::{Sketch, View};
-use ses_figure::{Page, layout, svg};
+use ses_figure::{Drawing, Page, layout, layout_print, svg};
 
 use crate::esc;
 
 /// The sketch as `<svg>…</svg>` followed by its scale and notes. Empty when
 /// the sketch draws nothing.
 pub fn sketch_html(sketch: &Sketch) -> String {
-    sketch_html_for(sketch, &Page::print())
+    figure(sketch, layout_print(sketch))
 }
 
 /// The same, laid out for `page`.
 pub fn sketch_html_for(sketch: &Sketch, page: &Page) -> String {
-    let Some(d) = layout(sketch, page) else {
+    figure(sketch, layout(sketch, page))
+}
+
+fn figure(sketch: &Sketch, d: Option<Drawing>) -> String {
+    let Some(d) = d else {
         return String::new();
     };
     let mut s = svg(&d);
@@ -32,12 +36,15 @@ pub fn sketch_html_for(sketch: &Sketch, page: &Page) -> String {
 
 /// A named picture as a figure with its caption.
 pub fn view_html(v: &View) -> String {
-    view_html_for(v, &Page::print())
+    named(v, sketch_html(&v.sketch))
 }
 
 /// The same, laid out for `page`.
 pub fn view_html_for(v: &View, page: &Page) -> String {
-    let body = sketch_html_for(&v.sketch, page);
+    named(v, sketch_html_for(&v.sketch, page))
+}
+
+fn named(v: &View, body: String) -> String {
     if body.is_empty() {
         return String::new();
     }
