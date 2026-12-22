@@ -560,7 +560,9 @@ fn wall_row(l: &WallLoad) -> TypedLoad {
     t.diaphragm_id = l.diaphragm_id.clone();
     t.line = l.line.clone();
     t.width_ft = l.width_ft;
-    t.cases = if l.cases.is_empty() {
+    // A row with no types has a 0 in the older single-load fields: not a load
+    // to show.
+    t.cases = if l.cases.is_empty() && l.kips != 0.0 {
         vec![CaseAmount::new(l.kind.id(), l.kips, "kips")]
     } else {
         l.cases.clone()

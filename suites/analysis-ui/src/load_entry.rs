@@ -1,4 +1,5 @@
-//! One named load, with a magnitude for each type.
+//! One named load to a row, with its types nested in one cell: a small table
+//! of type and magnitude (aj, 2026-12-22).
 //!
 //! The sheet offers a building surface when the project has one, and a
 //! diaphragm wall line when the project has a wood-diaphragm run. A quick
@@ -6,12 +7,12 @@
 
 use dioxus::prelude::*;
 use serde_json::Value;
-use ses_calc::loads::{LoadList, RowRule, TypedLoad, kind_of, kind_unit, source_building, source_diaphragm};
+use ses_calc::loads::{CaseAmount, LoadList, RowRule, TypedLoad, kind_of, kind_unit, source_building, source_diaphragm};
 use ses_calc::schema::Schema;
 use ses_calc_ui::ExprStore;
 use ses_criteria::loads::refresh_building;
 use ses_ui::{
-    CellKind, CellValue, Choice, InputTable, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
+    AmountLine, AmountType, CellKind, CellValue, Choice, InputTable, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
     use_project_scope,
 };
 use suite_analysis::client;
@@ -150,11 +151,32 @@ pub fn LoadEntries(
                 cell.placeholder = tag.clone();
             }
             if let Some(s) = store {
-                for (cell, c) in row.cells.iter_mut().zip(&table_columns) {
-                    if list.uses(load, &c.id) {
-                        let at = format!("{}/{ix}/{}", list.path, c.id);
+                let fill = |cell: &mut TableCell, id: &str| {
+                    if list.uses(load, id) {
+                        let at = format!("{}/{ix}/{id}", list.path);
                         cell.expr = s.exprs.read().get(&at).cloned();
                         cell.invalid = s.problem(&at);
+                    }
+                };
+                for (cell, c) in row.cells.iter_mut().zip(&table_columns) {
+                    let CellValue::Amounts(lines) = &mut cell.value else {
+                        fill(cell, &c.id);
+                        continue;
+                    };
+                    for line in lines.iter_mut() {
+                        fill(&mut line.cell, &line.id);
+                    }
+                    // An expression the sheet cannot work has no amount yet,
+                    // but its line must be there to be fixed.
+                    for m in &list.columns {
+                        if lines.iter().any(|l| l.id == m.id) {
+                            continue;
+                        }
+                        let mut number = TableCell::number(None);
+                        fill(&mut number, &m.id);
+                        if number.expr.is_some() {
+                            lines.push(AmountLine { id: m.id.clone(), cell: number });
+                        }
                     }
                 }
             }
@@ -196,6 +218,23 @@ pub fn LoadEntries(
                 // it works out to the number already shown.
                 if !typed {
                     return;
+                }
+            }
+            TableEdit::Retype { row, from, to } => {
+                let Some(load) = next.get_mut(row) else { return };
+                retype(load, &from, &to, &list);
+                if let Some(s) = store {
+                    let (old, new) = (format!("{table}/{row}/{from}"), format!("{table}/{row}/{to}"));
+                    let expr = s.exprs.peek().get(&old).cloned();
+                    s.set(&old, None);
+                    s.set(&new, expr);
+                }
+            }
+            TableEdit::Clear { row, col } => {
+                let Some(load) = next.get_mut(row) else { return };
+                load.cases.retain(|c| c.load != col);
+                if let Some(s) = store {
+                    s.set(&format!("{table}/{row}/{col}"), None);
                 }
             }
             TableEdit::Duplicate { row } => {
@@ -409,21 +448,21 @@ fn table_columns(
                 .about("The height or length the row's pressure or force acts over, where the sheet uses one."),
         );
     }
-    for c in &list.columns {
-        let about = match c.unit.as_str() {
-            "" if !kinds => format!("{} magnitude: psf on the backfill, plf on the wall. Service level, by type; the sheet combines them.", c.label),
-            "" => format!("{} magnitude: psf on an area load, plf on a line load, lb on a point load. Service level, by type; the sheet combines them.", c.label),
-            _ => format!("{} magnitude. Service level, by type; the sheet combines them.", c.label),
-        };
-        out.push(
-            TableColumn::new(c.id.clone(), c.label.clone(), CellKind::number())
-                .unit(c.unit.clone())
-                .start("0")
-                .quiet_unit()
-                .start_unit(if kinds { "psf" } else { "plf" })
-                .about(about),
-        );
-    }
+    let unit = match list.rows {
+        RowRule::Kind => "psf on an area load, plf on a line load, lb on a point load",
+        RowRule::Place => "psf on the backfill, plf on the wall",
+        RowRule::Same => "in the unit shown",
+    };
+    let types = list
+        .columns
+        .iter()
+        .map(|c| AmountType { choice: Choice::new(c.id.clone(), c.label.clone()).about(type_name(&c.id)), unit: c.unit.clone() })
+        .collect();
+    out.push(
+        TableColumn::new("cases", "Load types", CellKind::Amounts(types))
+            .start_unit(if kinds { "psf" } else { "plf" })
+            .about(format!("What the load is made of: a line for each type, {unit}. Service level; the sheet combines them.")),
+    );
     out
 }
 
@@ -450,13 +489,55 @@ fn load_row(
             "from" => TableCell::number(load.from_ft),
             "to" => TableCell::number(load.to_ft),
             "height" => TableCell::number(load.height_ft),
-            id => {
-                let unit = list.columns.iter().find(|m| m.id == id).map_or("", |m| list.magnitude_unit(load, m));
-                TableCell::number(load.in_unit(id, unit, span_ft)).unit(unit).locked(why.clone())
+            _ => {
+                let unit = list.columns.iter().find(|m| m.unit.is_empty()).map_or("", |m| list.magnitude_unit(load, m));
+                TableCell::new(CellValue::Amounts(amount_lines(load, list, span_ft))).unit(unit).locked(why.clone())
             }
         })
         .collect();
     TableRow { cells, link }
+}
+
+/// The load types of `load` this sheet asks for, as lines in the order they
+/// were entered. A linked row lists what its source gives, so its zeros are
+/// left out; a typed row keeps a type whose amount is still to come.
+fn amount_lines(load: &TypedLoad, list: &LoadList, span_ft: f64) -> Vec<AmountLine> {
+    load.cases
+        .iter()
+        .filter(|c| load.is_entered() || c.value != 0.0)
+        .filter_map(|c| list.columns.iter().find(|m| m.id == c.load))
+        .map(|m| {
+            let unit = list.magnitude_unit(load, m);
+            AmountLine { id: m.id.clone(), cell: TableCell::number(load.in_unit(&m.id, unit, span_ft)).unit(unit) }
+        })
+        .collect()
+}
+
+/// Make the magnitude `from` of `load` one of the type `to`.
+fn retype(load: &mut TypedLoad, from: &str, to: &str, list: &LoadList) {
+    let Some(column) = list.columns.iter().find(|c| c.id == to) else { return };
+    let unit = list.magnitude_unit(load, column).to_string();
+    if load.amount(to).is_some() {
+        return;
+    }
+    if let Some(c) = load.cases.iter_mut().find(|c| c.load == from) {
+        c.load = to.into();
+        c.unit = unit;
+    }
+}
+
+/// A load type in words, for the info button.
+fn type_name(id: &str) -> &str {
+    match id {
+        "dead" => "Dead",
+        "live" => "Live (floor)",
+        "roof_live" => "Roof live",
+        "snow" => "Snow",
+        "wind" => "Wind",
+        "seismic" => "Seismic",
+        "earth" => "Earth pressure",
+        other => other,
+    }
 }
 
 /// Write one cell into `load`, a row of `list`.
@@ -474,7 +555,12 @@ fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, list: &LoadList) 
         (id, CellValue::Number(v)) => {
             if let Some(c) = list.columns.iter().find(|c| c.id == id) {
                 let unit = list.magnitude_unit(load, c);
-                load.set_amount(id, v.unwrap_or(0.0), unit);
+                let value = v.unwrap_or(0.0);
+                load.set_amount(id, value, unit);
+                if load.amount(id).is_none() {
+                    // A type picked before its amount: a line at 0.
+                    load.cases.push(CaseAmount::new(id, value, unit));
+                }
             }
         }
         _ => {}
@@ -600,5 +686,24 @@ mod tests {
         assert_eq!(l.x_ft, Some(0.0), "still a point load");
         set_cell(&mut l, "wind", CellValue::Number(Some(2.0)), &list);
         assert_eq!(l.amount("wind").map(|c| c.unit.as_str()), Some("lb"));
+    }
+
+    #[test]
+    fn a_rows_types_are_lines_in_one_cell() {
+        let list = LoadList::new("/loads", "Loads", "lb", &[("wind", "W"), ("dead", "D"), ("seismic", "E")]).unit("dead", "plf");
+        let ids = |l: &TypedLoad| amount_lines(l, &list, 10.0).into_iter().map(|a| (a.id, a.cell.unit)).collect::<Vec<_>>();
+        let mut l = TypedLoad::entered("");
+        set_cell(&mut l, "wind", CellValue::Number(Some(0.0)), &list);
+        assert_eq!(ids(&l), [("wind".to_string(), "lb".to_string())], "a type picked before its amount has its line");
+        set_cell(&mut l, "wind", CellValue::Number(Some(900.0)), &list);
+        retype(&mut l, "wind", "dead", &list);
+        assert_eq!(l.cases, [CaseAmount::new("dead", 900.0, "plf")]);
+        set_cell(&mut l, "seismic", CellValue::Number(Some(5.0)), &list);
+        retype(&mut l, "seismic", "dead", &list);
+        assert_eq!(l.amount("dead").map(|c| c.value), Some(900.0), "a type is on a row once");
+        // A linked row: only what its source gives, in the sheet's unit.
+        l.source = source_diaphragm().into();
+        l.cases = vec![CaseAmount::new("wind", 0.0, "lb"), CaseAmount::new("seismic", 700.0, "lb"), CaseAmount::new("earth", 3.0, "lb")];
+        assert_eq!(ids(&l), [("seismic".to_string(), "lb".to_string())]);
     }
 }

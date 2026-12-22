@@ -1,6 +1,7 @@
 //! Form fields that write straight into a parent's signal, so a form is a
 //! list of fields plus one submit handler.
 
+mod amounts;
 mod checkbox;
 mod cite;
 mod engineer_input;
@@ -20,6 +21,7 @@ pub use engineer_input::{Choice, EngineerInput, NameValue, read_number, read_pla
 pub use entries::{ChoiceEntry, NumberEntry, TextEntry};
 pub use engineer_output::EngineerOutput;
 pub use field::Field;
+pub use amounts::{AmountLine, AmountType};
 pub use input_table::{CellKind, CellValue, InputTable, TableCell, TableColumn, TableEdit, TableRow, input_id};
 pub use number_field::NumberField;
 pub use project_select::ProjectSelect;

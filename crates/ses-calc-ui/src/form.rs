@@ -675,7 +675,7 @@ fn stored_value(kind: &Kind, value: CellValue) -> Option<Value> {
             let Kind::Choice { options } = kind else { return None };
             options.get(ix.parse::<usize>().ok()?)?.value.clone()
         }
-        CellValue::NotUsed => return None,
+        CellValue::Amounts(_) | CellValue::NotUsed => return None,
     })
 }
 
@@ -732,8 +732,9 @@ fn table_edit(
             next.remove(row);
             send(next);
         }
-        // A method's own table has nothing to link to yet.
-        TableEdit::Link { .. } | TableEdit::Unlink { .. } => {}
+        // A method's own table has no amounts cell, and nothing to link to
+        // yet.
+        TableEdit::Retype { .. } | TableEdit::Clear { .. } | TableEdit::Link { .. } | TableEdit::Unlink { .. } => {}
     }
 }
 
