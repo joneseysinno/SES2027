@@ -15,6 +15,6 @@ Context: a load list had a column for each load type (D, L, S, Lr, W, E). Most c
 
 `LoadEntries` uses it on all seven sheets with a load list.
 
-## Not yet
+## A method's own table (2026-12-22)
 
-* The special wall's gravity "Point loads" is a method's own `Kind::Table` with a column for each type. Nesting it needs its rows stored as cases.
+The special concrete wall's gravity "Point loads" is a `Kind::Table` with a field for each type (`dead_kips`, `live_kips`). `InputSpec::nested("Load types")` draws the columns with the same heading as one such cell. Rows are stored as before: a type the row does not have is 0, and changing a line's type moves its number (and expression) from one field to the other. Since a 0 cannot say that a type was just picked, `CalcForm` remembers the lines touched on the page (`LineOrder`), which also keeps a line in place while its amount passes 0.
