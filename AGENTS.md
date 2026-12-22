@@ -121,7 +121,10 @@ Rust 2024 workspace: Dioxus 0.7 desktop (`crates/ses-desktop`), Axum server
     `columns` and `rows`, apply the `TableEdit` it answers. It brings the
     empty row (never add an "Add" button), the info button on each header,
     and delete, duplicate and link on each row. See
-    [ADR 0123](docs/decisions/0123-one-input-table.md).
+    [ADR 0123](docs/decisions/0123-one-input-table.md). A list of loads is
+    described in the method's schema (`Schema::loads`) and drawn by
+    `LoadEntries`, so its cells keep expressions too. See
+    [ADR 0125](docs/decisions/0125-expressions-in-load-lists.md).
 
 14. **The building has one catalog.** A wall, floor, roof, or foundation is a
     system. A header, window, joist, trimmer, or king is an element. A ply

@@ -4,6 +4,7 @@
 //! sections and the bar schedule.
 
 use serde_json::{Value, json};
+use ses_calc::loads::LoadList;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
@@ -414,6 +415,7 @@ pub fn schema() -> Schema {
         opening_columns(&bar_opts),
     ];
     Schema {
+        loads: vec![LoadList::new("/loads", "Loads", "kips", &[("wind", "W"), ("seismic", "E"), ("earth", "H")])],
         groups,
         inputs,
         sketch: false,

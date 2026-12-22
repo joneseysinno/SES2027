@@ -23,6 +23,9 @@ pub struct ExprStore {
     /// Names every sheet may use: the project's design criteria values
     /// (`ses_calc::exprs::criteria_names`).
     pub globals: Signal<Vec<(String, String, f64, String)>>,
+    /// Every name an expression on this sheet may use, with its value now
+    /// ([`use_exprs`] keeps it): for tables that are not drawn by the form.
+    pub names: Signal<Vec<NameValue>>,
 }
 
 impl ExprStore {
@@ -107,7 +110,45 @@ pub fn use_expr_store() -> ExprStore {
     let exprs = use_signal(Exprs::new);
     let problems = use_signal(Vec::<Problem>::new);
     let globals = use_signal(Vec::new);
-    use_context_provider(|| ExprStore { exprs, problems, globals })
+    let names = use_signal(Vec::new);
+    use_context_provider(|| ExprStore { exprs, problems, globals, names })
+}
+
+/// Work every expression of the page out whenever an input or an expression
+/// moves, hand the changed numbers to the page (`on_edit`: a path in the
+/// input and what it holds now), and say which cannot be worked: the sheet
+/// then stops. Nothing happens on a page that keeps no expressions.
+/// [`crate::CalcForm`] does this; a page with a form of its own calls it.
+pub fn use_exprs(schema: &Schema, value: Value, on_edit: EventHandler<(String, Value)>) {
+    let store = try_use_context::<ExprStore>();
+    let schema = schema.clone();
+    use_effect(use_reactive!(|value| {
+        let Some(mut store) = store else { return };
+        let names = name_values(&schema, &value, Some(&store));
+        if *store.names.peek() != names {
+            store.names.set(names);
+        }
+        let exprs = (store.exprs)();
+        let globals = store.global_names(&ses_calc::exprs::names(&schema, &value));
+        let mut worked = value.clone();
+        match ses_calc::exprs::apply_with(&schema, &mut worked, &exprs, &globals) {
+            Ok(changed) => {
+                if !store.problems.peek().is_empty() {
+                    store.problems.set(Vec::new());
+                }
+                for path in changed {
+                    if let Some(v) = worked.pointer(&path) {
+                        on_edit.call((path, v.clone()));
+                    }
+                }
+            }
+            Err(problems) => {
+                if *store.problems.peek() != problems {
+                    store.problems.set(problems);
+                }
+            }
+        }
+    }));
 }
 
 /// The sheet's numbers as names an expression may use, then the

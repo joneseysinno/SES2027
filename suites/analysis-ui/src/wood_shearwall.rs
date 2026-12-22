@@ -7,6 +7,7 @@ use calc_wood_lateral::shearwall::{
     SheathingFace, Species, WoodShearwall, WoodShearwallInput, WoodShearwallResult, evaluate_wood_shearwall,
 };
 use dioxus::prelude::*;
+use ses_calc::Method;
 use ses_calc::loads::{CaseAmount, TypedLoad};
 use ses_ui::{
     Choice,
@@ -16,7 +17,7 @@ use ses_ui::{
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::wood_shearwall_ratios;
@@ -96,6 +97,17 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
         evaluate_wood_shearwall(&inp()).map_err(|e| e.to_string())
     });
     let i = inp();
+    // The form is built by hand, so the page works the load list's
+    // expressions out itself.
+    let schema = use_hook(|| WoodShearwall.schema().unwrap_or_default());
+    let on_worked = use_callback(move |(path, val): (String, serde_json::Value)| {
+        let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
+        WoodShearwall.edit(&mut v, &path, val);
+        if let Ok(next) = serde_json::from_value::<WoodShearwallInput>(v) {
+            inp.set(next);
+        }
+    });
+    ses_calc_ui::use_exprs(&schema, serde_json::to_value(&i).unwrap_or_default(), on_worked);
     let live_result: Option<WoodShearwallResult> = preview().ok();
     let preview_error = preview().err();
     let ratio_chips = live_result
@@ -243,7 +255,7 @@ pub fn WoodShearwallWorkbench(seed: Option<RunDto>) -> Element {
                     note: Some("Wind and seismic are strength level, in pounds. Dead is plf and resists overturning. Add a building surface, link a diaphragm line, or label the story and type each column.".into()),
                     LoadEntries {
                         loads: shown_story(&i),
-                        columns: story_columns(),
+                        list: load_list(&schema, "/loads"),
                         span_ft: i.length_ft,
                         show_width: true,
                         on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = Some(loads); },
@@ -994,14 +1006,6 @@ pub fn WoodShearwallResultView(result: WoodShearwallResult) -> Element {
             ResultTable { head: strings(&STRAP_HEAD), rows: strap_rows(&result) }
         }
     }
-}
-
-fn story_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "wind", label: "W", unit: "lb" },
-        LoadColumn { id: "seismic", label: "E", unit: "lb" },
-        LoadColumn { id: "dead", label: "D", unit: "plf" },
-    ]
 }
 
 fn shown_story(i: &WoodShearwallInput) -> Vec<TypedLoad> {

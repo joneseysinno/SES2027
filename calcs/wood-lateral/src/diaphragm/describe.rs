@@ -389,6 +389,7 @@ pub fn schema() -> Schema {
     }
 
     Schema {
+        loads: Vec::new(),
         groups,
         inputs,
         sketch: true,

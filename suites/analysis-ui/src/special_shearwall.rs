@@ -18,7 +18,7 @@ use suite_analysis::client;
 use suite_analysis::dto::*;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::special_shearwall_ratios;
@@ -188,7 +188,7 @@ pub fn SpecialShearwallWorkbench(seed: Option<RunDto>) -> Element {
                             rsx! {
                                 LoadEntries {
                                     loads: shown_wall(&i),
-                                    columns: wall_columns(),
+                                    list: load_list(&schema, "/loads"),
                                     span_ft: i.lw_ft,
                                     show_width: true,
                                     show_height: true,
@@ -524,14 +524,6 @@ fn WallPictures(input: SpecialWallInput, result: SpecialWallResult) -> Element {
         div { class: "rs-group", "Bar schedule" }
         ResultTable { head: strings(&SCHEDULE_HEAD), rows }
     }
-}
-
-fn wall_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "wind", label: "W", unit: "kips" },
-        LoadColumn { id: "seismic", label: "E", unit: "kips" },
-        LoadColumn { id: "earth", label: "H", unit: "kips" },
-    ]
 }
 
 fn legacy_diaphragm(i: &SpecialWallInput) -> bool {

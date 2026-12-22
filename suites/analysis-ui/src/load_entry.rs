@@ -6,7 +6,9 @@
 
 use dioxus::prelude::*;
 use serde_json::Value;
-use ses_calc::loads::{CaseAmount, TypedLoad, source_building, source_diaphragm};
+use ses_calc::loads::{LoadList, RowRule, TypedLoad, kind_of, kind_unit, source_building, source_diaphragm};
+use ses_calc::schema::Schema;
+use ses_calc_ui::ExprStore;
 use ses_criteria::loads::refresh_building;
 use ses_ui::{
     CellKind, CellValue, Choice, InputTable, TableCell, TableColumn, TableEdit, TableRow, Wide, use_get_when,
@@ -17,24 +19,26 @@ use suite_analysis::dto::RunDto;
 
 use super::criteria_save::use_criteria_doc;
 
-/// A column in the type table. `id` is the load type (`dead`, `wind`, …).
-#[derive(Clone, PartialEq)]
-pub struct LoadColumn {
-    pub id: &'static str,
-    pub label: &'static str,
-    pub unit: &'static str,
-}
-
 #[derive(Clone, PartialEq)]
 pub struct LoadPlaceOpt {
     pub id: &'static str,
     pub label: &'static str,
 }
 
+/// The load list at `path` of a method's schema.
+pub fn load_list(schema: &Schema, path: &str) -> LoadList {
+    schema.load_list(path).cloned().unwrap_or_else(|| LoadList::new(path, "Loads", "", &[]))
+}
+
 #[component]
 pub fn LoadEntries(
     loads: Vec<TypedLoad>,
-    columns: Vec<LoadColumn>,
+    /// The list as the method describes it (`Schema::load_list`): where it
+    /// is in the input, its magnitude columns and what a row goes by. In a
+    /// list by kind each row is an area load (psf × load width), a line
+    /// load (plf, full or from–to) or a point load (lb at x), and width, x
+    /// and from–to show where they apply.
+    list: LoadList,
     /// Member length, ft. Pressure and a line load become a force over this span.
     #[props(default)]
     span_ft: f64,
@@ -46,12 +50,6 @@ pub fn LoadEntries(
     #[props(default)] show_x: bool,
     #[props(default)] show_ends: bool,
     #[props(default)] places: Vec<LoadPlaceOpt>,
-    /// One list of every kind of load on a member: each row is an area
-    /// load (psf × load width), a line load (plf, full or from–to) or a
-    /// point load (lb at x), picked in a Kind column. Columns with an empty
-    /// unit take the row's unit; width, x and from–to show where they apply.
-    #[props(default)]
-    kinds: bool,
     /// When false, a linked row is shown but a criteria or diaphragm change
     /// is not written back. A legacy diaphragm link uses this so opening the
     /// sheet does not replace the governing combination.
@@ -60,6 +58,9 @@ pub fn LoadEntries(
     #[props(default)] disabled: bool,
     on_change: EventHandler<Vec<TypedLoad>>,
 ) -> Element {
+    let kinds = list.rows == RowRule::Kind;
+    // The page keeps expressions: each number keeps what was typed for it.
+    let store = try_use_context::<ExprStore>();
     let scope = use_project_scope();
     let project_id = scope.map(|s| s()).unwrap_or_default();
     let criteria_doc = use_criteria_doc(if project_id.is_empty() {
@@ -129,9 +130,8 @@ pub fn LoadEntries(
 
     let links = link_choices(&surfaces, &lines);
     let table_columns = table_columns(
-        &columns,
+        &list,
         &places,
-        kinds,
         show_width,
         show_x,
         show_ends,
@@ -139,34 +139,70 @@ pub fn LoadEntries(
     );
     let rows: Vec<TableRow> = loads
         .iter()
-        .map(|load| load_row(load, &table_columns, kinds, span_ft, &surfaces, &lines))
+        .enumerate()
+        .map(|(ix, load)| {
+            let mut row = load_row(load, &table_columns, &list, span_ft, &surfaces, &lines);
+            if let Some(s) = store {
+                for (cell, c) in row.cells.iter_mut().zip(&table_columns) {
+                    if list.uses(load, &c.id) {
+                        let at = format!("{}/{ix}/{}", list.path, c.id);
+                        cell.expr = s.exprs.read().get(&at).cloned();
+                        cell.invalid = s.problem(&at);
+                    }
+                }
+            }
+            row
+        })
         .collect();
-    let units: Vec<(&'static str, &'static str)> = columns.iter().map(|c| (c.id, c.unit)).collect();
+    let names = store.map(|s| s.names.read().clone()).unwrap_or_default();
+    let anchor = format!("cf{}", list.path.replace('/', "-"));
 
     let on_edit = move |edit: TableEdit| {
         let mut next = loads.clone();
+        let table = list.path.as_str();
         match edit {
-            TableEdit::Add { col, value, .. } => {
+            TableEdit::Add { col, value, expr } => {
                 let mut load = TypedLoad::entered("");
                 if kinds {
                     // A new load is an area load, unless it is started by
                     // saying where it acts.
                     set_kind(&mut load, if col == "x" { "point" } else { "area" });
                 }
-                set_cell(&mut load, &col, value, kinds, &units);
+                set_cell(&mut load, &col, value, &list);
+                if let Some(s) = store {
+                    s.set(&format!("{table}/{}/{col}", next.len()), expr);
+                }
                 next.push(load);
             }
             TableEdit::Set { row, col, value } => {
                 let Some(load) = next.get_mut(row) else { return };
-                set_cell(load, &col, value, kinds, &units);
+                set_cell(load, &col, value, &list);
+                forget_unused(store, &list, row, load);
+            }
+            TableEdit::Expr { row, col, expr } => {
+                let Some(s) = store else { return };
+                let typed = expr.is_some();
+                s.set(&format!("{table}/{row}/{col}"), expr);
+                // A sheet from before load lists shows rows it has not
+                // stored yet. An expression needs its row there, also when
+                // it works out to the number already shown.
+                if !typed {
+                    return;
+                }
             }
             TableEdit::Duplicate { row } => {
                 let Some(copy) = next.get(row).cloned() else { return };
+                if let Some(s) = store {
+                    s.duplicate_row(table, row);
+                }
                 next.insert(row + 1, copy);
             }
             TableEdit::Delete { row } => {
                 if row >= next.len() {
                     return;
+                }
+                if let Some(s) = store {
+                    s.remove_row(table, row);
                 }
                 next.remove(row);
             }
@@ -183,27 +219,49 @@ pub fn LoadEntries(
                     ses_calc::loads::refresh_diaphragm(load, docs);
                 }
                 refresh_building(load, &criteria);
+                forget_unused(store, &list, ix, load);
             }
             TableEdit::Unlink { row } => {
                 let Some(load) = next.get_mut(row) else { return };
                 unlink_load(load);
             }
-            TableEdit::Expr { .. } => return,
         }
         on_change.call(next);
     };
 
     rsx! {
         Wide {
-            InputTable {
-                columns: table_columns,
-                rows,
-                links,
-                no_links: "Nothing to link to: the project has no building surfaces (Building loads) and no wood diaphragm sheet.",
-                disabled,
-                on_edit,
+            // Where "Show the input" brings the reader.
+            div { id: anchor,
+                InputTable {
+                    columns: table_columns,
+                    rows,
+                    expressions: store.is_some(),
+                    names,
+                    links,
+                    no_links: "Nothing to link to: the project has no building surfaces (Building loads) and no wood diaphragm sheet.",
+                    disabled,
+                    on_edit,
+                }
             }
         }
+    }
+}
+
+/// Forget the expressions of `row` whose cells `load` no longer types in: a
+/// linked row's magnitudes, or x once it is not a point load.
+fn forget_unused(store: Option<ExprStore>, list: &LoadList, row: usize, load: &TypedLoad) {
+    let Some(s) = store else { return };
+    let prefix = format!("{}/{row}/", list.path);
+    let gone: Vec<String> = s
+        .exprs
+        .peek()
+        .keys()
+        .filter(|p| p.strip_prefix(&prefix).is_some_and(|col| !list.uses(load, col)))
+        .cloned()
+        .collect();
+    for path in gone {
+        s.set(&path, None);
     }
 }
 
@@ -294,14 +352,14 @@ fn load_kinds() -> Vec<Choice> {
 
 /// The table's columns for what this sheet asks of a load.
 fn table_columns(
-    columns: &[LoadColumn],
+    list: &LoadList,
     places: &[LoadPlaceOpt],
-    kinds: bool,
     show_width: bool,
     show_x: bool,
     show_ends: bool,
     height_label: Option<String>,
 ) -> Vec<TableColumn> {
+    let kinds = list.rows == RowRule::Kind;
     let ft = |id: &str, label: &str, kind: CellKind| TableColumn::new(id, label, kind).unit("ft");
     let mut out = vec![
         TableColumn::new("label", "Load", CellKind::Text)
@@ -342,15 +400,15 @@ fn table_columns(
                 .about("The height or length the row's pressure or force acts over, where the sheet uses one."),
         );
     }
-    for c in columns {
-        let about = match c.unit {
+    for c in &list.columns {
+        let about = match c.unit.as_str() {
             "" if !kinds => format!("{} magnitude: psf on the backfill, plf on the wall. Service level, by type; the sheet combines them.", c.label),
             "" => format!("{} magnitude: psf on an area load, plf on a line load, lb on a point load. Service level, by type; the sheet combines them.", c.label),
             _ => format!("{} magnitude. Service level, by type; the sheet combines them.", c.label),
         };
         out.push(
-            TableColumn::new(c.id, c.label, CellKind::number())
-                .unit(c.unit)
+            TableColumn::new(c.id.clone(), c.label.clone(), CellKind::number())
+                .unit(c.unit.clone())
                 .start("0")
                 .quiet_unit()
                 .start_unit(if kinds { "psf" } else { "plf" })
@@ -363,7 +421,7 @@ fn table_columns(
 fn load_row(
     load: &TypedLoad,
     columns: &[TableColumn],
-    kinds: bool,
+    list: &LoadList,
     span_ft: f64,
     surfaces: &[(String, String)],
     lines: &[(String, String, String)],
@@ -377,16 +435,14 @@ fn load_row(
             "label" => TableCell::text(load.label.clone()),
             "kind" => TableCell::choice(kind).locked(why.clone()),
             "place" => TableCell::choice(load.place.clone()),
-            "width" if kinds && kind != "area" => TableCell::not_used(),
+            "width" | "x" | "from" | "to" if !list.uses(load, &c.id) => TableCell::not_used(),
             "width" => TableCell::number(load.width_ft),
-            "x" if kinds && kind != "point" => TableCell::not_used(),
             "x" => TableCell::number(load.x_ft),
-            "from" | "to" if kinds && kind == "point" => TableCell::not_used(),
             "from" => TableCell::number(load.from_ft),
             "to" => TableCell::number(load.to_ft),
             "height" => TableCell::number(load.height_ft),
             id => {
-                let unit = magnitude_unit(load, &c.unit, kinds);
+                let unit = list.columns.iter().find(|m| m.id == id).map_or("", |m| list.magnitude_unit(load, m));
                 TableCell::number(load.in_unit(id, unit, span_ft)).unit(unit).locked(why.clone())
             }
         })
@@ -394,18 +450,8 @@ fn load_row(
     TableRow { cells, link }
 }
 
-/// The unit a magnitude of this row is shown and typed in: the column's,
-/// else the row's own.
-fn magnitude_unit<'a>(load: &TypedLoad, column: &'a str, kinds: bool) -> &'a str {
-    match (column.is_empty(), kinds) {
-        (false, _) => column,
-        (true, true) => kind_unit(kind_of(load)),
-        (true, false) => place_unit(&load.place),
-    }
-}
-
-/// Write one cell into `load`. `units` are the magnitude columns.
-fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, kinds: bool, units: &[(&'static str, &'static str)]) {
+/// Write one cell into `load`, a row of `list`.
+fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, list: &LoadList) {
     match (col, value) {
         ("label", CellValue::Text(t)) => load.label = t,
         ("kind", CellValue::Choice(k)) => set_kind(load, &k),
@@ -417,33 +463,12 @@ fn set_cell(load: &mut TypedLoad, col: &str, value: CellValue, kinds: bool, unit
         ("to", CellValue::Number(v)) => load.to_ft = v,
         ("height", CellValue::Number(v)) => load.height_ft = v,
         (id, CellValue::Number(v)) => {
-            if let Some((id, unit)) = units.iter().find(|(c, _)| *c == id) {
-                let unit = magnitude_unit(load, unit, kinds);
-                set_amount(load, id, v.unwrap_or(0.0), unit);
+            if let Some(c) = list.columns.iter().find(|c| c.id == id) {
+                let unit = list.magnitude_unit(load, c);
+                load.set_amount(id, v.unwrap_or(0.0), unit);
             }
         }
         _ => {}
-    }
-}
-
-/// What a row of a `kinds` list is: its own choice, else read from it.
-pub fn kind_of(load: &TypedLoad) -> &'static str {
-    if load.x_ft.is_some() {
-        return "point";
-    }
-    match load.place.as_str() {
-        "area" => "area",
-        "line" => "line",
-        _ if load.width_ft > 0.0 || load.cases.iter().any(|c| c.unit == "psf") => "area",
-        _ => "line",
-    }
-}
-
-fn kind_unit(kind: &str) -> &'static str {
-    match kind {
-        "area" => "psf",
-        "point" => "lb",
-        _ => "plf",
     }
 }
 
@@ -465,19 +490,6 @@ fn set_kind(load: &mut TypedLoad, kind: &str) {
     }
     for c in &mut load.cases {
         c.unit = unit.into();
-    }
-}
-
-fn place_unit(place: &str) -> &'static str {
-    if place == "Backfill" { "psf" } else { "plf" }
-}
-
-fn set_amount(load: &mut TypedLoad, id: &str, value: f64, unit: &str) {
-    if let Some(c) = load.cases.iter_mut().find(|c| c.load == id) {
-        c.value = value;
-        c.unit = unit.into();
-    } else if value != 0.0 {
-        load.cases.push(CaseAmount::new(id, value, unit));
     }
 }
 
@@ -543,7 +555,7 @@ mod tests {
         let mut l = TypedLoad::entered("");
         set_kind(&mut l, "area");
         l.width_ft = 6.0;
-        set_amount(&mut l, "dead", 15.0, "psf");
+        l.set_amount("dead", 15.0, "psf");
         assert!(link_load(&mut l, "surface:roof", &lines(), true));
         assert_eq!((l.source.as_str(), l.surface_id.as_str(), l.width_ft), (source_building(), "roof", 6.0));
         assert!(l.cases.is_empty());
@@ -559,7 +571,7 @@ mod tests {
     #[test]
     fn unlinking_keeps_the_numbers() {
         let mut l = TypedLoad { source: source_building().into(), surface_id: "roof".into(), ..TypedLoad::default() };
-        set_amount(&mut l, "dead", 15.0, "psf");
+        l.set_amount("dead", 15.0, "psf");
         assert_eq!(link_name(&l, &[("roof".into(), "Roof".into())], &[]).as_deref(), Some("Roof"));
         unlink_load(&mut l);
         assert!(l.is_entered());
@@ -569,14 +581,15 @@ mod tests {
 
     #[test]
     fn a_cell_writes_in_its_rows_unit() {
-        let units = [("dead", ""), ("wind", "lb")];
+        let list = LoadList::new("/loads", "Loads", "", &[("dead", "D"), ("wind", "W")]).unit("wind", "lb");
+        let by_kind = list.clone().rows(RowRule::Kind);
         let mut l = TypedLoad::entered("");
         set_kind(&mut l, "point");
-        set_cell(&mut l, "dead", CellValue::Number(Some(500.0)), true, &units);
+        set_cell(&mut l, "dead", CellValue::Number(Some(500.0)), &by_kind);
         assert_eq!(l.amount("dead").map(|c| c.unit.as_str()), Some("lb"));
-        set_cell(&mut l, "x", CellValue::Number(None), true, &units);
+        set_cell(&mut l, "x", CellValue::Number(None), &by_kind);
         assert_eq!(l.x_ft, Some(0.0), "still a point load");
-        set_cell(&mut l, "wind", CellValue::Number(Some(2.0)), false, &units);
+        set_cell(&mut l, "wind", CellValue::Number(Some(2.0)), &list);
         assert_eq!(l.amount("wind").map(|c| c.unit.as_str()), Some("lb"));
     }
 }

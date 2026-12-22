@@ -16,7 +16,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::{RatioChip, chips};
@@ -146,7 +146,7 @@ pub fn ConcreteBeamWorkbench(seed: Option<RunDto>) -> Element {
                     rsx! {
                         LoadEntries {
                             loads: shown_uniform(&i),
-                            columns: beam_columns(),
+                            list: load_list(&schema, "/uniform_loads"),
                             span_ft: i.span_ft,
                             show_width: true,
                             on_change: move |loads: Vec<TypedLoad>| {
@@ -250,15 +250,6 @@ fn summary_rows(r: &ConcreteBeamResult) -> Vec<(String, String)> {
             "Deep beam".into(),
             if r.deep { "Yes".into() } else { "No".into() },
         ),
-    ]
-}
-
-fn beam_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "plf" },
-        LoadColumn { id: "live", label: "L", unit: "plf" },
-        LoadColumn { id: "snow", label: "S", unit: "plf" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "plf" },
     ]
 }
 

@@ -52,4 +52,6 @@ mod goldens;
 #[cfg(test)]
 mod levels;
 #[cfg(test)]
+mod load_lists;
+#[cfg(test)]
 mod pages;

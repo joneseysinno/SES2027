@@ -9,7 +9,7 @@
 //! on every platform.
 
 use crate::SketchView;
-use crate::exprs::{ExprStore, name_values};
+use crate::exprs::{ExprStore, name_values, use_exprs};
 
 use dioxus::prelude::*;
 use serde_json::Value;
@@ -162,36 +162,9 @@ pub fn CalcForm(
     let mut metric_units = use_signal(|| false);
     let mut more = use_signal(|| false);
 
-    // Expressions (when the page keeps them): work every one out whenever
-    // an input or an expression moves, hand the changed numbers to the
-    // page, and say which cannot be worked (the sheet then stops).
+    // Expressions, when the page keeps them.
     let store = try_use_context::<ExprStore>();
-    {
-        let schema = schema.clone();
-        use_effect(use_reactive!(|value| {
-            let Some(mut store) = store else { return };
-            let exprs = (store.exprs)();
-            let globals = store.global_names(&ses_calc::exprs::names(&schema, &value));
-            let mut worked = value.clone();
-            match ses_calc::exprs::apply_with(&schema, &mut worked, &exprs, &globals) {
-                Ok(changed) => {
-                    if !store.problems.peek().is_empty() {
-                        store.problems.set(Vec::new());
-                    }
-                    for path in changed {
-                        if let Some(v) = worked.pointer(&path) {
-                            on_edit.call((path, v.clone()));
-                        }
-                    }
-                }
-                Err(problems) => {
-                    if *store.problems.peek() != problems {
-                        store.problems.set(problems);
-                    }
-                }
-            }
-        }));
-    }
+    use_exprs(&schema, value.clone(), on_edit);
     let names = if store.is_some() { name_values(&schema, &value, store.as_ref()) } else { Vec::new() };
 
     let lit_path = hovered().or(focused());

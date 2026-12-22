@@ -2,6 +2,7 @@
 //! fields show for the kind picked.
 
 use serde_json::{Value, json};
+use ses_calc::loads::LoadList;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
@@ -30,6 +31,10 @@ pub fn schema() -> Schema {
     let grade_opts = ses_wood::lumber::grade_choices();
     let msr_opts = ses_wood::lumber::msr_choices();
     Schema {
+        loads: vec![
+            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
+            LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
+        ],
         groups: vec![
             Group::new("length", "Height and bracing").view("elevation").note(
                 "The height is the unbraced length about the strong axis: top of footing to the underside of the beam. A post in a sheathed wall is braced about its weak axis by the sheathing. From drafting the height follows the column.",

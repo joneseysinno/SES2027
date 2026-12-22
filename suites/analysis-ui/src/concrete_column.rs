@@ -12,6 +12,7 @@ use calc_members::concrete_column::{
 use dioxus::prelude::*;
 use ses_calc::Method;
 use ses_calc::loads::TypedLoad;
+use ses_calc::schema::Schema;
 use ses_calc_ui::{CalcForm, SketchView};
 use ses_report::svg::sketch_html;
 use ses_ui::{
@@ -21,7 +22,7 @@ use ses_ui::{
 use suite_analysis::dto::RunDto;
 
 use super::history::HistoryRestore;
-use super::load_entry::{LoadColumn, LoadEntries};
+use super::load_entry::{LoadEntries, load_list};
 use super::page_save::use_page_save;
 use super::print::print_html;
 use super::ratios::chips;
@@ -152,7 +153,7 @@ pub fn ConcreteColumnWorkbench(seed: Option<RunDto>) -> Element {
                 governing: gov,
                 views: views(&i),
                 steps: work.clone(),
-                extras: extras(inp, &i),
+                extras: extras(&schema, inp, &i),
                 on_edit: move |(path, val): (String, serde_json::Value)| {
                     let Ok(mut v) = serde_json::to_value(&*inp.peek()) else { return };
                     ConcreteColumnCalc.edit(&mut v, &path, val);
@@ -398,23 +399,13 @@ fn report_body(rep: &mut ses_report::Report, i: &ConcreteColumnInput, r: &Concre
     }
 }
 
-fn moment_columns() -> Vec<LoadColumn> {
-    vec![
-        LoadColumn { id: "dead", label: "D", unit: "ft·lb" },
-        LoadColumn { id: "live", label: "L", unit: "ft·lb" },
-        LoadColumn { id: "snow", label: "S", unit: "ft·lb" },
-        LoadColumn { id: "roof_live", label: "Lr", unit: "ft·lb" },
-        LoadColumn { id: "wind", label: "W", unit: "ft·lb" },
-        LoadColumn { id: "seismic", label: "E", unit: "ft·lb" },
-    ]
-}
-
-fn extras(mut inp: Signal<ConcreteColumnInput>, i: &ConcreteColumnInput) -> Vec<(String, Element)> {
+fn extras(schema: &Schema, mut inp: Signal<ConcreteColumnInput>, i: &ConcreteColumnInput) -> Vec<(String, Element)> {
     let moments = i.moments.clone();
     vec![
         (
             "loads".into(),
             area_and_point_tables(
+                schema,
                 i.areas.clone(),
                 i.axial.clone(),
                 flow_text(&i.loads),
@@ -428,7 +419,7 @@ fn extras(mut inp: Signal<ConcreteColumnInput>, i: &ConcreteColumnInput) -> Vec<
                 p { class: "muted", "x = 0 is the bottom of the column; any other x is the top." }
                 LoadEntries {
                     loads: moments,
-                    columns: moment_columns(),
+                    list: load_list(schema, "/moments"),
                     show_x: true,
                     on_change: move |l: Vec<TypedLoad>| inp.write().moments = l,
                 }

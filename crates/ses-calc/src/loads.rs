@@ -101,6 +101,17 @@ impl TypedLoad {
         self.cases.iter().find(|c| c.load == load)
     }
 
+    /// Set the magnitude of `load`. A type the row does not carry yet is
+    /// added, unless it is zero.
+    pub fn set_amount(&mut self, load: &str, value: f64, unit: &str) {
+        if let Some(c) = self.cases.iter_mut().find(|c| c.load == load) {
+            c.value = value;
+            c.unit = unit.into();
+        } else if value != 0.0 {
+            self.cases.push(CaseAmount::new(load, value, unit));
+        }
+    }
+
     /// The magnitude of `load` in `unit`, using this load's width and `span_ft`.
     pub fn in_unit(&self, load: &str, unit: &str, span_ft: f64) -> f64 {
         let Some(c) = self.amount(load) else {
@@ -108,6 +119,200 @@ impl TypedLoad {
         };
         in_unit(c.value, &c.unit, unit, self.width_ft, span_ft)
     }
+}
+
+/// A magnitude column of a [`LoadList`]: the load type (`dead`), its short
+/// label (`D`) and the unit it is typed in. No unit: the row's own.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoadColumn {
+    pub id: String,
+    pub label: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub unit: String,
+}
+
+/// What a row of a [`LoadList`] goes by.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RowRule {
+    /// Every row is the same; each column has its unit.
+    #[default]
+    Same,
+    /// Each row is an area (psf), line (plf) or point load (lb), and uses
+    /// only the columns that kind has ([`kind_of`]).
+    Kind,
+    /// Each row acts on the wall top (plf) or on the backfill (psf).
+    Place,
+}
+
+/// A list of [`TypedLoad`]s in a method's input, described as data: where
+/// it is, its magnitude columns and their units.
+///
+/// The screen draws its table from this and the expressions are worked with
+/// it, on the page and on the server alike. A cell goes by the path
+/// `/loads/2/dead`: list, row, column. The column is a load type, or
+/// `width`, `x`, `from`, `to`, `height`. That is a name for the cell, not a
+/// place in the JSON, where a row keeps its magnitudes as a list of cases
+/// ([`LoadList::cell`] finds it).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LoadList {
+    pub path: String,
+    pub label: String,
+    pub columns: Vec<LoadColumn>,
+    #[serde(default)]
+    pub rows: RowRule,
+}
+
+/// One number of a load row.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LoadCell {
+    pub unit: String,
+    /// The number stored now, in `unit`. `None`: blank, or kept in another
+    /// unit.
+    pub value: Option<f64>,
+}
+
+impl LoadList {
+    /// `columns` are (load type, label), all typed in `unit`.
+    pub fn new(path: &str, label: &str, unit: &str, columns: &[(&str, &str)]) -> Self {
+        Self {
+            path: path.into(),
+            label: label.into(),
+            columns: columns
+                .iter()
+                .map(|(id, label)| LoadColumn { id: (*id).into(), label: (*label).into(), unit: unit.into() })
+                .collect(),
+            rows: RowRule::Same,
+        }
+    }
+
+    /// Rows take their unit, and which columns they use, from `rule`.
+    pub fn rows(mut self, rule: RowRule) -> Self {
+        self.rows = rule;
+        self
+    }
+
+    /// The column `id` typed in its own unit.
+    pub fn unit(mut self, id: &str, unit: &str) -> Self {
+        if let Some(c) = self.columns.iter_mut().find(|c| c.id == id) {
+            c.unit = unit.into();
+        }
+        self
+    }
+
+    /// The unit a magnitude of `load` is shown and typed in: the column's,
+    /// else the row's own.
+    pub fn magnitude_unit<'a>(&self, load: &TypedLoad, column: &'a LoadColumn) -> &'a str {
+        if !column.unit.is_empty() {
+            return &column.unit;
+        }
+        match self.rows {
+            RowRule::Kind => kind_unit(kind_of(load)),
+            RowRule::Place | RowRule::Same => place_unit(&load.place),
+        }
+    }
+
+    /// Whether `load` has a number of its own in the column `col`. A linked
+    /// row's magnitudes are its source's.
+    pub fn uses(&self, load: &TypedLoad, col: &str) -> bool {
+        let kind = (self.rows == RowRule::Kind).then(|| kind_of(load));
+        match col {
+            "width" => kind.is_none_or(|k| k == "area"),
+            "x" => kind.is_none_or(|k| k == "point"),
+            "from" | "to" => kind.is_none_or(|k| k != "point"),
+            "height" => true,
+            id => load.is_entered() && self.columns.iter().any(|c| c.id == id),
+        }
+    }
+
+    /// The number of `load` in the column `col`, or `None` when the row has
+    /// none of its own there.
+    pub fn cell(&self, load: &TypedLoad, col: &str) -> Option<LoadCell> {
+        if !self.uses(load, col) {
+            return None;
+        }
+        let ft = |value: Option<f64>| Some(LoadCell { unit: "ft".into(), value });
+        match col {
+            "width" => ft(Some(load.width_ft)),
+            "x" => ft(load.x_ft),
+            "from" => ft(load.from_ft),
+            "to" => ft(load.to_ft),
+            "height" => ft(load.height_ft),
+            id => {
+                let unit = self.magnitude_unit(load, self.columns.iter().find(|c| c.id == id)?);
+                let value = match load.amount(id) {
+                    None => Some(0.0),
+                    Some(c) => (c.unit.is_empty() || c.unit == unit).then_some(c.value),
+                };
+                Some(LoadCell { unit: unit.into(), value })
+            }
+        }
+    }
+
+    /// Write `value` (in the cell's unit) into the column `col` of `load`.
+    /// Answers the field of the row's JSON that changed, with what it holds
+    /// now.
+    pub fn write(&self, load: &mut TypedLoad, col: &str, value: f64) -> Option<(&'static str, Value)> {
+        let unit = self.cell(load, col)?.unit;
+        let v = Value::from(value);
+        Some(match col {
+            "width" => {
+                load.width_ft = value;
+                ("width_ft", v)
+            }
+            "x" => {
+                load.x_ft = Some(value);
+                ("x_ft", v)
+            }
+            "from" => {
+                load.from_ft = Some(value);
+                ("from_ft", v)
+            }
+            "to" => {
+                load.to_ft = Some(value);
+                ("to_ft", v)
+            }
+            "height" => {
+                load.height_ft = Some(value);
+                ("height_ft", v)
+            }
+            id => {
+                load.set_amount(id, value, &unit);
+                ("cases", serde_json::to_value(&load.cases).ok()?)
+            }
+        })
+    }
+
+    /// The header of the column `col`, for a message.
+    pub fn column_label<'a>(&'a self, col: &'a str) -> &'a str {
+        self.columns.iter().find(|c| c.id == col).map(|c| c.label.as_str()).unwrap_or(col)
+    }
+}
+
+/// What a row of a [`RowRule::Kind`] list is, `area`, `line` or `point`:
+/// its own choice, else read from it.
+pub fn kind_of(load: &TypedLoad) -> &'static str {
+    if load.x_ft.is_some() {
+        return "point";
+    }
+    match load.place.as_str() {
+        "area" => "area",
+        "line" => "line",
+        _ if load.width_ft > 0.0 || load.cases.iter().any(|c| c.unit == "psf") => "area",
+        _ => "line",
+    }
+}
+
+pub fn kind_unit(kind: &str) -> &'static str {
+    match kind {
+        "area" => "psf",
+        "point" => "lb",
+        _ => "plf",
+    }
+}
+
+pub fn place_unit(place: &str) -> &'static str {
+    if place == "Backfill" { "psf" } else { "plf" }
 }
 
 /// Convert `value` from `from` into `to`.

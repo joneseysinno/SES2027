@@ -3,6 +3,7 @@
 //! P–M interaction diagram with every combination's demand point.
 
 use serde_json::{Value, json};
+use ses_calc::loads::LoadList;
 use ses_calc::schema::{ClauseRef, Group, InputSpec, Kind, Schema, When};
 use ses_calc::sketch::{Anchor, Fill, Item, Sketch, Stroke, View};
 use ses_calc::units::Dim;
@@ -28,6 +29,11 @@ fn shape_is(s: &str) -> When {
 
 pub fn schema() -> Schema {
     Schema {
+        loads: vec![
+            LoadList::new("/areas", "Tributary areas", "psf", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr")]),
+            LoadList::new("/axial", "Point loads", "lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
+            LoadList::new("/moments", "End moments", "ft·lb", &[("dead", "D"), ("live", "L"), ("snow", "S"), ("roof_live", "Lr"), ("wind", "W"), ("seismic", "E")]),
+        ],
         groups: vec![
             Group::new("length", "Length and frame").view("elevation").note(
                 "ℓu is the clear height between floors or beams. Braced (nonsway) frames use k = 1.0 conservatively. From drafting, the height follows the column.",

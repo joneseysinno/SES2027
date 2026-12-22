@@ -22,6 +22,7 @@ fn num(path: &str, label: &str, group: &str, unit: &str, dim: Dim) -> InputSpec 
 
 pub fn schema() -> Schema {
     Schema {
+        loads: Vec::new(),
         groups: vec![
             Group::new("load", "Outrigger load").view("load").note(
                 "The vertical outrigger reaction from the crane's chart for the lift, as entered: no impact or dynamic factor is added here.",
