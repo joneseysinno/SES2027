@@ -826,8 +826,15 @@ pub struct Deflection {
     pub dead_in: f64,
     pub total_in: f64,
     pub total_limit_in: f64,
-    /// Deflected shape of the total, `(x ft, Δ in)`, for the picture.
+    /// The total deflection along the beam, `(x ft, Δ in)`, down positive,
+    /// for the picture. On several spans it is the most the beam goes down
+    /// at each `x` under any placing of the live and snow load, not the
+    /// shape of one placing.
     pub shape: Vec<(f64, f64)>,
+    /// The least it goes down (or the most up) at the same stations. Empty
+    /// for a single span.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shape_up: Vec<(f64, f64)>,
     /// Every span and overhang, left to right.
     #[serde(default)]
     pub spans: Vec<SpanDeflection>,
@@ -1923,11 +1930,26 @@ pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>
     };
     let live_at = worst(|s| s.live_in / s.live_limit_in);
     let total_at = worst(|s| s.total_in / s.total_limit_in);
-    let (_, _, k, on) = &total[total_at];
-    let shape = (0..grid.len())
-        .step_by(10)
-        .map(|q| (grid[q].0, (0..4).map(|c| k[c] * (0..n).map(|s| on[s][c] * shapes[c][s][q]).sum::<f64>()).sum::<f64>() / ei))
-        .collect();
+    let drawn: Vec<usize> = (0..n).flat_map(|k| (k * grid.len() / n..(k + 1) * grid.len() / n).step_by(10)).collect();
+    let (shape, shape_up) = if n == 1 {
+        let (_, _, k, on) = &total[total_at];
+        (drawn.iter().map(|&q| (grid[q].0, (0..4).map(|c| k[c] * on[0][c] * shapes[c][0][q]).sum::<f64>() / ei)).collect(), Vec::new())
+    } else {
+        // One placing leaves the spans it does not load almost flat, so the
+        // picture takes the worst placing at every station.
+        let reach = |down: bool| -> Vec<(f64, f64)> {
+            drawn
+                .iter()
+                .map(|&q| {
+                    let at = |kt: &[f64; 4]| b.place(&snow, &[dead_factor, kt[1], kt[2], kt[3]], down, |c, s| shapes[c][s][q]).0 / ei;
+                    // Dead load alone is always one of them.
+                    let d = rows.iter().map(|(_, kt)| at(kt)).fold(at(&[0.0; 4]), if down { f64::max } else { f64::min });
+                    (grid[q].0, d)
+                })
+                .collect()
+        };
+        (reach(true), reach(false))
+    };
     let (lv, tt) = (&spans[live_at], &spans[total_at]);
     let total_combo = tt.total_combo.clone();
     let deflection = Deflection {
@@ -1939,6 +1961,7 @@ pub fn deflection_of(i: &WoodBeamInput, sec: &Section, product: Option<&Product>
         total_in: tt.total_in,
         total_limit_in: tt.total_limit_in,
         shape,
+        shape_up,
         live_at,
         total_at,
         spans,
@@ -2774,6 +2797,28 @@ mod tests {
         let ei = r.deflection.ei;
         let d = 0.00915 * (200.0 / 12.0) * 120f64.powi(4) / ei;
         assert!((r.deflection.live_in / d - 1.0).abs() < 0.01, "{} vs {d}", r.deflection.live_in);
+    }
+
+    /// Two equal spans with equal load bend alike, against the beam tables
+    /// (aj, 2026-12-22: the picture showed a large first span and an almost
+    /// flat second one, the shape with live load on the first span only).
+    #[test]
+    fn two_equal_spans_bend_alike() {
+        let (wd, wl) = (100.0, 200.0);
+        let r = check_beam(&two_spans(wd, wl)).unwrap();
+        let d = &r.deflection;
+        // wL⁴/EI in inches.
+        let unit = |w: f64| w / 12.0 * 120f64.powi(4) / d.ei;
+        // Live on one span: 0.00915; both loaded (dead): 1/184.6.
+        for s in &d.spans {
+            assert!((s.live_in / (0.00915 * unit(wl)) - 1.0).abs() < 0.01, "{s:?}");
+            let most = 0.00915 * unit(wl) + unit(wd) / 184.6;
+            assert!(s.total_in <= most * 1.001 && s.total_in > 0.98 * most, "{s:?} vs {most}");
+        }
+        let peak = |a: f64, b: f64| d.shape.iter().filter(|p| p.0 >= a && p.0 <= b).map(|p| p.1).fold(0.0, f64::max);
+        let (first, second) = (peak(0.0, 10.0), peak(10.0, 20.0));
+        assert!((first / second - 1.0).abs() < 1e-6);
+        assert!((first / d.spans[0].total_in - 1.0).abs() < 2e-3);
     }
 
     /// Every on/off placing of the live load tried one by one gives no more
