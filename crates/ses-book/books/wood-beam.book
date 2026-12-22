@@ -85,12 +85,12 @@ assumes
   - Linked floor and roof loads come from the project criteria and stay current with it.
   - A tapered load runs in a straight line between its two ends.
 limits
-  - One row tapers its width or its amounts, not both: their product is a curve. Enter that load as Tapered plf (plf at each end), cut in pieces where the curve matters.
+  - One row tapers its width or its amounts, not both: their product is a curve. Enter that load as Taper plf (plf at each end), cut in pieces where the curve matters.
   - Floor live load is not reduced. ASCE 7 Section 4.7 allows a reduction for large tributary areas; SES leaves it out, which is conservative.
   - Wind uplift and lateral loads are not part of this check.
   Every load is one row of one list: an area load (psf by case times its load width LW), a line load (plf), either over the whole beam or from one x to another, or a point load (lb at x). x, from and to are measured from the first support (left of it, on an overhang, x is negative), the same zero the ruler under the picture uses. A new sheet starts with no loads.
 
-  A distributed load may taper from From to To. "Tapered width" keeps the psf and runs the load width from LW to LW at To (a hip, a wall at an angle to the beam). "Tapered psf" keeps the width and gives each psf a second value (drifted snow). "Tapered plf" does the same for a line load. A second value left blank is the same as the first, so a forgotten box can only make the load larger where the taper falls away; the picture shows the shape. A load that rises and falls, such as a gable wall, is two rows that meet at the peak.
+  A distributed load may taper from From to To. "Taper LW" keeps the psf and runs the load width from LW to LW at To (a hip, a wall at an angle to the beam). "Taper psf" keeps the width and gives each psf a second value (drifted snow). "Taper plf" does the same for a line load. A second value left blank is the same as the first, so a forgotten box can only make the load larger where the taper falls away; the picture shows the shape. A load that rises and falls, such as a gable wall, is two rows that meet at the peak.
 
   The load picture draws the list as entered, the way beam programs do: one band per distributed load over its extent (of equal height; a tapered one is drawn with its own slope), labelled with its name, its load width, what was entered and the plf it makes; the beam's own weight as the bottom band; each point load as an arrow as long as its load (a bigger load, a longer arrow) with its name, x and amounts. Wind and seismic rows are drawn and marked "not in gravity combinations". The picture follows each edit, even while the check cannot run (a load placed off the beam is listed and flagged instead of drawn).
 hand

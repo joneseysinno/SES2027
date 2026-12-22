@@ -422,11 +422,11 @@ fn load_kinds(tapers: bool) -> Vec<Choice> {
     ];
     if tapers {
         out.extend([
-            Choice::new(AREA_WIDTH, "Tapered width")
+            Choice::new(AREA_WIDTH, "Taper LW")
                 .about("psf × a load width that runs straight from LW at From to LW at To (a hip, a wall at an angle to the beam)"),
-            Choice::new(AREA_LOAD, "Tapered psf")
+            Choice::new(AREA_LOAD, "Taper psf")
                 .about("Each psf runs straight from its value at From to its value at To (drifted snow), times one load width LW"),
-            Choice::new(LINE_LOAD, "Tapered plf")
+            Choice::new(LINE_LOAD, "Taper plf")
                 .about("Each plf runs straight from its value at From to its value at To (a gable wall: one row up, one row down)"),
         ]);
     }
