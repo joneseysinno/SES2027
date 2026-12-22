@@ -55,6 +55,10 @@ pub fn LoadEntries(
     /// sheet does not replace the governing combination.
     #[props(default = true)]
     refresh: bool,
+    /// The tag the sheet's picture gives each row without a name (`P1`,
+    /// `W2`), shown grey in its Load cell.
+    #[props(default)]
+    tags: Vec<String>,
     #[props(default)] disabled: bool,
     on_change: EventHandler<Vec<TypedLoad>>,
 ) -> Element {
@@ -142,6 +146,9 @@ pub fn LoadEntries(
         .enumerate()
         .map(|(ix, load)| {
             let mut row = load_row(load, &table_columns, &list, span_ft, &surfaces, &lines);
+            if let (Some(cell), Some(tag)) = (row.cells.first_mut(), tags.get(ix)) {
+                cell.placeholder = tag.clone();
+            }
             if let Some(s) = store {
                 for (cell, c) in row.cells.iter_mut().zip(&table_columns) {
                     if list.uses(load, &c.id) {
@@ -155,7 +162,8 @@ pub fn LoadEntries(
         })
         .collect();
     let names = store.map(|s| s.names.read().clone()).unwrap_or_default();
-    let anchor = format!("cf{}", list.path.replace('/', "-"));
+    let anchor = ses_ui::input_id(&list.path);
+    let path = list.path.clone();
 
     let on_edit = move |edit: TableEdit| {
         let mut next = loads.clone();
@@ -234,6 +242,7 @@ pub fn LoadEntries(
             // Where "Show the input" brings the reader.
             div { id: anchor,
                 InputTable {
+                    path,
                     columns: table_columns,
                     rows,
                     expressions: store.is_some(),

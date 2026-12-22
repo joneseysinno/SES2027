@@ -179,7 +179,7 @@ pub fn ResultsPage(
 /// Bring the input at `path` into view. A table cell has no place of its
 /// own on the page, so its table is shown.
 fn jump_to_input(path: &str) {
-    let id = format!("cf{}", path.replace('/', "-"));
+    let id = ses_ui::input_id(path);
     let js = format!(
         "let id = {0}; let r = document.getElementById(id); while (!r && id.includes('-')) {{ id = id.slice(0, id.lastIndexOf('-')); r = document.getElementById(id); }} if (r) {{ r.scrollIntoView({{block: 'center'}}); const b = r.querySelector('input'); if (b) b.focus(); }}",
         serde_json::to_string(&id).unwrap_or_default()

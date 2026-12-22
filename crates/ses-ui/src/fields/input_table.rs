@@ -182,11 +182,14 @@ pub struct TableCell {
     pub invalid: Option<String>,
     /// Read only, with the reason (the row's link fills it in).
     pub locked: Option<String>,
+    /// Shown grey while a text cell is blank, such as the tag a picture
+    /// gives a load nobody has named.
+    pub placeholder: String,
 }
 
 impl TableCell {
     pub fn new(value: CellValue) -> Self {
-        Self { value, unit: String::new(), expr: None, invalid: None, locked: None }
+        Self { value, unit: String::new(), expr: None, invalid: None, locked: None, placeholder: String::new() }
     }
 
     pub fn number(value: impl Into<Option<f64>>) -> Self {
@@ -210,6 +213,11 @@ impl TableCell {
         self
     }
 
+    pub fn placeholder(mut self, text: impl Into<String>) -> Self {
+        self.placeholder = text.into();
+        self
+    }
+
     pub fn locked(mut self, why: Option<String>) -> Self {
         self.locked = why;
         self
@@ -222,6 +230,12 @@ pub struct TableRow {
     pub cells: Vec<TableCell>,
     /// What the row is linked to, in words ("Roof").
     pub link: Option<String>,
+}
+
+/// The element id of the input, table or table row at `path`, so that a
+/// picture or a message can bring it into view.
+pub fn input_id(path: &str) -> String {
+    format!("cf{}", path.replace('/', "-"))
 }
 
 /// What the person did. `row` counts from the top; `col` is
@@ -288,6 +302,11 @@ pub fn InputTable(
     columns: Vec<TableColumn>,
     rows: Vec<TableRow>,
     on_edit: EventHandler<TableEdit>,
+    /// Where the rows are in the sheet's input (`/loads`), when a picture or
+    /// a message may point at one: each row then has the id
+    /// [`input_id`] gives `/loads/2`.
+    #[props(default)]
+    path: Option<String>,
     /// Shown over the table.
     #[props(default)]
     title: String,
@@ -376,7 +395,10 @@ pub fn InputTable(
                             None => "Link this row".to_string(),
                         };
                         rsx! {
-                            tbody { key: "{key}", class,
+                            tbody {
+                                key: "{key}",
+                                class,
+                                id: path.as_ref().filter(|_| ix < count).map(|p| input_id(&format!("{p}/{ix}"))),
                                 tr {
                                     for (n , c) in columns.iter().enumerate() {
                                         td { key: "{c.id}",
@@ -625,7 +647,7 @@ fn CellInput(
                         compact: true,
                         text,
                         live: false,
-                        placeholder: if empty { start } else { String::new() },
+                        placeholder: if empty { start } else { cell.placeholder.clone() },
                         locked: cell.locked.clone(),
                         disabled,
                         on_text: move |t: String| {

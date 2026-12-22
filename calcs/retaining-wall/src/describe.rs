@@ -793,7 +793,8 @@ pub fn sketch(i: &Inputs) -> Sketch {
         .lines
         .iter()
         .filter(|l| l.place == LoadPlace::Backfill)
-        .map(|l| l.value)
+        .flat_map(|l| l.contributions())
+        .map(|(_, v)| v)
         .sum();
     let arrow = size * 0.12;
     if top > 0.0 {
@@ -1017,7 +1018,8 @@ fn top_load(i: &Inputs) -> f64 {
         .lines
         .iter()
         .filter(|l| l.place == LoadPlace::WallTop)
-        .map(|l| l.value)
+        .flat_map(|l| l.contributions())
+        .map(|(_, v)| v)
         .sum()
 }
 

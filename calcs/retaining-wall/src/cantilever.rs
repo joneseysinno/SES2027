@@ -2269,7 +2269,7 @@ pub fn analyze_cantilever_for(inp: &Inputs, sdc: Option<&str>) -> Results {
     let listing = if ld.lines.is_empty() {
         "No loads entered".to_string()
     } else {
-        ld.lines
+        ld.entries()
             .iter()
             .map(|l| {
                 format!(

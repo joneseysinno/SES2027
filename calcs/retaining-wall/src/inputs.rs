@@ -721,6 +721,29 @@ impl Loads {
             ],
         }
     }
+    /// The lines as they are drawn and listed: one entry per load type, its
+    /// amount in `value`. A line keeps its amounts in `cases`, and `kind`
+    /// and `value` only speak for a line without them. A line with nothing
+    /// entered stays as one zero entry.
+    pub fn entries(&self) -> Vec<LoadLine> {
+        let entry = |l: &LoadLine, (kind, value): (LoadKind, f64)| LoadLine {
+            kind,
+            value,
+            cases: Vec::new(),
+            ..l.clone()
+        };
+        let mut out = Vec::new();
+        for l in &self.lines {
+            let all = l.contributions();
+            let before = out.len();
+            out.extend(all.iter().filter(|(_, v)| *v != 0.0).map(|c| entry(l, *c)));
+            if out.len() == before {
+                out.push(entry(l, (all.first().map_or(l.kind, |c| c.0), 0.0)));
+            }
+        }
+        out
+    }
+
     pub fn total(&self, place: LoadPlace, kind: LoadKind) -> f64 {
         self.lines
             .iter()

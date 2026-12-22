@@ -574,6 +574,17 @@ fn report_body(rep: &mut ses_report::Report, i: &WoodBeamInput, r: &WoodBeamResu
     rep.table(&["Case", "Left, lb", "Right, lb"], &reaction_rows(r), None);
 }
 
+/// What the picture calls each load, in row order.
+fn load_tags(i: &WoodBeamInput, span_ft: f64) -> Vec<String> {
+    let drawn = ses_wood::beam::entered_loads(i, span_ft);
+    let mut tags = vec![String::new(); i.loads.len()];
+    let named = drawn.points.into_iter().map(|p| (p.row, p.label)).chain(drawn.bands.into_iter().map(|b| (b.row, b.label)));
+    for (row, label) in named {
+        tags[row] = label;
+    }
+    tags
+}
+
 fn beam_extras(
     schema: &Schema,
     mut inp: Signal<WoodBeamInput>,
@@ -591,6 +602,7 @@ fn beam_extras(
                 LoadEntries {
                     loads: i.loads.clone(),
                     list,
+                    tags: load_tags(i, span),
                     span_ft: span,
                     on_change: move |loads: Vec<TypedLoad>| { inp.write().loads = loads; },
                 }
